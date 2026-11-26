@@ -12,6 +12,7 @@ use crate::conn::PgConn;
 use crate::error::WireError;
 use crate::observer::TraceRecorder;
 use crate::row::QueryResult;
+use crate::tx::{PgTx, TxOptions};
 
 struct PoolInner {
     config: PgConfig,
@@ -26,10 +27,20 @@ pub struct PgPool {
     inner: Arc<PoolInner>,
 }
 
-struct PooledConn {
+pub(crate) struct PooledConn {
     conn: Option<PgConn>,
     inner: Arc<PoolInner>,
     _permit: OwnedSemaphorePermit,
+}
+
+impl PooledConn {
+    pub(crate) fn conn_mut(&mut self) -> Option<&mut PgConn> {
+        self.conn.as_mut()
+    }
+
+    pub(crate) fn discard(&mut self) {
+        self.conn.take();
+    }
 }
 
 impl Drop for PooledConn {
@@ -134,6 +145,31 @@ impl PgPool {
         let res = conn
             .explain_compiled(query, disable_seqscan, analyze, buffers)
             .await;
+        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
+            guard.conn.take();
+        }
+        res
+    }
+
+    /// Acquire a pinned connection and start a `PgTx` (lazy `BEGIN` + 0-RTT `local_settings`).
+    pub async fn begin(&self, options: TxOptions) -> Result<PgTx, WireError> {
+        let guard = self.acquire().await?;
+        Ok(PgTx::new(guard, self.current_observer(), options))
+    }
+
+    /// Execute a raw parameterized-free query returning decoded rows (e.g. `pg_stat_statements`).
+    pub async fn query_raw(&self, sql: &str) -> Result<QueryResult, WireError> {
+        let q = CompiledQuery {
+            sql: sql.to_string(),
+            shape_hash: 0,
+            param_types: Vec::new(),
+            params: Vec::new(),
+            is_safe_to_cache_prepared: false,
+            requires_pg19: false,
+        };
+        let mut guard = self.acquire().await?;
+        let conn = guard.conn.as_mut().unwrap();
+        let res = conn.query_compiled(&q, None).await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
             guard.conn.take();
         }

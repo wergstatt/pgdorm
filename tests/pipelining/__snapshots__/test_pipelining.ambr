@@ -1,0 +1,34 @@
+# serializer version: 1
+# name: test_1rtt_transactional_currval_and_rls_local_settings[rls_currval_1rtt_rows]
+  [
+    Account(
+      id: int = 1,
+      tenant_id: str = 'acme',
+      code: str = 'ACCT-001',
+      name: str = 'Operating',
+      created_at: datetime = <datetime(UTC)>,
+    ),
+    LedgerEntry(
+      id: int = 1,
+      account_id: int = 1,
+      amount: Decimal = Decimal('1000.00'),
+      memo: str = 'Opening deposit',
+    ),
+    AuditEvent(
+      id: UUID = <UUID(v7)>,
+      entity_code: str = 'ACCT-001',
+      action: str = 'opened',
+    ),
+  ]
+# ---
+# name: test_1rtt_transactional_currval_and_rls_local_settings[rls_currval_1rtt_trace]
+  Trace(rtts=1, statements=7, flushes=[
+    Wave(sync=1, sql=['BEGIN', 'SELECT set_config($1, $2, true)', 'SELECT set_config($1, $2, true)', '/* op:pipelining.insert_account */ INSERT INTO "accounts" ("tenant_id", "code", "name") VALUES ($1, $2, $3) RETURNING "id", "tenant_id", "code", "name", "created_at"', '/* op:pipelining.insert_ledger_currval */ INSERT INTO "ledger_entries" ("account_id", "amount", "memo") VALUES (currval(pg_get_serial_sequence(\'"accounts"\', \'id\')), $1, $2) RETURNING "id", "account_id", "amount", "memo"', '/* op:pipelining.insert_audit */ INSERT INTO "audit_events" ("id", "entity_code", "action") VALUES ($1, $2, $3) RETURNING "id", "entity_code", "action"', 'COMMIT']),
+  ])
+# ---
+# name: test_wavefront_two_wave_pipeline[wavefront_2rtt_trace]
+  Trace(rtts=2, statements=6, flushes=[
+    Wave(sync=1, sql=['BEGIN', '/* op:pipelining.wf_wave1_account */ INSERT INTO "accounts" ("tenant_id", "code", "name") VALUES ($1, $2, $3) RETURNING "id", "tenant_id", "code", "name", "created_at"', '/* op:pipelining.wf_wave1_audit */ INSERT INTO "audit_events" ("id", "entity_code", "action") VALUES ($1, $2, $3) RETURNING "id", "entity_code", "action"']),
+    Wave(sync=1, sql=['/* op:pipelining.wf_wave2_entries */ INSERT INTO "ledger_entries" ("account_id", "amount", "memo") SELECT u.c0, u.c1, u.c2 FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord) ORDER BY u.ord RETURNING "id", "account_id", "amount", "memo"', '/* op:pipelining.wf_wave2_readback */ SELECT "id", "tenant_id", "code", "name", "created_at" FROM "accounts" WHERE "id" = $1', 'COMMIT']),
+  ])
+# ---
