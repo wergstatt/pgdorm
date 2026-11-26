@@ -22,7 +22,7 @@ from typing import (
 )
 from uuid import UUID
 
-from pgdorm._pgdorm import RustExpr
+from pgdorm._pgdorm import RustExpr, render_mermaid_erd
 from pgdorm.expr import Expr, OrderSpec, _coerce_rhs
 
 _UNSET: Any = object()
@@ -163,6 +163,10 @@ class Col[T]:
 
     def is_not_null(self) -> Expr:
         return Expr(RustExpr.is_not_null(self._rust_col()))
+
+    def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
+        """PostgreSQL-native `col = ANY($N::T[])` (never variable-length `IN (...)`)."""
+        return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.pg_type))
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(self.name, descending=False, nulls_last=nulls_last)
@@ -441,3 +445,8 @@ class Table:
             == getattr(other, self.__pg_columns__[n].slot_name)
             for n in self.__pg_column_order__
         )
+
+
+def to_mermaid_erd(*tables: type[Table]) -> str:
+    """Render a compact GitHub-ready Mermaid `erDiagram` directly from `pgdorm-ir`."""
+    return render_mermaid_erd([t._to_ir_spec() for t in tables])

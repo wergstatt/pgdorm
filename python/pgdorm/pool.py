@@ -1,12 +1,226 @@
-"""Async PostgreSQL Pool wrapper driving the Rust `pgdorm-wire` engine."""
+"""Async PostgreSQL Pool, 1-RTT Pipeline, WireObserver Trace, and EXPLAIN Plan assertions."""
 
 from __future__ import annotations
 
+import json
+from collections.abc import AsyncGenerator, Iterable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Any
 
-from pgdorm._pgdorm import RustPool
-from pgdorm.expr import Insert, Select
+from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTraceRecorder
+from pgdorm.expr import Delete, Insert, InsertMany, Select, Statement, Update
 from pgdorm.table import Table
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutedStmtInfo:
+    sql: str
+    shape_hash: int
+    prepared_hit: bool
+    rows: int
+    rows_affected: int
+
+
+@dataclass(frozen=True, slots=True)
+class WireFlushInfo:
+    wave_index: int
+    statements: tuple[ExecutedStmtInfo, ...]
+    sync_count: int
+    bytes_sent: int
+    bytes_recv: int
+    wall_us: int
+
+
+class Trace:
+    """Deterministic RTT & SQL statement trace captured directly from Rust `pgdorm-wire`."""
+
+    __slots__ = ("_events", "_recorder")
+
+    def __init__(self, recorder: RustTraceRecorder) -> None:
+        self._recorder = recorder
+        self._events: list[WireFlushInfo] = []
+
+    def _finalize(self) -> None:
+        raw_events = self._recorder.snapshot()
+        self._events = [
+            WireFlushInfo(
+                wave_index=ev["wave_index"],
+                statements=tuple(
+                    ExecutedStmtInfo(
+                        sql=s["sql"],
+                        shape_hash=s["shape_hash"],
+                        prepared_hit=s["prepared_hit"],
+                        rows=s["rows"],
+                        rows_affected=s["rows_affected"],
+                    )
+                    for s in ev["statements"]
+                ),
+                sync_count=ev["sync_count"],
+                bytes_sent=ev["bytes_sent"],
+                bytes_recv=ev["bytes_recv"],
+                wall_us=ev["wall_us"],
+            )
+            for ev in raw_events
+        ]
+
+    @property
+    def events(self) -> list[WireFlushInfo]:
+        return self._events
+
+    @property
+    def rtts(self) -> int:
+        """Exact number of PostgreSQL network round-trips (`Sync` flushes)."""
+        return sum(e.sync_count for e in self._events)
+
+    @property
+    def statements(self) -> list[ExecutedStmtInfo]:
+        return [s for e in self._events for s in e.statements]
+
+    @property
+    def statement_count(self) -> int:
+        return len(self.statements)
+
+    @property
+    def all_prepared_cache_hits(self) -> bool:
+        stmts = self.statements
+        return bool(stmts) and all(s.prepared_hit for s in stmts)
+
+    def format_report(self) -> str:
+        total_us = sum(e.wall_us for e in self._events)
+        lines = [
+            f"── pgdorm Trace ({self.statement_count} statements, "
+            f"{self.rtts} RTTs, {total_us / 1000:.2f} ms) ──"
+        ]
+        for i, ev in enumerate(self._events, start=1):
+            hits = sum(1 for s in ev.statements if s.prepared_hit)
+            lines.append(
+                f"Flush {i} ({ev.sync_count} RTT | {ev.bytes_sent} B sent / {ev.bytes_recv} B recv "
+                f"| prepared hits: {hits}/{len(ev.statements)})"
+            )
+            for j, st in enumerate(ev.statements, start=1):
+                lines.append(f"  [{j}] {st.sql}")
+                lines.append(f"      -> {st.rows} rows (affected: {st.rows_affected})")
+        return "\n".join(lines)
+
+
+class ExplainPlan:
+    """Structured wrapper over PostgreSQL `EXPLAIN (FORMAT JSON)` output."""
+
+    __slots__ = ("raw_json", "root", "sql")
+
+    def __init__(self, sql: str, raw_json: str) -> None:
+        self.sql = sql
+        self.raw_json = raw_json
+        parsed = json.loads(raw_json)
+        self.root: dict[str, Any] = parsed[0]["Plan"]
+
+    def _walk(self, node: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        cur = self.root if node is None else node
+        out = [cur]
+        for child in cur.get("Plans", ()):
+            out.extend(self._walk(child))
+        return out
+
+    @property
+    def node_types(self) -> list[str]:
+        return [str(n["Node Type"]) for n in self._walk()]
+
+    @property
+    def index_names(self) -> list[str]:
+        return [str(n["Index Name"]) for n in self._walk() if "Index Name" in n]
+
+    @property
+    def total_cost(self) -> float:
+        return float(self.root.get("Total Cost", 0.0))
+
+    def summary(self) -> str:
+        parts: list[str] = []
+        for n in self._walk():
+            nt = n["Node Type"]
+            if "Index Name" in n:
+                parts.append(f"{nt} using {n['Index Name']}")
+            elif "Relation Name" in n:
+                parts.append(f"{nt} on {n['Relation Name']}")
+            else:
+                parts.append(nt)
+        return " -> ".join(parts)
+
+    def assert_no_seq_scan(self, *, except_tables: Iterable[type[Table]] = ()) -> None:
+        allowed = {t.__pg_table__ for t in except_tables}
+        bad = [
+            n.get("Relation Name", "<unknown>")
+            for n in self._walk()
+            if n.get("Node Type") == "Seq Scan" and n.get("Relation Name") not in allowed
+        ]
+        if bad:
+            raise AssertionError(
+                f"Unexpected Seq Scan on {bad} for SQL:\n  {self.sql}\nPlan: {self.summary()}"
+            )
+
+    def assert_uses_index(self, index_name: str) -> None:
+        if index_name not in self.index_names:
+            raise AssertionError(
+                f"Expected index {index_name!r} to be used, got {self.index_names!r}\n"
+                f"SQL: {self.sql}\nPlan: {self.summary()}"
+            )
+
+
+class PipeHandle[T: Table]:
+    """Typed handle to a statement queued inside `async with db.pipeline() as pipe:`."""
+
+    __slots__ = ("_rows", "_rows_affected", "_table")
+
+    def __init__(self, table: type[T]) -> None:
+        self._table = table
+        self._rows: list[T] | None = None
+        self._rows_affected: int = 0
+
+    def _resolve(self, raw_rows: list[tuple[Any, ...]], rows_affected: int) -> None:
+        self._rows = [self._table._from_row(r) for r in raw_rows]
+        self._rows_affected = rows_affected
+
+    def all(self) -> list[T]:
+        if self._rows is None:
+            raise RuntimeError("Pipeline has not flushed yet; access handle after `async with`")
+        return self._rows
+
+    def one(self) -> T:
+        rows = self.all()
+        if len(rows) != 1:
+            raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
+        return rows[0]
+
+    @property
+    def rows_affected(self) -> int:
+        if self._rows is None:
+            raise RuntimeError("Pipeline has not flushed yet")
+        return self._rows_affected
+
+
+class Pipeline:
+    """1-RTT PostgreSQL Extended Query pipeline batch."""
+
+    __slots__ = ("_entries", "_pool")
+
+    def __init__(self, pool: Pool) -> None:
+        self._pool = pool
+        self._entries: list[tuple[RustCompiledQuery, PipeHandle[Any]]] = []
+
+    def add[T: Table](self, stmt: Statement[T]) -> PipeHandle[T]:
+        compiled = self._pool._compile(stmt)
+        handle: PipeHandle[T] = PipeHandle(stmt._table)
+        self._entries.append((compiled, handle))
+        return handle
+
+    async def flush(self) -> None:
+        if not self._entries:
+            return
+        queries = [q for q, _ in self._entries]
+        results = await self._pool._rust.execute_pipeline(queries)
+        for (_, handle), (raw_rows, rows_affected) in zip(self._entries, results, strict=True):
+            handle._resolve(raw_rows, rows_affected)
+        self._entries.clear()
 
 
 class Pool:
@@ -50,28 +264,27 @@ class Pool:
     async def execute_raw(self, sql: str) -> None:
         await self._rust.execute_raw(sql)
 
-    async def all[T: Table](self, query: Select[T] | Insert[T]) -> list[T]:
-        if isinstance(query, Select):
-            tbl = query._table
-            schema = tbl.__pg_schema__ or self._search_path
-            rows = await self._rust.execute_select(
+    def _compile(self, stmt: Statement[Any]) -> RustCompiledQuery:
+        tbl = stmt._table
+        schema = tbl.__pg_schema__ or self._search_path
+
+        if isinstance(stmt, Select):
+            return RustCompiledQuery.compile_select(
                 schema,
                 tbl.__pg_table__,
                 list(tbl.__pg_column_order__),
-                query._filter._rust if query._filter is not None else None,
-                [(o.column, o.descending, o.nulls_last) for o in query._order_by]
-                if query._order_by
+                stmt._filter._rust if stmt._filter is not None else None,
+                [(o.column, o.descending, o.nulls_last) for o in stmt._order_by]
+                if stmt._order_by
                 else None,
-                query._limit,
+                stmt._limit,
+                stmt._tag,
             )
-            return [tbl._from_row(r) for r in rows]
 
-        if isinstance(query, Insert):
-            tbl = query._table
-            inst = query._instance
+        if isinstance(stmt, Insert):
+            inst = stmt._instance
             if inst is None:
                 raise ValueError("Insert statement has no .values(...) attached")
-            schema = tbl.__pg_schema__ or self._search_path
             cols: list[str] = []
             vals: list[Any] = []
             types: list[str] = []
@@ -83,27 +296,115 @@ class Pool:
                 cols.append(c.name)
                 vals.append(val)
                 types.append(c.pg_type)
-            returning = list(tbl.__pg_column_order__) if query._returning_all else []
-            rows = await self._rust.execute_insert(
+            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            return RustCompiledQuery.compile_insert(
+                schema, tbl.__pg_table__, cols, vals, types, returning, stmt._tag
+            )
+
+        if isinstance(stmt, InsertMany):
+            if not stmt._instances:
+                raise ValueError("insert_many requires at least 1 row")
+            # Determine active columns (omit identity/default_sql columns that are None in all rows)
+            cols = []
+            col_types: list[str] = []
+            col_arrays: list[list[Any]] = []
+            for name in tbl.__pg_column_order__:
+                c = tbl.__pg_columns__[name]
+                col_vals = [getattr(inst, c.slot_name) for inst in stmt._instances]
+                if all(v is None for v in col_vals) and (c.identity or c.default_sql is not None):
+                    continue
+                cols.append(c.name)
+                col_types.append(c.pg_type)
+                col_arrays.append(col_vals)
+            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            return RustCompiledQuery.compile_insert_many(
+                schema, tbl.__pg_table__, cols, col_types, col_arrays, returning, stmt._tag
+            )
+
+        if isinstance(stmt, Update):
+            if not stmt._sets:
+                raise ValueError("Update statement requires at least one .set(...) field")
+            set_cols = [k for k, _ in stmt._sets]
+            set_vals = [v for _, v in stmt._sets]
+            set_types = [tbl.__pg_columns__[k].pg_type for k in set_cols]
+            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            return RustCompiledQuery.compile_update(
                 schema,
                 tbl.__pg_table__,
-                cols,
-                vals,
-                types,
+                set_cols,
+                set_vals,
+                set_types,
+                stmt._filter._rust if stmt._filter is not None else None,
                 returning,
+                stmt._tag,
             )
-            return [tbl._from_row(r) for r in rows]
 
-        raise TypeError(f"Unsupported query object: {type(query)!r}")
+        if isinstance(stmt, Delete):
+            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            return RustCompiledQuery.compile_delete(
+                schema,
+                tbl.__pg_table__,
+                stmt._filter._rust if stmt._filter is not None else None,
+                returning,
+                stmt._tag,
+            )
 
-    async def one[T: Table](self, query: Select[T] | Insert[T]) -> T:
-        rows = await self.all(query)
+        raise TypeError(f"Unsupported statement: {type(stmt)!r}")
+
+    async def all[T: Table](self, stmt: Statement[T]) -> list[T]:
+        compiled = self._compile(stmt)
+        raw_rows, _ = await self._rust.execute_compiled(compiled)
+        return [stmt._table._from_row(r) for r in raw_rows]
+
+    async def execute[T: Table](self, stmt: Statement[T]) -> int:
+        compiled = self._compile(stmt)
+        _, rows_affected = await self._rust.execute_compiled(compiled)
+        return rows_affected
+
+    async def one[T: Table](self, stmt: Statement[T]) -> T:
+        rows = await self.all(stmt)
         if len(rows) != 1:
             raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
         return rows[0]
 
-    async def one_or_none[T: Table](self, query: Select[T]) -> T | None:
-        rows = await self.all(query)
+    async def one_or_none[T: Table](self, stmt: Select[T]) -> T | None:
+        rows = await self.all(stmt)
         if len(rows) > 1:
             raise LookupError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
+
+    async def explain(
+        self,
+        stmt: Statement[Any],
+        *,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+    ) -> ExplainPlan:
+        compiled = self._compile(stmt)
+        raw_json = await self._rust.explain_compiled(
+            compiled,
+            disable_seqscan=disable_seqscan,
+            analyze=analyze,
+            buffers=buffers,
+        )
+        return ExplainPlan(compiled.sql, raw_json)
+
+    @asynccontextmanager
+    async def trace(self) -> AsyncGenerator[Trace]:
+        """Record exact PostgreSQL wire flushes (RTTs) and executed SQL inside this block."""
+        recorder = RustTraceRecorder()
+        tr = Trace(recorder)
+        prev = self._rust.set_observer(recorder)
+        try:
+            yield tr
+        finally:
+            self._rust.set_observer(prev)
+            tr._finalize()
+
+    @asynccontextmanager
+    async def pipeline(self) -> AsyncGenerator[Pipeline]:
+        """Queue multiple statements and flush them in 1 PostgreSQL network round-trip."""
+        pipe = Pipeline(self)
+        yield pipe
+        await pipe.flush()

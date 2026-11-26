@@ -51,6 +51,12 @@ pub enum Expr {
         op: BinOp,
         right: Box<Expr>,
     },
+    /// PostgreSQL-native `expr = ANY($N::T[])` (O(1) `pg_stat_statements` cardinality!).
+    EqAny {
+        expr: Box<Expr>,
+        elem_type: PgType,
+        values: Vec<Value>,
+    },
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
     Not(Box<Expr>),
@@ -71,6 +77,7 @@ pub struct SelectStmt {
     pub filter: Option<Expr>,
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
+    pub tag: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,4 +87,36 @@ pub struct InsertStmt {
     pub columns: Vec<String>,
     pub values: Vec<(Value, PgType)>,
     pub returning: Vec<String>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct InsertManyStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub column_types: Vec<PgType>,
+    /// Columnar arrays: `column_arrays[col_idx][row_idx]`.
+    pub column_arrays: Vec<Vec<Value>>,
+    pub returning: Vec<String>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdateStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub sets: Vec<(String, Value, PgType)>,
+    pub filter: Option<Expr>,
+    pub returning: Vec<String>,
+    pub tag: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeleteStmt {
+    pub schema: Option<String>,
+    pub table: String,
+    pub filter: Option<Expr>,
+    pub returning: Vec<String>,
+    pub tag: Option<String>,
 }

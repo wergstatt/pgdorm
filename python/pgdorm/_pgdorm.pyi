@@ -3,6 +3,7 @@ from typing import Any
 
 def engine_version() -> str: ...
 def min_postgres_version() -> int: ...
+def render_mermaid_erd(table_specs: list[dict[str, Any]]) -> str: ...
 
 class RustExpr:
     @staticmethod
@@ -12,11 +13,73 @@ class RustExpr:
     @staticmethod
     def binary(left: RustExpr, op: str, right: RustExpr) -> RustExpr: ...
     @staticmethod
+    def eq_any(expr: RustExpr, values: list[Any], elem_type: str) -> RustExpr: ...
+    @staticmethod
     def is_null(inner: RustExpr) -> RustExpr: ...
     @staticmethod
     def is_not_null(inner: RustExpr) -> RustExpr: ...
     @staticmethod
     def not_(inner: RustExpr) -> RustExpr: ...
+
+class RustCompiledQuery:
+    @property
+    def sql(self) -> str: ...
+    @property
+    def shape_hash(self) -> int: ...
+    @staticmethod
+    def compile_select(
+        schema: str | None,
+        table: str,
+        columns: list[str],
+        filter: RustExpr | None = None,
+        order_by: list[tuple[str, bool, bool]] | None = None,
+        limit: int | None = None,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_insert(
+        schema: str | None,
+        table: str,
+        columns: list[str],
+        values: list[Any],
+        value_types: list[str],
+        returning: list[str],
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_insert_many(
+        schema: str | None,
+        table: str,
+        columns: list[str],
+        column_types: list[str],
+        column_arrays: list[list[Any]],
+        returning: list[str],
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_update(
+        schema: str | None,
+        table: str,
+        set_columns: list[str],
+        set_values: list[Any],
+        set_types: list[str],
+        filter: RustExpr | None = None,
+        returning: list[str] | None = None,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_delete(
+        schema: str | None,
+        table: str,
+        filter: RustExpr | None = None,
+        returning: list[str] | None = None,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+
+class RustTraceRecorder:
+    def __init__(self) -> None: ...
+    def snapshot(self) -> list[dict[str, Any]]: ...
+    def clear(self) -> None: ...
 
 class RustPool:
     @staticmethod
@@ -29,27 +92,25 @@ class RustPool:
     def server_version_num(self) -> int: ...
     @property
     def is_pg19(self) -> bool: ...
+    def set_observer(
+        self, recorder: RustTraceRecorder | None = None
+    ) -> RustTraceRecorder | None: ...
     def create_table(
         self,
         table_spec: dict[str, Any],
         schema_override: str | None = None,
     ) -> Awaitable[list[str]]: ...
     def execute_raw(self, sql: str) -> Awaitable[None]: ...
-    def execute_insert(
+    def execute_compiled(
+        self, query: RustCompiledQuery
+    ) -> Awaitable[tuple[list[tuple[Any, ...]], int]]: ...
+    def execute_pipeline(
+        self, queries: list[RustCompiledQuery]
+    ) -> Awaitable[list[tuple[list[tuple[Any, ...]], int]]]: ...
+    def explain_compiled(
         self,
-        schema: str | None,
-        table: str,
-        columns: list[str],
-        values: list[Any],
-        value_types: list[str],
-        returning: list[str],
-    ) -> Awaitable[list[tuple[Any, ...]]]: ...
-    def execute_select(
-        self,
-        schema: str | None,
-        table: str,
-        columns: list[str],
-        filter: RustExpr | None = None,
-        order_by: list[tuple[str, bool, bool]] | None = None,
-        limit: int | None = None,
-    ) -> Awaitable[list[tuple[Any, ...]]]: ...
+        query: RustCompiledQuery,
+        disable_seqscan: bool = True,
+        analyze: bool = False,
+        buffers: bool = False,
+    ) -> Awaitable[str]: ...

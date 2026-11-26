@@ -1,9 +1,11 @@
 //! PostgreSQL 18+ Schema IR, PG-native type system, value representation, and capabilities.
 
+pub mod erd;
 pub mod schema;
 pub mod types;
 pub mod value;
 
+pub use erd::to_mermaid_erd;
 pub use schema::{ColumnDef, ForeignKeyDef, IndexDef, ReferentialAction, TableDef};
 pub use types::PgType;
 pub use value::Value;

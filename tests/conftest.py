@@ -1,4 +1,4 @@
-"""Pytest harness: session-scoped PostgreSQL 18/19 container(s) via testcontainers."""
+"""Pytest harness: session-scoped PostgreSQL 18/19 container(s), isolated schemas, & README sync."""
 
 from __future__ import annotations
 
@@ -18,6 +18,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store",
         default="18",
         help="Comma-separated PostgreSQL major versions to test against (e.g. '18' or '18,19').",
+    )
+    parser.addoption(
+        "--update-readmes",
+        action="store_true",
+        default=False,
+        help="Regenerate scenario README.md files with Mermaid ERDs and PG 18 plans.",
+    )
+    parser.addoption(
+        "--check-readmes",
+        action="store_true",
+        default=False,
+        help="Fail if any scenario README.md has drifted from live schema/plans.",
     )
 
 
