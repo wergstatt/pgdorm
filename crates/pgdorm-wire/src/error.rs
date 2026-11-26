@@ -33,6 +33,9 @@ pub enum WireError {
         required_major: u32,
         actual: u32,
     },
+
+    #[error("subtransaction limit exceeded ({limit} savepoints in one transaction): PostgreSQL overflows PGPROC->subxids above 64 active subtransactions; use ON CONFLICT / MERGE instead of savepoints in a loop")]
+    SubtransactionLimit { limit: usize },
 }
 
 impl WireError {
@@ -43,6 +46,15 @@ impl WireError {
             self,
             WireError::Postgres { sqlstate, .. }
                 if sqlstate == "0A000" || sqlstate == "26000"
+        )
+    }
+
+    /// Returns true for PostgreSQL retryable transaction conflicts (`40001` / `40P01`).
+    pub fn is_retryable(&self) -> bool {
+        matches!(
+            self,
+            WireError::Postgres { sqlstate, .. }
+                if sqlstate == "40001" || sqlstate == "40P01"
         )
     }
 }

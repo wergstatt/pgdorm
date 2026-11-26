@@ -517,6 +517,7 @@ dependencies = [
  "pyo3",
  "pyo3-async-runtimes",
  "rust_decimal",
+ "tokio",
  "uuid",
 ]
 

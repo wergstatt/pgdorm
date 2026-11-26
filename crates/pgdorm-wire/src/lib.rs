@@ -7,9 +7,11 @@ pub mod error;
 pub mod observer;
 pub mod pool;
 pub mod row;
+pub mod tx;
 
 pub use config::PgConfig;
 pub use error::WireError;
 pub use observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
 pub use pool::PgPool;
 pub use row::{ColumnMeta, PgRow, QueryResult};
+pub use tx::{IsolationLevel, PgTx, TxOptions};

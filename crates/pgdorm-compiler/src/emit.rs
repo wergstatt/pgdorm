@@ -6,8 +6,8 @@ use ahash::AHasher;
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    DeleteStmt, Expr, InsertManyStmt, InsertStmt, OnConflictAction, ReturningItem, SelectStmt,
-    UpdateStmt,
+    DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, OnConflictAction, ReturningItem,
+    SelectStmt, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 
@@ -210,11 +210,14 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
             w.push_str(&quote_ident(col));
         }
         w.push_str(") VALUES (");
-        for (i, (val, ty)) in stmt.values.iter().enumerate() {
+        for (i, item) in stmt.values.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
             }
-            w.push_param(val.clone(), ty.clone());
+            match item {
+                InsertValue::Param(val, ty) => w.push_param(val.clone(), ty.clone()),
+                InsertValue::SqlExpr(sql) => w.push_str(sql),
+            }
         }
         w.push_str(")");
     }
@@ -388,7 +391,7 @@ mod tests {
             schema: None,
             table: "tags".into(),
             columns: vec!["name".into()],
-            values: vec![(Value::Text("rust".into()), PgType::Text)],
+            values: vec![InsertValue::Param(Value::Text("rust".into()), PgType::Text)],
             on_conflict: Some(OnConflict {
                 target_columns: vec!["name".into()],
                 action: OnConflictAction::DoSelect {

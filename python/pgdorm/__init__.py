@@ -1,7 +1,14 @@
 """pgdorm: 100%-PostgreSQL (18+) Python ORM powered by Rust and PyO3."""
 
-from pgdorm._pgdorm import engine_version, min_postgres_version, new_uuidv7
+from pgdorm._pgdorm import (
+    RetryablePgError,
+    SubtransactionLimitError,
+    engine_version,
+    min_postgres_version,
+    new_uuidv7,
+)
 from pgdorm.expr import (
+    CurrvalRef,
     Delete,
     Expr,
     Insert,
@@ -10,6 +17,7 @@ from pgdorm.expr import (
     ReturningRef,
     Select,
     Update,
+    currval,
     delete,
     insert,
     insert_many,
@@ -18,7 +26,15 @@ from pgdorm.expr import (
     select,
     update,
 )
-from pgdorm.pool import ExplainPlan, PipeHandle, Pipeline, Pool, Trace
+from pgdorm.pool import (
+    ExplainPlan,
+    IsolationLevel,
+    PipeHandle,
+    Pipeline,
+    Pool,
+    Trace,
+    Transaction,
+)
 from pgdorm.table import (
     Col,
     Int4,
@@ -40,12 +56,14 @@ from pgdorm.table import (
 
 __all__ = [
     "Col",
+    "CurrvalRef",
     "Delete",
     "ExplainPlan",
     "Expr",
     "Insert",
     "InsertMany",
     "Int4",
+    "IsolationLevel",
     "MaxLen",
     "Numeric",
     "OrderSpec",
@@ -53,14 +71,18 @@ __all__ = [
     "Pipeline",
     "Pool",
     "Range",
+    "RetryablePgError",
     "ReturningRef",
     "Select",
+    "SubtransactionLimitError",
     "Table",
     "TemporalPrimaryKey",
     "TemporalUnique",
     "Trace",
+    "Transaction",
     "Update",
     "col",
+    "currval",
     "delete",
     "engine_version",
     "fk",

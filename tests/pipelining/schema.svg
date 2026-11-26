@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1178 244" width="1178" height="244" role="img" aria-label="PostgreSQL Schema ERD">
+  <defs>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <style>
+      .bg { fill: #f8fafc; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .header { fill: #1e293b; }
+      .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
+      .schema-tag { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
+      .row-alt { fill: #f8fafc; }
+      .col-name { font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0f172a; }
+      .col-type { font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #475569; }
+      .badge-text { font: 700 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .footer-bg { fill: #f1f5f9; }
+      .footer-text { font: 400 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #334155; }
+      .fk-line { fill: none; stroke: #0284c7; stroke-width: 1.75; }
+      .fk-dot { fill: #0284c7; }
+      .fk-label { font: 500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
+    </style>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1178" height="244" rx="12"/>
+  <path class="fk-line" d="M 434 108 C 386 108, 386 80, 338 80"/>
+  <path class="fk-line" d="M 426 103 L 434 108 L 426 113"/>
+  <circle class="fk-dot" cx="338" cy="80" r="3.5"/>
+  <text class="fk-label" x="386" y="88" text-anchor="middle">account_id (cascade)</text>
+  <g filter="url(#card-shadow)">
+    <rect class="card" x="28" y="28" width="310" height="188" rx="10"/>
+    <path class="header" d="M 38 28 h 290 a 10 10 0 0 1 10 10 v 28 h -310 v -28 a 10 10 0 0 1 10 -10 z"/>
+    <text class="title" x="42" y="52">accounts</text>
+    <rect x="38" y="72" width="26" height="16" rx="4" fill="#fef3c7"/>
+    <text class="badge-text" x="51" y="84" text-anchor="middle" fill="#b45309">PK</text>
+    <text class="col-name" x="72" y="84">id</text>
+    <text class="col-type" x="326" y="84" text-anchor="end">BIGINT</text>
+    <rect class="row-alt" x="29" y="94" width="308" height="28"/>
+    <text class="col-name" x="72" y="112">tenant_id</text>
+    <text class="col-type" x="326" y="112" text-anchor="end">TEXT</text>
+    <rect x="38" y="128" width="26" height="16" rx="4" fill="#ede9fe"/>
+    <text class="badge-text" x="51" y="140" text-anchor="middle" fill="#6d28d9">UK</text>
+    <text class="col-name" x="72" y="140">code</text>
+    <text class="col-type" x="326" y="140" text-anchor="end">TEXT</text>
+    <rect class="row-alt" x="29" y="150" width="308" height="28"/>
+    <text class="col-name" x="72" y="168">name</text>
+    <text class="col-type" x="326" y="168" text-anchor="end">TEXT</text>
+    <text class="col-name" x="72" y="196">created_at</text>
+    <text class="col-type" x="326" y="196" text-anchor="end">TIMESTAMPTZ</text>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card" x="434" y="28" width="310" height="184" rx="10"/>
+    <path class="header" d="M 444 28 h 290 a 10 10 0 0 1 10 10 v 28 h -310 v -28 a 10 10 0 0 1 10 -10 z"/>
+    <text class="title" x="448" y="52">ledger_entries</text>
+    <rect x="444" y="72" width="26" height="16" rx="4" fill="#fef3c7"/>
+    <text class="badge-text" x="457" y="84" text-anchor="middle" fill="#b45309">PK</text>
+    <text class="col-name" x="478" y="84">id</text>
+    <text class="col-type" x="732" y="84" text-anchor="end">BIGINT</text>
+    <rect class="row-alt" x="435" y="94" width="308" height="28"/>
+    <rect x="444" y="100" width="26" height="16" rx="4" fill="#e0f2fe"/>
+    <text class="badge-text" x="457" y="112" text-anchor="middle" fill="#0369a1">FK</text>
+    <text class="col-name" x="478" y="112">account_id</text>
+    <text class="col-type" x="732" y="112" text-anchor="end">BIGINT</text>
+    <text class="col-name" x="478" y="140">amount</text>
+    <text class="col-type" x="732" y="140" text-anchor="end">NUMERIC(12, 2)</text>
+    <rect class="row-alt" x="435" y="150" width="308" height="28"/>
+    <text class="col-name" x="478" y="168">memo</text>
+    <text class="col-type" x="732" y="168" text-anchor="end">TEXT</text>
+    <path class="footer-bg" d="M 435 178 h 308 v 24 a 9 9 0 0 1 -9 9 h -290 a 9 9 0 0 1 -9 -9 z"/>
+    <line x1="435" y1="178" x2="743" y2="178" stroke="#e2e8f0" stroke-width="1"/>
+    <text class="footer-text" x="446" y="194">IDX idx_ledger_entries_account_id (account_id)</text>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card" x="840" y="28" width="310" height="132" rx="10"/>
+    <path class="header" d="M 850 28 h 290 a 10 10 0 0 1 10 10 v 28 h -310 v -28 a 10 10 0 0 1 10 -10 z"/>
+    <text class="title" x="854" y="52">audit_events</text>
+    <rect x="850" y="72" width="26" height="16" rx="4" fill="#fef3c7"/>
+    <text class="badge-text" x="863" y="84" text-anchor="middle" fill="#b45309">PK</text>
+    <text class="col-name" x="884" y="84">id</text>
+    <text class="col-type" x="1138" y="84" text-anchor="end">UUID</text>
+    <rect class="row-alt" x="841" y="94" width="308" height="28"/>
+    <text class="col-name" x="884" y="112">entity_code</text>
+    <text class="col-type" x="1138" y="112" text-anchor="end">TEXT</text>
+    <text class="col-name" x="884" y="140">action</text>
+    <text class="col-type" x="1138" y="140" text-anchor="end">TEXT</text>
+  </g>
+</svg>

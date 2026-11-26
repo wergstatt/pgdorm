@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 
@@ -37,6 +37,19 @@ def old(col: Col[Any]) -> ReturningRef:
 def new(col: Col[Any]) -> ReturningRef:
     """PG 18: `RETURNING NEW.<col>` (new row value in INSERT / UPDATE / DELETE / MERGE)."""
     return ReturningRef("new", col.name)
+
+
+@dataclass(frozen=True, slots=True)
+class CurrvalRef:
+    """1-RTT `currval(pg_get_serial_sequence(...))` ref for parent->child inserts."""
+
+    table: type[Table]
+    column: str
+
+
+def currval(col: Col[int]) -> int:
+    """Reference the most recently generated IDENTITY/SERIAL PK on this connection in 1 RTT."""
+    return cast(int, CurrvalRef(col.owner, col.name))
 
 
 def _normalize_returning(

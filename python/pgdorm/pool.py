@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncGenerator, Iterable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, cast, overload
+from typing import Any, Literal, cast, overload
 
-from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTraceRecorder
-from pgdorm.expr import Delete, Insert, InsertMany, Select, Statement, Update
+from pgdorm._pgdorm import (
+    RetryablePgError,
+    RustCompiledQuery,
+    RustPool,
+    RustTraceRecorder,
+    RustTx,
+)
+from pgdorm.expr import CurrvalRef, Delete, Insert, InsertMany, Select, Statement, Update
 from pgdorm.table import Table
+
+IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,13 +217,31 @@ def _should_hydrate_table(stmt: Any) -> bool:
 
 
 class Pipeline:
-    """1-RTT PostgreSQL Extended Query pipeline batch."""
+    """1-RTT (or N-wave Wavefront) PostgreSQL Extended Query pipeline batch."""
 
-    __slots__ = ("_entries", "_pool")
+    __slots__ = ("_commit", "_entries", "_pool", "_rust_exec", "_waves")
 
-    def __init__(self, pool: Pool) -> None:
+    def __init__(
+        self,
+        pool: Pool,
+        rust_exec: RustPool | RustTx,
+        *,
+        commit: bool = False,
+    ) -> None:
         self._pool = pool
+        self._rust_exec = rust_exec
+        self._commit = commit
         self._entries: list[tuple[RustCompiledQuery, PipeHandle[Any]]] = []
+        self._waves: list[Callable[[Pipeline], None]] = []
+
+    @overload
+    def add[T: Table](self, stmt: Select[T]) -> PipeHandle[T]: ...
+
+    @overload
+    def add[RetT](
+        self,
+        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+    ) -> PipeHandle[RetT]: ...
 
     def add(self, stmt: Any) -> PipeHandle[Any]:
         compiled = self._pool._compile(stmt)
@@ -223,14 +249,119 @@ class Pipeline:
         self._entries.append((compiled, handle))
         return handle
 
+    def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]:
+        """Register a dependent Wavefront wave flushed in 1 RTT after prior handles resolve."""
+        self._waves.append(builder)
+        return builder
+
     async def flush(self) -> None:
+        """Flush all currently queued statements in 1 PostgreSQL network round-trip."""
+        await self._flush_entries(commit=False)
+
+    async def _flush_entries(self, *, commit: bool) -> None:
         if not self._entries:
+            if commit and isinstance(self._rust_exec, RustTx):
+                await self._rust_exec.commit()
             return
         queries = [q for q, _ in self._entries]
-        results = await self._pool._rust.execute_pipeline(queries)
-        for (_, handle), (raw_rows, rows_affected) in zip(self._entries, results, strict=True):
-            handle._resolve(raw_rows, rows_affected)
+        entries = list(self._entries)
         self._entries.clear()
+        if isinstance(self._rust_exec, RustTx):
+            results = await self._rust_exec.execute_pipeline(queries, commit=commit)
+        else:
+            results = await self._rust_exec.execute_pipeline(queries)
+        for (_, handle), (raw_rows, rows_affected) in zip(entries, results, strict=True):
+            handle._resolve(raw_rows, rows_affected)
+
+    async def _finish(self) -> None:
+        wave_idx = 0
+        while True:
+            is_last_wave = wave_idx >= len(self._waves)
+            await self._flush_entries(commit=(self._commit and is_last_wave))
+            if is_last_wave:
+                break
+            builder = self._waves[wave_idx]
+            wave_idx += 1
+            builder(self)
+
+
+class Transaction:
+    """Pinned PostgreSQL transaction with 0-RTT pipelined `BEGIN`/RLS and guarded savepoints."""
+
+    __slots__ = ("_pool", "_rust")
+
+    def __init__(self, pool: Pool, rust_tx: RustTx) -> None:
+        self._pool = pool
+        self._rust = rust_tx
+
+    @overload
+    async def all[T: Table](self, stmt: Select[T]) -> list[T]: ...
+
+    @overload
+    async def all[RetT](
+        self,
+        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+    ) -> list[RetT]: ...
+
+    async def all(self, stmt: Any) -> list[Any]:
+        compiled = self._pool._compile(stmt)
+        raw_rows, _ = await self._rust.execute_compiled(compiled)
+        if _should_hydrate_table(stmt):
+            return [stmt._table._from_row(r) for r in raw_rows]
+        return cast(list[Any], raw_rows)
+
+    async def execute(self, stmt: Any) -> int:
+        compiled = self._pool._compile(stmt)
+        _, rows_affected = await self._rust.execute_compiled(compiled)
+        return rows_affected
+
+    @overload
+    async def one[T: Table](self, stmt: Select[T]) -> T: ...
+
+    @overload
+    async def one[RetT](
+        self,
+        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+    ) -> RetT: ...
+
+    async def one(self, stmt: Any) -> Any:
+        rows = await self.all(stmt)
+        if len(rows) != 1:
+            raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
+        return rows[0]
+
+    async def one_or_none[T: Table](self, stmt: Select[T] | Insert[T, T]) -> T | None:
+        rows: list[T] = await self.all(stmt)
+        if len(rows) > 1:
+            raise LookupError(f"Expected at most 1 row, got {len(rows)}")
+        return rows[0] if rows else None
+
+    async def query_raw(self, sql: str) -> list[tuple[Any, ...]]:
+        rows, _ = await self._rust.query_raw(sql)
+        return rows
+
+    @asynccontextmanager
+    async def pipeline(self, *, commit: bool = False) -> AsyncGenerator[Pipeline]:
+        """Queue statements (and optional Wavefront waves) inside this pinned transaction.
+
+        With `commit=True`, `BEGIN` + RLS `local_settings` + Wave 1 DML + `COMMIT` are all
+        fused into a single 1-RTT network flush!
+        """
+        pipe = Pipeline(self._pool, self._rust, commit=commit)
+        yield pipe
+        await pipe._finish()
+
+    @asynccontextmanager
+    async def savepoint(self) -> AsyncGenerator[str]:
+        """Create an explicit `SAVEPOINT` guarded against PG's 64-SubXact overflow cliff."""
+        name = await self._rust.savepoint()
+        try:
+            yield name
+        except BaseException:
+            await self._rust.rollback_to_savepoint(name)
+            raise
+        else:
+            await self._rust.release_savepoint(name)
 
 
 class Pool:
@@ -274,6 +405,11 @@ class Pool:
     async def execute_raw(self, sql: str) -> None:
         await self._rust.execute_raw(sql)
 
+    async def query_raw(self, sql: str) -> list[tuple[Any, ...]]:
+        """Execute a raw SQL query and return decoded row tuples (for diagnostics / pg_stat)."""
+        rows, _ = await self._rust.query_raw(sql)
+        return rows
+
     def _compile(self, stmt: Statement[Any]) -> RustCompiledQuery:
         tbl = stmt._table
         schema = tbl.__pg_schema__ or self._search_path
@@ -303,6 +439,16 @@ class Pool:
                 if c.generated is not None:
                     continue
                 val = getattr(inst, c.slot_name)
+                if isinstance(val, CurrvalRef):
+                    ref_schema = val.table.__pg_schema__ or self._search_path
+                    if ref_schema is not None:
+                        rel = f'"{ref_schema}"."{val.table.__pg_table__}"'
+                    else:
+                        rel = f'"{val.table.__pg_table__}"'
+                    cols.append(c.name)
+                    vals.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
+                    types.append("__sql__")
+                    continue
                 if val is None and (c.identity or c.default_sql is not None):
                     continue
                 cols.append(c.name)
@@ -449,7 +595,64 @@ class Pool:
 
     @asynccontextmanager
     async def pipeline(self) -> AsyncGenerator[Pipeline]:
-        """Queue multiple statements and flush them in 1 PostgreSQL network round-trip."""
-        pipe = Pipeline(self)
+        """Queue multiple statements (and optional Wavefront waves) in 1 RTT per wave."""
+        pipe = Pipeline(self, self._rust)
         yield pipe
-        await pipe.flush()
+        await pipe._finish()
+
+    @asynccontextmanager
+    async def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: bool = False,
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> AsyncGenerator[Transaction]:
+        """Open a pinned PostgreSQL transaction with 0-RTT pipelined `BEGIN` and RLS settings."""
+        settings = list(local_settings.items()) if local_settings else None
+        rust_tx = await self._rust.begin(
+            isolation=isolation,
+            read_only=read_only,
+            deferrable=deferrable,
+            local_settings=settings,
+            max_savepoints=max_savepoints,
+        )
+        tx = Transaction(self, rust_tx)
+        try:
+            yield tx
+        except BaseException:
+            await rust_tx.rollback()
+            raise
+        else:
+            await rust_tx.commit()
+
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[Transaction], Awaitable[R]],
+        *,
+        max_attempts: int = 3,
+        isolation: IsolationLevel | None = None,
+        read_only: bool = False,
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> R:
+        """Run `fn(tx)` inside a transaction, retrying on SQLSTATE `40001` / `40P01`."""
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be >= 1")
+        for attempt in range(1, max_attempts + 1):
+            try:
+                async with self.transaction(
+                    isolation=isolation,
+                    read_only=read_only,
+                    deferrable=deferrable,
+                    local_settings=local_settings,
+                    max_savepoints=max_savepoints,
+                ) as tx:
+                    return await fn(tx)
+            except RetryablePgError:
+                if attempt == max_attempts:
+                    raise
+        raise AssertionError("unreachable")
