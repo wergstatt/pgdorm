@@ -18,6 +18,7 @@ from pgdorm.expr import (
     Delete,
     Insert,
     InsertMany,
+    JoinLintError,
     Merge,
     Select,
     Statement,
@@ -221,8 +222,6 @@ class PipeHandle[RetT]:
 
 
 def _should_hydrate_table(stmt: Any) -> bool:
-    if isinstance(stmt, Select):
-        return True
     return bool(getattr(stmt, "_hydrate_table", False))
 
 
@@ -245,7 +244,7 @@ class Pipeline:
         self._waves: list[Callable[[Pipeline], None]] = []
 
     @overload
-    def add[T: Table](self, stmt: Select[T]) -> PipeHandle[T]: ...
+    def add[RetT](self, stmt: Select[RetT]) -> PipeHandle[RetT]: ...
 
     @overload
     def add[RetT](
@@ -324,7 +323,7 @@ class Transaction:
         self._rust = rust_tx
 
     @overload
-    async def all[T: Table](self, stmt: Select[T]) -> list[T]: ...
+    async def all[RetT](self, stmt: Select[RetT]) -> list[RetT]: ...
 
     @overload
     async def all[RetT](
@@ -351,7 +350,7 @@ class Transaction:
         return rows_affected
 
     @overload
-    async def one[T: Table](self, stmt: Select[T]) -> T: ...
+    async def one[RetT](self, stmt: Select[RetT]) -> RetT: ...
 
     @overload
     async def one[RetT](
@@ -549,12 +548,40 @@ class Pool:
         )
 
         if isinstance(stmt, Select):
+            if stmt._allow_seq_scan_reason is None:
+                for j in stmt._joins:
+                    if j.lint_warning is not None:
+                        raise JoinLintError(j.lint_warning)
+            cols = (
+                list(stmt._columns)
+                if stmt._columns is not None
+                else [(tbl.__pg_table__, c) for c in tbl.__pg_column_order__]
+            )
+            joins_spec = (
+                [
+                    (
+                        j.kind,
+                        (
+                            "pg_temp"
+                            if j.target.__pg_temp_mode__ is not None
+                            else (j.target.__pg_schema__ or self._search_path)
+                        ),
+                        j.target.__pg_table__,
+                        list(j.using_cols) if j.using_cols is not None else None,
+                        list(j.on_pairs) if j.on_pairs is not None else None,
+                    )
+                    for j in stmt._joins
+                ]
+                if stmt._joins
+                else None
+            )
             return RustCompiledQuery.compile_select(
                 schema,
                 tbl.__pg_table__,
-                list(tbl.__pg_column_order__),
+                cols,
+                joins_spec,
                 stmt._filter._rust if stmt._filter is not None else None,
-                [(o.column, o.descending, o.nulls_last) for o in stmt._order_by]
+                [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
                 if stmt._order_by
                 else None,
                 stmt._limit,
@@ -679,12 +706,18 @@ class Pool:
         raise TypeError(f"Unsupported statement: {type(stmt)!r}")
 
     @overload
-    async def all[T: Table](self, stmt: Select[T]) -> list[T]: ...
+    async def all[RetT](self, stmt: Select[RetT]) -> list[RetT]: ...
 
     @overload
     async def all[RetT](
         self,
-        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+        stmt: (
+            Insert[Any, RetT]
+            | InsertMany[Any, RetT]
+            | Update[Any, RetT]
+            | Delete[Any, RetT]
+            | Merge[Any, Any, RetT]
+        ),
     ) -> list[RetT]: ...
 
     async def all(self, stmt: Any) -> list[Any]:
@@ -700,12 +733,18 @@ class Pool:
         return rows_affected
 
     @overload
-    async def one[T: Table](self, stmt: Select[T]) -> T: ...
+    async def one[RetT](self, stmt: Select[RetT]) -> RetT: ...
 
     @overload
     async def one[RetT](
         self,
-        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+        stmt: (
+            Insert[Any, RetT]
+            | InsertMany[Any, RetT]
+            | Update[Any, RetT]
+            | Delete[Any, RetT]
+            | Merge[Any, Any, RetT]
+        ),
     ) -> RetT: ...
 
     async def one(self, stmt: Any) -> Any:

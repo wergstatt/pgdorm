@@ -6,8 +6,9 @@ use ahash::AHasher;
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, MergeAction, MergeReturningItem,
-    MergeStmt, OnConflictAction, ReturningItem, SelectStmt, UpdateStmt,
+    DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, MergeAction,
+    MergeReturningItem, MergeStmt, OnConflictAction, ReturningItem, SelectColumn, SelectStmt,
+    UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 
@@ -80,9 +81,17 @@ impl SqlWriter {
         }
     }
 
-    fn write_expr(&mut self, expr: &Expr, parent_prec: u8) {
+    fn write_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
         match expr {
-            Expr::Column { name } => self.sql.push_str(&quote_ident(name)),
+            Expr::Column { table, name } => {
+                if qualify_tables {
+                    if let Some(t) = table {
+                        self.sql.push_str(&quote_ident(t));
+                        self.sql.push('.');
+                    }
+                }
+                self.sql.push_str(&quote_ident(name));
+            }
             Expr::Param { value, pg_type } => self.push_param(value.clone(), pg_type.clone()),
             Expr::Binary { left, op, right } => {
                 let prec = op.precedence();
@@ -90,11 +99,11 @@ impl SqlWriter {
                 if need_parens {
                     self.sql.push('(');
                 }
-                self.write_expr(left, prec);
+                self.write_expr(left, prec, qualify_tables);
                 self.sql.push(' ');
                 self.sql.push_str(op.as_sql());
                 self.sql.push(' ');
-                self.write_expr(right, prec + 1);
+                self.write_expr(right, prec + 1, qualify_tables);
                 if need_parens {
                     self.sql.push(')');
                 }
@@ -109,7 +118,7 @@ impl SqlWriter {
                 if need_parens {
                     self.sql.push('(');
                 }
-                self.write_expr(expr, prec);
+                self.write_expr(expr, prec, qualify_tables);
                 self.sql.push_str(" = ANY(");
                 let arr_ty = PgType::Array(Box::new(elem_type.clone()));
                 self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
@@ -119,16 +128,16 @@ impl SqlWriter {
                 }
             }
             Expr::IsNull(inner) => {
-                self.write_expr(inner, 4);
+                self.write_expr(inner, 4, qualify_tables);
                 self.sql.push_str(" IS NULL");
             }
             Expr::IsNotNull(inner) => {
-                self.write_expr(inner, 4);
+                self.write_expr(inner, 4, qualify_tables);
                 self.sql.push_str(" IS NOT NULL");
             }
             Expr::Not(inner) => {
                 self.sql.push_str("NOT (");
-                self.write_expr(inner, 0);
+                self.write_expr(inner, 0, qualify_tables);
                 self.sql.push(')');
             }
         }
@@ -160,16 +169,27 @@ impl SqlWriter {
     }
 }
 
-/// Compile a `SELECT` AST into canonical PostgreSQL SQL + typed bind parameters.
+fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
+    if qualify {
+        if let Some(t) = &col.table {
+            w.push_str(&quote_ident(t));
+            w.push_str(".");
+        }
+    }
+    w.push_str(&quote_ident(&col.name));
+}
+
+/// Compile a `SELECT` AST (with optional `JOIN ... USING` / `ON`) into canonical PG SQL.
 pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
+    let has_joins = !stmt.joins.is_empty();
     if stmt.columns.len() <= 3 {
         w.push_str("SELECT ");
         for (i, col) in stmt.columns.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
             }
-            w.push_str(&quote_ident(col));
+            write_select_col(&mut w, col, has_joins);
         }
     } else {
         w.push_str("SELECT\n");
@@ -178,15 +198,49 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
                 w.push_str(",\n");
             }
             w.push_str("  ");
-            w.push_str(&quote_ident(col));
+            write_select_col(&mut w, col, has_joins);
         }
     }
     w.push_str("\nFROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
 
+    for j in &stmt.joins {
+        w.push_str("\n");
+        w.push_str(j.kind.as_sql());
+        w.push_str(" ");
+        w.push_str(&qualify_table(j.schema.as_deref(), &j.table));
+        match &j.condition {
+            JoinCondition::Using(cols) => {
+                w.push_str(" USING (");
+                for (i, c) in cols.iter().enumerate() {
+                    if i > 0 {
+                        w.push_str(", ");
+                    }
+                    w.push_str(&quote_ident(c));
+                }
+                w.push_str(")");
+            }
+            JoinCondition::On(pairs) => {
+                w.push_str(" ON ");
+                for (i, (lt, lc, rt, rc)) in pairs.iter().enumerate() {
+                    if i > 0 {
+                        w.push_str(" AND ");
+                    }
+                    w.push_str(&quote_ident(lt));
+                    w.push_str(".");
+                    w.push_str(&quote_ident(lc));
+                    w.push_str(" = ");
+                    w.push_str(&quote_ident(rt));
+                    w.push_str(".");
+                    w.push_str(&quote_ident(rc));
+                }
+            }
+        }
+    }
+
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
-        w.write_expr(filter, 0);
+        w.write_expr(filter, 0, has_joins);
     }
 
     if !stmt.order_by.is_empty() {
@@ -194,6 +248,12 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
         for (i, ob) in stmt.order_by.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
+            }
+            if has_joins {
+                if let Some(t) = &ob.table {
+                    w.push_str(&quote_ident(t));
+                    w.push_str(".");
+                }
             }
             w.push_str(&quote_ident(&ob.column));
             w.push_str(if ob.descending { " DESC" } else { " ASC" });
@@ -337,7 +397,7 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
     }
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
-        w.write_expr(filter, 0);
+        w.write_expr(filter, 0, false);
     }
     w.write_returning(&stmt.returning);
     w.finish(true)
@@ -350,7 +410,7 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
-        w.write_expr(filter, 0);
+        w.write_expr(filter, 0, false);
     }
     w.write_returning(&stmt.returning);
     w.finish(true)
@@ -519,9 +579,22 @@ mod tests {
             compile_select(&SelectStmt {
                 schema: Some("public".into()),
                 table: "users".into(),
-                columns: vec!["id".into(), "email".into()],
+                columns: vec![
+                    SelectColumn {
+                        table: None,
+                        name: "id".into(),
+                    },
+                    SelectColumn {
+                        table: None,
+                        name: "email".into(),
+                    },
+                ],
+                joins: vec![],
                 filter: Some(Expr::Binary {
-                    left: Box::new(Expr::Column { name: "id".into() }),
+                    left: Box::new(Expr::Column {
+                        table: None,
+                        name: "id".into(),
+                    }),
                     op: BinOp::Eq,
                     right: Box::new(Expr::Param {
                         value: Value::Int8(id),
@@ -529,6 +602,7 @@ mod tests {
                     }),
                 }),
                 order_by: vec![OrderBy {
+                    table: None,
                     column: "id".into(),
                     descending: false,
                     nulls_last: false,

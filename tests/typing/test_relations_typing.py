@@ -1,0 +1,16 @@
+from typing import Any, assert_type
+
+import pgdorm as pg
+from tests.relations.composite.schema import Order, OrderItem
+
+
+async def verify_join_types(pool: pg.Pool) -> None:
+    q_entities = pg.select(Order).join(OrderItem, require_using=True)
+    assert_type(q_entities, pg.Select[Order])
+    orders = await pool.all(q_entities)
+    assert_type(orders, list[Order])
+
+    q_cols = q_entities.columns(Order.order_id, OrderItem.sku)
+    assert_type(q_cols, pg.Select[tuple[Any, ...]])
+    rows = await pool.all(q_cols)
+    assert_type(rows, list[tuple[Any, ...]])

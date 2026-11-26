@@ -51,6 +51,7 @@ impl BinOp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Column {
+        table: Option<String>,
         name: String,
     },
     Param {
@@ -119,16 +120,55 @@ pub struct OnConflict {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderBy {
+    pub table: Option<String>,
     pub column: String,
     pub descending: bool,
     pub nulls_last: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinKind {
+    Inner,
+    Left,
+}
+
+impl JoinKind {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            JoinKind::Inner => "INNER JOIN",
+            JoinKind::Left => "LEFT JOIN",
+        }
+    }
+}
+
+/// Join predicate: prefers PostgreSQL `USING ("col", ...)` for symmetric natural/composite keys.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JoinCondition {
+    Using(Vec<String>),
+    /// `(left_table, left_col, right_table, right_col)`
+    On(Vec<(String, String, String, String)>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinClause {
+    pub kind: JoinKind,
+    pub schema: Option<String>,
+    pub table: String,
+    pub condition: JoinCondition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectColumn {
+    pub table: Option<String>,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectStmt {
     pub schema: Option<String>,
     pub table: String,
-    pub columns: Vec<String>,
+    pub columns: Vec<SelectColumn>,
+    pub joins: Vec<JoinClause>,
     pub filter: Option<Expr>,
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
