@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from pgdorm.compile import PoolMode
 from pgdorm.pool import Pool
 from pgdorm.table import Range, Table, to_svg_erd
 from pgdorm.trace import Trace
@@ -12,7 +13,7 @@ from pgdorm.trace import Trace
 
 @dataclass(frozen=True, slots=True)
 class PgContainerInfo:
-    """Connection metadata for a running PostgreSQL test container."""
+    """Connection metadata for a running PostgreSQL (optionally via PgBouncer) test container."""
 
     major_version: int
     host: str
@@ -20,10 +21,15 @@ class PgContainerInfo:
     user: str
     password: str
     database: str
+    pgbouncer: bool = False
 
     @property
     def dsn(self) -> str:
         return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
+
+    @property
+    def pool_mode(self) -> PoolMode:
+        return "transaction" if self.pgbouncer else "direct"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +49,7 @@ class TestDB(Pool):
     __slots__ = ("schema",)
 
     def __init__(self, pool: Pool, schema: str) -> None:
-        super().__init__(pool._rust, search_path=schema)
+        super().__init__(pool._rust, search_path=schema, pool_mode=pool._pool_mode)
         self.schema = schema
 
 

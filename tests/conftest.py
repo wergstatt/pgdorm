@@ -1,13 +1,16 @@
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 from filelock import FileLock
 from testcontainers.community.postgres import PostgresContainer
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.network import Network
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
 from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension
@@ -34,6 +37,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Comma-separated PostgreSQL major versions to test against (e.g. '18' or '18,19').",
     )
     parser.addoption(
+        "--pgbouncer",
+        action="store_true",
+        default=False,
+        help="Route tests through a PgBouncer container (pool_mode=transaction, SCRAM-SHA-256).",
+    )
+    parser.addoption(
         "--update-readmes",
         action="store_true",
         default=False,
@@ -56,7 +65,12 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         )
 
 
-def _start_pg_container(pg_version: int) -> tuple[PostgresContainer, PgContainerInfo]:
+def _start_pg_container(
+    pg_version: int, *, use_pgbouncer: bool
+) -> tuple[Callable[[], None], PgContainerInfo]:
+    network: Network | None = None
+    bouncer: DockerContainer | None = None
+
     container = PostgresContainer(
         image=f"postgres:{pg_version}-alpine",
         username="postgres",
@@ -66,6 +80,12 @@ def _start_pg_container(pg_version: int) -> tuple[PostgresContainer, PgContainer
     ).with_command(
         "postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all"
     )
+
+    if use_pgbouncer:
+        network = Network()
+        network.create()
+        container = container.with_network(network).with_network_aliases("pg")
+
     container.start()
     code, output = container.exec(
         [
@@ -82,17 +102,57 @@ def _start_pg_container(pg_version: int) -> tuple[PostgresContainer, PgContainer
     )
     if code != 0:
         container.stop()
+        if network is not None:
+            network.remove()
         raise RuntimeError(f"Failed to bootstrap PG {pg_version}: {output.decode()}")
 
-    info = PgContainerInfo(
-        major_version=pg_version,
-        host=container.get_container_host_ip(),
-        port=int(container.get_exposed_port(5432)),
-        user="postgres",
-        password="pgdorm_test_password",
-        database="pgdorm",
-    )
-    return container, info
+    if use_pgbouncer:
+        assert network is not None
+        bouncer = (
+            DockerContainer("edoburu/pgbouncer:latest")
+            .with_network(network)
+            .with_exposed_ports(5432)
+            .with_env("DB_HOST", "pg")
+            .with_env("DB_PORT", "5432")
+            .with_env("DB_USER", "postgres")
+            .with_env("DB_PASSWORD", "pgdorm_test_password")
+            .with_env("DB_NAME", "pgdorm")
+            .with_env("AUTH_TYPE", "scram-sha-256")
+            .with_env("POOL_MODE", "transaction")
+            .with_env("DEFAULT_POOL_SIZE", "4")
+            .with_env("MAX_CLIENT_CONN", "100")
+            .with_env("MAX_PREPARED_STATEMENTS", "100")
+            .waiting_for(LogMessageWaitStrategy("process up"))
+        )
+        bouncer.start()
+        info = PgContainerInfo(
+            major_version=pg_version,
+            host=bouncer.get_container_host_ip(),
+            port=int(bouncer.get_exposed_port(5432)),
+            user="postgres",
+            password="pgdorm_test_password",
+            database="pgdorm",
+            pgbouncer=True,
+        )
+    else:
+        info = PgContainerInfo(
+            major_version=pg_version,
+            host=container.get_container_host_ip(),
+            port=int(container.get_exposed_port(5432)),
+            user="postgres",
+            password="pgdorm_test_password",
+            database="pgdorm",
+            pgbouncer=False,
+        )
+
+    def _stop() -> None:
+        if bouncer is not None:
+            bouncer.stop()
+        container.stop()
+        if network is not None:
+            network.remove()
+
+    return _stop, info
 
 
 @pytest.fixture(scope="session")
@@ -101,22 +161,24 @@ def pg_info(
     tmp_path_factory: pytest.TempPathFactory,
     request: pytest.FixtureRequest,
 ) -> Iterator[PgContainerInfo]:
-    """Start exactly ONE PG container per major version, even under `pytest -n auto` xdist."""
+    """Start ONE PG (+ optional PgBouncer) container per major version, even under xdist."""
+    use_pgbouncer = bool(request.config.getoption("--pgbouncer"))
     worker_id = getattr(request.config, "workerinput", {}).get("workerid", "master")
     if worker_id == "master":
-        container, info = _start_pg_container(pg_version)
+        stop_fn, info = _start_pg_container(pg_version, use_pgbouncer=use_pgbouncer)
         try:
             yield info
         finally:
-            container.stop()
+            stop_fn()
         return
 
     # Under pytest-xdist, coordinate via FileLock + refcount in shared parent tmp dir so
-    # all workers share one single PostgreSQL container with isolated per-test schemas.
+    # all workers share one single PostgreSQL (+ optional PgBouncer) stack.
     shared_dir: Path = tmp_path_factory.getbasetemp().parent
-    lock = FileLock(str(shared_dir / f"pg_{pg_version}.lock"))
-    state_file = shared_dir / f"pg_{pg_version}.json"
-    owner_container: PostgresContainer | None = None
+    suffix = "pgbouncer" if use_pgbouncer else "direct"
+    lock = FileLock(str(shared_dir / f"pg_{pg_version}_{suffix}.lock"))
+    state_file = shared_dir / f"pg_{pg_version}_{suffix}.json"
+    owner_stop: Callable[[], None] | None = None
 
     with lock:
         if state_file.is_file():
@@ -125,7 +187,7 @@ def pg_info(
             state_file.write_text(json.dumps(state))
             info = PgContainerInfo(**state["info"])
         else:
-            owner_container, info = _start_pg_container(pg_version)
+            owner_stop, info = _start_pg_container(pg_version, use_pgbouncer=use_pgbouncer)
             state_file.write_text(
                 json.dumps(
                     {
@@ -137,6 +199,7 @@ def pg_info(
                             "user": info.user,
                             "password": info.password,
                             "database": info.database,
+                            "pgbouncer": info.pgbouncer,
                         },
                     }
                 )
@@ -151,24 +214,28 @@ def pg_info(
             state_file.write_text(json.dumps(state))
             remaining = state["refs"]
 
-        if owner_container is not None:
-            # Wait briefly for sibling workers to finish before stopping the shared container
+        if owner_stop is not None:
             deadline = time.monotonic() + 30.0
             while remaining > 0 and time.monotonic() < deadline:
                 time.sleep(0.05)
                 with lock:
                     remaining = json.loads(state_file.read_text())["refs"]
-            owner_container.stop()
+            owner_stop()
 
 
 @pytest.fixture
 async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
     """Per-test `TestDB` pinned to its own isolated PostgreSQL schema (parallel-safe!)."""
     schema_name = f"t_{uuid.uuid4().hex[:12]}"
-    admin = await pg.Pool.connect(pg_info.dsn, max_size=1)
+    admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
     schema_id = pg.ident(schema_name)
     await admin.execute_raw(t"CREATE SCHEMA {schema_id}")
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=4, search_path=schema_name)
+    pool = await pg.Pool.connect(
+        pg_info.dsn,
+        max_size=4,
+        search_path=schema_name,
+        pool_mode=pg_info.pool_mode,
+    )
     try:
         yield TestDB(pool, schema_name)
     finally:

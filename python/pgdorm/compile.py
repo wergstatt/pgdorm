@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.columns import Col
@@ -18,6 +18,8 @@ from pgdorm.queries import (
 from pgdorm.sql import quote_ident
 from pgdorm.table import Table
 
+PoolMode = Literal["direct", "transaction"]
+
 
 def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
     if tbl.__pg_temp_mode__ is not None:
@@ -30,11 +32,18 @@ def compile_stage_batch[T: Table](
     rows: Sequence[T],
     *,
     search_path: str | None = None,
+    pool_mode: PoolMode = "direct",
     index_on: Sequence[Col[Any]] = (),
     analyze: bool = True,
 ) -> list[RustCompiledQuery]:
     if table.__pg_temp_mode__ is None:
         raise ValueError(f"{table.__name__} must be declared with `temp=True` to use stage()")
+    if pool_mode == "transaction" and table.__pg_temp_mode__ == "delete_rows":
+        raise ValueError(
+            f"{table.__name__} uses `on_commit='delete_rows'`, which is incompatible with "
+            "pool_mode='transaction' (PgBouncer can swap backend connections between "
+            "transactions). Declare the staging table with `on_commit='drop'` instead."
+        )
     init_key = f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ == "delete_rows" else None
     batch = RustCompiledQuery.compile_temp_ddl(table._to_ir_spec(), temp_init_key=init_key)
     if rows:

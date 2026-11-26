@@ -7,7 +7,8 @@
 - **1-RTT & O(1) `pg_stat_statements` invariants**:
   - Always emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`).
   - Always bulk-insert via `UNNEST(...) WITH ORDINALITY ORDER BY u.ord`.
-  - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)` (RLS), `pg_temp` staging (`ON COMMIT DELETE ROWS` with per-connection init tracking), and `COMMIT` into single-`Sync` pipelines.
+  - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)` (RLS), `pg_temp` staging (`ON COMMIT DELETE ROWS` with per-connection init tracking on direct pools, `ON COMMIT DROP` on transaction poolers), and `COMMIT` into single-`Sync` pipelines.
+  - **PgBouncer / transaction-pooling hygiene**: `Pool.connect(..., pool_mode="transaction")` omits startup `options` (`08P01`), fails loudly if a staging table uses `on_commit="delete_rows"`, and supports `prepared_statements=False` (unnamed `""` statements) for `max_prepared_statements = 0` proxies.
   - Send `Execute { max_rows: 0 }` (preserves PG parallel query workers) and eager `Close(Portal)` before `Sync`.
 - **Schema & Join Defaults**:
   - `auto_index_fk = True` by default with leftmost-prefix deduplication against PK/UNIQUE/explicit indexes.
@@ -27,7 +28,7 @@
 - **Artifacts per spec**: `schema.py`, `test_*.py`, `syrupy` `pg_snapshot` (`__snapshots__/`), plus auto-generated, drift-checked `README.md` + pure-Rust `schema.svg` (`--update-readmes` / `--check-readmes`).
 - **Explicit invariants**: Never hide RTT counts (`assert tr.rtts == 1`) or planner index checks (`plan.assert_uses_index(...)` with `disable_seqscan=True`) solely inside snapshots.
 - **Single-container parallel isolation**:
-  - Default local runs target **Python 3.14 × PostgreSQL 18** (`--pg=18`). Pass `--pg=18,19` only when verifying PG 19 features or in CI.
+  - Default local runs target **Python 3.14 × PostgreSQL 18** (`--pg=18`). Pass `--pg=18,19` for PG 19 verification and `--pgbouncer` to run the suite through PgBouncer (`pool_mode=transaction`, SCRAM-SHA-256).
   - Every test gets its own `t_<hex>` schema (so real `COMMIT`, `SAVEPOINT`, and pools work cleanly). Under `pytest -n 4`, workers coordinate via `FileLock` to share **one** PostgreSQL container.
   - Never mutate global cluster state inside individual tests (no `pg_stat_statements_reset()`, no per-test `CREATE ROLE`; put shared roles/extensions in `tests/conftest.py` bootstrap).
 

@@ -2,6 +2,26 @@
 
 use crate::error::WireError;
 
+/// Connection pooling mode governing session-state assumptions (e.g. direct PG vs PgBouncer).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PoolMode {
+    /// Direct PostgreSQL or session-level pooling (startup `options` & `ON COMMIT DELETE ROWS` allowed).
+    #[default]
+    Direct,
+    /// Transaction-level pooler (e.g. PgBouncer `pool_mode = transaction`): omits startup `options`
+    /// and disallows cross-transaction temp-table caching.
+    Transaction,
+}
+
+impl PoolMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            PoolMode::Direct => "direct",
+            PoolMode::Transaction => "transaction",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PgConfig {
     pub host: String,
@@ -10,6 +30,8 @@ pub struct PgConfig {
     pub password: String,
     pub database: String,
     pub search_path: Option<String>,
+    pub pool_mode: PoolMode,
+    pub prepared_statements: bool,
 }
 
 impl PgConfig {
@@ -53,7 +75,19 @@ impl PgConfig {
             password,
             database,
             search_path,
+            pool_mode: PoolMode::Direct,
+            prepared_statements: true,
         })
+    }
+
+    pub const fn with_pool_mode(mut self, pool_mode: PoolMode) -> Self {
+        self.pool_mode = pool_mode;
+        self
+    }
+
+    pub const fn with_prepared_statements(mut self, enabled: bool) -> Self {
+        self.prepared_statements = enabled;
+        self
     }
 
     pub fn addr(&self) -> String {
