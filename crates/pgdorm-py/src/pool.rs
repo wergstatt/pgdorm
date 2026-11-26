@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::{
-    compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_select,
-    compile_update, BinOp, CompiledQuery, DeleteStmt, Expr, InsertManyStmt, InsertStmt,
-    InsertValue, LockMode, OnConflict, OnConflictAction, OrderBy, ReturningItem, SelectStmt,
-    UpdateStmt,
+    compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_raw,
+    compile_select, compile_update, BinOp, CompiledQuery, DeleteStmt, Expr, InsertManyStmt,
+    InsertStmt, InsertValue, LockMode, OnConflict, OnConflictAction, OrderBy, ReturningItem,
+    SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::{
     to_svg_erd, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
@@ -32,7 +32,7 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
 }
 
 /// Rust-owned expression handle wrapped by Python's `Expr` DSL.
-#[pyclass(name = "RustExpr", frozen)]
+#[pyclass(name = "RustExpr", frozen, from_py_object)]
 #[derive(Clone)]
 pub struct PyExpr {
     pub inner: Expr,
@@ -122,7 +122,7 @@ impl PyExpr {
 }
 
 /// Immutable compiled PostgreSQL statement handle (canonical SQL + binary binds + ShapeHash).
-#[pyclass(name = "RustCompiledQuery", frozen)]
+#[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
 #[derive(Clone)]
 pub struct PyCompiledQuery {
     pub inner: CompiledQuery,
@@ -284,7 +284,7 @@ impl PyCompiledQuery {
         let mut parsed_arrays: Vec<Vec<Value>> = Vec::with_capacity(column_arrays.len());
         for (ty_str, py_col) in column_types.iter().zip(column_arrays.iter()) {
             let ty = parse_pg_type(ty_str)?;
-            let py_list = py_col.downcast::<PyList>()?;
+            let py_list = py_col.cast::<PyList>()?;
             let mut vals = Vec::with_capacity(py_list.len());
             for item in py_list.iter() {
                 vals.push(py_to_value(&item, &ty)?);
@@ -362,10 +362,35 @@ impl PyCompiledQuery {
             }),
         })
     }
+
+    #[staticmethod]
+    #[pyo3(signature = (sql, values, value_types, cache_prepared=true))]
+    fn compile_raw(
+        sql: String,
+        values: &Bound<'_, PyList>,
+        value_types: Vec<String>,
+        cache_prepared: bool,
+    ) -> PyResult<Self> {
+        if values.len() != value_types.len() {
+            return Err(PyValueError::new_err(
+                "values and value_types length mismatch",
+            ));
+        }
+        let mut params = Vec::with_capacity(values.len());
+        let mut param_types = Vec::with_capacity(value_types.len());
+        for (py_val, ty_str) in values.iter().zip(value_types.iter()) {
+            let ty = parse_pg_type(ty_str)?;
+            params.push(py_to_value(&py_val, &ty)?);
+            param_types.push(ty);
+        }
+        Ok(Self {
+            inner: compile_raw(sql, params, param_types, cache_prepared),
+        })
+    }
 }
 
 /// Rust-backed trace collector recording exact PG wire flush events (RTTs).
-#[pyclass(name = "RustTraceRecorder")]
+#[pyclass(name = "RustTraceRecorder", from_py_object)]
 #[derive(Clone)]
 pub struct PyTraceRecorder {
     pub inner: TraceRecorder,
@@ -380,7 +405,7 @@ impl PyTraceRecorder {
         }
     }
 
-    fn snapshot(&self, py: Python<'_>) -> PyResult<PyObject> {
+    fn snapshot(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let events = self.inner.snapshot();
         let py_events = PyList::empty(py);
         for ev in events {
@@ -416,7 +441,7 @@ impl PyTraceRecorder {
 pub fn render_svg_erd(table_specs: &Bound<'_, PyList>) -> PyResult<String> {
     let mut defs = Vec::with_capacity(table_specs.len());
     for item in table_specs.iter() {
-        let d = item.downcast::<PyDict>()?;
+        let d = item.cast::<PyDict>()?;
         defs.push(parse_table_def(d)?);
     }
     Ok(to_svg_erd(&defs))
@@ -434,12 +459,12 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
     let py_cols = spec
         .get_item("columns")?
         .ok_or_else(|| PyValueError::new_err("table spec missing 'columns'"))?;
-    for item in py_cols.downcast::<PyList>()?.iter() {
-        let d = item.downcast::<PyDict>()?;
+    for item in py_cols.cast::<PyList>()?.iter() {
+        let d = item.cast::<PyDict>()?;
         let pg_type_str: String = d.get_item("pg_type")?.unwrap().extract()?;
         let generated = match d.get_item("generated")? {
             Some(g) if !g.is_none() => {
-                let gd = g.downcast::<PyDict>()?;
+                let gd = g.cast::<PyDict>()?;
                 Some(GeneratedCol {
                     expr_sql: gd.get_item("expr_sql")?.unwrap().extract()?,
                     stored: gd.get_item("stored")?.unwrap().extract()?,
@@ -461,8 +486,8 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
 
     let mut foreign_keys = Vec::new();
     if let Some(py_fks) = spec.get_item("foreign_keys")? {
-        for item in py_fks.downcast::<PyList>()?.iter() {
-            let d = item.downcast::<PyDict>()?;
+        for item in py_fks.cast::<PyList>()?.iter() {
+            let d = item.cast::<PyDict>()?;
             let on_delete_str: Option<String> =
                 d.get_item("on_delete")?.and_then(|v| v.extract().ok());
             let on_delete = match on_delete_str.as_deref() {
@@ -493,8 +518,8 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
 
     let mut indexes = Vec::new();
     if let Some(py_idxs) = spec.get_item("indexes")? {
-        for item in py_idxs.downcast::<PyList>()?.iter() {
-            let d = item.downcast::<PyDict>()?;
+        for item in py_idxs.cast::<PyList>()?.iter() {
+            let d = item.cast::<PyDict>()?;
             indexes.push(IndexDef {
                 name: d.get_item("name")?.unwrap().extract()?,
                 columns: d.get_item("columns")?.unwrap().extract()?,
@@ -510,8 +535,8 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
 
     let mut temporal_constraints = Vec::new();
     if let Some(py_tcs) = spec.get_item("temporal_constraints")? {
-        for item in py_tcs.downcast::<PyList>()?.iter() {
-            let d = item.downcast::<PyDict>()?;
+        for item in py_tcs.cast::<PyList>()?.iter() {
+            let d = item.cast::<PyDict>()?;
             temporal_constraints.push(TemporalConstraint {
                 name: d.get_item("name")?.and_then(|v| v.extract().ok()),
                 columns: d.get_item("columns")?.unwrap().extract()?,
@@ -563,6 +588,10 @@ impl PyPool {
     #[getter]
     fn is_pg19(&self) -> bool {
         self.inner.capabilities().is_pg19_or_newer()
+    }
+
+    fn close(&self) {
+        self.inner.close();
     }
 
     #[pyo3(signature = (recorder=None))]
@@ -625,7 +654,7 @@ impl PyPool {
                 .query_pipeline(&compiled)
                 .await
                 .map_err(wire_err_to_py)?;
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let out = PyList::empty(py);
                 for res in results {
                     out.append(hydrate_query_result_with_py(py, res)?)?;
@@ -737,7 +766,7 @@ impl PyTx {
                 .query_pipeline(&compiled, commit)
                 .await
                 .map_err(wire_err_to_py)?;
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 let out = PyList::empty(py);
                 for res in results {
                     out.append(hydrate_query_result_with_py(py, res)?)?;
@@ -804,14 +833,14 @@ impl PyTx {
     }
 }
 
-fn hydrate_query_result(res: pgdorm_wire::QueryResult) -> PyResult<PyObject> {
-    Python::with_gil(|py| hydrate_query_result_with_py(py, res))
+fn hydrate_query_result(res: pgdorm_wire::QueryResult) -> PyResult<Py<PyAny>> {
+    Python::attach(|py| hydrate_query_result_with_py(py, res))
 }
 
 fn hydrate_query_result_with_py(
     py: Python<'_>,
     res: pgdorm_wire::QueryResult,
-) -> PyResult<PyObject> {
+) -> PyResult<Py<PyAny>> {
     let mut py_rows = Vec::with_capacity(res.rows.len());
     let ncols = res.columns.len();
     for row in &res.rows {

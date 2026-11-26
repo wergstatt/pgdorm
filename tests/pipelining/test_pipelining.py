@@ -1,7 +1,3 @@
-"""Executable spec: 1-RTT transactional pipelining, currval, Wavefront, RLS, & savepoints."""
-
-from __future__ import annotations
-
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -27,27 +23,27 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
 
     # Enable real PostgreSQL Row-Level Security scoped to `app.tenant_id`!
     # Superusers bypass RLS even with FORCE, so create a NOBYPASSRLS role for real enforcement.
+    schema_id = pg.ident(pg_db.schema)
+    await pg_db.execute_raw(t"""
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
+                CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+            END IF;
+        END $$
+    """)
+    await pg_db.execute_raw(t"GRANT USAGE ON SCHEMA {schema_id} TO pgdorm_rls_user")
+    await pg_db.execute_raw(t"GRANT ALL ON ALL TABLES IN SCHEMA {schema_id} TO pgdorm_rls_user")
     await pg_db.execute_raw(
-        "DO $$ BEGIN "
-        "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN "
-        "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS; "
-        "END IF; "
-        "END $$"
+        t"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema_id} TO pgdorm_rls_user"
     )
-    await pg_db.execute_raw(f'GRANT USAGE ON SCHEMA "{pg_db.schema}" TO pgdorm_rls_user')
-    await pg_db.execute_raw(
-        f'GRANT ALL ON ALL TABLES IN SCHEMA "{pg_db.schema}" TO pgdorm_rls_user'
-    )
-    await pg_db.execute_raw(
-        f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{pg_db.schema}" TO pgdorm_rls_user'
-    )
-    await pg_db.execute_raw(f'ALTER TABLE "{pg_db.schema}"."accounts" ENABLE ROW LEVEL SECURITY')
-    await pg_db.execute_raw(f'ALTER TABLE "{pg_db.schema}"."accounts" FORCE ROW LEVEL SECURITY')
-    await pg_db.execute_raw(
-        f'CREATE POLICY tenant_isolation ON "{pg_db.schema}"."accounts" '
-        "USING (tenant_id = current_setting('app.tenant_id', true)) "
-        "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
-    )
+    await pg_db.execute_raw(t"ALTER TABLE {Account} ENABLE ROW LEVEL SECURITY")
+    await pg_db.execute_raw(t"ALTER TABLE {Account} FORCE ROW LEVEL SECURITY")
+    await pg_db.execute_raw(t"""
+        CREATE POLICY tenant_isolation ON {Account}
+        USING (tenant_id = current_setting('app.tenant_id', true))
+        WITH CHECK (tenant_id = current_setting('app.tenant_id', true))
+    """)
 
     # BEGIN + SELECT set_config('app.tenant_id', 'acme', true) + INSERT parent +
     # INSERT child (via currval) + INSERT audit (client UUIDv7) + COMMIT = 1 SINGLE RTT!
@@ -261,23 +257,28 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         )
         assert len(found) == batch_size
 
-    # Verify O(1) queryid cardinality in PostgreSQL's real `pg_stat_statements` view!
+    # Verify O(1) queryid cardinality in PostgreSQL's real `pg_stat_statements` view
+    # using PEP 750 t"..." template strings with binary `$1` parameters (zero SQL injection!)
     rel = f'"{pg_db.schema}"."ledger_entries"'
-    ins_stats = await pg_db.query_raw(
-        "SELECT queryid, calls FROM pg_stat_statements "
-        f"WHERE query LIKE 'INSERT INTO {rel}%' "
-        "AND query LIKE '%unnest%' "
-        "AND query NOT LIKE '%pg_stat_statements%'"
-    )
+    ins_pattern = f"INSERT INTO {rel}%"
+    sel_pattern = f"SELECT%FROM {rel}%"
+    ins_stats = await pg_db.query_raw(t"""
+        SELECT queryid, calls
+        FROM pg_stat_statements
+        WHERE query LIKE {ins_pattern}
+          AND query LIKE '%unnest%'
+          AND query NOT LIKE '%pg_stat_statements%'
+    """)
     assert len(ins_stats) == 1, f"Expected O(1) queryid for UNNEST insert_many, got {ins_stats}"
     assert ins_stats[0][1] == 3
 
-    sel_stats = await pg_db.query_raw(
-        "SELECT queryid, calls FROM pg_stat_statements "
-        f"WHERE query LIKE 'SELECT%FROM {rel}%' "
-        "AND query LIKE '%= ANY%' "
-        "AND query NOT LIKE '%pg_stat_statements%'"
-    )
+    sel_stats = await pg_db.query_raw(t"""
+        SELECT queryid, calls
+        FROM pg_stat_statements
+        WHERE query LIKE {sel_pattern}
+          AND query LIKE '%= ANY%'
+          AND query NOT LIKE '%pg_stat_statements%'
+    """)
     assert len(sel_stats) == 1, f"Expected O(1) queryid for = ANY($1) select, got {sel_stats}"
     assert sel_stats[0][1] == 3
 

@@ -1,7 +1,3 @@
-"""Quickstart domain schema: `User` and `Post` with pure Python types and auto-indexed FK."""
-
-from __future__ import annotations
-
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated

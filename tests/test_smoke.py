@@ -1,7 +1,3 @@
-"""Smoke tests verifying the PyO3 Rust extension and PostgreSQL 18+ test container."""
-
-from __future__ import annotations
-
 from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg

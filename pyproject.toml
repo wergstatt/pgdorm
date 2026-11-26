@@ -6,16 +6,18 @@ build-backend = "maturin"
 name = "pgdorm"
 version = "0.1.0"
 description = "A 100%-PostgreSQL (18+) Python ORM powered by Rust, PyO3, wire pipelining, and Arrow."
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = []
 
 [dependency-groups]
 dev = [
+    "filelock>=3.16",
     "maturin>=1.7,<2.0",
     "pre-commit>=4.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "pytest-cov>=6.0",
+    "pytest-xdist>=3.6",
     "ruff>=0.9",
     "syrupy>=4.8",
     "testcontainers[postgres]>=4.9",
@@ -30,7 +32,7 @@ features = ["pyo3/extension-module"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py314"
 src = ["python", "tests"]
 
 [tool.ruff.lint]

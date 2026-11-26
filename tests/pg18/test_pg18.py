@@ -1,7 +1,3 @@
-"""PG 18 executable spec: uuidv7(), VIRTUAL generated cols, RETURNING OLD/NEW, & temporal PKs."""
-
-from __future__ import annotations
-
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path

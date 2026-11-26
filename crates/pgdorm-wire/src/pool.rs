@@ -71,6 +71,11 @@ impl PgPool {
         self.inner.capabilities
     }
 
+    pub fn close(&self) {
+        self.inner.permits.close();
+        self.inner.idle.lock().clear();
+    }
+
     /// Attach or detach a `TraceRecorder` for exact RTT & SQL statement tracing.
     pub fn set_observer(&self, observer: Option<TraceRecorder>) -> Option<TraceRecorder> {
         std::mem::replace(&mut *self.inner.observer.lock(), observer)

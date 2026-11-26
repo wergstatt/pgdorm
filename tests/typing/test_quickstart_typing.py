@@ -1,7 +1,3 @@
-"""Static typing verification specs checked by `ty`."""
-
-from __future__ import annotations
-
 from datetime import datetime
 from decimal import Decimal
 from typing import assert_type

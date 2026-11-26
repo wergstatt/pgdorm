@@ -1,7 +1,3 @@
-"""PostgreSQL 19 executable spec: `ON CONFLICT DO SELECT` (and clean PG 18 capability guard)."""
-
-from __future__ import annotations
-
 from typing import Any
 
 import pytest
