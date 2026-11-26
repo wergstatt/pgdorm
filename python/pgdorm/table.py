@@ -22,7 +22,7 @@ from typing import (
 )
 from uuid import UUID
 
-from pgdorm._pgdorm import RustExpr, render_mermaid_erd
+from pgdorm._pgdorm import RustExpr, render_svg_erd
 from pgdorm.expr import Expr, OrderSpec, _coerce_rhs
 
 _UNSET: Any = object()
@@ -447,6 +447,6 @@ class Table:
         )
 
 
-def to_mermaid_erd(*tables: type[Table]) -> str:
-    """Render a compact GitHub-ready Mermaid `erDiagram` directly from `pgdorm-ir`."""
-    return render_mermaid_erd([t._to_ir_spec() for t in tables])
+def to_svg_erd(*tables: type[Table]) -> str:
+    """Render a crisp, GitLab/GitHub-native SVG ERD directly from `pgdorm-ir`."""
+    return render_svg_erd([t._to_ir_spec() for t in tables])

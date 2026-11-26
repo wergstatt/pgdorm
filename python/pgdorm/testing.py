@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from pgdorm.pool import Pool, Trace
-from pgdorm.table import Table, to_mermaid_erd
+from pgdorm.table import Table, to_svg_erd
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,9 +143,10 @@ def render_scenario_readme(
     records: list[SpecRecord],
     schema_file: str = "schema.py",
     test_file: str,
-) -> str:
-    """Render a crisp, visually scannable GitHub README with Mermaid ERD + SQL/RTT/Plan table."""
-    erd = to_mermaid_erd(*tables)
+    svg_file: str = "schema.svg",
+) -> tuple[str, str]:
+    """Render `(readme_markdown, schema_svg)` with a pure-Rust SVG ERD + SQL/RTT/Plan table."""
+    svg = to_svg_erd(*tables)
     lines = [
         f"# {title}",
         "",
@@ -155,7 +156,7 @@ def render_scenario_readme(
         "",
         "## Schema",
         "",
-        erd.rstrip(),
+        f"![Schema ERD](./{svg_file})",
         "",
         "## Verified Queries, Round-Trips & PostgreSQL 18 Plans",
         "",
@@ -167,18 +168,33 @@ def render_scenario_readme(
         plan_esc = rec.plan_summary.replace("|", "\\|")
         lines.append(f"| `{rec.test_name}` | **{rec.rtts}** | `{sql_esc}` | `{plan_esc}` |")
     lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines), svg
 
 
-def write_or_check_readme(path: Path, content: str, *, update: bool, check: bool) -> None:
-    """Update README on `--update-readmes` or assert zero drift on `--check-readmes`."""
-    if update:
-        path.write_text(content, encoding="utf-8")
-    elif check:
-        if not path.exists():
-            raise AssertionError(f"Missing generated README: {path} (run pytest --update-readmes)")
-        actual = path.read_text(encoding="utf-8")
-        if actual != content:
-            raise AssertionError(
-                f"README drift detected in {path}. Run `uv run pytest --update-readmes` to sync."
-            )
+def write_or_check_readme(
+    readme_path: Path,
+    content: str,
+    *,
+    svg_content: str | None = None,
+    svg_name: str = "schema.svg",
+    update: bool,
+    check: bool,
+) -> None:
+    """Update README + SVG on `--update-readmes` or assert zero drift on `--check-readmes`."""
+    targets: list[tuple[Path, str]] = [(readme_path, content)]
+    if svg_content is not None:
+        targets.append((readme_path.with_name(svg_name), svg_content))
+
+    for path, expected in targets:
+        if update:
+            path.write_text(expected, encoding="utf-8")
+        elif check:
+            if not path.exists():
+                raise AssertionError(
+                    f"Missing generated artifact: {path} (run pytest --update-readmes)"
+                )
+            actual = path.read_text(encoding="utf-8")
+            if actual != expected:
+                raise AssertionError(
+                    f"Artifact drift detected in {path}. Run `uv run pytest --update-readmes`."
+                )

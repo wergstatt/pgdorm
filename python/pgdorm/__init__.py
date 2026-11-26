@@ -27,7 +27,7 @@ from pgdorm.table import (
     identity,
     now,
     pk,
-    to_mermaid_erd,
+    to_svg_erd,
 )
 
 __all__ = [
@@ -59,7 +59,7 @@ __all__ = [
     "now",
     "pk",
     "select",
-    "to_mermaid_erd",
+    "to_svg_erd",
     "update",
 ]
 __version__ = engine_version()

@@ -5,7 +5,7 @@ mod pool;
 
 use pyo3::prelude::*;
 
-use crate::pool::{render_mermaid_erd, PyCompiledQuery, PyExpr, PyPool, PyTraceRecorder};
+use crate::pool::{render_svg_erd, PyCompiledQuery, PyExpr, PyPool, PyTraceRecorder};
 
 #[pyfunction]
 fn engine_version() -> &'static str {
@@ -21,7 +21,7 @@ fn min_postgres_version() -> u32 {
 fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;
-    m.add_function(wrap_pyfunction!(render_mermaid_erd, m)?)?;
+    m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
     m.add_class::<PyPool>()?;
     m.add_class::<PyExpr>()?;
     m.add_class::<PyCompiledQuery>()?;
