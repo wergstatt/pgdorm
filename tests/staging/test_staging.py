@@ -16,8 +16,10 @@ from tests.staging.schema import Product, ProductDropStage, ProductStage
 
 
 async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
-    pg_db: TestDB, pg_snapshot: Any
+    pg_db: TestDB, pg_info: PgContainerInfo, pg_snapshot: Any
 ) -> None:
+    if pg_info.pgbouncer:
+        pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
     await pg_db.create_all(Product)
 
     merge_stmt = (

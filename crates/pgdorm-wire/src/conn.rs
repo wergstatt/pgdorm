@@ -18,7 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::codec::encode_value;
-use crate::config::PgConfig;
+use crate::config::{PgConfig, PoolMode};
 use crate::error::WireError;
 use crate::observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
@@ -42,6 +42,8 @@ pub struct PgConn {
     initialized_temp_tables: HashSet<String>,
     /// Last PostgreSQL `ReadyForQuery` transaction status byte: `b'I'` idle, `b'T'` in tx, `b'E'` failed tx.
     tx_status: u8,
+    pool_mode: PoolMode,
+    prepared_statements: bool,
 }
 
 impl PgConn {
@@ -59,6 +61,8 @@ impl PgConn {
             bytes_read_counter: 0,
             initialized_temp_tables: HashSet::new(),
             tx_status: b'I',
+            pool_mode: config.pool_mode,
+            prepared_statements: config.prepared_statements,
         };
         conn.startup(config).await?;
         Ok(conn)
@@ -66,6 +70,14 @@ impl PgConn {
 
     pub const fn capabilities(&self) -> PgCapabilities {
         self.capabilities
+    }
+
+    pub const fn pool_mode(&self) -> PoolMode {
+        self.pool_mode
+    }
+
+    pub const fn prepared_statements(&self) -> bool {
+        self.prepared_statements
     }
 
     pub const fn tx_status(&self) -> u8 {
@@ -91,8 +103,12 @@ impl PgConn {
             ("client_encoding", "UTF8".to_string()),
             ("TimeZone", "UTC".to_string()),
         ];
-        if let Some(sp) = &config.search_path {
-            params.push(("options", format!("-c search_path=\"{sp}\",public")));
+        // PgBouncer rejects startup `options` by default (08P01); in transaction-pooling mode,
+        // pgdorm relies on explicit schema qualification in compiled SQL instead.
+        if self.pool_mode == PoolMode::Direct {
+            if let Some(sp) = &config.search_path {
+                params.push(("options", format!("-c search_path=\"{sp}\",public")));
+            }
         }
 
         self.write_buf.clear();
@@ -248,7 +264,7 @@ impl PgConn {
             }
         }
 
-        match self.exec_pipeline_once(queries, observer).await {
+        match self.exec_pipeline_once(queries, observer, false).await {
             Ok(res) => Ok(res),
             Err(err) if err.is_stale_plan() => {
                 let is_deallocated_all = matches!(
@@ -263,7 +279,7 @@ impl PgConn {
                     }
                 } else {
                     for q in queries {
-                        if q.is_safe_to_cache_prepared {
+                        if self.prepared_statements && q.is_safe_to_cache_prepared {
                             let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
                             if let Some(old) = self.stmt_cache.pop(&(q.shape_hash, oids)) {
                                 if self.is_idle() {
@@ -275,7 +291,15 @@ impl PgConn {
                     }
                 }
                 if evicted && self.is_idle() {
-                    return self.exec_pipeline_once(queries, observer).await;
+                    // PgBouncer 1.21+ deduplicates named prepared statements by SQL text on the
+                    // backend, so re-parsing a new named statement still hits PgBouncer's stale
+                    // `PGBOUNCER_N` plan after `0A000`. Retrying via the unnamed statement `""`
+                    // forces PostgreSQL to re-plan cleanly!
+                    let force_unnamed =
+                        self.pool_mode == PoolMode::Transaction && !is_deallocated_all;
+                    return self
+                        .exec_pipeline_once(queries, observer, force_unnamed)
+                        .await;
                 }
                 Err(err)
             }
@@ -287,6 +311,7 @@ impl PgConn {
         &mut self,
         queries: &[CompiledQuery],
         observer: Option<&TraceRecorder>,
+        force_unnamed: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
         struct PendingStmt {
             sql: String,
@@ -308,12 +333,14 @@ impl PgConn {
             let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
             let cache_key = (query.shape_hash, param_oids.clone());
 
-            let cached = if query.is_safe_to_cache_prepared {
+            let cacheable =
+                !force_unnamed && self.prepared_statements && query.is_safe_to_cache_prepared;
+            let cached = if cacheable {
                 self.stmt_cache.get(&cache_key).cloned()
             } else {
                 None
             };
-            let in_batch = if cached.is_none() && query.is_safe_to_cache_prepared {
+            let in_batch = if cached.is_none() && cacheable {
                 batch_parsed
                     .iter()
                     .find(|(k, _)| k == &cache_key)
@@ -326,7 +353,7 @@ impl PgConn {
                 (entry.name, false, Some(entry.columns))
             } else if let Some(name) = in_batch {
                 (name, false, None)
-            } else if query.is_safe_to_cache_prepared {
+            } else if cacheable {
                 if self.stmt_cache.len() + batch_parsed.len() >= STMT_CACHE_CAPACITY {
                     if let Some((_, old)) = self.stmt_cache.pop_lru() {
                         frontend::close(b'S', &old.name, &mut self.write_buf)?;
@@ -380,7 +407,7 @@ impl PgConn {
                 cache_key,
                 stmt_name,
                 need_parse,
-                cacheable: query.is_safe_to_cache_prepared,
+                cacheable,
                 cached_columns,
             });
         }

@@ -29,7 +29,7 @@ from pgdorm.expr import (
 )
 from pgdorm.joins import JoinLintError
 from pgdorm.pipeline import PipeHandle, Pipeline
-from pgdorm.pool import IsolationLevel, Pool, Transaction
+from pgdorm.pool import IsolationLevel, Pool, PoolMode, Transaction
 from pgdorm.queries import (
     Delete,
     Insert,
@@ -86,6 +86,7 @@ __all__ = [
     "PipeHandle",
     "Pipeline",
     "Pool",
+    "PoolMode",
     "PrimaryKey",
     "Range",
     "RawFragment",

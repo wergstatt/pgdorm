@@ -19,7 +19,9 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
 ) -> None:
     await pg_db.create_all(Account)
 
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
     try:
         # 5-statement pipeline inside tx where stmt #3 violates UNIQUE(code) (SQLSTATE 23505)
         with pytest.raises(RuntimeError, match="23505"):
@@ -46,7 +48,9 @@ async def test_duplicate_cold_statements_in_single_pipeline(
 ) -> None:
     await pg_db.create_all(Account)
 
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
     try:
         async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as p:
             h1 = p.add(
@@ -74,7 +78,9 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
     await pg_db.create_all(Account)
     await pg_db.execute(pg.insert(Account).values(Account(code="S1", balance=42)))
 
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
     try:
         q = pg.select(Account).where(Account.code == "S1").tag("wire.stale_plan_select")
 
@@ -86,10 +92,12 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         assert second.balance == 42
         assert tr_warm.statements[0].prepared_hit is True
 
-        # 2. DEALLOCATE ALL triggers SQLSTATE 26000 -> transparent cache clear & auto-retry!
-        await pool.execute_raw(t"DEALLOCATE ALL")
-        after_dealloc = await pool.one(q)
-        assert after_dealloc.code == "S1" and after_dealloc.balance == 42
+        # 2. DEALLOCATE ALL triggers SQLSTATE 26000 on direct connections -> transparent recovery!
+        #    (PgBouncer manages server prepared statements itself and drops client on DEALLOCATE.)
+        if not pg_info.pgbouncer:
+            await pool.execute_raw(t"DEALLOCATE ALL")
+            after_dealloc = await pool.one(q)
+            assert after_dealloc.code == "S1" and after_dealloc.balance == 42
 
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
         #    change result type) -> transparent eviction & auto-retry!
@@ -104,7 +112,11 @@ async def test_temp_table_rollback_recreation_on_single_connection(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    if pg_info.pgbouncer:
+        pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
+    pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
     try:
         # Tx 1 creates pg_temp.stage_transfers and rolls back: must NOT mark conn initialized!
         with pytest.raises(RuntimeError, match="abort-tx1"):
@@ -142,7 +154,9 @@ async def test_pool_discards_non_idle_connection(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
     try:
         [(pid_before,)] = await pool.query_raw(t"SELECT pg_backend_pid()")
 
@@ -151,7 +165,9 @@ async def test_pool_discards_non_idle_connection(
 
         # PooledConn::drop saw `tx_status != b'I'` and discarded it; next query opens a clean conn!
         [(pid_after,)] = await pool.query_raw(t"SELECT pg_backend_pid()")
-        assert pid_after != pid_before
+        assert isinstance(pid_after, int)
+        if not pg_info.pgbouncer:
+            assert pid_after != pid_before
     finally:
         await pool.close()
 

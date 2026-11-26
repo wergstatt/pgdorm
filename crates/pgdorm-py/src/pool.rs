@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
-use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, TxOptions, WireError};
+use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TxOptions, WireError};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
@@ -32,15 +32,29 @@ pub struct PyPool {
 #[pymethods]
 impl PyPool {
     #[staticmethod]
-    #[pyo3(signature = (dsn, max_size=8, search_path=None))]
+    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true))]
     fn connect<'py>(
         py: Python<'py>,
         dsn: String,
         max_size: usize,
         search_path: Option<String>,
+        pool_mode: &str,
+        prepared_statements: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
+        let mode = match pool_mode {
+            "direct" => PoolMode::Direct,
+            "transaction" => PoolMode::Transaction,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown pool_mode {other:?}: expected 'direct' or 'transaction'"
+                )));
+            }
+        };
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let cfg = PgConfig::from_dsn(&dsn, search_path).map_err(wire_err_to_py)?;
+            let cfg = PgConfig::from_dsn(&dsn, search_path)
+                .map_err(wire_err_to_py)?
+                .with_pool_mode(mode)
+                .with_prepared_statements(prepared_statements);
             let pool = PgPool::connect(cfg, max_size)
                 .await
                 .map_err(wire_err_to_py)?;
@@ -56,6 +70,16 @@ impl PyPool {
     #[getter]
     fn is_pg19(&self) -> bool {
         self.inner.capabilities().is_pg19_or_newer()
+    }
+
+    #[getter]
+    fn pool_mode(&self) -> &'static str {
+        self.inner.pool_mode().as_str()
+    }
+
+    #[getter]
+    fn prepared_statements(&self) -> bool {
+        self.inner.prepared_statements()
     }
 
     fn close(&self) {

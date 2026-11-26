@@ -7,6 +7,7 @@ use std::sync::Arc;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgType, Value};
 
+use crate::config::PoolMode;
 use crate::error::WireError;
 use crate::observer::TraceRecorder;
 use crate::pool::PooledConn;
@@ -179,6 +180,11 @@ impl PgTx {
                 .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
             for q in queries {
                 if let Some(key) = &q.temp_init_key {
+                    if conn.pool_mode() == PoolMode::Transaction {
+                        return Err(WireError::Protocol(format!(
+                            "temp table {key:?} uses ON COMMIT DELETE ROWS caching, which is incompatible with pool_mode='transaction'; use on_commit='drop'"
+                        )));
+                    }
                     if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
                         skipped.push(true);
                         continue;

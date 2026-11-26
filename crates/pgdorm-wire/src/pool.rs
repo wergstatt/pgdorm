@@ -7,7 +7,7 @@ use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::PgCapabilities;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::config::PgConfig;
+use crate::config::{PgConfig, PoolMode};
 use crate::conn::PgConn;
 use crate::error::WireError;
 use crate::observer::TraceRecorder;
@@ -73,6 +73,14 @@ impl PgPool {
 
     pub fn capabilities(&self) -> PgCapabilities {
         self.inner.capabilities
+    }
+
+    pub fn pool_mode(&self) -> PoolMode {
+        self.inner.config.pool_mode
+    }
+
+    pub fn prepared_statements(&self) -> bool {
+        self.inner.config.prepared_statements
     }
 
     pub fn close(&self) {

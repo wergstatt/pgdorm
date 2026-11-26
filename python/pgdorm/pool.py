@@ -12,7 +12,7 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.columns import Col
-from pgdorm.compile import compile_stage_batch, compile_statement
+from pgdorm.compile import PoolMode, compile_stage_batch, compile_statement
 from pgdorm.pipeline import Pipeline
 from pgdorm.queries import Delete, Insert, InsertMany, Merge, Select, Statement, Update
 from pgdorm.sql import Sql, quote_ident, render_template
@@ -100,11 +100,18 @@ class _QueryExecutor:
 
 
 class Transaction(_QueryExecutor):
-    __slots__ = ("_rust", "_search_path")
+    __slots__ = ("_pool_mode", "_rust", "_search_path")
 
-    def __init__(self, rust_tx: RustTx, *, search_path: str | None = None) -> None:
+    def __init__(
+        self,
+        rust_tx: RustTx,
+        *,
+        search_path: str | None = None,
+        pool_mode: PoolMode = "direct",
+    ) -> None:
         self._rust: RustTx = rust_tx
         self._search_path = search_path
+        self._pool_mode: PoolMode = pool_mode
 
     async def stage[T: Table](
         self,
@@ -115,13 +122,23 @@ class Transaction(_QueryExecutor):
         analyze: bool = True,
     ) -> None:
         queries = compile_stage_batch(
-            table, rows, search_path=self._search_path, index_on=index_on, analyze=analyze
+            table,
+            rows,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            index_on=index_on,
+            analyze=analyze,
         )
         await self._rust.execute_pipeline(queries, commit=False)
 
     @asynccontextmanager
     async def pipeline(self, *, commit: bool = False) -> AsyncGenerator[Pipeline]:
-        pipe = Pipeline(self._rust, search_path=self._search_path, commit=commit)
+        pipe = Pipeline(
+            self._rust,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            commit=commit,
+        )
         yield pipe
         await pipe._finish()
 
@@ -138,11 +155,18 @@ class Transaction(_QueryExecutor):
 
 
 class Pool(_QueryExecutor):
-    __slots__ = ("_rust", "_search_path")
+    __slots__ = ("_pool_mode", "_rust", "_search_path")
 
-    def __init__(self, rust_pool: RustPool, search_path: str | None = None) -> None:
+    def __init__(
+        self,
+        rust_pool: RustPool,
+        search_path: str | None = None,
+        *,
+        pool_mode: PoolMode = "direct",
+    ) -> None:
         self._rust: RustPool = rust_pool
         self._search_path = search_path
+        self._pool_mode: PoolMode = pool_mode
 
     @classmethod
     async def connect(
@@ -151,9 +175,17 @@ class Pool(_QueryExecutor):
         *,
         max_size: int = 8,
         search_path: str | None = None,
+        pool_mode: PoolMode = "direct",
+        prepared_statements: bool = True,
     ) -> Pool:
-        rust_pool = await RustPool.connect(dsn, max_size=max_size, search_path=search_path)
-        return cls(rust_pool, search_path=search_path)
+        rust_pool = await RustPool.connect(
+            dsn,
+            max_size=max_size,
+            search_path=search_path,
+            pool_mode=pool_mode,
+            prepared_statements=prepared_statements,
+        )
+        return cls(rust_pool, search_path=search_path, pool_mode=pool_mode)
 
     @property
     def server_version_num(self) -> int:
@@ -162,6 +194,14 @@ class Pool(_QueryExecutor):
     @property
     def is_pg19(self) -> bool:
         return self._rust.is_pg19
+
+    @property
+    def pool_mode(self) -> PoolMode:
+        return self._pool_mode
+
+    @property
+    def prepared_statements(self) -> bool:
+        return self._rust.prepared_statements
 
     async def close(self) -> None:
         self._rust.close()
@@ -257,7 +297,7 @@ class Pool(_QueryExecutor):
 
     @asynccontextmanager
     async def pipeline(self) -> AsyncGenerator[Pipeline]:
-        pipe = Pipeline(self._rust, search_path=self._search_path)
+        pipe = Pipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
         yield pipe
         await pipe._finish()
 
@@ -279,7 +319,7 @@ class Pool(_QueryExecutor):
             local_settings=settings,
             max_savepoints=max_savepoints,
         )
-        tx = Transaction(rust_tx, search_path=self._search_path)
+        tx = Transaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
         try:
             yield tx
         except BaseException:

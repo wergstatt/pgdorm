@@ -3,7 +3,7 @@ from typing import Any, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
 from pgdorm.columns import Col
-from pgdorm.compile import compile_stage_batch, compile_statement
+from pgdorm.compile import PoolMode, compile_stage_batch, compile_statement
 from pgdorm.queries import Delete, Insert, InsertMany, Merge, Select, Update
 from pgdorm.table import Table
 
@@ -43,17 +43,19 @@ class PipeHandle[RetT]:
 
 
 class Pipeline:
-    __slots__ = ("_commit", "_entries", "_rust_exec", "_search_path", "_waves")
+    __slots__ = ("_commit", "_entries", "_pool_mode", "_rust_exec", "_search_path", "_waves")
 
     def __init__(
         self,
         rust_exec: RustPool | RustTx,
         *,
         search_path: str | None = None,
+        pool_mode: PoolMode = "direct",
         commit: bool = False,
     ) -> None:
         self._rust_exec = rust_exec
         self._search_path = search_path
+        self._pool_mode: PoolMode = pool_mode
         self._commit = commit
         self._entries: list[tuple[RustCompiledQuery, PipeHandle[Any]]] = []
         self._waves: list[Callable[[Pipeline], None]] = []
@@ -90,7 +92,12 @@ class Pipeline:
         analyze: bool = True,
     ) -> None:
         for compiled in compile_stage_batch(
-            table, rows, search_path=self._search_path, index_on=index_on, analyze=analyze
+            table,
+            rows,
+            search_path=self._search_path,
+            pool_mode=self._pool_mode,
+            index_on=index_on,
+            analyze=analyze,
         ):
             self._entries.append((compiled, PipeHandle(table, hydrate_table=False)))
 

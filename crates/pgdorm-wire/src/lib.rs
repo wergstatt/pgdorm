@@ -9,7 +9,7 @@ pub mod pool;
 pub mod row;
 pub mod tx;
 
-pub use config::PgConfig;
+pub use config::{PgConfig, PoolMode};
 pub use error::WireError;
 pub use observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
 pub use pool::PgPool;
