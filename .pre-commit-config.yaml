@@ -43,6 +43,13 @@ repos:
         pass_filenames: false
         types: [rust]
 
+      - id: maturin-develop
+        name: maturin develop (rebuild PyO3 extension)
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop'
+        language: system
+        pass_filenames: false
+        types: [rust]
+
       - id: pytest
         name: pytest (PostgreSQL 18 integration tests)
         entry: uv run --no-sync pytest --check-readmes
