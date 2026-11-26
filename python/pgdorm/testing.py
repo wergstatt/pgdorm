@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from pgdorm.pool import Pool, Trace
-from pgdorm.table import Table, to_svg_erd
+from pgdorm.table import Range, Table, to_svg_erd
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +82,14 @@ def _format_value(val: Any, indent: int = 0) -> str:
             )
         lines.append(f"{pad})")
         return "\n".join(lines)
+    if isinstance(val, Range):
+        if val.empty:
+            return "Range(empty)"
+        lb = "[" if val.lower_inc else "("
+        ub = "]" if val.upper_inc else ")"
+        lo = _format_value(val.lower, indent)
+        hi = _format_value(val.upper, indent)
+        return f"Range({lb}{lo}, {hi}{ub})"
     if isinstance(val, UUID):
         return f"<UUID(v{val.version})>"
     if isinstance(val, datetime):
@@ -126,8 +134,8 @@ def make_syrupy_extension() -> type[Any]:
             return base
 
         def serialize(self, data: Any, **kwargs: Any) -> str:
-            if isinstance(data, (Table, Trace, UUID, datetime)) or (
-                isinstance(data, list) and bool(data) and isinstance(data[0], Table)
+            if isinstance(data, (Table, Trace, Range, UUID, datetime, tuple)) or (
+                isinstance(data, list) and bool(data) and isinstance(data[0], (Table, Range, tuple))
             ):
                 return _format_value(data)
             return super().serialize(data, **kwargs)

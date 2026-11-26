@@ -1,4 +1,4 @@
-//! PostgreSQL-native scalar and array type metadata + built-in OIDs.
+//! PostgreSQL-native scalar, range, and array type metadata + built-in OIDs.
 
 /// PostgreSQL built-in OIDs (from `pg_type.dat`).
 pub mod oid {
@@ -12,6 +12,11 @@ pub mod oid {
     pub const NUMERIC: u32 = 1700;
     pub const UUID: u32 = 2950;
 
+    // Built-in range OIDs
+    pub const INT4RANGE: u32 = 3904;
+    pub const TSTZRANGE: u32 = 3910;
+    pub const INT8RANGE: u32 = 3926;
+
     // Built-in 1D array OIDs
     pub const BOOL_ARRAY: u32 = 1000;
     pub const BYTEA_ARRAY: u32 = 1001;
@@ -22,6 +27,59 @@ pub mod oid {
     pub const TIMESTAMPTZ_ARRAY: u32 = 1185;
     pub const NUMERIC_ARRAY: u32 = 1231;
     pub const UUID_ARRAY: u32 = 2951;
+    pub const INT4RANGE_ARRAY: u32 = 3905;
+    pub const TSTZRANGE_ARRAY: u32 = 3911;
+    pub const INT8RANGE_ARRAY: u32 = 3927;
+}
+
+/// Element subtype for PostgreSQL built-in range types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RangeSubType {
+    Int4,
+    Int8,
+    Timestamptz,
+}
+
+impl RangeSubType {
+    pub const fn sql_name(self) -> &'static str {
+        match self {
+            RangeSubType::Int4 => "INT4RANGE",
+            RangeSubType::Int8 => "INT8RANGE",
+            RangeSubType::Timestamptz => "TSTZRANGE",
+        }
+    }
+
+    pub const fn pg_oid(self) -> u32 {
+        match self {
+            RangeSubType::Int4 => oid::INT4RANGE,
+            RangeSubType::Int8 => oid::INT8RANGE,
+            RangeSubType::Timestamptz => oid::TSTZRANGE,
+        }
+    }
+
+    pub const fn array_oid(self) -> u32 {
+        match self {
+            RangeSubType::Int4 => oid::INT4RANGE_ARRAY,
+            RangeSubType::Int8 => oid::INT8RANGE_ARRAY,
+            RangeSubType::Timestamptz => oid::TSTZRANGE_ARRAY,
+        }
+    }
+
+    pub const fn elem_oid(self) -> u32 {
+        match self {
+            RangeSubType::Int4 => oid::INT4,
+            RangeSubType::Int8 => oid::INT8,
+            RangeSubType::Timestamptz => oid::TIMESTAMPTZ,
+        }
+    }
+
+    pub const fn elem_pg_type(self) -> PgType {
+        match self {
+            RangeSubType::Int4 => PgType::Int4,
+            RangeSubType::Int8 => PgType::Int8,
+            RangeSubType::Timestamptz => PgType::Timestamptz,
+        }
+    }
 }
 
 /// PostgreSQL-native column/parameter types.
@@ -40,6 +98,7 @@ pub enum PgType {
         precision: Option<u16>,
         scale: Option<u16>,
     },
+    Range(RangeSubType),
     Array(Box<PgType>),
 }
 
@@ -65,6 +124,7 @@ impl PgType {
                 scale: None,
             } => format!("NUMERIC({p})"),
             PgType::Numeric { .. } => "NUMERIC".to_string(),
+            PgType::Range(sub) => sub.sql_name().to_string(),
             PgType::Array(inner) => format!("{}[]", inner.sql_name()),
         }
     }
@@ -81,6 +141,7 @@ impl PgType {
             PgType::Uuid => oid::UUID,
             PgType::Timestamptz => oid::TIMESTAMPTZ,
             PgType::Numeric { .. } => oid::NUMERIC,
+            PgType::Range(sub) => sub.pg_oid(),
             PgType::Array(inner) => inner.array_oid(),
         }
     }
@@ -97,11 +158,12 @@ impl PgType {
             PgType::Uuid => oid::UUID_ARRAY,
             PgType::Timestamptz => oid::TIMESTAMPTZ_ARRAY,
             PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
+            PgType::Range(sub) => sub.array_oid(),
             PgType::Array(_) => oid::TEXT_ARRAY,
         }
     }
 
-    /// Map a built-in element OID back to its `PgType`.
+    /// Map a built-in OID back to its `PgType`.
     pub fn from_oid(pg_oid: u32) -> Option<Self> {
         match pg_oid {
             oid::BOOL => Some(PgType::Bool),
@@ -116,6 +178,9 @@ impl PgType {
                 precision: None,
                 scale: None,
             }),
+            oid::INT4RANGE => Some(PgType::Range(RangeSubType::Int4)),
+            oid::INT8RANGE => Some(PgType::Range(RangeSubType::Int8)),
+            oid::TSTZRANGE => Some(PgType::Range(RangeSubType::Timestamptz)),
             oid::BOOL_ARRAY => Some(PgType::Array(Box::new(PgType::Bool))),
             oid::INT4_ARRAY => Some(PgType::Array(Box::new(PgType::Int4))),
             oid::INT8_ARRAY => Some(PgType::Array(Box::new(PgType::Int8))),
@@ -128,6 +193,15 @@ impl PgType {
                 precision: None,
                 scale: None,
             }))),
+            oid::INT4RANGE_ARRAY => {
+                Some(PgType::Array(Box::new(PgType::Range(RangeSubType::Int4))))
+            }
+            oid::INT8RANGE_ARRAY => {
+                Some(PgType::Array(Box::new(PgType::Range(RangeSubType::Int8))))
+            }
+            oid::TSTZRANGE_ARRAY => Some(PgType::Array(Box::new(PgType::Range(
+                RangeSubType::Timestamptz,
+            )))),
             _ => None,
         }
     }

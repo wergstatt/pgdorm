@@ -3,10 +3,20 @@
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
-use crate::types::PgType;
+use crate::types::{PgType, RangeSubType};
 
 /// Seconds between Unix epoch (`1970-01-01`) and PostgreSQL epoch (`2000-01-01`).
 pub const PG_EPOCH_UNIX_SECS: i64 = 946_684_800;
+
+/// PostgreSQL range value (`[lower, upper)`, unbounded, or `empty`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PgRange {
+    pub empty: bool,
+    pub lower: Option<Box<Value>>,
+    pub upper: Option<Box<Value>>,
+    pub lower_inc: bool,
+    pub upper_inc: bool,
+}
 
 /// Typed runtime value shared between compiler binds, binary wire codecs, and PyO3 hydration.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,5 +32,6 @@ pub enum Value {
     /// Microseconds since PostgreSQL epoch (`2000-01-01T00:00:00Z`).
     TimestamptzMicros(i64),
     Numeric(Decimal),
+    Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
 }

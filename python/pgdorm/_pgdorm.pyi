@@ -1,9 +1,11 @@
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Sequence
 from typing import Any
+from uuid import UUID
 
 def engine_version() -> str: ...
 def min_postgres_version() -> int: ...
 def render_svg_erd(table_specs: list[dict[str, Any]]) -> str: ...
+def new_uuidv7() -> UUID: ...
 
 class RustExpr:
     @staticmethod
@@ -43,7 +45,8 @@ class RustCompiledQuery:
         columns: list[str],
         values: list[Any],
         value_types: list[str],
-        returning: list[str],
+        returning: Sequence[tuple[str, str]],
+        on_conflict: tuple[str, list[str], str | None] | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -53,7 +56,7 @@ class RustCompiledQuery:
         columns: list[str],
         column_types: list[str],
         column_arrays: list[list[Any]],
-        returning: list[str],
+        returning: Sequence[tuple[str, str]],
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -64,7 +67,7 @@ class RustCompiledQuery:
         set_values: list[Any],
         set_types: list[str],
         filter: RustExpr | None = None,
-        returning: list[str] | None = None,
+        returning: Sequence[tuple[str, str]] | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -72,7 +75,7 @@ class RustCompiledQuery:
         schema: str | None,
         table: str,
         filter: RustExpr | None = None,
-        returning: list[str] | None = None,
+        returning: Sequence[tuple[str, str]] | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
 

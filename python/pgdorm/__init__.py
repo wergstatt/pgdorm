@@ -1,17 +1,20 @@
 """pgdorm: 100%-PostgreSQL (18+) Python ORM powered by Rust and PyO3."""
 
-from pgdorm._pgdorm import engine_version, min_postgres_version
+from pgdorm._pgdorm import engine_version, min_postgres_version, new_uuidv7
 from pgdorm.expr import (
     Delete,
     Expr,
     Insert,
     InsertMany,
     OrderSpec,
+    ReturningRef,
     Select,
     Update,
     delete,
     insert,
     insert_many,
+    new,
+    old,
     select,
     update,
 )
@@ -21,13 +24,18 @@ from pgdorm.table import (
     Int4,
     MaxLen,
     Numeric,
+    Range,
     Table,
+    TemporalPrimaryKey,
+    TemporalUnique,
     col,
     fk,
+    generated,
     identity,
     now,
     pk,
     to_svg_erd,
+    uuidv7,
 )
 
 __all__ = [
@@ -44,22 +52,31 @@ __all__ = [
     "PipeHandle",
     "Pipeline",
     "Pool",
+    "Range",
+    "ReturningRef",
     "Select",
     "Table",
+    "TemporalPrimaryKey",
+    "TemporalUnique",
     "Trace",
     "Update",
     "col",
     "delete",
     "engine_version",
     "fk",
+    "generated",
     "identity",
     "insert",
     "insert_many",
     "min_postgres_version",
+    "new",
+    "new_uuidv7",
     "now",
+    "old",
     "pk",
     "select",
     "to_svg_erd",
     "update",
+    "uuidv7",
 ]
 __version__ = engine_version()

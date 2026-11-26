@@ -22,6 +22,22 @@ impl ReferentialAction {
     }
 }
 
+/// PostgreSQL generated column specification (PG 18 defaults to `VIRTUAL`!).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneratedCol {
+    pub expr_sql: String,
+    pub stored: bool,
+}
+
+/// PG 18 temporal constraint (`PRIMARY KEY / UNIQUE (..., range_col WITHOUT OVERLAPS)`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemporalConstraint {
+    pub name: Option<String>,
+    pub columns: Vec<String>,
+    pub range_column: String,
+    pub is_primary_key: bool,
+}
+
 /// Column definition inside a PostgreSQL table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnDef {
@@ -32,6 +48,7 @@ pub struct ColumnDef {
     pub unique: bool,
     pub identity: bool,
     pub default_sql: Option<String>,
+    pub generated: Option<GeneratedCol>,
 }
 
 /// Foreign key constraint definition (single or composite).
@@ -65,6 +82,7 @@ pub struct TableDef {
     pub columns: Vec<ColumnDef>,
     pub foreign_keys: Vec<ForeignKeyDef>,
     pub indexes: Vec<IndexDef>,
+    pub temporal_constraints: Vec<TemporalConstraint>,
 }
 
 impl TableDef {
@@ -163,6 +181,7 @@ mod tests {
                     unique: false,
                     identity: false,
                     default_sql: None,
+                    generated: None,
                 },
                 ColumnDef {
                     name: "user_id".into(),
@@ -172,6 +191,7 @@ mod tests {
                     unique: false,
                     identity: false,
                     default_sql: None,
+                    generated: None,
                 },
                 ColumnDef {
                     name: "project_id".into(),
@@ -181,6 +201,7 @@ mod tests {
                     unique: false,
                     identity: false,
                     default_sql: None,
+                    generated: None,
                 },
                 ColumnDef {
                     name: "role_id".into(),
@@ -190,6 +211,7 @@ mod tests {
                     unique: false,
                     identity: false,
                     default_sql: None,
+                    generated: None,
                 },
             ],
             foreign_keys: vec![
@@ -222,6 +244,7 @@ mod tests {
                 },
             ],
             indexes: vec![],
+            temporal_constraints: vec![],
         };
 
         let indexes = table.resolved_indexes();

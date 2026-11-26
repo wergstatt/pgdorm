@@ -210,6 +210,15 @@ impl PgConn {
         if queries.is_empty() {
             return Ok(Vec::new());
         }
+        for q in queries {
+            if q.requires_pg19 && !self.capabilities.is_pg19_or_newer() {
+                return Err(WireError::UnsupportedFeature {
+                    feature: "PostgreSQL 19 SQL feature (e.g. ON CONFLICT DO SELECT)",
+                    required_major: 19,
+                    actual: self.capabilities.server_version_num(),
+                });
+            }
+        }
 
         match self.exec_pipeline_once(queries, observer).await {
             Ok(res) => Ok(res),

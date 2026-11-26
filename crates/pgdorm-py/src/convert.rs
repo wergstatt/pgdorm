@@ -1,7 +1,7 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `GILOnceCell` caches.
 
 use pgdorm_ir::value::PG_EPOCH_UNIX_SECS;
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::sync::GILOnceCell;
@@ -15,6 +15,7 @@ struct PyTypeCache {
     datetime_cls: PyObject,
     utc_tz: PyObject,
     pg_epoch_dt: PyObject,
+    range_cls: PyObject,
 }
 
 static PY_TYPE_CACHE: GILOnceCell<PyTypeCache> = GILOnceCell::new();
@@ -29,14 +30,28 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
         let pg_epoch_dt = datetime_cls_bound
             .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
             .unbind();
+        let range_cls = py.import("pgdorm.table")?.getattr("Range")?.unbind();
         Ok(PyTypeCache {
             uuid_cls,
             decimal_cls,
             datetime_cls: datetime_cls_bound.unbind(),
             utc_tz: utc_tz_bound.unbind(),
             pg_epoch_dt,
+            range_cls,
         })
     })
+}
+
+/// Generate a monotonic RFC 9562 UUIDv7 in Rust matching PostgreSQL 18's `uuidv7()`.
+#[pyfunction]
+pub fn new_uuidv7(py: Python<'_>) -> PyResult<PyObject> {
+    let u = Uuid::now_v7();
+    let cache = py_types(py)?;
+    let obj = cache
+        .uuid_cls
+        .bind(py)
+        .call1((py.None(), PyBytes::new(py, u.as_bytes())))?;
+    Ok(obj.unbind())
 }
 
 /// Parse a canonical type descriptor string passed from Python's table registration.
@@ -90,6 +105,9 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         "bytea" => Ok(PgType::Bytea),
         "uuid" => Ok(PgType::Uuid),
         "timestamptz" => Ok(PgType::Timestamptz),
+        "int4range" => Ok(PgType::Range(RangeSubType::Int4)),
+        "int8range" => Ok(PgType::Range(RangeSubType::Int8)),
+        "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),
         "numeric" => Ok(PgType::Numeric {
             precision: None,
             scale: None,
@@ -143,6 +161,46 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 .map_err(|e| PyTypeError::new_err(format!("invalid Decimal '{s}': {e}")))?;
             Ok(Value::Numeric(d))
         }
+        PgType::Range(sub) => {
+            let empty: bool = obj.getattr("empty")?.extract()?;
+            if empty {
+                return Ok(Value::Range(
+                    *sub,
+                    PgRange {
+                        empty: true,
+                        lower: None,
+                        upper: None,
+                        lower_inc: false,
+                        upper_inc: false,
+                    },
+                ));
+            }
+            let elem_ty = sub.elem_pg_type();
+            let lower_obj = obj.getattr("lower")?;
+            let upper_obj = obj.getattr("upper")?;
+            let lower = if lower_obj.is_none() {
+                None
+            } else {
+                Some(Box::new(py_to_value(&lower_obj, &elem_ty)?))
+            };
+            let upper = if upper_obj.is_none() {
+                None
+            } else {
+                Some(Box::new(py_to_value(&upper_obj, &elem_ty)?))
+            };
+            let lower_inc: bool = obj.getattr("lower_inc")?.extract()?;
+            let upper_inc: bool = obj.getattr("upper_inc")?.extract()?;
+            Ok(Value::Range(
+                *sub,
+                PgRange {
+                    empty: false,
+                    lower,
+                    upper,
+                    lower_inc,
+                    upper_inc,
+                },
+            ))
+        }
         PgType::Array(inner) => {
             let seq = obj.downcast::<PyList>()?;
             let mut out = Vec::with_capacity(seq.len());
@@ -192,6 +250,26 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<PyObject> {
         Value::Numeric(d) => {
             let cache = py_types(py)?;
             let obj = cache.decimal_cls.bind(py).call1((d.to_string(),))?;
+            Ok(obj.unbind())
+        }
+        Value::Range(_, range) => {
+            let cache = py_types(py)?;
+            let lower = match range.lower {
+                Some(v) => value_to_py(py, *v)?,
+                None => py.None(),
+            };
+            let upper = match range.upper {
+                Some(v) => value_to_py(py, *v)?,
+                None => py.None(),
+            };
+            let kwargs = PyDict::new(py);
+            kwargs.set_item("lower_inc", range.lower_inc)?;
+            kwargs.set_item("upper_inc", range.upper_inc)?;
+            kwargs.set_item("empty", range.empty)?;
+            let obj = cache
+                .range_cls
+                .bind(py)
+                .call((lower, upper), Some(&kwargs))?;
             Ok(obj.unbind())
         }
         Value::Array(_, items) => {

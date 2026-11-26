@@ -260,10 +260,19 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 .foreign_keys
                 .iter()
                 .any(|fk| fk.columns.iter().any(|c| c == &col.name));
+            let is_temporal_range = card
+                .table
+                .temporal_constraints
+                .iter()
+                .any(|tc| tc.range_column == col.name);
             let badge: Option<(&str, &str, &str)> = if col.primary_key {
                 Some(("PK", "#fef3c7", "#b45309"))
             } else if is_fk {
                 Some(("FK", "#e0f2fe", "#0369a1"))
+            } else if col.generated.is_some() {
+                Some(("GEN", "#dcfce7", "#15803d"))
+            } else if is_temporal_range {
+                Some(("TMP", "#fce7f3", "#be185d"))
             } else if col.unique {
                 Some(("UK", "#ede9fe", "#6d28d9"))
             } else {
@@ -368,6 +377,7 @@ mod tests {
                     unique: false,
                     identity: true,
                     default_sql: None,
+                    generated: None,
                 },
                 ColumnDef {
                     name: "balance".into(),
@@ -380,10 +390,12 @@ mod tests {
                     unique: false,
                     identity: false,
                     default_sql: None,
+                    generated: None,
                 },
             ],
             foreign_keys: vec![],
             indexes: vec![],
+            temporal_constraints: vec![],
         };
         let posts = TableDef {
             schema: None,
@@ -397,6 +409,7 @@ mod tests {
                     unique: false,
                     identity: true,
                     default_sql: None,
+                    generated: None,
                 },
                 ColumnDef {
                     name: "author_id".into(),
@@ -406,6 +419,7 @@ mod tests {
                     unique: false,
                     identity: false,
                     default_sql: None,
+                    generated: None,
                 },
             ],
             foreign_keys: vec![ForeignKeyDef {
@@ -418,6 +432,7 @@ mod tests {
                 auto_index: true,
             }],
             indexes: vec![],
+            temporal_constraints: vec![],
         };
 
         let svg = to_svg_erd(&[users, posts]);

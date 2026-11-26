@@ -36,10 +36,10 @@ def verify_col_and_instance_types() -> None:
     assert_type(q_sel, pg.Select[User])
 
     q_ins = pg.insert_many(Post, [Post(author_id=1, title="Hi")]).returning(Post)
-    assert_type(q_ins, pg.InsertMany[Post])
+    assert_type(q_ins, pg.InsertMany[Post, Post])
 
     q_upd = pg.update(Post).set(published=True).where(Post.id == 1).returning(Post)
-    assert_type(q_upd, pg.Update[Post])
+    assert_type(q_upd, pg.Update[Post, Post])
 
     q_del = pg.delete(Post).where(Post.id == 1).returning(Post)
-    assert_type(q_del, pg.Delete[Post])
+    assert_type(q_del, pg.Delete[Post, Post])
