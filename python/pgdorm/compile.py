@@ -1,0 +1,232 @@
+from collections.abc import Sequence
+from typing import Any
+
+from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.columns import Col
+from pgdorm.expr import CurrvalRef
+from pgdorm.joins import JoinLintError
+from pgdorm.queries import (
+    Delete,
+    Insert,
+    InsertMany,
+    Merge,
+    Select,
+    Statement,
+    Update,
+    insert_many,
+)
+from pgdorm.sql import quote_ident
+from pgdorm.table import Table
+
+
+def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
+    if tbl.__pg_temp_mode__ is not None:
+        return "pg_temp"
+    return tbl.__pg_schema__ or search_path
+
+
+def compile_stage_batch[T: Table](
+    table: type[T],
+    rows: Sequence[T],
+    *,
+    search_path: str | None = None,
+    index_on: Sequence[Col[Any]] = (),
+    analyze: bool = True,
+) -> list[RustCompiledQuery]:
+    if table.__pg_temp_mode__ is None:
+        raise ValueError(f"{table.__name__} must be declared with `temp=True` to use stage()")
+    init_key = f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ == "delete_rows" else None
+    batch = RustCompiledQuery.compile_temp_ddl(table._to_ir_spec(), temp_init_key=init_key)
+    if rows:
+        batch.append(compile_statement(insert_many(table, rows), search_path=search_path))
+    if index_on:
+        col_names = [c.name for c in index_on]
+        idx_name = f"idx_{table.__pg_table__}_{'_'.join(col_names)}"
+        cols_sql = ", ".join(quote_ident(n) for n in col_names)
+        idx_sql = (
+            f"CREATE INDEX IF NOT EXISTS {quote_ident(idx_name)} "
+            f'ON "pg_temp".{quote_ident(table.__pg_table__)} ({cols_sql})'
+        )
+        idx_key = (
+            f"temp_idx:{table.__pg_table__}:{idx_name}"
+            if table.__pg_temp_mode__ == "delete_rows"
+            else None
+        )
+        batch.append(
+            RustCompiledQuery.compile_raw(
+                idx_sql, [], [], cache_prepared=False, temp_init_key=idx_key
+            )
+        )
+    if analyze:
+        batch.append(
+            RustCompiledQuery.compile_raw(
+                f'ANALYZE "pg_temp".{quote_ident(table.__pg_table__)}',
+                [],
+                [],
+                cache_prepared=False,
+            )
+        )
+    return batch
+
+
+def compile_statement(
+    stmt: Statement[Any],
+    *,
+    search_path: str | None = None,
+) -> RustCompiledQuery:
+    tbl = stmt._table
+    schema = _resolve_schema(tbl, search_path)
+
+    if isinstance(stmt, Select):
+        if stmt._allow_seq_scan_reason is None:
+            for j in stmt._joins:
+                if j.lint_warning is not None:
+                    raise JoinLintError(j.lint_warning)
+        eff_filter = stmt._filter
+        if tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
+            disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
+            if disc_name is not None:
+                disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
+                eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
+        cols = (
+            list(stmt._columns)
+            if stmt._columns is not None
+            else [(tbl.__pg_table__, c) for c in tbl.__pg_column_order__]
+        )
+        joins_spec = (
+            [
+                (
+                    j.kind,
+                    _resolve_schema(j.target, search_path),
+                    j.target.__pg_table__,
+                    list(j.using_cols) if j.using_cols is not None else None,
+                    list(j.on_pairs) if j.on_pairs is not None else None,
+                )
+                for j in stmt._joins
+            ]
+            if stmt._joins
+            else None
+        )
+        return RustCompiledQuery.compile_select(
+            schema,
+            tbl.__pg_table__,
+            cols,
+            joins_spec,
+            eff_filter._rust if eff_filter is not None else None,
+            [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
+            if stmt._order_by
+            else None,
+            stmt._limit,
+            stmt._tag,
+        )
+
+    if isinstance(stmt, Insert):
+        inst = stmt._instance
+        if inst is None:
+            raise ValueError("Insert statement has no .values(...) attached")
+        ins_cols: list[str] = []
+        vals: list[Any] = []
+        types: list[str] = []
+        for name in tbl.__pg_column_order__:
+            c = tbl.__pg_columns__[name]
+            if c.generated is not None:
+                continue
+            val = getattr(inst, c.slot_name)
+            if isinstance(val, CurrvalRef):
+                ref_schema = val.table.__pg_schema__ or search_path
+                rel = (
+                    f'"{ref_schema}"."{val.table.__pg_table__}"'
+                    if ref_schema is not None
+                    else f'"{val.table.__pg_table__}"'
+                )
+                ins_cols.append(c.name)
+                vals.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
+                types.append("__sql__")
+                continue
+            if val is None and (c.identity or c.default_sql is not None):
+                continue
+            ins_cols.append(c.name)
+            vals.append(val)
+            types.append(c.pg_type)
+        returning = [(r.kind, r.column) for r in stmt._returning]
+        on_conflict = (
+            (stmt._on_conflict[0], list(stmt._on_conflict[1]), stmt._on_conflict[2])
+            if stmt._on_conflict is not None
+            else None
+        )
+        return RustCompiledQuery.compile_insert(
+            schema, tbl.__pg_table__, ins_cols, vals, types, returning, on_conflict, stmt._tag
+        )
+
+    if isinstance(stmt, InsertMany):
+        if not stmt._instances:
+            raise ValueError("insert_many requires at least 1 row")
+        im_cols: list[str] = []
+        col_types: list[str] = []
+        col_arrays: list[list[Any]] = []
+        for name in tbl.__pg_column_order__:
+            c = tbl.__pg_columns__[name]
+            if c.generated is not None:
+                continue
+            col_vals = [getattr(inst, c.slot_name) for inst in stmt._instances]
+            if all(v is None for v in col_vals) and (c.identity or c.default_sql is not None):
+                continue
+            im_cols.append(c.name)
+            col_types.append(c.pg_type)
+            col_arrays.append(col_vals)
+        returning = [(r.kind, r.column) for r in stmt._returning]
+        return RustCompiledQuery.compile_insert_many(
+            schema, tbl.__pg_table__, im_cols, col_types, col_arrays, returning, stmt._tag
+        )
+
+    if isinstance(stmt, Update):
+        if not stmt._sets:
+            raise ValueError("Update statement requires at least one .set(...) field")
+        set_cols = [k for k, _ in stmt._sets]
+        set_vals = [v for _, v in stmt._sets]
+        set_types = [tbl.__pg_columns__[k].pg_type for k in set_cols]
+        returning = [(r.kind, r.column) for r in stmt._returning]
+        return RustCompiledQuery.compile_update(
+            schema,
+            tbl.__pg_table__,
+            set_cols,
+            set_vals,
+            set_types,
+            stmt._filter._rust if stmt._filter is not None else None,
+            returning,
+            stmt._tag,
+        )
+
+    if isinstance(stmt, Delete):
+        returning = [(r.kind, r.column) for r in stmt._returning]
+        return RustCompiledQuery.compile_delete(
+            schema,
+            tbl.__pg_table__,
+            stmt._filter._rust if stmt._filter is not None else None,
+            returning,
+            stmt._tag,
+        )
+
+    if isinstance(stmt, Merge):
+        if stmt._source is None:
+            raise ValueError("Merge statement requires .using(SourceTable)")
+        if not stmt._on:
+            raise ValueError("Merge statement requires .on(...) join columns")
+        src = stmt._source
+        src_is_temp = src.__pg_temp_mode__ is not None
+        src_schema = None if src_is_temp else (src.__pg_schema__ or search_path)
+        clauses = [(m, kind, list(pairs)) for m, kind, pairs in stmt._clauses]
+        returning = [(r.kind, r.column) for r in stmt._returning]
+        return RustCompiledQuery.compile_merge(
+            schema,
+            tbl.__pg_table__,
+            src_schema,
+            src.__pg_table__,
+            src_is_temp,
+            list(stmt._on),
+            clauses,
+            returning,
+            stmt._tag,
+        )
+
+    raise TypeError(f"Unsupported statement: {type(stmt)!r}")

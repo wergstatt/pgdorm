@@ -1,0 +1,451 @@
+//! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
+
+use pgdorm_compiler::{
+    compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_merge,
+    compile_raw, compile_select, compile_update, CompiledQuery, DeleteStmt, InsertManyStmt,
+    InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode, MergeAction,
+    MergeClause, MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy,
+    ReturningItem, SelectColumn, SelectStmt, UpdateStmt,
+};
+use pgdorm_ir::Value;
+use pgdorm_wire::TraceRecorder;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+
+use crate::convert::{parse_pg_type, py_to_value};
+use crate::expr::PyExpr;
+use crate::schema::parse_table_def;
+
+type PyMergeClause = (bool, String, Vec<(String, String)>);
+type PyOrderBySpec = (Option<String>, String, bool, bool);
+type PyJoinSpec = (
+    String,
+    Option<String>,
+    String,
+    Option<Vec<String>>,
+    Option<Vec<(String, String, String, String)>>,
+);
+
+#[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
+#[derive(Clone)]
+pub struct PyCompiledQuery {
+    pub inner: CompiledQuery,
+}
+
+fn parse_returning_items(items: Vec<(String, String)>) -> PyResult<Vec<ReturningItem>> {
+    items
+        .into_iter()
+        .map(|(kind, col)| match kind.as_str() {
+            "col" => Ok(ReturningItem::Column(col)),
+            "old" => Ok(ReturningItem::Old(col)),
+            "new" => Ok(ReturningItem::New(col)),
+            other => Err(PyValueError::new_err(format!(
+                "unknown returning kind: {other}"
+            ))),
+        })
+        .collect()
+}
+
+fn parse_on_conflict(
+    oc: Option<(String, Vec<String>, Option<String>)>,
+) -> PyResult<Option<OnConflict>> {
+    let Some((action_str, target_columns, lock_str)) = oc else {
+        return Ok(None);
+    };
+    let action = match action_str.as_str() {
+        "do_nothing" => OnConflictAction::DoNothing,
+        "do_select" => {
+            let lock = match lock_str.as_deref() {
+                None => None,
+                Some("update") => Some(LockMode::ForUpdate),
+                Some("no_key_update") => Some(LockMode::ForNoKeyUpdate),
+                Some("share") => Some(LockMode::ForShare),
+                Some("key_share") => Some(LockMode::ForKeyShare),
+                Some(other) => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown lock mode for DO SELECT: {other}"
+                    )))
+                }
+            };
+            OnConflictAction::DoSelect { lock }
+        }
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown ON CONFLICT action: {other}"
+            )))
+        }
+    };
+    Ok(Some(OnConflict {
+        target_columns,
+        action,
+    }))
+}
+
+#[pymethods]
+impl PyCompiledQuery {
+    #[getter]
+    fn sql(&self) -> &str {
+        &self.inner.sql
+    }
+
+    #[getter]
+    fn shape_hash(&self) -> u64 {
+        self.inner.shape_hash
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_select(
+        schema: Option<String>,
+        table: String,
+        columns: Vec<(Option<String>, String)>,
+        joins: Option<Vec<PyJoinSpec>>,
+        filter: Option<PyExpr>,
+        order_by: Option<Vec<PyOrderBySpec>>,
+        limit: Option<i64>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let cols = columns
+            .into_iter()
+            .map(|(t, name)| SelectColumn { table: t, name })
+            .collect();
+        let mut join_clauses = Vec::new();
+        for (kind_str, j_schema, j_table, using_cols, on_pairs) in joins.unwrap_or_default() {
+            let kind = match kind_str.as_str() {
+                "inner" => JoinKind::Inner,
+                "left" => JoinKind::Left,
+                other => return Err(PyValueError::new_err(format!("unknown join kind: {other}"))),
+            };
+            let condition = if let Some(u) = using_cols {
+                JoinCondition::Using(u)
+            } else if let Some(on) = on_pairs {
+                JoinCondition::On(on)
+            } else {
+                return Err(PyValueError::new_err(
+                    "join requires using_cols or on_pairs",
+                ));
+            };
+            join_clauses.push(JoinClause {
+                kind,
+                schema: j_schema,
+                table: j_table,
+                condition,
+            });
+        }
+        let order_specs = order_by
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(table, column, descending, nulls_last)| OrderBy {
+                table,
+                column,
+                descending,
+                nulls_last,
+            })
+            .collect();
+        Ok(Self {
+            inner: compile_select(&SelectStmt {
+                schema,
+                table,
+                columns: cols,
+                joins: join_clauses,
+                filter: filter.map(|e| e.inner),
+                order_by: order_specs,
+                limit,
+                tag,
+            }),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, columns, values, value_types, returning, on_conflict=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_insert(
+        schema: Option<String>,
+        table: String,
+        columns: Vec<String>,
+        values: &Bound<'_, PyList>,
+        value_types: Vec<String>,
+        returning: Vec<(String, String)>,
+        on_conflict: Option<(String, Vec<String>, Option<String>)>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        if values.len() != value_types.len() {
+            return Err(PyValueError::new_err(
+                "values and value_types length mismatch",
+            ));
+        }
+        let mut typed_vals = Vec::with_capacity(values.len());
+        for (py_val, ty_str) in values.iter().zip(value_types.iter()) {
+            if ty_str == "__sql__" {
+                let raw_sql: String = py_val.extract()?;
+                typed_vals.push(InsertValue::SqlExpr(raw_sql));
+            } else {
+                let ty = parse_pg_type(ty_str)?;
+                let v = py_to_value(&py_val, &ty)?;
+                typed_vals.push(InsertValue::Param(v, ty));
+            }
+        }
+        Ok(Self {
+            inner: compile_insert(&InsertStmt {
+                schema,
+                table,
+                columns,
+                values: typed_vals,
+                on_conflict: parse_on_conflict(on_conflict)?,
+                returning: parse_returning_items(returning)?,
+                tag,
+            }),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, columns, column_types, column_arrays, returning, tag=None))]
+    fn compile_insert_many(
+        schema: Option<String>,
+        table: String,
+        columns: Vec<String>,
+        column_types: Vec<String>,
+        column_arrays: &Bound<'_, PyList>,
+        returning: Vec<(String, String)>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        if columns.len() != column_types.len() || columns.len() != column_arrays.len() {
+            return Err(PyValueError::new_err(
+                "columns, column_types, and column_arrays length mismatch",
+            ));
+        }
+        let mut parsed_types = Vec::with_capacity(column_types.len());
+        let mut parsed_arrays: Vec<Vec<Value>> = Vec::with_capacity(column_arrays.len());
+        for (ty_str, py_col) in column_types.iter().zip(column_arrays.iter()) {
+            let ty = parse_pg_type(ty_str)?;
+            let py_list = py_col.cast::<PyList>()?;
+            let mut vals = Vec::with_capacity(py_list.len());
+            for item in py_list.iter() {
+                vals.push(py_to_value(&item, &ty)?);
+            }
+            parsed_types.push(ty);
+            parsed_arrays.push(vals);
+        }
+        Ok(Self {
+            inner: compile_insert_many(&InsertManyStmt {
+                schema,
+                table,
+                columns,
+                column_types: parsed_types,
+                column_arrays: parsed_arrays,
+                returning: parse_returning_items(returning)?,
+                tag,
+            }),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, set_columns, set_values, set_types, filter=None, returning=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_update(
+        schema: Option<String>,
+        table: String,
+        set_columns: Vec<String>,
+        set_values: &Bound<'_, PyList>,
+        set_types: Vec<String>,
+        filter: Option<PyExpr>,
+        returning: Option<Vec<(String, String)>>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        if set_columns.len() != set_values.len() || set_columns.len() != set_types.len() {
+            return Err(PyValueError::new_err("SET columns/values/types mismatch"));
+        }
+        let mut sets = Vec::with_capacity(set_columns.len());
+        for ((col, py_val), ty_str) in set_columns
+            .into_iter()
+            .zip(set_values.iter())
+            .zip(set_types.iter())
+        {
+            let ty = parse_pg_type(ty_str)?;
+            let v = py_to_value(&py_val, &ty)?;
+            sets.push((col, v, ty));
+        }
+        Ok(Self {
+            inner: compile_update(&UpdateStmt {
+                schema,
+                table,
+                sets,
+                filter: filter.map(|e| e.inner),
+                returning: parse_returning_items(returning.unwrap_or_default())?,
+                tag,
+            }),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, filter=None, returning=None, tag=None))]
+    fn compile_delete(
+        schema: Option<String>,
+        table: String,
+        filter: Option<PyExpr>,
+        returning: Option<Vec<(String, String)>>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        Ok(Self {
+            inner: compile_delete(&DeleteStmt {
+                schema,
+                table,
+                filter: filter.map(|e| e.inner),
+                returning: parse_returning_items(returning.unwrap_or_default())?,
+                tag,
+            }),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (sql, values, value_types, cache_prepared=true, temp_init_key=None))]
+    fn compile_raw(
+        sql: String,
+        values: &Bound<'_, PyList>,
+        value_types: Vec<String>,
+        cache_prepared: bool,
+        temp_init_key: Option<String>,
+    ) -> PyResult<Self> {
+        if values.len() != value_types.len() {
+            return Err(PyValueError::new_err(
+                "values and value_types length mismatch",
+            ));
+        }
+        let mut params = Vec::with_capacity(values.len());
+        let mut param_types = Vec::with_capacity(value_types.len());
+        for (py_val, ty_str) in values.iter().zip(value_types.iter()) {
+            let ty = parse_pg_type(ty_str)?;
+            params.push(py_to_value(&py_val, &ty)?);
+            param_types.push(ty);
+        }
+        let mut inner = compile_raw(sql, params, param_types, cache_prepared);
+        inner.temp_init_key = temp_init_key;
+        Ok(Self { inner })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (table_spec, temp_init_key=None))]
+    fn compile_temp_ddl(
+        table_spec: &Bound<'_, PyDict>,
+        temp_init_key: Option<String>,
+    ) -> PyResult<Vec<Self>> {
+        let table = parse_table_def(table_spec)?;
+        let stmts = compile_create_table(&table, None);
+        Ok(stmts
+            .into_iter()
+            .map(|sql| {
+                let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
+                inner.temp_init_key = temp_init_key.clone();
+                Self { inner }
+            })
+            .collect())
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (target_schema, target_table, source_schema, source_table, source_is_temp, on_pairs, clauses, returning, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_merge(
+        target_schema: Option<String>,
+        target_table: String,
+        source_schema: Option<String>,
+        source_table: String,
+        source_is_temp: bool,
+        on_pairs: Vec<(String, String)>,
+        clauses: Vec<PyMergeClause>,
+        returning: Vec<(String, String)>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let mut parsed_clauses = Vec::with_capacity(clauses.len());
+        for (matched, kind, pairs) in clauses {
+            let action = match kind.as_str() {
+                "update" => MergeAction::Update { sets: pairs },
+                "insert" => MergeAction::Insert { columns: pairs },
+                "delete" => MergeAction::Delete,
+                "do_nothing" => MergeAction::DoNothing,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown merge action: {other}"
+                    )))
+                }
+            };
+            parsed_clauses.push(MergeClause { matched, action });
+        }
+
+        let mut parsed_ret = Vec::with_capacity(returning.len());
+        for (kind, col) in returning {
+            match kind.as_str() {
+                "merge_action" => parsed_ret.push(MergeReturningItem::MergeAction),
+                "col" => parsed_ret.push(MergeReturningItem::TargetCol(col)),
+                "old" => parsed_ret.push(MergeReturningItem::Old(col)),
+                "new" => parsed_ret.push(MergeReturningItem::New(col)),
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown merge returning kind: {other}"
+                    )))
+                }
+            }
+        }
+
+        Ok(Self {
+            inner: compile_merge(&MergeStmt {
+                target_schema,
+                target_table,
+                source_schema,
+                source_table,
+                source_is_temp,
+                on: on_pairs,
+                clauses: parsed_clauses,
+                returning: parsed_ret,
+                tag,
+            }),
+        })
+    }
+}
+
+#[pyclass(name = "RustTraceRecorder", from_py_object)]
+#[derive(Clone)]
+pub struct PyTraceRecorder {
+    pub inner: TraceRecorder,
+}
+
+#[pymethods]
+impl PyTraceRecorder {
+    #[new]
+    fn new() -> Self {
+        Self {
+            inner: TraceRecorder::new(),
+        }
+    }
+
+    fn snapshot(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let events = self.inner.snapshot();
+        let py_events = PyList::empty(py);
+        for ev in events {
+            let d = PyDict::new(py);
+            d.set_item("wave_index", ev.wave_index)?;
+            d.set_item("sync_count", ev.sync_count)?;
+            d.set_item("bytes_sent", ev.bytes_sent)?;
+            d.set_item("bytes_recv", ev.bytes_recv)?;
+            d.set_item("wall_us", ev.wall_us)?;
+            let stmts = PyList::empty(py);
+            for st in ev.statements {
+                let sd = PyDict::new(py);
+                sd.set_item("sql", st.sql)?;
+                sd.set_item("shape_hash", st.shape_hash)?;
+                sd.set_item("prepared_hit", st.prepared_hit)?;
+                sd.set_item("rows", st.rows)?;
+                sd.set_item("rows_affected", st.rows_affected)?;
+                stmts.append(sd)?;
+            }
+            d.set_item("statements", stmts)?;
+            py_events.append(d)?;
+        }
+        Ok(py_events.into_any().unbind())
+    }
+
+    fn clear(&self) {
+        self.inner.clear();
+    }
+}

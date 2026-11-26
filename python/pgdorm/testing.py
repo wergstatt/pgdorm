@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from pgdorm.pool import Pool, Trace
+from pgdorm.pool import Pool
 from pgdorm.table import Range, Table, to_svg_erd
+from pgdorm.trace import Trace
 
 
 @dataclass(frozen=True, slots=True)

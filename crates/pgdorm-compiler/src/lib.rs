@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod ddl;
 pub mod emit;
+pub mod writer;
 
 pub use ast::{
     BinOp, DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
@@ -12,5 +13,6 @@ pub use ast::{
 pub use ddl::compile_create_table;
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_many, compile_merge,
-    compile_raw, compile_select, compile_update, CompiledQuery,
+    compile_raw, compile_select, compile_update,
 };
+pub use writer::CompiledQuery;
