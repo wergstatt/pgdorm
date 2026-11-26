@@ -1,0 +1,51 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --no-sync ruff check python tests
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run --no-sync ruff format --check python tests
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: ty-check
+        name: ty typecheck
+        entry: uv run --no-sync ty check python tests
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: cargo-fmt
+        name: cargo fmt --check
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo fmt --all -- --check'
+        language: system
+        pass_filenames: false
+        types: [rust]
+
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --workspace --all-targets -- -D warnings'
+        language: system
+        pass_filenames: false
+        types: [rust]
+
+      - id: cargo-test
+        name: cargo test (Rust unit tests)
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --workspace --exclude pgdorm-py'
+        language: system
+        pass_filenames: false
+        types: [rust]
+
+      - id: pytest
+        name: pytest (PostgreSQL 18 integration tests)
+        entry: uv run --no-sync pytest
+        language: system
+        pass_filenames: false
+        always_run: true

@@ -1,0 +1,8 @@
+[package]
+name = "pgdorm-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pgdorm-ir.workspace = true

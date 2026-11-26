@@ -1,0 +1,12 @@
+.research/
+target/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+*.so
+*.dylib
+*.pyd

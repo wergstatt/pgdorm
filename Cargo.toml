@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pgdorm-ir",
+    "crates/pgdorm-compiler",
+    "crates/pgdorm-wire",
+    "crates/pgdorm-py",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+pgdorm-ir = { path = "crates/pgdorm-ir" }
+pyo3 = { version = "0.24", features = ["abi3-py312"] }
