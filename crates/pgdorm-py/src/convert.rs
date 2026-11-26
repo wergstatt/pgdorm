@@ -4,21 +4,21 @@ use pgdorm_ir::value::PG_EPOCH_UNIX_SECS;
 use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::sync::GILOnceCell;
+use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
 struct PyTypeCache {
-    uuid_cls: PyObject,
-    decimal_cls: PyObject,
-    datetime_cls: PyObject,
-    utc_tz: PyObject,
-    pg_epoch_dt: PyObject,
-    range_cls: PyObject,
+    uuid_cls: Py<PyAny>,
+    decimal_cls: Py<PyAny>,
+    datetime_cls: Py<PyAny>,
+    utc_tz: Py<PyAny>,
+    pg_epoch_dt: Py<PyAny>,
+    range_cls: Py<PyAny>,
 }
 
-static PY_TYPE_CACHE: GILOnceCell<PyTypeCache> = GILOnceCell::new();
+static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
 
 fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
     PY_TYPE_CACHE.get_or_try_init(py, || {
@@ -44,7 +44,7 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
 
 /// Generate a monotonic RFC 9562 UUIDv7 in Rust matching PostgreSQL 18's `uuidv7()`.
 #[pyfunction]
-pub fn new_uuidv7(py: Python<'_>) -> PyResult<PyObject> {
+pub fn new_uuidv7(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let u = Uuid::now_v7();
     let cache = py_types(py)?;
     let obj = cache
@@ -202,7 +202,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
             ))
         }
         PgType::Array(inner) => {
-            let seq = obj.downcast::<PyList>()?;
+            let seq = obj.cast::<PyList>()?;
             let mut out = Vec::with_capacity(seq.len());
             for item in seq.iter() {
                 out.push(py_to_value(&item, inner)?);
@@ -213,7 +213,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
 }
 
 /// Convert a decoded Rust `Value` directly into a Python object using cached stdlib classes.
-pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<PyObject> {
+pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
     match val {
         Value::Null => Ok(py.None()),
         Value::Bool(b) => Ok(PyBool::new(py, b).to_owned().into_any().unbind()),

@@ -1,7 +1,3 @@
-"""Static typing verification for Transaction, Wavefront Pipeline, and currval."""
-
-from __future__ import annotations
-
 from decimal import Decimal
 from typing import assert_type
 

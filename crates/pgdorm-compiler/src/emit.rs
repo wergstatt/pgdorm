@@ -349,6 +349,33 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
     }
 }
 
+/// Compile a raw (e.g. PEP 750 `t"..."` template) parameterized SQL query with a `ShapeHash`.
+pub fn compile_raw(
+    sql: String,
+    params: Vec<Value>,
+    param_types: Vec<PgType>,
+    cache_prepared: bool,
+) -> CompiledQuery {
+    let shape_hash = if cache_prepared {
+        let mut hasher = AHasher::default();
+        sql.hash(&mut hasher);
+        for ty in &param_types {
+            ty.pg_oid().hash(&mut hasher);
+        }
+        hasher.finish()
+    } else {
+        0
+    };
+    CompiledQuery {
+        sql,
+        shape_hash,
+        param_types,
+        params,
+        is_safe_to_cache_prepared: cache_prepared,
+        requires_pg19: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,12 +1,10 @@
-"""Async PostgreSQL Pool, 1-RTT Pipeline, WireObserver Trace, and EXPLAIN Plan assertions."""
-
-from __future__ import annotations
-
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any, Literal, cast, overload
+from string.templatelib import Template
+from textwrap import dedent
+from typing import Any, Literal, Self, cast, overload
 
 from pgdorm._pgdorm import (
     RetryablePgError,
@@ -16,9 +14,11 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.expr import CurrvalRef, Delete, Insert, InsertMany, Select, Statement, Update
+from pgdorm.sql import Sql, render_template
 from pgdorm.table import Table
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
+RawQueryInput = str | Template | Sql
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,8 +336,15 @@ class Transaction:
             raise LookupError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
 
-    async def query_raw(self, sql: str) -> list[tuple[Any, ...]]:
-        rows, _ = await self._rust.query_raw(sql)
+    async def query_raw(self, query: RawQueryInput) -> list[tuple[Any, ...]]:
+        if isinstance(query, Template):
+            compiled = render_template(query, search_path=self._pool._search_path).compile()
+            rows, _ = await self._rust.execute_compiled(compiled)
+            return rows
+        if isinstance(query, Sql):
+            rows, _ = await self._rust.execute_compiled(query.compile())
+            return rows
+        rows, _ = await self._rust.query_raw(dedent(query).strip())
         return rows
 
     @asynccontextmanager
@@ -392,6 +399,15 @@ class Pool:
     def is_pg19(self) -> bool:
         return self._rust.is_pg19
 
+    async def close(self) -> None:
+        self._rust.close()
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        await self.close()
+
     async def create_all(self, *tables: type[Table]) -> list[str]:
         executed: list[str] = []
         for tbl in tables:
@@ -402,12 +418,31 @@ class Pool:
             executed.extend(stmts)
         return executed
 
-    async def execute_raw(self, sql: str) -> None:
-        await self._rust.execute_raw(sql)
+    async def execute_raw(self, query: RawQueryInput) -> None:
+        if isinstance(query, Template):
+            rendered = render_template(query, search_path=self._search_path)
+            if rendered.params:
+                await self._rust.execute_compiled(rendered.compile())
+            else:
+                await self._rust.execute_raw(rendered.text)
+            return
+        if isinstance(query, Sql):
+            if query.params:
+                await self._rust.execute_compiled(query.compile())
+            else:
+                await self._rust.execute_raw(query.text)
+            return
+        await self._rust.execute_raw(dedent(query).strip())
 
-    async def query_raw(self, sql: str) -> list[tuple[Any, ...]]:
-        """Execute a raw SQL query and return decoded row tuples (for diagnostics / pg_stat)."""
-        rows, _ = await self._rust.query_raw(sql)
+    async def query_raw(self, query: RawQueryInput) -> list[tuple[Any, ...]]:
+        if isinstance(query, Template):
+            compiled = render_template(query, search_path=self._search_path).compile()
+            rows, _ = await self._rust.execute_compiled(compiled)
+            return rows
+        if isinstance(query, Sql):
+            rows, _ = await self._rust.execute_compiled(query.compile())
+            return rows
+        rows, _ = await self._rust.query_raw(dedent(query).strip())
         return rows
 
     def _compile(self, stmt: Statement[Any]) -> RustCompiledQuery:

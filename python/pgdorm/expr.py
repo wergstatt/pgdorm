@@ -1,7 +1,3 @@
-"""Composable PostgreSQL expression, DML, RETURNING OLD/NEW, and PG 19 ON CONFLICT builders."""
-
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast, overload

@@ -1,7 +1,3 @@
-"""PostgreSQL 19 additive features: atomic `INSERT ... ON CONFLICT DO SELECT`."""
-
-from __future__ import annotations
-
 import pgdorm as pg
 from pgdorm import Col
 

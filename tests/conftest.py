@@ -1,7 +1,3 @@
-"""Pytest harness: session-scoped PostgreSQL 18/19 container(s), isolated schemas, & README sync."""
-
-from __future__ import annotations
-
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from typing import Any

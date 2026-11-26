@@ -1,7 +1,3 @@
-"""First-class testing helpers for pgdorm (PostgreSQL 18+ harness & visual README generator)."""
-
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime

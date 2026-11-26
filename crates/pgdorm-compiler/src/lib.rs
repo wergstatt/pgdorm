@@ -10,6 +10,6 @@ pub use ast::{
 };
 pub use ddl::compile_create_table;
 pub use emit::{
-    compile_delete, compile_explain, compile_insert, compile_insert_many, compile_select,
-    compile_update, CompiledQuery,
+    compile_delete, compile_explain, compile_insert, compile_insert_many, compile_raw,
+    compile_select, compile_update, CompiledQuery,
 };

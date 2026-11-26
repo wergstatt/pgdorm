@@ -1,8 +1,5 @@
-"""Declarative PostgreSQL `Table` modeling with pure Python types and `Col[T]` descriptors."""
-
-from __future__ import annotations
-
 import re
+from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -434,11 +431,18 @@ class TableMeta(type):
         **kwargs: Any,
     ) -> Any:
         if bases and "__slots__" not in namespace:
-            anns = namespace.get("__annotations__", {})
+            annotate = get_annotate_from_class_namespace(namespace)
+            anns = (
+                call_annotate_function(annotate, Format.FORWARDREF)
+                if annotate is not None
+                else namespace.get("__annotations__", {})
+            )
             slot_names = tuple(
                 f"_col_{name}"
-                for name in anns
-                if not name.startswith("_") and not str(anns[name]).startswith("ClassVar")
+                for name, ann in anns.items()
+                if not name.startswith("_")
+                and get_origin(ann) is not ClassVar
+                and not str(ann).startswith("ClassVar")
             )
             namespace["__slots__"] = slot_names
         return super().__new__(mcs, cls_name, bases, namespace, **kwargs)

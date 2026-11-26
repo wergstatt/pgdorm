@@ -1,7 +1,3 @@
-"""Quickstart executable spec: CRUD, UNNEST bulk insert, ANY($1), 1-RTT pipelining, & EXPLAIN."""
-
-from __future__ import annotations
-
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
