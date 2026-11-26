@@ -1,4 +1,14 @@
-//! PostgreSQL 18+ Schema IR, Relation AST, and capability definitions.
+//! PostgreSQL 18+ Schema IR, PG-native type system, value representation, and capabilities.
+
+pub mod schema;
+pub mod types;
+pub mod value;
+
+pub use schema::{ColumnDef, ForeignKeyDef, IndexDef, ReferentialAction, TableDef};
+pub use types::PgType;
+pub use value::Value;
+
+use thiserror::Error;
 
 /// Minimum supported PostgreSQL `server_version_num` (PostgreSQL 18.0).
 pub const MIN_POSTGRES_VERSION: u32 = 180_000;
@@ -6,9 +16,37 @@ pub const MIN_POSTGRES_VERSION: u32 = 180_000;
 /// PostgreSQL 19.0 `server_version_num`.
 pub const POSTGRES_19_VERSION: u32 = 190_000;
 
-/// Returns `true` if the connected PostgreSQL server satisfies `pgdorm`'s PG 18+ requirement.
-pub const fn is_supported_version(server_version_num: u32) -> bool {
-    server_version_num >= MIN_POSTGRES_VERSION
+/// Errors raised during IR construction or server capability validation.
+#[derive(Debug, Error)]
+pub enum IrError {
+    #[error("pgdorm requires PostgreSQL 18+ (server_version_num >= {MIN_POSTGRES_VERSION}), connected to {actual}")]
+    UnsupportedServerVersion { actual: u32 },
+}
+
+/// Server version capabilities negotiated during PostgreSQL startup handshake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PgCapabilities {
+    server_version_num: u32,
+}
+
+impl PgCapabilities {
+    /// Validate and construct capabilities from PostgreSQL's `server_version_num`.
+    pub fn from_version_num(server_version_num: u32) -> Result<Self, IrError> {
+        if server_version_num < MIN_POSTGRES_VERSION {
+            return Err(IrError::UnsupportedServerVersion {
+                actual: server_version_num,
+            });
+        }
+        Ok(Self { server_version_num })
+    }
+
+    pub const fn server_version_num(self) -> u32 {
+        self.server_version_num
+    }
+
+    pub const fn is_pg19_or_newer(self) -> bool {
+        self.server_version_num >= POSTGRES_19_VERSION
+    }
 }
 
 #[cfg(test)]
@@ -17,8 +55,10 @@ mod tests {
 
     #[test]
     fn enforces_pg18_minimum() {
-        assert!(!is_supported_version(170_005));
-        assert!(is_supported_version(MIN_POSTGRES_VERSION));
-        assert!(is_supported_version(POSTGRES_19_VERSION));
+        assert!(PgCapabilities::from_version_num(170_005).is_err());
+        let pg18 = PgCapabilities::from_version_num(180_000).unwrap();
+        assert!(!pg18.is_pg19_or_newer());
+        let pg19 = PgCapabilities::from_version_num(190_000).unwrap();
+        assert!(pg19.is_pg19_or_newer());
     }
 }

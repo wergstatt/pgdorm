@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-from pgdorm.testing import PgContainerInfo
+import pgdorm as pg
+from pgdorm.testing import PgContainerInfo, TestDB
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -42,7 +43,6 @@ def pg_container(pg_version: int) -> Iterator[tuple[PostgresContainer, PgContain
         "postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all"
     )
     with container as started:
-        # Ensure pg_stat_statements extension is enabled once per session
         code, output = started.exec(
             [
                 "psql",
@@ -102,3 +102,14 @@ def pg_schema(pg_container: tuple[PostgresContainer, PgContainerInfo]) -> Iterat
                 f'DROP SCHEMA IF EXISTS "{schema_name}" CASCADE;',
             ]
         )
+
+
+@pytest.fixture
+async def pg_db(
+    pg_container: tuple[PostgresContainer, PgContainerInfo],
+    pg_schema: str,
+) -> AsyncIterator[TestDB]:
+    """Per-test `TestDB` pool backed by Rust `pgdorm-wire` pinned to an isolated schema."""
+    _, info = pg_container
+    pool = await pg.Pool.connect(info.dsn, max_size=4, search_path=pg_schema)
+    yield TestDB(pool, pg_schema)
