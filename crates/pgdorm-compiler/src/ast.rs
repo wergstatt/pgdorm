@@ -184,3 +184,46 @@ pub struct DeleteStmt {
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }
+
+/// Action inside a PostgreSQL `MERGE ... WHEN [NOT] MATCHED THEN ...` clause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MergeAction {
+    /// `UPDATE SET "tcol" = s."scol", ...`
+    Update {
+        sets: Vec<(String, String)>,
+    },
+    /// `INSERT ("tcol", ...) VALUES (s."scol", ...)`
+    Insert {
+        columns: Vec<(String, String)>,
+    },
+    Delete,
+    DoNothing,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MergeClause {
+    pub matched: bool,
+    pub action: MergeAction,
+}
+
+/// Projection item inside PG 17/18 `MERGE ... RETURNING` (incl. `merge_action()`, `OLD`, `NEW`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MergeReturningItem {
+    MergeAction,
+    TargetCol(String),
+    Old(String),
+    New(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct MergeStmt {
+    pub target_schema: Option<String>,
+    pub target_table: String,
+    pub source_schema: Option<String>,
+    pub source_table: String,
+    pub source_is_temp: bool,
+    pub on: Vec<(String, String)>,
+    pub clauses: Vec<MergeClause>,
+    pub returning: Vec<MergeReturningItem>,
+    pub tag: Option<String>,
+}

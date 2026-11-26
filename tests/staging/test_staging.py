@@ -1,0 +1,183 @@
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.testing import (
+    PgContainerInfo,
+    SpecRecord,
+    TestDB,
+    render_scenario_readme,
+    write_or_check_readme,
+)
+from tests.staging.schema import Product, ProductDropStage, ProductStage
+
+
+async def test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge(
+    pg_db: TestDB, pg_snapshot: Any
+) -> None:
+    await pg_db.create_all(Product)
+
+    merge_stmt = (
+        pg.merge(Product)
+        .using(ProductStage)
+        .on(Product.sku)
+        .when_matched_update(name=ProductStage.name, price=ProductStage.price)
+        .when_not_matched_insert(
+            sku=ProductStage.sku,
+            name=ProductStage.name,
+            price=ProductStage.price,
+        )
+        .returning(
+            pg.merge_action(),
+            Product.sku,
+            pg.old(Product.price),
+            pg.new(Product.price),
+        )
+        .tag("staging.upsert_products")
+    )
+
+    # Wave 1 (cold connection): BEGIN + CREATE TEMP TABLE + UNNEST + CREATE INDEX + ANALYZE +
+    # MERGE ... RETURNING + COMMIT -> ALL in 1 SINGLE RTT!
+    async with pg_db.trace() as cold, pg_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.stage(
+            ProductStage,
+            [
+                ProductStage(sku="SKU-1", name="Widget", price=Decimal("10.00")),
+                ProductStage(sku="SKU-2", name="Gadget", price=Decimal("25.00")),
+            ],
+            index_on=(ProductStage.sku,),
+            analyze=True,
+        )
+        h_wave1 = pipe.add(merge_stmt)
+
+    assert cold.rtts == 1
+    # BEGIN + CREATE TEMP + UNNEST + CREATE IDX + ANALYZE + MERGE + COMMIT
+    assert cold.statement_count == 7
+    assert h_wave1.all() == pg_snapshot(name="merge_wave1_inserts")
+
+    # Wave 2 (warm connection): `ProductStage` is already initialized on this connection, so
+    # CREATE TEMP TABLE and CREATE INDEX are SKIPPED (zero pg_attribute catalog churn!),
+    # while PG 18 `MERGE ... RETURNING merge_action(), OLD.price, NEW.price` returns exact deltas!
+    async with pg_db.trace() as warm, pg_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.stage(
+            ProductStage,
+            [
+                ProductStage(sku="SKU-1", name="Widget Pro", price=Decimal("14.50")),
+                ProductStage(sku="SKU-3", name="Sprocket", price=Decimal("7.25")),
+            ],
+            index_on=(ProductStage.sku,),
+            analyze=True,
+        )
+        h_wave2 = pipe.add(merge_stmt)
+
+    assert warm.rtts == 1
+    assert warm.statement_count == 5  # BEGIN + UNNEST + ANALYZE + MERGE + COMMIT (0 DDL!)
+    assert not any("CREATE TEMP TABLE" in s.sql for s in warm.statements)
+    assert h_wave2.all() == pg_snapshot(name="merge_wave2_upsert_deltas")
+    assert warm == pg_snapshot(name="merge_warm_1rtt_trace")
+
+    # Verify `ON COMMIT DELETE ROWS` emptied the temp table after commit
+    async with pg_db.transaction() as tx:
+        leftover = await tx.all(pg.select(ProductStage))
+        assert leftover == []
+
+    all_products = await pg_db.all(pg.select(Product).order_by(Product.sku.asc()))
+    assert all_products == pg_snapshot(name="final_products")
+
+
+async def test_pg_temp_on_commit_drop_and_readme(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    request: pytest.FixtureRequest,
+) -> None:
+    await pg_db.create_all(Product)
+
+    merge_drop = (
+        pg.merge(Product)
+        .using(ProductDropStage)
+        .on(Product.sku)
+        .when_matched_delete()
+        .when_not_matched_insert(
+            sku=ProductDropStage.sku,
+            name=ProductDropStage.name,
+            price=ProductDropStage.price,
+        )
+        .returning(pg.merge_action(), Product.sku)
+        .tag("staging.drop_stage_merge")
+    )
+
+    async with pg_db.transaction() as tx:
+        await tx.stage(
+            ProductDropStage,
+            [ProductDropStage(sku="DROP-1", name="Ephemeral", price=Decimal("1.00"))],
+            index_on=(ProductDropStage.sku,),
+            analyze=True,
+        )
+        res = await tx.all(merge_drop)
+        assert res == [("INSERT", "DROP-1")]
+
+    # After COMMIT, `ON COMMIT DROP` temp table is completely gone from pg_temp!
+    exists = await pg_db.query_raw(t"""
+        SELECT 1
+        FROM pg_tables
+        WHERE schemaname LIKE 'pg_temp_%'
+          AND tablename = 'stage_products_drop'
+    """)
+    assert exists == []
+
+    # Generate/check scenario README + SVG ERD on PG 18
+    if pg_info.major_version == 18:
+        merge_doc_stmt = (
+            pg.merge(Product)
+            .using(ProductStage)
+            .on(Product.sku)
+            .when_matched_update(name=ProductStage.name, price=ProductStage.price)
+            .when_not_matched_insert(
+                sku=ProductStage.sku,
+                name=ProductStage.name,
+                price=ProductStage.price,
+            )
+            .returning(
+                pg.merge_action(),
+                Product.sku,
+                pg.old(Product.price),
+                pg.new(Product.price),
+            )
+            .tag("staging.upsert_products")
+        )
+        compiled_merge = pg_db._compile(merge_doc_stmt)
+        q_sku = pg.select(Product).where(Product.sku == "DROP-1").tag("staging.product_by_sku")
+        plan_sku = await pg_db.explain(q_sku, disable_seqscan=True)
+        plan_sku.assert_no_seq_scan()
+        plan_sku.assert_uses_index("products_sku_key")
+
+        readme_md, schema_svg = render_scenario_readme(
+            title="Staging `pg_temp` Tables & PostgreSQL 18 `MERGE ... RETURNING`",
+            overview=(
+                "Demonstrates zero-catalog-churn `pg_temp` tables (`ON COMMIT DELETE ROWS` "
+                "reused per physical connection with skipped DDL on warm calls), `ON COMMIT DROP`, "
+                "dynamic staging indexes + `ANALYZE`, and 1-RTT fused `stage` + PG 18 "
+                "`MERGE ... RETURNING merge_action(), OLD.*, NEW.*`."
+            ),
+            tables=[Product, ProductStage],
+            records=[
+                SpecRecord(
+                    "upsert_products (1-RTT warm stage + MERGE + COMMIT)",
+                    compiled_merge.sql,
+                    1,
+                    "Merge on products (using pg_temp.stage_products + products_sku_key)",
+                ),
+                SpecRecord("product_by_sku", plan_sku.sql, 1, plan_sku.summary()),
+            ],
+            test_file="test_staging.py",
+        )
+        write_or_check_readme(
+            Path(__file__).with_name("README.md"),
+            readme_md,
+            svg_content=schema_svg,
+            update=bool(request.config.getoption("--update-readmes")),
+            check=bool(request.config.getoption("--check-readmes")),
+        )

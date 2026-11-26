@@ -1,5 +1,6 @@
 //! Single PostgreSQL v3 binary connection with SCRAM-SHA-256, LRU cache, pipelining, and WireObserver.
 
+use std::collections::HashSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Instant;
@@ -38,6 +39,7 @@ pub struct PgConn {
     stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
     next_stmt_id: u64,
     bytes_read_counter: usize,
+    initialized_temp_tables: HashSet<String>,
 }
 
 impl PgConn {
@@ -53,6 +55,7 @@ impl PgConn {
             stmt_cache: LruCache::new(NonZeroUsize::new(STMT_CACHE_CAPACITY).unwrap()),
             next_stmt_id: 0,
             bytes_read_counter: 0,
+            initialized_temp_tables: HashSet::new(),
         };
         conn.startup(config).await?;
         Ok(conn)
@@ -60,6 +63,14 @@ impl PgConn {
 
     pub const fn capabilities(&self) -> PgCapabilities {
         self.capabilities
+    }
+
+    pub fn is_temp_initialized(&self, key: &str) -> bool {
+        self.initialized_temp_tables.contains(key)
+    }
+
+    pub fn mark_temp_initialized(&mut self, key: String) {
+        self.initialized_temp_tables.insert(key);
     }
 
     async fn startup(&mut self, config: &PgConfig) -> Result<(), WireError> {

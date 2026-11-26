@@ -1,0 +1,60 @@
+# serializer version: 1
+# name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[final_products]
+  [
+    Product(
+      id: int = 1,
+      sku: str = 'SKU-1',
+      name: str = 'Widget Pro',
+      price: Decimal = Decimal('14.50'),
+    ),
+    Product(
+      id: int = 2,
+      sku: str = 'SKU-2',
+      name: str = 'Gadget',
+      price: Decimal = Decimal('25.00'),
+    ),
+    Product(
+      id: int = 3,
+      sku: str = 'SKU-3',
+      name: str = 'Sprocket',
+      price: Decimal = Decimal('7.25'),
+    ),
+  ]
+# ---
+# name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[merge_warm_1rtt_trace]
+  Trace(rtts=1, statements=5, flushes=[
+    Wave(sync=1, sql=[
+      ---
+        BEGIN
+      ---
+        INSERT INTO "pg_temp"."stage_products" ("sku", "name", "price")
+        SELECT u.c0, u.c1, u.c2
+        FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
+        ORDER BY u.ord
+      ---
+        ANALYZE "pg_temp"."stage_products"
+      ---
+        MERGE INTO "products" AS t
+        USING "pg_temp"."stage_products" AS s
+        ON t."sku" = s."sku"
+        WHEN MATCHED THEN
+          UPDATE SET
+            "name" = s."name",
+            "price" = s."price"
+        WHEN NOT MATCHED THEN
+          INSERT ("sku", "name", "price")
+          VALUES (s."sku", s."name", s."price")
+        RETURNING merge_action(), t."sku", OLD."price", NEW."price"
+  
+        /* op:staging.upsert_products */
+      ---
+        COMMIT
+    ]),
+  ])
+# ---
+# name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[merge_wave1_inserts]
+  [('INSERT', 'SKU-1', None, Decimal('10.00')), ('INSERT', 'SKU-2', None, Decimal('25.00'))]
+# ---
+# name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[merge_wave2_upsert_deltas]
+  [('UPDATE', 'SKU-1', Decimal('10.00'), Decimal('14.50')), ('INSERT', 'SKU-3', None, Decimal('7.25'))]
+# ---

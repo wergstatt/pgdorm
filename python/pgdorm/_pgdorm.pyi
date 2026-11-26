@@ -87,6 +87,24 @@ class RustCompiledQuery:
         values: list[Any],
         value_types: list[str],
         cache_prepared: bool = True,
+        temp_init_key: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_temp_ddl(
+        table_spec: dict[str, Any],
+        temp_init_key: str | None = None,
+    ) -> list[RustCompiledQuery]: ...
+    @staticmethod
+    def compile_merge(
+        target_schema: str | None,
+        target_table: str,
+        source_schema: str | None,
+        source_table: str,
+        source_is_temp: bool,
+        on_pairs: list[tuple[str, str]],
+        clauses: list[tuple[bool, str, list[tuple[str, str]]]],
+        returning: Sequence[tuple[str, str]],
+        tag: str | None = None,
     ) -> RustCompiledQuery: ...
 
 class RustTraceRecorder:

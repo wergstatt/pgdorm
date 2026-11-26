@@ -455,6 +455,7 @@ class Table(metaclass=TableMeta):
     __slots__ = ()
     __pg_schema__: ClassVar[str | None] = None
     __pg_table__: ClassVar[str] = ""
+    __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[dict[str, Any], ...]] = ()
@@ -465,11 +466,14 @@ class Table(metaclass=TableMeta):
         *,
         schema: str | None = None,
         name: str | None = None,
+        temp: bool = False,
+        on_commit: Literal["delete_rows", "drop"] = "delete_rows",
         **kwargs: Any,
     ) -> None:
         super().__init_subclass__(**kwargs)
         cls.__pg_schema__ = schema
         cls.__pg_table__ = name or _camel_to_snake(cls.__name__)
+        cls.__pg_temp_mode__ = on_commit if temp else None
 
         hints = get_type_hints(cls, include_extras=True)
         columns: dict[str, Col[Any]] = {}
@@ -588,6 +592,7 @@ class Table(metaclass=TableMeta):
             "foreign_keys": fks_spec,
             "indexes": [],
             "temporal_constraints": list(cls.__pg_resolved_temporal__),
+            "temp_mode": cls.__pg_temp_mode__,
         }
 
     def __repr__(self) -> str:

@@ -1,5 +1,5 @@
 import json
-from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from string.templatelib import Template
@@ -13,9 +13,19 @@ from pgdorm._pgdorm import (
     RustTraceRecorder,
     RustTx,
 )
-from pgdorm.expr import CurrvalRef, Delete, Insert, InsertMany, Select, Statement, Update
-from pgdorm.sql import Sql, render_template
-from pgdorm.table import Table
+from pgdorm.expr import (
+    CurrvalRef,
+    Delete,
+    Insert,
+    InsertMany,
+    Merge,
+    Select,
+    Statement,
+    Update,
+    insert_many,
+)
+from pgdorm.sql import Sql, quote_ident, render_template
+from pgdorm.table import Col, Table
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 RawQueryInput = str | Template | Sql
@@ -240,7 +250,13 @@ class Pipeline:
     @overload
     def add[RetT](
         self,
-        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+        stmt: (
+            Insert[Any, RetT]
+            | InsertMany[Any, RetT]
+            | Update[Any, RetT]
+            | Delete[Any, RetT]
+            | Merge[Any, Any, RetT]
+        ),
     ) -> PipeHandle[RetT]: ...
 
     def add(self, stmt: Any) -> PipeHandle[Any]:
@@ -248,6 +264,19 @@ class Pipeline:
         handle: PipeHandle[Any] = PipeHandle(stmt._table, hydrate_table=_should_hydrate_table(stmt))
         self._entries.append((compiled, handle))
         return handle
+
+    def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        index_on: Sequence[Col[Any]] = (),
+        analyze: bool = True,
+    ) -> None:
+        for compiled in self._pool._compile_stage_batch(
+            table, rows, index_on=index_on, analyze=analyze
+        ):
+            self._entries.append((compiled, PipeHandle(table, hydrate_table=False)))
 
     def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]:
         """Register a dependent Wavefront wave flushed in 1 RTT after prior handles resolve."""
@@ -300,7 +329,13 @@ class Transaction:
     @overload
     async def all[RetT](
         self,
-        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+        stmt: (
+            Insert[Any, RetT]
+            | InsertMany[Any, RetT]
+            | Update[Any, RetT]
+            | Delete[Any, RetT]
+            | Merge[Any, Any, RetT]
+        ),
     ) -> list[RetT]: ...
 
     async def all(self, stmt: Any) -> list[Any]:
@@ -321,7 +356,13 @@ class Transaction:
     @overload
     async def one[RetT](
         self,
-        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+        stmt: (
+            Insert[Any, RetT]
+            | InsertMany[Any, RetT]
+            | Update[Any, RetT]
+            | Delete[Any, RetT]
+            | Merge[Any, Any, RetT]
+        ),
     ) -> RetT: ...
 
     async def one(self, stmt: Any) -> Any:
@@ -335,6 +376,17 @@ class Transaction:
         if len(rows) > 1:
             raise LookupError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
+
+    async def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        index_on: Sequence[Col[Any]] = (),
+        analyze: bool = True,
+    ) -> None:
+        queries = self._pool._compile_stage_batch(table, rows, index_on=index_on, analyze=analyze)
+        await self._rust.execute_pipeline(queries, commit=False)
 
     async def query_raw(self, query: RawQueryInput) -> list[tuple[Any, ...]]:
         if isinstance(query, Template):
@@ -445,9 +497,56 @@ class Pool:
         rows, _ = await self._rust.query_raw(dedent(query).strip())
         return rows
 
+    def _compile_stage_batch[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        index_on: Sequence[Col[Any]] = (),
+        analyze: bool = True,
+    ) -> list[RustCompiledQuery]:
+        if table.__pg_temp_mode__ is None:
+            raise ValueError(f"{table.__name__} must be declared with `temp=True` to use stage()")
+        init_key = f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ == "delete_rows" else None
+        batch = RustCompiledQuery.compile_temp_ddl(table._to_ir_spec(), temp_init_key=init_key)
+        if rows:
+            batch.append(self._compile(insert_many(table, rows)))
+        if index_on:
+            col_names = [c.name for c in index_on]
+            idx_name = f"idx_{table.__pg_table__}_{'_'.join(col_names)}"
+            cols_sql = ", ".join(quote_ident(n) for n in col_names)
+            idx_sql = (
+                f"CREATE INDEX IF NOT EXISTS {quote_ident(idx_name)} "
+                f'ON "pg_temp".{quote_ident(table.__pg_table__)} ({cols_sql})'
+            )
+            idx_key = (
+                f"temp_idx:{table.__pg_table__}:{idx_name}"
+                if table.__pg_temp_mode__ == "delete_rows"
+                else None
+            )
+            batch.append(
+                RustCompiledQuery.compile_raw(
+                    idx_sql, [], [], cache_prepared=False, temp_init_key=idx_key
+                )
+            )
+        if analyze:
+            batch.append(
+                RustCompiledQuery.compile_raw(
+                    f'ANALYZE "pg_temp".{quote_ident(table.__pg_table__)}',
+                    [],
+                    [],
+                    cache_prepared=False,
+                )
+            )
+        return batch
+
     def _compile(self, stmt: Statement[Any]) -> RustCompiledQuery:
         tbl = stmt._table
-        schema = tbl.__pg_schema__ or self._search_path
+        schema = (
+            "pg_temp"
+            if tbl.__pg_temp_mode__ is not None
+            else (tbl.__pg_schema__ or self._search_path)
+        )
 
         if isinstance(stmt, Select):
             return RustCompiledQuery.compile_select(
@@ -551,6 +650,28 @@ class Pool:
                 schema,
                 tbl.__pg_table__,
                 stmt._filter._rust if stmt._filter is not None else None,
+                returning,
+                stmt._tag,
+            )
+
+        if isinstance(stmt, Merge):
+            if stmt._source is None:
+                raise ValueError("Merge statement requires .using(SourceTable)")
+            if not stmt._on:
+                raise ValueError("Merge statement requires .on(...) join columns")
+            src = stmt._source
+            src_is_temp = src.__pg_temp_mode__ is not None
+            src_schema = None if src_is_temp else (src.__pg_schema__ or self._search_path)
+            clauses = [(m, kind, list(pairs)) for m, kind, pairs in stmt._clauses]
+            returning = [(r.kind, r.column) for r in stmt._returning]
+            return RustCompiledQuery.compile_merge(
+                schema,
+                tbl.__pg_table__,
+                src_schema,
+                src.__pg_table__,
+                src_is_temp,
+                list(stmt._on),
+                clauses,
                 returning,
                 stmt._tag,
             )
