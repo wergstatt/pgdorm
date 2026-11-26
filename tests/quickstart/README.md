@@ -6,27 +6,7 @@ Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, `Dec
 
 ## Schema
 
-```mermaid
-erDiagram
-    users {
-        BIGINT id PK
-        UUID external_id UK
-        TEXT email UK
-        VARCHAR_80 display_name
-        TEXT_ARRAY tags
-        NUMERIC_12_2 balance
-        TEXT bio
-        TIMESTAMPTZ created_at
-    }
-    posts {
-        BIGINT id PK
-        BIGINT author_id FK
-        TEXT title
-        BOOLEAN published
-        INTEGER views
-    }
-    users ||--o{ posts : "author_id"
-```
+![Schema ERD](./schema.svg)
 
 ## Verified Queries, Round-Trips & PostgreSQL 18 Plans
 

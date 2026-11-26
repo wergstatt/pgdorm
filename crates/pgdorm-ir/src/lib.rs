@@ -5,7 +5,7 @@ pub mod schema;
 pub mod types;
 pub mod value;
 
-pub use erd::to_mermaid_erd;
+pub use erd::to_svg_erd;
 pub use schema::{ColumnDef, ForeignKeyDef, IndexDef, ReferentialAction, TableDef};
 pub use types::PgType;
 pub use value::Value;

@@ -217,9 +217,9 @@ async def test_auto_fk_index_is_used_by_pg_planner(
 
     plan_bulk = await pg_db.explain(q_bulk, disable_seqscan=True)
 
-    # Sync/verify tests/quickstart/README.md (only on PG 18 baseline to avoid cross-version diff)
+    # Sync/verify tests/quickstart/README.md + schema.svg on PG 18 baseline
     if info.major_version == 18:
-        readme_md = render_scenario_readme(
+        readme_md, schema_svg = render_scenario_readme(
             title="Quickstart — Pure Python Types, Binary Wire, `UNNEST` & 1-RTT Pipelining",
             overview=(
                 "Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, "
@@ -238,6 +238,7 @@ async def test_auto_fk_index_is_used_by_pg_planner(
         write_or_check_readme(
             Path(__file__).with_name("README.md"),
             readme_md,
+            svg_content=schema_svg,
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )

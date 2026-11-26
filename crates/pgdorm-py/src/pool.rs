@@ -6,7 +6,7 @@ use pgdorm_compiler::{
     SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::{
-    to_mermaid_erd, ColumnDef, ForeignKeyDef, IndexDef, ReferentialAction, TableDef, Value,
+    to_svg_erd, ColumnDef, ForeignKeyDef, IndexDef, ReferentialAction, TableDef, Value,
 };
 use pgdorm_wire::{PgConfig, PgPool, TraceRecorder, WireError};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -340,15 +340,15 @@ impl PyTraceRecorder {
     }
 }
 
-/// Generate a Mermaid `erDiagram` string from a list of Python table spec dicts.
+/// Generate a crisp SVG ERD from a list of Python table spec dicts.
 #[pyfunction]
-pub fn render_mermaid_erd(table_specs: &Bound<'_, PyList>) -> PyResult<String> {
+pub fn render_svg_erd(table_specs: &Bound<'_, PyList>) -> PyResult<String> {
     let mut defs = Vec::with_capacity(table_specs.len());
     for item in table_specs.iter() {
         let d = item.downcast::<PyDict>()?;
         defs.push(parse_table_def(d)?);
     }
-    Ok(to_mermaid_erd(&defs))
+    Ok(to_svg_erd(&defs))
 }
 
 /// Parse a Python table specification dict into a Rust `TableDef`.
