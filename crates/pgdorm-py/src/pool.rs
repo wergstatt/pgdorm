@@ -5,9 +5,9 @@ use std::sync::Arc;
 use pgdorm_compiler::{
     compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_merge,
     compile_raw, compile_select, compile_update, BinOp, CompiledQuery, DeleteStmt, Expr,
-    InsertManyStmt, InsertStmt, InsertValue, LockMode, MergeAction, MergeClause,
-    MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy, ReturningItem,
-    SelectStmt, UpdateStmt,
+    InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode,
+    MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy,
+    ReturningItem, SelectColumn, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::{
     to_svg_erd, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
@@ -42,9 +42,10 @@ pub struct PyExpr {
 #[pymethods]
 impl PyExpr {
     #[staticmethod]
-    fn column(name: String) -> Self {
+    #[pyo3(signature = (name, table=None))]
+    fn column(name: String, table: Option<String>) -> Self {
         Self {
-            inner: Expr::Column { name },
+            inner: Expr::Column { table, name },
         }
     }
 
@@ -179,6 +180,14 @@ fn parse_on_conflict(
 }
 
 type PyMergeClause = (bool, String, Vec<(String, String)>);
+type PyOrderBySpec = (Option<String>, String, bool, bool);
+type PyJoinSpec = (
+    String,
+    Option<String>,
+    String,
+    Option<Vec<String>>,
+    Option<Vec<(String, String, String, String)>>,
+);
 
 #[pymethods]
 impl PyCompiledQuery {
@@ -193,36 +202,67 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, columns, filter=None, order_by=None, limit=None, tag=None))]
+    #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
     fn compile_select(
         schema: Option<String>,
         table: String,
-        columns: Vec<String>,
+        columns: Vec<(Option<String>, String)>,
+        joins: Option<Vec<PyJoinSpec>>,
         filter: Option<PyExpr>,
-        order_by: Option<Vec<(String, bool, bool)>>,
+        order_by: Option<Vec<PyOrderBySpec>>,
         limit: Option<i64>,
         tag: Option<String>,
-    ) -> Self {
+    ) -> PyResult<Self> {
+        let cols = columns
+            .into_iter()
+            .map(|(t, name)| SelectColumn { table: t, name })
+            .collect();
+        let mut join_clauses = Vec::new();
+        for (kind_str, j_schema, j_table, using_cols, on_pairs) in joins.unwrap_or_default() {
+            let kind = match kind_str.as_str() {
+                "inner" => JoinKind::Inner,
+                "left" => JoinKind::Left,
+                other => return Err(PyValueError::new_err(format!("unknown join kind: {other}"))),
+            };
+            let condition = if let Some(u) = using_cols {
+                JoinCondition::Using(u)
+            } else if let Some(on) = on_pairs {
+                JoinCondition::On(on)
+            } else {
+                return Err(PyValueError::new_err(
+                    "join requires using_cols or on_pairs",
+                ));
+            };
+            join_clauses.push(JoinClause {
+                kind,
+                schema: j_schema,
+                table: j_table,
+                condition,
+            });
+        }
         let order_specs = order_by
             .unwrap_or_default()
             .into_iter()
-            .map(|(column, descending, nulls_last)| OrderBy {
+            .map(|(table, column, descending, nulls_last)| OrderBy {
+                table,
                 column,
                 descending,
                 nulls_last,
             })
             .collect();
-        Self {
+        Ok(Self {
             inner: compile_select(&SelectStmt {
                 schema,
                 table,
-                columns,
+                columns: cols,
+                joins: join_clauses,
                 filter: filter.map(|e| e.inner),
                 order_by: order_specs,
                 limit,
                 tag,
             }),
-        }
+        })
     }
 
     #[staticmethod]
@@ -572,12 +612,16 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
             let d = item.cast::<PyDict>()?;
             let on_delete_str: Option<String> =
                 d.get_item("on_delete")?.and_then(|v| v.extract().ok());
+            let on_delete_cols: Vec<String> = d
+                .get_item("on_delete_columns")?
+                .and_then(|v| v.extract().ok())
+                .unwrap_or_default();
             let on_delete = match on_delete_str.as_deref() {
                 None => None,
                 Some("no_action") => Some(ReferentialAction::NoAction),
                 Some("restrict") => Some(ReferentialAction::Restrict),
                 Some("cascade") => Some(ReferentialAction::Cascade),
-                Some("set_null") => Some(ReferentialAction::SetNull),
+                Some("set_null") => Some(ReferentialAction::SetNull(on_delete_cols)),
                 Some(other) => {
                     return Err(PyValueError::new_err(format!("unknown on_delete: {other}")))
                 }

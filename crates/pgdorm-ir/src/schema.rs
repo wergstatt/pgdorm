@@ -2,22 +2,40 @@
 
 use crate::types::PgType;
 
-/// Referential action for `ON DELETE` / `ON UPDATE`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Referential action for `ON DELETE` / `ON UPDATE` (including PG 15 `SET NULL (col, ...)`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReferentialAction {
     NoAction,
     Restrict,
     Cascade,
-    SetNull,
+    /// Empty `Vec` => `SET NULL`; non-empty => PostgreSQL 15+ `SET NULL ("col1", ...)`.
+    SetNull(Vec<String>),
 }
 
 impl ReferentialAction {
-    pub const fn as_sql(self) -> &'static str {
+    pub fn to_sql(&self) -> String {
         match self {
-            ReferentialAction::NoAction => "NO ACTION",
-            ReferentialAction::Restrict => "RESTRICT",
-            ReferentialAction::Cascade => "CASCADE",
-            ReferentialAction::SetNull => "SET NULL",
+            ReferentialAction::NoAction => "NO ACTION".to_string(),
+            ReferentialAction::Restrict => "RESTRICT".to_string(),
+            ReferentialAction::Cascade => "CASCADE".to_string(),
+            ReferentialAction::SetNull(cols) if cols.is_empty() => "SET NULL".to_string(),
+            ReferentialAction::SetNull(cols) => {
+                let quoted: Vec<String> = cols
+                    .iter()
+                    .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
+                    .collect();
+                format!("SET NULL ({})", quoted.join(", "))
+            }
+        }
+    }
+
+    pub fn short_label(&self) -> String {
+        match self {
+            ReferentialAction::NoAction => "no action".to_string(),
+            ReferentialAction::Restrict => "restrict".to_string(),
+            ReferentialAction::Cascade => "cascade".to_string(),
+            ReferentialAction::SetNull(cols) if cols.is_empty() => "set null".to_string(),
+            ReferentialAction::SetNull(cols) => format!("set null({})", cols.join(",")),
         }
     }
 }

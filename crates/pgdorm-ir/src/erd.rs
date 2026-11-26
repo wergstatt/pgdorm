@@ -249,8 +249,8 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 "  <circle class=\"fk-dot\" cx=\"{x2}\" cy=\"{y2}\" r=\"3.5\"/>"
             );
 
-            let label = match fk.on_delete {
-                Some(act) => format!("1:N · {}", act.as_sql().to_lowercase()),
+            let label = match &fk.on_delete {
+                Some(act) => format!("1:N · {}", act.short_label()),
                 None => "1:N".to_string(),
             };
             fk_labels.push(FkLabel {

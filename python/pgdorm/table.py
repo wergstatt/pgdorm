@@ -69,6 +69,39 @@ class GeneratedSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class SetNull:
+    """PG 15+ column-targeted `ON DELETE SET NULL (col1, ...)` for composite foreign keys."""
+
+    col_refs: tuple[Any, ...]
+
+    def __init__(self, *cols: Any) -> None:
+        object.__setattr__(self, "col_refs", cols)
+
+
+@dataclass(frozen=True, slots=True)
+class ForeignKey:
+    """Table-level single or composite foreign key constraint for `__constraints__`."""
+
+    local_refs: tuple[Any, ...]
+    ref_cols: tuple[Col[Any], ...]
+    on_delete: ReferentialAction | SetNull | None = None
+    auto_index: bool = True
+    name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PrimaryKey:
+    """Table-level composite primary key constraint for `__constraints__`."""
+
+    col_refs: tuple[Any, ...]
+
+    def __init__(self, *cols: Any) -> None:
+        if not cols:
+            raise ValueError("PrimaryKey requires at least one column")
+        object.__setattr__(self, "col_refs", cols)
+
+
+@dataclass(frozen=True, slots=True)
 class TemporalPrimaryKey:
     """PG 18: `PRIMARY KEY (c1, ..., range_col WITHOUT OVERLAPS)`."""
 
@@ -179,7 +212,7 @@ class Col[T]:
         object.__setattr__(instance, self.slot_name, value)
 
     def _rust_col(self) -> RustExpr:
-        return RustExpr.column(self.name)
+        return RustExpr.column(self.name, self.owner.__pg_table__)
 
     def __hash__(self) -> int:
         return object.__hash__(self)
@@ -225,10 +258,14 @@ class Col[T]:
         return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
-        return OrderSpec(self.name, descending=False, nulls_last=nulls_last)
+        return OrderSpec(
+            self.name, descending=False, nulls_last=nulls_last, table=self.owner.__pg_table__
+        )
 
     def desc(self, *, nulls_last: bool = False) -> OrderSpec:
-        return OrderSpec(self.name, descending=True, nulls_last=nulls_last)
+        return OrderSpec(
+            self.name, descending=True, nulls_last=nulls_last, table=self.owner.__pg_table__
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,6 +495,7 @@ class Table(metaclass=TableMeta):
     __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
+    __pg_resolved_fks__: ClassVar[tuple[dict[str, Any], ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[dict[str, Any], ...]] = ()
     __constraints__: ClassVar[Sequence[Any]] = ()
 
@@ -504,19 +542,66 @@ class Table(metaclass=TableMeta):
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = tuple(order)
 
+        def _resolve_ref(ref: Any) -> str:
+            if isinstance(ref, str):
+                return ref
+            if isinstance(ref, Col):
+                return ref.name
+            if id(ref) in spec_id_to_name:
+                return spec_id_to_name[id(ref)]
+            raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+
+        resolved_fks: list[dict[str, Any]] = []
+        for col_name in order:
+            c = columns[col_name]
+            if c.fk is not None:
+                resolved_fks.append(
+                    {
+                        "name": None,
+                        "columns": [c.name],
+                        "ref_schema": c.fk.ref_schema,
+                        "ref_table": c.fk.ref_table,
+                        "ref_columns": [c.fk.ref_column],
+                        "on_delete": c.fk.on_delete,
+                        "on_delete_columns": [],
+                        "auto_index": c.fk.auto_index,
+                    }
+                )
+
         resolved_temporal: list[dict[str, Any]] = []
         for constraint in cls.__dict__.get("__constraints__", ()):
-            if isinstance(constraint, (TemporalPrimaryKey, TemporalUnique)):
-                names: list[str] = []
+            if isinstance(constraint, PrimaryKey):
                 for ref in constraint.col_refs:
-                    if isinstance(ref, str):
-                        names.append(ref)
-                    elif isinstance(ref, Col):
-                        names.append(ref.name)
-                    elif id(ref) in spec_id_to_name:
-                        names.append(spec_id_to_name[id(ref)])
-                    else:
-                        raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+                    columns[_resolve_ref(ref)].primary_key = True
+            elif isinstance(constraint, ForeignKey):
+                local_cols = [_resolve_ref(r) for r in constraint.local_refs]
+                if not constraint.ref_cols:
+                    raise ValueError("ForeignKey requires referenced columns")
+                if len(local_cols) != len(constraint.ref_cols):
+                    raise ValueError("ForeignKey local and referenced column counts must match")
+                ref_owner = constraint.ref_cols[0].owner
+                ref_cols = [c.name for c in constraint.ref_cols]
+                on_del: str | None
+                on_del_cols: list[str] = []
+                if isinstance(constraint.on_delete, SetNull):
+                    on_del = "set_null"
+                    on_del_cols = [_resolve_ref(r) for r in constraint.on_delete.col_refs]
+                else:
+                    on_del = constraint.on_delete
+                resolved_fks.append(
+                    {
+                        "name": constraint.name,
+                        "columns": local_cols,
+                        "ref_schema": ref_owner.__pg_schema__,
+                        "ref_table": ref_owner.__pg_table__,
+                        "ref_columns": ref_cols,
+                        "on_delete": on_del,
+                        "on_delete_columns": on_del_cols,
+                        "auto_index": constraint.auto_index,
+                    }
+                )
+            elif isinstance(constraint, (TemporalPrimaryKey, TemporalUnique)):
+                names = [_resolve_ref(ref) for ref in constraint.col_refs]
                 resolved_temporal.append(
                     {
                         "name": constraint.name,
@@ -525,6 +610,7 @@ class Table(metaclass=TableMeta):
                         "is_primary_key": isinstance(constraint, TemporalPrimaryKey),
                     }
                 )
+        cls.__pg_resolved_fks__ = tuple(resolved_fks)
         cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
 
     def __init__(self, **kwargs: Any) -> None:
@@ -554,7 +640,6 @@ class Table(metaclass=TableMeta):
     @classmethod
     def _to_ir_spec(cls) -> dict[str, Any]:
         cols_spec = []
-        fks_spec = []
         for name in cls.__pg_column_order__:
             c = cls.__pg_columns__[name]
             cols_spec.append(
@@ -573,23 +658,11 @@ class Table(metaclass=TableMeta):
                     ),
                 }
             )
-            if c.fk is not None:
-                fks_spec.append(
-                    {
-                        "name": None,
-                        "columns": [c.name],
-                        "ref_schema": c.fk.ref_schema,
-                        "ref_table": c.fk.ref_table,
-                        "ref_columns": [c.fk.ref_column],
-                        "on_delete": c.fk.on_delete,
-                        "auto_index": c.fk.auto_index,
-                    }
-                )
         return {
             "schema": cls.__pg_schema__,
             "name": cls.__pg_table__,
             "columns": cols_spec,
-            "foreign_keys": fks_spec,
+            "foreign_keys": list(cls.__pg_resolved_fks__),
             "indexes": [],
             "temporal_constraints": list(cls.__pg_resolved_temporal__),
             "temp_mode": cls.__pg_temp_mode__,

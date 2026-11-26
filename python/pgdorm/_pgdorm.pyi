@@ -12,7 +12,7 @@ class RetryablePgError(RuntimeError): ...
 
 class RustExpr:
     @staticmethod
-    def column(name: str) -> RustExpr: ...
+    def column(name: str, table: str | None = None) -> RustExpr: ...
     @staticmethod
     def param(value: Any, pg_type: str) -> RustExpr: ...
     @staticmethod
@@ -35,9 +35,19 @@ class RustCompiledQuery:
     def compile_select(
         schema: str | None,
         table: str,
-        columns: list[str],
+        columns: list[tuple[str | None, str]],
+        joins: Sequence[
+            tuple[
+                str,
+                str | None,
+                str,
+                list[str] | None,
+                list[tuple[str, str, str, str]] | None,
+            ]
+        ]
+        | None = None,
         filter: RustExpr | None = None,
-        order_by: list[tuple[str, bool, bool]] | None = None,
+        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
         limit: int | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...

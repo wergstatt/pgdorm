@@ -103,9 +103,9 @@ pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> 
             ref_table,
             ref_cols.join(", ")
         ));
-        if let Some(action) = fk.on_delete {
+        if let Some(action) = &fk.on_delete {
             clause.push_str(" ON DELETE ");
-            clause.push_str(action.as_sql());
+            clause.push_str(&action.to_sql());
         }
         defs.push(clause);
     }

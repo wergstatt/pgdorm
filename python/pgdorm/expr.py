@@ -8,6 +8,11 @@ if TYPE_CHECKING:
     from pgdorm.table import Col, Table
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
+JoinKind = Literal["inner", "left"]
+
+
+class JoinLintError(ValueError):
+    """Raised when a join violates `JoinLint` (unindexed FK or non-symmetric `require_using`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,6 +20,16 @@ class OrderSpec:
     column: str
     descending: bool = False
     nulls_last: bool = False
+    table: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JoinSpec:
+    kind: JoinKind
+    target: type[Table]
+    using_cols: tuple[str, ...] | None
+    on_pairs: tuple[tuple[str, str, str, str], ...] | None
+    lint_warning: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,67 +106,221 @@ def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
     from pgdorm.table import Col as ColCls
 
     if isinstance(other, ColCls):
-        return RustExpr.column(other.name)
+        return RustExpr.column(other.name, other.owner.__pg_table__)
     if isinstance(other, Expr):
         return other._rust
     return RustExpr.param(other, col.pg_type)
 
 
-class Select[T: "Table"]:
-    """Immutable, generative `SELECT` query targeting a `pg.Table`."""
+def _is_fk_indexed(table: type[Table], fk: dict[str, Any]) -> bool:
+    if fk.get("auto_index", True):
+        return True
+    fk_cols = fk["columns"]
+    pk_cols = [n for n in table.__pg_column_order__ if table.__pg_columns__[n].primary_key]
+    if len(fk_cols) <= len(pk_cols) and pk_cols[: len(fk_cols)] == fk_cols:
+        return True
+    return len(fk_cols) == 1 and table.__pg_columns__[fk_cols[0]].unique
 
-    __slots__ = ("_filter", "_limit", "_order_by", "_table", "_tag")
+
+def _resolve_join(
+    existing_tables: tuple[type[Table], ...],
+    target: type[Table],
+    *,
+    kind: JoinKind,
+    require_using: bool,
+) -> JoinSpec:
+    # Search FKs in either direction between `existing_tables` and `target`
+    for left in existing_tables:
+        # Case 1: target has FK pointing to left (joining child onto parent)
+        for fk in target.__pg_resolved_fks__:
+            if fk["ref_table"] == left.__pg_table__:
+                t_cols: list[str] = fk["columns"]
+                l_cols: list[str] = fk["ref_columns"]
+                lint_msg = (
+                    None
+                    if _is_fk_indexed(target, fk)
+                    else (
+                        f"JoinLint: joining {left.__pg_table__!r} -> {target.__pg_table__!r} "
+                        f"on unindexed FK ({', '.join(t_cols)}). Enable auto_index=True or call "
+                        ".allow_seq_scan(reason=...)."
+                    )
+                )
+                if t_cols == l_cols:
+                    return JoinSpec(kind, target, tuple(t_cols), None, lint_msg)
+                if require_using:
+                    raise JoinLintError(
+                        f"JoinLint(require_using=True): cannot use USING between "
+                        f"{left.__pg_table__}({', '.join(l_cols)}) and "
+                        f"{target.__pg_table__}({', '.join(t_cols)}) — column names differ"
+                    )
+                pairs = tuple(
+                    (left.__pg_table__, lc, target.__pg_table__, tc)
+                    for lc, tc in zip(l_cols, t_cols, strict=True)
+                )
+                return JoinSpec(kind, target, None, pairs, lint_msg)
+
+        # Case 2: left has FK pointing to target (joining parent onto child)
+        for fk in left.__pg_resolved_fks__:
+            if fk["ref_table"] == target.__pg_table__:
+                l_cols = fk["columns"]
+                t_cols = fk["ref_columns"]
+                if l_cols == t_cols:
+                    return JoinSpec(kind, target, tuple(l_cols), None, None)
+                if require_using:
+                    raise JoinLintError(
+                        f"JoinLint(require_using=True): cannot use USING between "
+                        f"{left.__pg_table__}({', '.join(l_cols)}) and "
+                        f"{target.__pg_table__}({', '.join(t_cols)}) — column names differ"
+                    )
+                pairs = tuple(
+                    (left.__pg_table__, lc, target.__pg_table__, tc)
+                    for lc, tc in zip(l_cols, t_cols, strict=True)
+                )
+                return JoinSpec(kind, target, None, pairs, None)
+
+    raise JoinLintError(
+        f"No foreign key relationship found between "
+        f"{[t.__pg_table__ for t in existing_tables]} and {target.__pg_table__!r}"
+    )
+
+
+class Select[RetT]:
+    __slots__ = (
+        "_allow_seq_scan_reason",
+        "_columns",
+        "_filter",
+        "_hydrate_table",
+        "_joins",
+        "_limit",
+        "_order_by",
+        "_table",
+        "_tag",
+    )
 
     def __init__(
         self,
-        table: type[T],
+        table: type[Table],
         *,
+        columns: tuple[tuple[str | None, str], ...] | None = None,
+        hydrate_table: bool = True,
+        joins: tuple[JoinSpec, ...] = (),
         filter: Expr | None = None,
         order_by: tuple[OrderSpec, ...] = (),
         limit: int | None = None,
         tag: str | None = None,
+        allow_seq_scan_reason: str | None = None,
     ) -> None:
         self._table = table
+        self._columns = columns
+        self._hydrate_table = hydrate_table
+        self._joins = joins
         self._filter = filter
         self._order_by = order_by
         self._limit = limit
         self._tag = tag
+        self._allow_seq_scan_reason = allow_seq_scan_reason
 
-    def where(self, predicate: Expr) -> Select[T]:
+    def join(
+        self,
+        target: type[Table],
+        *,
+        kind: JoinKind = "inner",
+        require_using: bool = False,
+    ) -> Select[RetT]:
+        existing = (self._table, *(j.target for j in self._joins))
+        spec = _resolve_join(existing, target, kind=kind, require_using=require_using)
+        return Select(
+            self._table,
+            columns=self._columns,
+            hydrate_table=self._hydrate_table,
+            joins=(*self._joins, spec),
+            filter=self._filter,
+            order_by=self._order_by,
+            limit=self._limit,
+            tag=self._tag,
+            allow_seq_scan_reason=self._allow_seq_scan_reason,
+        )
+
+    def columns(self, *cols: Col[Any]) -> Select[tuple[Any, ...]]:
+        projected = tuple((c.owner.__pg_table__, c.name) for c in cols)
+        return Select(
+            self._table,
+            columns=projected,
+            hydrate_table=False,
+            joins=self._joins,
+            filter=self._filter,
+            order_by=self._order_by,
+            limit=self._limit,
+            tag=self._tag,
+            allow_seq_scan_reason=self._allow_seq_scan_reason,
+        )
+
+    def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
+        if not reason.strip():
+            raise ValueError("allow_seq_scan requires a non-empty reason")
+        return Select(
+            self._table,
+            columns=self._columns,
+            hydrate_table=self._hydrate_table,
+            joins=self._joins,
+            filter=self._filter,
+            order_by=self._order_by,
+            limit=self._limit,
+            tag=self._tag,
+            allow_seq_scan_reason=reason,
+        )
+
+    def where(self, predicate: Expr) -> Select[RetT]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return Select(
             self._table,
+            columns=self._columns,
+            hydrate_table=self._hydrate_table,
+            joins=self._joins,
             filter=combined,
             order_by=self._order_by,
             limit=self._limit,
             tag=self._tag,
+            allow_seq_scan_reason=self._allow_seq_scan_reason,
         )
 
-    def order_by(self, *specs: OrderSpec) -> Select[T]:
+    def order_by(self, *specs: OrderSpec) -> Select[RetT]:
         return Select(
             self._table,
+            columns=self._columns,
+            hydrate_table=self._hydrate_table,
+            joins=self._joins,
             filter=self._filter,
             order_by=(*self._order_by, *specs),
             limit=self._limit,
             tag=self._tag,
+            allow_seq_scan_reason=self._allow_seq_scan_reason,
         )
 
-    def limit(self, n: int) -> Select[T]:
+    def limit(self, n: int) -> Select[RetT]:
         return Select(
             self._table,
+            columns=self._columns,
+            hydrate_table=self._hydrate_table,
+            joins=self._joins,
             filter=self._filter,
             order_by=self._order_by,
             limit=n,
             tag=self._tag,
+            allow_seq_scan_reason=self._allow_seq_scan_reason,
         )
 
-    def tag(self, op_name: str) -> Select[T]:
+    def tag(self, op_name: str) -> Select[RetT]:
         return Select(
             self._table,
+            columns=self._columns,
+            hydrate_table=self._hydrate_table,
+            joins=self._joins,
             filter=self._filter,
             order_by=self._order_by,
             limit=self._limit,
             tag=op_name,
+            allow_seq_scan_reason=self._allow_seq_scan_reason,
         )
 
 

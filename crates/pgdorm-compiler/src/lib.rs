@@ -5,9 +5,9 @@ pub mod ddl;
 pub mod emit;
 
 pub use ast::{
-    BinOp, DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, LockMode, MergeAction,
-    MergeClause, MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy,
-    ReturningItem, SelectStmt, UpdateStmt,
+    BinOp, DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
+    JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict,
+    OnConflictAction, OrderBy, ReturningItem, SelectColumn, SelectStmt, UpdateStmt,
 };
 pub use ddl::compile_create_table;
 pub use emit::{
