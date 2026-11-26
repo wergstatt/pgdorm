@@ -201,10 +201,28 @@ fn decode_numeric(bytes: &[u8]) -> Result<Decimal, WireError> {
     let sign = u16::from_be_bytes([bytes[4], bytes[5]]);
     let dscale = u16::from_be_bytes([bytes[6], bytes[7]]);
 
-    if sign == 0xC000 {
-        return Err(WireError::Codec(
-            "NaN NUMERIC cannot be represented in Decimal".into(),
-        ));
+    match sign {
+        0x0000 | 0x4000 => {}
+        0xC000 => {
+            return Err(WireError::Codec(
+                "NaN NUMERIC cannot be represented in Decimal".into(),
+            ));
+        }
+        0xD000 => {
+            return Err(WireError::Codec(
+                "+Infinity NUMERIC cannot be represented in Decimal".into(),
+            ));
+        }
+        0xF000 => {
+            return Err(WireError::Codec(
+                "-Infinity NUMERIC cannot be represented in Decimal".into(),
+            ));
+        }
+        other => {
+            return Err(WireError::Codec(format!(
+                "unknown PostgreSQL NUMERIC sign 0x{other:04X}"
+            )));
+        }
     }
     if bytes.len() != 8 + ndigits * 2 {
         return Err(WireError::Codec("numeric body length mismatch".into()));
@@ -457,14 +475,37 @@ mod tests {
             "0.00",
             "42",
             "-12345.6789",
+            "0.00000001",
             "0.00001234",
             "99999999.99",
+            "1000000000000.00000001",
+            "100000000000000000000",
         ] {
             let d: Decimal = raw.parse().unwrap();
             let mut buf = BytesMut::new();
             encode_value(&Value::Numeric(d), &mut buf).unwrap();
             let decoded = decode_value(&buf, oid::NUMERIC).unwrap();
             assert_eq!(decoded, Value::Numeric(d));
+        }
+    }
+
+    #[test]
+    fn numeric_rejects_nan_and_infinities() {
+        for (sign, expected_substr) in [
+            (0xC000u16, "NaN"),
+            (0xD000u16, "+Infinity"),
+            (0xF000u16, "-Infinity"),
+        ] {
+            let mut buf = BytesMut::new();
+            buf.put_u16(0); // ndigits
+            buf.put_i16(0); // weight
+            buf.put_u16(sign);
+            buf.put_u16(0); // dscale
+            let err = decode_value(&buf, oid::NUMERIC).unwrap_err();
+            assert!(
+                err.to_string().contains(expected_substr),
+                "expected {expected_substr} in {err}"
+            );
         }
     }
 

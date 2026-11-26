@@ -1,0 +1,238 @@
+from pathlib import Path
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.testing import (
+    PgContainerInfo,
+    SpecRecord,
+    TestDB,
+    render_scenario_readme,
+    write_or_check_readme,
+)
+from tests.wire.schema import Account, StageTransfer, Transfer
+
+
+async def test_mid_pipeline_failure_recovers_on_single_connection(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await pg_db.create_all(Account)
+
+    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    try:
+        # 5-statement pipeline inside tx where stmt #3 violates UNIQUE(code) (SQLSTATE 23505)
+        with pytest.raises(RuntimeError, match="23505"):
+            async with pool.transaction() as tx, tx.pipeline() as p:
+                p.add(pg.insert(Account).values(Account(code="A1", balance=10)))
+                p.add(pg.insert(Account).values(Account(code="A2", balance=20)))
+                p.add(pg.insert(Account).values(Account(code="A1", balance=99)))
+                p.add(pg.insert(Account).values(Account(code="A3", balance=30)))
+                p.add(pg.insert(Account).values(Account(code="A4", balance=40)))
+
+        # Transaction rolled back cleanly; exact same max_size=1 connection is healthy!
+        assert await pool.all(pg.select(Account)) == []
+        inserted = await pool.one(
+            pg.insert(Account).values(Account(code="OK", balance=50)).returning(Account)
+        )
+        assert inserted.code == "OK" and inserted.balance == 50
+    finally:
+        await pool.close()
+
+
+async def test_duplicate_cold_statements_in_single_pipeline(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await pg_db.create_all(Account)
+
+    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    try:
+        async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as p:
+            h1 = p.add(
+                pg.insert(Account).values(Account(code="C1", balance=100)).returning(Account)
+            )
+            h2 = p.add(
+                pg.insert(Account).values(Account(code="C2", balance=200)).returning(Account)
+            )
+
+        assert h1.one().code == "C1"
+        assert h2.one().code == "C2"
+        # BEGIN + 2 identical cold INSERTs + COMMIT all in 1 RTT; 2nd INSERT reuses 1st Parse!
+        assert tr.rtts == 1
+        inserts = [s for s in tr.statements if s.sql.startswith("INSERT")]
+        assert len(inserts) == 2
+        assert [s.prepared_hit for s in inserts] == [False, True]
+    finally:
+        await pool.close()
+
+
+async def test_stale_plan_auto_recovery_deallocate_and_alter(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await pg_db.create_all(Account)
+    await pg_db.execute(pg.insert(Account).values(Account(code="S1", balance=42)))
+
+    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    try:
+        q = pg.select(Account).where(Account.code == "S1").tag("wire.stale_plan_select")
+
+        # 1. Warm up prepared statement cache
+        first = await pool.one(q)
+        assert first.balance == 42
+        async with pool.trace() as tr_warm:
+            second = await pool.one(q)
+        assert second.balance == 42
+        assert tr_warm.statements[0].prepared_hit is True
+
+        # 2. DEALLOCATE ALL triggers SQLSTATE 26000 -> transparent cache clear & auto-retry!
+        await pool.execute_raw(t"DEALLOCATE ALL")
+        after_dealloc = await pool.one(q)
+        assert after_dealloc.code == "S1" and after_dealloc.balance == 42
+
+        # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
+        #    change result type) -> transparent eviction & auto-retry!
+        await pool.execute_raw(t'ALTER TABLE {Account} ALTER COLUMN "balance" TYPE int4')
+        after_alter = await pool.one(q)
+        assert after_alter.code == "S1" and after_alter.balance == 42
+    finally:
+        await pool.close()
+
+
+async def test_temp_table_rollback_recreation_on_single_connection(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    try:
+        # Tx 1 creates pg_temp.stage_transfers and rolls back: must NOT mark conn initialized!
+        with pytest.raises(RuntimeError, match="abort-tx1"):
+            async with pool.transaction() as tx:
+                async with tx.pipeline() as p:
+                    p.stage(StageTransfer, [StageTransfer(code="X", delta=5)], analyze=False)
+                raise RuntimeError("abort-tx1")
+
+        # Tx 2 on the exact same connection must re-create StageTransfer and commit cleanly
+        async with (
+            pool.trace() as tr_tx2,
+            pool.transaction() as tx,
+            tx.pipeline(commit=True) as p,
+        ):
+            p.stage(StageTransfer, [StageTransfer(code="Y", delta=7)], analyze=False)
+            rows_h = p.add(pg.select(StageTransfer))
+        assert [r.code for r in rows_h.all()] == ["Y"]
+        assert any("CREATE TEMP TABLE" in s.sql for s in tr_tx2.statements)
+
+        # Tx 3 on the same connection now skips DDL (zero catalog churn!)
+        async with (
+            pool.trace() as tr_tx3,
+            pool.transaction() as tx,
+            tx.pipeline(commit=True) as p,
+        ):
+            p.stage(StageTransfer, [], analyze=False)
+            rows_h3 = p.add(pg.select(StageTransfer))
+        assert rows_h3.all() == []
+        assert not any("CREATE TEMP TABLE" in s.sql for s in tr_tx3.statements)
+    finally:
+        await pool.close()
+
+
+async def test_pool_discards_non_idle_connection(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    pool = await pg.Pool.connect(pg_info.dsn, max_size=1, search_path=pg_db.schema)
+    try:
+        [(pid_before,)] = await pool.query_raw(t"SELECT pg_backend_pid()")
+
+        # Leave connection inside an unclosed manual transaction (`ReadyForQuery` status = 'T')
+        await pool.execute_raw(t"BEGIN")
+
+        # PooledConn::drop saw `tx_status != b'I'` and discarded it; next query opens a clean conn!
+        [(pid_after,)] = await pool.query_raw(t"SELECT pg_backend_pid()")
+        assert pid_after != pid_before
+    finally:
+        await pool.close()
+
+
+async def test_ambiguous_multiple_fks_and_disambiguation(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    request: pytest.FixtureRequest,
+) -> None:
+    await pg_db.create_all(Account, Transfer)
+
+    alice = await pg_db.one(
+        pg.insert(Account).values(Account(code="ALICE", balance=500)).returning(Account)
+    )
+    bob = await pg_db.one(
+        pg.insert(Account).values(Account(code="BOB", balance=100)).returning(Account)
+    )
+    await pg_db.execute(
+        pg.insert(Transfer).values(
+            Transfer(
+                from_account_id=alice.account_id,
+                to_account_id=bob.account_id,
+                amount=75,
+            )
+        )
+    )
+
+    # Two FKs from Transfer -> Account: implicit .join(Account) MUST fail loudly!
+    with pytest.raises(pg.JoinLintError, match="ambiguous join") as exc_info:
+        pg.select(Transfer).join(Account)
+    assert "from_account_id" in str(exc_info.value)
+    assert "to_account_id" in str(exc_info.value)
+
+    # Explicit disambiguation via `on=` selects the exact FK cleanly
+    q_sender = (
+        pg.select(Transfer)
+        .join(Account, on=Transfer.from_account_id)
+        .columns(Account.code, Transfer.amount)
+        .tag("wire.transfer_sender")
+    )
+    q_receiver = (
+        pg.select(Transfer)
+        .join(Account, on=Transfer.to_account_id)
+        .columns(Account.code, Transfer.amount)
+        .tag("wire.transfer_receiver")
+    )
+    assert await pg_db.all(q_sender) == [("ALICE", 75)]
+    assert await pg_db.all(q_receiver) == [("BOB", 75)]
+
+    # Parent -> child direction also disambiguates cleanly
+    q_incoming = (
+        pg.select(Account)
+        .join(Transfer, on=Transfer.to_account_id)
+        .columns(Account.code, Transfer.amount)
+        .tag("wire.account_incoming")
+    )
+    assert await pg_db.all(q_incoming) == [("BOB", 75)]
+
+    if pg_info.major_version == 18:
+        plan_sender = await pg_db.explain(q_sender, disable_seqscan=True)
+        plan_receiver = await pg_db.explain(q_receiver, disable_seqscan=True)
+        readme_md, schema_svg = render_scenario_readme(
+            title="Wire Protocol Resilience, Pool Hygiene & Ambiguous FK Disambiguation",
+            overview=(
+                "Battle-tested transport and query-planner invariants: mid-pipeline error "
+                "recovery on a `max_size=1` pool, duplicate cold statements in a 1-RTT "
+                "pipeline, transparent `26000`/`0A000` stale-plan recovery, rolled-back "
+                "`pg_temp` re-creation, `ReadyForQuery` `tx_status` pool hygiene, and "
+                "`JoinLint` detection + `on=` disambiguation for multi-FK tables."
+            ),
+            tables=[Account, Transfer],
+            records=[
+                SpecRecord("transfer_sender", plan_sender.sql, 1, plan_sender.summary()),
+                SpecRecord("transfer_receiver", plan_receiver.sql, 1, plan_receiver.summary()),
+            ],
+            test_file="test_wire.py",
+        )
+        write_or_check_readme(
+            Path(__file__).with_name("README.md"),
+            readme_md,
+            svg_content=schema_svg,
+            update=bool(request.config.getoption("--update-readmes")),
+            check=bool(request.config.getoption("--check-readmes")),
+        )
