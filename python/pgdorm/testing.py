@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
+from uuid import UUID
 
-from pgdorm.pool import Pool
+from pgdorm.pool import Pool, Trace
 from pgdorm.table import Table, to_mermaid_erd
 
 
@@ -48,11 +51,88 @@ class TestDB(Pool):
 
 
 _SCHEMA_QUAL_RE = re.compile(r'"t_[0-9a-f]{12}"\.')
+_PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]")
 
 
 def normalize_sql_for_docs(sql: str) -> str:
     """Strip ephemeral per-test schema prefixes (`\"t_<hex>\".`) for stable README snapshots."""
     return _SCHEMA_QUAL_RE.sub("", sql)
+
+
+def _format_type_name(val: Any) -> str:
+    if isinstance(val, list):
+        if not val:
+            return "list"
+        elem_types = sorted({type(x).__name__ for x in val})
+        return f"list[{' | '.join(elem_types)}]"
+    return type(val).__name__
+
+
+def _format_value(val: Any, indent: int = 0) -> str:
+    pad = " " * indent
+    inner_pad = " " * (indent + 2)
+    if isinstance(val, Table):
+        cls = type(val)
+        lines = [f"{cls.__name__}("]
+        for col_name in cls.__pg_column_order__:
+            c = cls.__pg_columns__[col_name]
+            v = getattr(val, c.slot_name)
+            lines.append(
+                f"{inner_pad}{col_name}: {_format_type_name(v)} = {_format_value(v, indent + 2)},"
+            )
+        lines.append(f"{pad})")
+        return "\n".join(lines)
+    if isinstance(val, UUID):
+        return f"<UUID(v{val.version})>"
+    if isinstance(val, datetime):
+        if val.tzinfo is None:
+            return "<datetime(naive)>"
+        tz = "UTC" if val.tzinfo == UTC else str(val.tzinfo)
+        return f"<datetime({tz})>"
+    if isinstance(val, Trace):
+        lines = [f"Trace(rtts={val.rtts}, statements={val.statement_count}, flushes=["]
+        for ev in val.events:
+            stmts = ", ".join(repr(normalize_sql_for_docs(s.sql)) for s in ev.statements)
+            lines.append(f"{inner_pad}Wave(sync={ev.sync_count}, sql=[{stmts}]),")
+        lines.append(f"{pad}])")
+        return "\n".join(lines)
+    if isinstance(val, list):
+        if not val:
+            return "[]"
+        if isinstance(val[0], Table):
+            lines = ["["]
+            for item in val:
+                lines.append(f"{inner_pad}{_format_value(item, indent + 2)},")
+            lines.append(f"{pad}]")
+            return "\n".join(lines)
+        return "[" + ", ".join(_format_value(x, indent) for x in val) + "]"
+    if isinstance(val, tuple):
+        return "(" + ", ".join(_format_value(x, indent) for x in val) + ")"
+    return repr(val)
+
+
+def make_syrupy_extension() -> type[Any]:
+    """Build a `syrupy` `AmberSnapshotExtension` tailored for typed `pgdorm` models & traces."""
+    from syrupy.extensions.amber import AmberSnapshotExtension
+
+    class PgdormSnapshotExtension(AmberSnapshotExtension):
+        @classmethod
+        def get_snapshot_name(cls, *, test_location: Any, index: Any = 0) -> str:
+            base = _PG_PARAM_SUFFIX_RE.sub("", str(test_location.snapshot_name))
+            if isinstance(index, str):
+                return f"{base}[{index}]"
+            if index:
+                return f"{base}.{index}"
+            return base
+
+        def serialize(self, data: Any, **kwargs: Any) -> str:
+            if isinstance(data, (Table, Trace, UUID, datetime)) or (
+                isinstance(data, list) and bool(data) and isinstance(data[0], Table)
+            ):
+                return _format_value(data)
+            return super().serialize(data, **kwargs)
+
+    return PgdormSnapshotExtension
 
 
 def render_scenario_readme(

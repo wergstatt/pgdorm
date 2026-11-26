@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension
+
+_PgdormSnapshotExt = make_syrupy_extension()
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -125,3 +128,9 @@ async def pg_db(
     _, info = pg_container
     pool = await pg.Pool.connect(info.dsn, max_size=4, search_path=pg_schema)
     yield TestDB(pool, pg_schema)
+
+
+@pytest.fixture
+def pg_snapshot(snapshot: Any) -> Any:
+    """Syrupy snapshot fixture with typed `pgdorm` model/trace printing & PG18/19 shared keys."""
+    return snapshot.use_extension(_PgdormSnapshotExt)

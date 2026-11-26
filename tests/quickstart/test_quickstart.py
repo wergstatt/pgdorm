@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -21,16 +21,15 @@ from pgdorm.testing import (
 from tests.quickstart.schema import Post, User
 
 
-async def test_insert_and_select_binary_roundtrip(pg_db: TestDB) -> None:
+async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(User, Post)
     assert pg_db.server_version_num >= 180_000
 
-    ext_id = uuid4()
     alice = await pg_db.one(
         pg.insert(User)
         .values(
             User(
-                external_id=ext_id,
+                external_id=uuid4(),
                 email="alice@example.com",
                 display_name="Alice",
                 tags=["rust", "postgres"],
@@ -40,15 +39,7 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB) -> None:
         )
         .returning(User)
     )
-
-    assert alice.id == 1
-    assert alice.external_id == ext_id
-    assert alice.email == "alice@example.com"
-    assert alice.tags == ["rust", "postgres"]
-    assert alice.balance == Decimal("1234.56")
-    assert alice.bio is None
-    assert isinstance(alice.created_at, datetime)
-    assert alice.created_at.tzinfo == UTC
+    assert alice == pg_snapshot
 
     fetched = await pg_db.one_or_none(
         pg.select(User).where((User.email == "alice@example.com") & User.bio.is_null())
@@ -56,7 +47,7 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB) -> None:
     assert fetched == alice
 
 
-async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB) -> None:
+async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(User, Post)
 
     alice = await pg_db.one(
@@ -79,8 +70,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB) -> Non
         .returning(Post)
         .tag("quickstart.bulk_insert_posts")
     )
-    assert [p.title for p in created] == ["Intro", "Draft", "Pipelining", "PG18"]
-    assert [p.id for p in created] == [1, 2, 3, 4]
+    assert created == pg_snapshot(name="created_posts")
 
     # Filter with `= ANY($1::int8[])` (never variable-length `IN (...)`)
     selected = await pg_db.all(
@@ -89,7 +79,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB) -> Non
         .order_by(Post.views.desc())
         .tag("quickstart.posts_by_ids")
     )
-    assert [p.title for p in selected] == ["Pipelining", "Intro"]
+    assert selected == pg_snapshot(name="selected_posts")
 
     # UPDATE ... RETURNING
     updated = await pg_db.one(
@@ -99,8 +89,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB) -> Non
         .returning(Post)
         .tag("quickstart.publish_draft")
     )
-    assert updated.published is True
-    assert updated.views == 42
+    assert updated == pg_snapshot(name="updated_post")
 
     # DELETE ... RETURNING
     deleted = await pg_db.one(
@@ -109,12 +98,12 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB) -> Non
         .returning(Post)
         .tag("quickstart.delete_post")
     )
-    assert deleted.title == "Intro"
+    assert deleted == pg_snapshot(name="deleted_post")
     remaining = await pg_db.all(pg.select(Post).order_by(Post.id.asc()))
     assert [p.id for p in remaining] == [2, 3, 4]
 
 
-async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB) -> None:
+async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(User, Post)
 
     alice = await pg_db.one(
@@ -142,8 +131,10 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB) -> Non
             .tag("quickstart.posts_by_author")
         )
 
-    assert user_h.one().email == "pipe@example.com"
-    assert [p.title for p in posts_h.all()] == ["Two", "One"]
+    assert user_h.one() == pg_snapshot(name="pipelined_user")
+    assert posts_h.all() == pg_snapshot(name="pipelined_posts")
+    assert cold == pg_snapshot(name="pipeline_trace")
+    # Critical invariants remain explicit assertions (never hidden only in snapshots!)
     assert cold.rtts == 1
     assert cold.statement_count == 2
 
