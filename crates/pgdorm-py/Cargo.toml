@@ -9,5 +9,10 @@ name = "_pgdorm"
 crate-type = ["cdylib"]
 
 [dependencies]
+pgdorm-compiler.workspace = true
 pgdorm-ir.workspace = true
+pgdorm-wire.workspace = true
 pyo3.workspace = true
+pyo3-async-runtimes.workspace = true
+rust_decimal.workspace = true
+uuid.workspace = true

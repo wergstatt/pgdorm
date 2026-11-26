@@ -1,0 +1,235 @@
+//! Schema IR: tables, columns, foreign keys, and smart `auto_index_fk` resolution.
+
+use crate::types::PgType;
+
+/// Referential action for `ON DELETE` / `ON UPDATE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReferentialAction {
+    NoAction,
+    Restrict,
+    Cascade,
+    SetNull,
+}
+
+impl ReferentialAction {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            ReferentialAction::NoAction => "NO ACTION",
+            ReferentialAction::Restrict => "RESTRICT",
+            ReferentialAction::Cascade => "CASCADE",
+            ReferentialAction::SetNull => "SET NULL",
+        }
+    }
+}
+
+/// Column definition inside a PostgreSQL table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnDef {
+    pub name: String,
+    pub pg_type: PgType,
+    pub nullable: bool,
+    pub primary_key: bool,
+    pub unique: bool,
+    pub identity: bool,
+    pub default_sql: Option<String>,
+}
+
+/// Foreign key constraint definition (single or composite).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignKeyDef {
+    pub name: Option<String>,
+    pub columns: Vec<String>,
+    pub ref_schema: Option<String>,
+    pub ref_table: String,
+    pub ref_columns: Vec<String>,
+    pub on_delete: Option<ReferentialAction>,
+    /// Defaults to `true`: automatically creates a B-tree index unless already covered
+    /// by a leftmost prefix of the table's PK, UNIQUE constraint, or an explicit index.
+    pub auto_index: bool,
+}
+
+/// Index definition (explicit or auto-generated for an FK).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexDef {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub unique: bool,
+    pub where_sql: Option<String>,
+}
+
+/// Complete PostgreSQL table definition in `pgdorm-ir`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableDef {
+    pub schema: Option<String>,
+    pub name: String,
+    pub columns: Vec<ColumnDef>,
+    pub foreign_keys: Vec<ForeignKeyDef>,
+    pub indexes: Vec<IndexDef>,
+}
+
+impl TableDef {
+    /// Ordered list of primary key column names.
+    pub fn primary_key_columns(&self) -> Vec<&str> {
+        self.columns
+            .iter()
+            .filter(|c| c.primary_key)
+            .map(|c| c.name.as_str())
+            .collect()
+    }
+
+    /// Returns explicit indexes PLUS auto-generated FK indexes, eliminating any
+    /// redundant index already covered by a leftmost prefix of a PK, UNIQUE, or explicit index.
+    pub fn resolved_indexes(&self) -> Vec<IndexDef> {
+        let mut out = self.indexes.clone();
+
+        // Collect all existing index column sequences (PK, single-col UNIQUE, explicit indexes)
+        let mut covered_prefixes: Vec<Vec<&str>> = Vec::new();
+        let pk_cols = self.primary_key_columns();
+        if !pk_cols.is_empty() {
+            covered_prefixes.push(pk_cols);
+        }
+        for col in &self.columns {
+            if col.unique {
+                covered_prefixes.push(vec![col.name.as_str()]);
+            }
+        }
+        for idx in &self.indexes {
+            if idx.where_sql.is_none() {
+                covered_prefixes.push(idx.columns.iter().map(String::as_str).collect());
+            }
+        }
+
+        let mut added_fk_prefixes: Vec<Vec<String>> = Vec::new();
+        for fk in &self.foreign_keys {
+            if !fk.auto_index || fk.columns.is_empty() {
+                continue;
+            }
+            let fk_slice: Vec<&str> = fk.columns.iter().map(String::as_str).collect();
+            let already_covered = covered_prefixes
+                .iter()
+                .any(|existing| is_leftmost_prefix(&fk_slice, existing))
+                || added_fk_prefixes.iter().any(|added| {
+                    let added_ref: Vec<&str> = added.iter().map(String::as_str).collect();
+                    is_leftmost_prefix(&fk_slice, &added_ref)
+                });
+            if already_covered {
+                continue;
+            }
+
+            // Use a partial index `WHERE col IS NOT NULL` for single-column nullable FKs
+            let where_sql = if fk.columns.len() == 1 {
+                self.columns
+                    .iter()
+                    .find(|c| c.name == fk.columns[0] && c.nullable)
+                    .map(|c| format!("\"{}\" IS NOT NULL", c.name))
+            } else {
+                None
+            };
+
+            let idx_name = format!("idx_{}_{}", self.name, fk.columns.join("_"));
+            out.push(IndexDef {
+                name: idx_name,
+                columns: fk.columns.clone(),
+                unique: false,
+                where_sql,
+            });
+            added_fk_prefixes.push(fk.columns.clone());
+        }
+
+        out
+    }
+}
+
+fn is_leftmost_prefix(needle: &[&str], haystack: &[&str]) -> bool {
+    needle.len() <= haystack.len() && haystack[..needle.len()] == *needle
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
+        // Ternary link table: PK (tenant_id, user_id, project_id, role_id)
+        let table = TableDef {
+            schema: None,
+            name: "project_membership".to_string(),
+            columns: vec![
+                ColumnDef {
+                    name: "tenant_id".into(),
+                    pg_type: PgType::Uuid,
+                    nullable: false,
+                    primary_key: true,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                },
+                ColumnDef {
+                    name: "user_id".into(),
+                    pg_type: PgType::Uuid,
+                    nullable: false,
+                    primary_key: true,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                },
+                ColumnDef {
+                    name: "project_id".into(),
+                    pg_type: PgType::Uuid,
+                    nullable: false,
+                    primary_key: true,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                },
+                ColumnDef {
+                    name: "role_id".into(),
+                    pg_type: PgType::Uuid,
+                    nullable: false,
+                    primary_key: true,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                },
+            ],
+            foreign_keys: vec![
+                ForeignKeyDef {
+                    name: None,
+                    columns: vec!["tenant_id".into(), "user_id".into()],
+                    ref_schema: None,
+                    ref_table: "users".into(),
+                    ref_columns: vec!["tenant_id".into(), "id".into()],
+                    on_delete: Some(ReferentialAction::Cascade),
+                    auto_index: true,
+                },
+                ForeignKeyDef {
+                    name: None,
+                    columns: vec!["tenant_id".into(), "project_id".into()],
+                    ref_schema: None,
+                    ref_table: "projects".into(),
+                    ref_columns: vec!["tenant_id".into(), "id".into()],
+                    on_delete: Some(ReferentialAction::Cascade),
+                    auto_index: true,
+                },
+                ForeignKeyDef {
+                    name: None,
+                    columns: vec!["tenant_id".into(), "role_id".into()],
+                    ref_schema: None,
+                    ref_table: "roles".into(),
+                    ref_columns: vec!["tenant_id".into(), "id".into()],
+                    on_delete: Some(ReferentialAction::Restrict),
+                    auto_index: true,
+                },
+            ],
+            indexes: vec![],
+        };
+
+        let indexes = table.resolved_indexes();
+        assert_eq!(indexes.len(), 2);
+        assert_eq!(
+            indexes[0].name,
+            "idx_project_membership_tenant_id_project_id"
+        );
+        assert_eq!(indexes[1].name, "idx_project_membership_tenant_id_role_id");
+    }
+}
