@@ -74,6 +74,15 @@ pub struct IndexDef {
     pub where_sql: Option<String>,
 }
 
+/// PostgreSQL `pg_temp` table lifecycle (`ON COMMIT DELETE ROWS` vs `ON COMMIT DROP`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TempMode {
+    /// Zero catalog churn across transactions: table & indexes persist per connection, rows cleared on commit.
+    DeleteRows,
+    /// Table dropped automatically at transaction commit.
+    Drop,
+}
+
 /// Complete PostgreSQL table definition in `pgdorm-ir`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableDef {
@@ -83,6 +92,7 @@ pub struct TableDef {
     pub foreign_keys: Vec<ForeignKeyDef>,
     pub indexes: Vec<IndexDef>,
     pub temporal_constraints: Vec<TemporalConstraint>,
+    pub temp_mode: Option<TempMode>,
 }
 
 impl TableDef {
@@ -245,6 +255,7 @@ mod tests {
             ],
             indexes: vec![],
             temporal_constraints: vec![],
+            temp_mode: None,
         };
 
         let indexes = table.resolved_indexes();

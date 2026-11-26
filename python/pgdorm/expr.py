@@ -19,20 +19,20 @@ class OrderSpec:
 
 @dataclass(frozen=True, slots=True)
 class ReturningRef:
-    """Projection item inside `RETURNING` (`col`, PG 18 `OLD.col`, or PG 18 `NEW.col`)."""
-
-    kind: Literal["col", "old", "new"]
+    kind: Literal["col", "old", "new", "merge_action"]
     column: str
 
 
 def old(col: Col[Any]) -> ReturningRef:
-    """PG 18: `RETURNING OLD.<col>` (previous row value in UPDATE / DELETE / INSERT / MERGE)."""
     return ReturningRef("old", col.name)
 
 
 def new(col: Col[Any]) -> ReturningRef:
-    """PG 18: `RETURNING NEW.<col>` (new row value in INSERT / UPDATE / DELETE / MERGE)."""
     return ReturningRef("new", col.name)
+
+
+def merge_action() -> ReturningRef:
+    return ReturningRef("merge_action", "")
 
 
 @dataclass(frozen=True, slots=True)
@@ -431,8 +431,149 @@ class Delete[T: "Table", RetT]:
         )
 
 
+class Merge[TargetT: "Table", SourceT: "Table", RetT]:
+    __slots__ = (
+        "_clauses",
+        "_hydrate_table",
+        "_on",
+        "_returning",
+        "_source",
+        "_table",
+        "_tag",
+    )
+
+    def __init__(
+        self,
+        target: type[TargetT],
+        *,
+        source: type[SourceT] | None = None,
+        on: tuple[tuple[str, str], ...] = (),
+        clauses: tuple[tuple[bool, str, tuple[tuple[str, str], ...]], ...] = (),
+        returning: tuple[ReturningRef, ...] = (),
+        hydrate_table: bool = False,
+        tag: str | None = None,
+    ) -> None:
+        self._table = target
+        self._source = source
+        self._on = on
+        self._clauses = clauses
+        self._returning = returning
+        self._hydrate_table = hydrate_table
+        self._tag = tag
+
+    def using[S: "Table"](self, source: type[S]) -> Merge[TargetT, S, RetT]:
+        return Merge(
+            self._table,
+            source=source,
+            on=self._on,
+            clauses=self._clauses,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    def on(self, *keys: Col[Any] | tuple[Col[Any], Col[Any]]) -> Merge[TargetT, SourceT, RetT]:
+        pairs: list[tuple[str, str]] = []
+        for k in keys:
+            if isinstance(k, tuple):
+                pairs.append((k[0].name, k[1].name))
+            else:
+                pairs.append((k.name, k.name))
+        return Merge(
+            self._table,
+            source=self._source,
+            on=(*self._on, *pairs),
+            clauses=self._clauses,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    def when_matched_update(self, **sets: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
+        pairs = tuple((tcol, scol.name) for tcol, scol in sets.items())
+        return Merge(
+            self._table,
+            source=self._source,
+            on=self._on,
+            clauses=(*self._clauses, (True, "update", pairs)),
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    def when_matched_delete(self) -> Merge[TargetT, SourceT, RetT]:
+        return Merge(
+            self._table,
+            source=self._source,
+            on=self._on,
+            clauses=(*self._clauses, (True, "delete", ())),
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    def when_not_matched_insert(self, **cols: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
+        pairs = tuple((tcol, scol.name) for tcol, scol in cols.items())
+        return Merge(
+            self._table,
+            source=self._source,
+            on=self._on,
+            clauses=(*self._clauses, (False, "insert", pairs)),
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT, RetT]:
+        return Merge(
+            self._table,
+            source=self._source,
+            on=self._on,
+            clauses=(*self._clauses, (False, "do_nothing", ())),
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    @overload
+    def returning(self, target: type[TargetT]) -> Merge[TargetT, SourceT, TargetT]: ...
+
+    @overload
+    def returning(
+        self, *targets: Col[Any] | ReturningRef
+    ) -> Merge[TargetT, SourceT, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Merge[TargetT, SourceT, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return Merge(
+            self._table,
+            source=self._source,
+            on=self._on,
+            clauses=self._clauses,
+            returning=refs,
+            hydrate_table=hydrate_table,
+            tag=self._tag,
+        )
+
+    def tag(self, op_name: str) -> Merge[TargetT, SourceT, RetT]:
+        return Merge(
+            self._table,
+            source=self._source,
+            on=self._on,
+            clauses=self._clauses,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=op_name,
+        )
+
+
 type Statement[RetT] = (
-    Select[Any] | Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT]
+    Select[Any]
+    | Insert[Any, RetT]
+    | InsertMany[Any, RetT]
+    | Update[Any, RetT]
+    | Delete[Any, RetT]
+    | Merge[Any, Any, RetT]
 )
 
 
@@ -454,3 +595,7 @@ def update[T: "Table"](table: type[T]) -> Update[T, T]:
 
 def delete[T: "Table"](table: type[T]) -> Delete[T, T]:
     return Delete(table)
+
+
+def merge[T: "Table"](target: type[T]) -> Merge[T, Any, T]:
+    return Merge(target)

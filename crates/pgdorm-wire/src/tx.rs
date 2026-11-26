@@ -1,5 +1,8 @@
-//! Pinned PostgreSQL transaction (`PgTx`) with 0-RTT pipelined `BEGIN` + RLS `SET LOCAL`
-//! and guarded `SAVEPOINT` support (preventing PostgreSQL's 64-SubXact overflow cliff).
+//! Pinned PostgreSQL transaction (`PgTx`) with 0-RTT pipelined `BEGIN` + RLS `SET LOCAL`,
+//! per-connection `pg_temp` zero-churn tracking, and guarded `SAVEPOINT` support.
+
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgType, Value};
@@ -51,6 +54,18 @@ impl Default for TxOptions {
     }
 }
 
+fn control_query(sql: String) -> CompiledQuery {
+    CompiledQuery {
+        sql,
+        shape_hash: 0,
+        param_types: Vec::new(),
+        params: Vec::new(),
+        is_safe_to_cache_prepared: false,
+        requires_pg19: false,
+        temp_init_key: None,
+    }
+}
+
 /// Active PostgreSQL transaction pinned to a single physical `PgConn`.
 pub struct PgTx {
     conn: Option<PooledConn>,
@@ -59,6 +74,8 @@ pub struct PgTx {
     started: bool,
     finished: bool,
     savepoint_counter: usize,
+    /// Temp table init keys created inside this tx; committed to `PgConn` only on `COMMIT`.
+    pending_temp_inits: HashSet<String>,
 }
 
 impl PgTx {
@@ -74,6 +91,7 @@ impl PgTx {
             started: false,
             finished: false,
             savepoint_counter: 0,
+            pending_temp_inits: HashSet::new(),
         }
     }
 
@@ -90,14 +108,7 @@ impl PgTx {
         if self.options.deferrable {
             begin_sql.push_str(" DEFERRABLE");
         }
-        preamble.push(CompiledQuery {
-            sql: begin_sql,
-            shape_hash: 0,
-            param_types: Vec::new(),
-            params: Vec::new(),
-            is_safe_to_cache_prepared: false,
-            requires_pg19: false,
-        });
+        preamble.push(control_query(begin_sql));
 
         for (k, v) in &self.options.local_settings {
             preamble.push(CompiledQuery {
@@ -107,6 +118,7 @@ impl PgTx {
                 params: vec![Value::Text(k.clone()), Value::Text(v.clone())],
                 is_safe_to_cache_prepared: true,
                 requires_pg19: false,
+                temp_init_key: None,
             });
         }
         preamble
@@ -133,9 +145,10 @@ impl PgTx {
 
     /// Execute `queries` in a single 1-RTT pipeline on this pinned connection.
     ///
-    /// If `BEGIN` + `local_settings` have not yet been sent, they are fused directly into
-    /// this same Wave 1 flush (0 extra RTTs for `BEGIN` or RLS `SET LOCAL`!).
-    /// If `commit` is `true`, `COMMIT` is also fused into the very same 1-RTT flush.
+    /// - Fuses lazy `BEGIN` + `local_settings` into Wave 1 at 0 extra RTT.
+    /// - Skips any `temp_init_key` DDL already initialized on this physical connection (zero
+    ///   `pg_attribute` catalog churn for `ON COMMIT DELETE ROWS` staging tables!).
+    /// - When `commit` is `true`, fuses `COMMIT` into the same 1-RTT flush.
     pub async fn query_pipeline(
         &mut self,
         queries: &[CompiledQuery],
@@ -150,32 +163,72 @@ impl PgTx {
             let preamble = self.build_preamble();
             let len = preamble.len();
             combined.extend(preamble);
-            // Mark started before flushing so a mid-batch error triggers ROLLBACK on cleanup.
             self.started = true;
             len
         } else {
             0
         };
-        combined.extend_from_slice(queries);
+
+        let mut skipped: Vec<bool> = Vec::with_capacity(queries.len());
+        let mut batch_temp_inits: Vec<String> = Vec::new();
+        {
+            let conn = self
+                .conn
+                .as_mut()
+                .and_then(|c| c.conn_mut())
+                .ok_or_else(|| WireError::Protocol("transaction already finished".into()))?;
+            for q in queries {
+                if let Some(key) = &q.temp_init_key {
+                    if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
+                        skipped.push(true);
+                        continue;
+                    }
+                    batch_temp_inits.push(key.clone());
+                }
+                skipped.push(false);
+                combined.push(q.clone());
+            }
+        }
+
         if commit {
-            combined.push(CompiledQuery {
-                sql: "COMMIT".to_string(),
-                shape_hash: 0,
-                param_types: Vec::new(),
-                params: Vec::new(),
-                is_safe_to_cache_prepared: false,
-                requires_pg19: false,
-            });
+            combined.push(control_query("COMMIT".to_string()));
         }
 
         let conn = self.conn_mut()?;
-        let mut results = conn.query_pipeline(&combined, observer.as_ref()).await?;
+        let mut raw_results = conn.query_pipeline(&combined, observer.as_ref()).await?;
         if commit {
-            results.pop();
+            raw_results.pop();
+        }
+        let mut exec_iter = raw_results.split_off(preamble_len).into_iter();
+
+        for key in batch_temp_inits {
+            self.pending_temp_inits.insert(key);
+        }
+
+        if commit {
+            let keys: Vec<String> = self.pending_temp_inits.drain().collect();
+            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
+                for key in keys {
+                    c.mark_temp_initialized(key);
+                }
+            }
             self.finished = true;
             self.conn.take();
         }
-        Ok(results.split_off(preamble_len))
+
+        let mut out = Vec::with_capacity(queries.len());
+        for was_skipped in skipped {
+            if was_skipped {
+                out.push(QueryResult {
+                    columns: Arc::new(Vec::new()),
+                    rows: Vec::new(),
+                    rows_affected: 0,
+                });
+            } else if let Some(r) = exec_iter.next() {
+                out.push(r);
+            }
+        }
+        Ok(out)
     }
 
     /// Execute a single compiled query inside this pinned transaction (pipelining lazy `BEGIN`
@@ -192,14 +245,7 @@ impl PgTx {
 
     /// Execute a raw query returning decoded rows (used for diagnostics / `pg_stat_statements`).
     pub async fn query_raw(&mut self, sql: &str) -> Result<QueryResult, WireError> {
-        let q = CompiledQuery {
-            sql: sql.to_string(),
-            shape_hash: 0,
-            param_types: Vec::new(),
-            params: Vec::new(),
-            is_safe_to_cache_prepared: false,
-            requires_pg19: false,
-        };
+        let q = control_query(sql.to_string());
         self.query_compiled(&q).await
     }
 
@@ -214,14 +260,7 @@ impl PgTx {
         self.savepoint_counter += 1;
         let name = format!("sp_{}", self.savepoint_counter);
         let observer = self.observer.clone();
-        let q = CompiledQuery {
-            sql: format!("SAVEPOINT {name}"),
-            shape_hash: 0,
-            param_types: Vec::new(),
-            params: Vec::new(),
-            is_safe_to_cache_prepared: false,
-            requires_pg19: false,
-        };
+        let q = control_query(format!("SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
         conn.query_pipeline(&[q], observer.as_ref()).await?;
         Ok(name)
@@ -229,14 +268,7 @@ impl PgTx {
 
     pub async fn release_savepoint(&mut self, name: &str) -> Result<(), WireError> {
         let observer = self.observer.clone();
-        let q = CompiledQuery {
-            sql: format!("RELEASE SAVEPOINT {name}"),
-            shape_hash: 0,
-            param_types: Vec::new(),
-            params: Vec::new(),
-            is_safe_to_cache_prepared: false,
-            requires_pg19: false,
-        };
+        let q = control_query(format!("RELEASE SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
         conn.query_pipeline(&[q], observer.as_ref()).await?;
         Ok(())
@@ -245,22 +277,8 @@ impl PgTx {
     pub async fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), WireError> {
         let observer = self.observer.clone();
         let batch = [
-            CompiledQuery {
-                sql: format!("ROLLBACK TO SAVEPOINT {name}"),
-                shape_hash: 0,
-                param_types: Vec::new(),
-                params: Vec::new(),
-                is_safe_to_cache_prepared: false,
-                requires_pg19: false,
-            },
-            CompiledQuery {
-                sql: format!("RELEASE SAVEPOINT {name}"),
-                shape_hash: 0,
-                param_types: Vec::new(),
-                params: Vec::new(),
-                is_safe_to_cache_prepared: false,
-                requires_pg19: false,
-            },
+            control_query(format!("ROLLBACK TO SAVEPOINT {name}")),
+            control_query(format!("RELEASE SAVEPOINT {name}")),
         ];
         let conn = self.conn_mut()?;
         conn.query_pipeline(&batch, observer.as_ref()).await?;
@@ -274,16 +292,12 @@ impl PgTx {
         self.finished = true;
         if self.started {
             let observer = self.observer.clone();
-            let commit_q = CompiledQuery {
-                sql: "COMMIT".to_string(),
-                shape_hash: 0,
-                param_types: Vec::new(),
-                params: Vec::new(),
-                is_safe_to_cache_prepared: false,
-                requires_pg19: false,
-            };
+            let commit_q = control_query("COMMIT".to_string());
             if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
                 c.query_pipeline(&[commit_q], observer.as_ref()).await?;
+                for key in self.pending_temp_inits.drain() {
+                    c.mark_temp_initialized(key);
+                }
             }
         }
         self.conn.take();
@@ -295,6 +309,7 @@ impl PgTx {
             return Ok(());
         }
         self.finished = true;
+        self.pending_temp_inits.clear();
         if self.started {
             if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
                 let res = c.execute_simple("ROLLBACK").await;

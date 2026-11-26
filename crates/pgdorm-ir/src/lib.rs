@@ -7,7 +7,7 @@ pub mod value;
 
 pub use erd::to_svg_erd;
 pub use schema::{
-    ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
+    ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef, TempMode,
     TemporalConstraint,
 };
 pub use types::{PgType, RangeSubType};

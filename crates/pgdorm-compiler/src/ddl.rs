@@ -1,6 +1,6 @@
 //! PostgreSQL DDL compiler (`CREATE TABLE`, constraints, and auto-indexed FKs).
 
-use pgdorm_ir::TableDef;
+use pgdorm_ir::{TableDef, TempMode};
 
 pub(crate) fn quote_ident(ident: &str) -> String {
     let mut out = String::with_capacity(ident.len() + 2);
@@ -22,10 +22,20 @@ pub(crate) fn qualify_table(schema: Option<&str>, table: &str) -> String {
     }
 }
 
-/// Compile `CREATE TABLE IF NOT EXISTS ...` plus all explicit and auto-generated FK indexes.
+/// Compile `CREATE [TEMP] TABLE IF NOT EXISTS ...` plus all explicit and auto-generated FK indexes.
 pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> Vec<String> {
-    let schema = schema_override.or(table.schema.as_deref());
+    let is_temp = table.temp_mode.is_some();
+    let schema = if is_temp {
+        None
+    } else {
+        schema_override.or(table.schema.as_deref())
+    };
     let qualified_table = qualify_table(schema, &table.name);
+    let idx_target = if is_temp {
+        qualify_table(Some("pg_temp"), &table.name)
+    } else {
+        qualified_table.clone()
+    };
     let pk_cols = table.primary_key_columns();
 
     let mut defs: Vec<String> = Vec::new();
@@ -100,16 +110,27 @@ pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> 
         defs.push(clause);
     }
 
-    let mut stmts = vec![format!(
-        "CREATE TABLE IF NOT EXISTS {qualified_table} ({})",
-        defs.join(", ")
-    )];
+    let create_sql = match table.temp_mode {
+        None => format!(
+            "CREATE TABLE IF NOT EXISTS {qualified_table} ({})",
+            defs.join(", ")
+        ),
+        Some(TempMode::DeleteRows) => format!(
+            "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({}) ON COMMIT DELETE ROWS",
+            defs.join(", ")
+        ),
+        Some(TempMode::Drop) => format!(
+            "CREATE TEMP TABLE IF NOT EXISTS {qualified_table} ({}) ON COMMIT DROP",
+            defs.join(", ")
+        ),
+    };
+    let mut stmts = vec![create_sql];
 
     for idx in table.resolved_indexes() {
         let unique = if idx.unique { "UNIQUE " } else { "" };
         let cols_sql: Vec<String> = idx.columns.iter().map(|c| quote_ident(c)).collect();
         let mut sql = format!(
-            "CREATE {unique}INDEX IF NOT EXISTS {} ON {qualified_table} ({})",
+            "CREATE {unique}INDEX IF NOT EXISTS {} ON {idx_target} ({})",
             quote_ident(&idx.name),
             cols_sql.join(", ")
         );
@@ -176,6 +197,7 @@ mod tests {
             }],
             indexes: vec![],
             temporal_constraints: vec![],
+            temp_mode: None,
         };
 
         let stmts = compile_create_table(&post, Some("t_test"));

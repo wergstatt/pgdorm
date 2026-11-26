@@ -6,8 +6,8 @@ use ahash::AHasher;
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, OnConflictAction, ReturningItem,
-    SelectStmt, UpdateStmt,
+    DeleteStmt, Expr, InsertManyStmt, InsertStmt, InsertValue, MergeAction, MergeReturningItem,
+    MergeStmt, OnConflictAction, ReturningItem, SelectStmt, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 
@@ -21,6 +21,8 @@ pub struct CompiledQuery {
     pub is_safe_to_cache_prepared: bool,
     /// When `true`, requires PostgreSQL 19+ (`server_version_num >= 190_000`).
     pub requires_pg19: bool,
+    /// Optional per-connection temp table init key: skipped on warm connections once initialized!
+    pub temp_init_key: Option<String>,
 }
 
 struct SqlWriter {
@@ -153,6 +155,7 @@ impl SqlWriter {
             params: self.params,
             is_safe_to_cache_prepared,
             requires_pg19: self.requires_pg19,
+            temp_init_key: None,
         }
     }
 }
@@ -353,6 +356,110 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     w.finish(true)
 }
 
+/// Compile a PostgreSQL 17/18 `MERGE INTO ... USING ... ON ... WHEN ... RETURNING ...`.
+pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.push_str("MERGE INTO ");
+    w.push_str(&qualify_table(
+        stmt.target_schema.as_deref(),
+        &stmt.target_table,
+    ));
+    w.push_str(" AS t\nUSING ");
+    let src_schema = if stmt.source_is_temp {
+        Some("pg_temp")
+    } else {
+        stmt.source_schema.as_deref()
+    };
+    w.push_str(&qualify_table(src_schema, &stmt.source_table));
+    w.push_str(" AS s\nON ");
+    for (i, (tcol, scol)) in stmt.on.iter().enumerate() {
+        if i > 0 {
+            w.push_str(" AND ");
+        }
+        w.push_str("t.");
+        w.push_str(&quote_ident(tcol));
+        w.push_str(" = s.");
+        w.push_str(&quote_ident(scol));
+    }
+
+    for clause in &stmt.clauses {
+        if clause.matched {
+            w.push_str("\nWHEN MATCHED THEN\n");
+        } else {
+            w.push_str("\nWHEN NOT MATCHED THEN\n");
+        }
+        match &clause.action {
+            MergeAction::Update { sets } => {
+                if sets.len() == 1 {
+                    let (tc, sc) = &sets[0];
+                    w.push_str("  UPDATE SET ");
+                    w.push_str(&quote_ident(tc));
+                    w.push_str(" = s.");
+                    w.push_str(&quote_ident(sc));
+                } else {
+                    w.push_str("  UPDATE SET\n");
+                    for (i, (tc, sc)) in sets.iter().enumerate() {
+                        if i > 0 {
+                            w.push_str(",\n");
+                        }
+                        w.push_str("    ");
+                        w.push_str(&quote_ident(tc));
+                        w.push_str(" = s.");
+                        w.push_str(&quote_ident(sc));
+                    }
+                }
+            }
+            MergeAction::Insert { columns } => {
+                w.push_str("  INSERT (");
+                for (i, (tc, _)) in columns.iter().enumerate() {
+                    if i > 0 {
+                        w.push_str(", ");
+                    }
+                    w.push_str(&quote_ident(tc));
+                }
+                w.push_str(")\n  VALUES (");
+                for (i, (_, sc)) in columns.iter().enumerate() {
+                    if i > 0 {
+                        w.push_str(", ");
+                    }
+                    w.push_str("s.");
+                    w.push_str(&quote_ident(sc));
+                }
+                w.push_str(")");
+            }
+            MergeAction::Delete => w.push_str("  DELETE"),
+            MergeAction::DoNothing => w.push_str("  DO NOTHING"),
+        }
+    }
+
+    if !stmt.returning.is_empty() {
+        w.push_str("\nRETURNING ");
+        for (i, item) in stmt.returning.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            match item {
+                MergeReturningItem::MergeAction => w.push_str("merge_action()"),
+                MergeReturningItem::TargetCol(c) => {
+                    w.push_str("t.");
+                    w.push_str(&quote_ident(c));
+                }
+                MergeReturningItem::Old(c) => {
+                    w.push_str("OLD.");
+                    w.push_str(&quote_ident(c));
+                }
+                MergeReturningItem::New(c) => {
+                    w.push_str("NEW.");
+                    w.push_str(&quote_ident(c));
+                }
+            }
+        }
+    }
+
+    // Do not cache prepared statement for temp-table MERGEs if temp table may be dropped/recreated
+    w.finish(!stmt.source_is_temp)
+}
+
 /// Wrap any `CompiledQuery` in `EXPLAIN (FORMAT JSON[, ANALYZE][, BUFFERS]) ...`.
 pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> CompiledQuery {
     let mut opts = vec!["FORMAT JSON"];
@@ -369,6 +476,7 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
         params: query.params.clone(),
         is_safe_to_cache_prepared: false,
         requires_pg19: query.requires_pg19,
+        temp_init_key: None,
     }
 }
 
@@ -396,6 +504,7 @@ pub fn compile_raw(
         params,
         is_safe_to_cache_prepared: cache_prepared,
         requires_pg19: false,
+        temp_init_key: None,
     }
 }
 

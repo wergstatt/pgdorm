@@ -3,14 +3,15 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::{
-    compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_raw,
-    compile_select, compile_update, BinOp, CompiledQuery, DeleteStmt, Expr, InsertManyStmt,
-    InsertStmt, InsertValue, LockMode, OnConflict, OnConflictAction, OrderBy, ReturningItem,
+    compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_merge,
+    compile_raw, compile_select, compile_update, BinOp, CompiledQuery, DeleteStmt, Expr,
+    InsertManyStmt, InsertStmt, InsertValue, LockMode, MergeAction, MergeClause,
+    MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy, ReturningItem,
     SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::{
     to_svg_erd, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
-    TemporalConstraint, Value,
+    TempMode, TemporalConstraint, Value,
 };
 use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, TraceRecorder, TxOptions, WireError};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -176,6 +177,8 @@ fn parse_on_conflict(
         action,
     }))
 }
+
+type PyMergeClause = (bool, String, Vec<(String, String)>);
 
 #[pymethods]
 impl PyCompiledQuery {
@@ -364,12 +367,13 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (sql, values, value_types, cache_prepared=true))]
+    #[pyo3(signature = (sql, values, value_types, cache_prepared=true, temp_init_key=None))]
     fn compile_raw(
         sql: String,
         values: &Bound<'_, PyList>,
         value_types: Vec<String>,
         cache_prepared: bool,
+        temp_init_key: Option<String>,
     ) -> PyResult<Self> {
         if values.len() != value_types.len() {
             return Err(PyValueError::new_err(
@@ -383,8 +387,86 @@ impl PyCompiledQuery {
             params.push(py_to_value(&py_val, &ty)?);
             param_types.push(ty);
         }
+        let mut inner = compile_raw(sql, params, param_types, cache_prepared);
+        inner.temp_init_key = temp_init_key;
+        Ok(Self { inner })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (table_spec, temp_init_key=None))]
+    fn compile_temp_ddl(
+        table_spec: &Bound<'_, PyDict>,
+        temp_init_key: Option<String>,
+    ) -> PyResult<Vec<Self>> {
+        let table = parse_table_def(table_spec)?;
+        let stmts = compile_create_table(&table, None);
+        Ok(stmts
+            .into_iter()
+            .map(|sql| {
+                let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
+                inner.temp_init_key = temp_init_key.clone();
+                Self { inner }
+            })
+            .collect())
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (target_schema, target_table, source_schema, source_table, source_is_temp, on_pairs, clauses, returning, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_merge(
+        target_schema: Option<String>,
+        target_table: String,
+        source_schema: Option<String>,
+        source_table: String,
+        source_is_temp: bool,
+        on_pairs: Vec<(String, String)>,
+        clauses: Vec<PyMergeClause>,
+        returning: Vec<(String, String)>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let mut parsed_clauses = Vec::with_capacity(clauses.len());
+        for (matched, kind, pairs) in clauses {
+            let action = match kind.as_str() {
+                "update" => MergeAction::Update { sets: pairs },
+                "insert" => MergeAction::Insert { columns: pairs },
+                "delete" => MergeAction::Delete,
+                "do_nothing" => MergeAction::DoNothing,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown merge action: {other}"
+                    )))
+                }
+            };
+            parsed_clauses.push(MergeClause { matched, action });
+        }
+
+        let mut parsed_ret = Vec::with_capacity(returning.len());
+        for (kind, col) in returning {
+            match kind.as_str() {
+                "merge_action" => parsed_ret.push(MergeReturningItem::MergeAction),
+                "col" => parsed_ret.push(MergeReturningItem::TargetCol(col)),
+                "old" => parsed_ret.push(MergeReturningItem::Old(col)),
+                "new" => parsed_ret.push(MergeReturningItem::New(col)),
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown merge returning kind: {other}"
+                    )))
+                }
+            }
+        }
+
         Ok(Self {
-            inner: compile_raw(sql, params, param_types, cache_prepared),
+            inner: compile_merge(&MergeStmt {
+                target_schema,
+                target_table,
+                source_schema,
+                source_table,
+                source_is_temp,
+                on: on_pairs,
+                clauses: parsed_clauses,
+                returning: parsed_ret,
+                tag,
+            }),
         })
     }
 }
@@ -546,6 +628,14 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         }
     }
 
+    let temp_mode_str: Option<String> = spec.get_item("temp_mode")?.and_then(|v| v.extract().ok());
+    let temp_mode = match temp_mode_str.as_deref() {
+        None => None,
+        Some("delete_rows") => Some(TempMode::DeleteRows),
+        Some("drop") => Some(TempMode::Drop),
+        Some(other) => return Err(PyValueError::new_err(format!("unknown temp_mode: {other}"))),
+    };
+
     Ok(TableDef {
         schema,
         name,
@@ -553,6 +643,7 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         foreign_keys,
         indexes,
         temporal_constraints,
+        temp_mode,
     })
 }
 

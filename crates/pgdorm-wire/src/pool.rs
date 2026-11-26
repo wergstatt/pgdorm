@@ -171,6 +171,7 @@ impl PgPool {
             params: Vec::new(),
             is_safe_to_cache_prepared: false,
             requires_pg19: false,
+            temp_init_key: None,
         };
         let mut guard = self.acquire().await?;
         let conn = guard.conn.as_mut().unwrap();

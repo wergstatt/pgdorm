@@ -285,13 +285,18 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
             y + HEADER_H / 2,
             xml_escape(&card.table.name)
         );
-        if let Some(schema) = &card.table.schema {
+        let header_tag: Option<&str> = if card.table.temp_mode.is_some() {
+            Some("pg_temp")
+        } else {
+            card.table.schema.as_deref()
+        };
+        if let Some(tag) = header_tag {
             let _ = writeln!(
                 svg,
                 "      <text class=\"schema-tag\" x=\"{}\" y=\"{}\" text-anchor=\"end\" dominant-baseline=\"central\">{}</text>",
                 x + w - 14,
                 y + HEADER_H / 2,
-                xml_escape(schema)
+                xml_escape(tag)
             );
         }
 
@@ -467,6 +472,7 @@ mod tests {
             foreign_keys: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
+            temp_mode: None,
         };
         let posts = TableDef {
             schema: None,
@@ -504,6 +510,7 @@ mod tests {
             }],
             indexes: vec![],
             temporal_constraints: vec![],
+            temp_mode: None,
         };
 
         let svg = to_svg_erd(&[users, posts]);
