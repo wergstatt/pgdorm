@@ -2,11 +2,12 @@
 
 use pgdorm_compiler::{
     compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_select,
-    compile_update, BinOp, CompiledQuery, DeleteStmt, Expr, InsertManyStmt, InsertStmt, OrderBy,
-    SelectStmt, UpdateStmt,
+    compile_update, BinOp, CompiledQuery, DeleteStmt, Expr, InsertManyStmt, InsertStmt, LockMode,
+    OnConflict, OnConflictAction, OrderBy, ReturningItem, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::{
-    to_svg_erd, ColumnDef, ForeignKeyDef, IndexDef, ReferentialAction, TableDef, Value,
+    to_svg_erd, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
+    TemporalConstraint, Value,
 };
 use pgdorm_wire::{PgConfig, PgPool, TraceRecorder, WireError};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -58,6 +59,8 @@ impl PyExpr {
             ">=" => BinOp::Ge,
             "AND" => BinOp::And,
             "OR" => BinOp::Or,
+            "&&" => BinOp::Overlaps,
+            "@>" => BinOp::Contains,
             other => return Err(PyValueError::new_err(format!("unknown BinOp: {other}"))),
         };
         Ok(Self {
@@ -114,6 +117,55 @@ pub struct PyCompiledQuery {
     pub inner: CompiledQuery,
 }
 
+fn parse_returning_items(items: Vec<(String, String)>) -> PyResult<Vec<ReturningItem>> {
+    items
+        .into_iter()
+        .map(|(kind, col)| match kind.as_str() {
+            "col" => Ok(ReturningItem::Column(col)),
+            "old" => Ok(ReturningItem::Old(col)),
+            "new" => Ok(ReturningItem::New(col)),
+            other => Err(PyValueError::new_err(format!(
+                "unknown returning kind: {other}"
+            ))),
+        })
+        .collect()
+}
+
+fn parse_on_conflict(
+    oc: Option<(String, Vec<String>, Option<String>)>,
+) -> PyResult<Option<OnConflict>> {
+    let Some((action_str, target_columns, lock_str)) = oc else {
+        return Ok(None);
+    };
+    let action = match action_str.as_str() {
+        "do_nothing" => OnConflictAction::DoNothing,
+        "do_select" => {
+            let lock = match lock_str.as_deref() {
+                None => None,
+                Some("update") => Some(LockMode::ForUpdate),
+                Some("no_key_update") => Some(LockMode::ForNoKeyUpdate),
+                Some("share") => Some(LockMode::ForShare),
+                Some("key_share") => Some(LockMode::ForKeyShare),
+                Some(other) => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown lock mode for DO SELECT: {other}"
+                    )))
+                }
+            };
+            OnConflictAction::DoSelect { lock }
+        }
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown ON CONFLICT action: {other}"
+            )))
+        }
+    };
+    Ok(Some(OnConflict {
+        target_columns,
+        action,
+    }))
+}
+
 #[pymethods]
 impl PyCompiledQuery {
     #[getter]
@@ -160,14 +212,16 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, columns, values, value_types, returning, tag=None))]
+    #[pyo3(signature = (schema, table, columns, values, value_types, returning, on_conflict=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
     fn compile_insert(
         schema: Option<String>,
         table: String,
         columns: Vec<String>,
         values: &Bound<'_, PyList>,
         value_types: Vec<String>,
-        returning: Vec<String>,
+        returning: Vec<(String, String)>,
+        on_conflict: Option<(String, Vec<String>, Option<String>)>,
         tag: Option<String>,
     ) -> PyResult<Self> {
         if values.len() != value_types.len() {
@@ -187,7 +241,8 @@ impl PyCompiledQuery {
                 table,
                 columns,
                 values: typed_vals,
-                returning,
+                on_conflict: parse_on_conflict(on_conflict)?,
+                returning: parse_returning_items(returning)?,
                 tag,
             }),
         })
@@ -201,7 +256,7 @@ impl PyCompiledQuery {
         columns: Vec<String>,
         column_types: Vec<String>,
         column_arrays: &Bound<'_, PyList>,
-        returning: Vec<String>,
+        returning: Vec<(String, String)>,
         tag: Option<String>,
     ) -> PyResult<Self> {
         if columns.len() != column_types.len() || columns.len() != column_arrays.len() {
@@ -228,7 +283,7 @@ impl PyCompiledQuery {
                 columns,
                 column_types: parsed_types,
                 column_arrays: parsed_arrays,
-                returning,
+                returning: parse_returning_items(returning)?,
                 tag,
             }),
         })
@@ -244,7 +299,7 @@ impl PyCompiledQuery {
         set_values: &Bound<'_, PyList>,
         set_types: Vec<String>,
         filter: Option<PyExpr>,
-        returning: Option<Vec<String>>,
+        returning: Option<Vec<(String, String)>>,
         tag: Option<String>,
     ) -> PyResult<Self> {
         if set_columns.len() != set_values.len() || set_columns.len() != set_types.len() {
@@ -266,7 +321,7 @@ impl PyCompiledQuery {
                 table,
                 sets,
                 filter: filter.map(|e| e.inner),
-                returning: returning.unwrap_or_default(),
+                returning: parse_returning_items(returning.unwrap_or_default())?,
                 tag,
             }),
         })
@@ -278,18 +333,18 @@ impl PyCompiledQuery {
         schema: Option<String>,
         table: String,
         filter: Option<PyExpr>,
-        returning: Option<Vec<String>>,
+        returning: Option<Vec<(String, String)>>,
         tag: Option<String>,
-    ) -> Self {
-        Self {
+    ) -> PyResult<Self> {
+        Ok(Self {
             inner: compile_delete(&DeleteStmt {
                 schema,
                 table,
                 filter: filter.map(|e| e.inner),
-                returning: returning.unwrap_or_default(),
+                returning: parse_returning_items(returning.unwrap_or_default())?,
                 tag,
             }),
-        }
+        })
     }
 }
 
@@ -366,6 +421,16 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
     for item in py_cols.downcast::<PyList>()?.iter() {
         let d = item.downcast::<PyDict>()?;
         let pg_type_str: String = d.get_item("pg_type")?.unwrap().extract()?;
+        let generated = match d.get_item("generated")? {
+            Some(g) if !g.is_none() => {
+                let gd = g.downcast::<PyDict>()?;
+                Some(GeneratedCol {
+                    expr_sql: gd.get_item("expr_sql")?.unwrap().extract()?,
+                    stored: gd.get_item("stored")?.unwrap().extract()?,
+                })
+            }
+            _ => None,
+        };
         columns.push(ColumnDef {
             name: d.get_item("name")?.unwrap().extract()?,
             pg_type: parse_pg_type(&pg_type_str)?,
@@ -374,6 +439,7 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
             unique: d.get_item("unique")?.unwrap().extract()?,
             identity: d.get_item("identity")?.unwrap().extract()?,
             default_sql: d.get_item("default_sql")?.and_then(|v| v.extract().ok()),
+            generated,
         });
     }
 
@@ -426,12 +492,26 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         }
     }
 
+    let mut temporal_constraints = Vec::new();
+    if let Some(py_tcs) = spec.get_item("temporal_constraints")? {
+        for item in py_tcs.downcast::<PyList>()?.iter() {
+            let d = item.downcast::<PyDict>()?;
+            temporal_constraints.push(TemporalConstraint {
+                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
+                columns: d.get_item("columns")?.unwrap().extract()?,
+                range_column: d.get_item("range_column")?.unwrap().extract()?,
+                is_primary_key: d.get_item("is_primary_key")?.unwrap().extract()?,
+            });
+        }
+    }
+
     Ok(TableDef {
         schema,
         name,
         columns,
         foreign_keys,
         indexes,
+        temporal_constraints,
     })
 }
 

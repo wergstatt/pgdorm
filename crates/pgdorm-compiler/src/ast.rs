@@ -12,6 +12,8 @@ pub enum BinOp {
     Ge,
     And,
     Or,
+    Overlaps,
+    Contains,
 }
 
 impl BinOp {
@@ -25,6 +27,8 @@ impl BinOp {
             BinOp::Ge => ">=",
             BinOp::And => "AND",
             BinOp::Or => "OR",
+            BinOp::Overlaps => "&&",
+            BinOp::Contains => "@>",
         }
     }
 
@@ -32,7 +36,14 @@ impl BinOp {
         match self {
             BinOp::Or => 1,
             BinOp::And => 2,
-            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 3,
+            BinOp::Eq
+            | BinOp::Ne
+            | BinOp::Lt
+            | BinOp::Le
+            | BinOp::Gt
+            | BinOp::Ge
+            | BinOp::Overlaps
+            | BinOp::Contains => 3,
         }
     }
 }
@@ -62,6 +73,50 @@ pub enum Expr {
     Not(Box<Expr>),
 }
 
+/// Projection item inside a `RETURNING` clause (including PG 18 `OLD` / `NEW`!).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReturningItem {
+    Column(String),
+    Old(String),
+    New(String),
+}
+
+/// Row locking clause for PG 19 `ON CONFLICT DO SELECT FOR ...`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LockMode {
+    ForUpdate,
+    ForNoKeyUpdate,
+    ForShare,
+    ForKeyShare,
+}
+
+impl LockMode {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            LockMode::ForUpdate => "FOR UPDATE",
+            LockMode::ForNoKeyUpdate => "FOR NO KEY UPDATE",
+            LockMode::ForShare => "FOR SHARE",
+            LockMode::ForKeyShare => "FOR KEY SHARE",
+        }
+    }
+}
+
+/// PostgreSQL `ON CONFLICT` action (including PG 19 `DO SELECT`!).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OnConflictAction {
+    DoNothing,
+    /// PostgreSQL 19+: `DO SELECT [FOR UPDATE|...]` atomic get-or-create!
+    DoSelect {
+        lock: Option<LockMode>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnConflict {
+    pub target_columns: Vec<String>,
+    pub action: OnConflictAction,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderBy {
     pub column: String,
@@ -86,7 +141,8 @@ pub struct InsertStmt {
     pub table: String,
     pub columns: Vec<String>,
     pub values: Vec<(Value, PgType)>,
-    pub returning: Vec<String>,
+    pub on_conflict: Option<OnConflict>,
+    pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }
 
@@ -98,7 +154,7 @@ pub struct InsertManyStmt {
     pub column_types: Vec<PgType>,
     /// Columnar arrays: `column_arrays[col_idx][row_idx]`.
     pub column_arrays: Vec<Vec<Value>>,
-    pub returning: Vec<String>,
+    pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }
 
@@ -108,7 +164,7 @@ pub struct UpdateStmt {
     pub table: String,
     pub sets: Vec<(String, Value, PgType)>,
     pub filter: Option<Expr>,
-    pub returning: Vec<String>,
+    pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }
 
@@ -117,6 +173,6 @@ pub struct DeleteStmt {
     pub schema: Option<String>,
     pub table: String,
     pub filter: Option<Expr>,
-    pub returning: Vec<String>,
+    pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }

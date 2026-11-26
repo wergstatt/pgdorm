@@ -1,0 +1,7 @@
+# serializer version: 1
+# name: test_on_conflict_do_select_or_pg18_capability_guard[tag_get_or_create]
+  Tag(
+    id: int = 1,
+    name: str = 'postgres',
+  )
+# ---

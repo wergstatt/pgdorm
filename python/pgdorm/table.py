@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -22,7 +22,7 @@ from typing import (
 )
 from uuid import UUID
 
-from pgdorm._pgdorm import RustExpr, render_svg_erd
+from pgdorm._pgdorm import RustExpr, new_uuidv7, render_svg_erd
 from pgdorm.expr import Expr, OrderSpec, _coerce_rhs
 
 _UNSET: Any = object()
@@ -54,6 +54,51 @@ class Numeric:
     scale: int | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class Range[T]:
+    """PostgreSQL native range (`INT4RANGE`, `INT8RANGE`, `TSTZRANGE`)."""
+
+    lower: T | None = None
+    upper: T | None = None
+    lower_inc: bool = True
+    upper_inc: bool = False
+    empty: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedSpec:
+    expr_sql: str
+    stored: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class TemporalPrimaryKey:
+    """PG 18: `PRIMARY KEY (c1, ..., range_col WITHOUT OVERLAPS)`."""
+
+    col_refs: tuple[Any, ...]
+    name: str | None = None
+
+    def __init__(self, *cols: Any, name: str | None = None) -> None:
+        if not cols:
+            raise ValueError("TemporalPrimaryKey requires at least a range column")
+        object.__setattr__(self, "col_refs", cols)
+        object.__setattr__(self, "name", name)
+
+
+@dataclass(frozen=True, slots=True)
+class TemporalUnique:
+    """PG 18: `UNIQUE (c1, ..., range_col WITHOUT OVERLAPS)`."""
+
+    col_refs: tuple[Any, ...]
+    name: str | None = None
+
+    def __init__(self, *cols: Any, name: str | None = None) -> None:
+        if not cols:
+            raise ValueError("TemporalUnique requires at least a range column")
+        object.__setattr__(self, "col_refs", cols)
+        object.__setattr__(self, "name", name)
+
+
 # -----------------------------------------------------------------------------
 # Field & Constraint Descriptors
 # -----------------------------------------------------------------------------
@@ -77,6 +122,7 @@ class _FieldSpec:
     default_factory: Callable[[], Any] | None = None
     default_sql: str | None = None
     fk: ForeignKeySpec | None = None
+    generated: GeneratedSpec | None = None
 
 
 class Col[T]:
@@ -87,6 +133,7 @@ class Col[T]:
         "default_factory",
         "default_sql",
         "fk",
+        "generated",
         "identity",
         "name",
         "nullable",
@@ -118,6 +165,7 @@ class Col[T]:
         self.default_factory = spec.default_factory
         self.default_sql = spec.default_sql
         self.fk = spec.fk
+        self.generated = spec.generated
 
     @overload
     def __get__(self, instance: None, owner: type[Any]) -> Col[T]: ...
@@ -171,6 +219,14 @@ class Col[T]:
         """PostgreSQL-native `col = ANY($N::T[])` (never variable-length `IN (...)`)."""
         return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.pg_type))
 
+    def overlaps(self, other: Any) -> Expr:
+        """PostgreSQL range/array overlap operator `&&`."""
+        return Expr(RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, other)))
+
+    def contains(self, other: Any) -> Expr:
+        """PostgreSQL range/array containment operator `@>`."""
+        return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
+
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(self.name, descending=False, nulls_last=nulls_last)
 
@@ -180,10 +236,11 @@ class Col[T]:
 
 @dataclass(frozen=True, slots=True)
 class ServerDefault:
-    """Marker for PostgreSQL-side defaults (`pg.identity()`, `pg.now()`, etc.)."""
+    """Marker for PostgreSQL-side defaults (`pg.identity()`, `pg.now()`, `pg.uuidv7()`)."""
 
     sql: str | None = None
     is_identity: bool = False
+    client_factory: Callable[[], Any] | None = None
 
 
 def identity() -> Any:
@@ -194,6 +251,28 @@ def identity() -> Any:
 def now() -> Any:
     """PostgreSQL `DEFAULT now()` server timestamp default."""
     return ServerDefault(sql="now()")
+
+
+def uuidv7(*, client_generated: bool = False) -> Any:
+    """PG 18 native `DEFAULT uuidv7()`, optionally client-generated in Rust for 1-RTT pipelines."""
+    return ServerDefault(
+        sql="uuidv7()",
+        client_factory=new_uuidv7 if client_generated else None,
+    )
+
+
+def generated(
+    expr_sql: str,
+    *,
+    mode: Literal["virtual", "stored"] = "virtual",
+    init: bool = False,
+) -> Any:
+    """PG 18 generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, read-only)."""
+    _ = init
+    return _FieldSpec(
+        default=None,
+        generated=GeneratedSpec(expr_sql=expr_sql, stored=(mode == "stored")),
+    )
 
 
 def col(
@@ -207,6 +286,7 @@ def col(
             unique=unique,
             identity=default.is_identity,
             default_sql=default.sql,
+            default_factory=default.client_factory,
         )
     return _FieldSpec(
         unique=unique,
@@ -225,6 +305,7 @@ def pk(
             primary_key=True,
             identity=default.is_identity,
             default_sql=default.sql,
+            default_factory=default.client_factory,
         )
     return _FieldSpec(
         primary_key=True,
@@ -298,6 +379,18 @@ def _resolve_pg_type(annotation: Any) -> tuple[str, bool]:
                 )
         return pg_ty, nullable
 
+    # `Range[T]` -> PG `INT4RANGE` / `INT8RANGE` / `TSTZRANGE`
+    if origin is Range:
+        elem = get_args(annotation)[0]
+        elem_ty, _ = _resolve_pg_type(elem)
+        if elem_ty == "int4":
+            return "int4range", False
+        if elem_ty == "int8":
+            return "int8range", False
+        if elem_ty == "timestamptz":
+            return "tstzrange", False
+        raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
+
     # `list[T]` -> PG `T[]`
     if origin is list:
         elem = get_args(annotation)[0]
@@ -351,7 +444,7 @@ class TableMeta(type):
         return super().__new__(mcs, cls_name, bases, namespace, **kwargs)
 
 
-@dataclass_transform(kw_only_default=True, field_specifiers=(col, pk, fk))
+@dataclass_transform(kw_only_default=True, field_specifiers=(col, pk, fk, generated))
 class Table(metaclass=TableMeta):
     """Base class for PostgreSQL tables in `pgdorm`."""
 
@@ -360,6 +453,8 @@ class Table(metaclass=TableMeta):
     __pg_table__: ClassVar[str] = ""
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
+    __pg_resolved_temporal__: ClassVar[tuple[dict[str, Any], ...]] = ()
+    __constraints__: ClassVar[Sequence[Any]] = ()
 
     def __init_subclass__(
         cls,
@@ -375,12 +470,17 @@ class Table(metaclass=TableMeta):
         hints = get_type_hints(cls, include_extras=True)
         columns: dict[str, Col[Any]] = {}
         order: list[str] = []
+        spec_id_to_name: dict[int, str] = {}
 
         for field_name, ann in hints.items():
             if field_name.startswith("_") or get_origin(ann) is ClassVar:
                 continue
             raw_spec = cls.__dict__.get(field_name, _UNSET)
-            spec = raw_spec if isinstance(raw_spec, _FieldSpec) else _FieldSpec(default=raw_spec)
+            if isinstance(raw_spec, _FieldSpec):
+                spec_id_to_name[id(raw_spec)] = field_name
+                spec = raw_spec
+            else:
+                spec = _FieldSpec(default=raw_spec)
             pg_ty, nullable = _resolve_pg_type(ann)
             descriptor: Col[Any] = Col(
                 name=field_name,
@@ -396,16 +496,41 @@ class Table(metaclass=TableMeta):
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = tuple(order)
 
+        resolved_temporal: list[dict[str, Any]] = []
+        for constraint in cls.__dict__.get("__constraints__", ()):
+            if isinstance(constraint, (TemporalPrimaryKey, TemporalUnique)):
+                names: list[str] = []
+                for ref in constraint.col_refs:
+                    if isinstance(ref, str):
+                        names.append(ref)
+                    elif isinstance(ref, Col):
+                        names.append(ref.name)
+                    elif id(ref) in spec_id_to_name:
+                        names.append(spec_id_to_name[id(ref)])
+                    else:
+                        raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+                resolved_temporal.append(
+                    {
+                        "name": constraint.name,
+                        "columns": names[:-1],
+                        "range_column": names[-1],
+                        "is_primary_key": isinstance(constraint, TemporalPrimaryKey),
+                    }
+                )
+        cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
+
     def __init__(self, **kwargs: Any) -> None:
         for name in self.__pg_column_order__:
             c = self.__pg_columns__[name]
             if name in kwargs:
+                if c.generated is not None:
+                    raise ValueError(f"Cannot manually assign generated column {name!r}")
                 object.__setattr__(self, c.slot_name, kwargs[name])
             elif c.default_factory is not None:
                 object.__setattr__(self, c.slot_name, c.default_factory())
             elif c.default is not _UNSET:
                 object.__setattr__(self, c.slot_name, c.default)
-            elif c.identity or c.default_sql is not None:
+            elif c.identity or c.default_sql is not None or c.generated is not None:
                 object.__setattr__(self, c.slot_name, None)
             else:
                 raise TypeError(f"{type(self).__name__}() missing required argument: {name!r}")
@@ -433,6 +558,11 @@ class Table(metaclass=TableMeta):
                     "unique": c.unique,
                     "identity": c.identity,
                     "default_sql": c.default_sql,
+                    "generated": (
+                        {"expr_sql": c.generated.expr_sql, "stored": c.generated.stored}
+                        if c.generated is not None
+                        else None
+                    ),
                 }
             )
             if c.fk is not None:
@@ -453,6 +583,7 @@ class Table(metaclass=TableMeta):
             "columns": cols_spec,
             "foreign_keys": fks_spec,
             "indexes": [],
+            "temporal_constraints": list(cls.__pg_resolved_temporal__),
         }
 
     def __repr__(self) -> str:

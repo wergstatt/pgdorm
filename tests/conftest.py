@@ -68,7 +68,8 @@ def pg_container(pg_version: int) -> Iterator[tuple[PostgresContainer, PgContain
                 "-v",
                 "ON_ERROR_STOP=1",
                 "-c",
-                "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;",
+                "CREATE EXTENSION IF NOT EXISTS pg_stat_statements; "
+                "CREATE EXTENSION IF NOT EXISTS btree_gist;",
             ]
         )
         assert code == 0, f"Failed to enable pg_stat_statements: {output.decode()}"

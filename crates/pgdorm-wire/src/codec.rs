@@ -2,12 +2,18 @@
 
 use bytes::{BufMut, BytesMut};
 use pgdorm_ir::types::oid;
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
 use postgres_protocol::IsNull;
 use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::error::WireError;
+
+const RANGE_EMPTY: u8 = 0x01;
+const RANGE_LB_INC: u8 = 0x02;
+const RANGE_UB_INC: u8 = 0x04;
+const RANGE_LB_INF: u8 = 0x08;
+const RANGE_UB_INF: u8 = 0x10;
 
 /// Encode a `Value` into PostgreSQL binary wire format.
 pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireError> {
@@ -47,6 +53,10 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
         }
         Value::Numeric(d) => {
             encode_numeric(*d, buf);
+            Ok(IsNull::No)
+        }
+        Value::Range(_, range) => {
+            encode_range(range, buf)?;
             Ok(IsNull::No)
         }
         Value::Array(elem_ty, items) => {
@@ -102,6 +112,9 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             Ok(Value::TimestamptzMicros(i64::from_be_bytes(arr)))
         }
         oid::NUMERIC => decode_numeric(bytes).map(Value::Numeric),
+        oid::INT4RANGE => decode_range(bytes, RangeSubType::Int4),
+        oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
+        oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
         oid::BOOL_ARRAY
         | oid::INT4_ARRAY
         | oid::INT8_ARRAY
@@ -110,7 +123,10 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         | oid::BYTEA_ARRAY
         | oid::UUID_ARRAY
         | oid::TIMESTAMPTZ_ARRAY
-        | oid::NUMERIC_ARRAY => decode_array(bytes),
+        | oid::NUMERIC_ARRAY
+        | oid::INT4RANGE_ARRAY
+        | oid::INT8RANGE_ARRAY
+        | oid::TSTZRANGE_ARRAY => decode_array(bytes),
         other => Err(WireError::Codec(format!(
             "unsupported PostgreSQL OID {other} in binary decoder"
         ))),
@@ -303,9 +319,122 @@ fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
     Ok(Value::Array(elem_ty, items))
 }
 
+fn encode_range(range: &PgRange, buf: &mut BytesMut) -> Result<(), WireError> {
+    if range.empty {
+        buf.put_u8(RANGE_EMPTY);
+        return Ok(());
+    }
+    let mut flags: u8 = 0;
+    if range.lower.is_none() {
+        flags |= RANGE_LB_INF;
+    } else if range.lower_inc {
+        flags |= RANGE_LB_INC;
+    }
+    if range.upper.is_none() {
+        flags |= RANGE_UB_INF;
+    } else if range.upper_inc {
+        flags |= RANGE_UB_INC;
+    }
+    buf.put_u8(flags);
+
+    let mut elem_buf = BytesMut::new();
+    if let Some(lower) = &range.lower {
+        elem_buf.clear();
+        encode_value(lower, &mut elem_buf)?;
+        buf.put_i32(elem_buf.len() as i32);
+        buf.put_slice(&elem_buf);
+    }
+    if let Some(upper) = &range.upper {
+        elem_buf.clear();
+        encode_value(upper, &mut elem_buf)?;
+        buf.put_i32(elem_buf.len() as i32);
+        buf.put_slice(&elem_buf);
+    }
+    Ok(())
+}
+
+fn decode_range(bytes: &[u8], sub: RangeSubType) -> Result<Value, WireError> {
+    if bytes.is_empty() {
+        return Err(WireError::Codec("empty range buffer".into()));
+    }
+    let flags = bytes[0];
+    if (flags & RANGE_EMPTY) != 0 {
+        return Ok(Value::Range(
+            sub,
+            PgRange {
+                empty: true,
+                lower: None,
+                upper: None,
+                lower_inc: false,
+                upper_inc: false,
+            },
+        ));
+    }
+    let mut pos = 1usize;
+    let elem_oid = sub.elem_oid();
+    let lower = if (flags & RANGE_LB_INF) == 0 {
+        if pos + 4 > bytes.len() {
+            return Err(WireError::Codec("range lower len truncated".into()));
+        }
+        let len = i32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if pos + len > bytes.len() {
+            return Err(WireError::Codec("range lower value truncated".into()));
+        }
+        let v = decode_value(&bytes[pos..pos + len], elem_oid)?;
+        pos += len;
+        Some(Box::new(v))
+    } else {
+        None
+    };
+    let upper = if (flags & RANGE_UB_INF) == 0 {
+        if pos + 4 > bytes.len() {
+            return Err(WireError::Codec("range upper len truncated".into()));
+        }
+        let len = i32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if pos + len > bytes.len() {
+            return Err(WireError::Codec("range upper value truncated".into()));
+        }
+        let v = decode_value(&bytes[pos..pos + len], elem_oid)?;
+        Some(Box::new(v))
+    } else {
+        None
+    };
+
+    Ok(Value::Range(
+        sub,
+        PgRange {
+            empty: false,
+            lower,
+            upper,
+            lower_inc: (flags & RANGE_LB_INC) != 0,
+            upper_inc: (flags & RANGE_UB_INC) != 0,
+        },
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_binary_roundtrip() {
+        let orig = Value::Range(
+            RangeSubType::Int8,
+            PgRange {
+                empty: false,
+                lower: Some(Box::new(Value::Int8(10))),
+                upper: Some(Box::new(Value::Int8(20))),
+                lower_inc: true,
+                upper_inc: false,
+            },
+        );
+        let mut buf = BytesMut::new();
+        encode_value(&orig, &mut buf).unwrap();
+        let decoded = decode_value(&buf, oid::INT8RANGE).unwrap();
+        assert_eq!(decoded, orig);
+    }
 
     #[test]
     fn numeric_binary_roundtrip() {

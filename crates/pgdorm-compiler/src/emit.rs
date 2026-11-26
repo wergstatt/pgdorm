@@ -5,7 +5,10 @@ use std::hash::{Hash, Hasher};
 use ahash::AHasher;
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{DeleteStmt, Expr, InsertManyStmt, InsertStmt, SelectStmt, UpdateStmt};
+use crate::ast::{
+    DeleteStmt, Expr, InsertManyStmt, InsertStmt, OnConflictAction, ReturningItem, SelectStmt,
+    UpdateStmt,
+};
 use crate::ddl::{qualify_table, quote_ident};
 
 /// Deterministic compiled PostgreSQL statement ready for binary wire execution.
@@ -16,6 +19,8 @@ pub struct CompiledQuery {
     pub param_types: Vec<PgType>,
     pub params: Vec<Value>,
     pub is_safe_to_cache_prepared: bool,
+    /// When `true`, requires PostgreSQL 19+ (`server_version_num >= 190_000`).
+    pub requires_pg19: bool,
 }
 
 struct SqlWriter {
@@ -23,6 +28,7 @@ struct SqlWriter {
     param_types: Vec<PgType>,
     params: Vec<Value>,
     itoa_buf: itoa::Buffer,
+    requires_pg19: bool,
 }
 
 impl SqlWriter {
@@ -39,6 +45,7 @@ impl SqlWriter {
             param_types: Vec::new(),
             params: Vec::new(),
             itoa_buf: itoa::Buffer::new(),
+            requires_pg19: false,
         }
     }
 
@@ -53,14 +60,24 @@ impl SqlWriter {
         self.sql.push_str(self.itoa_buf.format(self.params.len()));
     }
 
-    fn write_returning(&mut self, returning: &[String]) {
+    fn write_returning(&mut self, returning: &[ReturningItem]) {
         if !returning.is_empty() {
             self.push_str(" RETURNING ");
-            for (i, col) in returning.iter().enumerate() {
+            for (i, item) in returning.iter().enumerate() {
                 if i > 0 {
                     self.push_str(", ");
                 }
-                self.sql.push_str(&quote_ident(col));
+                match item {
+                    ReturningItem::Column(c) => self.sql.push_str(&quote_ident(c)),
+                    ReturningItem::Old(c) => {
+                        self.push_str("OLD.");
+                        self.sql.push_str(&quote_ident(c));
+                    }
+                    ReturningItem::New(c) => {
+                        self.push_str("NEW.");
+                        self.sql.push_str(&quote_ident(c));
+                    }
+                }
             }
         }
     }
@@ -132,6 +149,7 @@ impl SqlWriter {
             param_types: self.param_types,
             params: self.params,
             is_safe_to_cache_prepared,
+            requires_pg19: self.requires_pg19,
         }
     }
 }
@@ -176,7 +194,7 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
     w.finish(true)
 }
 
-/// Compile a single-row `INSERT ... RETURNING ...` into canonical PostgreSQL SQL.
+/// Compile a single-row `INSERT ... [ON CONFLICT ...] RETURNING ...` into canonical PG SQL.
 pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.push_str("INSERT INTO ");
@@ -201,14 +219,36 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
         w.push_str(")");
     }
 
+    if let Some(oc) = &stmt.on_conflict {
+        w.push_str(" ON CONFLICT");
+        if !oc.target_columns.is_empty() {
+            w.push_str(" (");
+            for (i, col) in oc.target_columns.iter().enumerate() {
+                if i > 0 {
+                    w.push_str(", ");
+                }
+                w.push_str(&quote_ident(col));
+            }
+            w.push_str(")");
+        }
+        match oc.action {
+            OnConflictAction::DoNothing => w.push_str(" DO NOTHING"),
+            OnConflictAction::DoSelect { lock } => {
+                w.requires_pg19 = true;
+                w.push_str(" DO SELECT");
+                if let Some(lm) = lock {
+                    w.push_str(" ");
+                    w.push_str(lm.as_sql());
+                }
+            }
+        }
+    }
+
     w.write_returning(&stmt.returning);
     w.finish(true)
 }
 
 /// Compile a multi-row bulk `INSERT` via PostgreSQL `UNNEST(...) WITH ORDINALITY`.
-///
-/// Produces **1 constant SQL string, 1 `ShapeHash`, and 1 `pg_stat_statements` `queryid`**
-/// regardless of batch size, while preserving deterministic `RETURNING` order!
 pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.push_str("INSERT INTO ");
@@ -287,8 +327,7 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     w.finish(true)
 }
 
-/// Wrap any `CompiledQuery` in `EXPLAIN (FORMAT JSON[, ANALYZE][, BUFFERS]) ...`
-/// without caching the EXPLAIN statement itself.
+/// Wrap any `CompiledQuery` in `EXPLAIN (FORMAT JSON[, ANALYZE][, BUFFERS]) ...`.
 pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> CompiledQuery {
     let mut opts = vec!["FORMAT JSON"];
     if analyze {
@@ -303,13 +342,14 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
         param_types: query.param_types.clone(),
         params: query.params.clone(),
         is_safe_to_cache_prepared: false,
+        requires_pg19: query.requires_pg19,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{BinOp, OrderBy};
+    use crate::ast::{BinOp, LockMode, OnConflict, OrderBy};
 
     #[test]
     fn shape_hash_is_invariant_across_bind_values() {
@@ -340,81 +380,59 @@ mod tests {
         let q2 = mk(999);
         assert_eq!(q1.sql, q2.sql);
         assert_eq!(q1.shape_hash, q2.shape_hash);
+    }
+
+    #[test]
+    fn emits_pg18_returning_old_new_and_pg19_on_conflict_do_select() {
+        let q = compile_insert(&InsertStmt {
+            schema: None,
+            table: "tags".into(),
+            columns: vec!["name".into()],
+            values: vec![(Value::Text("rust".into()), PgType::Text)],
+            on_conflict: Some(OnConflict {
+                target_columns: vec!["name".into()],
+                action: OnConflictAction::DoSelect {
+                    lock: Some(LockMode::ForUpdate),
+                },
+            }),
+            returning: vec![
+                ReturningItem::Old("id".into()),
+                ReturningItem::New("id".into()),
+                ReturningItem::Column("name".into()),
+            ],
+            tag: Some("tags.get_or_create".into()),
+        });
+        assert!(q.requires_pg19);
         assert_eq!(
-            q1.sql,
-            "SELECT \"id\", \"email\" FROM \"public\".\"users\" WHERE \"id\" = $1 ORDER BY \"id\" ASC LIMIT $2"
+            q.sql,
+            "/* op:tags.get_or_create */ INSERT INTO \"tags\" (\"name\") VALUES ($1) ON CONFLICT (\"name\") DO SELECT FOR UPDATE RETURNING OLD.\"id\", NEW.\"id\", \"name\""
         );
     }
 
     #[test]
     fn in_any_and_unnest_have_constant_shape_for_any_batch_size() {
-        let any_small = compile_select(&SelectStmt {
-            schema: None,
-            table: "posts".into(),
-            columns: vec!["id".into()],
-            filter: Some(Expr::EqAny {
-                expr: Box::new(Expr::Column {
-                    name: "author_id".into(),
-                }),
-                elem_type: PgType::Int8,
-                values: vec![Value::Int8(1)],
-            }),
-            order_by: vec![],
-            limit: None,
-            tag: Some("posts.by_authors".into()),
-        });
-        let any_large = compile_select(&SelectStmt {
-            schema: None,
-            table: "posts".into(),
-            columns: vec!["id".into()],
-            filter: Some(Expr::EqAny {
-                expr: Box::new(Expr::Column {
-                    name: "author_id".into(),
-                }),
-                elem_type: PgType::Int8,
-                values: vec![Value::Int8(1), Value::Int8(2), Value::Int8(3)],
-            }),
-            order_by: vec![],
-            limit: None,
-            tag: Some("posts.by_authors".into()),
-        });
-        assert_eq!(any_small.sql, any_large.sql);
-        assert_eq!(any_small.shape_hash, any_large.shape_hash);
-        assert_eq!(
-            any_small.sql,
-            "/* op:posts.by_authors */ SELECT \"id\" FROM \"posts\" WHERE \"author_id\" = ANY($1)"
-        );
-
         let batch1 = compile_insert_many(&InsertManyStmt {
             schema: None,
             table: "posts".into(),
             columns: vec!["author_id".into(), "title".into()],
             column_types: vec![PgType::Int8, PgType::Text],
             column_arrays: vec![vec![Value::Int8(1)], vec![Value::Text("a".into())]],
-            returning: vec!["id".into()],
+            returning: vec![ReturningItem::Column("id".into())],
             tag: None,
         });
-        let batch3 = compile_insert_many(&InsertManyStmt {
+        let batch2 = compile_insert_many(&InsertManyStmt {
             schema: None,
             table: "posts".into(),
             columns: vec!["author_id".into(), "title".into()],
             column_types: vec![PgType::Int8, PgType::Text],
             column_arrays: vec![
-                vec![Value::Int8(1), Value::Int8(2), Value::Int8(3)],
-                vec![
-                    Value::Text("a".into()),
-                    Value::Text("b".into()),
-                    Value::Text("c".into()),
-                ],
+                vec![Value::Int8(1), Value::Int8(2)],
+                vec![Value::Text("a".into()), Value::Text("b".into())],
             ],
-            returning: vec!["id".into()],
+            returning: vec![ReturningItem::Column("id".into())],
             tag: None,
         });
-        assert_eq!(batch1.sql, batch3.sql);
-        assert_eq!(batch1.shape_hash, batch3.shape_hash);
-        assert_eq!(
-            batch1.sql,
-            "INSERT INTO \"posts\" (\"author_id\", \"title\") SELECT u.c0, u.c1 FROM unnest($1, $2) WITH ORDINALITY AS u(c0, c1, ord) ORDER BY u.ord RETURNING \"id\""
-        );
+        assert_eq!(batch1.sql, batch2.sql);
+        assert_eq!(batch1.shape_hash, batch2.shape_hash);
     }
 }

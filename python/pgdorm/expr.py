@@ -1,15 +1,17 @@
-"""Composable PostgreSQL expression and query builders."""
+"""Composable PostgreSQL expression, DML, RETURNING OLD/NEW, and PG 19 ON CONFLICT builders."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 from pgdorm._pgdorm import RustExpr
 
 if TYPE_CHECKING:
     from pgdorm.table import Col, Table
+
+LockMode = Literal["update", "no_key_update", "share", "key_share"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +19,45 @@ class OrderSpec:
     column: str
     descending: bool = False
     nulls_last: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ReturningRef:
+    """Projection item inside `RETURNING` (`col`, PG 18 `OLD.col`, or PG 18 `NEW.col`)."""
+
+    kind: Literal["col", "old", "new"]
+    column: str
+
+
+def old(col: Col[Any]) -> ReturningRef:
+    """PG 18: `RETURNING OLD.<col>` (previous row value in UPDATE / DELETE / INSERT / MERGE)."""
+    return ReturningRef("old", col.name)
+
+
+def new(col: Col[Any]) -> ReturningRef:
+    """PG 18: `RETURNING NEW.<col>` (new row value in INSERT / UPDATE / DELETE / MERGE)."""
+    return ReturningRef("new", col.name)
+
+
+def _normalize_returning(
+    table: type[Table],
+    targets: tuple[Any, ...],
+) -> tuple[bool, tuple[ReturningRef, ...]]:
+    """Return `(hydrate_as_table, returning_refs)`."""
+    from pgdorm.table import Col as ColCls
+
+    if len(targets) == 1 and targets[0] is table:
+        return True, tuple(ReturningRef("col", name) for name in table.__pg_column_order__)
+
+    refs: list[ReturningRef] = []
+    for item in targets:
+        if isinstance(item, ReturningRef):
+            refs.append(item)
+        elif isinstance(item, ColCls):
+            refs.append(ReturningRef("col", item.name))
+        else:
+            raise TypeError(f"Invalid RETURNING target: {item!r}")
+    return False, tuple(refs)
 
 
 class Expr:
@@ -105,82 +146,148 @@ class Select[T: "Table"]:
         )
 
 
-class Insert[T: "Table"]:
-    """Immutable single-row `INSERT ... RETURNING` builder targeting a `pg.Table`."""
+class Insert[T: "Table", RetT]:
+    """Immutable `INSERT ... [ON CONFLICT ...] [RETURNING ...]` builder."""
 
-    __slots__ = ("_instance", "_returning_all", "_table", "_tag")
+    __slots__ = (
+        "_hydrate_table",
+        "_instance",
+        "_on_conflict",
+        "_returning",
+        "_table",
+        "_tag",
+    )
 
     def __init__(
         self,
         table: type[T],
         instance: T | None = None,
         *,
-        returning_all: bool = False,
+        on_conflict: tuple[str, tuple[str, ...], str | None] | None = None,
+        returning: tuple[ReturningRef, ...] = (),
+        hydrate_table: bool = False,
         tag: str | None = None,
     ) -> None:
         self._table = table
         self._instance = instance
-        self._returning_all = returning_all
+        self._on_conflict = on_conflict
+        self._returning = returning
+        self._hydrate_table = hydrate_table
         self._tag = tag
 
-    def values(self, instance: T) -> Insert[T]:
+    def values(self, instance: T) -> Insert[T, RetT]:
         return Insert(
             self._table,
             instance,
-            returning_all=self._returning_all,
+            on_conflict=self._on_conflict,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=self._tag,
         )
 
-    def returning(self, target: type[T]) -> Insert[T]:
-        if target is not self._table:
-            raise TypeError(f"Expected returning({self._table.__name__}), got {target!r}")
-        return Insert(self._table, self._instance, returning_all=True, tag=self._tag)
-
-    def tag(self, op_name: str) -> Insert[T]:
+    def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
         return Insert(
             self._table,
             self._instance,
-            returning_all=self._returning_all,
+            on_conflict=("do_nothing", tuple(c.name for c in target), None),
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    def on_conflict_do_select(
+        self,
+        *target: Col[Any],
+        for_lock: LockMode | None = None,
+    ) -> Insert[T, RetT]:
+        """PostgreSQL 19+: `ON CONFLICT (...) DO SELECT [FOR UPDATE|...]` atomic get-or-create!"""
+        return Insert(
+            self._table,
+            self._instance,
+            on_conflict=("do_select", tuple(c.name for c in target), for_lock),
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
+            tag=self._tag,
+        )
+
+    @overload
+    def returning(self, target: type[T]) -> Insert[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Insert[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Insert[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return Insert(
+            self._table,
+            self._instance,
+            on_conflict=self._on_conflict,
+            returning=refs,
+            hydrate_table=hydrate_table,
+            tag=self._tag,
+        )
+
+    def tag(self, op_name: str) -> Insert[T, RetT]:
+        return Insert(
+            self._table,
+            self._instance,
+            on_conflict=self._on_conflict,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=op_name,
         )
 
 
-class InsertMany[T: "Table"]:
-    """Bulk `INSERT ... SELECT FROM unnest(...) WITH ORDINALITY` builder (1 `queryid` forever)."""
+class InsertMany[T: "Table", RetT]:
+    """Bulk `INSERT ... SELECT FROM unnest(...) WITH ORDINALITY` builder."""
 
-    __slots__ = ("_instances", "_returning_all", "_table", "_tag")
+    __slots__ = ("_hydrate_table", "_instances", "_returning", "_table", "_tag")
 
     def __init__(
         self,
         table: type[T],
         instances: Sequence[T],
         *,
-        returning_all: bool = False,
+        returning: tuple[ReturningRef, ...] = (),
+        hydrate_table: bool = False,
         tag: str | None = None,
     ) -> None:
         self._table = table
         self._instances = tuple(instances)
-        self._returning_all = returning_all
+        self._returning = returning
+        self._hydrate_table = hydrate_table
         self._tag = tag
 
-    def returning(self, target: type[T]) -> InsertMany[T]:
-        if target is not self._table:
-            raise TypeError(f"Expected returning({self._table.__name__}), got {target!r}")
-        return InsertMany(self._table, self._instances, returning_all=True, tag=self._tag)
+    @overload
+    def returning(self, target: type[T]) -> InsertMany[T, T]: ...
 
-    def tag(self, op_name: str) -> InsertMany[T]:
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertMany[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> InsertMany[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
         return InsertMany(
             self._table,
             self._instances,
-            returning_all=self._returning_all,
+            returning=refs,
+            hydrate_table=hydrate_table,
+            tag=self._tag,
+        )
+
+    def tag(self, op_name: str) -> InsertMany[T, RetT]:
+        return InsertMany(
+            self._table,
+            self._instances,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=op_name,
         )
 
 
-class Update[T: "Table"]:
+class Update[T: "Table", RetT]:
     """Immutable `UPDATE ... SET ... WHERE ... RETURNING` builder."""
 
-    __slots__ = ("_filter", "_returning_all", "_sets", "_table", "_tag")
+    __slots__ = ("_filter", "_hydrate_table", "_returning", "_sets", "_table", "_tag")
 
     def __init__(
         self,
@@ -188,128 +295,153 @@ class Update[T: "Table"]:
         *,
         sets: tuple[tuple[str, Any], ...] = (),
         filter: Expr | None = None,
-        returning_all: bool = False,
+        returning: tuple[ReturningRef, ...] = (),
+        hydrate_table: bool = False,
         tag: str | None = None,
     ) -> None:
         self._table = table
         self._sets = sets
         self._filter = filter
-        self._returning_all = returning_all
+        self._returning = returning
+        self._hydrate_table = hydrate_table
         self._tag = tag
 
-    def set(self, **values: Any) -> Update[T]:
+    def set(self, **values: Any) -> Update[T, RetT]:
         merged = dict(self._sets)
         merged.update(values)
-        # Canonical schema-ordinal ordering keeps `pg_stat_statements` deterministic!
-        ordered = tuple(
-            (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
-        )
         unknown = set(merged) - set(self._table.__pg_columns__)
         if unknown:
             raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
+        for col_name in merged:
+            if self._table.__pg_columns__[col_name].generated is not None:
+                raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
+        ordered = tuple(
+            (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
+        )
         return Update(
             self._table,
             sets=ordered,
             filter=self._filter,
-            returning_all=self._returning_all,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=self._tag,
         )
 
-    def where(self, predicate: Expr) -> Update[T]:
+    def where(self, predicate: Expr) -> Update[T, RetT]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return Update(
             self._table,
             sets=self._sets,
             filter=combined,
-            returning_all=self._returning_all,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=self._tag,
         )
 
-    def returning(self, target: type[T]) -> Update[T]:
-        if target is not self._table:
-            raise TypeError(f"Expected returning({self._table.__name__}), got {target!r}")
+    @overload
+    def returning(self, target: type[T]) -> Update[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Update[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Update[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
         return Update(
             self._table,
             sets=self._sets,
             filter=self._filter,
-            returning_all=True,
+            returning=refs,
+            hydrate_table=hydrate_table,
             tag=self._tag,
         )
 
-    def tag(self, op_name: str) -> Update[T]:
+    def tag(self, op_name: str) -> Update[T, RetT]:
         return Update(
             self._table,
             sets=self._sets,
             filter=self._filter,
-            returning_all=self._returning_all,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=op_name,
         )
 
 
-class Delete[T: "Table"]:
+class Delete[T: "Table", RetT]:
     """Immutable `DELETE FROM ... WHERE ... RETURNING` builder."""
 
-    __slots__ = ("_filter", "_returning_all", "_table", "_tag")
+    __slots__ = ("_filter", "_hydrate_table", "_returning", "_table", "_tag")
 
     def __init__(
         self,
         table: type[T],
         *,
         filter: Expr | None = None,
-        returning_all: bool = False,
+        returning: tuple[ReturningRef, ...] = (),
+        hydrate_table: bool = False,
         tag: str | None = None,
     ) -> None:
         self._table = table
         self._filter = filter
-        self._returning_all = returning_all
+        self._returning = returning
+        self._hydrate_table = hydrate_table
         self._tag = tag
 
-    def where(self, predicate: Expr) -> Delete[T]:
+    def where(self, predicate: Expr) -> Delete[T, RetT]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return Delete(
             self._table,
             filter=combined,
-            returning_all=self._returning_all,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=self._tag,
         )
 
-    def returning(self, target: type[T]) -> Delete[T]:
-        if target is not self._table:
-            raise TypeError(f"Expected returning({self._table.__name__}), got {target!r}")
+    @overload
+    def returning(self, target: type[T]) -> Delete[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Delete[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Delete[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
         return Delete(
             self._table,
             filter=self._filter,
-            returning_all=True,
+            returning=refs,
+            hydrate_table=hydrate_table,
             tag=self._tag,
         )
 
-    def tag(self, op_name: str) -> Delete[T]:
+    def tag(self, op_name: str) -> Delete[T, RetT]:
         return Delete(
             self._table,
             filter=self._filter,
-            returning_all=self._returning_all,
+            returning=self._returning,
+            hydrate_table=self._hydrate_table,
             tag=op_name,
         )
 
 
-type Statement[T: "Table"] = Select[T] | Insert[T] | InsertMany[T] | Update[T] | Delete[T]
+type Statement[RetT] = (
+    Select[Any] | Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT]
+)
 
 
 def select[T: "Table"](table: type[T]) -> Select[T]:
     return Select(table)
 
 
-def insert[T: "Table"](table: type[T]) -> Insert[T]:
+def insert[T: "Table"](table: type[T]) -> Insert[T, T]:
     return Insert(table)
 
 
-def insert_many[T: "Table"](table: type[T], instances: Sequence[T]) -> InsertMany[T]:
+def insert_many[T: "Table"](table: type[T], instances: Sequence[T]) -> InsertMany[T, T]:
     return InsertMany(table, instances)
 
 
-def update[T: "Table"](table: type[T]) -> Update[T]:
+def update[T: "Table"](table: type[T]) -> Update[T, T]:
     return Update(table)
 
 
-def delete[T: "Table"](table: type[T]) -> Delete[T]:
+def delete[T: "Table"](table: type[T]) -> Delete[T, T]:
     return Delete(table)

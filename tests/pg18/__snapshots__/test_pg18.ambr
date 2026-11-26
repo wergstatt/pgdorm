@@ -1,0 +1,27 @@
+# serializer version: 1
+# name: test_temporal_without_overlaps_and_range_codec[non_overlapping_reservations]
+  [
+    Reservation(
+      room_id: int = 101,
+      during: Range = Range([<datetime(UTC)>, <datetime(UTC)>)),
+      guest: str = 'Alice',
+    ),
+    Reservation(
+      room_id: int = 101,
+      during: Range = Range([<datetime(UTC)>, <datetime(UTC)>)),
+      guest: str = 'Bob',
+    ),
+  ]
+# ---
+# name: test_uuidv7_virtual_generated_and_returning_old_new[created_order]
+  Order(
+    id: UUID = <UUID(v7)>,
+    correlation_id: UUID = <UUID(v7)>,
+    subtotal: Decimal = Decimal('100.00'),
+    tax_rate: Decimal = Decimal('0.1900'),
+    total: Decimal = Decimal('119.00'),
+  )
+# ---
+# name: test_uuidv7_virtual_generated_and_returning_old_new[order_update_old_new]
+  (<UUID(v7)>, Decimal('100.00'), Decimal('250.00'), Decimal('119.00'), Decimal('297.50'))
+# ---

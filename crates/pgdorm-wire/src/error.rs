@@ -26,6 +26,13 @@ pub enum WireError {
 
     #[error("binary codec error: {0}")]
     Codec(String),
+
+    #[error("{feature} requires PostgreSQL {required_major}+ (connected to server_version_num={actual})")]
+    UnsupportedFeature {
+        feature: &'static str,
+        required_major: u32,
+        actual: u32,
+    },
 }
 
 impl WireError {

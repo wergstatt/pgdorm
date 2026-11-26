@@ -6,7 +6,7 @@ import json
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTraceRecorder
 from pgdorm.expr import Delete, Insert, InsertMany, Select, Statement, Update
@@ -166,26 +166,30 @@ class ExplainPlan:
             )
 
 
-class PipeHandle[T: Table]:
+class PipeHandle[RetT]:
     """Typed handle to a statement queued inside `async with db.pipeline() as pipe:`."""
 
-    __slots__ = ("_rows", "_rows_affected", "_table")
+    __slots__ = ("_hydrate_table", "_rows", "_rows_affected", "_table")
 
-    def __init__(self, table: type[T]) -> None:
+    def __init__(self, table: type[Table], *, hydrate_table: bool) -> None:
         self._table = table
-        self._rows: list[T] | None = None
+        self._hydrate_table = hydrate_table
+        self._rows: list[Any] | None = None
         self._rows_affected: int = 0
 
     def _resolve(self, raw_rows: list[tuple[Any, ...]], rows_affected: int) -> None:
-        self._rows = [self._table._from_row(r) for r in raw_rows]
+        if self._hydrate_table:
+            self._rows = [self._table._from_row(r) for r in raw_rows]
+        else:
+            self._rows = list(raw_rows)
         self._rows_affected = rows_affected
 
-    def all(self) -> list[T]:
+    def all(self) -> list[RetT]:
         if self._rows is None:
             raise RuntimeError("Pipeline has not flushed yet; access handle after `async with`")
         return self._rows
 
-    def one(self) -> T:
+    def one(self) -> RetT:
         rows = self.all()
         if len(rows) != 1:
             raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
@@ -198,6 +202,12 @@ class PipeHandle[T: Table]:
         return self._rows_affected
 
 
+def _should_hydrate_table(stmt: Any) -> bool:
+    if isinstance(stmt, Select):
+        return True
+    return bool(getattr(stmt, "_hydrate_table", False))
+
+
 class Pipeline:
     """1-RTT PostgreSQL Extended Query pipeline batch."""
 
@@ -207,9 +217,9 @@ class Pipeline:
         self._pool = pool
         self._entries: list[tuple[RustCompiledQuery, PipeHandle[Any]]] = []
 
-    def add[T: Table](self, stmt: Statement[T]) -> PipeHandle[T]:
+    def add(self, stmt: Any) -> PipeHandle[Any]:
         compiled = self._pool._compile(stmt)
-        handle: PipeHandle[T] = PipeHandle(stmt._table)
+        handle: PipeHandle[Any] = PipeHandle(stmt._table, hydrate_table=_should_hydrate_table(stmt))
         self._entries.append((compiled, handle))
         return handle
 
@@ -290,33 +300,48 @@ class Pool:
             types: list[str] = []
             for name in tbl.__pg_column_order__:
                 c = tbl.__pg_columns__[name]
+                if c.generated is not None:
+                    continue
                 val = getattr(inst, c.slot_name)
                 if val is None and (c.identity or c.default_sql is not None):
                     continue
                 cols.append(c.name)
                 vals.append(val)
                 types.append(c.pg_type)
-            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            returning = [(r.kind, r.column) for r in stmt._returning]
+            on_conflict = (
+                (stmt._on_conflict[0], list(stmt._on_conflict[1]), stmt._on_conflict[2])
+                if stmt._on_conflict is not None
+                else None
+            )
             return RustCompiledQuery.compile_insert(
-                schema, tbl.__pg_table__, cols, vals, types, returning, stmt._tag
+                schema,
+                tbl.__pg_table__,
+                cols,
+                vals,
+                types,
+                returning,
+                on_conflict,
+                stmt._tag,
             )
 
         if isinstance(stmt, InsertMany):
             if not stmt._instances:
                 raise ValueError("insert_many requires at least 1 row")
-            # Determine active columns (omit identity/default_sql columns that are None in all rows)
             cols = []
             col_types: list[str] = []
             col_arrays: list[list[Any]] = []
             for name in tbl.__pg_column_order__:
                 c = tbl.__pg_columns__[name]
+                if c.generated is not None:
+                    continue
                 col_vals = [getattr(inst, c.slot_name) for inst in stmt._instances]
                 if all(v is None for v in col_vals) and (c.identity or c.default_sql is not None):
                     continue
                 cols.append(c.name)
                 col_types.append(c.pg_type)
                 col_arrays.append(col_vals)
-            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            returning = [(r.kind, r.column) for r in stmt._returning]
             return RustCompiledQuery.compile_insert_many(
                 schema, tbl.__pg_table__, cols, col_types, col_arrays, returning, stmt._tag
             )
@@ -327,7 +352,7 @@ class Pool:
             set_cols = [k for k, _ in stmt._sets]
             set_vals = [v for _, v in stmt._sets]
             set_types = [tbl.__pg_columns__[k].pg_type for k in set_cols]
-            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            returning = [(r.kind, r.column) for r in stmt._returning]
             return RustCompiledQuery.compile_update(
                 schema,
                 tbl.__pg_table__,
@@ -340,7 +365,7 @@ class Pool:
             )
 
         if isinstance(stmt, Delete):
-            returning = list(tbl.__pg_column_order__) if stmt._returning_all else []
+            returning = [(r.kind, r.column) for r in stmt._returning]
             return RustCompiledQuery.compile_delete(
                 schema,
                 tbl.__pg_table__,
@@ -351,24 +376,44 @@ class Pool:
 
         raise TypeError(f"Unsupported statement: {type(stmt)!r}")
 
-    async def all[T: Table](self, stmt: Statement[T]) -> list[T]:
+    @overload
+    async def all[T: Table](self, stmt: Select[T]) -> list[T]: ...
+
+    @overload
+    async def all[RetT](
+        self,
+        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+    ) -> list[RetT]: ...
+
+    async def all(self, stmt: Any) -> list[Any]:
         compiled = self._compile(stmt)
         raw_rows, _ = await self._rust.execute_compiled(compiled)
-        return [stmt._table._from_row(r) for r in raw_rows]
+        if _should_hydrate_table(stmt):
+            return [stmt._table._from_row(r) for r in raw_rows]
+        return cast(list[Any], raw_rows)
 
-    async def execute[T: Table](self, stmt: Statement[T]) -> int:
+    async def execute(self, stmt: Any) -> int:
         compiled = self._compile(stmt)
         _, rows_affected = await self._rust.execute_compiled(compiled)
         return rows_affected
 
-    async def one[T: Table](self, stmt: Statement[T]) -> T:
+    @overload
+    async def one[T: Table](self, stmt: Select[T]) -> T: ...
+
+    @overload
+    async def one[RetT](
+        self,
+        stmt: Insert[Any, RetT] | InsertMany[Any, RetT] | Update[Any, RetT] | Delete[Any, RetT],
+    ) -> RetT: ...
+
+    async def one(self, stmt: Any) -> Any:
         rows = await self.all(stmt)
         if len(rows) != 1:
             raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
         return rows[0]
 
-    async def one_or_none[T: Table](self, stmt: Select[T]) -> T | None:
-        rows = await self.all(stmt)
+    async def one_or_none[T: Table](self, stmt: Select[T] | Insert[T, T]) -> T | None:
+        rows: list[T] = await self.all(stmt)
         if len(rows) > 1:
             raise LookupError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
