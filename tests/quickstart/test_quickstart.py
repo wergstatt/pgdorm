@@ -40,6 +40,9 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
         .returning(User)
     )
     assert alice == pg_snapshot
+    # Verify true C-level __slots__ (zero per-instance __dict__) and hashable Col descriptors
+    assert not hasattr(alice, "__dict__")
+    assert len({User.id, User.email}) == 2
 
     fetched = await pg_db.one_or_none(
         pg.select(User).where((User.email == "alice@example.com") & User.bio.is_null())

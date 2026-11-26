@@ -136,6 +136,9 @@ class Col[T]:
     def _rust_col(self) -> RustExpr:
         return RustExpr.column(self.name)
 
+    def __hash__(self) -> int:
+        return object.__hash__(self)
+
     def __eq__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
         if other is None:
             return self.is_null()
@@ -323,14 +326,36 @@ def _resolve_pg_type(annotation: Any) -> tuple[str, bool]:
 
 
 # -----------------------------------------------------------------------------
-# Table Base Class (Zero BaseModel / InstanceState overhead!)
+# Table Base Class (True __slots__ via minimal TableMeta, ZERO __dict__ bloat!)
 # -----------------------------------------------------------------------------
 
 
+class TableMeta(type):
+    """Lightweight metaclass injecting `__slots__` at class creation time."""
+
+    def __new__(
+        mcs,
+        cls_name: str,
+        bases: tuple[type, ...],
+        namespace: dict[str, Any],
+        **kwargs: Any,
+    ) -> Any:
+        if bases and "__slots__" not in namespace:
+            anns = namespace.get("__annotations__", {})
+            slot_names = tuple(
+                f"_col_{name}"
+                for name in anns
+                if not name.startswith("_") and not str(anns[name]).startswith("ClassVar")
+            )
+            namespace["__slots__"] = slot_names
+        return super().__new__(mcs, cls_name, bases, namespace, **kwargs)
+
+
 @dataclass_transform(kw_only_default=True, field_specifiers=(col, pk, fk))
-class Table:
+class Table(metaclass=TableMeta):
     """Base class for PostgreSQL tables in `pgdorm`."""
 
+    __slots__ = ()
     __pg_schema__: ClassVar[str | None] = None
     __pg_table__: ClassVar[str] = ""
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}

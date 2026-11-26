@@ -1,12 +1,43 @@
-//! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion (no intermediate dicts).
+//! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `GILOnceCell` caches.
 
 use pgdorm_ir::value::PG_EPOCH_UNIX_SECS;
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyFloat, PyInt, PyList, PyString};
+use pyo3::sync::GILOnceCell;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
 use rust_decimal::Decimal;
 use uuid::Uuid;
+
+struct PyTypeCache {
+    uuid_cls: PyObject,
+    decimal_cls: PyObject,
+    datetime_cls: PyObject,
+    utc_tz: PyObject,
+    pg_epoch_dt: PyObject,
+}
+
+static PY_TYPE_CACHE: GILOnceCell<PyTypeCache> = GILOnceCell::new();
+
+fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
+    PY_TYPE_CACHE.get_or_try_init(py, || {
+        let uuid_cls = py.import("uuid")?.getattr("UUID")?.unbind();
+        let decimal_cls = py.import("decimal")?.getattr("Decimal")?.unbind();
+        let dt_mod = py.import("datetime")?;
+        let datetime_cls_bound = dt_mod.getattr("datetime")?;
+        let utc_tz_bound = dt_mod.getattr("timezone")?.getattr("utc")?;
+        let pg_epoch_dt = datetime_cls_bound
+            .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
+            .unbind();
+        Ok(PyTypeCache {
+            uuid_cls,
+            decimal_cls,
+            datetime_cls: datetime_cls_bound.unbind(),
+            utc_tz: utc_tz_bound.unbind(),
+            pg_epoch_dt,
+        })
+    })
+}
 
 /// Parse a canonical type descriptor string passed from Python's table registration.
 pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
@@ -95,13 +126,10 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                     "TIMESTAMPTZ requires a timezone-aware datetime",
                 ));
             }
-            // Exact microsecond conversion from UTC timestamp without float drift
             let py = obj.py();
-            let dt_mod = py.import("datetime")?;
-            let utc = dt_mod.getattr("timezone")?.getattr("utc")?;
-            let utc_dt = obj.call_method1("astimezone", (&utc,))?;
-            let epoch = dt_mod.call_method1("datetime", (2000, 1, 1, 0, 0, 0, 0, &utc))?;
-            let delta = utc_dt.call_method1("__sub__", (epoch,))?;
+            let cache = py_types(py)?;
+            let utc_dt = obj.call_method1("astimezone", (cache.utc_tz.bind(py),))?;
+            let delta = utc_dt.call_method1("__sub__", (cache.pg_epoch_dt.bind(py),))?;
             let days: i64 = delta.getattr("days")?.extract()?;
             let secs: i64 = delta.getattr("seconds")?.extract()?;
             let micros: i64 = delta.getattr("microseconds")?.extract()?;
@@ -126,7 +154,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     }
 }
 
-/// Convert a decoded Rust `Value` directly into a Python object.
+/// Convert a decoded Rust `Value` directly into a Python object using cached stdlib classes.
 pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<PyObject> {
     match val {
         Value::Null => Ok(py.None()),
@@ -137,30 +165,33 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<PyObject> {
         Value::Text(s) => Ok(PyString::new(py, &s).into_any().unbind()),
         Value::Bytea(b) => Ok(PyBytes::new(py, &b).into_any().unbind()),
         Value::Uuid(u) => {
-            let uuid_cls = py.import("uuid")?.getattr("UUID")?;
-            let obj = uuid_cls.call1((py.None(), PyBytes::new(py, u.as_bytes())))?;
+            let cache = py_types(py)?;
+            let obj = cache
+                .uuid_cls
+                .bind(py)
+                .call1((py.None(), PyBytes::new(py, u.as_bytes())))?;
             Ok(obj.unbind())
         }
         Value::TimestamptzMicros(pg_micros) => {
-            let dt_mod = py.import("datetime")?;
-            let utc = dt_mod.getattr("timezone")?.getattr("utc")?;
+            let cache = py_types(py)?;
             let unix_micros = pg_micros + PG_EPOCH_UNIX_SECS * 1_000_000;
             let secs = unix_micros.div_euclid(1_000_000);
             let rem_micros = unix_micros.rem_euclid(1_000_000);
-            let base = dt_mod
-                .getattr("datetime")?
-                .call_method1("fromtimestamp", (secs, &utc))?;
+            let base = cache
+                .datetime_cls
+                .bind(py)
+                .call_method1("fromtimestamp", (secs, cache.utc_tz.bind(py)))?;
             if rem_micros == 0 {
                 Ok(base.unbind())
             } else {
-                let kwargs = pyo3::types::PyDict::new(py);
+                let kwargs = PyDict::new(py);
                 kwargs.set_item("microsecond", rem_micros)?;
                 Ok(base.call_method("replace", (), Some(&kwargs))?.unbind())
             }
         }
         Value::Numeric(d) => {
-            let dec_cls = py.import("decimal")?.getattr("Decimal")?;
-            let obj = dec_cls.call1((d.to_string(),))?;
+            let cache = py_types(py)?;
+            let obj = cache.decimal_cls.bind(py).call1((d.to_string(),))?;
             Ok(obj.unbind())
         }
         Value::Array(_, items) => {
