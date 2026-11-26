@@ -40,6 +40,8 @@ pub struct PgConn {
     next_stmt_id: u64,
     bytes_read_counter: usize,
     initialized_temp_tables: HashSet<String>,
+    /// Last PostgreSQL `ReadyForQuery` transaction status byte: `b'I'` idle, `b'T'` in tx, `b'E'` failed tx.
+    tx_status: u8,
 }
 
 impl PgConn {
@@ -56,6 +58,7 @@ impl PgConn {
             next_stmt_id: 0,
             bytes_read_counter: 0,
             initialized_temp_tables: HashSet::new(),
+            tx_status: b'I',
         };
         conn.startup(config).await?;
         Ok(conn)
@@ -63,6 +66,14 @@ impl PgConn {
 
     pub const fn capabilities(&self) -> PgCapabilities {
         self.capabilities
+    }
+
+    pub const fn tx_status(&self) -> u8 {
+        self.tx_status
+    }
+
+    pub const fn is_idle(&self) -> bool {
+        self.tx_status == b'I'
     }
 
     pub fn is_temp_initialized(&self, key: &str) -> bool {
@@ -163,7 +174,10 @@ impl PgConn {
                     }
                 }
                 Message::BackendKeyData(_) | Message::NoticeResponse(_) => {}
-                Message::ReadyForQuery(_) => break,
+                Message::ReadyForQuery(rfq) => {
+                    self.tx_status = rfq.status();
+                    break;
+                }
                 Message::ErrorResponse(err) => return Err(parse_pg_error(&err)),
                 _ => {}
             }
@@ -184,7 +198,10 @@ impl PgConn {
         let mut pg_err: Option<WireError> = None;
         loop {
             match self.read_message().await? {
-                Message::ReadyForQuery(_) => break,
+                Message::ReadyForQuery(rfq) => {
+                    self.tx_status = rfq.status();
+                    break;
+                }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     pg_err = Some(parse_pg_error(&err));
                 }
@@ -233,13 +250,31 @@ impl PgConn {
 
         match self.exec_pipeline_once(queries, observer).await {
             Ok(res) => Ok(res),
-            Err(err) if err.is_stale_plan() && queries.len() == 1 => {
-                let q = &queries[0];
-                if q.is_safe_to_cache_prepared {
-                    let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
-                    if let Some(old) = self.stmt_cache.pop(&(q.shape_hash, oids)) {
-                        self.close_statement(&old.name).await.ok();
+            Err(err) if err.is_stale_plan() => {
+                let is_deallocated_all = matches!(
+                    &err,
+                    WireError::Postgres { sqlstate, .. } if sqlstate == "26000"
+                );
+                let mut evicted = false;
+                if is_deallocated_all {
+                    if !self.stmt_cache.is_empty() {
+                        self.stmt_cache.clear();
+                        evicted = true;
                     }
+                } else {
+                    for q in queries {
+                        if q.is_safe_to_cache_prepared {
+                            let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
+                            if let Some(old) = self.stmt_cache.pop(&(q.shape_hash, oids)) {
+                                if self.is_idle() {
+                                    self.close_statement(&old.name).await.ok();
+                                }
+                                evicted = true;
+                            }
+                        }
+                    }
+                }
+                if evicted && self.is_idle() {
                     return self.exec_pipeline_once(queries, observer).await;
                 }
                 Err(err)
@@ -421,7 +456,10 @@ impl PgConn {
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     pg_err = Some(parse_pg_error(&err));
                 }
-                Message::ReadyForQuery(_) => break,
+                Message::ReadyForQuery(rfq) => {
+                    self.tx_status = rfq.status();
+                    break;
+                }
                 _ => {}
             }
         }
@@ -511,7 +549,8 @@ impl PgConn {
         frontend::sync(&mut self.write_buf);
         self.flush_write().await?;
         loop {
-            if matches!(self.read_message().await?, Message::ReadyForQuery(_)) {
+            if let Message::ReadyForQuery(rfq) = self.read_message().await? {
+                self.tx_status = rfq.status();
                 break;
             }
         }

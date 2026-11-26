@@ -46,7 +46,11 @@ impl PooledConn {
 impl Drop for PooledConn {
     fn drop(&mut self) {
         if let Some(conn) = self.conn.take() {
-            self.inner.idle.lock().push(conn);
+            if conn.is_idle() {
+                self.inner.idle.lock().push(conn);
+            }
+            // Non-idle connections (e.g. unclosed manual BEGIN, failed tx 'E', or
+            // cancelled async task mid-transaction) are closed instead of poisoning the pool.
         }
     }
 }

@@ -177,6 +177,38 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         }
         w.push_str(&quote_ident(col));
     }
+
+    // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, so
+    // tables containing `ARRAY` columns fall back cleanly to parameterized multi-row `VALUES`.
+    let has_array_col = stmt
+        .column_types
+        .iter()
+        .any(|t| matches!(t, PgType::Array(_)));
+    if has_array_col {
+        let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
+        w.push_str(")\nVALUES\n");
+        for row_idx in 0..row_count {
+            if row_idx > 0 {
+                w.push_str(",\n");
+            }
+            w.push_str("  (");
+            for (col_idx, (ty, arr)) in stmt
+                .column_types
+                .iter()
+                .zip(stmt.column_arrays.iter())
+                .enumerate()
+            {
+                if col_idx > 0 {
+                    w.push_str(", ");
+                }
+                w.push_param(arr[row_idx].clone(), ty.clone());
+            }
+            w.push_str(")");
+        }
+        w.write_returning(&stmt.returning);
+        return w.finish(false);
+    }
+
     w.push_str(")\nSELECT ");
     for i in 0..stmt.columns.len() {
         if i > 0 {
@@ -496,5 +528,27 @@ mod tests {
         });
         assert_eq!(batch1.sql, batch2.sql);
         assert_eq!(batch1.shape_hash, batch2.shape_hash);
+    }
+
+    #[test]
+    fn insert_many_with_array_column_uses_values_fallback() {
+        let q = compile_insert_many(&InsertManyStmt {
+            schema: None,
+            table: "items".into(),
+            columns: vec!["name".into(), "tags".into()],
+            column_types: vec![PgType::Text, PgType::Array(Box::new(PgType::Text))],
+            column_arrays: vec![
+                vec![Value::Text("a".into()), Value::Text("b".into())],
+                vec![
+                    Value::Array(PgType::Text, vec![]),
+                    Value::Array(PgType::Text, vec![Value::Text("x".into()), Value::Null]),
+                ],
+            ],
+            returning: vec![],
+            tag: None,
+        });
+        assert!(q.sql.contains("VALUES\n  ($1, $2),\n  ($3, $4)"));
+        assert!(!q.sql.contains("unnest("));
+        assert!(!q.is_safe_to_cache_prepared);
     }
 }

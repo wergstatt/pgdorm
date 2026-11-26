@@ -32,10 +32,11 @@ class Select[RetT]:
         target: type[Table],
         *,
         kind: JoinKind = "inner",
+        on: Col[Any] | tuple[Col[Any], ...] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
         existing = (self._table, *(j.target for j in self._joins))
-        spec = resolve_join(existing, target, kind=kind, require_using=require_using)
+        spec = resolve_join(existing, target, kind=kind, on=on, require_using=require_using)
         return replace(self, _joins=(*self._joins, spec))
 
     def columns(self, *cols: Col[Any]) -> Select[tuple[Any, ...]]:
