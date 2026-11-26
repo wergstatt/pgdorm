@@ -78,6 +78,18 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
             cols.push(format!("{} WITHOUT OVERLAPS", tc.range_column));
             footers.push(format!("{kind} ({})", cols.join(", ")));
         }
+        if let Some(p) = &t.partition_by {
+            footers.push(format!(
+                "PARTITION BY {} ({})",
+                p.strategy.as_sql(),
+                p.columns.join(", ")
+            ));
+        }
+        for chk in &t.checks {
+            if let Some(name) = &chk.name {
+                footers.push(format!("CHECK {name}"));
+            }
+        }
         for idx in t.resolved_indexes() {
             let prefix = if idx.unique { "UQ" } else { "IDX" };
             footers.push(format!(
@@ -472,6 +484,8 @@ mod tests {
             foreign_keys: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
             temp_mode: None,
         };
         let posts = TableDef {
@@ -510,6 +524,8 @@ mod tests {
             }],
             indexes: vec![],
             temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
             temp_mode: None,
         };
 

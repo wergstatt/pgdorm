@@ -16,6 +16,8 @@ struct PyTypeCache {
     utc_tz: Py<PyAny>,
     pg_epoch_dt: Py<PyAny>,
     range_cls: Py<PyAny>,
+    json_dumps: Py<PyAny>,
+    json_loads: Py<PyAny>,
 }
 
 static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
@@ -31,6 +33,9 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
             .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
             .unbind();
         let range_cls = py.import("pgdorm.table")?.getattr("Range")?.unbind();
+        let json_mod = py.import("json")?;
+        let json_dumps = json_mod.getattr("dumps")?.unbind();
+        let json_loads = json_mod.getattr("loads")?.unbind();
         Ok(PyTypeCache {
             uuid_cls,
             decimal_cls,
@@ -38,6 +43,8 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
             utc_tz: utc_tz_bound.unbind(),
             pg_epoch_dt,
             range_cls,
+            json_dumps,
+            json_loads,
         })
     })
 }
@@ -105,6 +112,7 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         "bytea" => Ok(PgType::Bytea),
         "uuid" => Ok(PgType::Uuid),
         "timestamptz" => Ok(PgType::Timestamptz),
+        "jsonb" => Ok(PgType::Jsonb),
         "int4range" => Ok(PgType::Range(RangeSubType::Int4)),
         "int8range" => Ok(PgType::Range(RangeSubType::Int8)),
         "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),
@@ -160,6 +168,12 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 .parse()
                 .map_err(|e| PyTypeError::new_err(format!("invalid Decimal '{s}': {e}")))?;
             Ok(Value::Numeric(d))
+        }
+        PgType::Jsonb => {
+            let py = obj.py();
+            let cache = py_types(py)?;
+            let dumped: String = cache.json_dumps.bind(py).call1((obj,))?.extract()?;
+            Ok(Value::Jsonb(dumped))
         }
         PgType::Range(sub) => {
             let empty: bool = obj.getattr("empty")?.extract()?;
@@ -250,6 +264,11 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
         Value::Numeric(d) => {
             let cache = py_types(py)?;
             let obj = cache.decimal_cls.bind(py).call1((d.to_string(),))?;
+            Ok(obj.unbind())
+        }
+        Value::Jsonb(s) => {
+            let cache = py_types(py)?;
+            let obj = cache.json_loads.bind(py).call1((s,))?;
             Ok(obj.unbind())
         }
         Value::Range(_, range) => {

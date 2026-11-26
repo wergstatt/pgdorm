@@ -1,0 +1,17 @@
+# serializer version: 1
+# name: test_discriminated_sti_auto_check_and_polymorphic_hydration[polymorphic_payments]
+  [
+    CardPayment(
+      payment_id: int = 1,
+      kind: str = 'card',
+      amount: Decimal = Decimal('49.99'),
+      card_last4: str = '4242',
+    ),
+    WirePayment(
+      payment_id: int = 2,
+      kind: str = 'wire',
+      amount: Decimal = Decimal('1250.00'),
+      iban: str = 'DE89370400440532013000',
+    ),
+  ]
+# ---

@@ -32,6 +32,7 @@ pub enum Value {
     /// Microseconds since PostgreSQL epoch (`2000-01-01T00:00:00Z`).
     TimestamptzMicros(i64),
     Numeric(Decimal),
+    Jsonb(String),
     Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
 }

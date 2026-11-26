@@ -40,11 +40,14 @@ from pgdorm.pool import (
 )
 from pgdorm.sql import Ident, RawFragment, Sql, ident, raw, sql
 from pgdorm.table import (
+    Check,
     Col,
     ForeignKey,
     Int4,
+    Jsonb,
     MaxLen,
     Numeric,
+    PartitionBy,
     PrimaryKey,
     Range,
     SetNull,
@@ -52,6 +55,7 @@ from pgdorm.table import (
     TemporalPrimaryKey,
     TemporalUnique,
     col,
+    discriminator,
     fk,
     generated,
     identity,
@@ -62,6 +66,7 @@ from pgdorm.table import (
 )
 
 __all__ = [
+    "Check",
     "Col",
     "CurrvalRef",
     "Delete",
@@ -75,10 +80,12 @@ __all__ = [
     "IsolationLevel",
     "JoinKind",
     "JoinLintError",
+    "Jsonb",
     "MaxLen",
     "Merge",
     "Numeric",
     "OrderSpec",
+    "PartitionBy",
     "PipeHandle",
     "Pipeline",
     "Pool",
@@ -100,6 +107,7 @@ __all__ = [
     "col",
     "currval",
     "delete",
+    "discriminator",
     "engine_version",
     "fk",
     "generated",

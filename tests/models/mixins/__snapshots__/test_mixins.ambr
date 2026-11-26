@@ -1,0 +1,11 @@
+# serializer version: 1
+# name: test_abstract_mixins_jsonb_and_virtual_projection[article_with_jsonb_and_mixins]
+  Article(
+    created_at: datetime = <datetime(UTC)>,
+    tenant_id: int = 42,
+    article_id: int = 1,
+    title: str = 'PG 18 JSONB Virtual Columns',
+    meta: dict = {'tags': ['pg18', 'rust'], 'views': 100, 'region': 'eu-central'},
+    region: str = 'eu-central',
+  )
+# ---
