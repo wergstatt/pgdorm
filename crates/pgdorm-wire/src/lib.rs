@@ -1,13 +1,15 @@
-//! Pure-Rust PostgreSQL v3 binary wire client with LRU prepared statement caching.
+//! Pure-Rust PostgreSQL v3 binary wire client with pipelining, LRU cache, and WireObserver.
 
 pub mod codec;
 pub mod config;
 pub mod conn;
 pub mod error;
+pub mod observer;
 pub mod pool;
 pub mod row;
 
 pub use config::PgConfig;
 pub use error::WireError;
+pub use observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
 pub use pool::PgPool;
 pub use row::{ColumnMeta, PgRow, QueryResult};

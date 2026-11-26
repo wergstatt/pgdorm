@@ -83,7 +83,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
                 .map_err(|_| WireError::Codec("invalid float8 length".into()))?;
             Ok(Value::Float8(f64::from_be_bytes(arr)))
         }
-        oid::TEXT | 1043 /* VARCHAR */ => {
+        oid::TEXT | 1043 /* VARCHAR */ | 114 /* JSON */ => {
             let s = std::str::from_utf8(bytes)
                 .map_err(|e| WireError::Codec(format!("invalid UTF-8 text: {e}")))?;
             Ok(Value::Text(s.to_owned()))

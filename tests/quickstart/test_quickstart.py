@@ -1,15 +1,23 @@
-"""Quickstart executable spec: CRUD, PG binary codecs, and automatic FK indexing on PG 18+."""
+"""Quickstart executable spec: CRUD, UNNEST bulk insert, ANY($1), 1-RTT pipelining, & EXPLAIN."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import (
+    PgContainerInfo,
+    SpecRecord,
+    TestDB,
+    render_scenario_readme,
+    write_or_check_readme,
+)
 from tests.quickstart.schema import Post, User
 
 
@@ -48,45 +56,116 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB) -> None:
     assert fetched == alice
 
 
-async def test_select_filter_ordering_limit_and_prepared_cache(pg_db: TestDB) -> None:
+async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB) -> None:
     await pg_db.create_all(User, Post)
 
     alice = await pg_db.one(
         pg.insert(User)
-        .values(User(external_id=uuid4(), email="a@example.com", display_name="A"))
+        .values(User(external_id=uuid4(), email="a@example.com", display_name="Alice"))
         .returning(User)
     )
 
-    for idx, (title, views, pub) in enumerate(
-        [("Intro", 10, True), ("Draft", 0, False), ("Pipelining", 250, True), ("PG18", 95, True)],
-        start=1,
-    ):
-        post = await pg_db.one(
-            pg.insert(Post)
-            .values(Post(author_id=alice.id, title=title, published=pub, views=views))
-            .returning(Post)
+    # Bulk insert via PostgreSQL `UNNEST(...) WITH ORDINALITY` (1 fixed SQL & ordered RETURNING!)
+    created = await pg_db.all(
+        pg.insert_many(
+            Post,
+            [
+                Post(author_id=alice.id, title="Intro", published=True, views=10),
+                Post(author_id=alice.id, title="Draft", published=False, views=0),
+                Post(author_id=alice.id, title="Pipelining", published=True, views=250),
+                Post(author_id=alice.id, title="PG18", published=True, views=95),
+            ],
         )
-        assert post.id == idx
+        .returning(Post)
+        .tag("quickstart.bulk_insert_posts")
+    )
+    assert [p.title for p in created] == ["Intro", "Draft", "Pipelining", "PG18"]
+    assert [p.id for p in created] == [1, 2, 3, 4]
 
-    # Repeated parameterized queries hit the per-connection LRU prepared statement cache
-    top_published = await pg_db.all(
+    # Filter with `= ANY($1::int8[])` (never variable-length `IN (...)`)
+    selected = await pg_db.all(
         pg.select(Post)
-        .where((Post.author_id == alice.id) & (Post.published == True))  # noqa: E712
+        .where(Post.id.in_any([created[0].id, created[2].id]))
         .order_by(Post.views.desc())
-        .limit(2)
+        .tag("quickstart.posts_by_ids")
     )
-    assert [p.title for p in top_published] == ["Pipelining", "PG18"]
+    assert [p.title for p in selected] == ["Pipelining", "Intro"]
 
-    # Second execution with different bind values reuses the exact same cached prepared plan
-    low_views = await pg_db.all(
-        pg.select(Post).where((Post.author_id == alice.id) & (Post.views < 50))
+    # UPDATE ... RETURNING
+    updated = await pg_db.one(
+        pg.update(Post)
+        .set(published=True, views=42)
+        .where(Post.id == created[1].id)
+        .returning(Post)
+        .tag("quickstart.publish_draft")
     )
-    assert {p.title for p in low_views} == {"Intro", "Draft"}
+    assert updated.published is True
+    assert updated.views == 42
+
+    # DELETE ... RETURNING
+    deleted = await pg_db.one(
+        pg.delete(Post)
+        .where(Post.id == created[0].id)
+        .returning(Post)
+        .tag("quickstart.delete_post")
+    )
+    assert deleted.title == "Intro"
+    remaining = await pg_db.all(pg.select(Post).order_by(Post.id.asc()))
+    assert [p.id for p in remaining] == [2, 3, 4]
 
 
-async def test_foreign_key_is_automatically_indexed(
+async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB) -> None:
+    await pg_db.create_all(User, Post)
+
+    alice = await pg_db.one(
+        pg.insert(User)
+        .values(User(external_id=uuid4(), email="pipe@example.com", display_name="Piper"))
+        .returning(User)
+    )
+    await pg_db.all(
+        pg.insert_many(
+            Post,
+            [
+                Post(author_id=alice.id, title="One", published=True, views=100),
+                Post(author_id=alice.id, title="Two", published=True, views=200),
+            ],
+        ).returning(Post)
+    )
+
+    # Cold pipeline: 2 separate statements flushed in ONE PostgreSQL network round-trip!
+    async with pg_db.trace() as cold, pg_db.pipeline() as pipe:
+        user_h = pipe.add(pg.select(User).where(User.id == alice.id).tag("quickstart.get_user"))
+        posts_h = pipe.add(
+            pg.select(Post)
+            .where(Post.author_id == alice.id)
+            .order_by(Post.views.desc())
+            .tag("quickstart.posts_by_author")
+        )
+
+    assert user_h.one().email == "pipe@example.com"
+    assert [p.title for p in posts_h.all()] == ["Two", "One"]
+    assert cold.rtts == 1
+    assert cold.statement_count == 2
+
+    # Warm pipeline: 1 RTT AND 100% prepared-statement cache hits (zero Parse messages!)
+    async with pg_db.trace() as warm, pg_db.pipeline() as pipe:
+        pipe.add(pg.select(User).where(User.id == alice.id).tag("quickstart.get_user"))
+        pipe.add(
+            pg.select(Post)
+            .where(Post.author_id == alice.id)
+            .order_by(Post.views.desc())
+            .tag("quickstart.posts_by_author")
+        )
+
+    assert warm.rtts == 1
+    assert warm.statement_count == 2
+    assert warm.all_prepared_cache_hits
+
+
+async def test_auto_fk_index_is_used_by_pg_planner(
     pg_db: TestDB,
     pg_container: tuple[PostgresContainer, PgContainerInfo],
+    request: pytest.FixtureRequest,
 ) -> None:
     await pg_db.create_all(User, Post)
     container, info = pg_container
@@ -106,5 +185,68 @@ async def test_foreign_key_is_automatically_indexed(
         ]
     )
     assert code == 0
-    indexes = set(out.decode().strip().splitlines())
-    assert "idx_posts_author_id" in indexes
+    assert "idx_posts_author_id" in set(out.decode().strip().splitlines())
+
+    alice = await pg_db.one(
+        pg.insert(User)
+        .values(User(external_id=uuid4(), email="plan@example.com", display_name="Planner"))
+        .returning(User)
+    )
+    await pg_db.all(
+        pg.insert_many(
+            Post,
+            [Post(author_id=alice.id, title="Indexed", published=True, views=10)],
+        ).returning(Post)
+    )
+
+    q_by_author = (
+        pg.select(Post)
+        .where(Post.author_id == alice.id)
+        .order_by(Post.views.desc())
+        .tag("quickstart.posts_by_author")
+    )
+    q_by_ids = pg.select(Post).where(Post.id.in_any([1, 2])).tag("quickstart.posts_by_ids")
+    q_bulk = (
+        pg.insert_many(
+            Post,
+            [Post(author_id=alice.id, title="Bulk", published=False, views=1)],
+        )
+        .returning(Post)
+        .tag("quickstart.bulk_insert_posts")
+    )
+
+    # `disable_seqscan=True` proves structurally that PG 18 uses our auto-created FK index!
+    plan_author = await pg_db.explain(q_by_author, disable_seqscan=True)
+    plan_author.assert_no_seq_scan()
+    plan_author.assert_uses_index("idx_posts_author_id")
+
+    plan_ids = await pg_db.explain(q_by_ids, disable_seqscan=True)
+    plan_ids.assert_no_seq_scan()
+    plan_ids.assert_uses_index("posts_pkey")
+
+    plan_bulk = await pg_db.explain(q_bulk, disable_seqscan=True)
+
+    # Sync/verify tests/quickstart/README.md (only on PG 18 baseline to avoid cross-version diff)
+    if info.major_version == 18:
+        readme_md = render_scenario_readme(
+            title="Quickstart — Pure Python Types, Binary Wire, `UNNEST` & 1-RTT Pipelining",
+            overview=(
+                "Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, "
+                "`Decimal`, `list[str]`, `datetime`), automatic FK indexing "
+                "(`idx_posts_author_id`), ordered `UNNEST` bulk inserts, `= ANY($1)` predicates, "
+                "and 1-RTT pipelining."
+            ),
+            tables=[User, Post],
+            records=[
+                SpecRecord("posts_by_author", plan_author.sql, 1, plan_author.summary()),
+                SpecRecord("posts_by_ids", plan_ids.sql, 1, plan_ids.summary()),
+                SpecRecord("bulk_insert_posts", plan_bulk.sql, 1, plan_bulk.summary()),
+            ],
+            test_file="test_quickstart.py",
+        )
+        write_or_check_readme(
+            Path(__file__).with_name("README.md"),
+            readme_md,
+            update=bool(request.config.getoption("--update-readmes")),
+            check=bool(request.config.getoption("--check-readmes")),
+        )

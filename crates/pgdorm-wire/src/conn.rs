@@ -1,13 +1,14 @@
-//! Single PostgreSQL v3 binary connection with SCRAM-SHA-256 auth and LRU statement cache.
+//! Single PostgreSQL v3 binary connection with SCRAM-SHA-256, LRU cache, pipelining, and WireObserver.
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Instant;
 
 use bytes::BytesMut;
 use fallible_iterator::FallibleIterator;
 use lru::LruCache;
-use pgdorm_compiler::CompiledQuery;
-use pgdorm_ir::PgCapabilities;
+use pgdorm_compiler::{compile_explain, CompiledQuery};
+use pgdorm_ir::{PgCapabilities, Value};
 use postgres_protocol::authentication::md5_hash;
 use postgres_protocol::authentication::sasl::{ChannelBinding, ScramSha256, SCRAM_SHA_256};
 use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
@@ -18,6 +19,7 @@ use tokio::net::TcpStream;
 use crate::codec::encode_value;
 use crate::config::PgConfig;
 use crate::error::WireError;
+use crate::observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
 
 const STMT_CACHE_CAPACITY: usize = 256;
@@ -35,6 +37,7 @@ pub struct PgConn {
     capabilities: PgCapabilities,
     stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
     next_stmt_id: u64,
+    bytes_read_counter: usize,
 }
 
 impl PgConn {
@@ -49,6 +52,7 @@ impl PgConn {
             capabilities: PgCapabilities::from_version_num(pgdorm_ir::MIN_POSTGRES_VERSION)?,
             stmt_cache: LruCache::new(NonZeroUsize::new(STMT_CACHE_CAPACITY).unwrap()),
             next_stmt_id: 0,
+            bytes_read_counter: 0,
         };
         conn.startup(config).await?;
         Ok(conn)
@@ -154,9 +158,8 @@ impl PgConn {
             }
         }
 
-        let version = server_version_num.ok_or_else(|| {
-            WireError::Protocol("server did not report server_version_num".into())
-        })?;
+        let version = server_version_num
+            .ok_or_else(|| WireError::Protocol("server did not report server_version".into()))?;
         self.capabilities = PgCapabilities::from_version_num(version)?;
         Ok(())
     }
@@ -183,125 +186,217 @@ impl PgConn {
         Ok(())
     }
 
-    /// Execute a compiled parameterized query using PostgreSQL binary wire protocol
-    /// and per-connection LRU prepared statement caching (with automatic `0A000`/`26000` retry).
+    /// Execute a single compiled parameterized query with binary wire protocol & LRU cache.
     pub async fn query_compiled(
         &mut self,
         query: &CompiledQuery,
+        observer: Option<&TraceRecorder>,
     ) -> Result<QueryResult, WireError> {
-        let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
-        let cache_key = (query.shape_hash, param_oids.clone());
+        let mut results = self
+            .query_pipeline(std::slice::from_ref(query), observer)
+            .await?;
+        Ok(results.remove(0))
+    }
 
-        match self.exec_once(query, &param_oids, &cache_key).await {
+    /// Execute `queries` in a **single PostgreSQL Extended Query pipeline round-trip** (1 `Sync`).
+    ///
+    /// Every statement executes individually (preserving full `pg_stat_statements` visibility)
+    /// while hitting the socket exactly ONCE.
+    pub async fn query_pipeline(
+        &mut self,
+        queries: &[CompiledQuery],
+        observer: Option<&TraceRecorder>,
+    ) -> Result<Vec<QueryResult>, WireError> {
+        if queries.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        match self.exec_pipeline_once(queries, observer).await {
             Ok(res) => Ok(res),
-            Err(err) if err.is_stale_plan() && query.is_safe_to_cache_prepared => {
-                // Evict stale cached statement and transparently retry once
-                if let Some(old) = self.stmt_cache.pop(&cache_key) {
-                    self.close_statement(&old.name).await.ok();
+            Err(err) if err.is_stale_plan() && queries.len() == 1 => {
+                let q = &queries[0];
+                if q.is_safe_to_cache_prepared {
+                    let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
+                    if let Some(old) = self.stmt_cache.pop(&(q.shape_hash, oids)) {
+                        self.close_statement(&old.name).await.ok();
+                    }
+                    return self.exec_pipeline_once(queries, observer).await;
                 }
-                self.exec_once(query, &param_oids, &cache_key).await
+                Err(err)
             }
             Err(err) => Err(err),
         }
     }
 
-    async fn exec_once(
+    async fn exec_pipeline_once(
         &mut self,
-        query: &CompiledQuery,
-        param_oids: &[u32],
-        cache_key: &(u64, Vec<u32>),
-    ) -> Result<QueryResult, WireError> {
+        queries: &[CompiledQuery],
+        observer: Option<&TraceRecorder>,
+    ) -> Result<Vec<QueryResult>, WireError> {
+        struct PendingStmt {
+            sql: String,
+            shape_hash: u64,
+            cache_key: (u64, Vec<u32>),
+            stmt_name: String,
+            need_parse: bool,
+            cacheable: bool,
+            cached_columns: Option<Arc<Vec<ColumnMeta>>>,
+        }
+
         self.write_buf.clear();
+        let mut pending: Vec<PendingStmt> = Vec::with_capacity(queries.len());
+        // Track statements newly parsed earlier inside this same pipeline batch so duplicate
+        // shapes in one pipeline reuse the same statement name cleanly without re-parsing!
+        let mut batch_parsed: Vec<((u64, Vec<u32>), String)> = Vec::new();
 
-        let cached = if query.is_safe_to_cache_prepared {
-            self.stmt_cache.get(cache_key).cloned()
-        } else {
-            None
-        };
+        for query in queries {
+            let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
+            let cache_key = (query.shape_hash, param_oids.clone());
 
-        let (stmt_name, need_parse) = match &cached {
-            Some(entry) => (entry.name.clone(), false),
-            None if query.is_safe_to_cache_prepared => {
+            let cached = if query.is_safe_to_cache_prepared {
+                self.stmt_cache.get(&cache_key).cloned()
+            } else {
+                None
+            };
+            let in_batch = if cached.is_none() && query.is_safe_to_cache_prepared {
+                batch_parsed
+                    .iter()
+                    .find(|(k, _)| k == &cache_key)
+                    .map(|(_, name)| name.clone())
+            } else {
+                None
+            };
+
+            let (stmt_name, need_parse, cached_columns) = if let Some(entry) = cached {
+                (entry.name, false, Some(entry.columns))
+            } else if let Some(name) = in_batch {
+                (name, false, None)
+            } else if query.is_safe_to_cache_prepared {
+                if self.stmt_cache.len() + batch_parsed.len() >= STMT_CACHE_CAPACITY {
+                    if let Some((_, old)) = self.stmt_cache.pop_lru() {
+                        frontend::close(b'S', &old.name, &mut self.write_buf)?;
+                    }
+                }
                 self.next_stmt_id += 1;
-                (format!("s{}", self.next_stmt_id), true)
+                let name = format!("s{}", self.next_stmt_id);
+                batch_parsed.push((cache_key.clone(), name.clone()));
+                (name, true, None)
+            } else {
+                (String::new(), true, None)
+            };
+
+            if need_parse {
+                frontend::parse(
+                    &stmt_name,
+                    &query.sql,
+                    param_oids.iter().copied(),
+                    &mut self.write_buf,
+                )?;
+                frontend::describe(b'S', &stmt_name, &mut self.write_buf)?;
             }
-            None => (String::new(), true),
-        };
 
-        // Evict LRU entry if full before adding a new named prepared statement
-        let evicted_name = if need_parse
-            && query.is_safe_to_cache_prepared
-            && self.stmt_cache.len() >= STMT_CACHE_CAPACITY
-        {
-            self.stmt_cache.pop_lru().map(|(_, entry)| entry.name)
-        } else {
-            None
-        };
-        if let Some(old_name) = &evicted_name {
-            frontend::close(b'S', old_name, &mut self.write_buf)?;
-        }
-
-        if need_parse {
-            frontend::parse(
+            let param_formats = std::iter::repeat_n(1i16, query.params.len());
+            let result_formats = [1i16];
+            frontend::bind(
+                "",
                 &stmt_name,
-                &query.sql,
-                param_oids.iter().copied(),
+                param_formats,
+                query.params.iter(),
+                |val, buf| {
+                    encode_value(val, buf)
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
+                },
+                result_formats,
                 &mut self.write_buf,
-            )?;
-            frontend::describe(b'S', &stmt_name, &mut self.write_buf)?;
+            )
+            .map_err(|e| match e {
+                frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
+                frontend::BindError::Serialization(io) => WireError::Io(io),
+            })?;
+
+            // Always `max_rows = 0` so PG never disables parallel query workers!
+            frontend::execute("", 0, &mut self.write_buf)?;
+            // Eagerly release portal memory
+            frontend::close(b'P', "", &mut self.write_buf)?;
+
+            pending.push(PendingStmt {
+                sql: query.sql.clone(),
+                shape_hash: query.shape_hash,
+                cache_key,
+                stmt_name,
+                need_parse,
+                cacheable: query.is_safe_to_cache_prepared,
+                cached_columns,
+            });
         }
 
-        // All parameters and result columns use PostgreSQL binary format (1)!
-        let param_formats = std::iter::repeat_n(1i16, query.params.len());
-        let result_formats = [1i16];
-        frontend::bind(
-            "",
-            &stmt_name,
-            param_formats,
-            query.params.iter(),
-            |val, buf| {
-                encode_value(val, buf)
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
-            },
-            result_formats,
-            &mut self.write_buf,
-        )
-        .map_err(|e| match e {
-            frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
-            frontend::BindError::Serialization(io) => WireError::Io(io),
-        })?;
-
-        // Always `max_rows = 0` so PostgreSQL never disables parallel query workers!
-        frontend::execute("", 0, &mut self.write_buf)?;
-        // Eagerly release unnamed portal memory before Sync
-        frontend::close(b'P', "", &mut self.write_buf)?;
+        // Single Sync for the ENTIRE pipeline batch => 1 network round-trip!
         frontend::sync(&mut self.write_buf);
 
+        let bytes_sent = self.write_buf.len();
+        let recv_before = self.bytes_read_counter;
+        let started = Instant::now();
         self.flush_write().await?;
 
-        let mut columns = cached
-            .as_ref()
-            .map(|e| Arc::clone(&e.columns))
+        let mut results: Vec<QueryResult> = Vec::with_capacity(pending.len());
+        let mut idx = 0usize;
+        let mut cur_cols: Arc<Vec<ColumnMeta>> = pending[0]
+            .cached_columns
+            .clone()
             .unwrap_or_else(|| Arc::new(Vec::new()));
-        let mut rows: Vec<PgRow> = Vec::new();
-        let mut rows_affected: u64 = 0;
+        let mut cur_rows: Vec<PgRow> = Vec::new();
         let mut pg_err: Option<WireError> = None;
+
+        // Track newly described column metadata within this pipeline so duplicate shapes share it
+        let mut newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)> = Vec::new();
 
         loop {
             match self.read_message().await? {
                 Message::RowDescription(desc) => {
-                    columns = Arc::new(parse_row_description(&desc)?);
+                    cur_cols = Arc::new(parse_row_description(&desc)?);
+                    if idx < pending.len() {
+                        newly_described
+                            .push((pending[idx].stmt_name.clone(), Arc::clone(&cur_cols)));
+                    }
                 }
                 Message::NoData => {
-                    columns = Arc::new(Vec::new());
+                    cur_cols = Arc::new(Vec::new());
+                    if idx < pending.len() {
+                        newly_described
+                            .push((pending[idx].stmt_name.clone(), Arc::clone(&cur_cols)));
+                    }
                 }
                 Message::DataRow(body) => {
-                    rows.push(PgRow::from_body(Arc::clone(&columns), &body)?);
+                    cur_rows.push(PgRow::from_body(Arc::clone(&cur_cols), &body)?);
                 }
                 Message::CommandComplete(body) => {
-                    if let Ok(tag) = body.tag() {
-                        rows_affected = parse_command_tag_rows(tag);
+                    let rows_affected = body.tag().ok().map(parse_command_tag_rows).unwrap_or(0);
+                    results.push(QueryResult {
+                        columns: Arc::clone(&cur_cols),
+                        rows: std::mem::take(&mut cur_rows),
+                        rows_affected,
+                    });
+                    idx += 1;
+                    if idx < pending.len() {
+                        cur_cols = pending[idx]
+                            .cached_columns
+                            .clone()
+                            .or_else(|| {
+                                newly_described
+                                    .iter()
+                                    .find(|(n, _)| n == &pending[idx].stmt_name)
+                                    .map(|(_, c)| Arc::clone(c))
+                            })
+                            .unwrap_or_else(|| Arc::new(Vec::new()));
                     }
+                }
+                Message::EmptyQueryResponse => {
+                    results.push(QueryResult {
+                        columns: Arc::new(Vec::new()),
+                        rows: Vec::new(),
+                        rows_affected: 0,
+                    });
+                    idx += 1;
                 }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
                     pg_err = Some(parse_pg_error(&err));
@@ -311,25 +406,83 @@ impl PgConn {
             }
         }
 
+        let wall_us = started.elapsed().as_micros() as u64;
+        let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);
+
         if let Some(err) = pg_err {
             return Err(err);
         }
 
-        if need_parse && query.is_safe_to_cache_prepared {
-            self.stmt_cache.put(
-                cache_key.clone(),
-                PreparedEntry {
-                    name: stmt_name,
-                    columns: Arc::clone(&columns),
-                },
-            );
+        // Commit newly prepared statements into the LRU cache
+        for (p, res) in pending.iter().zip(results.iter()) {
+            if p.need_parse && p.cacheable {
+                self.stmt_cache.put(
+                    p.cache_key.clone(),
+                    PreparedEntry {
+                        name: p.stmt_name.clone(),
+                        columns: Arc::clone(&res.columns),
+                    },
+                );
+            }
         }
 
-        Ok(QueryResult {
-            columns,
-            rows,
-            rows_affected,
-        })
+        if let Some(obs) = observer {
+            let executed = pending
+                .iter()
+                .zip(results.iter())
+                .map(|(p, r)| ExecutedStmt {
+                    sql: p.sql.clone(),
+                    shape_hash: p.shape_hash,
+                    prepared_hit: !p.need_parse,
+                    rows: r.rows.len(),
+                    rows_affected: r.rows_affected,
+                })
+                .collect();
+            obs.record(WireFlushEvent {
+                wave_index: 0,
+                statements: executed,
+                sync_count: 1,
+                bytes_sent,
+                bytes_recv,
+                wall_us,
+            });
+        }
+
+        Ok(results)
+    }
+
+    /// Run `EXPLAIN (FORMAT JSON...)` inside a rolled-back transaction, optionally setting
+    /// `SET LOCAL enable_seqscan = off` for deterministic small-table index usability checks!
+    pub async fn explain_compiled(
+        &mut self,
+        query: &CompiledQuery,
+        disable_seqscan: bool,
+        analyze: bool,
+        buffers: bool,
+    ) -> Result<String, WireError> {
+        let begin_sql = if disable_seqscan {
+            "BEGIN; SET LOCAL enable_seqscan = off;"
+        } else {
+            "BEGIN;"
+        };
+        self.execute_simple(begin_sql).await?;
+
+        let explain_q = compile_explain(query, analyze, buffers);
+        let res = self.query_compiled(&explain_q, None).await;
+        // Always rollback so DML EXPLAIN ANALYZE never mutates state and SET LOCAL never leaks!
+        let _ = self.execute_simple("ROLLBACK;").await;
+
+        let qr = res?;
+        let row = qr
+            .rows
+            .first()
+            .ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))?;
+        match row.decode_col(0)? {
+            Value::Text(json) => Ok(json),
+            other => Err(WireError::Codec(format!(
+                "expected EXPLAIN JSON text, got {other:?}"
+            ))),
+        }
     }
 
     async fn close_statement(&mut self, name: &str) -> Result<(), WireError> {
@@ -361,6 +514,7 @@ impl PgConn {
                     "PostgreSQL connection closed unexpectedly".into(),
                 ));
             }
+            self.bytes_read_counter += n;
         }
     }
 }

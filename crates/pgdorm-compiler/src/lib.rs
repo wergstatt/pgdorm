@@ -4,6 +4,11 @@ pub mod ast;
 pub mod ddl;
 pub mod emit;
 
-pub use ast::{BinOp, Expr, InsertStmt, OrderBy, SelectStmt};
+pub use ast::{
+    BinOp, DeleteStmt, Expr, InsertManyStmt, InsertStmt, OrderBy, SelectStmt, UpdateStmt,
+};
 pub use ddl::compile_create_table;
-pub use emit::{compile_insert, compile_select, CompiledQuery};
+pub use emit::{
+    compile_delete, compile_explain, compile_insert, compile_insert_many, compile_select,
+    compile_update, CompiledQuery,
+};
