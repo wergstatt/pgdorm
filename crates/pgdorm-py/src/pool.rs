@@ -10,8 +10,8 @@ use pgdorm_compiler::{
     ReturningItem, SelectColumn, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::{
-    to_svg_erd, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef,
-    TempMode, TemporalConstraint, Value,
+    to_svg_erd, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
+    PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint, Value,
 };
 use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, TraceRecorder, TxOptions, WireError};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -672,6 +672,37 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         }
     }
 
+    let mut checks = Vec::new();
+    if let Some(py_chks) = spec.get_item("checks")? {
+        for item in py_chks.cast::<PyList>()?.iter() {
+            let d = item.cast::<PyDict>()?;
+            checks.push(CheckConstraint {
+                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
+                expr_sql: d.get_item("expr_sql")?.unwrap().extract()?,
+            });
+        }
+    }
+
+    let partition_by = match spec.get_item("partition_by")? {
+        Some(p) if !p.is_none() => {
+            let pd = p.cast::<PyDict>()?;
+            let strat_str: String = pd.get_item("strategy")?.unwrap().extract()?;
+            let strategy = match strat_str.as_str() {
+                "range" => PartitionStrategy::Range,
+                "list" => PartitionStrategy::List,
+                "hash" => PartitionStrategy::Hash,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown partition strategy: {other}"
+                    )))
+                }
+            };
+            let columns: Vec<String> = pd.get_item("columns")?.unwrap().extract()?;
+            Some(PartitionSpec { strategy, columns })
+        }
+        _ => None,
+    };
+
     let temp_mode_str: Option<String> = spec.get_item("temp_mode")?.and_then(|v| v.extract().ok());
     let temp_mode = match temp_mode_str.as_deref() {
         None => None,
@@ -687,6 +718,8 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         foreign_keys,
         indexes,
         temporal_constraints,
+        checks,
+        partition_by,
         temp_mode,
     })
 }

@@ -469,6 +469,36 @@ class Pool:
             executed.extend(stmts)
         return executed
 
+    async def create_partition(
+        self,
+        parent: type[Table],
+        *,
+        name: str,
+        for_values: str | None = None,
+        default: bool = False,
+    ) -> str:
+        """Create a child partition of a declaratively partitioned table (`PARTITION OF ...`)."""
+        schema = parent.__pg_schema__ or self._search_path
+        parent_ref = (
+            f"{quote_ident(schema)}.{quote_ident(parent.__pg_table__)}"
+            if schema is not None
+            else quote_ident(parent.__pg_table__)
+        )
+        part_ref = (
+            f"{quote_ident(schema)}.{quote_ident(name)}"
+            if schema is not None
+            else quote_ident(name)
+        )
+        if default:
+            clause = "DEFAULT"
+        elif for_values is not None:
+            clause = f"FOR VALUES {for_values}"
+        else:
+            raise ValueError("create_partition requires either `for_values=...` or `default=True`")
+        sql = f"CREATE TABLE IF NOT EXISTS {part_ref} PARTITION OF {parent_ref} {clause}"
+        await self._rust.execute_raw(sql)
+        return sql
+
     async def execute_raw(self, query: RawQueryInput) -> None:
         if isinstance(query, Template):
             rendered = render_template(query, search_path=self._search_path)
@@ -552,6 +582,13 @@ class Pool:
                 for j in stmt._joins:
                     if j.lint_warning is not None:
                         raise JoinLintError(j.lint_warning)
+            eff_filter = stmt._filter
+            # Auto-scope STI variant queries: `pg.select(CardPayment)` -> `WHERE "kind" = 'card'`
+            if tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
+                disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
+                if disc_name is not None:
+                    disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
+                    eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
             cols = (
                 list(stmt._columns)
                 if stmt._columns is not None
@@ -580,7 +617,7 @@ class Pool:
                 tbl.__pg_table__,
                 cols,
                 joins_spec,
-                stmt._filter._rust if stmt._filter is not None else None,
+                eff_filter._rust if eff_filter is not None else None,
                 [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
                 if stmt._order_by
                 else None,

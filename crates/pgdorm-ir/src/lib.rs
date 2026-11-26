@@ -7,8 +7,8 @@ pub mod value;
 
 pub use erd::to_svg_erd;
 pub use schema::{
-    ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, ReferentialAction, TableDef, TempMode,
-    TemporalConstraint,
+    CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
+    PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint,
 };
 pub use types::{PgType, RangeSubType};
 pub use value::{PgRange, Value};

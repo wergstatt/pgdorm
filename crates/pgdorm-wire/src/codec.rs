@@ -55,6 +55,11 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
             encode_numeric(*d, buf);
             Ok(IsNull::No)
         }
+        Value::Jsonb(s) => {
+            buf.put_u8(1); // PostgreSQL binary JSONB version byte = 1
+            buf.put_slice(s.as_bytes());
+            Ok(IsNull::No)
+        }
         Value::Range(_, range) => {
             encode_range(range, buf)?;
             Ok(IsNull::No)
@@ -112,6 +117,14 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             Ok(Value::TimestamptzMicros(i64::from_be_bytes(arr)))
         }
         oid::NUMERIC => decode_numeric(bytes).map(Value::Numeric),
+        oid::JSONB => {
+            if bytes.is_empty() || bytes[0] != 1 {
+                return Err(WireError::Codec("unsupported JSONB binary version".into()));
+            }
+            let s = std::str::from_utf8(&bytes[1..])
+                .map_err(|e| WireError::Codec(format!("invalid UTF-8 jsonb: {e}")))?;
+            Ok(Value::Jsonb(s.to_owned()))
+        }
         oid::INT4RANGE => decode_range(bytes, RangeSubType::Int4),
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
@@ -124,6 +137,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         | oid::UUID_ARRAY
         | oid::TIMESTAMPTZ_ARRAY
         | oid::NUMERIC_ARRAY
+        | oid::JSONB_ARRAY
         | oid::INT4RANGE_ARRAY
         | oid::INT8RANGE_ARRAY
         | oid::TSTZRANGE_ARRAY => decode_array(bytes),

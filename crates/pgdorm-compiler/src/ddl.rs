@@ -110,9 +110,30 @@ pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> 
         defs.push(clause);
     }
 
+    for chk in &table.checks {
+        let mut clause = String::new();
+        if let Some(name) = &chk.name {
+            clause.push_str(&format!("CONSTRAINT {} ", quote_ident(name)));
+        }
+        clause.push_str(&format!("CHECK ({})", chk.expr_sql));
+        defs.push(clause);
+    }
+
+    let partition_clause = match &table.partition_by {
+        Some(p) => {
+            let cols_sql: Vec<String> = p.columns.iter().map(|c| quote_ident(c)).collect();
+            format!(
+                " PARTITION BY {} ({})",
+                p.strategy.as_sql(),
+                cols_sql.join(", ")
+            )
+        }
+        None => String::new(),
+    };
+
     let create_sql = match table.temp_mode {
         None => format!(
-            "CREATE TABLE IF NOT EXISTS {qualified_table} ({})",
+            "CREATE TABLE IF NOT EXISTS {qualified_table} ({}){partition_clause}",
             defs.join(", ")
         ),
         Some(TempMode::DeleteRows) => format!(
@@ -197,6 +218,8 @@ mod tests {
             }],
             indexes: vec![],
             temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
             temp_mode: None,
         };
 

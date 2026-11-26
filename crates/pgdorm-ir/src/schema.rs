@@ -101,6 +101,37 @@ pub enum TempMode {
     Drop,
 }
 
+/// Table-level `CHECK (...)` constraint (explicit or auto-generated for STI variants).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckConstraint {
+    pub name: Option<String>,
+    pub expr_sql: String,
+}
+
+/// PostgreSQL declarative partitioning strategy (`PARTITION BY RANGE | LIST | HASH`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PartitionStrategy {
+    Range,
+    List,
+    Hash,
+}
+
+impl PartitionStrategy {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            PartitionStrategy::Range => "RANGE",
+            PartitionStrategy::List => "LIST",
+            PartitionStrategy::Hash => "HASH",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartitionSpec {
+    pub strategy: PartitionStrategy,
+    pub columns: Vec<String>,
+}
+
 /// Complete PostgreSQL table definition in `pgdorm-ir`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableDef {
@@ -110,6 +141,8 @@ pub struct TableDef {
     pub foreign_keys: Vec<ForeignKeyDef>,
     pub indexes: Vec<IndexDef>,
     pub temporal_constraints: Vec<TemporalConstraint>,
+    pub checks: Vec<CheckConstraint>,
+    pub partition_by: Option<PartitionSpec>,
     pub temp_mode: Option<TempMode>,
 }
 
@@ -273,6 +306,8 @@ mod tests {
             ],
             indexes: vec![],
             temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
             temp_mode: None,
         };
 
