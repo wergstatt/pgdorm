@@ -1,0 +1,13 @@
+[package]
+name = "pgdorm-py"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_pgdorm"
+crate-type = ["cdylib"]
+
+[dependencies]
+pgdorm-ir.workspace = true
+pyo3.workspace = true
