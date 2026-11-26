@@ -1,0 +1,272 @@
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Any, cast, overload
+
+from pgdorm.columns import Col
+from pgdorm.expr import (
+    Expr,
+    JoinKind,
+    LockMode,
+    OrderSpec,
+    ReturningRef,
+    _normalize_returning,
+)
+from pgdorm.joins import JoinSpec, resolve_join
+from pgdorm.table import Table
+
+
+@dataclass(frozen=True, slots=True)
+class Select[RetT]:
+    _table: type[Table]
+    _columns: tuple[tuple[str | None, str], ...] | None = None
+    _hydrate_table: bool = True
+    _joins: tuple[JoinSpec, ...] = ()
+    _filter: Expr | None = None
+    _order_by: tuple[OrderSpec, ...] = ()
+    _limit: int | None = None
+    _tag: str | None = None
+    _allow_seq_scan_reason: str | None = None
+
+    def join(
+        self,
+        target: type[Table],
+        *,
+        kind: JoinKind = "inner",
+        require_using: bool = False,
+    ) -> Select[RetT]:
+        existing = (self._table, *(j.target for j in self._joins))
+        spec = resolve_join(existing, target, kind=kind, require_using=require_using)
+        return replace(self, _joins=(*self._joins, spec))
+
+    def columns(self, *cols: Col[Any]) -> Select[tuple[Any, ...]]:
+        projected = tuple((c.owner.__pg_table__, c.name) for c in cols)
+        return cast(
+            Select[tuple[Any, ...]],
+            replace(self, _columns=projected, _hydrate_table=False),
+        )
+
+    def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
+        if not reason.strip():
+            raise ValueError("allow_seq_scan requires a non-empty reason")
+        return replace(self, _allow_seq_scan_reason=reason)
+
+    def where(self, predicate: Expr) -> Select[RetT]:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    def order_by(self, *specs: OrderSpec) -> Select[RetT]:
+        return replace(self, _order_by=(*self._order_by, *specs))
+
+    def limit(self, n: int) -> Select[RetT]:
+        return replace(self, _limit=n)
+
+    def tag(self, op_name: str) -> Select[RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, slots=True)
+class Insert[T: Table, RetT]:
+    _table: type[T]
+    _instance: T | None = None
+    _on_conflict: tuple[str, tuple[str, ...], str | None] | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+
+    def values(self, instance: T) -> Insert[T, RetT]:
+        return replace(self, _instance=instance)
+
+    def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
+        return replace(self, _on_conflict=("do_nothing", tuple(c.name for c in target), None))
+
+    def on_conflict_do_select(
+        self,
+        *target: Col[Any],
+        for_lock: LockMode | None = None,
+    ) -> Insert[T, RetT]:
+        return replace(self, _on_conflict=("do_select", tuple(c.name for c in target), for_lock))
+
+    @overload
+    def returning(self, target: type[T]) -> Insert[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Insert[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Insert[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Insert[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, slots=True)
+class InsertMany[T: Table, RetT]:
+    _table: type[T]
+    _instances: tuple[T, ...]
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+
+    @overload
+    def returning(self, target: type[T]) -> InsertMany[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertMany[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> InsertMany[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> InsertMany[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, slots=True)
+class Update[T: Table, RetT]:
+    _table: type[T]
+    _sets: tuple[tuple[str, Any], ...] = ()
+    _filter: Expr | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+
+    def set(self, **values: Any) -> Update[T, RetT]:
+        merged = dict(self._sets)
+        merged.update(values)
+        unknown = set(merged) - set(self._table.__pg_columns__)
+        if unknown:
+            raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
+        for col_name in merged:
+            if self._table.__pg_columns__[col_name].generated is not None:
+                raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
+        ordered = tuple(
+            (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
+        )
+        return replace(self, _sets=ordered)
+
+    def where(self, predicate: Expr) -> Update[T, RetT]:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    @overload
+    def returning(self, target: type[T]) -> Update[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Update[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Update[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Update[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, slots=True)
+class Delete[T: Table, RetT]:
+    _table: type[T]
+    _filter: Expr | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+
+    def where(self, predicate: Expr) -> Delete[T, RetT]:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    @overload
+    def returning(self, target: type[T]) -> Delete[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Delete[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Delete[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Delete[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, slots=True)
+class Merge[TargetT: Table, SourceT: Table, RetT]:
+    _table: type[TargetT]
+    _source: type[SourceT] | None = None
+    _on: tuple[tuple[str, str], ...] = ()
+    _clauses: tuple[tuple[bool, str, tuple[tuple[str, str], ...]], ...] = ()
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+
+    def using[S: Table](self, source: type[S]) -> Merge[TargetT, S, RetT]:
+        return cast(Merge[TargetT, S, RetT], replace(self, _source=cast(Any, source)))
+
+    def on(self, *keys: Col[Any] | tuple[Col[Any], Col[Any]]) -> Merge[TargetT, SourceT, RetT]:
+        pairs = tuple(
+            (k[0].name, k[1].name) if isinstance(k, tuple) else (k.name, k.name) for k in keys
+        )
+        return replace(self, _on=(*self._on, *pairs))
+
+    def when_matched_update(self, **sets: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
+        pairs = tuple((tcol, scol.name) for tcol, scol in sets.items())
+        return replace(self, _clauses=(*self._clauses, (True, "update", pairs)))
+
+    def when_matched_delete(self) -> Merge[TargetT, SourceT, RetT]:
+        return replace(self, _clauses=(*self._clauses, (True, "delete", ())))
+
+    def when_not_matched_insert(self, **cols: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
+        pairs = tuple((tcol, scol.name) for tcol, scol in cols.items())
+        return replace(self, _clauses=(*self._clauses, (False, "insert", pairs)))
+
+    def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT, RetT]:
+        return replace(self, _clauses=(*self._clauses, (False, "do_nothing", ())))
+
+    @overload
+    def returning(self, target: type[TargetT]) -> Merge[TargetT, SourceT, TargetT]: ...
+
+    @overload
+    def returning(
+        self, *targets: Col[Any] | ReturningRef
+    ) -> Merge[TargetT, SourceT, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Merge[TargetT, SourceT, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Merge[TargetT, SourceT, RetT]:
+        return replace(self, _tag=op_name)
+
+
+type Statement[RetT] = (
+    Select[RetT]
+    | Insert[Any, RetT]
+    | InsertMany[Any, RetT]
+    | Update[Any, RetT]
+    | Delete[Any, RetT]
+    | Merge[Any, Any, RetT]
+)
+
+
+def select[T: Table](table: type[T]) -> Select[T]:
+    return Select(table)
+
+
+def insert[T: Table](table: type[T]) -> Insert[T, T]:
+    return Insert(table)
+
+
+def insert_many[T: Table](table: type[T], instances: Sequence[T]) -> InsertMany[T, T]:
+    return InsertMany(table, tuple(instances))
+
+
+def update[T: Table](table: type[T]) -> Update[T, T]:
+    return Update(table)
+
+
+def delete[T: Table](table: type[T]) -> Delete[T, T]:
+    return Delete(table)
+
+
+def merge[T: Table](target: type[T]) -> Merge[T, Any, T]:
+    return Merge(target)

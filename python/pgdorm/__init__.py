@@ -5,43 +5,50 @@ from pgdorm._pgdorm import (
     min_postgres_version,
     new_uuidv7,
 )
+from pgdorm.columns import (
+    Col,
+    col,
+    discriminator,
+    fk,
+    generated,
+    identity,
+    now,
+    pk,
+    uuidv7,
+)
 from pgdorm.expr import (
     CurrvalRef,
-    Delete,
     Expr,
-    Insert,
-    InsertMany,
     JoinKind,
-    JoinLintError,
-    Merge,
     OrderSpec,
     ReturningRef,
+    currval,
+    merge_action,
+    new,
+    old,
+)
+from pgdorm.joins import JoinLintError
+from pgdorm.pipeline import PipeHandle, Pipeline
+from pgdorm.pool import IsolationLevel, Pool, Transaction
+from pgdorm.queries import (
+    Delete,
+    Insert,
+    InsertMany,
+    Merge,
     Select,
     Update,
-    currval,
     delete,
     insert,
     insert_many,
     merge,
-    merge_action,
-    new,
-    old,
     select,
     update,
 )
-from pgdorm.pool import (
-    ExplainPlan,
-    IsolationLevel,
-    PipeHandle,
-    Pipeline,
-    Pool,
-    Trace,
-    Transaction,
-)
 from pgdorm.sql import Ident, RawFragment, Sql, ident, raw, sql
-from pgdorm.table import (
+from pgdorm.table import Table, to_svg_erd
+from pgdorm.trace import ExplainPlan, Trace
+from pgdorm.types import (
     Check,
-    Col,
     ForeignKey,
     Int4,
     Jsonb,
@@ -51,18 +58,8 @@ from pgdorm.table import (
     PrimaryKey,
     Range,
     SetNull,
-    Table,
     TemporalPrimaryKey,
     TemporalUnique,
-    col,
-    discriminator,
-    fk,
-    generated,
-    identity,
-    now,
-    pk,
-    to_svg_erd,
-    uuidv7,
 )
 
 __all__ = [

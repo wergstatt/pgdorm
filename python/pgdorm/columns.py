@@ -1,0 +1,214 @@
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal, overload
+
+from pgdorm._pgdorm import RustExpr, new_uuidv7
+from pgdorm.expr import Expr, OrderSpec, _coerce_rhs
+from pgdorm.types import (
+    _UNSET,
+    ForeignKeySpec,
+    GeneratedSpec,
+    ReferentialAction,
+    _FieldSpec,
+)
+
+if TYPE_CHECKING:
+    from pgdorm.table import Table
+
+
+class Col[T]:
+    __slots__ = (
+        "default",
+        "default_factory",
+        "default_sql",
+        "fk",
+        "generated",
+        "identity",
+        "name",
+        "nullable",
+        "owner",
+        "pg_type",
+        "primary_key",
+        "slot_name",
+        "unique",
+    )
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        pg_type: str,
+        nullable: bool,
+        owner: type[Table],
+        spec: _FieldSpec,
+    ) -> None:
+        self.name = name
+        self.slot_name = f"_col_{name}"
+        self.pg_type = pg_type
+        self.nullable = nullable
+        self.owner = owner
+        self.primary_key = spec.primary_key
+        self.identity = spec.identity
+        self.unique = spec.unique
+        self.default = spec.default
+        self.default_factory = spec.default_factory
+        self.default_sql = spec.default_sql
+        self.fk = spec.fk
+        self.generated = spec.generated
+
+    @overload
+    def __get__(self, instance: None, owner: type[Any]) -> Col[T]: ...
+
+    @overload
+    def __get__(self, instance: object, owner: type[Any]) -> T: ...
+
+    def __get__(self, instance: object | None, owner: type[Any]) -> Col[T] | T:
+        if instance is None:
+            return self
+        return getattr(instance, self.slot_name)
+
+    def __set__(self, instance: object, value: T) -> None:
+        object.__setattr__(instance, self.slot_name, value)
+
+    def _rust_col(self) -> RustExpr:
+        return RustExpr.column(self.name, self.owner.__pg_table__)
+
+    def __hash__(self) -> int:
+        return object.__hash__(self)
+
+    def __eq__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+        if other is None:
+            return self.is_null()
+        return Expr(RustExpr.binary(self._rust_col(), "=", _coerce_rhs(self, other)))
+
+    def __ne__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+        if other is None:
+            return self.is_not_null()
+        return Expr(RustExpr.binary(self._rust_col(), "<>", _coerce_rhs(self, other)))
+
+    def __lt__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "<", _coerce_rhs(self, other)))
+
+    def __le__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "<=", _coerce_rhs(self, other)))
+
+    def __gt__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), ">", _coerce_rhs(self, other)))
+
+    def __ge__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), ">=", _coerce_rhs(self, other)))
+
+    def is_null(self) -> Expr:
+        return Expr(RustExpr.is_null(self._rust_col()))
+
+    def is_not_null(self) -> Expr:
+        return Expr(RustExpr.is_not_null(self._rust_col()))
+
+    def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
+        return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.pg_type))
+
+    def overlaps(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, other)))
+
+    def contains(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
+
+    def asc(self, *, nulls_last: bool = False) -> OrderSpec:
+        return OrderSpec(
+            self.name, descending=False, nulls_last=nulls_last, table=self.owner.__pg_table__
+        )
+
+    def desc(self, *, nulls_last: bool = False) -> OrderSpec:
+        return OrderSpec(
+            self.name, descending=True, nulls_last=nulls_last, table=self.owner.__pg_table__
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ServerDefault:
+    sql: str | None = None
+    is_identity: bool = False
+    client_factory: Callable[[], Any] | None = None
+
+
+def identity() -> Any:
+    return ServerDefault(is_identity=True)
+
+
+def now() -> Any:
+    return ServerDefault(sql="now()")
+
+
+def uuidv7(*, client_generated: bool = False) -> Any:
+    return ServerDefault(
+        sql="uuidv7()",
+        client_factory=new_uuidv7 if client_generated else None,
+    )
+
+
+def generated(
+    expr_sql: str,
+    *,
+    mode: Literal["virtual", "stored"] = "virtual",
+    init: bool = False,
+) -> Any:
+    _ = init
+    return _FieldSpec(
+        default=None,
+        generated=GeneratedSpec(expr_sql=expr_sql, stored=(mode == "stored")),
+    )
+
+
+def col(
+    *,
+    unique: bool = False,
+    default: Any = _UNSET,
+    default_factory: Callable[[], Any] | None = None,
+) -> Any:
+    if isinstance(default, ServerDefault):
+        return _FieldSpec(
+            unique=unique,
+            identity=default.is_identity,
+            default_sql=default.sql,
+            default_factory=default.client_factory,
+        )
+    return _FieldSpec(unique=unique, default=default, default_factory=default_factory)
+
+
+def pk(
+    *,
+    default: Any = _UNSET,
+    default_factory: Callable[[], Any] | None = None,
+) -> Any:
+    if isinstance(default, ServerDefault):
+        return _FieldSpec(
+            primary_key=True,
+            identity=default.is_identity,
+            default_sql=default.sql,
+            default_factory=default.client_factory,
+        )
+    return _FieldSpec(primary_key=True, default=default, default_factory=default_factory)
+
+
+def fk(
+    target: Col[Any],
+    *,
+    on_delete: ReferentialAction | None = None,
+    auto_index: bool = True,
+    default: Any = _UNSET,
+) -> Any:
+    return _FieldSpec(
+        default=default,
+        fk=ForeignKeySpec(
+            ref_table=target.owner.__pg_table__,
+            ref_column=target.name,
+            ref_schema=target.owner.__pg_schema__,
+            on_delete=on_delete,
+            auto_index=auto_index,
+        ),
+    )
+
+
+def discriminator(*, init: Literal[False] = False) -> Any:
+    _ = init
+    return _FieldSpec(default=None, is_discriminator=True)

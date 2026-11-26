@@ -1,15 +1,18 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
 
 mod convert;
+mod expr;
 mod pool;
+mod query;
+mod schema;
 
 use pyo3::prelude::*;
 
 use crate::convert::new_uuidv7;
-use crate::pool::{
-    render_svg_erd, PyCompiledQuery, PyExpr, PyPool, PyTraceRecorder, PyTx, RetryablePgError,
-    SubtransactionLimitError,
-};
+use crate::expr::PyExpr;
+use crate::pool::{PyPool, PyTx, RetryablePgError, SubtransactionLimitError};
+use crate::query::{PyCompiledQuery, PyTraceRecorder};
+use crate::schema::render_svg_erd;
 
 #[pyfunction]
 fn engine_version() -> &'static str {
