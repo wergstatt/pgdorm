@@ -8,9 +8,31 @@ Exercises PostgreSQL 18 native features: server & client monotonic `uuidv7()`, z
 
 ![Schema ERD](./schema.svg)
 
-## Verified Queries, Round-Trips & PostgreSQL 18 Plans
+## Verified Queries & PostgreSQL 18 Plans
 
-| Spec | RTTs | Canonical SQL | PG 18 Plan (`enable_seqscan = off`) |
-| --- | :---: | --- | --- |
-| `update_order_returning_old_new` | **1** | `/* op:pg18.update_order_returning_old_new */ UPDATE "orders" SET "subtotal" = $1 WHERE "id" = $2 RETURNING OLD."total", NEW."total"` | `ModifyTable on orders -> Index Scan using orders_pkey` |
-| `find_overlapping_reservations` | **1** | `/* op:pg18.find_overlapping_reservations */ SELECT "room_id", "during", "guest" FROM "reservations" WHERE "room_id" = $1 AND "during" && $2` | `Index Scan using reservations_pkey` |
+### `update_order_returning_old_new`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on orders → Index Scan using orders_pkey`
+
+```sql
+UPDATE "orders"
+SET "subtotal" = $1
+WHERE "id" = $2
+RETURNING OLD."total", NEW."total"
+
+/* op:pg18.update_order_returning_old_new */
+```
+
+### `find_overlapping_reservations`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using reservations_pkey`
+
+```sql
+SELECT "room_id", "during", "guest"
+FROM "reservations"
+WHERE "room_id" = $1 AND "during" && $2
+
+/* op:pg18.find_overlapping_reservations */
+```

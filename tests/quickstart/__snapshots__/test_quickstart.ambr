@@ -81,7 +81,34 @@
 # ---
 # name: test_single_rtt_pipeline_and_warm_prepared_cache[pipeline_trace]
   Trace(rtts=1, statements=2, flushes=[
-    Wave(sync=1, sql=['/* op:quickstart.get_user */ SELECT "id", "external_id", "email", "display_name", "tags", "balance", "bio", "created_at" FROM "users" WHERE "id" = $1', '/* op:quickstart.posts_by_author */ SELECT "id", "author_id", "title", "published", "views" FROM "posts" WHERE "author_id" = $1 ORDER BY "views" DESC']),
+    Wave(sync=1, sql=[
+      ---
+        SELECT
+          "id",
+          "external_id",
+          "email",
+          "display_name",
+          "tags",
+          "balance",
+          "bio",
+          "created_at"
+        FROM "users"
+        WHERE "id" = $1
+  
+        /* op:quickstart.get_user */
+      ---
+        SELECT
+          "id",
+          "author_id",
+          "title",
+          "published",
+          "views"
+        FROM "posts"
+        WHERE "author_id" = $1
+        ORDER BY "views" DESC
+  
+        /* op:quickstart.posts_by_author */
+    ]),
   ])
 # ---
 # name: test_single_rtt_pipeline_and_warm_prepared_cache[pipelined_posts]

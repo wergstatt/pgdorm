@@ -213,23 +213,58 @@ impl PgTx {
         self.ensure_started().await?;
         self.savepoint_counter += 1;
         let name = format!("sp_{}", self.savepoint_counter);
+        let observer = self.observer.clone();
+        let q = CompiledQuery {
+            sql: format!("SAVEPOINT {name}"),
+            shape_hash: 0,
+            param_types: Vec::new(),
+            params: Vec::new(),
+            is_safe_to_cache_prepared: false,
+            requires_pg19: false,
+        };
         let conn = self.conn_mut()?;
-        conn.execute_simple(&format!("SAVEPOINT {name}")).await?;
+        conn.query_pipeline(&[q], observer.as_ref()).await?;
         Ok(name)
     }
 
     pub async fn release_savepoint(&mut self, name: &str) -> Result<(), WireError> {
+        let observer = self.observer.clone();
+        let q = CompiledQuery {
+            sql: format!("RELEASE SAVEPOINT {name}"),
+            shape_hash: 0,
+            param_types: Vec::new(),
+            params: Vec::new(),
+            is_safe_to_cache_prepared: false,
+            requires_pg19: false,
+        };
         let conn = self.conn_mut()?;
-        conn.execute_simple(&format!("RELEASE SAVEPOINT {name}"))
-            .await
+        conn.query_pipeline(&[q], observer.as_ref()).await?;
+        Ok(())
     }
 
     pub async fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), WireError> {
+        let observer = self.observer.clone();
+        let batch = [
+            CompiledQuery {
+                sql: format!("ROLLBACK TO SAVEPOINT {name}"),
+                shape_hash: 0,
+                param_types: Vec::new(),
+                params: Vec::new(),
+                is_safe_to_cache_prepared: false,
+                requires_pg19: false,
+            },
+            CompiledQuery {
+                sql: format!("RELEASE SAVEPOINT {name}"),
+                shape_hash: 0,
+                param_types: Vec::new(),
+                params: Vec::new(),
+                is_safe_to_cache_prepared: false,
+                requires_pg19: false,
+            },
+        ];
         let conn = self.conn_mut()?;
-        conn.execute_simple(&format!(
-            "ROLLBACK TO SAVEPOINT {name}; RELEASE SAVEPOINT {name}"
-        ))
-        .await
+        conn.query_pipeline(&batch, observer.as_ref()).await?;
+        Ok(())
     }
 
     pub async fn commit(&mut self) -> Result<(), WireError> {
