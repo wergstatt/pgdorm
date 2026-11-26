@@ -1,0 +1,42 @@
+# AGENTS.md — `pgdorm` Engineering Principles & Conventions
+
+## Core Architecture
+- **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; PG 19+ features (`>= 190_000`) are additive and capability-gated before hitting the wire.
+- **Rust core, thin Python surface**: Schema IR (`pgdorm-ir`), SQL compiler (`pgdorm-compiler`), and Tokio PG v3 binary wire client (`pgdorm-wire`) live in Rust; `pgdorm-py` exposes PyO3 `abi3-py3.14` bindings to Python 3.14+.
+- **Vertical slices only**: Never land unused Rust code without an immediate Python API and live PostgreSQL integration test exercising it.
+- **1-RTT & O(1) `pg_stat_statements` invariants**:
+  - Always emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`).
+  - Always bulk-insert via `UNNEST(...) WITH ORDINALITY ORDER BY u.ord`.
+  - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)` (RLS), `pg_temp` staging (`ON COMMIT DELETE ROWS` with per-connection init tracking), and `COMMIT` into single-`Sync` pipelines.
+  - Send `Execute { max_rows: 0 }` (preserves PG parallel query workers) and eager `Close(Portal)` before `Sync`.
+- **Schema & Join Defaults**:
+  - `auto_index_fk = True` by default with leftmost-prefix deduplication against PK/UNIQUE/explicit indexes.
+  - Auto-emit `JOIN ... USING (...)` whenever FK and referenced columns share symmetric names; fall back to `ON` for role-named FKs; fail loudly via `JoinLintError` on ambiguous FKs, violated `require_using=True`, or unindexed FKs without `.allow_seq_scan(reason=...)`.
+
+## Code Style & Module Hygiene
+- **Python 3.14 native**:
+  - Do **not** add `from __future__ import annotations` (PEP 649 is native).
+  - Use PEP 750 `t"..."` template strings (`db.query_raw(t"...")`, `db.execute_raw(t"...")`) for raw SQL/DDL — automatic `textwrap.dedent(...).strip()`, safe identifier quoting for `Table`/`Col`/`pg.ident(...)`, and binary `$1..$N` parameter binding.
+  - Keep `pg.Table` models slot-backed (`__slots__`, zero `__dict__` bloat) and `ty`-clean with zero `# type: ignore` workarounds in user code.
+- **Minimal comments**: Skip boilerplate file-top or class docstrings. Write comments/docstrings only when explaining *why*, a non-obvious invariant, or a PostgreSQL protocol/planner quirk.
+- **Focused modules**: Keep source files compact (~150–350 LOC) with clear single responsibilities rather than accumulating monoliths.
+- **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and trailing `\n\n/* op:<area>.<op> */` comments (preserved in PG 18 `pg_stat_statements`).
+
+## Testing & Executable Specs
+- **Tests are examples**: Organize integration tests in unnumbered, single-word (optionally nested) folders (`tests/quickstart/`, `tests/relations/composite/`, `tests/models/mixins/`).
+- **Artifacts per spec**: `schema.py`, `test_*.py`, `syrupy` `pg_snapshot` (`__snapshots__/`), plus auto-generated, drift-checked `README.md` + pure-Rust `schema.svg` (`--update-readmes` / `--check-readmes`).
+- **Explicit invariants**: Never hide RTT counts (`assert tr.rtts == 1`) or planner index checks (`plan.assert_uses_index(...)` with `disable_seqscan=True`) solely inside snapshots.
+- **Single-container parallel isolation**:
+  - Default local runs target **Python 3.14 × PostgreSQL 18** (`--pg=18`). Pass `--pg=18,19` only when verifying PG 19 features or in CI.
+  - Every test gets its own `t_<hex>` schema (so real `COMMIT`, `SAVEPOINT`, and pools work cleanly). Under `pytest -n 4`, workers coordinate via `FileLock` to share **one** PostgreSQL container.
+  - Never mutate global cluster state inside individual tests (no `pg_stat_statements_reset()`, no per-test `CREATE ROLE`; put shared roles/extensions in `tests/conftest.py` bootstrap).
+
+## Toolchain & VCS (`jj`)
+- **Stacked Conventional Commits** in `jj`; keep `main` bookmark aligned with the latest clean commit.
+- Local Rust toolchain is installed via Homebrew at `/opt/homebrew/opt/rustup/bin` (ensure it precedes `~/.cargo/bin` in `PATH`).
+- Always use `uv run --no-sync ...` after `maturin develop` (plain `uv run` can re-sync and strip the editable Rust extension).
+- Before every commit, run:
+  ```bash
+  jj status && uv run --no-sync pre-commit run --all-files
+  ```
+  All 8 hooks (`ruff check`, `ruff format --check`, `ty`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `maturin develop`, `pytest --check-readmes`) must pass with zero warnings.
