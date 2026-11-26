@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg
 from pgdorm import Range
@@ -58,11 +57,10 @@ async def test_uuidv7_virtual_generated_and_returning_old_new(
 async def test_temporal_without_overlaps_and_range_codec(
     pg_db: TestDB,
     pg_snapshot: Any,
-    pg_container: tuple[PostgresContainer, PgContainerInfo],
+    pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
     await pg_db.create_all(Reservation)
-    _, info = pg_container
 
     jan_slot = Range(
         datetime(2026, 1, 10, 14, 0, tzinfo=UTC),
@@ -121,7 +119,7 @@ async def test_temporal_without_overlaps_and_range_codec(
     await pg_db.create_all(Order)
     plan_upd = await pg_db.explain(q_upd_old_new, disable_seqscan=True)
 
-    if info.major_version == 18:
+    if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(
             title="PostgreSQL 18 — `uuidv7()`, `VIRTUAL` Columns, `RETURNING OLD/NEW` & Temporal",
             overview=(

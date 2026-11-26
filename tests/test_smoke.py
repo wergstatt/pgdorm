@@ -1,7 +1,5 @@
-from testcontainers.community.postgres import PostgresContainer
-
 import pgdorm as pg
-from pgdorm.testing import PgContainerInfo
+from pgdorm.testing import PgContainerInfo, TestDB
 
 
 def test_pyo3_extension_loaded() -> None:
@@ -9,23 +7,8 @@ def test_pyo3_extension_loaded() -> None:
     assert pg.min_postgres_version() == 180_000
 
 
-def test_postgres_container_ready(
-    pg_container: tuple[PostgresContainer, PgContainerInfo],
-    pg_schema: str,
-) -> None:
-    container, info = pg_container
-    code, out = container.exec(
-        [
-            "psql",
-            "-U",
-            info.user,
-            "-d",
-            info.database,
-            "-tAc",
-            "SELECT current_setting('server_version_num')::int;",
-        ]
-    )
-    assert code == 0
-    version_num = int(out.decode().strip())
-    assert version_num >= pg.min_postgres_version()
-    assert pg_schema.startswith("t_")
+async def test_postgres_container_ready(pg_db: TestDB, pg_info: PgContainerInfo) -> None:
+    rows = await pg_db.query_raw("SELECT current_setting('server_version_num')::int")
+    assert rows[0][0] >= pg.min_postgres_version()
+    assert pg_db.schema.startswith("t_")
+    assert pg_info.major_version >= 18

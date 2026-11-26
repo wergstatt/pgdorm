@@ -4,7 +4,6 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg
 from pgdorm.testing import (
@@ -154,28 +153,18 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
 
 async def test_auto_fk_index_is_used_by_pg_planner(
     pg_db: TestDB,
-    pg_container: tuple[PostgresContainer, PgContainerInfo],
+    pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
     await pg_db.create_all(User, Post)
-    container, info = pg_container
 
-    code, out = container.exec(
-        [
-            "psql",
-            "-U",
-            info.user,
-            "-d",
-            info.database,
-            "-tAc",
-            (
-                "SELECT indexname FROM pg_indexes "
-                f"WHERE schemaname = '{pg_db.schema}' AND tablename = 'posts';"
-            ),
-        ]
-    )
-    assert code == 0
-    assert "idx_posts_author_id" in set(out.decode().strip().splitlines())
+    idx_rows = await pg_db.query_raw(t"""
+        SELECT indexname
+        FROM pg_indexes
+        WHERE schemaname = {pg_db.schema}
+          AND tablename = 'posts'
+    """)
+    assert "idx_posts_author_id" in {r[0] for r in idx_rows}
 
     alice = await pg_db.one(
         pg.insert(User)
@@ -217,7 +206,7 @@ async def test_auto_fk_index_is_used_by_pg_planner(
     plan_bulk = await pg_db.explain(q_bulk, disable_seqscan=True)
 
     # Sync/verify tests/quickstart/README.md + schema.svg on PG 18 baseline
-    if info.major_version == 18:
+    if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(
             title="Quickstart — Pure Python Types, Binary Wire, `UNNEST` & 1-RTT Pipelining",
             overview=(

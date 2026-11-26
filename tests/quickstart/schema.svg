@@ -1,11 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 772 328" width="772" height="328" role="img" aria-label="PostgreSQL Schema ERD">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 788 320" width="788" height="320" role="img" aria-label="PostgreSQL Schema ERD">
   <defs>
     <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
-      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.10"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/>
     </filter>
     <style>
       .bg { fill: #f8fafc; }
-      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .card-fill { fill: #ffffff; }
+      .card-stroke { fill: none; stroke: #cbd5e1; stroke-width: 1.25; }
       .header { fill: #1e293b; }
       .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
       .schema-tag { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
@@ -17,67 +18,77 @@
       .footer-text { font: 400 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #334155; }
       .fk-line { fill: none; stroke: #0284c7; stroke-width: 1.75; }
       .fk-dot { fill: #0284c7; }
-      .fk-label { font: 500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
+      .fk-pill { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
+      .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
     </style>
+    <clipPath id="clip-card-0"><rect x="28" y="28" width="290" height="264" rx="10"/></clipPath>
+    <clipPath id="clip-card-1"><rect x="470" y="28" width="290" height="214" rx="10"/></clipPath>
   </defs>
-  <rect class="bg" x="0" y="0" width="772" height="328" rx="12"/>
-  <path class="fk-line" d="M 434 108 C 386 108, 386 80, 338 80"/>
-  <path class="fk-line" d="M 426 103 L 434 108 L 426 113"/>
-  <circle class="fk-dot" cx="338" cy="80" r="3.5"/>
-  <text class="fk-label" x="386" y="88" text-anchor="middle">author_id (cascade)</text>
+  <rect class="bg" x="0" y="0" width="788" height="320" rx="12"/>
+  <path class="fk-line" d="M 470 110 C 394 110, 394 82, 318 82"/>
+  <path class="fk-line" d="M 461 105 L 470 110 L 461 115"/>
+  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
   <g filter="url(#card-shadow)">
-    <rect class="card" x="28" y="28" width="310" height="272" rx="10"/>
-    <path class="header" d="M 38 28 h 290 a 10 10 0 0 1 10 10 v 28 h -310 v -28 a 10 10 0 0 1 10 -10 z"/>
-    <text class="title" x="42" y="52">users</text>
-    <rect x="38" y="72" width="26" height="16" rx="4" fill="#fef3c7"/>
-    <text class="badge-text" x="51" y="84" text-anchor="middle" fill="#b45309">PK</text>
-    <text class="col-name" x="72" y="84">id</text>
-    <text class="col-type" x="326" y="84" text-anchor="end">BIGINT</text>
-    <rect class="row-alt" x="29" y="94" width="308" height="28"/>
-    <rect x="38" y="100" width="26" height="16" rx="4" fill="#ede9fe"/>
-    <text class="badge-text" x="51" y="112" text-anchor="middle" fill="#6d28d9">UK</text>
-    <text class="col-name" x="72" y="112">external_id</text>
-    <text class="col-type" x="326" y="112" text-anchor="end">UUID</text>
-    <rect x="38" y="128" width="26" height="16" rx="4" fill="#ede9fe"/>
-    <text class="badge-text" x="51" y="140" text-anchor="middle" fill="#6d28d9">UK</text>
-    <text class="col-name" x="72" y="140">email</text>
-    <text class="col-type" x="326" y="140" text-anchor="end">TEXT</text>
-    <rect class="row-alt" x="29" y="150" width="308" height="28"/>
-    <text class="col-name" x="72" y="168">display_name</text>
-    <text class="col-type" x="326" y="168" text-anchor="end">VARCHAR(80)</text>
-    <text class="col-name" x="72" y="196">tags</text>
-    <text class="col-type" x="326" y="196" text-anchor="end">TEXT[]</text>
-    <rect class="row-alt" x="29" y="206" width="308" height="28"/>
-    <text class="col-name" x="72" y="224">balance</text>
-    <text class="col-type" x="326" y="224" text-anchor="end">NUMERIC(12, 2)</text>
-    <text class="col-name" x="72" y="252">bio</text>
-    <text class="col-type" x="326" y="252" text-anchor="end">TEXT?</text>
-    <rect class="row-alt" x="29" y="262" width="308" height="28"/>
-    <text class="col-name" x="72" y="280">created_at</text>
-    <text class="col-type" x="326" y="280" text-anchor="end">TIMESTAMPTZ</text>
+    <rect class="card-fill" x="28" y="28" width="290" height="264" rx="10"/>
+    <g clip-path="url(#clip-card-0)">
+      <rect class="header" x="28" y="28" width="290" height="40"/>
+      <text class="title" x="42" y="48" dominant-baseline="central">users</text>
+      <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">id</text>
+      <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="28" y="96" width="290" height="28"/>
+      <rect x="40" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="54" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="76" y="110" dominant-baseline="central">external_id</text>
+      <text class="col-type" x="304" y="110" text-anchor="end" dominant-baseline="central">UUID</text>
+      <rect x="40" y="130" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="54" y="138" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="76" y="138" dominant-baseline="central">email</text>
+      <text class="col-type" x="304" y="138" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="row-alt" x="28" y="152" width="290" height="28"/>
+      <text class="col-name" x="76" y="166" dominant-baseline="central">display_name</text>
+      <text class="col-type" x="304" y="166" text-anchor="end" dominant-baseline="central">VARCHAR(80)</text>
+      <text class="col-name" x="76" y="194" dominant-baseline="central">tags</text>
+      <text class="col-type" x="304" y="194" text-anchor="end" dominant-baseline="central">TEXT[]</text>
+      <rect class="row-alt" x="28" y="208" width="290" height="28"/>
+      <text class="col-name" x="76" y="222" dominant-baseline="central">balance</text>
+      <text class="col-type" x="304" y="222" text-anchor="end" dominant-baseline="central">NUMERIC(12, 2)</text>
+      <text class="col-name" x="76" y="250" dominant-baseline="central">bio</text>
+      <text class="col-type" x="304" y="250" text-anchor="end" dominant-baseline="central">TEXT?</text>
+      <rect class="row-alt" x="28" y="264" width="290" height="28"/>
+      <text class="col-name" x="76" y="278" dominant-baseline="central">created_at</text>
+      <text class="col-type" x="304" y="278" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
+    </g>
+    <rect class="card-stroke" x="28" y="28" width="290" height="264" rx="10"/>
   </g>
   <g filter="url(#card-shadow)">
-    <rect class="card" x="434" y="28" width="310" height="212" rx="10"/>
-    <path class="header" d="M 444 28 h 290 a 10 10 0 0 1 10 10 v 28 h -310 v -28 a 10 10 0 0 1 10 -10 z"/>
-    <text class="title" x="448" y="52">posts</text>
-    <rect x="444" y="72" width="26" height="16" rx="4" fill="#fef3c7"/>
-    <text class="badge-text" x="457" y="84" text-anchor="middle" fill="#b45309">PK</text>
-    <text class="col-name" x="478" y="84">id</text>
-    <text class="col-type" x="732" y="84" text-anchor="end">BIGINT</text>
-    <rect class="row-alt" x="435" y="94" width="308" height="28"/>
-    <rect x="444" y="100" width="26" height="16" rx="4" fill="#e0f2fe"/>
-    <text class="badge-text" x="457" y="112" text-anchor="middle" fill="#0369a1">FK</text>
-    <text class="col-name" x="478" y="112">author_id</text>
-    <text class="col-type" x="732" y="112" text-anchor="end">BIGINT</text>
-    <text class="col-name" x="478" y="140">title</text>
-    <text class="col-type" x="732" y="140" text-anchor="end">TEXT</text>
-    <rect class="row-alt" x="435" y="150" width="308" height="28"/>
-    <text class="col-name" x="478" y="168">published</text>
-    <text class="col-type" x="732" y="168" text-anchor="end">BOOLEAN</text>
-    <text class="col-name" x="478" y="196">views</text>
-    <text class="col-type" x="732" y="196" text-anchor="end">INTEGER</text>
-    <path class="footer-bg" d="M 435 206 h 308 v 24 a 9 9 0 0 1 -9 9 h -290 a 9 9 0 0 1 -9 -9 z"/>
-    <line x1="435" y1="206" x2="743" y2="206" stroke="#e2e8f0" stroke-width="1"/>
-    <text class="footer-text" x="446" y="222">IDX idx_posts_author_id (author_id)</text>
+    <rect class="card-fill" x="470" y="28" width="290" height="214" rx="10"/>
+    <g clip-path="url(#clip-card-1)">
+      <rect class="header" x="470" y="28" width="290" height="40"/>
+      <text class="title" x="484" y="48" dominant-baseline="central">posts</text>
+      <rect x="482" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="496" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="518" y="82" dominant-baseline="central">id</text>
+      <text class="col-type" x="746" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="470" y="96" width="290" height="28"/>
+      <rect x="482" y="102" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="496" y="110" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="518" y="110" dominant-baseline="central">author_id</text>
+      <text class="col-type" x="746" y="110" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <text class="col-name" x="518" y="138" dominant-baseline="central">title</text>
+      <text class="col-type" x="746" y="138" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="row-alt" x="470" y="152" width="290" height="28"/>
+      <text class="col-name" x="518" y="166" dominant-baseline="central">published</text>
+      <text class="col-type" x="746" y="166" text-anchor="end" dominant-baseline="central">BOOLEAN</text>
+      <text class="col-name" x="518" y="194" dominant-baseline="central">views</text>
+      <text class="col-type" x="746" y="194" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="footer-bg" x="470" y="208" width="290" height="34"/>
+      <line x1="470" y1="208" x2="760" y2="208" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="482" y="225" dominant-baseline="central">IDX idx_posts_author_id (author_id)</text>
+    </g>
+    <rect class="card-stroke" x="470" y="28" width="290" height="214" rx="10"/>
   </g>
+  <rect class="fk-pill" x="343" y="87" width="102" height="18" rx="9"/>
+  <text class="fk-label" x="394" y="96" text-anchor="middle" dominant-baseline="central">1:N · cascade</text>
 </svg>

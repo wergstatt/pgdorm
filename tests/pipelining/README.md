@@ -8,9 +8,34 @@ Proves `pgdorm`'s signature 1-RTT transactional pipelining (`BEGIN` + RLS `set_c
 
 ![Schema ERD](./schema.svg)
 
-## Verified Queries, Round-Trips & PostgreSQL 18 Plans
+## Verified Queries & PostgreSQL 18 Plans
 
-| Spec | RTTs | Canonical SQL | PG 18 Plan (`enable_seqscan = off`) |
-| --- | :---: | --- | --- |
-| `ledger_by_account (auto-FK idx)` | **1** | `/* op:pipelining.ledger_by_account */ SELECT "id", "account_id", "amount", "memo" FROM "ledger_entries" WHERE "account_id" = $1` | `Bitmap Heap Scan on ledger_entries -> Bitmap Index Scan using idx_ledger_entries_account_id` |
-| `o1_in_any (1..50 = 1 queryid)` | **1** | `/* op:pipelining.o1_in_any */ SELECT "id", "account_id", "amount", "memo" FROM "ledger_entries" WHERE "id" = ANY($1)` | `Bitmap Heap Scan on ledger_entries -> Bitmap Index Scan using ledger_entries_pkey` |
+### `ledger_by_account (auto-FK idx)`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on ledger_entries → Bitmap Index Scan using idx_ledger_entries_account_id`
+
+```sql
+SELECT
+  "id",
+  "account_id",
+  "amount",
+  "memo"
+FROM "ledger_entries"
+WHERE "account_id" = $1
+
+/* op:pipelining.ledger_by_account */
+```
+
+### `o1_in_any (1..50 = 1 queryid)`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on audit_events → Bitmap Index Scan using audit_events_pkey`
+
+```sql
+SELECT "id", "entity_code", "action"
+FROM "audit_events"
+WHERE "id" = ANY($1)
+
+/* op:pipelining.o1_in_any */
+```

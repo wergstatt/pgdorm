@@ -1,4 +1,4 @@
-//! Canonical PostgreSQL SQL emitter with structural `ShapeHash` calculation.
+//! Canonical PostgreSQL SQL emitter with multi-line formatting and structural `ShapeHash`.
 
 use std::hash::{Hash, Hasher};
 
@@ -25,6 +25,7 @@ pub struct CompiledQuery {
 
 struct SqlWriter {
     sql: String,
+    tag: Option<String>,
     param_types: Vec<PgType>,
     params: Vec<Value>,
     itoa_buf: itoa::Buffer,
@@ -33,15 +34,9 @@ struct SqlWriter {
 
 impl SqlWriter {
     fn new(tag: Option<&str>) -> Self {
-        let mut sql = String::with_capacity(256);
-        if let Some(t) = tag {
-            let clean = t.replace("*/", "");
-            sql.push_str("/* op:");
-            sql.push_str(&clean);
-            sql.push_str(" */ ");
-        }
         Self {
-            sql,
+            sql: String::with_capacity(256),
+            tag: tag.map(|t| t.replace("*/", "")),
             param_types: Vec::new(),
             params: Vec::new(),
             itoa_buf: itoa::Buffer::new(),
@@ -61,22 +56,23 @@ impl SqlWriter {
     }
 
     fn write_returning(&mut self, returning: &[ReturningItem]) {
-        if !returning.is_empty() {
-            self.push_str(" RETURNING ");
-            for (i, item) in returning.iter().enumerate() {
-                if i > 0 {
-                    self.push_str(", ");
+        if returning.is_empty() {
+            return;
+        }
+        self.push_str("\nRETURNING ");
+        for (i, item) in returning.iter().enumerate() {
+            if i > 0 {
+                self.push_str(", ");
+            }
+            match item {
+                ReturningItem::Column(c) => self.sql.push_str(&quote_ident(c)),
+                ReturningItem::Old(c) => {
+                    self.push_str("OLD.");
+                    self.sql.push_str(&quote_ident(c));
                 }
-                match item {
-                    ReturningItem::Column(c) => self.sql.push_str(&quote_ident(c)),
-                    ReturningItem::Old(c) => {
-                        self.push_str("OLD.");
-                        self.sql.push_str(&quote_ident(c));
-                    }
-                    ReturningItem::New(c) => {
-                        self.push_str("NEW.");
-                        self.sql.push_str(&quote_ident(c));
-                    }
+                ReturningItem::New(c) => {
+                    self.push_str("NEW.");
+                    self.sql.push_str(&quote_ident(c));
                 }
             }
         }
@@ -136,7 +132,14 @@ impl SqlWriter {
         }
     }
 
-    fn finish(self, is_safe_to_cache_prepared: bool) -> CompiledQuery {
+    fn finish(mut self, is_safe_to_cache_prepared: bool) -> CompiledQuery {
+        // Place `/* op:... */` at the end so PostgreSQL's `pg_stat_statements` preserves it
+        // (leading comments before the first SQL token are stripped by PG's parser location).
+        if let Some(tag) = &self.tag {
+            self.sql.push_str("\n\n/* op:");
+            self.sql.push_str(tag);
+            self.sql.push_str(" */");
+        }
         let mut hasher = AHasher::default();
         self.sql.hash(&mut hasher);
         for ty in &self.param_types {
@@ -157,23 +160,34 @@ impl SqlWriter {
 /// Compile a `SELECT` AST into canonical PostgreSQL SQL + typed bind parameters.
 pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
-    w.push_str("SELECT ");
-    for (i, col) in stmt.columns.iter().enumerate() {
-        if i > 0 {
-            w.push_str(", ");
+    if stmt.columns.len() <= 3 {
+        w.push_str("SELECT ");
+        for (i, col) in stmt.columns.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            w.push_str(&quote_ident(col));
         }
-        w.push_str(&quote_ident(col));
+    } else {
+        w.push_str("SELECT\n");
+        for (i, col) in stmt.columns.iter().enumerate() {
+            if i > 0 {
+                w.push_str(",\n");
+            }
+            w.push_str("  ");
+            w.push_str(&quote_ident(col));
+        }
     }
-    w.push_str(" FROM ");
+    w.push_str("\nFROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
 
     if let Some(filter) = &stmt.filter {
-        w.push_str(" WHERE ");
+        w.push_str("\nWHERE ");
         w.write_expr(filter, 0);
     }
 
     if !stmt.order_by.is_empty() {
-        w.push_str(" ORDER BY ");
+        w.push_str("\nORDER BY ");
         for (i, ob) in stmt.order_by.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
@@ -187,7 +201,7 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
     }
 
     if let Some(limit) = stmt.limit {
-        w.push_str(" LIMIT ");
+        w.push_str("\nLIMIT ");
         w.push_param(Value::Int8(limit), PgType::Int8);
     }
 
@@ -200,7 +214,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if stmt.columns.is_empty() {
-        w.push_str(" DEFAULT VALUES");
+        w.push_str("\nDEFAULT VALUES");
     } else {
         w.push_str(" (");
         for (i, col) in stmt.columns.iter().enumerate() {
@@ -209,7 +223,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
             }
             w.push_str(&quote_ident(col));
         }
-        w.push_str(") VALUES (");
+        w.push_str(")\nVALUES (");
         for (i, item) in stmt.values.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
@@ -223,7 +237,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     }
 
     if let Some(oc) = &stmt.on_conflict {
-        w.push_str(" ON CONFLICT");
+        w.push_str("\nON CONFLICT");
         if !oc.target_columns.is_empty() {
             w.push_str(" (");
             for (i, col) in oc.target_columns.iter().enumerate() {
@@ -263,14 +277,14 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         }
         w.push_str(&quote_ident(col));
     }
-    w.push_str(") SELECT ");
+    w.push_str(")\nSELECT ");
     for i in 0..stmt.columns.len() {
         if i > 0 {
             w.push_str(", ");
         }
         w.push_str(&format!("u.c{i}"));
     }
-    w.push_str(" FROM unnest(");
+    w.push_str("\nFROM unnest(");
     for (i, (ty, arr)) in stmt
         .column_types
         .iter()
@@ -290,7 +304,7 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         }
         w.push_str(&format!("c{i}"));
     }
-    w.push_str(", ord) ORDER BY u.ord");
+    w.push_str(", ord)\nORDER BY u.ord");
     w.write_returning(&stmt.returning);
     w.finish(true)
 }
@@ -300,17 +314,26 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.push_str("UPDATE ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    w.push_str(" SET ");
-    for (i, (col, val, ty)) in stmt.sets.iter().enumerate() {
-        if i > 0 {
-            w.push_str(", ");
-        }
+    if stmt.sets.len() == 1 {
+        let (col, val, ty) = &stmt.sets[0];
+        w.push_str("\nSET ");
         w.push_str(&quote_ident(col));
         w.push_str(" = ");
         w.push_param(val.clone(), ty.clone());
+    } else {
+        w.push_str("\nSET\n");
+        for (i, (col, val, ty)) in stmt.sets.iter().enumerate() {
+            if i > 0 {
+                w.push_str(",\n");
+            }
+            w.push_str("  ");
+            w.push_str(&quote_ident(col));
+            w.push_str(" = ");
+            w.push_param(val.clone(), ty.clone());
+        }
     }
     if let Some(filter) = &stmt.filter {
-        w.push_str(" WHERE ");
+        w.push_str("\nWHERE ");
         w.write_expr(filter, 0);
     }
     w.write_returning(&stmt.returning);
@@ -323,7 +346,7 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     w.push_str("DELETE FROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if let Some(filter) = &stmt.filter {
-        w.push_str(" WHERE ");
+        w.push_str("\nWHERE ");
         w.write_expr(filter, 0);
     }
     w.write_returning(&stmt.returning);
@@ -340,7 +363,7 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
         opts.push("BUFFERS");
     }
     CompiledQuery {
-        sql: format!("EXPLAIN ({}) {}", opts.join(", "), query.sql),
+        sql: format!("EXPLAIN ({})\n{}", opts.join(", "), query.sql),
         shape_hash: 0,
         param_types: query.param_types.clone(),
         params: query.params.clone(),
@@ -435,7 +458,7 @@ mod tests {
         assert!(q.requires_pg19);
         assert_eq!(
             q.sql,
-            "/* op:tags.get_or_create */ INSERT INTO \"tags\" (\"name\") VALUES ($1) ON CONFLICT (\"name\") DO SELECT FOR UPDATE RETURNING OLD.\"id\", NEW.\"id\", \"name\""
+            "INSERT INTO \"tags\" (\"name\")\nVALUES ($1)\nON CONFLICT (\"name\") DO SELECT FOR UPDATE\nRETURNING OLD.\"id\", NEW.\"id\", \"name\"\n\n/* op:tags.get_or_create */"
         );
     }
 

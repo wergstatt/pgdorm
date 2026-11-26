@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg
 from pgdorm.testing import (
@@ -21,17 +20,8 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
 ) -> None:
     await pg_db.create_all(Account, LedgerEntry, AuditEvent)
 
-    # Enable real PostgreSQL Row-Level Security scoped to `app.tenant_id`!
-    # Superusers bypass RLS even with FORCE, so create a NOBYPASSRLS role for real enforcement.
+    # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
     schema_id = pg.ident(pg_db.schema)
-    await pg_db.execute_raw(t"""
-        DO $$
-        BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
-                CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
-            END IF;
-        END $$
-    """)
     await pg_db.execute_raw(t"GRANT USAGE ON SCHEMA {schema_id} TO pgdorm_rls_user")
     await pg_db.execute_raw(t"GRANT ALL ON ALL TABLES IN SCHEMA {schema_id} TO pgdorm_rls_user")
     await pg_db.execute_raw(
@@ -222,11 +212,10 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
 
 async def test_pg_stat_statements_o1_queryid_and_readme(
     pg_db: TestDB,
-    pg_container: tuple[PostgresContainer, PgContainerInfo],
+    pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
     await pg_db.create_all(Account, LedgerEntry, AuditEvent)
-    _, info = pg_container
 
     acc = await pg_db.one(
         pg.insert(Account)
@@ -234,39 +223,34 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         .returning(Account)
     )
 
-    # Reset pg_stat_statements so we prove exact O(1) queryid cardinality across batch sizes!
-    await pg_db.execute_raw("SELECT pg_stat_statements_reset()")
-
-    inserted_ids: list[int] = []
+    # No global pg_stat_statements_reset() needed — `AuditEvent` is never bulk-inserted
+    # elsewhere, and filtering by our isolated schema + trailing `/* op:... */` tag is
+    # 100% parallel-safe under `pytest -n auto`!
+    inserted_ids: list[Any] = []
     for batch_size in (1, 10, 50):
         batch = [
-            LedgerEntry(account_id=acc.id, amount=Decimal("1.00"), memo=f"b{batch_size}_{i}")
+            AuditEvent(entity_code=f"STAT-{batch_size}", action=f"ev_{i}")
             for i in range(batch_size)
         ]
         rows = await pg_db.all(
-            pg.insert_many(LedgerEntry, batch)
-            .returning(LedgerEntry)
-            .tag("pipelining.o1_insert_many")
+            pg.insert_many(AuditEvent, batch).returning(AuditEvent).tag("pipelining.o1_insert_many")
         )
         inserted_ids.extend(r.id for r in rows)
 
         found = await pg_db.all(
-            pg.select(LedgerEntry)
-            .where(LedgerEntry.id.in_any(inserted_ids[:batch_size]))
+            pg.select(AuditEvent)
+            .where(AuditEvent.id.in_any(inserted_ids[:batch_size]))
             .tag("pipelining.o1_in_any")
         )
         assert len(found) == batch_size
 
-    # Verify O(1) queryid cardinality in PostgreSQL's real `pg_stat_statements` view
-    # using PEP 750 t"..." template strings with binary `$1` parameters (zero SQL injection!)
-    rel = f'"{pg_db.schema}"."ledger_entries"'
-    ins_pattern = f"INSERT INTO {rel}%"
-    sel_pattern = f"SELECT%FROM {rel}%"
+    # Trailing `/* op:... */` comments are preserved inside PostgreSQL's `pg_stat_statements`!
+    schema_pat = f'%"{pg_db.schema}"."audit_events"%'
     ins_stats = await pg_db.query_raw(t"""
         SELECT queryid, calls
         FROM pg_stat_statements
-        WHERE query LIKE {ins_pattern}
-          AND query LIKE '%unnest%'
+        WHERE query LIKE {schema_pat}
+          AND query LIKE '%/* op:pipelining.o1_insert_many */%'
           AND query NOT LIKE '%pg_stat_statements%'
     """)
     assert len(ins_stats) == 1, f"Expected O(1) queryid for UNNEST insert_many, got {ins_stats}"
@@ -275,8 +259,8 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     sel_stats = await pg_db.query_raw(t"""
         SELECT queryid, calls
         FROM pg_stat_statements
-        WHERE query LIKE {sel_pattern}
-          AND query LIKE '%= ANY%'
+        WHERE query LIKE {schema_pat}
+          AND query LIKE '%/* op:pipelining.o1_in_any */%'
           AND query NOT LIKE '%pg_stat_statements%'
     """)
     assert len(sel_stats) == 1, f"Expected O(1) queryid for = ANY($1) select, got {sel_stats}"
@@ -293,15 +277,15 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     plan_fk.assert_uses_index("idx_ledger_entries_account_id")
 
     q_any = (
-        pg.select(LedgerEntry)
-        .where(LedgerEntry.id.in_any(inserted_ids[:10]))
+        pg.select(AuditEvent)
+        .where(AuditEvent.id.in_any(inserted_ids[:10]))
         .tag("pipelining.o1_in_any")
     )
     plan_any = await pg_db.explain(q_any, disable_seqscan=True)
     plan_any.assert_no_seq_scan()
-    plan_any.assert_uses_index("ledger_entries_pkey")
+    plan_any.assert_uses_index("audit_events_pkey")
 
-    if info.major_version == 18:
+    if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(
             title="Pipelining, Transactions, RLS & O(1) `pg_stat_statements`",
             overview=(

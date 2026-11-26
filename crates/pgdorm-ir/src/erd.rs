@@ -1,30 +1,61 @@
 //! Pure-Rust SVG Entity-Relationship Diagram generator directly from `pgdorm-ir` `TableDef`s.
 //!
-//! Renders modern, crisp, GitLab/GitHub-native SVG cards with real PostgreSQL types
-//! (`NUMERIC(12, 2)`, `TEXT[]`, `TIMESTAMPTZ`), `PK`/`FK`/`UK` badges, auto-index footers,
-//! and smooth cubic Bézier foreign-key connectors — with zero external dependencies.
+//! Computes dynamic per-card widths, clips every card to its exact rounded rectangle via
+//! `<clipPath>`, renders PostgreSQL types, `PK`/`FK`/`UK`/`GEN`/`TMP` badges, constraint &
+//! index footers, and pill-labeled cubic Bézier FK connectors that never collide with cards.
 
 use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::schema::TableDef;
 
-const CARD_W: i32 = 310;
-const HEADER_H: i32 = 38;
+const MIN_CARD_W: i32 = 290;
+const HEADER_H: i32 = 40;
 const ROW_H: i32 = 28;
 const FOOTER_LINE_H: i32 = 20;
-const GAP_X: i32 = 96;
-const GAP_Y: i32 = 52;
+const GAP_X: i32 = 152;
+const GAP_Y: i32 = 56;
 const PAD: i32 = 28;
 const MAX_COLS_PER_ROW: usize = 3;
 
 struct CardLayout<'a> {
+    idx: usize,
     table: &'a TableDef,
     x: i32,
     y: i32,
+    w: i32,
     h: i32,
     col_y: HashMap<&'a str, i32>,
-    indexes: Vec<String>,
+    footers: Vec<String>,
+}
+
+struct FkLabel {
+    x: i32,
+    y: i32,
+    text: String,
+}
+
+fn estimate_card_width(t: &TableDef, footers: &[String]) -> i32 {
+    // Monospace 12.5px ≈ 7.6px/char, 11.5px ≈ 7.0px/char, 10.5px ≈ 6.4px/char.
+    let mut w = MIN_CARD_W;
+    let title_w = (t.name.len() as i32) * 9 + 40;
+    w = w.max(title_w);
+
+    for c in &t.columns {
+        let mut ty_len = c.pg_type.sql_name().len();
+        if c.nullable {
+            ty_len += 1;
+        }
+        // left pad + badge(28) + gap(12) + name + min gap(24) + type + right pad(14)
+        let row_w = 54 + (c.name.len() as i32) * 8 + 24 + (ty_len as i32) * 7 + 16;
+        w = w.max(row_w);
+    }
+
+    for f in footers {
+        let fw = 28 + (f.len() as i32) * 7;
+        w = w.max(fw);
+    }
+    w
 }
 
 /// Render a deterministic, visually crisp SVG ERD for `tables`.
@@ -35,47 +66,67 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
         );
     }
 
-    let mut layouts: Vec<CardLayout<'_>> = Vec::with_capacity(tables.len());
-    let mut row_heights: Vec<i32> = Vec::new();
-
-    // First pass: measure each card height and group into grid rows
+    let mut widths: Vec<i32> = Vec::with_capacity(tables.len());
     let mut heights: Vec<i32> = Vec::with_capacity(tables.len());
-    let mut resolved_idx_labels: Vec<Vec<String>> = Vec::with_capacity(tables.len());
+    let mut footer_lists: Vec<Vec<String>> = Vec::with_capacity(tables.len());
+
     for t in tables {
-        let idxs: Vec<String> = t
-            .resolved_indexes()
-            .into_iter()
-            .map(|i| {
-                let prefix = if i.unique { "UQ" } else { "IDX" };
-                format!("{prefix} {} ({})", i.name, i.columns.join(", "))
-            })
-            .collect();
-        let footer_h = if idxs.is_empty() {
-            10
+        let mut footers: Vec<String> = Vec::new();
+        for tc in &t.temporal_constraints {
+            let kind = if tc.is_primary_key { "PK" } else { "UQ" };
+            let mut cols = tc.columns.clone();
+            cols.push(format!("{} WITHOUT OVERLAPS", tc.range_column));
+            footers.push(format!("{kind} ({})", cols.join(", ")));
+        }
+        for idx in t.resolved_indexes() {
+            let prefix = if idx.unique { "UQ" } else { "IDX" };
+            footers.push(format!(
+                "{prefix} {} ({})",
+                idx.name,
+                idx.columns.join(", ")
+            ));
+        }
+        let footer_h = if footers.is_empty() {
+            0
         } else {
-            14 + (idxs.len() as i32) * FOOTER_LINE_H
+            14 + (footers.len() as i32) * FOOTER_LINE_H
         };
-        let h = HEADER_H + (t.columns.len() as i32) * ROW_H + footer_h;
-        heights.push(h);
-        resolved_idx_labels.push(idxs);
+        widths.push(estimate_card_width(t, &footers));
+        heights.push(HEADER_H + (t.columns.len() as i32) * ROW_H + footer_h);
+        footer_lists.push(footers);
     }
 
+    let num_cols = tables.len().min(MAX_COLS_PER_ROW);
+    let mut col_widths = vec![0i32; num_cols];
+    for (i, &w) in widths.iter().enumerate() {
+        let c = i % MAX_COLS_PER_ROW;
+        col_widths[c] = col_widths[c].max(w);
+    }
+
+    let mut row_heights: Vec<i32> = Vec::new();
     for chunk in heights.chunks(MAX_COLS_PER_ROW) {
         row_heights.push(*chunk.iter().max().unwrap_or(&HEADER_H));
     }
 
-    let grid_cols = tables.len().min(MAX_COLS_PER_ROW) as i32;
-    let total_w = PAD * 2 + grid_cols * CARD_W + (grid_cols - 1).max(0) * GAP_X;
+    let mut col_x = Vec::with_capacity(num_cols);
+    let mut cx = PAD;
+    for &cw in &col_widths {
+        col_x.push(cx);
+        cx += cw + GAP_X;
+    }
+
+    let total_w = PAD * 2 + col_widths.iter().sum::<i32>() + ((num_cols as i32) - 1).max(0) * GAP_X;
     let total_h =
         PAD * 2 + row_heights.iter().sum::<i32>() + ((row_heights.len() as i32) - 1).max(0) * GAP_Y;
 
+    let mut layouts: Vec<CardLayout<'_>> = Vec::with_capacity(tables.len());
     let mut cur_y = PAD;
-    for (row_idx, row_h) in row_heights.iter().enumerate() {
+    for (row_idx, &row_h) in row_heights.iter().enumerate() {
         let start = row_idx * MAX_COLS_PER_ROW;
         let end = (start + MAX_COLS_PER_ROW).min(tables.len());
         for (col_idx, t_idx) in (start..end).enumerate() {
             let t = &tables[t_idx];
-            let x = PAD + (col_idx as i32) * (CARD_W + GAP_X);
+            let x = col_x[col_idx];
             let y = cur_y;
             let mut col_y = HashMap::new();
             for (ci, c) in t.columns.iter().enumerate() {
@@ -85,12 +136,14 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 );
             }
             layouts.push(CardLayout {
+                idx: t_idx,
                 table: t,
                 x,
                 y,
+                w: widths[t_idx],
                 h: heights[t_idx],
                 col_y,
-                indexes: std::mem::take(&mut resolved_idx_labels[t_idx]),
+                footers: std::mem::take(&mut footer_lists[t_idx]),
             });
         }
         cur_y += row_h + GAP_Y;
@@ -110,11 +163,12 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
     svg.push_str(
         r##"  <defs>
     <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
-      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.10"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/>
     </filter>
     <style>
       .bg { fill: #f8fafc; }
-      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .card-fill { fill: #ffffff; }
+      .card-stroke { fill: none; stroke: #cbd5e1; stroke-width: 1.25; }
       .header { fill: #1e293b; }
       .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
       .schema-tag { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
@@ -126,17 +180,27 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
       .footer-text { font: 400 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #334155; }
       .fk-line { fill: none; stroke: #0284c7; stroke-width: 1.75; }
       .fk-dot { fill: #0284c7; }
-      .fk-label { font: 500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
+      .fk-pill { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
+      .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
     </style>
-  </defs>
 "##,
     );
+
+    for card in &layouts {
+        let _ = writeln!(
+            svg,
+            "    <clipPath id=\"clip-card-{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"10\"/></clipPath>",
+            card.idx, card.x, card.y, card.w, card.h
+        );
+    }
+    svg.push_str("  </defs>\n");
     let _ = writeln!(
         svg,
         "  <rect class=\"bg\" x=\"0\" y=\"0\" width=\"{total_w}\" height=\"{total_h}\" rx=\"12\"/>"
     );
 
-    // Draw FK connector curves underneath table cards
+    // Draw FK connector curves underneath table cards; defer pill labels to render on top
+    let mut fk_labels: Vec<FkLabel> = Vec::new();
     for child in &layouts {
         for fk in &child.table.foreign_keys {
             let Some(&parent_idx) = by_name.get(fk.ref_table.as_str()) else {
@@ -151,31 +215,27 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 .get(parent_col)
                 .unwrap_or(&(parent.y + HEADER_H));
 
-            let (x1, x2, c1x, c2x) = if parent.x < child.x {
-                // Parent is to the left of child
+            let (x1, x2, c1x, c2x, lx, ly) = if parent.x < child.x {
                 let sx = child.x;
-                let tx = parent.x + CARD_W;
+                let tx = parent.x + parent.w;
                 let mid = (sx + tx) / 2;
-                (sx, tx, mid, mid)
+                (sx, tx, mid, mid, mid, (y1 + y2) / 2)
             } else if parent.x > child.x {
-                // Parent is to the right of child
-                let sx = child.x + CARD_W;
+                let sx = child.x + child.w;
                 let tx = parent.x;
                 let mid = (sx + tx) / 2;
-                (sx, tx, mid, mid)
+                (sx, tx, mid, mid, mid, (y1 + y2) / 2)
             } else {
-                // Same column (stacked vertically): route cleanly along the right edge
-                let sx = child.x + CARD_W;
-                let tx = parent.x + CARD_W;
-                (sx, tx, sx + 44, tx + 44)
+                let sx = child.x + child.w;
+                let tx = parent.x + parent.w;
+                (sx, tx, sx + 56, tx + 56, sx + 56, (y1 + y2) / 2)
             };
 
             let _ = writeln!(
                 svg,
                 "  <path class=\"fk-line\" d=\"M {x1} {y1} C {c1x} {y1}, {c2x} {y2}, {x2} {y2}\"/>"
             );
-            // Crow's foot on child (many) side, solid dot on parent (one) side
-            let cf_dir = if c1x < x1 { -8 } else { 8 };
+            let cf_dir = if c1x < x1 { -9 } else { 9 };
             let _ = writeln!(
                 svg,
                 "  <path class=\"fk-line\" d=\"M {} {} L {x1} {y1} L {} {}\"/>",
@@ -189,69 +249,59 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 "  <circle class=\"fk-dot\" cx=\"{x2}\" cy=\"{y2}\" r=\"3.5\"/>"
             );
 
-            let lx = (c1x + c2x) / 2;
-            let ly = (y1 + y2) / 2 - 6;
             let label = match fk.on_delete {
-                Some(act) => format!(
-                    "{} ({})",
-                    fk.columns.join(", "),
-                    act.as_sql().to_lowercase()
-                ),
-                None => fk.columns.join(", "),
+                Some(act) => format!("1:N · {}", act.as_sql().to_lowercase()),
+                None => "1:N".to_string(),
             };
-            let _ = writeln!(
-                svg,
-                "  <text class=\"fk-label\" x=\"{lx}\" y=\"{ly}\" text-anchor=\"middle\">{}</text>",
-                xml_escape(&label)
-            );
+            fk_labels.push(FkLabel {
+                x: lx,
+                y: ly,
+                text: label,
+            });
         }
     }
 
-    // Draw table cards
+    // Draw table cards with pixel-perfect rounded clipping
     for card in &layouts {
         let x = card.x;
         let y = card.y;
+        let w = card.w;
         let h = card.h;
+
         let _ = writeln!(svg, "  <g filter=\"url(#card-shadow)\">");
         let _ = writeln!(
             svg,
-            "    <rect class=\"card\" x=\"{x}\" y=\"{y}\" width=\"{CARD_W}\" height=\"{h}\" rx=\"10\"/>"
+            "    <rect class=\"card-fill\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"10\"/>"
         );
-        // Header rounded top
+        let _ = writeln!(svg, "    <g clip-path=\"url(#clip-card-{})\">", card.idx);
         let _ = writeln!(
             svg,
-            "    <path class=\"header\" d=\"M {} {y} h {} a 10 10 0 0 1 10 10 v {} h -{CARD_W} v -{} a 10 10 0 0 1 10 -10 z\"/>",
-            x + 10,
-            CARD_W - 20,
-            HEADER_H - 10,
-            HEADER_H - 10
+            "      <rect class=\"header\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{HEADER_H}\"/>"
         );
         let _ = writeln!(
             svg,
-            "    <text class=\"title\" x=\"{}\" y=\"{}\">{}</text>",
+            "      <text class=\"title\" x=\"{}\" y=\"{}\" dominant-baseline=\"central\">{}</text>",
             x + 14,
-            y + 24,
+            y + HEADER_H / 2,
             xml_escape(&card.table.name)
         );
         if let Some(schema) = &card.table.schema {
             let _ = writeln!(
                 svg,
-                "    <text class=\"schema-tag\" x=\"{}\" y=\"{}\" text-anchor=\"end\">{}</text>",
-                x + CARD_W - 14,
-                y + 23,
+                "      <text class=\"schema-tag\" x=\"{}\" y=\"{}\" text-anchor=\"end\" dominant-baseline=\"central\">{}</text>",
+                x + w - 14,
+                y + HEADER_H / 2,
                 xml_escape(schema)
             );
         }
 
-        // Column rows
         for (ci, col) in card.table.columns.iter().enumerate() {
             let ry = y + HEADER_H + (ci as i32) * ROW_H;
+            let cy = ry + ROW_H / 2;
             if ci % 2 == 1 {
                 let _ = writeln!(
                     svg,
-                    "    <rect class=\"row-alt\" x=\"{}\" y=\"{ry}\" width=\"{}\" height=\"{ROW_H}\"/>",
-                    x + 1,
-                    CARD_W - 2
+                    "      <rect class=\"row-alt\" x=\"{x}\" y=\"{ry}\" width=\"{w}\" height=\"{ROW_H}\"/>"
                 );
             }
 
@@ -260,12 +310,18 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 .foreign_keys
                 .iter()
                 .any(|fk| fk.columns.iter().any(|c| c == &col.name));
+            let is_temporal_pk_col = card
+                .table
+                .temporal_constraints
+                .iter()
+                .any(|tc| tc.is_primary_key && tc.columns.iter().any(|c| c == &col.name));
             let is_temporal_range = card
                 .table
                 .temporal_constraints
                 .iter()
                 .any(|tc| tc.range_column == col.name);
-            let badge: Option<(&str, &str, &str)> = if col.primary_key {
+
+            let badge: Option<(&str, &str, &str)> = if col.primary_key || is_temporal_pk_col {
                 Some(("PK", "#fef3c7", "#b45309"))
             } else if is_fk {
                 Some(("FK", "#e0f2fe", "#0369a1"))
@@ -280,25 +336,23 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
             };
 
             if let Some((tag, bg, fg)) = badge {
-                let bx = x + 10;
+                let bx = x + 12;
                 let by = ry + 6;
                 let _ = writeln!(
                     svg,
-                    "    <rect x=\"{bx}\" y=\"{by}\" width=\"26\" height=\"16\" rx=\"4\" fill=\"{bg}\"/>"
+                    "      <rect x=\"{bx}\" y=\"{by}\" width=\"28\" height=\"16\" rx=\"4\" fill=\"{bg}\"/>"
                 );
                 let _ = writeln!(
                     svg,
-                    "    <text class=\"badge-text\" x=\"{}\" y=\"{}\" text-anchor=\"middle\" fill=\"{fg}\">{tag}</text>",
-                    bx + 13,
-                    ry + 18
+                    "      <text class=\"badge-text\" x=\"{}\" y=\"{cy}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"{fg}\">{tag}</text>",
+                    bx + 14
                 );
             }
 
             let _ = writeln!(
                 svg,
-                "    <text class=\"col-name\" x=\"{}\" y=\"{}\">{}</text>",
-                x + 44,
-                ry + 18,
+                "      <text class=\"col-name\" x=\"{}\" y=\"{cy}\" dominant-baseline=\"central\">{}</text>",
+                x + 48,
                 xml_escape(&col.name)
             );
 
@@ -308,43 +362,60 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
             }
             let _ = writeln!(
                 svg,
-                "    <text class=\"col-type\" x=\"{}\" y=\"{}\" text-anchor=\"end\">{}</text>",
-                x + CARD_W - 12,
-                ry + 18,
+                "      <text class=\"col-type\" x=\"{}\" y=\"{cy}\" text-anchor=\"end\" dominant-baseline=\"central\">{}</text>",
+                x + w - 14,
                 xml_escape(&ty_str)
             );
         }
 
-        // Optional index footer
-        if !card.indexes.is_empty() {
+        if !card.footers.is_empty() {
             let fy = y + HEADER_H + (card.table.columns.len() as i32) * ROW_H;
             let fh = h - (fy - y);
             let _ = writeln!(
                 svg,
-                "    <path class=\"footer-bg\" d=\"M {} {fy} h {} v {} a 9 9 0 0 1 -9 9 h -{} a 9 9 0 0 1 -9 -9 z\"/>",
-                x + 1,
-                CARD_W - 2,
-                (fh - 10).max(0),
-                CARD_W - 20
+                "      <rect class=\"footer-bg\" x=\"{x}\" y=\"{fy}\" width=\"{w}\" height=\"{fh}\"/>"
             );
             let _ = writeln!(
                 svg,
-                "    <line x1=\"{}\" y1=\"{fy}\" x2=\"{}\" y2=\"{fy}\" stroke=\"#e2e8f0\" stroke-width=\"1\"/>",
-                x + 1,
-                x + CARD_W - 1
+                "      <line x1=\"{x}\" y1=\"{fy}\" x2=\"{}\" y2=\"{fy}\" stroke=\"#e2e8f0\" stroke-width=\"1\"/>",
+                x + w
             );
-            for (ii, label) in card.indexes.iter().enumerate() {
-                let ty = fy + 16 + (ii as i32) * FOOTER_LINE_H;
+            for (ii, label) in card.footers.iter().enumerate() {
+                let ty = fy + 7 + (ii as i32) * FOOTER_LINE_H + FOOTER_LINE_H / 2;
                 let _ = writeln!(
                     svg,
-                    "    <text class=\"footer-text\" x=\"{}\" y=\"{ty}\">{}</text>",
+                    "      <text class=\"footer-text\" x=\"{}\" y=\"{ty}\" dominant-baseline=\"central\">{}</text>",
                     x + 12,
                     xml_escape(label)
                 );
             }
         }
 
+        svg.push_str("    </g>\n");
+        let _ = writeln!(
+            svg,
+            "    <rect class=\"card-stroke\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"10\"/>"
+        );
         svg.push_str("  </g>\n");
+    }
+
+    // Draw crisp FK pill labels on top so they are never clipped by cards
+    for lbl in &fk_labels {
+        let pw = (lbl.text.len() as i32) * 6 + 18;
+        let ph = 18;
+        let px = lbl.x - pw / 2;
+        let py = lbl.y - ph / 2;
+        let _ = writeln!(
+            svg,
+            "  <rect class=\"fk-pill\" x=\"{px}\" y=\"{py}\" width=\"{pw}\" height=\"{ph}\" rx=\"9\"/>"
+        );
+        let _ = writeln!(
+            svg,
+            "  <text class=\"fk-label\" x=\"{}\" y=\"{}\" text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
+            lbl.x,
+            lbl.y,
+            xml_escape(&lbl.text)
+        );
     }
 
     svg.push_str("</svg>\n");
@@ -440,6 +511,7 @@ mod tests {
         assert!(svg.ends_with("</svg>\n"));
         assert!(svg.contains("NUMERIC(12, 2)"));
         assert!(svg.contains("idx_posts_author_id"));
-        assert!(svg.contains("author_id (cascade)"));
+        assert!(svg.contains("1:N · cascade"));
+        assert!(svg.contains("clip-card-0"));
     }
 }

@@ -8,10 +8,56 @@ Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, `Dec
 
 ![Schema ERD](./schema.svg)
 
-## Verified Queries, Round-Trips & PostgreSQL 18 Plans
+## Verified Queries & PostgreSQL 18 Plans
 
-| Spec | RTTs | Canonical SQL | PG 18 Plan (`enable_seqscan = off`) |
-| --- | :---: | --- | --- |
-| `posts_by_author` | **1** | `/* op:quickstart.posts_by_author */ SELECT "id", "author_id", "title", "published", "views" FROM "posts" WHERE "author_id" = $1 ORDER BY "views" DESC` | `Sort -> Bitmap Heap Scan on posts -> Bitmap Index Scan using idx_posts_author_id` |
-| `posts_by_ids` | **1** | `/* op:quickstart.posts_by_ids */ SELECT "id", "author_id", "title", "published", "views" FROM "posts" WHERE "id" = ANY($1)` | `Bitmap Heap Scan on posts -> Bitmap Index Scan using posts_pkey` |
-| `bulk_insert_posts` | **1** | `/* op:quickstart.bulk_insert_posts */ INSERT INTO "posts" ("author_id", "title", "published", "views") SELECT u.c0, u.c1, u.c2, u.c3 FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord) ORDER BY u.ord RETURNING "id", "author_id", "title", "published", "views"` | `ModifyTable on posts -> Subquery Scan -> Function Scan` |
+### `posts_by_author`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `Sort → Bitmap Heap Scan on posts → Bitmap Index Scan using idx_posts_author_id`
+
+```sql
+SELECT
+  "id",
+  "author_id",
+  "title",
+  "published",
+  "views"
+FROM "posts"
+WHERE "author_id" = $1
+ORDER BY "views" DESC
+
+/* op:quickstart.posts_by_author */
+```
+
+### `posts_by_ids`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on posts → Bitmap Index Scan using posts_pkey`
+
+```sql
+SELECT
+  "id",
+  "author_id",
+  "title",
+  "published",
+  "views"
+FROM "posts"
+WHERE "id" = ANY($1)
+
+/* op:quickstart.posts_by_ids */
+```
+
+### `bulk_insert_posts`
+
+- **Round-trips:** 1 RTT
+- **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on posts → Subquery Scan → Function Scan`
+
+```sql
+INSERT INTO "posts" ("author_id", "title", "published", "views")
+SELECT u.c0, u.c1, u.c2, u.c3
+FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
+ORDER BY u.ord
+RETURNING "id", "author_id", "title", "published", "views"
+
+/* op:quickstart.bulk_insert_posts */
+```

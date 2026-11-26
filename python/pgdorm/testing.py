@@ -96,8 +96,15 @@ def _format_value(val: Any, indent: int = 0) -> str:
     if isinstance(val, Trace):
         lines = [f"Trace(rtts={val.rtts}, statements={val.statement_count}, flushes=["]
         for ev in val.events:
-            stmts = ", ".join(repr(normalize_sql_for_docs(s.sql)) for s in ev.statements)
-            lines.append(f"{inner_pad}Wave(sync={ev.sync_count}, sql=[{stmts}]),")
+            lines.append(f"{inner_pad}Wave(sync={ev.sync_count}, sql=[")
+            for st in ev.statements:
+                norm = normalize_sql_for_docs(st.sql)
+                indented = "\n".join(
+                    f"{inner_pad}    {ln}" if ln else "" for ln in norm.splitlines()
+                )
+                lines.append(f"{inner_pad}  ---")
+                lines.append(indented)
+            lines.append(f"{inner_pad}]),")
         lines.append(f"{pad}])")
         return "\n".join(lines)
     if isinstance(val, list):
@@ -149,7 +156,6 @@ def render_scenario_readme(
     test_file: str,
     svg_file: str = "schema.svg",
 ) -> tuple[str, str]:
-    """Render `(readme_markdown, schema_svg)` with a pure-Rust SVG ERD + SQL/RTT/Plan table."""
     svg = to_svg_erd(*tables)
     lines = [
         f"# {title}",
@@ -162,16 +168,26 @@ def render_scenario_readme(
         "",
         f"![Schema ERD](./{svg_file})",
         "",
-        "## Verified Queries, Round-Trips & PostgreSQL 18 Plans",
+        "## Verified Queries & PostgreSQL 18 Plans",
         "",
-        "| Spec | RTTs | Canonical SQL | PG 18 Plan (`enable_seqscan = off`) |",
-        "| --- | :---: | --- | --- |",
     ]
     for rec in records:
-        sql_esc = normalize_sql_for_docs(rec.sql).replace("|", "\\|")
-        plan_esc = rec.plan_summary.replace("|", "\\|")
-        lines.append(f"| `{rec.test_name}` | **{rec.rtts}** | `{sql_esc}` | `{plan_esc}` |")
-    lines.append("")
+        rtt_label = "1 RTT" if rec.rtts == 1 else f"{rec.rtts} RTTs"
+        plan_pretty = rec.plan_summary.replace(" -> ", " → ")
+        sql_clean = normalize_sql_for_docs(rec.sql)
+        lines.extend(
+            [
+                f"### `{rec.test_name}`",
+                "",
+                f"- **Round-trips:** {rtt_label}",
+                f"- **PG 18 Plan (`enable_seqscan = off`):** `{plan_pretty}`",
+                "",
+                "```sql",
+                sql_clean,
+                "```",
+                "",
+            ]
+        )
     return "\n".join(lines), svg
 
 
