@@ -38,8 +38,32 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
     hist: list[pg.MigrationRecord] = await pg.migration_history(pool)
     steps: list[pg.MigrationStepRecord] = await pg.migration_steps(pool)
     events: list[pg.MigrationEventRecord] = await pg.migration_events(pool)
+    audit: list[pg.CliInvocationRecord] = await pg.cli_audit_log(pool)
+    links: list[pg.CliInvocationMigration] = await ro.all(pg.select(pg.CliInvocationMigration))
 
-    # Read-only pg_catalog ORM queries work cleanly on ReadPool too!
+    # Read-only pg_catalog ORM queries & typed pg.func() work cleanly on ReadPool too!
     namespaces: list[pg.PgNamespace] = await ro.all(pg.select(pg.PgNamespace))
     classes: list[pg.PgClass] = await ro.all(pg.select(pg.PgClass).join(pg.PgNamespace))
-    _ = (snap, report, rendered, synced, applied, hist, steps, events, namespaces, classes)
+    defs = await ro.all(
+        pg.select(pg.PgAttrdef).columns(
+            pg.PgAttrdef.adrelid,
+            pg.func("pg_catalog.pg_get_expr", pg.PgAttrdef.adbin, pg.PgAttrdef.adrelid),
+        )
+    )
+    async with pool.transaction() as tx:
+        await tx.advisory_xact_lock("pgdorm:typecheck")
+    _ = (
+        snap,
+        report,
+        rendered,
+        synced,
+        applied,
+        hist,
+        steps,
+        events,
+        audit,
+        links,
+        namespaces,
+        classes,
+        defs,
+    )

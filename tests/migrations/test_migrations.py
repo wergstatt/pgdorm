@@ -80,17 +80,15 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     )
     assert len(joined) == len(plan_v1.steps)
 
-    # Self-hosted `_pgdorm` schema is itself 0-op idempotent!
+    # Self-hosted `_pgdorm` schema is itself 0-op idempotent & introspects in 2 pipelined RTTs!
     await pg.ensure_pgdorm_schema(pg_db)
-    pgdorm_live = await pg.introspect_schema(
-        pg_db,
-        pg.PGDORM_SCHEMA,
-        type_tables=tuple(
-            (t.__pg_table__, f"{t.__pg_table__}_id")
-            for t in pg.PGDORM_LEDGER_TABLES
-            if t.__pg_is_type_table__
-        ),
-    )
+    async with pg_db.trace() as tr_introspect:
+        pgdorm_live = await pg.introspect_schema(
+            pg_db,
+            pg.PGDORM_SCHEMA,
+            type_tables=tuple(t for t in pg.PGDORM_LEDGER_TABLES if t.__pg_is_type_table__),
+        )
+    assert tr_introspect.rtts == 2
     pgdorm_desired = pg.snapshot_from_tables(*pg.PGDORM_LEDGER_TABLES, schema=pg.PGDORM_SCHEMA)
     # Ignore the 4 custom partial unique indexes on `_pgdorm.migration` when verifying table diff.
     self_ops = [

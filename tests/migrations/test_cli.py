@@ -3,6 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pgdorm as pg
 from pgdorm.testing import PgContainerInfo, TestDB
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -18,7 +19,7 @@ def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-async def test_cli_end_to_end_with_pyproject_tomllib(
+async def test_cli_end_to_end_and_full_audit_trail(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
     tmp_path: Path,
@@ -50,7 +51,7 @@ async def test_cli_end_to_end_with_pyproject_tomllib(
     assert res_render.returncode == 0, res_render.stderr
     assert "M_0001_CLI_INIT = pg.Migration(" in res_render.stdout
 
-    # 3. Sync via CLI (writes to fixed `_pgdorm` schema)
+    # 3. Sync via CLI (writes to fixed `_pgdorm` schema + links CliInvocationMigration)
     res_sync = _run_cli(*common, "--json", "sync", "--name", "cli_init")
     assert res_sync.returncode == 0, res_sync.stderr
     sync_data = json.loads(res_sync.stdout)
@@ -71,8 +72,66 @@ async def test_cli_end_to_end_with_pyproject_tomllib(
     res_drift_ok = _run_cli(*common, "drift")
     assert res_drift_ok.returncode == 0
 
-    # 5. Out-of-band DDL -> `drift` exits with code 2!
+    # 5. Out-of-band DDL -> `drift` exits with code 2 (outcome=DRIFTED), `sync` blocked (BLOCKED)!
     await pg_db.execute_raw(f'ALTER TABLE "{pg_db.schema}"."account" ADD COLUMN cli_rogue TEXT')
     res_drift_bad = _run_cli(*common, "--json", "drift")
     assert res_drift_bad.returncode == 2
     assert json.loads(res_drift_bad.stdout)["in_sync"] is False
+
+    res_sync_blocked = _run_cli(*common, "sync")
+    assert res_sync_blocked.returncode == 1
+
+    # 6. Verify FULL DB-encoded CLI audit log via `pgdorm audit --json` AND typed ORM queries!
+    res_audit = _run_cli(*common, "--json", "audit")
+    assert res_audit.returncode == 0, res_audit.stderr
+    audit_rows = json.loads(res_audit.stdout)
+    assert [r["command"] for r in audit_rows] == [
+        "plan",
+        "render",
+        "sync",
+        "status",
+        "history",
+        "drift",
+        "drift",
+        "sync",
+    ]
+    assert [r["outcome"] for r in audit_rows] == [
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "drifted",
+        "blocked",
+    ]
+    assert [r["exit_code"] for r in audit_rows] == [0, 0, 0, 0, 0, 0, 2, 1]
+
+    # Credentials in `--dsn` MUST be redacted everywhere in the DB audit log!
+    for row in audit_rows:
+        assert pg_info.password not in json.dumps(row["argv"])
+        assert "<redacted>" in row["argv"]
+
+    # Verify typed ORM query & junction link from `cli_invocation` -> `migration`!
+    orm_audit = await pg.cli_audit_log(pg_db)
+    assert len(orm_audit) == 8
+    assert all(isinstance(r, pg.CliInvocationRecord) for r in orm_audit)
+    assert orm_audit[2].cli_command_id is pg.CliCommandEnum.SYNC
+    assert orm_audit[2].cli_outcome_id is pg.CliOutcomeEnum.SUCCEEDED
+    assert orm_audit[6].cli_outcome_id is pg.CliOutcomeEnum.DRIFTED
+    assert orm_audit[7].cli_outcome_id is pg.CliOutcomeEnum.BLOCKED
+
+    linked = await pg_db.all(
+        pg.select(pg.CliInvocationMigration)
+        .columns(
+            pg.CliInvocationRecord.cli_command_id,
+            pg.MigrationRecord.version,
+            pg.MigrationRecord.migration_status_id,
+        )
+        .join(pg.CliInvocationRecord)
+        .join(pg.MigrationRecord)
+        .where(pg.CliInvocationRecord.target_schema == pg_db.schema)
+    )
+    assert len(linked) == 1
+    assert linked[0][0] == pg.CliCommandEnum.SYNC
+    assert linked[0][2] == pg.MigrationStatusEnum.APPLIED

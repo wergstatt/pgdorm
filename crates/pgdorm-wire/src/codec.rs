@@ -156,6 +156,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
         oid::BOOL_ARRAY
+        | 22 /* INT2VECTOR (uses identical 1D int2 array wire format) */
         | oid::INT2_ARRAY
         | oid::INT4_ARRAY
         | oid::INT8_ARRAY

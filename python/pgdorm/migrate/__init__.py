@@ -1,4 +1,5 @@
 from pgdorm.migrate._catalog import (
+    PgAttrdef,
     PgAttribute,
     PgClass,
     PgConstraint,
@@ -10,6 +11,7 @@ from pgdorm.migrate._cli import main as cli_main
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
 from pgdorm.migrate._ledger import (
+    cli_audit_log,
     ensure_pgdorm_schema,
     migration_events,
     migration_history,
@@ -19,6 +21,8 @@ from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
     CheckSnapshot,
     ChecksumMismatchError,
+    CliCommandEnum,
+    CliOutcomeEnum,
     ColumnSnapshot,
     DriftError,
     DriftItem,
@@ -89,6 +93,10 @@ from pgdorm.migrate._runner import (
 )
 from pgdorm.migrate._schema import (
     PGDORM_LEDGER_TABLES,
+    CliCommandType,
+    CliInvocationMigration,
+    CliInvocationRecord,
+    CliOutcomeType,
     HazardLevelType,
     LockModeType,
     MigrationEventRecord,
@@ -109,6 +117,12 @@ __all__ = [
     "AlterColumnType",
     "CheckSnapshot",
     "ChecksumMismatchError",
+    "CliCommandEnum",
+    "CliCommandType",
+    "CliInvocationMigration",
+    "CliInvocationRecord",
+    "CliOutcomeEnum",
+    "CliOutcomeType",
     "ColumnSnapshot",
     "CreateIndex",
     "CreateTable",
@@ -146,6 +160,7 @@ __all__ = [
     "MigrationStep",
     "MigrationStepRecord",
     "PartitionSnapshot",
+    "PgAttrdef",
     "PgAttribute",
     "PgClass",
     "PgConstraint",
@@ -170,6 +185,7 @@ __all__ = [
     "add_unique",
     "baseline_schema",
     "check_drift",
+    "cli_audit_log",
     "cli_main",
     "compile_plan",
     "create_index",

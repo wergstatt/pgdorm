@@ -32,6 +32,15 @@ class PgAttribute(Table, schema="pg_catalog", name="pg_attribute", read_only=Tru
     attgenerated: Col[str] = col()
 
 
+class PgAttrdef(Table, schema="pg_catalog", name="pg_attrdef", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_attrdef`."""
+
+    oid: Col[int] = pk()
+    adrelid: Col[int] = fk(PgClass.oid)
+    adnum: Col[Int2] = col()
+    adbin: Col[str] = col()
+
+
 class PgConstraint(Table, schema="pg_catalog", name="pg_constraint", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_constraint`."""
 
@@ -42,17 +51,23 @@ class PgConstraint(Table, schema="pg_catalog", name="pg_constraint", read_only=T
     contype: Col[str] = col()
     convalidated: Col[bool] = col()
     conindid: Col[int] = col()
+    conkey: Col[list[Int2] | None] = col(default=None)
+    confkey: Col[list[Int2] | None] = col(default=None)
+    confdeltype: Col[str] = col()
+    confdelsetcols: Col[list[Int2] | None] = col(default=None)
 
 
 class PgIndex(Table, schema="pg_catalog", name="pg_index", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_index`."""
 
-    indexrelid: Col[int] = pk()
+    indexrelid: Col[int] = fk(PgClass.oid)
     indrelid: Col[int] = fk(PgClass.oid)
     indnkeyatts: Col[Int2] = col()
     indisunique: Col[bool] = col()
     indisprimary: Col[bool] = col()
     indisvalid: Col[bool] = col()
+    indkey: Col[list[Int2]] = col()
+    indpred: Col[str | None] = col(default=None)
 
 
 class PgPartitionedTable(Table, schema="pg_catalog", name="pg_partitioned_table", read_only=True):
@@ -60,3 +75,4 @@ class PgPartitionedTable(Table, schema="pg_catalog", name="pg_partitioned_table"
 
     partrelid: Col[int] = pk()
     partstrat: Col[str] = col()
+    partattrs: Col[list[Int2]] = col()

@@ -302,6 +302,16 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     __slots__ = ()
 
+    async def advisory_xact_lock(self, key: str) -> None:
+        """Acquire a transaction-scoped PostgreSQL advisory lock (PgBouncer-safe)."""
+        compiled = RustCompiledQuery.compile_raw(
+            "SELECT pg_advisory_xact_lock(hashtext($1))",
+            [key],
+            ["text"],
+            cache_prepared=True,
+        )
+        await self._rust.execute_compiled(compiled)
+
     async def stage[T: Table](
         self,
         table: type[T],

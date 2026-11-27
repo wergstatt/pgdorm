@@ -649,6 +649,21 @@ def test_suite_imports_respect_public_api_and_strict_tree() -> None:
     assert not cycles, f"Circular imports detected in tests/: {cycles}"
 
 
+def test_migrate_subpackage_uses_zero_raw_sql_queries() -> None:
+    """Enforce that `python/pgdorm/migrate/` never calls `query_raw` or `compile_raw`."""
+    forbidden = frozenset({"query_raw", "compile_raw"})
+    hits: list[str] = []
+    for p in sorted((PKG_ROOT / "migrate").rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in forbidden:
+                hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} (.{node.attr})")
+    assert not hits, (
+        "python/pgdorm/migrate/ must use typed ORM queries (no query_raw/compile_raw):\n  "
+        + "\n  ".join(hits)
+    )
+
+
 def test_architecture_readme_and_svg_up_to_date(request: pytest.FixtureRequest) -> None:
     pkg_dag = _collect_pkg_dag()
     tests_internal, _ = _collect_tests_graph()

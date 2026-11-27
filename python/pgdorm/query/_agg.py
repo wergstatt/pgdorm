@@ -23,6 +23,11 @@ def _col_or_expr_to_rust(item: Col[Any] | Expr) -> RustExpr:
             return item._rust
 
 
+def func(name: str, *args: Any, pg_type: str | None = None) -> Expr:
+    """Call any PostgreSQL function with typed `Col`/`Expr`/parameter arguments."""
+    return make_func_expr(name, args, pg_type=pg_type)
+
+
 def tuple_(*cols: Col[Any]) -> Expr:
     """Build a PostgreSQL row-value tuple `(c1, c2)` for index-backed keyset pagination."""
     if len(cols) < 2:

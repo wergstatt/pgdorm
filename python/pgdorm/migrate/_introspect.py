@@ -1,8 +1,18 @@
-import json
 import re
+from collections import defaultdict
 from collections.abc import Sequence
+from enum import Enum
+from typing import Any
 
-from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.migrate._catalog import (
+    PgAttrdef,
+    PgAttribute,
+    PgClass,
+    PgConstraint,
+    PgIndex,
+    PgNamespace,
+    PgPartitionedTable,
+)
 from pgdorm.migrate._models import (
     CheckSnapshot,
     ColumnSnapshot,
@@ -18,219 +28,14 @@ from pgdorm.migrate._models import (
     normalize_sql_expr,
     quote_ident,
 )
+from pgdorm.query import func, select
 from pgdorm.runtime import Pool, Transaction
 from pgdorm.schema import Table
 
-_INTROSPECT_SQL = """
-WITH target_tables AS (
-    SELECT c.oid, c.relname, c.relkind
-    FROM pg_catalog.pg_class c
-    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = $1
-      AND c.relkind IN ('r', 'p')
-      AND NOT c.relispartition
-      AND NOT (c.relname = ANY($2))
-),
-cols AS (
-    SELECT
-        t.oid AS relid,
-        jsonb_agg(
-            jsonb_build_object(
-                'name', a.attname,
-                'pg_type', pg_catalog.format_type(a.atttypid, a.atttypmod),
-                'nullable', NOT a.attnotnull,
-                'not_null_constraint', nn.conname,
-                'not_null_validated', COALESCE(nn.convalidated, TRUE),
-                'primary_key', COALESCE(pk.is_pk, FALSE),
-                'identity', a.attidentity <> '',
-                'default_sql', CASE WHEN a.attgenerated = '' AND a.attidentity = ''
-                    THEN pg_catalog.pg_get_expr(ad.adbin, ad.adrelid)
-                    ELSE NULL END,
-                'generated_expr', CASE WHEN a.attgenerated <> ''
-                    THEN pg_catalog.pg_get_expr(ad.adbin, ad.adrelid)
-                    ELSE NULL END,
-                'generated_stored', a.attgenerated = 's'
-            ) ORDER BY a.attnum
-        ) AS columns_json
-    FROM target_tables t
-    JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid
-        AND a.attnum > 0 AND NOT a.attisdropped
-    LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
-    LEFT JOIN LATERAL (
-        SELECT c.conname, c.convalidated
-        FROM pg_catalog.pg_constraint c
-        WHERE c.conrelid = t.oid
-          AND c.contype = 'n'
-          AND c.conkey = ARRAY[a.attnum]
-        LIMIT 1
-    ) nn ON TRUE
-    LEFT JOIN LATERAL (
-        SELECT TRUE AS is_pk
-        FROM pg_catalog.pg_constraint c
-        WHERE c.conrelid = t.oid
-          AND c.contype = 'p'
-          AND a.attnum = ANY(c.conkey)
-        LIMIT 1
-    ) pk ON TRUE
-    GROUP BY t.oid
-),
-fks AS (
-    SELECT
-        c.conrelid AS relid,
-        jsonb_agg(
-            jsonb_build_object(
-                'name', c.conname,
-                'columns', (
-                    SELECT jsonb_agg(a.attname ORDER BY u.ord)
-                    FROM unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord)
-                    JOIN pg_catalog.pg_attribute a
-                      ON a.attrelid = c.conrelid AND a.attnum = u.attnum
-                ),
-                'ref_schema', rn.nspname,
-                'ref_table', rc.relname,
-                'ref_columns', (
-                    SELECT jsonb_agg(a.attname ORDER BY u.ord)
-                    FROM unnest(c.confkey) WITH ORDINALITY AS u(attnum, ord)
-                    JOIN pg_catalog.pg_attribute a
-                      ON a.attrelid = c.confrelid AND a.attnum = u.attnum
-                ),
-                'on_delete', CASE c.confdeltype
-                    WHEN 'a' THEN NULL
-                    WHEN 'r' THEN 'RESTRICT'
-                    WHEN 'c' THEN 'CASCADE'
-                    WHEN 'd' THEN 'SET DEFAULT'
-                    WHEN 'n' THEN CASE
-                        WHEN c.confdelsetcols IS NOT NULL
-                             AND array_length(c.confdelsetcols, 1) > 0
-                        THEN 'SET NULL (' || (
-                            SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY u.ord)
-                            FROM unnest(c.confdelsetcols) WITH ORDINALITY AS u(attnum, ord)
-                            JOIN pg_catalog.pg_attribute a
-                              ON a.attrelid = c.conrelid AND a.attnum = u.attnum
-                        ) || ')'
-                        ELSE 'SET NULL'
-                    END
-                END,
-                'validated', c.convalidated
-            ) ORDER BY c.conname
-        ) AS fks_json
-    FROM pg_catalog.pg_constraint c
-    JOIN target_tables t ON t.oid = c.conrelid
-    JOIN pg_catalog.pg_class rc ON rc.oid = c.confrelid
-    JOIN pg_catalog.pg_namespace rn ON rn.oid = rc.relnamespace
-    WHERE c.contype = 'f'
-    GROUP BY c.conrelid
-),
-uniques AS (
-    SELECT
-        c.conrelid AS relid,
-        jsonb_agg(
-            jsonb_build_object(
-                'name', c.conname,
-                'columns', (
-                    SELECT jsonb_agg(a.attname ORDER BY u.ord)
-                    FROM unnest(c.conkey) WITH ORDINALITY AS u(attnum, ord)
-                    JOIN pg_catalog.pg_attribute a
-                      ON a.attrelid = c.conrelid AND a.attnum = u.attnum
-                ),
-                'condef', pg_catalog.pg_get_constraintdef(c.oid),
-                'contype', c.contype::text
-            ) ORDER BY c.conname
-        ) AS uniq_json
-    FROM pg_catalog.pg_constraint c
-    JOIN target_tables t ON t.oid = c.conrelid
-    WHERE c.contype IN ('u', 'p')
-    GROUP BY c.conrelid
-),
-checks AS (
-    SELECT
-        c.conrelid AS relid,
-        jsonb_agg(
-            jsonb_build_object(
-                'name', c.conname,
-                'expr_sql', pg_catalog.pg_get_constraintdef(c.oid),
-                'validated', c.convalidated
-            ) ORDER BY c.conname
-        ) AS checks_json
-    FROM pg_catalog.pg_constraint c
-    JOIN target_tables t ON t.oid = c.conrelid
-    WHERE c.contype = 'c'
-    GROUP BY c.conrelid
-),
-idxs AS (
-    SELECT
-        pi.indrelid AS relid,
-        jsonb_agg(
-            jsonb_build_object(
-                'name', ic.relname,
-                'columns', COALESCE((
-                    SELECT jsonb_agg(a.attname ORDER BY u.ord)
-                    FROM unnest(pi.indkey::int2[]) WITH ORDINALITY AS u(attnum, ord)
-                    JOIN pg_catalog.pg_attribute a
-                      ON a.attrelid = pi.indrelid AND a.attnum = u.attnum
-                    WHERE u.attnum > 0 AND u.ord <= pi.indnkeyatts
-                ), '[]'::jsonb),
-                'unique', pi.indisunique,
-                'where_sql', pg_catalog.pg_get_expr(pi.indpred, pi.indrelid),
-                'valid', pi.indisvalid
-            ) ORDER BY ic.relname
-        ) AS idxs_json
-    FROM pg_catalog.pg_index pi
-    JOIN target_tables t ON t.oid = pi.indrelid
-    JOIN pg_catalog.pg_class ic ON ic.oid = pi.indexrelid
-    WHERE NOT pi.indisprimary
-      AND NOT EXISTS (
-          SELECT 1 FROM pg_catalog.pg_constraint pc
-          WHERE pc.conindid = pi.indexrelid
-      )
-    GROUP BY pi.indrelid
-),
-parts AS (
-    SELECT
-        pt.partrelid AS relid,
-        jsonb_build_object(
-            'strategy', CASE pt.partstrat
-                WHEN 'r' THEN 'RANGE'
-                WHEN 'l' THEN 'LIST'
-                WHEN 'h' THEN 'HASH'
-            END,
-            'columns', (
-                SELECT jsonb_agg(a.attname ORDER BY u.ord)
-                FROM unnest(pt.partattrs::int2[]) WITH ORDINALITY AS u(attnum, ord)
-                JOIN pg_catalog.pg_attribute a
-                  ON a.attrelid = pt.partrelid AND a.attnum = u.attnum
-                WHERE u.attnum > 0
-            )
-        ) AS part_json
-    FROM pg_catalog.pg_partitioned_table pt
-    JOIN target_tables t ON t.oid = pt.partrelid
-)
-SELECT COALESCE(
-    jsonb_object_agg(
-        t.relname,
-        jsonb_build_object(
-            'name', t.relname,
-            'columns', COALESCE(cols.columns_json, '[]'::jsonb),
-            'foreign_keys', COALESCE(fks.fks_json, '[]'::jsonb),
-            'uniq_and_pk', COALESCE(uniques.uniq_json, '[]'::jsonb),
-            'checks', COALESCE(checks.checks_json, '[]'::jsonb),
-            'indexes', COALESCE(idxs.idxs_json, '[]'::jsonb),
-            'partition_by', parts.part_json
-        )
-    ),
-    '{}'::jsonb
-)::text
-FROM target_tables t
-LEFT JOIN cols ON cols.relid = t.oid
-LEFT JOIN fks ON fks.relid = t.oid
-LEFT JOIN uniques ON uniques.relid = t.oid
-LEFT JOIN checks ON checks.relid = t.oid
-LEFT JOIN idxs ON idxs.relid = t.oid
-LEFT JOIN parts ON parts.relid = t.oid
-""".strip()
-
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
+_FALSE = False
+_PART_STRATEGIES: dict[str, str] = {"r": "RANGE", "l": "LIST", "h": "HASH"}
 
 
 def _strip_check_wrapper(condef: str) -> str:
@@ -261,6 +66,27 @@ def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | Non
             return f"SET NULL ({cols_sql})"
         return "SET NULL"
     return action.upper()
+
+
+def _decode_confdeltype(
+    code: str, setnull_attnums: Sequence[int] | None, col_by_attnum: dict[int, str]
+) -> str | None:
+    if code == "a":
+        return None
+    if code == "r":
+        return "RESTRICT"
+    if code == "c":
+        return "CASCADE"
+    if code == "d":
+        return "SET DEFAULT"
+    if code == "n":
+        if setnull_attnums:
+            names = ", ".join(
+                quote_ident(col_by_attnum[n]) for n in setnull_attnums if n in col_by_attnum
+            )
+            return f"SET NULL ({names})"
+        return "SET NULL"
+    return None
 
 
 def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
@@ -417,126 +243,323 @@ async def introspect_schema(
     schema: str,
     *,
     ignore_tables: frozenset[str] = frozenset(),
-    type_tables: Sequence[tuple[str, str]] = (),
+    type_tables: Sequence[type[Table]] = (),
 ) -> SchemaSnapshot:
-    """Introspect live PostgreSQL 18+ `pg_catalog` state for `schema` in 1 RTT."""
-    compiled = RustCompiledQuery.compile_raw(
-        _INTROSPECT_SQL,
-        [schema, sorted(ignore_tables)],
-        ["text", "text[]"],
-        cache_prepared=True,
+    """Introspect live PG 18+ `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries."""
+    rel_rows = await conn.all(
+        select(PgClass)
+        .join(PgNamespace)
+        .where(
+            (PgNamespace.nspname == schema)
+            & PgClass.relkind.in_any(["r", "p"])
+            & (PgClass.relispartition == _FALSE)
+        )
+        .order_by(PgClass.relname.asc())
     )
-    rows, _ = await conn._rust.execute_compiled(compiled)
-    raw_json = rows[0][0] if rows else "{}"
-    raw_tables: dict[str, dict[str, object]] = json.loads(raw_json) if raw_json else {}
+    target_rels = [r for r in rel_rows if r.relname not in ignore_tables]
+    if not target_rels:
+        return SchemaSnapshot(schema=schema, tables={})
+
+    table_oids = [r.oid for r in target_rels]
+    rel_name_by_oid: dict[int, tuple[str, str]] = {r.oid: (schema, r.relname) for r in target_rels}
+    present_names = {r.relname for r in target_rels}
+    idx_cls = PgClass.alias("idx_cls")
+
+    # Wave 2: fuse ALL pg_catalog reads + TypeTable seed reads into ONE pipelined RTT!
+    seed_handles: list[tuple[str, str, Any]] = []
+    async with conn.pipeline() as pipe:
+        h_attrs = pipe.add(
+            select(PgAttribute)
+            .columns(
+                PgAttribute.attrelid,
+                PgAttribute.attnum,
+                PgAttribute.attname,
+                func("pg_catalog.format_type", PgAttribute.atttypid, PgAttribute.atttypmod),
+                PgAttribute.attnotnull,
+                PgAttribute.attidentity,
+                PgAttribute.attgenerated,
+            )
+            .where(
+                PgAttribute.attrelid.in_any(table_oids)
+                & (PgAttribute.attnum > 0)
+                & (PgAttribute.attisdropped == _FALSE)
+            )
+            .order_by(PgAttribute.attrelid.asc(), PgAttribute.attnum.asc())
+        )
+        h_defs = pipe.add(
+            select(PgAttrdef)
+            .columns(
+                PgAttrdef.adrelid,
+                PgAttrdef.adnum,
+                func("pg_catalog.pg_get_expr", PgAttrdef.adbin, PgAttrdef.adrelid),
+            )
+            .where(PgAttrdef.adrelid.in_any(table_oids))
+        )
+        h_cons = pipe.add(
+            select(PgConstraint)
+            .columns(
+                PgConstraint.conrelid,
+                PgConstraint.conname,
+                PgConstraint.contype,
+                PgConstraint.convalidated,
+                PgConstraint.conkey,
+                PgConstraint.confrelid,
+                PgConstraint.confkey,
+                PgConstraint.confdeltype,
+                PgConstraint.confdelsetcols,
+                PgConstraint.conindid,
+                func("pg_catalog.pg_get_constraintdef", PgConstraint.oid),
+            )
+            .where(
+                PgConstraint.conrelid.in_any(table_oids)
+                & PgConstraint.contype.in_any(["p", "f", "u", "c", "n"])
+            )
+            .order_by(PgConstraint.conname.asc())
+        )
+        h_idxs = pipe.add(
+            select(PgIndex)
+            .columns(
+                PgIndex.indrelid,
+                PgIndex.indexrelid,
+                idx_cls.relname,
+                PgIndex.indkey,
+                PgIndex.indnkeyatts,
+                PgIndex.indisunique,
+                PgIndex.indisprimary,
+                PgIndex.indisvalid,
+                func("pg_catalog.pg_get_expr", PgIndex.indpred, PgIndex.indrelid),
+            )
+            .join(idx_cls, on=PgIndex.indexrelid)
+            .where(PgIndex.indrelid.in_any(table_oids) & (PgIndex.indisprimary == _FALSE))
+            .order_by(idx_cls.relname.asc())
+        )
+        h_parts = pipe.add(
+            select(PgPartitionedTable)
+            .columns(
+                PgPartitionedTable.partrelid,
+                PgPartitionedTable.partstrat,
+                PgPartitionedTable.partattrs,
+            )
+            .where(PgPartitionedTable.partrelid.in_any(table_oids))
+        )
+        for tbl in type_tables:
+            if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
+                pk_name = f"{tbl.__pg_table__}_id"
+                pk_col = tbl.__pg_columns__[pk_name]
+                seed_handles.append(
+                    (tbl.__pg_table__, pk_name, pipe.add(select(tbl).order_by(pk_col.asc())))
+                )
+
+    attr_rows = h_attrs.all()
+    def_map: dict[tuple[int, int], str] = {
+        (int(relid), int(attnum)): str(expr) for relid, attnum, expr in h_defs.all()
+    }
+    con_rows = h_cons.all()
+    idx_rows = h_idxs.all()
+    part_rows = h_parts.all()
+
+    # Build attnum -> attname map for local tables.
+    attname_by_rel: dict[int, dict[int, str]] = defaultdict(dict)
+    attrs_by_rel: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    for row in attr_rows:
+        relid, attnum, attname = int(row[0]), int(row[1]), str(row[2])
+        attname_by_rel[relid][attnum] = attname
+        attrs_by_rel[relid].append(row)
+
+    # Resolve any cross-schema FK targets in 1 optional pipelined wave (0 RTTs if same-schema!).
+    ext_ref_oids = sorted(
+        {
+            int(row[5])
+            for row in con_rows
+            if row[2] == "f" and int(row[5]) > 0 and int(row[5]) not in rel_name_by_oid
+        }
+    )
+    if ext_ref_oids:
+        async with conn.pipeline() as ext_pipe:
+            h_ext_rels = ext_pipe.add(
+                select(PgClass)
+                .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname)
+                .join(PgNamespace)
+                .where(PgClass.oid.in_any(ext_ref_oids))
+            )
+            h_ext_attrs = ext_pipe.add(
+                select(PgAttribute)
+                .columns(PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attname)
+                .where(
+                    PgAttribute.attrelid.in_any(ext_ref_oids)
+                    & (PgAttribute.attnum > 0)
+                    & (PgAttribute.attisdropped == _FALSE)
+                )
+            )
+        for oid_val, nsp, rname in h_ext_rels.all():
+            rel_name_by_oid[int(oid_val)] = (str(nsp), str(rname))
+        for relid, attnum, attname in h_ext_attrs.all():
+            attname_by_rel[int(relid)][int(attnum)] = str(attname)
+
+    # Group constraints, constraint-backing index OIDs, indexes, partitions, and seeds.
+    pk_attnums: dict[int, set[int]] = defaultdict(set)
+    nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
+    cons_by_rel: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    constraint_index_oids: set[int] = set()
+
+    for row in con_rows:
+        relid = int(row[0])
+        conname = str(row[1])
+        contype = str(row[2])
+        convalidated = bool(row[3])
+        conkey = list(row[4] or ())
+        conindid = int(row[9])
+        if conindid > 0:
+            constraint_index_oids.add(conindid)
+        if contype == "p":
+            pk_attnums[relid].update(int(n) for n in conkey)
+        elif contype == "n" and len(conkey) == 1:
+            nn_by_col[(relid, int(conkey[0]))] = (conname, convalidated)
+        cons_by_rel[relid].append(row)
+
+    idxs_by_rel: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    for row in idx_rows:
+        if int(row[1]) not in constraint_index_oids:
+            idxs_by_rel[int(row[0])].append(row)
+
+    part_by_rel: dict[int, tuple[str, list[int]]] = {
+        int(relid): (str(strat), [int(n) for n in (attrs or ())])
+        for relid, strat, attrs in part_rows
+    }
 
     live_seeds: dict[str, tuple[tuple[str, str], ...]] = {}
-    for tname, pk_col in type_tables:
-        if tname in raw_tables:
-            seed_rows = await conn.query_raw(
-                f"SELECT {quote_ident(pk_col)}::text, code "
-                f"FROM {quote_ident(schema)}.{quote_ident(tname)} "
-                f"ORDER BY {quote_ident(pk_col)}"
-            )
-            live_seeds[tname] = tuple(sorted((str(r[0]), str(r[1])) for r in seed_rows))
+    for tname, pk_name, handle in seed_handles:
+        pairs: list[tuple[str, str]] = []
+        for inst in handle.all():
+            raw_pk = getattr(inst, pk_name)
+            pk_str = str(raw_pk.value) if isinstance(raw_pk, Enum) else str(raw_pk)
+            pairs.append((pk_str, str(inst.code)))
+        live_seeds[tname] = tuple(sorted(pairs))
 
+    # Assemble canonical TableSnapshots in pure Python.
     tables: dict[str, TableSnapshot] = {}
-    for tname, tdata in sorted(raw_tables.items()):
-        cols_raw = tdata.get("columns", [])
-        assert isinstance(cols_raw, list)
-        cols = tuple(
-            ColumnSnapshot(
-                name=str(c["name"]),
-                pg_type=normalize_pg_type(str(c["pg_type"])),
-                nullable=bool(c["nullable"]),
-                not_null_constraint=c.get("not_null_constraint"),
-                not_null_validated=bool(c.get("not_null_validated", True)),
-                primary_key=bool(c.get("primary_key", False)),
-                identity=bool(c.get("identity", False)),
-                default_sql=normalize_sql_expr(c.get("default_sql")),
-                generated_expr=normalize_sql_expr(c.get("generated_expr")),
-                generated_stored=bool(c.get("generated_stored", False)),
-            )
-            for c in cols_raw
-        )
+    for rel in target_rels:
+        relid = rel.oid
+        col_map = attname_by_rel[relid]
 
-        fks_raw = tdata.get("foreign_keys", [])
-        assert isinstance(fks_raw, list)
-        fks = tuple(
-            FkSnapshot(
-                name=str(f["name"]),
-                columns=tuple(f["columns"]),
-                ref_schema=f.get("ref_schema"),
-                ref_table=str(f["ref_table"]),
-                ref_columns=tuple(f["ref_columns"]),
-                on_delete=f.get("on_delete"),
-                validated=bool(f.get("validated", True)),
+        cols: list[ColumnSnapshot] = []
+        for _, attnum, attname, fmt_type, attnotnull, attidentity, attgenerated in attrs_by_rel[
+            relid
+        ]:
+            attnum_i = int(attnum)
+            is_gen = bool(attgenerated)
+            is_id = bool(attidentity)
+            expr_raw = def_map.get((relid, attnum_i))
+            nn_info = nn_by_col.get((relid, attnum_i))
+            cols.append(
+                ColumnSnapshot(
+                    name=str(attname),
+                    pg_type=normalize_pg_type(str(fmt_type)),
+                    nullable=not bool(attnotnull),
+                    not_null_constraint=nn_info[0] if nn_info else None,
+                    not_null_validated=nn_info[1] if nn_info else True,
+                    primary_key=attnum_i in pk_attnums[relid],
+                    identity=is_id,
+                    default_sql=(
+                        normalize_sql_expr(expr_raw) if (not is_gen and not is_id) else None
+                    ),
+                    generated_expr=normalize_sql_expr(expr_raw) if is_gen else None,
+                    generated_stored=(attgenerated == "s"),
+                )
             )
-            for f in fks_raw
-        )
 
+        fks: list[FkSnapshot] = []
         uniques: list[UniqueSnapshot] = []
         temporals: list[TemporalSnapshot] = []
-        upk_raw = tdata.get("uniq_and_pk", [])
-        assert isinstance(upk_raw, list)
-        for u in upk_raw:
-            condef = str(u.get("condef", ""))
-            ucols = tuple(u["columns"])
-            if _WITHOUT_OVERLAPS_RE.search(condef) and ucols:
-                temporals.append(
-                    TemporalSnapshot(
-                        name=str(u["name"]),
-                        columns=ucols[:-1],
-                        range_column=ucols[-1],
-                        is_primary_key=u.get("contype") == "p",
+        checks: list[CheckSnapshot] = []
+
+        for (
+            _,
+            conname,
+            contype,
+            convalidated,
+            conkey,
+            confrelid,
+            confkey,
+            confdeltype,
+            confdelsetcols,
+            _,
+            condef,
+        ) in cons_by_rel[relid]:
+            key_cols = tuple(col_map[int(n)] for n in (conkey or ()) if int(n) in col_map)
+            if contype == "f":
+                ref_oid = int(confrelid)
+                ref_schema, ref_table = rel_name_by_oid[ref_oid]
+                ref_col_map = attname_by_rel[ref_oid]
+                ref_cols = tuple(
+                    ref_col_map[int(n)] for n in (confkey or ()) if int(n) in ref_col_map
+                )
+                fks.append(
+                    FkSnapshot(
+                        name=str(conname),
+                        columns=key_cols,
+                        ref_schema=ref_schema,
+                        ref_table=ref_table,
+                        ref_columns=ref_cols,
+                        on_delete=_decode_confdeltype(str(confdeltype), confdelsetcols, col_map),
+                        validated=bool(convalidated),
                     )
                 )
-            elif u.get("contype") == "u":
-                uniques.append(UniqueSnapshot(name=str(u["name"]), columns=ucols))
+            elif contype in ("u", "p"):
+                if _WITHOUT_OVERLAPS_RE.search(str(condef)) and key_cols:
+                    temporals.append(
+                        TemporalSnapshot(
+                            name=str(conname),
+                            columns=key_cols[:-1],
+                            range_column=key_cols[-1],
+                            is_primary_key=(contype == "p"),
+                        )
+                    )
+                elif contype == "u":
+                    uniques.append(UniqueSnapshot(name=str(conname), columns=key_cols))
+            elif contype == "c":
+                checks.append(
+                    CheckSnapshot(
+                        name=str(conname),
+                        expr_sql=_strip_check_wrapper(str(condef)),
+                        validated=bool(convalidated),
+                    )
+                )
 
-        checks_raw = tdata.get("checks", [])
-        assert isinstance(checks_raw, list)
-        checks = tuple(
-            CheckSnapshot(
-                name=str(c["name"]),
-                expr_sql=_strip_check_wrapper(str(c["expr_sql"])),
-                validated=bool(c.get("validated", True)),
+        indexes: list[IndexSnapshot] = []
+        for _, _, iname, indkey, indnkeyatts, indisunique, _, indisvalid, indpred in idxs_by_rel[
+            relid
+        ]:
+            key_attnums = list(indkey or ())[: int(indnkeyatts)]
+            icols = tuple(col_map[int(n)] for n in key_attnums if int(n) > 0 and int(n) in col_map)
+            indexes.append(
+                IndexSnapshot(
+                    name=str(iname),
+                    columns=icols,
+                    unique=bool(indisunique),
+                    where_sql=normalize_sql_expr(indpred),
+                    valid=bool(indisvalid),
+                )
             )
-            for c in checks_raw
-        )
 
-        idxs_raw = tdata.get("indexes", [])
-        assert isinstance(idxs_raw, list)
-        idxs = tuple(
-            IndexSnapshot(
-                name=str(i["name"]),
-                columns=tuple(i["columns"]),
-                unique=bool(i.get("unique", False)),
-                where_sql=normalize_sql_expr(i.get("where_sql")),
-                valid=bool(i.get("valid", True)),
+        part_spec: PartitionSnapshot | None = None
+        if relid in part_by_rel:
+            pstrat, pattrs = part_by_rel[relid]
+            pcols = tuple(col_map[n] for n in pattrs if n > 0 and n in col_map)
+            part_spec = PartitionSnapshot(
+                strategy=_PART_STRATEGIES.get(pstrat, pstrat.upper()),
+                columns=pcols,
             )
-            for i in idxs_raw
-        )
 
-        part_raw = tdata.get("partition_by")
-        part = (
-            PartitionSnapshot(
-                strategy=str(part_raw["strategy"]).upper(),
-                columns=tuple(part_raw["columns"]),
-            )
-            if isinstance(part_raw, dict)
-            else None
-        )
-
-        tables[tname] = TableSnapshot(
-            name=tname,
-            columns=cols,
-            foreign_keys=fks,
+        tables[rel.relname] = TableSnapshot(
+            name=rel.relname,
+            columns=tuple(cols),
+            foreign_keys=tuple(sorted(fks, key=lambda f: f.name)),
             unique_constraints=tuple(sorted(uniques, key=lambda u: u.name)),
-            checks=checks,
+            checks=tuple(sorted(checks, key=lambda c: c.name)),
             temporal_constraints=tuple(sorted(temporals, key=lambda t: t.name)),
-            indexes=idxs,
-            partition_by=part,
-            type_seeds=live_seeds.get(tname, ()),
+            indexes=tuple(sorted(indexes, key=lambda i: i.name)),
+            partition_by=part_spec,
+            type_seeds=live_seeds.get(rel.relname, ()),
         )
     return SchemaSnapshot(schema=schema, tables=tables)
