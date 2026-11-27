@@ -215,8 +215,8 @@
   <rect class="panel" x="24" y="620" width="972" height="846" rx="10"/>
   <path class="panel-hdr" d="M 34 620 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="637" dominant-baseline="central">tests/ — Strict Import Tree (public API + local/ancestor only)</text>
-  <text class="panel-sub" x="982" y="637" text-anchor="end" dominant-baseline="central">23 scopes · 65 modules · 0 cross-branch edges</text>
-  <rect class="tcard" x="24" y="664" width="228" height="130" rx="7"/>
+  <text class="panel-sub" x="982" y="637" text-anchor="end" dominant-baseline="central">24 scopes · 68 modules · 0 cross-branch edges</text>
+  <rect class="tcard" x="24" y="664" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 31 664 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="34" y="678" dominant-baseline="central">tests (root)</text>
   <rect x="32" y="698" width="26" height="14" rx="3" fill="#f1f5f9"/>
@@ -227,10 +227,7 @@
   <text class="tfile" x="64" y="727" dominant-baseline="central">test_architecture</text>
   <rect x="32" y="742" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="45" y="749" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="749" dominant-baseline="central">test_contracts</text>
-  <rect x="32" y="764" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="45" y="771" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="771" dominant-baseline="central">test_smoke</text>
+  <text class="tfile" x="64" y="749" dominant-baseline="central">test_smoke</text>
   <rect class="tcard" x="272" y="664" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 279 664 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="282" y="678" dominant-baseline="central">arrow</text>
@@ -261,223 +258,238 @@
   <rect x="776" y="720" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="789" y="727" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
   <text class="tfile" x="808" y="727" dominant-baseline="central">test_pg18 → schema</text>
-  <rect class="tcard" x="24" y="812" width="228" height="86" rx="7"/>
-  <path class="tcard-hdr" d="M 31 812 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="34" y="826" dominant-baseline="central">features.pg19</text>
-  <rect x="32" y="846" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="45" y="853" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="64" y="853" dominant-baseline="central">schema</text>
-  <rect x="32" y="868" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="45" y="875" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="875" dominant-baseline="central">test_pg19 → schema</text>
-  <rect class="tcard" x="272" y="812" width="228" height="130" rx="7"/>
-  <path class="tcard-hdr" d="M 279 812 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="282" y="826" dominant-baseline="central">migrations</text>
-  <rect x="280" y="846" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="293" y="853" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="312" y="853" dominant-baseline="central">schema</text>
+  <rect class="tcard" x="24" y="790" width="228" height="86" rx="7"/>
+  <path class="tcard-hdr" d="M 31 790 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="34" y="804" dominant-baseline="central">features.pg19</text>
+  <rect x="32" y="824" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="45" y="831" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="64" y="831" dominant-baseline="central">schema</text>
+  <rect x="32" y="846" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="45" y="853" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="64" y="853" dominant-baseline="central">test_pg19 → schema</text>
+  <rect class="tcard" x="272" y="790" width="228" height="130" rx="7"/>
+  <path class="tcard-hdr" d="M 279 790 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="282" y="804" dominant-baseline="central">migrations</text>
+  <rect x="280" y="824" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="293" y="831" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="312" y="831" dominant-baseline="central">schema</text>
+  <rect x="280" y="846" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="853" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="853" dominant-baseline="central">test_cli → schema</text>
   <rect x="280" y="868" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="875" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="875" dominant-baseline="central">test_cli → schema</text>
-  <rect x="280" y="890" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="293" y="897" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="897" dominant-baseline="central">test_migrations → schema</text>
-  <rect x="280" y="912" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="293" y="919" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="312" y="919" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="520" y="812" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 527 812 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="530" y="826" dominant-baseline="central">models.grid</text>
-  <rect x="528" y="846" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="541" y="853" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="560" y="853" dominant-baseline="central">schema</text>
-  <rect x="528" y="868" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="541" y="875" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="560" y="875" dominant-baseline="central">test_grid → schema</text>
-  <rect x="528" y="890" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="541" y="897" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="560" y="897" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="768" y="812" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 775 812 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="778" y="826" dominant-baseline="central">models.inheritance</text>
-  <rect x="776" y="846" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="789" y="853" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="808" y="853" dominant-baseline="central">schema</text>
-  <rect x="776" y="868" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="789" y="875" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="808" y="875" dominant-baseline="central">test_inheritance → schema</text>
-  <rect x="776" y="890" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="789" y="897" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="808" y="897" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="24" y="960" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 31 960 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="34" y="974" dominant-baseline="central">models.mixins</text>
-  <rect x="32" y="994" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="45" y="1001" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="64" y="1001" dominant-baseline="central">schema</text>
-  <rect x="32" y="1016" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="45" y="1023" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="1023" dominant-baseline="central">test_mixins → schema</text>
-  <rect x="32" y="1038" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="45" y="1045" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="64" y="1045" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="272" y="960" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 279 960 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="282" y="974" dominant-baseline="central">models.partitioning</text>
-  <rect x="280" y="994" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="293" y="1001" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="312" y="1001" dominant-baseline="central">schema</text>
-  <rect x="280" y="1016" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="293" y="1023" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1023" dominant-baseline="central">test_partitioning → schema</text>
-  <rect x="280" y="1038" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="293" y="1045" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="312" y="1045" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="520" y="960" width="228" height="86" rx="7"/>
-  <path class="tcard-hdr" d="M 527 960 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="530" y="974" dominant-baseline="central">pgbouncer</text>
-  <rect x="528" y="994" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="541" y="1001" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="560" y="1001" dominant-baseline="central">schema</text>
-  <rect x="528" y="1016" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="541" y="1023" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="560" y="1023" dominant-baseline="central">test_pgbouncer → schema</text>
-  <rect class="tcard" x="768" y="960" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 775 960 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="778" y="974" dominant-baseline="central">pipelining</text>
-  <rect x="776" y="994" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="789" y="1001" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="808" y="1001" dominant-baseline="central">schema</text>
-  <rect x="776" y="1016" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="789" y="1023" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="808" y="1023" dominant-baseline="central">test_pipelining → schema</text>
-  <rect x="776" y="1038" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="789" y="1045" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="808" y="1045" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="24" y="1086" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 31 1086 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="34" y="1100" dominant-baseline="central">quickstart</text>
-  <rect x="32" y="1120" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="45" y="1127" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="64" y="1127" dominant-baseline="central">schema</text>
-  <rect x="32" y="1142" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="45" y="1149" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="1149" dominant-baseline="central">test_quickstart → schema</text>
-  <rect x="32" y="1164" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="45" y="1171" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="64" y="1171" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="272" y="1086" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 279 1086 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="282" y="1100" dominant-baseline="central">readonly</text>
-  <rect x="280" y="1120" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="293" y="1127" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="312" y="1127" dominant-baseline="central">schema</text>
-  <rect x="280" y="1142" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="293" y="1149" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1149" dominant-baseline="central">test_readonly → schema</text>
-  <rect x="280" y="1164" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="293" y="1171" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="312" y="1171" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="520" y="1086" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 527 1086 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="530" y="1100" dominant-baseline="central">relations.composite</text>
-  <rect x="528" y="1120" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="541" y="1127" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="560" y="1127" dominant-baseline="central">schema</text>
-  <rect x="528" y="1142" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="541" y="1149" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="560" y="1149" dominant-baseline="central">test_composite → schema</text>
-  <rect x="528" y="1164" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="541" y="1171" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="560" y="1171" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="768" y="1086" width="228" height="86" rx="7"/>
-  <path class="tcard-hdr" d="M 775 1086 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="778" y="1100" dominant-baseline="central">relations.links</text>
-  <rect x="776" y="1120" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="789" y="1127" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="808" y="1127" dominant-baseline="central">schema</text>
-  <rect x="776" y="1142" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="789" y="1149" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="808" y="1149" dominant-baseline="central">test_links → schema</text>
-  <rect class="tcard" x="24" y="1212" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 31 1212 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="34" y="1226" dominant-baseline="central">sql.analytics</text>
-  <rect x="32" y="1246" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="45" y="1253" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="64" y="1253" dominant-baseline="central">schema</text>
-  <rect x="32" y="1268" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="45" y="1275" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="1275" dominant-baseline="central">test_analytics → schema</text>
-  <rect x="32" y="1290" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="45" y="1297" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="64" y="1297" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="272" y="1212" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 279 1212 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="282" y="1226" dominant-baseline="central">sql.graph</text>
-  <rect x="280" y="1246" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="293" y="1253" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="312" y="1253" dominant-baseline="central">schema</text>
-  <rect x="280" y="1268" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="293" y="1275" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1275" dominant-baseline="central">test_graph → schema</text>
-  <rect x="280" y="1290" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="293" y="1297" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="312" y="1297" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="520" y="1212" width="228" height="86" rx="7"/>
-  <path class="tcard-hdr" d="M 527 1212 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="530" y="1226" dominant-baseline="central">sql.listen</text>
-  <rect x="528" y="1246" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="541" y="1253" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="560" y="1253" dominant-baseline="central">schema</text>
-  <rect x="528" y="1268" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="541" y="1275" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="560" y="1275" dominant-baseline="central">test_listen → schema</text>
-  <rect class="tcard" x="768" y="1212" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 775 1212 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="778" y="1226" dominant-baseline="central">staging</text>
-  <rect x="776" y="1246" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="789" y="1253" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="808" y="1253" dominant-baseline="central">schema</text>
-  <rect x="776" y="1268" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="789" y="1275" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="808" y="1275" dominant-baseline="central">test_staging → schema</text>
-  <rect x="776" y="1290" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="789" y="1297" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="808" y="1297" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="24" y="1338" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 31 1338 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="34" y="1352" dominant-baseline="central">telemetry</text>
-  <rect x="32" y="1372" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="45" y="1379" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="64" y="1379" dominant-baseline="central">schema</text>
-  <rect x="32" y="1394" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="45" y="1401" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="1401" dominant-baseline="central">test_telemetry → schema</text>
-  <rect x="32" y="1416" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="45" y="1423" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="64" y="1423" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="272" y="1338" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 279 1338 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="282" y="1352" dominant-baseline="central">web</text>
-  <rect x="280" y="1372" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="293" y="1379" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="312" y="1379" dominant-baseline="central">schema</text>
+  <text class="tfile" x="312" y="875" dominant-baseline="central">test_migrations → schema</text>
+  <rect x="280" y="890" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="293" y="897" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="312" y="897" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="520" y="790" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 527 790 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="530" y="804" dominant-baseline="central">models.grid</text>
+  <rect x="528" y="824" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="541" y="831" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="560" y="831" dominant-baseline="central">schema</text>
+  <rect x="528" y="846" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="541" y="853" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="560" y="853" dominant-baseline="central">test_grid → schema</text>
+  <rect x="528" y="868" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="541" y="875" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="560" y="875" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="768" y="790" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 775 790 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="778" y="804" dominant-baseline="central">models.inheritance</text>
+  <rect x="776" y="824" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="789" y="831" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="808" y="831" dominant-baseline="central">schema</text>
+  <rect x="776" y="846" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="789" y="853" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="808" y="853" dominant-baseline="central">test_inheritance → schema</text>
+  <rect x="776" y="868" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="789" y="875" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="808" y="875" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="24" y="938" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 31 938 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="34" y="952" dominant-baseline="central">models.mixins</text>
+  <rect x="32" y="972" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="45" y="979" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="64" y="979" dominant-baseline="central">schema</text>
+  <rect x="32" y="994" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="45" y="1001" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="64" y="1001" dominant-baseline="central">test_mixins → schema</text>
+  <rect x="32" y="1016" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="45" y="1023" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="64" y="1023" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="272" y="938" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 279 938 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="282" y="952" dominant-baseline="central">models.partitioning</text>
+  <rect x="280" y="972" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="293" y="979" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="312" y="979" dominant-baseline="central">schema</text>
+  <rect x="280" y="994" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1001" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1001" dominant-baseline="central">test_partitioning → schema</text>
+  <rect x="280" y="1016" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="293" y="1023" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="312" y="1023" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="520" y="938" width="228" height="86" rx="7"/>
+  <path class="tcard-hdr" d="M 527 938 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="530" y="952" dominant-baseline="central">pgbouncer</text>
+  <rect x="528" y="972" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="541" y="979" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="560" y="979" dominant-baseline="central">schema</text>
+  <rect x="528" y="994" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="541" y="1001" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="560" y="1001" dominant-baseline="central">test_pgbouncer → schema</text>
+  <rect class="tcard" x="768" y="938" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 775 938 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="778" y="952" dominant-baseline="central">pipelining</text>
+  <rect x="776" y="972" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="789" y="979" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="808" y="979" dominant-baseline="central">schema</text>
+  <rect x="776" y="994" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="789" y="1001" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="808" y="1001" dominant-baseline="central">test_pipelining → schema</text>
+  <rect x="776" y="1016" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="789" y="1023" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="808" y="1023" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="24" y="1064" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 31 1064 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="34" y="1078" dominant-baseline="central">quickstart</text>
+  <rect x="32" y="1098" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="45" y="1105" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="64" y="1105" dominant-baseline="central">schema</text>
+  <rect x="32" y="1120" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="45" y="1127" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="64" y="1127" dominant-baseline="central">test_quickstart → schema</text>
+  <rect x="32" y="1142" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="45" y="1149" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="64" y="1149" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="272" y="1064" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 279 1064 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="282" y="1078" dominant-baseline="central">readonly</text>
+  <rect x="280" y="1098" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="293" y="1105" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="312" y="1105" dominant-baseline="central">schema</text>
+  <rect x="280" y="1120" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1127" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1127" dominant-baseline="central">test_readonly → schema</text>
+  <rect x="280" y="1142" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="293" y="1149" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="312" y="1149" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="520" y="1064" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 527 1064 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="530" y="1078" dominant-baseline="central">relations.composite</text>
+  <rect x="528" y="1098" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="541" y="1105" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="560" y="1105" dominant-baseline="central">schema</text>
+  <rect x="528" y="1120" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="541" y="1127" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="560" y="1127" dominant-baseline="central">test_composite → schema</text>
+  <rect x="528" y="1142" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="541" y="1149" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="560" y="1149" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="768" y="1064" width="228" height="86" rx="7"/>
+  <path class="tcard-hdr" d="M 775 1064 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="778" y="1078" dominant-baseline="central">relations.links</text>
+  <rect x="776" y="1098" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="789" y="1105" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="808" y="1105" dominant-baseline="central">schema</text>
+  <rect x="776" y="1120" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="789" y="1127" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="808" y="1127" dominant-baseline="central">test_links → schema</text>
+  <rect class="tcard" x="24" y="1190" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 31 1190 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="34" y="1204" dominant-baseline="central">sql.analytics</text>
+  <rect x="32" y="1224" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="45" y="1231" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="64" y="1231" dominant-baseline="central">schema</text>
+  <rect x="32" y="1246" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="45" y="1253" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="64" y="1253" dominant-baseline="central">test_analytics → schema</text>
+  <rect x="32" y="1268" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="45" y="1275" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="64" y="1275" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="272" y="1190" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 279 1190 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="282" y="1204" dominant-baseline="central">sql.graph</text>
+  <rect x="280" y="1224" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="293" y="1231" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="312" y="1231" dominant-baseline="central">schema</text>
+  <rect x="280" y="1246" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1253" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1253" dominant-baseline="central">test_graph → schema</text>
+  <rect x="280" y="1268" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="293" y="1275" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="312" y="1275" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="520" y="1190" width="228" height="86" rx="7"/>
+  <path class="tcard-hdr" d="M 527 1190 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="530" y="1204" dominant-baseline="central">sql.listen</text>
+  <rect x="528" y="1224" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="541" y="1231" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="560" y="1231" dominant-baseline="central">schema</text>
+  <rect x="528" y="1246" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="541" y="1253" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="560" y="1253" dominant-baseline="central">test_listen → schema</text>
+  <rect class="tcard" x="768" y="1190" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 775 1190 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="778" y="1204" dominant-baseline="central">staging</text>
+  <rect x="776" y="1224" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="789" y="1231" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="808" y="1231" dominant-baseline="central">schema</text>
+  <rect x="776" y="1246" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="789" y="1253" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="808" y="1253" dominant-baseline="central">test_staging → schema</text>
+  <rect x="776" y="1268" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="789" y="1275" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="808" y="1275" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="24" y="1316" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 31 1316 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="34" y="1330" dominant-baseline="central">telemetry</text>
+  <rect x="32" y="1350" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="45" y="1357" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="64" y="1357" dominant-baseline="central">schema</text>
+  <rect x="32" y="1372" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="45" y="1379" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="64" y="1379" dominant-baseline="central">test_telemetry → schema</text>
+  <rect x="32" y="1394" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="45" y="1401" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="64" y="1401" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="272" y="1316" width="228" height="130" rx="7"/>
+  <path class="tcard-hdr" d="M 279 1316 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="282" y="1330" dominant-baseline="central">unit</text>
+  <rect x="280" y="1350" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1357" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1357" dominant-baseline="central">test_migrate_pure</text>
+  <rect x="280" y="1372" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1379" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1379" dominant-baseline="central">test_query_compile</text>
   <rect x="280" y="1394" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="1401" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1401" dominant-baseline="central">test_web → schema</text>
-  <rect x="280" y="1416" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="293" y="1423" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="312" y="1423" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="520" y="1338" width="228" height="108" rx="7"/>
-  <path class="tcard-hdr" d="M 527 1338 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="530" y="1352" dominant-baseline="central">wire</text>
-  <rect x="528" y="1372" width="26" height="14" rx="3" fill="#fef3c7"/>
-  <text class="tbadge" x="541" y="1379" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
-  <text class="tfile" x="560" y="1379" dominant-baseline="central">schema</text>
-  <rect x="528" y="1394" width="26" height="14" rx="3" fill="#dcfce7"/>
-  <text class="tbadge" x="541" y="1401" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="560" y="1401" dominant-baseline="central">test_wire → schema</text>
-  <rect x="528" y="1416" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="541" y="1423" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="560" y="1423" dominant-baseline="central">typecheck → schema</text>
+  <text class="tfile" x="312" y="1401" dominant-baseline="central">test_schema_rules</text>
+  <rect x="280" y="1416" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1423" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1423" dominant-baseline="central">test_testing_helpers</text>
+  <rect class="tcard" x="520" y="1316" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 527 1316 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="530" y="1330" dominant-baseline="central">web</text>
+  <rect x="528" y="1350" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="541" y="1357" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="560" y="1357" dominant-baseline="central">schema</text>
+  <rect x="528" y="1372" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="541" y="1379" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="560" y="1379" dominant-baseline="central">test_web → schema</text>
+  <rect x="528" y="1394" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="541" y="1401" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="560" y="1401" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="768" y="1316" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 775 1316 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="778" y="1330" dominant-baseline="central">wire</text>
+  <rect x="776" y="1350" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="789" y="1357" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="808" y="1357" dominant-baseline="central">schema</text>
+  <rect x="776" y="1372" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="789" y="1379" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="808" y="1379" dominant-baseline="central">test_wire → schema</text>
+  <rect x="776" y="1394" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="789" y="1401" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="808" y="1401" dominant-baseline="central">typecheck → schema</text>
 </svg>

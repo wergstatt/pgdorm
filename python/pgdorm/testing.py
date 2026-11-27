@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -7,7 +8,17 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from pgdorm import ExplainPlan, Pool, PoolMode, Range, Table, Trace, to_svg_erd
+from pgdorm import (
+    CompiledQuery,
+    ExplainPlan,
+    Pool,
+    PoolMode,
+    Range,
+    Table,
+    Trace,
+    to_svg_erd,
+)
+from pgdorm import compile as compile_query
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -61,6 +72,31 @@ _SNAPSHOT_LIST_ELEMS = (Table, ExplainPlan, Range, tuple)
 def normalize_sql_for_docs(sql: str) -> str:
     """Strip ephemeral per-test schema prefixes (`\"t_<hex>\".`) for stable README snapshots."""
     return _SCHEMA_QUAL_RE.sub("", sql)
+
+
+def assert_compiles(
+    stmt: Any,
+    expected_sql: str,
+    *,
+    param_types: Sequence[str] | None = None,
+    search_path: str | None = None,
+    cacheable: bool | None = None,
+    requires_pg19: bool | None = None,
+) -> CompiledQuery:
+    """Compile `stmt` and assert canonical SQL plus optional parameter/capability metadata."""
+    compiled = compile_query(stmt, search_path=search_path)
+    assert compiled.sql == expected_sql, (
+        f"Compiled SQL mismatch:\n--- actual ---\n{compiled.sql}\n--- expected ---\n{expected_sql}"
+    )
+    if param_types is not None:
+        assert tuple(compiled.param_types) == tuple(param_types), (
+            f"param_types mismatch: {compiled.param_types!r} != {tuple(param_types)!r}"
+        )
+    if cacheable is not None:
+        assert compiled.cacheable is cacheable
+    if requires_pg19 is not None:
+        assert compiled.requires_pg19 is requires_pg19
+    return compiled
 
 
 def _format_type_name(val: Any) -> str:
