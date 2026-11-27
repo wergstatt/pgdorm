@@ -26,11 +26,8 @@ class PipeHandle[RetT]:
         self._rows: list[Any] | None = None
         self._rows_affected: int = 0
 
-    def _resolve(self, raw_rows: list[tuple[Any, ...]], rows_affected: int) -> None:
-        if self._hydrate_table:
-            self._rows = [self._table._from_row(r) for r in raw_rows]
-        else:
-            self._rows = list(raw_rows)
+    def _resolve(self, rows: list[Any], rows_affected: int) -> None:
+        self._rows = rows
         self._rows_affected = rows_affected
 
     def all(self) -> list[RetT]:
@@ -126,12 +123,17 @@ class Pipeline:
         queries = [q for q, _ in self._entries]
         entries = list(self._entries)
         self._entries.clear()
+        hydrate_classes = [h._table if h._hydrate_table else None for _, h in entries]
         if isinstance(self._rust_exec, RustTx):
-            results = await self._rust_exec.execute_pipeline(queries, commit=commit)
+            results = await self._rust_exec.execute_pipeline(
+                queries, commit=commit, hydrate_classes=hydrate_classes
+            )
         else:
-            results = await self._rust_exec.execute_pipeline(queries)
-        for (_, handle), (raw_rows, rows_affected) in zip(entries, results, strict=True):
-            handle._resolve(raw_rows, rows_affected)
+            results = await self._rust_exec.execute_pipeline(
+                queries, hydrate_classes=hydrate_classes
+            )
+        for (_, handle), (rows, rows_affected) in zip(entries, results, strict=True):
+            handle._resolve(rows, rows_affected)
 
     async def _finish(self) -> None:
         wave_idx = 0

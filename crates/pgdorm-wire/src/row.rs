@@ -50,6 +50,21 @@ impl PgRow {
         &self.columns
     }
 
+    /// Borrow the raw binary wire slice and PostgreSQL OID for column `idx` without allocating.
+    pub fn raw_col(&self, idx: usize) -> Result<Option<(&[u8], u32)>, WireError> {
+        let meta = self
+            .columns
+            .get(idx)
+            .ok_or_else(|| WireError::Codec(format!("column index {idx} out of bounds")))?;
+        match &self.ranges[idx] {
+            None => Ok(None),
+            Some(r) => Ok(Some((
+                &self.storage[r.start as usize..r.end as usize],
+                meta.pg_oid,
+            ))),
+        }
+    }
+
     /// Decode column `idx` directly from its binary wire slice.
     pub fn decode_col(&self, idx: usize) -> Result<Value, WireError> {
         let meta = self

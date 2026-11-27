@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Annotated
 
 import polars as pl
+from pydantic import TypeAdapter
 from testcontainers.community.postgres import PostgresContainer
 
 import pgdorm as pg
@@ -100,13 +101,24 @@ async def run_benchmarks(dsn: str, rows: int) -> None:
         copy_in_ms = (time.perf_counter() - t0) * 1000
         assert copied == rows
 
-        # 3. Bulk Read: OLTP slotted models vs Arrow Extended Query vs COPY BINARY -> Polars
+        # 3. Bulk Read: OLTP slots vs OLTP+Pydantic JSON vs Zero-hydration Rust JSON vs Arrow
         q_all = pg.select(BenchEvent)
+        ta_events = TypeAdapter(list[BenchEvent])
 
         t0 = time.perf_counter()
         loaded_models = await pool.all(q_all)
         oltp_read_ms = (time.perf_counter() - t0) * 1000
         assert len(loaded_models) == rows
+
+        t0 = time.perf_counter()
+        pyd_json = ta_events.dump_json(await pool.all(q_all))
+        oltp_pyd_json_ms = (time.perf_counter() - t0) * 1000
+        assert pyd_json.startswith(b"[")
+
+        t0 = time.perf_counter()
+        rust_json = await pool.json(q_all)
+        rust_json_ms = (time.perf_counter() - t0) * 1000
+        assert rust_json.startswith(b"[")
 
         t0 = time.perf_counter()
         df_arrow = pl.DataFrame(await pool.arrow(q_all))
@@ -136,6 +148,15 @@ async def run_benchmarks(dsn: str, rows: int) -> None:
         print(
             f"  Bulk read OLTP slots  : {oltp_read_ms:7.2f} ms "
             f"({rows / (oltp_read_ms / 1000):,.0f} rows/s)"
+        )
+        print(
+            f"  Bulk read OLTP->PydJS : {oltp_pyd_json_ms:7.2f} ms "
+            f"({rows / (oltp_pyd_json_ms / 1000):,.0f} rows/s)"
+        )
+        print(
+            f"  Bulk read Rust JSON   : {rust_json_ms:7.2f} ms "
+            f"({rows / (rust_json_ms / 1000):,.0f} rows/s) "
+            f"[{oltp_pyd_json_ms / max(rust_json_ms, 0.01):.1f}x faster vs OLTP+Pyd]"
         )
         print(
             f"  Bulk read Arrow wire  : {arrow_read_ms:7.2f} ms "

@@ -44,13 +44,37 @@ def _compute_patch_fields(target: type[Table]) -> tuple[str, ...]:
     return tuple(fields)
 
 
+_CREATE_FIELDS_CACHE: dict[type[Table], tuple[str, ...]] = {}
+_PATCH_META_CACHE: dict[type[Table], tuple[tuple[str, ...], dict[str, int]]] = {}
+
+
+def _create_fields_for(target: type[Table]) -> tuple[str, ...]:
+    cached = _CREATE_FIELDS_CACHE.get(target)
+    if cached is not None:
+        return cached
+    fields = _compute_create_fields(target)
+    _CREATE_FIELDS_CACHE[target] = fields
+    return fields
+
+
+def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int]]:
+    cached = _PATCH_META_CACHE.get(target)
+    if cached is not None:
+        return cached
+    fields = _compute_patch_fields(target)
+    ordinals = {name: idx for idx, name in enumerate(target.__pg_column_order__)}
+    meta = (fields, ordinals)
+    _PATCH_META_CACHE[target] = meta
+    return meta
+
+
 class Create[T: Table]:
     """Derived creation DTO excluding identity/defaulted PKs, generated, and server_managed cols."""
 
     __slots__ = ("_fields", "_target", "_values")
 
     def __init__(self, target: type[T], **values: Any) -> None:
-        fields = _compute_create_fields(target)
+        fields = _create_fields_for(target)
         allowed = set(fields)
         unknown = set(values) - allowed
         if unknown:
@@ -73,6 +97,19 @@ class Create[T: Table]:
         object.__setattr__(self, "_values", cleaned)
 
     @classmethod
+    def _from_validated(
+        cls,
+        target: type[T],
+        fields: tuple[str, ...],
+        values: dict[str, Any],
+    ) -> Create[T]:
+        inst = object.__new__(cls)
+        object.__setattr__(inst, "_target", target)
+        object.__setattr__(inst, "_fields", fields)
+        object.__setattr__(inst, "_values", values)
+        return inst
+
+    @classmethod
     def of[M: Table](cls, target: type[M], **values: Any) -> Create[M]:
         return Create(target, **values)
 
@@ -82,7 +119,7 @@ class Create[T: Table]:
         if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
             raise TypeError("Create must be parameterized with a pg.Table subclass: Create[T]")
         target = args[0]
-        return build_create_core_schema(cls, target, _compute_create_fields(target), handler)
+        return build_create_core_schema(cls, target, _create_fields_for(target), handler)
 
     @property
     def target(self) -> type[T]:
@@ -116,8 +153,7 @@ class Patch[T: Table]:
     __slots__ = ("_dirty_mask", "_fields", "_ordinals", "_target", "_values")
 
     def __init__(self, target: type[T], **values: Any) -> None:
-        fields = _compute_patch_fields(target)
-        ordinals = {name: idx for idx, name in enumerate(target.__pg_column_order__)}
+        fields, ordinals = _patch_meta_for(target)
         allowed = set(fields)
         unknown = set(values) - allowed
         if unknown:
@@ -147,6 +183,25 @@ class Patch[T: Table]:
         object.__setattr__(self, "_dirty_mask", mask)
 
     @classmethod
+    def _from_validated(
+        cls,
+        target: type[T],
+        fields: tuple[str, ...],
+        ordinals: dict[str, int],
+        values: dict[str, Any],
+    ) -> Patch[T]:
+        mask = 0
+        for name in values:
+            mask |= 1 << ordinals[name]
+        inst = object.__new__(cls)
+        object.__setattr__(inst, "_target", target)
+        object.__setattr__(inst, "_fields", fields)
+        object.__setattr__(inst, "_ordinals", ordinals)
+        object.__setattr__(inst, "_values", values)
+        object.__setattr__(inst, "_dirty_mask", mask)
+        return inst
+
+    @classmethod
     def of[M: Table](cls, target: type[M]) -> Patch[M]:
         return Patch(target)
 
@@ -156,7 +211,8 @@ class Patch[T: Table]:
         if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
             raise TypeError("Patch must be parameterized with a pg.Table subclass: Patch[T]")
         target = args[0]
-        return build_patch_core_schema(cls, target, _compute_patch_fields(target), handler)
+        fields, _ = _patch_meta_for(target)
+        return build_patch_core_schema(cls, target, fields, handler)
 
     @property
     def target(self) -> type[T]:

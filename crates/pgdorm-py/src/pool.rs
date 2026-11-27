@@ -4,17 +4,18 @@ use std::sync::Arc;
 
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
 use pgdorm_wire::{
-    query_result_to_record_batch, IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TelemetrySink,
-    TxOptions,
+    query_result_to_json_array, query_result_to_json_object, query_result_to_record_batch,
+    IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TelemetrySink, TxOptions,
 };
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyBytes, PyDict};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::arrow::{extract_arrow_batches, PyArrowStream};
-use crate::convert::{parse_pg_type, value_to_py};
+use crate::convert::parse_pg_type;
 use crate::errors::wire_err_to_py;
+use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
 use crate::listen::PyListener;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
 use crate::schema::parse_table_def;
@@ -149,10 +150,12 @@ impl PyPool {
         })
     }
 
+    #[pyo3(signature = (query, hydrate_cls=None))]
     fn execute_compiled<'py>(
         &self,
         py: Python<'py>,
         query: PyCompiledQuery,
+        hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
@@ -160,7 +163,24 @@ impl PyPool {
                 .query_compiled(&query.inner)
                 .await
                 .map_err(wire_err_to_py)?;
-            hydrate_query_result(res)
+            hydrate_query_result(res, hydrate_cls)
+        })
+    }
+
+    #[pyo3(signature = (query, single_object=false))]
+    fn execute_json<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+        single_object: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let res = pool
+                .query_compiled(&query.inner)
+                .await
+                .map_err(wire_err_to_py)?;
+            encode_json_bytes(res, single_object)
         })
     }
 
@@ -231,10 +251,12 @@ impl PyPool {
         })
     }
 
+    #[pyo3(signature = (queries, hydrate_classes=None))]
     fn execute_pipeline<'py>(
         &self,
         py: Python<'py>,
         queries: Vec<PyCompiledQuery>,
+        hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
         let pool = self.inner.clone();
@@ -243,7 +265,7 @@ impl PyPool {
                 .query_pipeline(&compiled)
                 .await
                 .map_err(wire_err_to_py)?;
-            hydrate_pipeline_results(results)
+            hydrate_pipeline_results(results, hydrate_classes)
         })
     }
 
@@ -268,7 +290,7 @@ impl PyPool {
         let pool = self.inner.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let res = pool.query_raw(&sql).await.map_err(wire_err_to_py)?;
-            hydrate_query_result(res)
+            hydrate_query_result(res, None)
         })
     }
 
@@ -325,10 +347,12 @@ pub struct PyTx {
 
 #[pymethods]
 impl PyTx {
+    #[pyo3(signature = (query, hydrate_cls=None))]
     fn execute_compiled<'py>(
         &self,
         py: Python<'py>,
         query: PyCompiledQuery,
+        hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
@@ -337,7 +361,25 @@ impl PyTx {
                 .query_compiled(&query.inner)
                 .await
                 .map_err(wire_err_to_py)?;
-            hydrate_query_result(res)
+            hydrate_query_result(res, hydrate_cls)
+        })
+    }
+
+    #[pyo3(signature = (query, single_object=false))]
+    fn execute_json<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+        single_object: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let tx = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = tx.lock().await;
+            let res = guard
+                .query_compiled(&query.inner)
+                .await
+                .map_err(wire_err_to_py)?;
+            encode_json_bytes(res, single_object)
         })
     }
 
@@ -412,12 +454,13 @@ impl PyTx {
         })
     }
 
-    #[pyo3(signature = (queries, commit=false))]
+    #[pyo3(signature = (queries, commit=false, hydrate_classes=None))]
     fn execute_pipeline<'py>(
         &self,
         py: Python<'py>,
         queries: Vec<PyCompiledQuery>,
         commit: bool,
+        hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
         let tx = Arc::clone(&self.inner);
@@ -427,7 +470,7 @@ impl PyTx {
                 .query_pipeline(&compiled, commit)
                 .await
                 .map_err(wire_err_to_py)?;
-            hydrate_pipeline_results(results)
+            hydrate_pipeline_results(results, hydrate_classes)
         })
     }
 
@@ -436,7 +479,7 @@ impl PyTx {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let mut guard = tx.lock().await;
             let res = guard.query_raw(&sql).await.map_err(wire_err_to_py)?;
-            hydrate_query_result(res)
+            hydrate_query_result(res, None)
         })
     }
 
@@ -488,42 +531,17 @@ impl PyTx {
     }
 }
 
-fn hydrate_pipeline_results(results: Vec<pgdorm_wire::QueryResult>) -> PyResult<Py<PyAny>> {
-    Python::attach(|py| {
-        let out = PyList::empty(py);
-        for res in results {
-            out.append(hydrate_query_result_with_py(py, res)?)?;
-        }
-        Ok(out.into_any().unbind())
-    })
-}
-
-fn hydrate_query_result(res: pgdorm_wire::QueryResult) -> PyResult<Py<PyAny>> {
-    Python::attach(|py| hydrate_query_result_with_py(py, res))
-}
-
-fn hydrate_query_result_with_py(
-    py: Python<'_>,
-    res: pgdorm_wire::QueryResult,
-) -> PyResult<Py<PyAny>> {
-    let mut py_rows = Vec::with_capacity(res.rows.len());
-    let ncols = res.columns.len();
-    for row in &res.rows {
-        let mut cols = Vec::with_capacity(ncols);
-        for i in 0..ncols {
-            let val = row.decode_col(i).map_err(wire_err_to_py)?;
-            cols.push(value_to_py(py, val)?);
-        }
-        py_rows.push(PyTuple::new(py, cols)?.into_any().unbind());
+fn encode_json_bytes(res: pgdorm_wire::QueryResult, single_object: bool) -> PyResult<Py<PyAny>> {
+    if single_object && res.rows.len() != 1 {
+        return Err(PyLookupError::new_err(format!(
+            "Expected exactly 1 row, got {}",
+            res.rows.len()
+        )));
     }
-    let rows_list = PyList::new(py, py_rows)?;
-    Ok(PyTuple::new(
-        py,
-        [
-            rows_list.into_any().unbind(),
-            res.rows_affected.into_pyobject(py)?.into_any().unbind(),
-        ],
-    )?
-    .into_any()
-    .unbind())
+    let bytes = if single_object {
+        query_result_to_json_object(&res).map_err(wire_err_to_py)?
+    } else {
+        query_result_to_json_array(&res).map_err(wire_err_to_py)?
+    };
+    Python::attach(|py| Ok(PyBytes::new(py, &bytes).into_any().unbind()))
 }
