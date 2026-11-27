@@ -22,7 +22,7 @@
   - Keep `pg.Table` models slot-backed (`__slots__`, zero `__dict__` bloat) and `ty`-clean with zero `# type: ignore` workarounds in user code.
 - **Minimal comments**: Skip boilerplate file-top or class docstrings. Write comments/docstrings only when explaining *why*, a non-obvious invariant, or a PostgreSQL protocol/planner quirk.
 - **Focused modules**: Keep source files compact (~150–350 LOC) with clear single responsibilities rather than accumulating monoliths.
-- **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and trailing `\n\n/* op:<area>.<op> */` comments (preserved in PG 18 `pg_stat_statements`).
+- **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional leading `/* op:<area>.<op> */\n` comment when `.tag(...)` is set.
 
 ## Testing & Executable Specs
 - **Tests are examples**: Organize integration tests in unnumbered, single-word (optionally nested) folders (`tests/quickstart/`, `tests/relations/composite/`, `tests/models/mixins/`).

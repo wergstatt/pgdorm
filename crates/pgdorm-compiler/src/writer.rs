@@ -21,7 +21,6 @@ pub struct CompiledQuery {
 
 pub(crate) struct SqlWriter {
     pub(crate) sql: String,
-    tag: Option<String>,
     param_types: Vec<PgType>,
     params: Vec<Value>,
     itoa_buf: itoa::Buffer,
@@ -30,9 +29,14 @@ pub(crate) struct SqlWriter {
 
 impl SqlWriter {
     pub(crate) fn new(tag: Option<&str>) -> Self {
+        let mut sql = String::with_capacity(256);
+        if let Some(t) = tag {
+            sql.push_str("/* op:");
+            sql.push_str(&t.replace("*/", ""));
+            sql.push_str(" */\n");
+        }
         Self {
-            sql: String::with_capacity(256),
-            tag: tag.map(|t| t.replace("*/", "")),
+            sql,
             param_types: Vec::new(),
             params: Vec::new(),
             itoa_buf: itoa::Buffer::new(),
@@ -136,13 +140,7 @@ impl SqlWriter {
         }
     }
 
-    pub(crate) fn finish(mut self, is_safe_to_cache_prepared: bool) -> CompiledQuery {
-        // Trailing `/* op:... */` is preserved in PostgreSQL 18 `pg_stat_statements`.
-        if let Some(tag) = &self.tag {
-            self.sql.push_str("\n\n/* op:");
-            self.sql.push_str(tag);
-            self.sql.push_str(" */");
-        }
+    pub(crate) fn finish(self, is_safe_to_cache_prepared: bool) -> CompiledQuery {
         let shape_hash = compute_shape_hash(&self.sql, &self.param_types);
         CompiledQuery {
             sql: self.sql,

@@ -5,6 +5,7 @@
 # name: test_using_joins_and_join_lint[plan_order_lines_using]
   ExplainPlan(
     sql:
+      /* op:composite.order_lines_using */
       SELECT
         "order"."order_id",
         "order"."status",
@@ -14,8 +15,6 @@
       INNER JOIN "order_item" USING ("tenant_id", "order_id")
       WHERE "order"."tenant_id" = $1
       ORDER BY "order_item"."line_no" ASC
-  
-      /* op:composite.order_lines_using */
     plan:
       Sort
         sort_key: [order_item.line_no]
@@ -35,12 +34,11 @@
 # name: test_using_joins_and_join_lint[plan_tasks_with_assignee]
   ExplainPlan(
     sql:
+      /* op:composite.tasks_with_assignee */
       SELECT "task"."title", "member"."name"
       FROM "task"
       LEFT JOIN "member" ON "task"."tenant_id" = "member"."tenant_id" AND "task"."assignee_id" = "member"."member_id"
       WHERE "task"."tenant_id" = $1
-  
-      /* op:composite.tasks_with_assignee */
     plan:
       Hash Join (Left)
         hash_cond: (task.assignee_id = member.member_id)

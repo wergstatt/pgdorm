@@ -2,6 +2,7 @@
 # name: test_discriminated_sti_auto_check_and_polymorphic_hydration[plan_get_payment]
   ExplainPlan(
     sql:
+      /* op:inheritance.get_payment */
       SELECT
         "payment_id",
         "kind",
@@ -10,8 +11,6 @@
         "iban"
       FROM "payment"
       WHERE "payment_id" = $1
-  
-      /* op:inheritance.get_payment */
     plan:
       Index Scan using payment_pkey on payment
         index_cond: (payment_id = '1'::bigint)

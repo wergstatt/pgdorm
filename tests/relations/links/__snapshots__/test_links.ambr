@@ -2,6 +2,7 @@
 # name: test_ternary_link_auto_index_dedup_and_chained_using_joins[plan_memberships_by_project]
   ExplainPlan(
     sql:
+      /* op:links.memberships_by_project */
       SELECT
         "project_membership_id",
         "tenant_id",
@@ -10,8 +11,6 @@
         "role_id"
       FROM "project_membership"
       WHERE "tenant_id" = $1 AND "project_id" = $2
-  
-      /* op:links.memberships_by_project */
     plan:
       Index Scan using idx_project_membership_tenant_id_project_id on project_membership
         index_cond: ((tenant_id = '1'::bigint) AND (project_id = '1'::bigint))
@@ -20,6 +19,7 @@
 # name: test_ternary_link_auto_index_dedup_and_chained_using_joins[plan_project_roster]
   ExplainPlan(
     sql:
+      /* op:links.project_roster */
       SELECT "project"."slug", "member"."email", "role"."name"
       FROM "project_membership"
       INNER JOIN "member" USING ("tenant_id", "member_id")
@@ -27,8 +27,6 @@
       INNER JOIN "role" USING ("tenant_id", "role_id")
       WHERE "project_membership"."tenant_id" = $1 AND "project_membership"."project_id" = $2
       ORDER BY "member"."member_id" ASC
-  
-      /* op:links.project_roster */
     plan:
       Nested Loop (Inner)
         -> [Outer] Nested Loop (Inner)

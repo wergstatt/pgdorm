@@ -16,6 +16,7 @@ Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, `Dec
 - **PG 18 Plan (`enable_seqscan = off`):** `Sort → Bitmap Heap Scan on post → Bitmap Index Scan using idx_post_author_id`
 
 ```sql
+/* op:quickstart.posts_by_author */
 SELECT
   "post_id",
   "author_id",
@@ -25,8 +26,6 @@ SELECT
 FROM "post"
 WHERE "author_id" = $1
 ORDER BY "views" DESC
-
-/* op:quickstart.posts_by_author */
 ```
 
 ### `posts_by_ids`
@@ -35,6 +34,7 @@ ORDER BY "views" DESC
 - **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on post → Bitmap Index Scan using post_pkey`
 
 ```sql
+/* op:quickstart.posts_by_ids */
 SELECT
   "post_id",
   "author_id",
@@ -43,8 +43,6 @@ SELECT
   "views"
 FROM "post"
 WHERE "post_id" = ANY($1)
-
-/* op:quickstart.posts_by_ids */
 ```
 
 ### `bulk_insert_posts`
@@ -53,11 +51,10 @@ WHERE "post_id" = ANY($1)
 - **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on post → Subquery Scan → Function Scan`
 
 ```sql
+/* op:quickstart.bulk_insert_posts */
 INSERT INTO "post" ("author_id", "title", "published", "views")
 SELECT u.c0, u.c1, u.c2, u.c3
 FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
 ORDER BY u.ord
 RETURNING "post_id", "author_id", "title", "published", "views"
-
-/* op:quickstart.bulk_insert_posts */
 ```

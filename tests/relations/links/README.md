@@ -16,6 +16,7 @@ Models a multi-tenant ternary membership table (`Member x Project x Role`) with 
 - **PG 18 Plan (`enable_seqscan = off`):** `Nested Loop → Nested Loop → Nested Loop → Index Only Scan using project_membership_tenant_id_member_id_project_id_role_id_key → Index Scan using member_tenant_id_member_id_key → Index Scan using project_tenant_id_project_id_key → Index Scan using role_tenant_id_role_id_key`
 
 ```sql
+/* op:links.project_roster */
 SELECT "project"."slug", "member"."email", "role"."name"
 FROM "project_membership"
 INNER JOIN "member" USING ("tenant_id", "member_id")
@@ -23,6 +24,4 @@ INNER JOIN "project" USING ("tenant_id", "project_id")
 INNER JOIN "role" USING ("tenant_id", "role_id")
 WHERE "project_membership"."tenant_id" = $1 AND "project_membership"."project_id" = $2
 ORDER BY "member"."member_id" ASC
-
-/* op:links.project_roster */
 ```

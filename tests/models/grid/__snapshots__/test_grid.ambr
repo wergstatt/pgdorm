@@ -37,6 +37,7 @@
 # name: test_cti_electrical_grid_open_and_disjoint_subtypes[plan_hv_substations]
   ExplainPlan(
     sql:
+      /* op:grid.hv_substations */
       SELECT
         "substation"."vertex_id",
         "vertex"."code",
@@ -46,8 +47,6 @@
       INNER JOIN "vertex" USING ("vertex_id")
       WHERE "vertex"."nominal_kv" >= $1 AND "substation"."bay_count" >= $2
       ORDER BY "vertex"."code" ASC
-  
-      /* op:grid.hv_substations */
     plan:
       Sort
         sort_key: [vertex.code]
@@ -62,6 +61,7 @@
 # name: test_cti_electrical_grid_open_and_disjoint_subtypes[plan_line_with_origin_vertex]
   ExplainPlan(
     sql:
+      /* op:grid.line_with_origin_vertex */
       SELECT
         "edge"."name",
         "power_line"."length_km",
@@ -71,8 +71,6 @@
       INNER JOIN "edge" USING ("edge_id")
       INNER JOIN "vertex" ON "edge"."from_vertex_id" = "vertex"."vertex_id"
       WHERE "power_line"."edge_id" = $1
-  
-      /* op:grid.line_with_origin_vertex */
     plan:
       Nested Loop (Inner)
         -> [Outer] Nested Loop (Inner)

@@ -16,6 +16,7 @@ Demonstrates zero-catalog-churn `pg_temp` tables (`ON COMMIT DELETE ROWS` reused
 - **PG 18 Plan (`enable_seqscan = off`):** `Merge on product (using pg_temp.stage_product + product_sku_key)`
 
 ```sql
+/* op:staging.upsert_products */
 MERGE INTO "product" AS t
 USING "pg_temp"."stage_product" AS s
 ON t."sku" = s."sku"
@@ -27,8 +28,6 @@ WHEN NOT MATCHED THEN
   INSERT ("sku", "name", "price")
   VALUES (s."sku", s."name", s."price")
 RETURNING merge_action(), t."sku", OLD."price", NEW."price"
-
-/* op:staging.upsert_products */
 ```
 
 ### `product_by_sku`
@@ -37,6 +36,7 @@ RETURNING merge_action(), t."sku", OLD."price", NEW."price"
 - **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using product_sku_key`
 
 ```sql
+/* op:staging.product_by_sku */
 SELECT
   "product_id",
   "sku",
@@ -44,6 +44,4 @@ SELECT
   "price"
 FROM "product"
 WHERE "sku" = $1
-
-/* op:staging.product_by_sku */
 ```
