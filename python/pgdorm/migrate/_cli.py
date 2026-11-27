@@ -492,11 +492,16 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         return exit_code
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    raw_argv = list(argv) if argv is not None else sys.argv[1:]
+async def run_cli(argv: Sequence[str]) -> int:
+    raw_argv = list(argv)
     parser = _build_parser()
     args = parser.parse_args(raw_argv)
-    return asyncio.run(_dispatch(args, raw_argv))
+    return await _dispatch(args, raw_argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(argv) if argv is not None else sys.argv[1:]
+    return asyncio.run(run_cli(raw_argv))
 
 
 if __name__ == "__main__":

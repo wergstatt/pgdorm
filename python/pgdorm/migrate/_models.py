@@ -234,12 +234,6 @@ def quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def qualify_table(schema: str | None, table: str) -> str:
-    if schema:
-        return f"{quote_ident(schema)}.{quote_ident(table)}"
-    return quote_ident(table)
-
-
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ColumnSnapshot:
     name: str
@@ -519,10 +513,6 @@ class MigrationStep:
                 return None
             case _:
                 assert_never(self.action)
-
-    @property
-    def python_fn_name(self) -> str | None:
-        return self.action.name if isinstance(self.action, PythonAction) else None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -49,12 +49,6 @@ def _extract_class_annotations(ns: dict[str, Any]) -> dict[str, Any]:
     return ns.get("__annotations__", {})
 
 
-def _hydrate_value(c: Col[Any], val: Any) -> Any:
-    if val is not None and c.enum_type is not None and not isinstance(val, c.enum_type):
-        return c.enum_type(val)
-    return val
-
-
 class TableMeta(type):
     def __new__(
         mcs,
@@ -436,25 +430,6 @@ class Table(metaclass=TableMeta):
                 object.__setattr__(self, c.slot_name, None)
             else:
                 raise TypeError(f"{cls.__name__}() missing required argument: {name!r}")
-
-    @classmethod
-    def _from_row[RowT: "Table"](cls: type[RowT], row: tuple[Any, ...]) -> RowT:
-        if cls.__pg_variants__ and cls.__pg_discriminator_col__ is not None:
-            row_map = {
-                name: _hydrate_value(cls.__pg_columns__[name], val)
-                for name, val in zip(cls.__pg_column_order__, row, strict=True)
-            }
-            disc_val = row_map.get(cls.__pg_discriminator_col__)
-            target_cls: type[Any] = cls.__pg_variants__.get(disc_val, cls)
-            inst = object.__new__(target_cls)
-            for name in target_cls.__pg_column_order__:
-                object.__setattr__(inst, target_cls.__pg_columns__[name].slot_name, row_map[name])
-            return inst  # type: ignore[return-value]
-        inst = object.__new__(cls)
-        for name, val in zip(cls.__pg_column_order__, row, strict=True):
-            c = cls.__pg_columns__[name]
-            object.__setattr__(inst, c.slot_name, _hydrate_value(c, val))
-        return inst
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:

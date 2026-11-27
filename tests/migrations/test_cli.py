@@ -3,26 +3,25 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import pgdorm as pg
 from pgdorm.testing import PgContainerInfo, TestDB
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "pgdorm.migrate", *args],
-        cwd=str(_REPO_ROOT),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
+    code = await pg.run_cli(list(args))
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
 
 
 async def test_cli_end_to_end_and_full_audit_trail(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
     tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     cfg = tmp_path / "pyproject.toml"
     cfg.write_text(
@@ -40,39 +39,62 @@ async def test_cli_end_to_end_and_full_audit_trail(
         pg_info.pool_mode,
     ]
 
-    # 1. Dry-run plan (--json)
-    res_plan = _run_cli(*common, "--json", "plan")
-    assert res_plan.returncode == 0, res_plan.stderr
-    plan_data = json.loads(res_plan.stdout)
+    # 1. Dry-run plan (--json and human-readable)
+    rc, out, err = await _invoke(capsys, *common, "--json", "plan")
+    assert rc == 0, err
+    plan_data = json.loads(out)
     assert len(plan_data["steps"]) > 0
 
+    rc, out, err = await _invoke(capsys, *common, "plan")
+    assert rc == 0, err
+    assert "[1]" in out
+
     # 2. Render self-contained Python Migration value
-    res_render = _run_cli(*common, "render", "--version", "0001", "--name", "cli_init")
-    assert res_render.returncode == 0, res_render.stderr
-    assert "M_0001_CLI_INIT = pg.Migration(" in res_render.stdout
+    rc, out, err = await _invoke(
+        capsys, *common, "render", "--version", "0001", "--name", "cli_init"
+    )
+    assert rc == 0, err
+    assert "M_0001_CLI_INIT = pg.Migration(" in out
 
     # 3. Sync via CLI (writes to fixed `_pgdorm` schema + links CliInvocationMigration)
-    res_sync = _run_cli(*common, "--json", "sync", "--name", "cli_init")
-    assert res_sync.returncode == 0, res_sync.stderr
-    sync_data = json.loads(res_sync.stdout)
-    assert sync_data["status"] == "APPLIED"
+    rc, out, err = await _invoke(capsys, *common, "--json", "sync", "--name", "cli_init")
+    assert rc == 0, err
+    assert json.loads(out)["status"] == "APPLIED"
 
-    # 4. Status + History + Drift (exit 0 when clean)
-    res_status = _run_cli(*common, "--json", "status")
-    assert res_status.returncode == 0, res_status.stderr
-    status_data = json.loads(res_status.stdout)
+    # Re-running sync and plan on an up-to-date schema reports no-op cleanly
+    rc, out, err = await _invoke(capsys, *common, "sync")
+    assert rc == 0, err
+    assert "Already up to date." in out
+
+    rc, out, err = await _invoke(capsys, *common, "plan")
+    assert rc == 0, err
+    assert "0 steps" in out
+
+    # 4. Status + History + Drift (both JSON and human-readable)
+    rc, out, err = await _invoke(capsys, *common, "--json", "status")
+    assert rc == 0, err
+    status_data = json.loads(out)
     assert status_data["ledger_schema"] == "_pgdorm"
     assert status_data["in_sync"] is True
     assert status_data["pending_ops"] == 0
 
-    res_hist = _run_cli(*common, "--json", "history")
-    assert res_hist.returncode == 0, res_hist.stderr
-    assert len(json.loads(res_hist.stdout)) == 1
+    rc, out, err = await _invoke(capsys, *common, "status")
+    assert rc == 0, err
+    assert "drift=clean" in out
 
-    res_drift_ok = _run_cli(*common, "drift")
-    assert res_drift_ok.returncode == 0
+    rc, out, err = await _invoke(capsys, *common, "--json", "history")
+    assert rc == 0, err
+    assert len(json.loads(out)) == 1
 
-    # 5. Out-of-band DDL -> `drift` exits with code 2 (outcome=DRIFTED), `sync` blocked (BLOCKED)!
+    rc, out, err = await _invoke(capsys, *common, "history")
+    assert rc == 0, err
+    assert "cli_init" in out
+
+    rc, out, err = await _invoke(capsys, *common, "drift")
+    assert rc == 0, err
+    assert "in sync" in out
+
+    # 5. Out-of-band DDL -> `drift` exits with code 2 (DRIFTED), `sync` blocked (BLOCKED)
     await pg.apply_ddl(
         pg_db,
         pg.AddColumn(
@@ -80,52 +102,58 @@ async def test_cli_end_to_end_and_full_audit_trail(
             column=pg.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
         ),
     )
-    res_drift_bad = _run_cli(*common, "--json", "drift")
-    assert res_drift_bad.returncode == 2
-    assert json.loads(res_drift_bad.stdout)["in_sync"] is False
+    rc, out, err = await _invoke(capsys, *common, "--json", "drift")
+    assert rc == 2
+    assert json.loads(out)["in_sync"] is False
 
-    res_sync_blocked = _run_cli(*common, "sync")
-    assert res_sync_blocked.returncode == 1
+    rc, out, err = await _invoke(capsys, *common, "drift")
+    assert rc == 2
+    assert "Drift detected" in out
 
-    # 6. Verify FULL DB-encoded CLI audit log via `pgdorm audit --json` AND typed ORM queries!
-    res_audit = _run_cli(*common, "--json", "audit")
-    assert res_audit.returncode == 0, res_audit.stderr
-    audit_rows = json.loads(res_audit.stdout)
+    rc, out, err = await _invoke(capsys, *common, "sync")
+    assert rc == 1
+    assert "MigrationError:" in err
+
+    # 6. Verify FULL DB-encoded CLI audit log via `pgdorm audit` (JSON + text) AND ORM!
+    rc, out, err = await _invoke(capsys, *common, "--json", "audit")
+    assert rc == 0, err
+    audit_rows = json.loads(out)
     assert [r["command"] for r in audit_rows] == [
+        "plan",
         "plan",
         "render",
         "sync",
+        "sync",
+        "plan",
+        "status",
         "status",
         "history",
+        "history",
+        "drift",
         "drift",
         "drift",
         "sync",
     ]
-    assert [r["outcome"] for r in audit_rows] == [
-        "succeeded",
-        "succeeded",
-        "succeeded",
-        "succeeded",
-        "succeeded",
-        "succeeded",
-        "drifted",
-        "blocked",
-    ]
-    assert [r["exit_code"] for r in audit_rows] == [0, 0, 0, 0, 0, 0, 2, 1]
+    assert audit_rows[-3]["outcome"] == "drifted"
+    assert audit_rows[-2]["outcome"] == "drifted"
+    assert audit_rows[-1]["outcome"] == "blocked"
+    assert [r["exit_code"] for r in audit_rows[-3:]] == [2, 2, 1]
 
     # Credentials in `--dsn` MUST be redacted everywhere in the DB audit log!
     for row in audit_rows:
         assert pg_info.password not in json.dumps(row["argv"])
         assert "<redacted>" in row["argv"]
 
+    rc, out, err = await _invoke(capsys, *common, "audit")
+    assert rc == 0, err
+    assert "SYNC" in out and "DRIFTED" in out
+
     # Verify typed ORM query & junction link from `cli_invocation` -> `migration`!
     orm_audit = await pg.cli_audit_log(pg_db)
-    assert len(orm_audit) == 8
+    assert len(orm_audit) == 14
     assert all(isinstance(r, pg.CliInvocationRecord) for r in orm_audit)
-    assert orm_audit[2].cli_command_id is pg.CliCommandEnum.SYNC
-    assert orm_audit[2].cli_outcome_id is pg.CliOutcomeEnum.SUCCEEDED
-    assert orm_audit[6].cli_outcome_id is pg.CliOutcomeEnum.DRIFTED
-    assert orm_audit[7].cli_outcome_id is pg.CliOutcomeEnum.BLOCKED
+    assert orm_audit[3].cli_command_id is pg.CliCommandEnum.SYNC
+    assert orm_audit[3].cli_outcome_id is pg.CliOutcomeEnum.SUCCEEDED
 
     linked = await pg_db.all(
         pg.select(pg.CliInvocationMigration)
@@ -141,3 +169,89 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert len(linked) == 1
     assert linked[0][0] == pg.CliCommandEnum.SYNC
     assert linked[0][2] == pg.MigrationStatusEnum.APPLIED
+
+
+async def test_cli_baseline_upgrade_and_config_guards(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Missing app and missing DSN fail cleanly with exit code 1
+    empty_cfg = tmp_path / "empty.toml"
+    empty_cfg.write_text("", encoding="utf-8")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    rc, _, err = await _invoke(capsys, "--config", str(empty_cfg), "status")
+    assert rc == 1
+    assert "no app configured" in err
+
+    rc, _, err = await _invoke(
+        capsys,
+        "--config",
+        str(tmp_path / "missing.toml"),
+        "--app",
+        "tests.migrations.schema:CLI_MIGRATION_APP",
+        "status",
+    )
+    assert rc == 1
+    assert "no DSN configured" in err
+
+    # Invalid app targets fail loudly
+    with pytest.raises(ValueError, match=r"module\.path:attr"):
+        await pg.run_cli(["--app", "not_a_target", "--dsn", pg_info.dsn, "status"])
+    with pytest.raises(TypeError, match="MigrationApp"):
+        await pg.run_cli(
+            ["--app", "tests.migrations.schema:Account", "--dsn", pg_info.dsn, "status"]
+        )
+
+    # Adopt existing schema with `baseline`, then apply code-defined migration via `upgrade`
+    from tests.migrations.schema import Account, Order, OrderStatusType
+
+    await pg_db.create_all(OrderStatusType, Account, Order)
+    base_args = [
+        "--app",
+        "tests.migrations.schema:CLI_MIGRATION_APP",
+        f"--dsn={pg_info.dsn}",
+        "--schema",
+        pg_db.schema,
+        "--pool-mode",
+        pg_info.pool_mode,
+    ]
+    rc, out, err = await _invoke(capsys, *base_args, "baseline", "--version", "0000_base")
+    assert rc == 0, err
+    assert "Baselined" in out
+
+    # Duplicate baseline fails cleanly as MigrationError (outcome=FAILED)
+    rc, _, err = await _invoke(capsys, *base_args, "--json", "baseline", "--version", "0000_base")
+    assert rc == 1
+    assert "MigrationError:" in err
+
+    rc, out, err = await _invoke(capsys, *base_args, "--json", "upgrade")
+    assert rc == 0, err
+    applied = json.loads(out)
+    assert len(applied) == 1
+    assert applied[0]["version"] == "0001"
+
+    # Re-running upgrade in human-readable mode applies 0 migrations
+    rc, out, err = await _invoke(capsys, *base_args, "upgrade")
+    assert rc == 0, err
+    assert "Applied 0 migration(s)." in out
+
+    # Verify `--dsn=...` equals-form redaction in audit trail
+    entries = await pg.cli_audit_log(pg_db)
+    assert any("--dsn=<redacted>" in e.argv_json for e in entries)
+    assert all(pg_info.password not in json.dumps(e.argv_json) for e in entries)
+
+
+def test_cli_module_subprocess_smoke() -> None:
+    res = subprocess.run(
+        [sys.executable, "-m", "pgdorm.migrate", "--help"],
+        cwd=str(_REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "pgdorm" in res.stdout
+    assert "audit" in res.stdout
