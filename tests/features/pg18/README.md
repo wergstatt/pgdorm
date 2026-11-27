@@ -16,11 +16,11 @@ Exercises PostgreSQL 18 native features: server & client monotonic `uuidv7()`, z
 - **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on order → Index Scan using order_pkey`
 
 ```sql
-/* op:pg18.update_order_returning_old_new */
 UPDATE "order"
 SET "subtotal" = $1
 WHERE "order_id" = $2
 RETURNING OLD."total", NEW."total"
+/* op:pg18.update_order_returning_old_new */
 ```
 
 ### `find_overlapping_reservations`
@@ -29,8 +29,8 @@ RETURNING OLD."total", NEW."total"
 - **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using reservation_pkey`
 
 ```sql
-/* op:pg18.find_overlapping_reservations */
 SELECT "room_id", "during", "guest"
 FROM "reservation"
 WHERE "room_id" = $1 AND "during" && $2
+/* op:pg18.find_overlapping_reservations */
 ```

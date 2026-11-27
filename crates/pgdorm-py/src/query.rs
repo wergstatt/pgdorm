@@ -94,6 +94,25 @@ impl PyCompiledQuery {
         self.inner.shape_hash
     }
 
+    #[getter]
+    fn param_types(&self) -> Vec<String> {
+        self.inner
+            .param_types
+            .iter()
+            .map(|ty| ty.sql_name().to_string())
+            .collect()
+    }
+
+    #[getter]
+    fn cacheable(&self) -> bool {
+        self.inner.is_safe_to_cache_prepared
+    }
+
+    #[getter]
+    fn requires_pg19(&self) -> bool {
+        self.inner.requires_pg19
+    }
+
     #[staticmethod]
     #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None))]
     #[allow(clippy::too_many_arguments)]

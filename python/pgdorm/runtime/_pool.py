@@ -12,6 +12,7 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.query import (
+    CompiledQuery,
     Delete,
     Insert,
     InsertMany,
@@ -28,6 +29,7 @@ from pgdorm.query import (
     compile_type_table_seed,
     render_template,
 )
+from pgdorm.query import compile as compile_query
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.runtime._trace import ExplainPlan, Trace
 from pgdorm.schema import Col, Table
@@ -45,6 +47,9 @@ class _QueryExecutor:
 
     def _compile(self, stmt: Statement[Any]) -> RustCompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
+
+    def compile(self, stmt: Statement[Any] | Template | Sql) -> CompiledQuery:
+        return compile_query(stmt, search_path=self._search_path)
 
     @overload
     async def all[RetT](self, stmt: Select[RetT]) -> list[RetT]: ...

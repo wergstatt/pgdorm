@@ -12,6 +12,7 @@ from pgdorm.schema._columns import (
 from pgdorm.schema._expr import Expr, OrderSpec
 from pgdorm.schema._table import Table, TableMeta, TypeTable, to_svg_erd
 from pgdorm.schema._types import (
+    UNSET,
     BigInt,
     Check,
     ForeignKey,
@@ -30,9 +31,11 @@ from pgdorm.schema._types import (
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
+    UnsetType,
 )
 
 __all__ = [
+    "UNSET",
     "BigInt",
     "Check",
     "Col",
@@ -57,6 +60,7 @@ __all__ = [
     "TemporalUnique",
     "TypeTable",
     "Unique",
+    "UnsetType",
     "col",
     "discriminator",
     "fk",

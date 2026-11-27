@@ -31,20 +31,20 @@
       ---
         SELECT set_config($1, $2, true)
       ---
-        /* op:pipelining.insert_account */
         INSERT INTO "account" ("tenant_id", "code", "name")
         VALUES ($1, $2, $3)
         RETURNING "account_id", "tenant_id", "code", "name", "created_at"
+        /* op:pipelining.insert_account */
       ---
-        /* op:pipelining.insert_ledger_currval */
         INSERT INTO "ledger_entry" ("account_id", "amount", "memo")
         VALUES (currval(pg_get_serial_sequence('"account"', 'account_id')), $1, $2)
         RETURNING "ledger_entry_id", "account_id", "amount", "memo"
+        /* op:pipelining.insert_ledger_currval */
       ---
-        /* op:pipelining.insert_audit */
         INSERT INTO "audit_event" ("audit_event_id", "entity_code", "action")
         VALUES ($1, $2, $3)
         RETURNING "audit_event_id", "entity_code", "action"
+        /* op:pipelining.insert_audit */
       ---
         COMMIT
     ]),
@@ -53,7 +53,6 @@
 # name: test_pg_stat_statements_o1_queryid_and_readme[plan_ledger_by_account]
   ExplainPlan(
     sql:
-      /* op:pipelining.ledger_by_account */
       SELECT
         "ledger_entry_id",
         "account_id",
@@ -61,6 +60,7 @@
         "memo"
       FROM "ledger_entry"
       WHERE "account_id" = $1
+      /* op:pipelining.ledger_by_account */
     plan:
       Bitmap Heap Scan on ledger_entry
         recheck_cond: (account_id = '1'::bigint)
@@ -71,10 +71,10 @@
 # name: test_pg_stat_statements_o1_queryid_and_readme[plan_o1_in_any]
   ExplainPlan(
     sql:
-      /* op:pipelining.o1_in_any */
       SELECT "audit_event_id", "entity_code", "action"
       FROM "audit_event"
       WHERE "audit_event_id" = ANY($1)
+      /* op:pipelining.o1_in_any */
     plan:
       Bitmap Heap Scan on audit_event
         recheck_cond: (audit_event_id = ANY ('{<UUID>,<UUID>,<UUID>,<UUID>,<UUID>,<UUID>,<UUID>,<UUID>,<UUID>,<UUID>}'::uuid[]))
@@ -88,26 +88,25 @@
       ---
         BEGIN
       ---
-        /* op:pipelining.wf_wave1_account */
         INSERT INTO "account" ("tenant_id", "code", "name")
         VALUES ($1, $2, $3)
         RETURNING "account_id", "tenant_id", "code", "name", "created_at"
+        /* op:pipelining.wf_wave1_account */
       ---
-        /* op:pipelining.wf_wave1_audit */
         INSERT INTO "audit_event" ("audit_event_id", "entity_code", "action")
         VALUES ($1, $2, $3)
         RETURNING "audit_event_id", "entity_code", "action"
+        /* op:pipelining.wf_wave1_audit */
     ]),
     Wave(sync=1, sql=[
       ---
-        /* op:pipelining.wf_wave2_entries */
         INSERT INTO "ledger_entry" ("account_id", "amount", "memo")
         SELECT u.c0, u.c1, u.c2
         FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
         ORDER BY u.ord
         RETURNING "ledger_entry_id", "account_id", "amount", "memo"
+        /* op:pipelining.wf_wave2_entries */
       ---
-        /* op:pipelining.wf_wave2_readback */
         SELECT
           "account_id",
           "tenant_id",
@@ -116,6 +115,7 @@
           "created_at"
         FROM "account"
         WHERE "account_id" = $1
+        /* op:pipelining.wf_wave2_readback */
       ---
         COMMIT
     ]),

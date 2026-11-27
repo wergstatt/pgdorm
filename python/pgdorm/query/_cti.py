@@ -146,7 +146,7 @@ def compile_cti_insert(
         sql = "WITH " + ", ".join(cte_parts) + "\n" + ctes[-1][1]
 
     if stmt._tag:
-        sql = f"/* op:{stmt._tag.replace('*/', '')} */\n{sql}"
+        sql = f"{sql}\n/* op:{stmt._tag.replace('*/', '')} */"
     return RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=True)
 
 
@@ -212,5 +212,5 @@ def compile_insert_subtype(
         sql = base_ins
 
     if stmt._tag:
-        sql = f"/* op:{stmt._tag.replace('*/', '')} */\n{sql}"
+        sql = f"{sql}\n/* op:{stmt._tag.replace('*/', '')} */"
     return RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=True)

@@ -16,7 +16,6 @@ Combines slot-safe `abstract=True` mixins (`TenantScoped`, `Timestamped`) with b
 - **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using article_pkey`
 
 ```sql
-/* op:mixins.get_article */
 SELECT
   "created_at",
   "tenant_id",
@@ -26,4 +25,5 @@ SELECT
   "region"
 FROM "article"
 WHERE "article_id" = $1
+/* op:mixins.get_article */
 ```

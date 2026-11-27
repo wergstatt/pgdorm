@@ -7,7 +7,21 @@ from types import UnionType
 from typing import Annotated, Any, Literal, Protocol, Union, get_args, get_origin
 from uuid import UUID
 
-_UNSET: Any = object()
+
+class UnsetType:
+    """Sentinel type distinguishing an omitted field (`UNSET`) from SQL `NULL` (`None`)."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+    def __bool__(self) -> bool:
+        return False
+
+
+UNSET = UnsetType()
+_UNSET: Any = UNSET
 
 ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null"]
 

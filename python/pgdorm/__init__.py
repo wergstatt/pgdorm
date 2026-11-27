@@ -14,6 +14,7 @@ from pgdorm._pgdorm import (
     new_uuidv7,
 )
 from pgdorm.query import (
+    CompiledQuery,
     CurrvalRef,
     Delete,
     Ident,
@@ -28,7 +29,9 @@ from pgdorm.query import (
     ReturningRef,
     Select,
     Sql,
+    UnsafeDmlError,
     Update,
+    compile,
     currval,
     delete,
     ident,
@@ -55,6 +58,7 @@ from pgdorm.runtime import (
     Transaction,
 )
 from pgdorm.schema import (
+    UNSET,
     BigInt,
     Check,
     Col,
@@ -76,6 +80,7 @@ from pgdorm.schema import (
     TemporalUnique,
     TypeTable,
     Unique,
+    UnsetType,
     col,
     discriminator,
     fk,
@@ -88,10 +93,12 @@ from pgdorm.schema import (
 )
 
 __all__ = [
+    "UNSET",
     "BigInt",
     "Check",
     "CheckViolationError",
     "Col",
+    "CompiledQuery",
     "CurrvalRef",
     "Delete",
     "ExclusionViolationError",
@@ -141,8 +148,11 @@ __all__ = [
     "TypeTable",
     "Unique",
     "UniqueViolationError",
+    "UnsafeDmlError",
+    "UnsetType",
     "Update",
     "col",
+    "compile",
     "currval",
     "delete",
     "discriminator",

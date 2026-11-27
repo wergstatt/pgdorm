@@ -63,3 +63,68 @@ async def test_postgres_container_ready(pg_db: TestDB, pg_info: PgContainerInfo)
     assert rows[0][0] >= pg.min_postgres_version()
     assert pg_db.schema.startswith("t_")
     assert pg_info.major_version >= 18
+
+
+def test_dry_run_compile_guardrails_unset_and_null_safety() -> None:
+    class Item(pg.Table):
+        item_id: Col[int] = pg.pk(default=pg.identity())
+        label: Col[str] = pg.col()
+        note: Col[str | None] = pg.col(default=None)
+        active: Col[bool] = pg.col(default=True)
+        count: Col[int] = pg.col(default=0)
+
+    # 1. `Col == None` / `Col != None` are forbidden (prevents shape splits & SQL NULL bugs)
+    with pytest.raises(TypeError, match="is_not_distinct_from"):
+        _ = Item.note == None  # noqa: E711
+    with pytest.raises(TypeError, match="is_distinct_from"):
+        _ = Item.note != None  # noqa: E711
+
+    # 2. `IS NOT DISTINCT FROM` keeps 1 constant SQL shape & shape_hash for None vs non-None
+    c_null = pg.compile(pg.select(Item).where(Item.note.is_not_distinct_from(None)))
+    c_val = pg.compile(pg.select(Item).where(Item.note.is_not_distinct_from("hello")))
+    assert c_null.sql == c_val.sql
+    assert c_null.shape_hash == c_val.shape_hash
+    assert '"note" IS NOT DISTINCT FROM $1' in c_null.sql
+    assert c_null.param_types == ("TEXT",)
+    assert c_null.cacheable is True
+    assert c_null.requires_pg19 is False
+
+    # 3. Trailing `/* op:... */` tag comment (preserved by PG 18 pg_stat_statements)
+    tagged = pg.compile(pg.select(Item).where(Item.item_id == 1).tag("smoke.get_item"))
+    assert tagged.sql.endswith("\n/* op:smoke.get_item */")
+
+    # 4. `WHERE`-less UPDATE / DELETE blocked unless `.allow_full_table(reason=...)` is given
+    with pytest.raises(pg.UnsafeDmlError, match="allow_full_table"):
+        pg.compile(pg.update(Item).set(active=False))
+    with pytest.raises(pg.UnsafeDmlError, match="allow_full_table"):
+        pg.compile(pg.delete(Item))
+    with pytest.raises(ValueError, match="non-empty reason"):
+        pg.delete(Item).allow_full_table(reason="   ")
+    c_del_all = pg.compile(pg.delete(Item).allow_full_table(reason="test cleanup"))
+    assert c_del_all.sql == 'DELETE FROM "item"'
+
+    # 5. 3-state `pg.UNSET` skips omitted fields while keeping None / False / 0 / ""
+    assert not bool(pg.UNSET)
+    assert repr(pg.UNSET) == "UNSET"
+    with pytest.raises(AttributeError, match="Unknown columns"):
+        pg.update(Item).set(nonexistent=pg.UNSET)
+    with pytest.raises(ValueError, match="at least one"):
+        pg.compile(pg.update(Item).set(label=pg.UNSET).where(Item.item_id == 1))
+
+    c_patch = pg.compile(
+        pg.update(Item)
+        .set(label=pg.UNSET, note=None, active=False, count=0)
+        .where(Item.item_id == 1)
+    )
+    assert '"label"' not in c_patch.sql
+    assert '"note" = $1' in c_patch.sql
+    assert '"active" = $2' in c_patch.sql
+    assert '"count" = $3' in c_patch.sql
+    assert c_patch.param_types == ("TEXT", "BOOLEAN", "BIGINT", "BIGINT")
+
+    # 6. Cache-safety taint: static t"..." is cacheable; pg.raw(...) taints cacheable=False
+    c_static = pg.compile(t"SELECT * FROM {Item} WHERE {Item.item_id} = {42}")
+    assert c_static.cacheable is True
+    assert c_static.param_types == ("BIGINT",)
+    c_raw = pg.compile(t"SELECT * FROM {Item} WHERE {pg.raw('1 = 1')}")
+    assert c_raw.cacheable is False

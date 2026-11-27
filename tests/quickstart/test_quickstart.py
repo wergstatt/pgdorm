@@ -44,6 +44,46 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
     )
     assert fetched == alice
 
+    # Single-shape null-safe comparisons (`IS [NOT] DISTINCT FROM`) + 3-state `pg.UNSET` patch
+    bob = await pg_db.one(
+        pg.insert(User)
+        .values(
+            User(
+                external_id=uuid4(),
+                email="bob@example.com",
+                display_name="Bob",
+                bio="Builder",
+            )
+        )
+        .returning(User)
+    )
+    assert (await pg_db.all(pg.select(User).where(User.bio.is_not_distinct_from(None)))) == [alice]
+    assert (await pg_db.all(pg.select(User).where(User.bio.is_not_distinct_from("Builder")))) == [
+        bob
+    ]
+    assert (await pg_db.all(pg.select(User).where(User.bio.is_distinct_from(None)))) == [bob]
+
+    # Pool-scoped dry-run compile injects the active schema automatically
+    compiled = pg_db.compile(pg.select(User).where(User.bio.is_not_distinct_from(None)))
+    assert f'"{pg_db.schema}"."user"' in compiled.sql
+    assert compiled.cacheable is True
+
+    patched = await pg_db.one(
+        pg.update(User)
+        .set(display_name=pg.UNSET, bio=None, balance=Decimal("0.00"))
+        .where(User.user_id == bob.user_id)
+        .returning(User)
+    )
+    assert patched.display_name == "Bob"  # UNSET left untouched
+    assert patched.bio is None  # None explicitly cleared to SQL NULL
+    assert patched.balance == Decimal("0.00")  # falsy zero explicitly written
+
+    # Explicit full-table DML opt-in works end-to-end
+    deleted_all = await pg_db.execute(
+        pg.delete(User).allow_full_table(reason="clear isolated test schema")
+    )
+    assert deleted_all == 2
+
 
 async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(User, Post)

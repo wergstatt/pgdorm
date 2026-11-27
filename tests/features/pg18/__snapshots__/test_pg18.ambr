@@ -16,10 +16,10 @@
 # name: test_temporal_without_overlaps_and_range_codec[plan_overlapping_reservations]
   ExplainPlan(
     sql:
-      /* op:pg18.find_overlapping_reservations */
       SELECT "room_id", "during", "guest"
       FROM "reservation"
       WHERE "room_id" = $1 AND "during" && $2
+      /* op:pg18.find_overlapping_reservations */
     plan:
       Index Scan using reservation_pkey on reservation
         index_cond: ((room_id = '101'::bigint) AND (during && '["2026-01-11 12:00:00+00","2026-01-13 12:00:00+00")'::tstzrange))

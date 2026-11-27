@@ -79,13 +79,15 @@ class Sql:
     text: str
     params: tuple[Any, ...]
     param_types: tuple[str, ...]
+    cacheable: bool = True
 
-    def compile(self, *, cache_prepared: bool = True) -> RustCompiledQuery:
+    def compile(self, *, cache_prepared: bool | None = None) -> RustCompiledQuery:
+        effective_cache = self.cacheable if cache_prepared is None else cache_prepared
         return RustCompiledQuery.compile_raw(
             self.text,
             list(self.params),
             list(self.param_types),
-            cache_prepared,
+            effective_cache,
         )
 
 
@@ -93,6 +95,7 @@ def render_template(template: Template, *, search_path: str | None = None) -> Sq
     parts: list[str] = []
     params: list[Any] = []
     param_types: list[str] = []
+    cacheable = True
 
     for item in template:
         if isinstance(item, str):
@@ -103,6 +106,8 @@ def render_template(template: Template, *, search_path: str | None = None) -> Sq
         if isinstance(val, Ident):
             parts.append(val.to_sql())
         elif isinstance(val, RawFragment):
+            # Dynamic raw SQL fragments vary SQL shape and must not poison prepared caches.
+            cacheable = False
             parts.append(val.sql)
         elif isinstance(val, type) and issubclass(val, Table):
             schema = val.__pg_schema__ or search_path
@@ -122,6 +127,7 @@ def render_template(template: Template, *, search_path: str | None = None) -> Sq
         text=dedent("".join(parts)).strip(),
         params=tuple(params),
         param_types=tuple(param_types),
+        cacheable=cacheable,
     )
 
 

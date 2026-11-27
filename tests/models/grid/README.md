@@ -16,7 +16,6 @@ Demonstrates normalized Class-Table Inheritance (`joined=True`) on an electrical
 - **PG 18 Plan (`enable_seqscan = off`):** `Sort → Merge Join → Index Scan using substation_pkey → Index Scan using vertex_pkey`
 
 ```sql
-/* op:grid.hv_substations */
 SELECT
   "substation"."vertex_id",
   "vertex"."code",
@@ -26,6 +25,7 @@ FROM "substation"
 INNER JOIN "vertex" USING ("vertex_id")
 WHERE "vertex"."nominal_kv" >= $1 AND "substation"."bay_count" >= $2
 ORDER BY "vertex"."code" ASC
+/* op:grid.hv_substations */
 ```
 
 ### `line_with_origin_vertex (graph join)`
@@ -34,7 +34,6 @@ ORDER BY "vertex"."code" ASC
 - **PG 18 Plan (`enable_seqscan = off`):** `Nested Loop → Nested Loop → Index Scan using power_line_pkey → Index Scan using edge_edge_id_edge_type_id_key → Index Scan using vertex_pkey`
 
 ```sql
-/* op:grid.line_with_origin_vertex */
 SELECT
   "edge"."name",
   "power_line"."length_km",
@@ -44,4 +43,5 @@ FROM "power_line"
 INNER JOIN "edge" USING ("edge_id")
 INNER JOIN "vertex" ON "edge"."from_vertex_id" = "vertex"."vertex_id"
 WHERE "power_line"."edge_id" = $1
+/* op:grid.line_with_origin_vertex */
 ```

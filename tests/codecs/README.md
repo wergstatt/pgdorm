@@ -16,7 +16,6 @@ Battle-tested PostgreSQL v3 binary protocol round-trips covering INT4/INT8 min/m
 - **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using codec_row_pkey`
 
 ```sql
-/* op:codecs.empty_any_array */
 SELECT
   "codec_row_id",
   "i2",
@@ -33,6 +32,7 @@ SELECT
   "ts_span"
 FROM "codec_row"
 WHERE "codec_row_id" = ANY($1)
+/* op:codecs.empty_any_array */
 ```
 
 ### `sqli_bound_where`
@@ -41,7 +41,6 @@ WHERE "codec_row_id" = ANY($1)
 - **PG 18 Plan (`enable_seqscan = off`):** `Seq Scan on codec_row`
 
 ```sql
-/* op:codecs.sqli_bound_where */
 SELECT
   "codec_row_id",
   "i2",
@@ -58,4 +57,5 @@ SELECT
   "ts_span"
 FROM "codec_row"
 WHERE "txt" = $1
+/* op:codecs.sqli_bound_where */
 ```
