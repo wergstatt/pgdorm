@@ -73,7 +73,7 @@ async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
         step=lambda self_ref: (
             pg.select(OrgNode)
             .columns(OrgNode.org_node_id, OrgNode.name, OrgNode.parent_id)
-            .join(self_ref, on=(OrgNode.parent_id, self_ref.col("org_node_id")))
+            .join_cte(self_ref, OrgNode.parent_id, self_ref.col("org_node_id"))
         ),
         columns=("org_node_id", "name", "parent_id"),
         search=("depth", ("org_node_id",), "order_col"),

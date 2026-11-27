@@ -341,7 +341,7 @@ async def introspect_schema(
                 PgIndex.indisvalid,
                 func("pg_catalog.pg_get_expr", PgIndex.indpred, PgIndex.indrelid),
             )
-            .join(idx_cls, on=PgIndex.indexrelid)
+            .join(idx_cls, via=PgIndex.indexrelid)
             .where(PgIndex.indrelid.in_any(table_oids) & (PgIndex.indisprimary == _FALSE))
             .order_by(idx_cls.relname.asc())
         )

@@ -245,13 +245,13 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     hv_subs = await pg_db.all(q_hv_subs)
     assert hv_subs == [sub_north]
 
-    # Graph traversal: PowerLine inherits Edge's two FKs to Vertex -> ambiguous without `on=`!
+    # Graph traversal: PowerLine inherits Edge's two FKs to Vertex -> ambiguous without `via=`!
     with pytest.raises(pg.JoinLintError, match="ambiguous join"):
         pg.select(PowerLine).join(Vertex)
 
     q_line_origin = (
         pg.select(PowerLine)
-        .join(Vertex, on=PowerLine.from_vertex_id)
+        .join(Vertex, via=PowerLine.from_vertex_id)
         .columns(PowerLine.name, PowerLine.length_km, Vertex.code, Vertex.nominal_kv)
         .where(PowerLine.edge_id == line.edge_id)
         .tag("grid.line_with_origin_vertex")

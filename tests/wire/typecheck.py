@@ -5,5 +5,5 @@ from tests.wire.schema import Account, Transfer
 
 
 def verify_disambiguated_join_types() -> None:
-    q_disambig = pg.select(Transfer).join(Account, on=Transfer.from_account_id)
+    q_disambig = pg.select(Transfer).join(Account, via=Transfer.from_account_id)
     assert_type(q_disambig, pg.Select[Transfer])

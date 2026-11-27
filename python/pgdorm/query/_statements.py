@@ -111,6 +111,16 @@ _ALL_TABLE_COLS = AllTableCols()
 _SCALAR_SOURCE = ScalarSource()
 
 
+def _extract_cte_join_col(
+    item: Col[Any] | Expr, *, side: str, default_qual: str = ""
+) -> tuple[str, str]:
+    if isinstance(item, Col):
+        return item.qualifier, item.name
+    if isinstance(item, Expr) and item._col_ref is not None:
+        return item._col_ref[0] or default_qual, item._col_ref[1]
+    raise TypeError(f"Unsupported {side} join column: {item!r}")
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT]:
     _source: FromSource
@@ -128,39 +138,17 @@ class Select[RetT]:
 
     def join(
         self,
-        target: type[Table] | CteTarget,
+        target: type[Table],
         *,
         kind: JoinKind = "inner",
-        on: Col[Any] | tuple[Col[Any] | Expr, ...] | None = None,
+        via: Col[Any] | tuple[Col[Any], ...] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
         if getattr(target, "__pg_is_cte__", False):
-            cte_target = cast(CteTarget, target)
-            if not (isinstance(on, tuple) and len(on) == 2):
-                raise TypeError(
-                    f"join({cte_target.name!r}) to a CTE requires explicit on=(left_col, right_col)"
-                )
-            left_item, right_item = on
-            if isinstance(left_item, Col):
-                left_qual, left_name = left_item.qualifier, left_item.name
-            elif isinstance(left_item, Expr) and left_item._col_ref is not None:
-                left_qual = left_item._col_ref[0] or ""
-                left_name = left_item._col_ref[1]
-            else:
-                raise TypeError(f"Unsupported left join column: {left_item!r}")
-            if isinstance(right_item, Expr) and right_item._col_ref is not None:
-                right_qual = right_item._col_ref[0] or cte_target.name
-                right_name = right_item._col_ref[1]
-            elif isinstance(right_item, Col):
-                right_qual, right_name = right_item.qualifier, right_item.name
-            else:
-                raise TypeError(f"Unsupported right join column: {right_item!r}")
-            spec = JoinSpec(
-                kind=kind,
-                target=CteSource(name=cte_target.name),
-                predicate=OnJoin(pairs=((left_qual, left_name, right_qual, right_name),)),
+            raise TypeError(
+                "Select.join(...) only joins schema Tables along declared foreign keys; "
+                "use .join_cte(cte, left_col, right_col) for CTE targets."
             )
-            return replace(self, _joins=(*self._joins, spec))
         if not isinstance(self._source, TableSource):
             raise TypeError("Cannot join a Table onto a table-less or CTE-rooted Select")
         root_tbl = (
@@ -178,10 +166,35 @@ class Select[RetT]:
         )
         spec = resolve_join(
             existing,
-            cast(type[Table], target),
+            target,
             kind=kind,
-            on=cast(Col[Any] | tuple[Col[Any], ...] | None, on),
+            via=via,
             require_using=require_using,
+        )
+        return replace(self, _joins=(*self._joins, spec))
+
+    def join_cte(
+        self,
+        target: CteTarget,
+        left: Col[Any] | Expr,
+        right: Col[Any] | Expr,
+        *,
+        kind: JoinKind = "inner",
+    ) -> Select[RetT]:
+        """Join a transient `Cte` or recursive `CteRef` (which has no schema FKs)."""
+        if not getattr(target, "__pg_is_cte__", False):
+            raise TypeError(
+                "Select.join_cte(...) only accepts a Cte or CteRef target; "
+                "use .join(Table) for foreign-key table joins."
+            )
+        left_qual, left_name = _extract_cte_join_col(left, side="left")
+        right_qual, right_name = _extract_cte_join_col(
+            right, side="right", default_qual=target.name
+        )
+        spec = JoinSpec(
+            kind=kind,
+            target=CteSource(name=target.name),
+            predicate=OnJoin(pairs=((left_qual, left_name, right_qual, right_name),)),
         )
         return replace(self, _joins=(*self._joins, spec))
 

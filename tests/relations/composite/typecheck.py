@@ -17,7 +17,7 @@ async def verify_composite_join_types(pool: pg.Pool) -> None:
 
     q_comp_disambig = pg.select(Order).join(
         OrderItem,
-        on=(OrderItem.tenant_id, OrderItem.order_id),
+        via=(OrderItem.tenant_id, OrderItem.order_id),
         require_using=True,
     )
     assert_type(q_comp_disambig, pg.Select[Order])

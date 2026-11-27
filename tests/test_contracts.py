@@ -234,11 +234,11 @@ def test_query_expression_and_join_guardrail_contracts() -> None:
 
     # JoinLint guardrails
     with pytest.raises(pg.JoinLintError, match="single table"):
-        pg.select(Child).join(Parent, on=(Child.parent_id, Child.other_id, Parent.parent_id))
+        pg.select(Child).join(Parent, via=(Child.parent_id, Parent.parent_id))
     with pytest.raises(TypeError, match="Col or non-empty tuple"):
-        pg.select(Child).join(Parent, on=())  # type: ignore[arg-type]
+        pg.select(Child).join(Parent, via=())
     with pytest.raises(pg.JoinLintError):
-        pg.select(Child).join(Parent, on=Child.other_id)
+        pg.select(Child).join(Parent, via=Child.other_id)
 
 
 def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> None:
@@ -563,41 +563,21 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     class Unrelated(pg.Table, name="unrelated"):
         unrelated_id: pg.Col[int] = pg.pk(default=pg.identity())
 
-    assert pg.compile(pg.select(JoinPkCovered).join(JoinTarget)).sql
-    assert pg.compile(pg.select(JoinUqCovered).join(JoinTarget)).sql
-    # Reversed explicit 2-col on=(target_col, left_col) & non-FK explicit join column
+    assert pg.compile(pg.select(JoinTarget).join(JoinPkCovered)).sql
+    assert pg.compile(pg.select(JoinTarget).join(JoinUqCovered)).sql
+    # Aliased joins still require a declared FK and reject `require_using=True`
     jt_alias = JoinTarget.alias("jt")
-    assert pg.compile(
-        pg.select(JoinUqCovered).join(
-            jt_alias, on=(JoinUqCovered.join_target_id, jt_alias.join_target_id)
-        )
-    ).sql
-    assert pg.compile(
-        pg.select(JoinUnindexed).join(
-            jt_alias, on=(JoinUnindexed.other_col, jt_alias.join_target_id)
-        )
-    ).sql
-    assert pg.compile(
-        pg.select(JoinPkCovered).join(
-            jt_alias, on=(jt_alias.join_target_id, JoinPkCovered.join_target_id)
-        )
-    ).sql
-    with pytest.raises(pg.JoinLintError, match="does not reference target"):
-        pg.select(JoinPkCovered).join(
-            Unrelated, on=(JoinPkCovered.join_target_id, JoinTarget.join_target_id)
-        )
+    assert pg.compile(pg.select(JoinUqCovered).join(jt_alias, via=JoinUqCovered.join_target_id)).sql
+    with pytest.raises(pg.JoinLintError, match="No foreign key matching"):
+        pg.select(JoinUnindexed).join(jt_alias, via=JoinUnindexed.other_col)
     with pytest.raises(pg.JoinLintError, match="cannot use USING"):
         pg.select(JoinPkCovered).join(
             jt_alias,
-            on=(JoinPkCovered.join_target_id, jt_alias.join_target_id),
+            via=JoinPkCovered.join_target_id,
             require_using=True,
         )
     with pytest.raises(pg.JoinLintError, match="unindexed FK"):
-        pg.compile(
-            pg.select(JoinUnindexed).join(
-                jt_alias, on=(JoinUnindexed.join_target_id, jt_alias.join_target_id)
-            )
-        )
+        pg.compile(pg.select(JoinTarget).join(JoinUnindexed))
     with pytest.raises(pg.JoinLintError, match="ambiguous join"):
         pg.select(JoinTarget).join(JoinDoubleRev)
     with pytest.raises(pg.JoinLintError, match="No foreign key relationship"):
@@ -605,29 +585,31 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
 
     # CTE & scalar join error contracts
     cte_t = pg.cte("c_plain", pg.select(PlainBase))
-    with pytest.raises(TypeError, match="explicit on="):
-        pg.select(PlainBase).join(cte_t)
+    bad_cte: Any = cte_t
+    with pytest.raises(TypeError, match="join_cte"):
+        pg.select(PlainBase).join(bad_cte)
+    bad_tbl: Any = PlainBase
+    with pytest.raises(TypeError, match="Cte or CteRef"):
+        pg.select(PlainBase).join_cte(bad_tbl, PlainBase.plain_base_id, PlainBase.plain_base_id)
     with pytest.raises(TypeError, match="Unsupported left join column"):
-        pg.select(PlainBase).join(cte_t, on=(pg.lit(1), cte_t.col("plain_base_id")))
+        pg.select(PlainBase).join_cte(cte_t, pg.lit(1), cte_t.col("plain_base_id"))
     with pytest.raises(TypeError, match="Unsupported right join column"):
-        pg.select(PlainBase).join(cte_t, on=(PlainBase.plain_base_id, pg.lit(1)))
+        pg.select(PlainBase).join_cte(cte_t, PlainBase.plain_base_id, pg.lit(1))
     with pytest.raises(TypeError, match="Cannot join a Table"):
         pg.select(cte_t).join(PlainBase)
     # Valid CTE join using cte_t.col(...) on left and Col on right
     assert (
         "JOIN"
         in pg.compile(
-            pg.select(PlainBase).join(
-                cte_t, on=(cte_t.col("plain_base_id"), PlainBase.plain_base_id)
+            pg.select(PlainBase).join_cte(
+                cte_t, cte_t.col("plain_base_id"), PlainBase.plain_base_id
             )
         ).sql
     )
     assert (
         "JOIN"
         in pg.compile(
-            pg.select(cte_t).join(
-                cte_t, on=(cte_t.col("plain_base_id"), cte_t.col("plain_base_id"))
-            )
+            pg.select(cte_t).join_cte(cte_t, cte_t.col("plain_base_id"), cte_t.col("plain_base_id"))
         ).sql
     )
 
