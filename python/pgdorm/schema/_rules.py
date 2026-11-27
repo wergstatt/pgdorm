@@ -273,8 +273,12 @@ def resolve_constraints(
                     raise ValueError("ForeignKey requires referenced columns")
                 if len(local_cols) != len(fk_ref_cols):
                     raise ValueError("ForeignKey local and referenced column counts must match")
-                ref_owner = fk_ref_cols[0].owner
-                ref_cols = tuple(c.name for c in fk_ref_cols)
+                if isinstance(fk_ref_cols[0], Col):
+                    ref_owner = fk_ref_cols[0].owner
+                    ref_cols = tuple(c.name for c in fk_ref_cols)
+                else:
+                    ref_owner = cls
+                    ref_cols = tuple(_resolve_ref(r) for r in fk_ref_cols)
                 match fk_on_delete:
                     case SetNull(col_refs=sn_refs):
                         on_del: str | None = "set_null"

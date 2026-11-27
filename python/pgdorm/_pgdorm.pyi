@@ -42,6 +42,21 @@ class RustExpr:
     def is_not_null(inner: RustExpr) -> RustExpr: ...
     @staticmethod
     def not_(inner: RustExpr) -> RustExpr: ...
+    @staticmethod
+    def star() -> RustExpr: ...
+    @staticmethod
+    def tuple_(items: list[RustExpr]) -> RustExpr: ...
+    @staticmethod
+    def func(
+        name: str,
+        args: list[RustExpr],
+        distinct: bool = False,
+        filter: RustExpr | None = None,
+        null_treatment: str | None = None,
+        partition_by: list[RustExpr] | None = None,
+        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        frame: str | None = None,
+    ) -> RustExpr: ...
 
 class RustCompiledQuery:
     @property
@@ -66,6 +81,7 @@ class RustCompiledQuery:
                 str,
                 str | None,
                 str,
+                str | None,
                 list[str] | None,
                 list[tuple[str, str, str, str]] | None,
             ]
@@ -75,6 +91,12 @@ class RustCompiledQuery:
         order_by: list[tuple[str | None, str, bool, bool]] | None = None,
         limit: int | None = None,
         tag: str | None = None,
+        table_alias: str | None = None,
+        select_exprs: list[tuple[RustExpr, str | None]] | None = None,
+        group_by: list[tuple[str, list[list[RustExpr]]]] | None = None,
+        having: RustExpr | None = None,
+        qualify: RustExpr | None = None,
+        for_lock: tuple[str, list[str], str] | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_insert(

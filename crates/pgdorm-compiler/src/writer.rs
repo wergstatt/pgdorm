@@ -141,6 +141,95 @@ impl SqlWriter {
                 self.write_expr(inner, 0, qualify_tables);
                 self.sql.push(')');
             }
+            Expr::Star => {
+                self.sql.push('*');
+            }
+            Expr::Tuple(items) => {
+                self.sql.push('(');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.sql.push_str(", ");
+                    }
+                    self.write_expr(item, 0, qualify_tables);
+                }
+                self.sql.push(')');
+            }
+            Expr::Func {
+                name,
+                args,
+                distinct,
+                filter,
+                null_treatment,
+                over,
+            } => {
+                self.sql.push_str(name);
+                self.sql.push('(');
+                if *distinct {
+                    self.sql.push_str("DISTINCT ");
+                }
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        self.sql.push_str(", ");
+                    }
+                    self.write_expr(arg, 0, qualify_tables);
+                }
+                self.sql.push(')');
+                if let Some(nt) = null_treatment {
+                    self.requires_pg19 = true;
+                    self.sql.push(' ');
+                    self.sql.push_str(nt.as_sql());
+                }
+                if let Some(pred) = filter {
+                    self.sql.push_str(" FILTER (WHERE ");
+                    self.write_expr(pred, 0, qualify_tables);
+                    self.sql.push(')');
+                }
+                if let Some(win) = over {
+                    self.sql.push_str(" OVER (");
+                    let mut need_space = false;
+                    if !win.partition_by.is_empty() {
+                        self.sql.push_str("PARTITION BY ");
+                        for (i, pe) in win.partition_by.iter().enumerate() {
+                            if i > 0 {
+                                self.sql.push_str(", ");
+                            }
+                            self.write_expr(pe, 0, qualify_tables);
+                        }
+                        need_space = true;
+                    }
+                    if !win.order_by.is_empty() {
+                        if need_space {
+                            self.sql.push(' ');
+                        }
+                        self.sql.push_str("ORDER BY ");
+                        for (i, ob) in win.order_by.iter().enumerate() {
+                            if i > 0 {
+                                self.sql.push_str(", ");
+                            }
+                            if qualify_tables {
+                                if let Some(t) = &ob.table {
+                                    self.sql.push_str(&quote_ident(t));
+                                    self.sql.push('.');
+                                }
+                            }
+                            self.sql.push_str(&quote_ident(&ob.column));
+                            self.sql
+                                .push_str(if ob.descending { " DESC" } else { " ASC" });
+                            if ob.nulls_last {
+                                self.sql.push_str(" NULLS LAST");
+                            }
+                        }
+                        need_space = true;
+                    }
+                    if let Some(frame) = &win.frame {
+                        if need_space {
+                            self.sql.push(' ');
+                        }
+                        self.sql.push_str(frame);
+                    }
+                    self.sql.push(')');
+                }
+            }
         }
     }
 

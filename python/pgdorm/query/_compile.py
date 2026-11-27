@@ -270,7 +270,13 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
     cols: list[tuple[str | None, str]] = (
         list(stmt._columns)
         if stmt._columns is not None
-        else [(tbl.__pg_columns__[c].owner.__pg_table__, c) for c in tbl.__pg_column_order__]
+        else [
+            (
+                stmt._table_alias or tbl.__pg_columns__[c].owner.__pg_table__,
+                c,
+            )
+            for c in tbl.__pg_column_order__
+        ]
     )
     joins_spec = (
         [
@@ -278,12 +284,23 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
                 j.kind,
                 _resolve_schema(j.target, search_path),
                 j.target.__pg_table__,
+                j.alias,
                 list(j.using_cols) if j.using_cols is not None else None,
                 list(j.on_pairs) if j.on_pairs is not None else None,
             )
             for j in stmt._joins
         ]
         if stmt._joins
+        else None
+    )
+    group_by_spec: list[tuple[str, list[list[Any]]]] | None = (
+        [(str(g.kind), [list(s) for s in g.sets]) for g in stmt._group_by]
+        if stmt._group_by
+        else None
+    )
+    for_lock_spec = (
+        (stmt._for_lock.mode, list(stmt._for_lock.of_tables), stmt._for_lock.wait)
+        if stmt._for_lock is not None
         else None
     )
     return RustCompiledQuery.compile_select(
@@ -297,6 +314,12 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
         else None,
         stmt._limit,
         stmt._tag,
+        table_alias=stmt._table_alias,
+        select_exprs=list(stmt._select_exprs) if stmt._select_exprs is not None else None,
+        group_by=group_by_spec,
+        having=stmt._having._rust if stmt._having is not None else None,
+        qualify=stmt._qualify._rust if stmt._qualify is not None else None,
+        for_lock=for_lock_spec,
     )
 
 

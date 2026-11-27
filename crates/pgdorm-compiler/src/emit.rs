@@ -3,8 +3,9 @@
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    DeleteStmt, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, MergeAction,
-    MergeReturningItem, MergeStmt, OnConflictAction, SelectColumn, SelectStmt, UpdateStmt,
+    DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, MergeAction,
+    MergeReturningItem, MergeStmt, OnConflictAction, RowLockWait, SelectColumn, SelectItem,
+    SelectStmt, UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, SqlWriter};
@@ -19,35 +20,55 @@ fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
     w.push_str(&quote_ident(&col.name));
 }
 
-pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
-    let has_joins = !stmt.joins.is_empty();
-    if stmt.columns.len() <= 3 {
+fn write_select_item(w: &mut SqlWriter, item: &SelectItem, qualify: bool) {
+    match item {
+        SelectItem::Column(col) => write_select_col(w, col, qualify),
+        SelectItem::Expr { expr, alias } => {
+            w.write_expr(expr, 0, qualify);
+            if let Some(a) = alias {
+                w.push_str(" AS ");
+                w.push_str(&quote_ident(a));
+            }
+        }
+    }
+}
+
+fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
+    let qualify = !stmt.joins.is_empty() || stmt.table_alias.is_some();
+    if stmt.items.len() <= 3 {
         w.push_str("SELECT ");
-        for (i, col) in stmt.columns.iter().enumerate() {
+        for (i, item) in stmt.items.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
             }
-            write_select_col(&mut w, col, has_joins);
+            write_select_item(w, item, qualify);
         }
     } else {
         w.push_str("SELECT\n");
-        for (i, col) in stmt.columns.iter().enumerate() {
+        for (i, item) in stmt.items.iter().enumerate() {
             if i > 0 {
                 w.push_str(",\n");
             }
             w.push_str("  ");
-            write_select_col(&mut w, col, has_joins);
+            write_select_item(w, item, qualify);
         }
     }
     w.push_str("\nFROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+    if let Some(alias) = &stmt.table_alias {
+        w.push_str(" AS ");
+        w.push_str(&quote_ident(alias));
+    }
 
     for j in &stmt.joins {
         w.push_str("\n");
         w.push_str(j.kind.as_sql());
         w.push_str(" ");
         w.push_str(&qualify_table(j.schema.as_deref(), &j.table));
+        if let Some(alias) = &j.alias {
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(alias));
+        }
         match &j.condition {
             JoinCondition::Using(cols) => {
                 w.push_str(" USING (");
@@ -79,16 +100,76 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
 
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
-        w.write_expr(filter, 0, has_joins);
+        w.write_expr(filter, 0, qualify);
     }
 
+    if !stmt.group_by.is_empty() {
+        w.push_str("\nGROUP BY ");
+        for (i, g) in stmt.group_by.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            match g {
+                GroupByItem::Expr(e) => w.write_expr(e, 0, qualify),
+                GroupByItem::Rollup(exprs) => {
+                    w.push_str("ROLLUP (");
+                    for (j, e) in exprs.iter().enumerate() {
+                        if j > 0 {
+                            w.push_str(", ");
+                        }
+                        w.write_expr(e, 0, qualify);
+                    }
+                    w.push_str(")");
+                }
+                GroupByItem::Cube(exprs) => {
+                    w.push_str("CUBE (");
+                    for (j, e) in exprs.iter().enumerate() {
+                        if j > 0 {
+                            w.push_str(", ");
+                        }
+                        w.write_expr(e, 0, qualify);
+                    }
+                    w.push_str(")");
+                }
+                GroupByItem::GroupingSets(sets) => {
+                    w.push_str("GROUPING SETS (");
+                    for (j, set) in sets.iter().enumerate() {
+                        if j > 0 {
+                            w.push_str(", ");
+                        }
+                        w.push_str("(");
+                        for (k, e) in set.iter().enumerate() {
+                            if k > 0 {
+                                w.push_str(", ");
+                            }
+                            w.write_expr(e, 0, qualify);
+                        }
+                        w.push_str(")");
+                    }
+                    w.push_str(")");
+                }
+            }
+        }
+    }
+
+    if let Some(having) = &stmt.having {
+        w.push_str("\nHAVING ");
+        w.write_expr(having, 0, qualify);
+    }
+
+    if include_tail {
+        write_select_tail(w, stmt, qualify);
+    }
+}
+
+fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
         for (i, ob) in stmt.order_by.iter().enumerate() {
             if i > 0 {
                 w.push_str(", ");
             }
-            if has_joins {
+            if qualify {
                 if let Some(t) = &ob.table {
                     w.push_str(&quote_ident(t));
                     w.push_str(".");
@@ -107,6 +188,37 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
         w.push_param(Value::Int8(limit), PgType::Int8);
     }
 
+    if let Some(lock) = &stmt.for_lock {
+        w.push_str("\n");
+        w.push_str(lock.mode.as_sql());
+        if !lock.of_tables.is_empty() {
+            w.push_str(" OF ");
+            for (i, t) in lock.of_tables.iter().enumerate() {
+                if i > 0 {
+                    w.push_str(", ");
+                }
+                w.push_str(&quote_ident(t));
+            }
+        }
+        match lock.wait {
+            RowLockWait::Wait => {}
+            RowLockWait::Nowait => w.push_str(" NOWAIT"),
+            RowLockWait::SkipLocked => w.push_str(" SKIP LOCKED"),
+        }
+    }
+}
+
+pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    if let Some(qualify_expr) = &stmt.qualify {
+        w.push_str("SELECT *\nFROM (\n");
+        write_select_body(&mut w, stmt, false);
+        w.push_str("\n) AS \"_q\"\nWHERE ");
+        w.write_expr(qualify_expr, 0, false);
+        write_select_tail(&mut w, stmt, false);
+    } else {
+        write_select_body(&mut w, stmt, true);
+    }
     w.finish()
 }
 
@@ -443,15 +555,16 @@ mod tests {
             compile_select(&SelectStmt {
                 schema: Some("public".into()),
                 table: "users".into(),
-                columns: vec![
-                    SelectColumn {
+                table_alias: None,
+                items: vec![
+                    SelectItem::Column(SelectColumn {
                         table: None,
                         name: "id".into(),
-                    },
-                    SelectColumn {
+                    }),
+                    SelectItem::Column(SelectColumn {
                         table: None,
                         name: "email".into(),
-                    },
+                    }),
                 ],
                 joins: vec![],
                 filter: Some(Expr::Binary {
@@ -465,6 +578,9 @@ mod tests {
                         pg_type: PgType::Int8,
                     }),
                 }),
+                group_by: vec![],
+                having: None,
+                qualify: None,
                 order_by: vec![OrderBy {
                     table: None,
                     column: "id".into(),
@@ -472,6 +588,7 @@ mod tests {
                     nulls_last: false,
                 }],
                 limit: Some(10),
+                for_lock: None,
                 tag: None,
             })
         };
@@ -515,10 +632,11 @@ mod tests {
             compile_select(&SelectStmt {
                 schema: None,
                 table: "users".into(),
-                columns: vec![SelectColumn {
+                table_alias: None,
+                items: vec![SelectItem::Column(SelectColumn {
                     table: None,
                     name: "id".into(),
-                }],
+                })],
                 joins: vec![],
                 filter: Some(Expr::Binary {
                     left: Box::new(Expr::Column {
@@ -531,8 +649,12 @@ mod tests {
                         pg_type: PgType::Text,
                     }),
                 }),
+                group_by: vec![],
+                having: None,
+                qualify: None,
                 order_by: vec![],
                 limit: None,
+                for_lock: None,
                 tag: None,
             })
         };

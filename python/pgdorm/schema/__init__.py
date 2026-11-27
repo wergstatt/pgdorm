@@ -9,7 +9,7 @@ from pgdorm.schema._columns import (
     pk,
     uuidv7,
 )
-from pgdorm.schema._expr import Expr, OrderSpec
+from pgdorm.schema._expr import Expr, OrderSpec, make_func_expr
 from pgdorm.schema._table import Table, TableMeta, TypeTable, to_svg_erd
 from pgdorm.schema._types import (
     UNSET,
@@ -66,6 +66,7 @@ __all__ = [
     "fk",
     "generated",
     "identity",
+    "make_func_expr",
     "now",
     "pk",
     "to_svg_erd",
