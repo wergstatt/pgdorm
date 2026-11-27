@@ -1,4 +1,5 @@
 from pgdorm._pgdorm import (
+    ArrowStream,
     CheckViolationError,
     ExclusionViolationError,
     ForeignKeyViolationError,
@@ -100,6 +101,7 @@ from pgdorm.schema import (
 
 __all__ = [
     "UNSET",
+    "ArrowStream",
     "BigInt",
     "Check",
     "CheckViolationError",

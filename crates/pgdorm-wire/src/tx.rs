@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use arrow_array::RecordBatch;
+use arrow_schema::Schema;
 use pgdorm_compiler::CompiledQuery;
 use pgdorm_ir::{PgType, Value};
 
@@ -251,6 +253,33 @@ impl PgTx {
             .query_pipeline(std::slice::from_ref(query), false)
             .await?;
         Ok(results.remove(0))
+    }
+
+    /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` inside this transaction.
+    pub async fn copy_to_arrow(
+        &mut self,
+        copy_sql: &str,
+        columns: &[(String, PgType)],
+        batch_size: usize,
+    ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
+        self.ensure_started().await?;
+        let conn = self.conn_mut()?;
+        conn.copy_to_arrow(copy_sql, columns, batch_size).await
+    }
+
+    /// Stream Arrow `RecordBatch`es into PostgreSQL via `COPY ... FROM STDIN` inside this transaction.
+    pub async fn copy_from_arrow(
+        &mut self,
+        copy_sql: &str,
+        col_types: &[PgType],
+        batches: &[RecordBatch],
+        text_format: bool,
+        requires_pg19: bool,
+    ) -> Result<u64, WireError> {
+        self.ensure_started().await?;
+        let conn = self.conn_mut()?;
+        conn.copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
+            .await
     }
 
     /// Execute a raw query returning decoded rows (used for diagnostics / `pg_stat_statements`).

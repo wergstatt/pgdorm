@@ -4,9 +4,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
+use arrow_array::RecordBatch;
+use arrow_schema::Schema;
 use parking_lot::Mutex;
 use pgdorm_compiler::CompiledQuery;
-use pgdorm_ir::PgCapabilities;
+use pgdorm_ir::{PgCapabilities, PgType};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::{PgConfig, PoolMode};
@@ -243,6 +245,42 @@ impl PgPool {
         let conn = guard.conn.as_mut().unwrap();
         let res = conn
             .explain_compiled(query, disable_seqscan, analyze, buffers)
+            .await;
+        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
+            guard.discard();
+        }
+        res
+    }
+
+    /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` into chunked Arrow `RecordBatch`es.
+    pub async fn copy_to_arrow(
+        &self,
+        copy_sql: &str,
+        columns: &[(String, PgType)],
+        batch_size: usize,
+    ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
+        let mut guard = self.acquire().await?;
+        let conn = guard.conn.as_mut().unwrap();
+        let res = conn.copy_to_arrow(copy_sql, columns, batch_size).await;
+        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
+            guard.discard();
+        }
+        res
+    }
+
+    /// Stream Arrow `RecordBatch`es into PostgreSQL via `COPY ... FROM STDIN`.
+    pub async fn copy_from_arrow(
+        &self,
+        copy_sql: &str,
+        col_types: &[PgType],
+        batches: &[RecordBatch],
+        text_format: bool,
+        requires_pg19: bool,
+    ) -> Result<u64, WireError> {
+        let mut guard = self.acquire().await?;
+        let conn = guard.conn.as_mut().unwrap();
+        let res = conn
+            .copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
             .await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
             guard.discard();

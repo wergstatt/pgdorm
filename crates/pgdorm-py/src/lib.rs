@@ -1,5 +1,6 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
 
+mod arrow;
 mod convert;
 mod errors;
 mod expr;
@@ -9,6 +10,7 @@ mod schema;
 
 use pyo3::prelude::*;
 
+use crate::arrow::PyArrowStream;
 use crate::convert::new_uuidv7;
 use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
@@ -32,6 +34,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;
+    m.add_class::<PyArrowStream>()?;
     m.add_class::<PyPool>()?;
     m.add_class::<PyTx>()?;
     m.add_class::<PyExpr>()?;

@@ -1,8 +1,11 @@
 from pgdorm.query._compile import (
     CompiledQuery,
+    CopyOnError,
     PoolMode,
     UnsafeDmlError,
     compile,
+    compile_copy_from,
+    compile_copy_to,
     compile_create_partition,
     compile_stage_batch,
     compile_statement,
@@ -37,6 +40,7 @@ from pgdorm.query._statements import (
 
 __all__ = [
     "CompiledQuery",
+    "CopyOnError",
     "CurrvalRef",
     "Delete",
     "Ident",
@@ -56,6 +60,8 @@ __all__ = [
     "UnsafeDmlError",
     "Update",
     "compile",
+    "compile_copy_from",
+    "compile_copy_to",
     "compile_create_partition",
     "compile_stage_batch",
     "compile_statement",

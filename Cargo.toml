@@ -18,6 +18,8 @@ pgdorm-compiler = { path = "crates/pgdorm-compiler" }
 pgdorm-wire = { path = "crates/pgdorm-wire" }
 
 ahash = "0.8"
+arrow-array = { version = "60.2", default-features = false, features = ["ffi"] }
+arrow-schema = { version = "60.2", default-features = false, features = ["ffi"] }
 bytes = "1.10"
 fallible-iterator = "0.2"
 itoa = "1.0"

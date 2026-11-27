@@ -22,6 +22,7 @@ from pgdorm.query._statements import (
 from pgdorm.schema import Col, Table
 
 PoolMode = Literal["direct", "transaction"]
+CopyOnError = Literal["stop", "ignore", "set_null"]
 
 
 class UnsafeDmlError(ValueError):
@@ -116,6 +117,90 @@ def compile_create_partition(
     else:
         raise ValueError("create_partition requires either `for_values=...` or `default=True`")
     return f"CREATE TABLE IF NOT EXISTS {part_ref} PARTITION OF {parent_ref} {clause}"
+
+
+def compile_copy_to(
+    source: type[Table] | Select[Any],
+    *,
+    search_path: str | None = None,
+) -> tuple[str, list[tuple[str, str]]]:
+    match source:
+        case Select():
+            compiled = _compile_select(source, search_path=search_path)
+            if compiled.param_types:
+                raise ValueError(
+                    "copy_to_arrow requires a Table or parameter-free Select; "
+                    "use db.arrow(stmt) for parameterized queries."
+                )
+            tbl = source._table
+            if source._columns is not None:
+                col_specs = [
+                    (col_name, tbl.__pg_columns__[col_name].pg_type)
+                    for _, col_name in source._columns
+                ]
+            else:
+                col_specs = [
+                    (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+                ]
+            sql_body = compiled.sql
+            return f"COPY ({sql_body}) TO STDOUT (FORMAT binary)", col_specs
+        case _:
+            tbl = source
+            schema = _resolve_schema(tbl, search_path)
+            q_table = _qualify(schema, tbl.__pg_table__)
+            col_specs = [
+                (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+            ]
+            cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
+            return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
+
+
+def compile_copy_from(
+    table: type[Table],
+    *,
+    columns: Sequence[Col[Any]] | None = None,
+    on_error: CopyOnError = "stop",
+    search_path: str | None = None,
+) -> tuple[str, list[str], bool, bool]:
+    schema = _resolve_schema(table, search_path)
+    q_table = _qualify(schema, table.__pg_table__)
+    if columns is not None:
+        col_objs = list(columns)
+    else:
+        col_objs = [
+            table.__pg_columns__[name]
+            for name in table.__pg_column_order__
+            if table.__pg_columns__[name].generated is None
+            and not table.__pg_columns__[name].identity
+        ]
+    if not col_objs:
+        raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
+    cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
+    col_types = [c.pg_type for c in col_objs]
+    match on_error:
+        case "stop":
+            return (
+                f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT binary)",
+                col_types,
+                False,
+                False,
+            )
+        case "ignore":
+            return (
+                f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT text, ON_ERROR ignore)",
+                col_types,
+                True,
+                False,
+            )
+        case "set_null":
+            return (
+                f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT text, ON_ERROR set_null)",
+                col_types,
+                True,
+                True,
+            )
+        case _:
+            assert_never(on_error)
 
 
 def compile_stage_batch[T: Table](
