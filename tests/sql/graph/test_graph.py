@@ -212,3 +212,89 @@ async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> None:
+    await pg_db.create_all(OrgNode, Project, BudgetItem)
+    eng = await pg_db.one(pg.insert(OrgNode).values(OrgNode(name="Engineering")).returning(OrgNode))
+    await pg_db.one(pg.insert(OrgNode).values(OrgNode(name="Sales")).returning(OrgNode))
+    await pg_db.execute(
+        pg.insert_many(
+            Project,
+            [
+                Project(org_node_id=eng.org_node_id, title="Alpha"),
+                Project(org_node_id=eng.org_node_id, title="Beta"),
+            ],
+        )
+    )
+
+    # SetOp standalone & method chaining: union, union_all, intersect, except_, + .limit()
+    q_eng = pg.select(OrgNode).columns(OrgNode.name).where(OrgNode.name == "Engineering")
+    q_all = pg.select(OrgNode).columns(OrgNode.name)
+
+    assert sorted(r[0] for r in await pg_db.all(pg.union(q_eng, q_all))) == [
+        "Engineering",
+        "Sales",
+    ]
+    assert [r[0] for r in await pg_db.all(pg.intersect(q_eng, q_all))] == ["Engineering"]
+    assert [r[0] for r in await pg_db.all(pg.except_(q_all, q_eng))] == ["Sales"]
+
+    chained = pg.union(q_eng, q_all).union(q_eng).union_all(q_eng).limit(2)
+    assert len(await pg_db.all(chained)) == 2
+    assert [r[0] for r in await pg_db.all(pg.union(q_eng, q_all).intersect(q_eng))] == [
+        "Engineering"
+    ]
+    assert [r[0] for r in await pg_db.all(pg.union(q_all, q_eng).except_(q_eng))] == ["Sales"]
+
+    # Non-recursive pg.cte() + pg.with_(..., query=SetOp)
+    c_nodes = pg.cte("c_nodes", pg.select(OrgNode).columns(OrgNode.name))
+    w_q = pg.with_(c_nodes, query=pg.union(q_eng, q_all).limit(1))
+    assert len(await pg_db.all(w_q)) == 1
+
+    # lateral_jsonb with bare Col field, limit=1, and tag(...)
+    lat = (
+        pg.lateral_jsonb(
+            parent=OrgNode,
+            child=Project,
+            on=(Project.org_node_id, OrgNode.org_node_id),
+            fields=[Project.title],
+            alias="projects",
+            child_order_by=(Project.project_id.asc(),),
+        )
+        .where(OrgNode.org_node_id == eng.org_node_id)
+        .limit(1)
+        .tag("graph.lat_bare_limit")
+    )
+    lat_rows = await pg_db.all(lat)
+    assert len(lat_rows) == 1
+    assert [p["title"] for p in lat_rows[0][-1]] == ["Alpha", "Beta"]
+
+    # Unfiltered lateral_jsonb with limit + tag (direct non-CTE SQL path)
+    lat_unfiltered = (
+        pg.lateral_jsonb(
+            parent=OrgNode,
+            child=Project,
+            on=(Project.org_node_id, OrgNode.org_node_id),
+            fields=[Project.title],
+            alias="projects",
+        )
+        .order_by(OrgNode.org_node_id.asc())
+        .limit(1)
+        .tag("graph.lat_unfiltered")
+    )
+    assert len(await pg_db.all(lat_unfiltered)) == 1
+
+    # SplitQuery empty parents short-circuits cleanly (1 RTT, no child wave needed!)
+    empty_split = await pg_db.split_load(
+        pg.select(OrgNode).where(OrgNode.name == "NoSuchOrg"),
+        relations=(
+            pg.SplitRelation(
+                name="projects",
+                child_table=Project,
+                child_fk=Project.org_node_id,
+                parent_key=OrgNode.org_node_id,
+            ),
+        ),
+    )
+    assert empty_split.parents == ()
+    assert empty_split.for_parent("projects", eng.org_node_id) == []

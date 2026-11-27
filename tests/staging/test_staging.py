@@ -190,3 +190,31 @@ async def test_pg_temp_on_commit_drop_and_readme(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+async def test_merge_when_not_matched_do_nothing(pg_db: TestDB) -> None:
+    await pg_db.create_all(Product)
+    await pg_db.execute(
+        pg.insert(Product).values(Product(sku="EXIST-1", name="Original", price=Decimal("10.00")))
+    )
+
+    async with pg_db.pipeline() as pipe:
+        pipe.stage(
+            ProductDropStage,
+            [
+                ProductDropStage(sku="EXIST-1", name="Updated", price=Decimal("15.00")),
+                ProductDropStage(sku="SKIP-NEW", name="Ignored", price=Decimal("99.00")),
+            ],
+        )
+        h_merge = pipe.add(
+            pg.merge(Product)
+            .using(ProductDropStage)
+            .on((Product.sku, ProductDropStage.sku))
+            .when_matched_update(name=ProductDropStage.name, price=ProductDropStage.price)
+            .when_not_matched_do_nothing()
+            .returning(pg.merge_action(), Product.sku)
+        )
+
+    assert h_merge.all() == [("UPDATE", "EXIST-1")]
+    rows = await pg_db.all(pg.select(Product).order_by(Product.sku.asc()))
+    assert [(r.sku, r.name, r.price) for r in rows] == [("EXIST-1", "Updated", Decimal("15.00"))]

@@ -47,12 +47,23 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert [r.label for r in rows] == ["alpha", "beta"]
     assert tr.rtts == 1
 
-    # ReadPool supports json(), arrow(), explain(), and non-closing context exit.
+    # ReadPool supports json(), json_one(), arrow(), one_or_none(), explain(), and non-closing exit.
     raw_json = await ro.json(stmt)
     assert len(json.loads(raw_json)) == 2
+    one_stmt = pg.select(LedgerItem).where(LedgerItem.label == "alpha").tag("ro.one")
+    raw_one = await ro.json_one(one_stmt)
+    assert json.loads(raw_one)["label"] == "alpha"
+    arrow_stream = await ro.arrow(stmt)
+    assert hasattr(arrow_stream, "__arrow_c_stream__")
+    assert await ro.one_or_none(pg.select(LedgerItem).where(LedgerItem.label == "missing")) is None
+    assert (await ro.one_or_none(one_stmt)) is not None
+    with pytest.raises(LookupError, match="at most 1"):
+        await ro.one_or_none(stmt)
+    with pytest.raises(LookupError, match="exactly 1"):
+        await ro.one(stmt)
     plan = await ro.explain(stmt, disable_seqscan=False)
     async with ro:
-        first = await ro.one(pg.select(LedgerItem).where(LedgerItem.label == "alpha").tag("ro.one"))
+        first = await ro.one(one_stmt)
         assert first.amount == 100
     # Exiting a borrowed ReadPool view must NOT close the parent Pool.
     assert len(await pg_db.all(stmt)) == 2
@@ -72,6 +83,19 @@ async def test_readonly_pool_and_transaction_capabilities(
         assert not isinstance(rtx, pg.Transaction)
         fetched = await rtx.all(stmt)
         assert len(fetched) == 2
+        assert json.loads(await rtx.json_one(one_stmt))["amount"] == 100
+        assert hasattr(await rtx.arrow(stmt), "__arrow_c_stream__")
+        assert (await rtx.one_or_none(one_stmt)) is not None
+        with pytest.raises(LookupError, match="at most 1"):
+            await rtx.one_or_none(stmt)
+        with pytest.raises(LookupError, match="exactly 1"):
+            await rtx.one(stmt)
+
+    # ReadTransaction rolls back cleanly if caller raises inside `read_transaction()`
+    with pytest.raises(RuntimeError, match="ro-abort"):
+        async with ro.read_transaction() as rtx_abort:
+            await rtx_abort.all(stmt)
+            raise RuntimeError("ro-abort")
 
     sneaky_delete: Any = pg.delete(LedgerItem).where(LedgerItem.ledger_item_id == 1)
     async with ro.read_transaction() as rtx2:

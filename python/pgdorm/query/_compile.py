@@ -656,8 +656,8 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
 
     if stmt._filter is not None:
         parent_cols_list: list[tuple[str | None, str]] = [
-            (stmt._parent.__pg_table__, c.name)
-            for c in dict.fromkeys((*stmt._parent_cols, stmt._parent_key))
+            (stmt._parent.__pg_table__, cname)
+            for cname in dict.fromkeys(c.name for c in (*stmt._parent_cols, stmt._parent_key))
         ]
         parent_cte_q = RustCompiledQuery.compile_select(
             p_schema,

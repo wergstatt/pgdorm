@@ -345,3 +345,34 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: TestDB) -> None:
+    await pg_db.create_all(Account)
+    async with pg_db.transaction() as tx:
+        async with tx.pipeline() as pipe:
+            h_ins = pipe.add(
+                pg.insert(Account)
+                .values(Account(tenant_id="t1", code="W1", name="Wave1"))
+                .returning(Account)
+            )
+            with pytest.raises(RuntimeError, match="not flushed"):
+                h_ins.all()
+            with pytest.raises(RuntimeError, match="not flushed"):
+                _ = h_ins.rows_affected
+            await pipe.flush()
+            assert h_ins.rows_affected == 1
+            created = h_ins.one()
+            h_upd = pipe.add(
+                pg.update(Account)
+                .set(name="Wave1-Updated")
+                .where(Account.account_id == created.account_id)
+            )
+            h_miss = pipe.add(pg.select(Account).where(Account.account_id == -999))
+        assert h_upd.rows_affected == 1
+        with pytest.raises(LookupError, match="exactly 1"):
+            h_miss.one()
+
+    # Empty pipeline inside transaction commits cleanly without failing
+    async with pg_db.transaction() as tx, tx.pipeline():
+        pass

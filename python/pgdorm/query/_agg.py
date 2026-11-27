@@ -137,7 +137,8 @@ def lag(
 ) -> Expr:
     args: list[Any] = [col]
     if offset is not None or default is not None:
-        args.append(1 if offset is None else offset)
+        # PostgreSQL's lag(anycompatible, integer [, anycompatible]) requires int4 offset.
+        args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
     if default is not None:
         args.append(default)
     pg_ty = col.pg_type if isinstance(col, Col) else None
@@ -158,7 +159,8 @@ def lead(
 ) -> Expr:
     args: list[Any] = [col]
     if offset is not None or default is not None:
-        args.append(1 if offset is None else offset)
+        # PostgreSQL's lead(anycompatible, integer [, anycompatible]) requires int4 offset.
+        args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
     if default is not None:
         args.append(default)
     pg_ty = col.pg_type if isinstance(col, Col) else None
