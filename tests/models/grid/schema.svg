@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1487 510" width="1487" height="510" role="img" aria-label="PostgreSQL Schema ERD">
+  <defs>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/>
+    </filter>
+    <style>
+      .bg { fill: #f8fafc; }
+      .card-fill { fill: #ffffff; }
+      .card-stroke { fill: none; stroke: #cbd5e1; stroke-width: 1.25; }
+      .header { fill: #1e293b; }
+      .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
+      .schema-tag { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
+      .row-alt { fill: #f8fafc; }
+      .col-name { font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0f172a; }
+      .col-type { font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #475569; }
+      .badge-text { font: 700 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .footer-bg { fill: #f1f5f9; }
+      .footer-text { font: 400 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #334155; }
+      .fk-line { fill: none; stroke: #0284c7; stroke-width: 1.75; }
+      .fk-dot { fill: #0284c7; }
+      .fk-pill { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
+      .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
+    </style>
+    <clipPath id="clip-card-0"><rect x="28" y="28" width="290" height="124" rx="10"/></clipPath>
+    <clipPath id="clip-card-1"><rect x="635" y="28" width="290" height="96" rx="10"/></clipPath>
+    <clipPath id="clip-card-2"><rect x="1095" y="28" width="290" height="124" rx="10"/></clipPath>
+    <clipPath id="clip-card-3"><rect x="28" y="208" width="455" height="274" rx="10"/></clipPath>
+    <clipPath id="clip-card-4"><rect x="635" y="208" width="308" height="186" rx="10"/></clipPath>
+    <clipPath id="clip-card-5"><rect x="1095" y="208" width="364" height="186" rx="10"/></clipPath>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1487" height="510" rx="12"/>
+  <path class="fk-line" d="M 635 82 C 476 82, 476 82, 318 82"/>
+  <path class="fk-line" d="M 631 76 L 631 88"/>
+  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
+  <path class="fk-line" d="M 1095 82 C 706 82, 706 82, 318 82"/>
+  <path class="fk-line" d="M 1091 76 L 1091 88"/>
+  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
+  <path class="fk-line" d="M 483 318 C 539 318, 374 82, 318 82"/>
+  <path class="fk-line" d="M 492 313 L 483 318 L 492 323"/>
+  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
+  <path class="fk-line" d="M 483 346 C 539 346, 374 82, 318 82"/>
+  <path class="fk-line" d="M 492 341 L 483 346 L 492 351"/>
+  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
+  <path class="fk-line" d="M 635 262 C 559 262, 559 262, 483 262"/>
+  <path class="fk-line" d="M 631 256 L 631 268"/>
+  <circle class="fk-dot" cx="483" cy="262" r="3.5"/>
+  <path class="fk-line" d="M 1095 262 C 789 262, 789 262, 483 262"/>
+  <path class="fk-line" d="M 1091 256 L 1091 268"/>
+  <circle class="fk-dot" cx="483" cy="262" r="3.5"/>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="28" y="28" width="290" height="124" rx="10"/>
+    <g clip-path="url(#clip-card-0)">
+      <rect class="header" x="28" y="28" width="290" height="40"/>
+      <text class="title" x="42" y="48" dominant-baseline="central">vertex</text>
+      <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">vertex_id</text>
+      <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="28" y="96" width="290" height="28"/>
+      <rect x="40" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="54" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="76" y="110" dominant-baseline="central">code</text>
+      <text class="col-type" x="304" y="110" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <text class="col-name" x="76" y="138" dominant-baseline="central">nominal_kv</text>
+      <text class="col-type" x="304" y="138" text-anchor="end" dominant-baseline="central">INTEGER</text>
+    </g>
+    <rect class="card-stroke" x="28" y="28" width="290" height="124" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="635" y="28" width="290" height="96" rx="10"/>
+    <g clip-path="url(#clip-card-1)">
+      <rect class="header" x="635" y="28" width="290" height="40"/>
+      <text class="title" x="649" y="48" dominant-baseline="central">substation</text>
+      <rect x="647" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="661" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="683" y="82" dominant-baseline="central">vertex_id</text>
+      <text class="col-type" x="911" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="635" y="96" width="290" height="28"/>
+      <text class="col-name" x="683" y="110" dominant-baseline="central">bay_count</text>
+      <text class="col-type" x="911" y="110" text-anchor="end" dominant-baseline="central">INTEGER</text>
+    </g>
+    <rect class="card-stroke" x="635" y="28" width="290" height="96" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="1095" y="28" width="290" height="124" rx="10"/>
+    <g clip-path="url(#clip-card-2)">
+      <rect class="header" x="1095" y="28" width="290" height="40"/>
+      <text class="title" x="1109" y="48" dominant-baseline="central">generator</text>
+      <rect x="1107" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="1121" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="1143" y="82" dominant-baseline="central">vertex_id</text>
+      <text class="col-type" x="1371" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="1095" y="96" width="290" height="28"/>
+      <text class="col-name" x="1143" y="110" dominant-baseline="central">rated_mw</text>
+      <text class="col-type" x="1371" y="110" text-anchor="end" dominant-baseline="central">NUMERIC(10, 2)</text>
+      <text class="col-name" x="1143" y="138" dominant-baseline="central">fuel_type</text>
+      <text class="col-type" x="1371" y="138" text-anchor="end" dominant-baseline="central">TEXT</text>
+    </g>
+    <rect class="card-stroke" x="1095" y="28" width="290" height="124" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="28" y="208" width="455" height="274" rx="10"/>
+    <g clip-path="url(#clip-card-3)">
+      <rect class="header" x="28" y="208" width="455" height="40"/>
+      <text class="title" x="42" y="228" dominant-baseline="central">edge</text>
+      <rect x="40" y="254" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="54" y="262" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="76" y="262" dominant-baseline="central">edge_id</text>
+      <text class="col-type" x="469" y="262" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="28" y="276" width="455" height="28"/>
+      <rect x="40" y="282" width="28" height="16" rx="4" fill="#e0e7ff"/>
+      <text class="badge-text" x="54" y="290" text-anchor="middle" dominant-baseline="central" fill="#4338ca">DSC</text>
+      <text class="col-name" x="76" y="290" dominant-baseline="central">kind</text>
+      <text class="col-type" x="469" y="290" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect x="40" y="310" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="54" y="318" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="76" y="318" dominant-baseline="central">from_vertex_id</text>
+      <text class="col-type" x="469" y="318" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="28" y="332" width="455" height="28"/>
+      <rect x="40" y="338" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="54" y="346" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="76" y="346" dominant-baseline="central">to_vertex_id</text>
+      <text class="col-type" x="469" y="346" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <text class="col-name" x="76" y="374" dominant-baseline="central">name</text>
+      <text class="col-type" x="469" y="374" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="footer-bg" x="28" y="388" width="455" height="94"/>
+      <line x1="28" y1="388" x2="483" y2="388" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="40" y="405" dominant-baseline="central">UQ (edge_id, kind)</text>
+      <text class="footer-text" x="40" y="425" dominant-baseline="central">CHECK chk_edge_kind_variants: kind IN ('line', 'transformer')</text>
+      <text class="footer-text" x="40" y="445" dominant-baseline="central">IDX idx_edge_from_vertex_id (from_vertex_id)</text>
+      <text class="footer-text" x="40" y="465" dominant-baseline="central">IDX idx_edge_to_vertex_id (to_vertex_id)</text>
+    </g>
+    <rect class="card-stroke" x="28" y="208" width="455" height="274" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="635" y="208" width="308" height="186" rx="10"/>
+    <g clip-path="url(#clip-card-4)">
+      <rect class="header" x="635" y="208" width="308" height="40"/>
+      <text class="title" x="649" y="228" dominant-baseline="central">power_line</text>
+      <rect x="647" y="254" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="661" y="262" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="683" y="262" dominant-baseline="central">edge_id</text>
+      <text class="col-type" x="929" y="262" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="635" y="276" width="308" height="28"/>
+      <rect x="647" y="282" width="28" height="16" rx="4" fill="#e0e7ff"/>
+      <text class="badge-text" x="661" y="290" text-anchor="middle" dominant-baseline="central" fill="#4338ca">DSC</text>
+      <text class="col-name" x="683" y="290" dominant-baseline="central">kind</text>
+      <text class="col-type" x="929" y="290" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <text class="col-name" x="683" y="318" dominant-baseline="central">length_km</text>
+      <text class="col-type" x="929" y="318" text-anchor="end" dominant-baseline="central">NUMERIC(8, 2)</text>
+      <rect class="row-alt" x="635" y="332" width="308" height="28"/>
+      <text class="col-name" x="683" y="346" dominant-baseline="central">max_amps</text>
+      <text class="col-type" x="929" y="346" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="footer-bg" x="635" y="360" width="308" height="34"/>
+      <line x1="635" y1="360" x2="943" y2="360" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="647" y="377" dominant-baseline="central">CHECK chk_power_line_kind: kind = 'line'</text>
+    </g>
+    <rect class="card-stroke" x="635" y="208" width="308" height="186" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="1095" y="208" width="364" height="186" rx="10"/>
+    <g clip-path="url(#clip-card-5)">
+      <rect class="header" x="1095" y="208" width="364" height="40"/>
+      <text class="title" x="1109" y="228" dominant-baseline="central">transformer</text>
+      <rect x="1107" y="254" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="1121" y="262" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="1143" y="262" dominant-baseline="central">edge_id</text>
+      <text class="col-type" x="1445" y="262" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="1095" y="276" width="364" height="28"/>
+      <rect x="1107" y="282" width="28" height="16" rx="4" fill="#e0e7ff"/>
+      <text class="badge-text" x="1121" y="290" text-anchor="middle" dominant-baseline="central" fill="#4338ca">DSC</text>
+      <text class="col-name" x="1143" y="290" dominant-baseline="central">kind</text>
+      <text class="col-type" x="1445" y="290" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <text class="col-name" x="1143" y="318" dominant-baseline="central">rated_mva</text>
+      <text class="col-type" x="1445" y="318" text-anchor="end" dominant-baseline="central">NUMERIC(8, 2)</text>
+      <rect class="row-alt" x="1095" y="332" width="364" height="28"/>
+      <text class="col-name" x="1143" y="346" dominant-baseline="central">tap_positions</text>
+      <text class="col-type" x="1445" y="346" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="footer-bg" x="1095" y="360" width="364" height="34"/>
+      <line x1="1095" y1="360" x2="1459" y2="360" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="1107" y="377" dominant-baseline="central">CHECK chk_transformer_kind: kind = 'transformer'</text>
+    </g>
+    <rect class="card-stroke" x="1095" y="208" width="364" height="186" rx="10"/>
+  </g>
+  <rect class="fk-pill" x="425" y="73" width="102" height="18" rx="9"/>
+  <text class="fk-label" x="476" y="82" text-anchor="middle" dominant-baseline="central">1:1 · cascade</text>
+  <rect class="fk-pill" x="655" y="73" width="102" height="18" rx="9"/>
+  <text class="fk-label" x="706" y="82" text-anchor="middle" dominant-baseline="central">1:1 · cascade</text>
+  <rect class="fk-pill" x="485" y="191" width="108" height="18" rx="9"/>
+  <text class="fk-label" x="539" y="200" text-anchor="middle" dominant-baseline="central">1:N · restrict</text>
+  <rect class="fk-pill" x="485" y="205" width="108" height="18" rx="9"/>
+  <text class="fk-label" x="539" y="214" text-anchor="middle" dominant-baseline="central">1:N · restrict</text>
+  <rect class="fk-pill" x="508" y="253" width="102" height="18" rx="9"/>
+  <text class="fk-label" x="559" y="262" text-anchor="middle" dominant-baseline="central">1:1 · cascade</text>
+  <rect class="fk-pill" x="738" y="253" width="102" height="18" rx="9"/>
+  <text class="fk-label" x="789" y="262" text-anchor="middle" dominant-baseline="central">1:1 · cascade</text>
+</svg>

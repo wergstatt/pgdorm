@@ -4,7 +4,7 @@ from typing import Any, overload
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
 from pgdorm.columns import Col
 from pgdorm.compile import PoolMode, compile_stage_batch, compile_statement
-from pgdorm.queries import Delete, Insert, InsertMany, Merge, Select, Update
+from pgdorm.queries import Delete, Insert, InsertMany, InsertSubtype, Merge, Select, Update
 from pgdorm.table import Table
 
 
@@ -69,6 +69,7 @@ class Pipeline:
         stmt: (
             Insert[Any, RetT]
             | InsertMany[Any, RetT]
+            | InsertSubtype[Any, RetT]
             | Update[Any, RetT]
             | Delete[Any, RetT]
             | Merge[Any, Any, RetT]

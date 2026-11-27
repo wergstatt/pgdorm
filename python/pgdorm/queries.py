@@ -124,6 +124,28 @@ class InsertMany[T: Table, RetT]:
 
 
 @dataclass(frozen=True, slots=True)
+class InsertSubtype[T: Table, RetT]:
+    _table: type[T]
+    _values: tuple[tuple[str, Any], ...]
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+
+    @overload
+    def returning(self, target: type[T]) -> InsertSubtype[T, T]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertSubtype[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> InsertSubtype[T, Any]:
+        hydrate_table, refs = _normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> InsertSubtype[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, slots=True)
 class Update[T: Table, RetT]:
     _table: type[T]
     _sets: tuple[tuple[str, Any], ...] = ()
@@ -243,6 +265,7 @@ type Statement[RetT] = (
     Select[RetT]
     | Insert[Any, RetT]
     | InsertMany[Any, RetT]
+    | InsertSubtype[Any, RetT]
     | Update[Any, RetT]
     | Delete[Any, RetT]
     | Merge[Any, Any, RetT]
@@ -250,11 +273,32 @@ type Statement[RetT] = (
 
 
 def select[T: Table](table: type[T]) -> Select[T]:
-    return Select(table)
+    joins: list[JoinSpec] = []
+    cur: type[Table] = table
+    while cur.__pg_cti_parent__ is not None:
+        parent = cur.__pg_cti_parent__
+        pk_name = cur.__pg_cti_pk__
+        assert pk_name is not None
+        joins.append(JoinSpec("inner", parent, (pk_name,), None, None))
+        cur = parent
+    return Select(table, _joins=tuple(joins))
 
 
 def insert[T: Table](table: type[T]) -> Insert[T, T]:
     return Insert(table)
+
+
+def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, T]:
+    if table.__pg_cti_parent__ is None:
+        raise ValueError(f"{table.__name__} is not a joined=True CTI subtype")
+    allowed = set(table.__pg_own_columns__)
+    unknown = set(values) - allowed
+    if unknown:
+        raise AttributeError(
+            f"Unknown or parent-owned columns for insert_subtype({table.__name__}): "
+            f"{sorted(unknown)}"
+        )
+    return InsertSubtype(table, tuple(values.items()))
 
 
 def insert_many[T: Table](table: type[T], instances: Sequence[T]) -> InsertMany[T, T]:

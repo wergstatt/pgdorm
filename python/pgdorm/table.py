@@ -98,8 +98,14 @@ class Table(metaclass=TableMeta):
     __pg_sti_root__: ClassVar[type[Table] | None] = None
     __pg_variant__: ClassVar[str | None] = None
     __pg_variants__: ClassVar[dict[str, type[Table]]] = {}
+    __pg_variant_own_cols__: ClassVar[dict[str, tuple[str, ...]]] = {}
+    __pg_variant_required_cols__: ClassVar[dict[str, tuple[str, ...]]] = {}
+    __pg_cti_parent__: ClassVar[type[Table] | None] = None
+    __pg_cti_pk__: ClassVar[str | None] = None
+    __pg_cti_variants__: ClassVar[dict[str, type[Table]]] = {}
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
+    __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
     __pg_resolved_fks__: ClassVar[tuple[dict[str, Any], ...]] = ()
     __pg_resolved_uniques__: ClassVar[tuple[dict[str, Any], ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[dict[str, Any], ...]] = ()
@@ -116,6 +122,7 @@ class Table(metaclass=TableMeta):
         on_commit: Literal["delete_rows", "drop"] = "delete_rows",
         abstract: bool = False,
         variant: str | None = None,
+        joined: bool = False,
         partition_by: PartitionBy | None = None,
         strict_pk: bool = True,
         **kwargs: Any,
@@ -124,6 +131,11 @@ class Table(metaclass=TableMeta):
         cls.__pg_abstract__ = abstract
         cls.__pg_partition_by__ = partition_by
         cls.__pg_variants__ = {}
+        cls.__pg_variant_own_cols__ = {}
+        cls.__pg_variant_required_cols__ = {}
+        cls.__pg_cti_parent__ = None
+        cls.__pg_cti_pk__ = None
+        cls.__pg_cti_variants__ = {}
         cls.__pg_variant__ = variant
         cls.__pg_sti_root__ = None
         cls.__pg_discriminator_col__ = None
@@ -135,6 +147,24 @@ class Table(metaclass=TableMeta):
         if abstract:
             cls._register_mixin(all_hints, own_anns)
             return
+
+        if joined:
+            cls._init_cti_subclass(
+                all_hints=all_hints,
+                own_anns=own_anns,
+                schema=schema,
+                name=name,
+                variant=variant,
+            )
+            return
+
+        concrete_parent = cls._find_concrete_parent()
+        if concrete_parent is not None and variant is None:
+            raise SchemaLintError(
+                f"{cls.__name__} subclasses concrete table {concrete_parent.__name__!r}; "
+                "specify `joined=True` for Class-Table Inheritance (separate table) or "
+                "`variant='...'` for Single-Table Inheritance."
+            )
 
         sti_root = cls._find_sti_root(variant) if variant is not None else None
         if sti_root is not None:
@@ -178,6 +208,7 @@ class Table(metaclass=TableMeta):
                         columns[m_name] = desc
                         order.append(m_name)
 
+        own_variant_cols: list[str] = []
         own_variant_required_cols: list[str] = []
         for field_name in own_anns:
             ann = all_hints[field_name]
@@ -202,6 +233,7 @@ class Table(metaclass=TableMeta):
                 order.append(field_name)
 
             if sti_root is not None:
+                own_variant_cols.append(field_name)
                 if not nullable:
                     own_variant_required_cols.append(field_name)
                 if field_name not in sti_root.__pg_columns__:
@@ -214,27 +246,196 @@ class Table(metaclass=TableMeta):
                     )
                     sti_root.__pg_columns__[field_name] = root_desc
                     sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
+                    sti_root.__pg_own_columns__ = sti_root.__pg_column_order__
 
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = tuple(order)
+        cls.__pg_own_columns__ = tuple(order)
 
         if sti_root is not None and variant is not None:
             sti_root.__pg_variants__[variant] = cls
-            disc_col = sti_root.__pg_discriminator_col__
-            assert disc_col is not None
-            if own_variant_required_cols:
-                checks_sql = " AND ".join(f'"{c}" IS NOT NULL' for c in own_variant_required_cols)
-                escaped_v = variant.replace("'", "''")
-                sti_root.__pg_resolved_checks__.append(
-                    {
-                        "name": f"chk_{sti_root.__pg_table__}_{variant}",
-                        "expr_sql": f"\"{disc_col}\" <> '{escaped_v}' OR ({checks_sql})",
-                    }
-                )
+            sti_root.__pg_variant_own_cols__[variant] = tuple(own_variant_cols)
+            sti_root.__pg_variant_required_cols__[variant] = tuple(own_variant_required_cols)
 
         cls._resolve_constraints(columns, order, spec_id_to_name)
         if strict_pk and sti_root is None and cls.__pg_temp_mode__ is None:
             cls._validate_primary_key(columns, order)
+
+    @classmethod
+    def _find_concrete_parent(cls) -> type[Table] | None:
+        for base in cls.__mro__[1:]:
+            if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
+                return base
+        return None
+
+    @classmethod
+    def _init_cti_subclass(
+        cls,
+        *,
+        all_hints: dict[str, Any],
+        own_anns: dict[str, Any],
+        schema: str | None,
+        name: str | None,
+        variant: str | None,
+    ) -> None:
+        parent = cls._find_concrete_parent()
+        if parent is None:
+            raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
+        if parent.__pg_variant__ is not None and parent.__pg_cti_parent__ is None:
+            raise SchemaLintError(
+                f"{cls.__name__}(joined=True) cannot inherit from STI variant {parent.__name__!r}"
+            )
+        parent_pks = [n for n in parent.__pg_own_columns__ if parent.__pg_columns__[n].primary_key]
+        if len(parent_pks) != 1:
+            raise SchemaLintError(
+                f"CTI parent {parent.__name__!r} must have a single-column primary key, "
+                f"got {tuple(parent_pks)!r}"
+            )
+        pk_name = parent_pks[0]
+        parent_pk_col = parent.__pg_columns__[pk_name]
+        disc_col_name = parent.__pg_discriminator_col__
+
+        if disc_col_name is not None and variant is None:
+            raise SchemaLintError(
+                f"CTI subtype {cls.__name__}(joined=True) inherits from discriminated table "
+                f"{parent.__name__!r}; pass `variant='...'` to enforce disjointness."
+            )
+        if disc_col_name is None and variant is not None:
+            raise SchemaLintError(
+                f"CTI subtype {cls.__name__}(joined=True, variant={variant!r}) requires parent "
+                f"{parent.__name__!r} to declare a `pg.discriminator()` column."
+            )
+
+        cls.__pg_cti_parent__ = parent
+        cls.__pg_cti_pk__ = pk_name
+        cls.__pg_schema__ = schema if schema is not None else parent.__pg_schema__
+        cls.__pg_table__ = name or _camel_to_snake(cls.__name__)
+        cls.__pg_temp_mode__ = None
+
+        columns: dict[str, Col[Any]] = {}
+        order: list[str] = []
+        own_order: list[str] = []
+        spec_id_to_name: dict[int, str] = {}
+
+        # Clone parent's PK column onto subtype (shared 1:1 PK, no duplicate IDENTITY sequence)
+        pk_init_default = (
+            None
+            if (parent_pk_col.identity or parent_pk_col.default_sql is not None)
+            else parent_pk_col.default
+        )
+        sub_pk_desc: Col[Any] = Col(
+            name=pk_name,
+            pg_type=parent_pk_col.pg_type,
+            nullable=False,
+            owner=cls,
+            spec=_FieldSpec(
+                primary_key=True,
+                default=pk_init_default,
+                default_factory=parent_pk_col.default_factory,
+            ),
+        )
+        setattr(cls, pk_name, sub_pk_desc)
+        columns[pk_name] = sub_pk_desc
+        order.append(pk_name)
+        own_order.append(pk_name)
+
+        # Inherit parent's non-PK columns (staying owned by parent for automatic JOIN resolution)
+        for p_name in parent.__pg_column_order__:
+            if p_name == pk_name:
+                continue
+            if p_name == disc_col_name and variant is not None:
+                escaped_v = variant.replace("'", "''")
+                sub_disc: Col[Any] = Col(
+                    name=p_name,
+                    pg_type=parent.__pg_columns__[p_name].pg_type,
+                    nullable=False,
+                    owner=cls,
+                    spec=_FieldSpec(
+                        default=variant,
+                        default_sql=f"'{escaped_v}'",
+                        is_discriminator=True,
+                    ),
+                )
+                setattr(cls, p_name, sub_disc)
+                columns[p_name] = sub_disc
+                order.append(p_name)
+                own_order.append(p_name)
+                cls.__pg_discriminator_col__ = p_name
+                cls.__pg_resolved_checks__.append(
+                    {
+                        "name": f"chk_{cls.__pg_table__}_{p_name}",
+                        "expr_sql": f"\"{p_name}\" = '{escaped_v}'",
+                    }
+                )
+            else:
+                columns[p_name] = parent.__pg_columns__[p_name]
+                order.append(p_name)
+
+        for field_name in own_anns:
+            ann = all_hints[field_name]
+            if field_name.startswith("_") or get_origin(ann) is ClassVar:
+                continue
+            if field_name in columns:
+                raise SchemaLintError(
+                    f"CTI subtype {cls.__name__!r} cannot re-declare inherited column "
+                    f"{field_name!r} from {parent.__name__!r}"
+                )
+            raw_spec = cls.__dict__.get(field_name, _UNSET)
+            if isinstance(raw_spec, _FieldSpec):
+                spec_id_to_name[id(raw_spec)] = field_name
+                spec = raw_spec
+            else:
+                spec = _FieldSpec(default=raw_spec)
+            if spec.primary_key:
+                raise SchemaLintError(
+                    f"CTI subtype {cls.__name__!r} shares parent primary key {pk_name!r} "
+                    f"and cannot declare another PK column {field_name!r}"
+                )
+            pg_ty, nullable = resolve_pg_type(ann, col_origin=Col)
+            descriptor: Col[Any] = Col(
+                name=field_name, pg_type=pg_ty, nullable=nullable, owner=cls, spec=spec
+            )
+            setattr(cls, field_name, descriptor)
+            columns[field_name] = descriptor
+            order.append(field_name)
+            own_order.append(field_name)
+
+        cls.__pg_columns__ = columns
+        cls.__pg_column_order__ = tuple(order)
+        cls.__pg_own_columns__ = tuple(own_order)
+        cls._resolve_constraints(columns, own_order, spec_id_to_name)
+
+        # Auto-attach 1:1 IS-A foreign key back to parent table
+        if disc_col_name is not None and variant is not None:
+            parent.__pg_cti_variants__[variant] = cls
+            uq_cols = [pk_name, disc_col_name]
+            if not any(u["columns"] == uq_cols for u in parent.__pg_resolved_uniques__):
+                parent.__pg_resolved_uniques__ = (
+                    *parent.__pg_resolved_uniques__,
+                    {"name": None, "columns": uq_cols},
+                )
+            sub_fk = {
+                "name": None,
+                "columns": [pk_name, disc_col_name],
+                "ref_schema": parent.__pg_schema__,
+                "ref_table": parent.__pg_table__,
+                "ref_columns": [pk_name, disc_col_name],
+                "on_delete": "cascade",
+                "on_delete_columns": [],
+                "auto_index": False,
+            }
+        else:
+            sub_fk = {
+                "name": None,
+                "columns": [pk_name],
+                "ref_schema": parent.__pg_schema__,
+                "ref_table": parent.__pg_table__,
+                "ref_columns": [pk_name],
+                "on_delete": "cascade",
+                "on_delete_columns": [],
+                "auto_index": True,
+            }
+        cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)
 
     @classmethod
     def _validate_primary_key(cls, columns: dict[str, Col[Any]], order: list[str]) -> None:
@@ -396,8 +597,12 @@ class Table(metaclass=TableMeta):
 
     def __init__(self, **kwargs: Any) -> None:
         cls = type(self)
-        if cls.__pg_variant__ is not None and cls.__pg_sti_root__ is not None:
-            disc = cls.__pg_sti_root__.__pg_discriminator_col__
+        if cls.__pg_variant__ is not None:
+            disc = (
+                cls.__pg_sti_root__.__pg_discriminator_col__
+                if cls.__pg_sti_root__ is not None
+                else cls.__pg_discriminator_col__
+            )
             if disc is not None and disc not in kwargs:
                 kwargs[disc] = cls.__pg_variant__
         for name in self.__pg_column_order__:
@@ -442,6 +647,7 @@ class Table(metaclass=TableMeta):
                 "primary_key": c.primary_key,
                 "unique": c.unique,
                 "identity": c.identity,
+                "is_discriminator": c.name == cls.__pg_discriminator_col__,
                 "default_sql": c.default_sql,
                 "generated": (
                     {"expr_sql": c.generated.expr_sql, "stored": c.generated.stored}
@@ -449,13 +655,44 @@ class Table(metaclass=TableMeta):
                     else None
                 ),
             }
-            for name in cls.__pg_column_order__
+            for name in cls.__pg_own_columns__
             for c in (cls.__pg_columns__[name],)
         ]
         checks = list(cls.__pg_resolved_checks__)
+        # Strict STI disjointness checks: each variant requires its non-null cols AND forbids
+        # setting exclusive columns belonging to sibling variants.
         if cls.__pg_variants__ and cls.__pg_discriminator_col__ is not None:
             disc = cls.__pg_discriminator_col__
+            all_variant_cols: list[str] = []
+            for v_cols in cls.__pg_variant_own_cols__.values():
+                for c_name in v_cols:
+                    if c_name not in all_variant_cols:
+                        all_variant_cols.append(c_name)
+            for v_name in cls.__pg_variants__:
+                own_set = set(cls.__pg_variant_own_cols__.get(v_name, ()))
+                req_cols = cls.__pg_variant_required_cols__.get(v_name, ())
+                forbidden_cols = [c for c in all_variant_cols if c not in own_set]
+                clauses = [f'"{c}" IS NOT NULL' for c in req_cols] + [
+                    f'"{c}" IS NULL' for c in forbidden_cols
+                ]
+                if clauses:
+                    escaped_v = v_name.replace("'", "''")
+                    checks.append(
+                        {
+                            "name": f"chk_{cls.__pg_table__}_{v_name}",
+                            "expr_sql": f"\"{disc}\" <> '{escaped_v}' OR ({' AND '.join(clauses)})",
+                        }
+                    )
             vals = ", ".join("'" + v.replace("'", "''") + "'" for v in cls.__pg_variants__)
+            checks.append(
+                {
+                    "name": f"chk_{cls.__pg_table__}_{disc}_variants",
+                    "expr_sql": f'"{disc}" IN ({vals})',
+                }
+            )
+        elif cls.__pg_cti_variants__ and cls.__pg_discriminator_col__ is not None:
+            disc = cls.__pg_discriminator_col__
+            vals = ", ".join("'" + v.replace("'", "''") + "'" for v in cls.__pg_cti_variants__)
             checks.append(
                 {
                     "name": f"chk_{cls.__pg_table__}_{disc}_variants",

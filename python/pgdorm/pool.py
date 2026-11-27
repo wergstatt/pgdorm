@@ -14,7 +14,16 @@ from pgdorm._pgdorm import (
 from pgdorm.columns import Col
 from pgdorm.compile import PoolMode, compile_stage_batch, compile_statement
 from pgdorm.pipeline import Pipeline
-from pgdorm.queries import Delete, Insert, InsertMany, Merge, Select, Statement, Update
+from pgdorm.queries import (
+    Delete,
+    Insert,
+    InsertMany,
+    InsertSubtype,
+    Merge,
+    Select,
+    Statement,
+    Update,
+)
 from pgdorm.sql import Sql, quote_ident, render_template
 from pgdorm.table import Table
 from pgdorm.trace import ExplainPlan, Trace
@@ -42,6 +51,7 @@ class _QueryExecutor:
         stmt: (
             Insert[Any, RetT]
             | InsertMany[Any, RetT]
+            | InsertSubtype[Any, RetT]
             | Update[Any, RetT]
             | Delete[Any, RetT]
             | Merge[Any, Any, RetT]
@@ -69,6 +79,7 @@ class _QueryExecutor:
         stmt: (
             Insert[Any, RetT]
             | InsertMany[Any, RetT]
+            | InsertSubtype[Any, RetT]
             | Update[Any, RetT]
             | Delete[Any, RetT]
             | Merge[Any, Any, RetT]

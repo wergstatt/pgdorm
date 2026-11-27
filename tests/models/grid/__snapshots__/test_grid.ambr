@@ -1,0 +1,86 @@
+# serializer version: 1
+# name: test_cti_electrical_grid_open_and_disjoint_subtypes[grid_assets]
+  [
+    Substation(
+      vertex_id: int = 1,
+      code: str = 'SUB-NORTH',
+      nominal_kv: int = 380,
+      bay_count: int = 8,
+    ),
+    Generator(
+      vertex_id: int = 2,
+      code: str = 'WIND-OFF-1',
+      nominal_kv: int = 110,
+      rated_mw: Decimal = Decimal('450.00'),
+      fuel_type: str = 'wind',
+    ),
+    PowerLine(
+      edge_id: int = 1,
+      kind: str = 'line',
+      from_vertex_id: int = 1,
+      to_vertex_id: int = 2,
+      name: str = 'L-380-N1',
+      length_km: Decimal = Decimal('42.50'),
+      max_amps: int = 1600,
+    ),
+    Transformer(
+      edge_id: int = 2,
+      kind: str = 'transformer',
+      from_vertex_id: int = 1,
+      to_vertex_id: int = 2,
+      name: str = 'T-380-110',
+      rated_mva: Decimal = Decimal('300.00'),
+      tap_positions: int = 17,
+    ),
+  ]
+# ---
+# name: test_cti_electrical_grid_open_and_disjoint_subtypes[plan_hv_substations]
+  ExplainPlan(
+    sql:
+      SELECT
+        "substation"."vertex_id",
+        "vertex"."code",
+        "vertex"."nominal_kv",
+        "substation"."bay_count"
+      FROM "substation"
+      INNER JOIN "vertex" USING ("vertex_id")
+      WHERE "vertex"."nominal_kv" >= $1 AND "substation"."bay_count" >= $2
+      ORDER BY "vertex"."code" ASC
+  
+      /* op:grid.hv_substations */
+    plan:
+      Sort
+        sort_key: [vertex.code]
+        -> [Outer] Merge Join (Inner)
+             merge_cond: (substation.vertex_id = vertex.vertex_id)
+          -> [Outer] Index Scan using substation_pkey on substation
+               filter: (bay_count >= 4)
+          -> [Inner] Index Scan using vertex_pkey on vertex
+               filter: (nominal_kv >= 220)
+  )
+# ---
+# name: test_cti_electrical_grid_open_and_disjoint_subtypes[plan_line_with_origin_vertex]
+  ExplainPlan(
+    sql:
+      SELECT
+        "edge"."name",
+        "power_line"."length_km",
+        "vertex"."code",
+        "vertex"."nominal_kv"
+      FROM "power_line"
+      INNER JOIN "edge" USING ("edge_id")
+      INNER JOIN "vertex" ON "edge"."from_vertex_id" = "vertex"."vertex_id"
+      WHERE "power_line"."edge_id" = $1
+  
+      /* op:grid.line_with_origin_vertex */
+    plan:
+      Nested Loop (Inner)
+        -> [Outer] Nested Loop (Inner)
+          -> [Outer] Index Scan using power_line_pkey on power_line
+               index_cond: (edge_id = '1'::bigint)
+          -> [Inner] Index Scan using edge_edge_id_kind_key on edge
+               index_cond: (edge_id = '1'::bigint)
+        -> [Inner] Index Scan using vertex_pkey on vertex
+             index_cond: (vertex_id = edge.from_vertex_id)
+  )
+# ---
