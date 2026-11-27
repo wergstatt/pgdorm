@@ -4,7 +4,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pg
@@ -44,6 +44,20 @@ def _build_app(db: TestDB) -> FastAPI:
         return await db.one(
             pg.select(Invoice).where(Invoice.invoice_id == invoice_id).tag("web.get_invoice")
         )
+
+    @app.get("/invoices-raw")
+    async def list_invoices_raw() -> Response:
+        payload = await db.json(
+            pg.select(Invoice).order_by(Invoice.invoice_id.asc()).tag("web.list_invoices_json")
+        )
+        return Response(content=payload, media_type="application/json")
+
+    @app.get("/invoices-raw/{invoice_id}")
+    async def get_invoice_raw(invoice_id: int) -> Response:
+        payload = await db.json_one(
+            pg.select(Invoice).where(Invoice.invoice_id == invoice_id).tag("web.get_invoice_json")
+        )
+        return Response(content=payload, media_type="application/json")
 
     @app.patch("/invoices/{invoice_id}")
     async def patch_invoice(invoice_id: int, body: pg.Patch[Invoice]) -> PatchInvoiceResponse:
@@ -196,6 +210,25 @@ async def test_fastapi_pydantic_protocol_end_to_end(
         assert resp_get.status_code == 200
         assert tr_get.rtts == 1
         assert resp_get.json()["note"] is None
+
+        # 5b. Zero-hydration Rust JSON endpoints (`db.json` & `db.json_one`) match Pydantic JSON
+        async with pg_db.trace() as tr_raw:
+            resp_raw_list = await client.get("/invoices-raw")
+            resp_raw_one = await client.get(f"/invoices-raw/{inv_id}")
+        assert resp_raw_list.status_code == 200
+        assert resp_raw_one.status_code == 200
+        assert tr_raw.rtts == 2
+        assert resp_raw_list.json() == [resp_raw_one.json()]
+        raw_inv = TypeAdapter(Invoice).validate_json(resp_raw_one.content)
+        assert raw_inv.invoice_id == inv_id
+        assert raw_inv.code == "INV-2026-001"
+        assert raw_inv.amount == Decimal("200.00")
+        assert raw_inv.net_amount == Decimal("200.00")
+        assert raw_inv.billing_window is not None
+        assert raw_inv.billing_window.lower == win_start
+
+    with pytest.raises(LookupError, match="Expected exactly 1 row"):
+        await pg_db.json_one(pg.select(Invoice).where(Invoice.invoice_id == -1))
 
     # 6. Zero Pydantic overhead on DB hydration: slotted pg.Table, never BaseModel, no __dict__
     hydrated = await pg_db.one(pg.select(Invoice).where(Invoice.invoice_id == inv_id))

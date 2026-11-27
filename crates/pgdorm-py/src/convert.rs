@@ -1,7 +1,7 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `GILOnceCell` caches.
 
-use pgdorm_ir::value::PG_EPOCH_UNIX_SECS;
 use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
+use pgdorm_wire::civil_from_pg_micros;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -256,32 +256,25 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
             Ok(obj.unbind())
         }
         Value::TimestamptzMicros(pg_micros) => {
-            if pg_micros == i64::MAX || pg_micros == i64::MIN {
-                return Err(PyValueError::new_err(
-                    "PostgreSQL TIMESTAMPTZ 'infinity'/'-infinity' cannot be represented as Python datetime",
-                ));
-            }
-            let cache = py_types(py)?;
-            let unix_micros = pg_micros
-                .checked_add(PG_EPOCH_UNIX_SECS * 1_000_000)
+            let (year, month, day, hour, minute, second, micros) = civil_from_pg_micros(pg_micros)
                 .ok_or_else(|| {
                     PyValueError::new_err(
-                        "PostgreSQL TIMESTAMPTZ value out of Python datetime range",
+                        "PostgreSQL TIMESTAMPTZ 'infinity'/'-infinity' or out-of-range value \
+                         cannot be represented as Python datetime",
                     )
                 })?;
-            let secs = unix_micros.div_euclid(1_000_000);
-            let rem_micros = unix_micros.rem_euclid(1_000_000);
-            let base = cache
-                .datetime_cls
-                .bind(py)
-                .call_method1("fromtimestamp", (secs, cache.utc_tz.bind(py)))?;
-            if rem_micros == 0 {
-                Ok(base.unbind())
-            } else {
-                let kwargs = PyDict::new(py);
-                kwargs.set_item("microsecond", rem_micros)?;
-                Ok(base.call_method("replace", (), Some(&kwargs))?.unbind())
-            }
+            let cache = py_types(py)?;
+            let dt = cache.datetime_cls.bind(py).call1((
+                year,
+                month,
+                day,
+                hour,
+                minute,
+                second,
+                micros,
+                cache.utc_tz.bind(py),
+            ))?;
+            Ok(dt.unbind())
         }
         Value::Numeric(d) => {
             let cache = py_types(py)?;

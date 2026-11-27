@@ -2,7 +2,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequen
 from contextlib import asynccontextmanager
 from string.templatelib import Template
 from textwrap import dedent
-from typing import Any, Literal, Self, cast, overload
+from typing import Any, Literal, Self, overload
 
 from pgdorm._pgdorm import (
     ArrowStream,
@@ -91,10 +91,19 @@ class _QueryExecutor:
 
     async def all(self, stmt: Any) -> list[Any]:
         compiled = self._compile(stmt)
-        raw_rows, _ = await self._rust.execute_compiled(compiled)
-        if getattr(stmt, "_hydrate_table", False):
-            return [stmt._table._from_row(r) for r in raw_rows]
-        return cast(list[Any], raw_rows)
+        hydrate_cls = stmt._table if getattr(stmt, "_hydrate_table", False) else None
+        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
+        return rows
+
+    async def json(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
+        """Encode query results directly from PG binary wire to UTF-8 JSON bytes in Rust."""
+        compiled = self._compile(stmt)
+        return await self._rust.execute_json(compiled, single_object=False)
+
+    async def json_one(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
+        """Encode a single-row query result directly from PG binary wire to UTF-8 JSON bytes."""
+        compiled = self._compile(stmt)
+        return await self._rust.execute_json(compiled, single_object=True)
 
     async def notify(self, channel: str, payload: str = "") -> None:
         compiled = RustCompiledQuery.compile_raw(

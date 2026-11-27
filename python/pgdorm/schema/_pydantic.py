@@ -1,4 +1,5 @@
 from decimal import Decimal
+from operator import attrgetter
 from typing import Any
 
 from pgdorm.schema._columns import Col
@@ -68,30 +69,61 @@ def build_table_core_schema(table_cls: Any, handler: Any) -> Any:
         metadata={"pydantic_js_updates": {"title": title}},
     )
 
+    col_names = table_cls.__pg_column_order__
+    slot_names = tuple(table_cls.__pg_columns__[n].slot_name for n in col_names)
+    gen_slots = {
+        n: table_cls.__pg_columns__[n].slot_name
+        for n in col_names
+        if table_cls.__pg_columns__[n].generated is not None
+    }
+    has_sti_variants = bool(table_cls.__pg_variants__)
+
     def _from_dict(data: dict[str, Any]) -> Any:
         target_cls = table_cls
-        if table_cls.__pg_variants__ and table_cls.__pg_discriminator_col__ is not None:
+        if has_sti_variants and table_cls.__pg_discriminator_col__ is not None:
             disc_val = data.get(table_cls.__pg_discriminator_col__)
             target_cls = table_cls.__pg_variants__.get(disc_val, table_cls)
-        init_kwargs: dict[str, Any] = {}
-        gen_vals: dict[str, Any] = {}
-        for k, v in data.items():
-            if k not in target_cls.__pg_columns__:
-                continue
-            if target_cls.__pg_columns__[k].generated is not None:
-                gen_vals[k] = v
-            else:
-                init_kwargs[k] = v
-        inst = target_cls(**init_kwargs)
-        for k, v in gen_vals.items():
-            object.__setattr__(inst, target_cls.__pg_columns__[k].slot_name, v)
+            init_kwargs: dict[str, Any] = {}
+            gen_vals: dict[str, Any] = {}
+            t_cols = target_cls.__pg_columns__
+            for k, v in data.items():
+                c_obj = t_cols.get(k)
+                if c_obj is None:
+                    continue
+                if c_obj.generated is not None:
+                    gen_vals[c_obj.slot_name] = v
+                else:
+                    init_kwargs[k] = v
+            inst = target_cls(**init_kwargs)
+            for slot_name, v in gen_vals.items():
+                object.__setattr__(inst, slot_name, v)
+            return inst
+
+        if not gen_slots:
+            return table_cls(**data)
+        init_kwargs = {k: v for k, v in data.items() if k not in gen_slots}
+        inst = table_cls(**init_kwargs)
+        for k, slot_name in gen_slots.items():
+            if k in data:
+                object.__setattr__(inst, slot_name, data[k])
         return inst
 
-    def _to_dict(inst: Any) -> dict[str, Any]:
-        return {
-            name: getattr(inst, table_cls.__pg_columns__[name].slot_name, None)
-            for name in table_cls.__pg_column_order__
-        }
+    if has_sti_variants:
+        slot_pairs = tuple(zip(col_names, slot_names, strict=True))
+
+        def _to_dict(inst: Any) -> dict[str, Any]:
+            return {name: getattr(inst, slot, None) for name, slot in slot_pairs}
+    elif len(col_names) == 1:
+        only_name = col_names[0]
+        only_getter = attrgetter(slot_names[0])
+
+        def _to_dict(inst: Any) -> dict[str, Any]:
+            return {only_name: only_getter(inst)}
+    else:
+        multi_getter = attrgetter(*slot_names)
+
+        def _to_dict(inst: Any) -> dict[str, Any]:
+            return dict(zip(col_names, multi_getter(inst), strict=False))
 
     from_dict_schema = core_schema.no_info_after_validator_function(_from_dict, val_dict_schema)
     return core_schema.json_or_python_schema(
@@ -136,7 +168,7 @@ def build_create_core_schema(
     )
 
     def _from_dict(data: dict[str, Any]) -> Any:
-        return create_cls(target, **data)
+        return create_cls._from_validated(target, create_fields, data)
 
     def _to_dict(inst: Any) -> dict[str, Any]:
         return inst.to_dict()
@@ -180,8 +212,10 @@ def build_patch_core_schema(
         metadata={"pydantic_js_updates": {"title": title}},
     )
 
+    ordinals = {name: idx for idx, name in enumerate(target.__pg_column_order__)}
+
     def _from_dict(data: dict[str, Any]) -> Any:
-        return patch_cls(target, **data)
+        return patch_cls._from_validated(target, patch_fields, ordinals, data)
 
     def _to_dict(inst: Any) -> dict[str, Any]:
         return inst.to_values()

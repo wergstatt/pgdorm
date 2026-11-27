@@ -668,6 +668,7 @@ dependencies = [
  "arrow-schema",
  "bytes",
  "fallible-iterator",
+ "itoa",
  "lru",
  "parking_lot",
  "pgdorm-compiler",

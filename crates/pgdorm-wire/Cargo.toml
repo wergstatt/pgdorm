@@ -9,6 +9,7 @@ arrow-array.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
 fallible-iterator.workspace = true
+itoa.workspace = true
 lru.workspace = true
 parking_lot.workspace = true
 pgdorm-compiler.workspace = true

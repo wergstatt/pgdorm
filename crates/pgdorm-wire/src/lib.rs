@@ -6,6 +6,7 @@ pub mod config;
 pub mod conn;
 pub mod copy;
 pub mod error;
+pub mod json;
 pub mod listen;
 pub mod observer;
 pub mod pool;
@@ -15,6 +16,7 @@ pub mod tx;
 pub use arrow::query_result_to_record_batch;
 pub use config::{PgConfig, PoolMode};
 pub use error::WireError;
+pub use json::{civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object};
 pub use listen::{PgListener, PgNotification};
 pub use observer::{
     ExecutedStmt, FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder,

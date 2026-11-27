@@ -4,6 +4,7 @@ mod arrow;
 mod convert;
 mod errors;
 mod expr;
+mod hydrate;
 mod listen;
 mod pool;
 mod query;
