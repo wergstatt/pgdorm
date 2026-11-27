@@ -1,0 +1,198 @@
+from collections.abc import Callable, Mapping
+from enum import Enum
+from typing import Any
+from uuid import UUID
+
+from pgdorm.columns import Col
+from pgdorm.types import DiscriminatorSpec, ResolvedColType, SchemaLintError
+
+_INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
+_VALID_TYPE_TABLE_PK_TYPES = frozenset({"int2", "int4", "int8", "uuid"})
+
+
+def format_sql_literal(value: Any, pg_type: str) -> str:
+    raw = value.value if isinstance(value, Enum) else value
+    if pg_type in _INT_PG_TYPES:
+        if not isinstance(raw, int) or isinstance(raw, bool):
+            raise SchemaLintError(f"Expected integer literal for {pg_type}, got {raw!r}")
+        return str(raw)
+    if pg_type == "uuid":
+        if not isinstance(raw, UUID):
+            raise SchemaLintError(f"Expected UUID literal for uuid, got {raw!r}")
+        return f"'{raw}'::uuid"
+    raise SchemaLintError(f"Unsupported discriminator/TypeTable literal type {pg_type!r}")
+
+
+def resolve_type_table_seeds(
+    cls_name: str,
+    enum_cls: type[Enum],
+    *,
+    code_fn: Callable[[Any], str] | None,
+    codes: Mapping[Any, str] | None,
+) -> tuple[tuple[Enum, str], ...]:
+    if not (isinstance(enum_cls, type) and issubclass(enum_cls, Enum)):
+        raise SchemaLintError(f"TypeTable {cls_name!r} `enum=` must be an Enum subclass")
+    members = list(enum_cls)
+    if not members:
+        raise SchemaLintError(
+            f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} must define at least one member"
+        )
+    vals = [m.value for m in members]
+    is_ints = all(isinstance(v, int) and not isinstance(v, bool) for v in vals)
+    is_uuids = all(isinstance(v, UUID) for v in vals)
+    if not (is_ints or is_uuids):
+        raise SchemaLintError(
+            f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} must use integer or UUID values "
+            "(string-keyed type tables/discriminators are forbidden)."
+        )
+
+    if codes is not None:
+        unknown = [k for k in codes if not isinstance(k, enum_cls)]
+        if unknown:
+            raise SchemaLintError(
+                f"TypeTable {cls_name!r} `codes=` contains keys not in "
+                f"{enum_cls.__name__}: {unknown!r}"
+            )
+
+    seen_codes: set[str] = set()
+    seeds: list[tuple[Enum, str]] = []
+    for member in members:
+        if codes is not None and member in codes:
+            code_str = codes[member]
+        elif code_fn is not None:
+            code_str = code_fn(member)
+        else:
+            code_str = member.name.lower()
+        if not isinstance(code_str, str) or not code_str.strip():
+            raise SchemaLintError(
+                f"TypeTable {cls_name!r} produced empty/invalid code for {member!r}: {code_str!r}"
+            )
+        if code_str in seen_codes:
+            raise SchemaLintError(
+                f"TypeTable {cls_name!r} has duplicate seeded code {code_str!r} for {member!r}"
+            )
+        seen_codes.add(code_str)
+        seeds.append((member, code_str))
+    return tuple(seeds)
+
+
+def validate_type_table_pk(
+    cls_name: str,
+    table_name: str,
+    pk_col: Col[Any],
+    enum_cls: type[Enum],
+) -> None:
+    if pk_col.pg_type not in _VALID_TYPE_TABLE_PK_TYPES:
+        raise SchemaLintError(
+            f"TypeTable {cls_name!r} ({table_name!r}) PK {pk_col.name!r} has forbidden type "
+            f"{pk_col.pg_type!r}; use int2, int4 (default), int8, or uuid."
+        )
+    sample = next(iter(enum_cls)).value
+    if isinstance(sample, UUID) and pk_col.pg_type != "uuid":
+        raise SchemaLintError(
+            f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} has UUID values, "
+            f"so PK {pk_col.name!r} must be uuid (got {pk_col.pg_type!r})."
+        )
+    if (
+        isinstance(sample, int)
+        and not isinstance(sample, bool)
+        and pk_col.pg_type not in _INT_PG_TYPES
+    ):
+        raise SchemaLintError(
+            f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} has integer values, "
+            f"so PK {pk_col.name!r} must be int2/int4/int8 (got {pk_col.pg_type!r})."
+        )
+
+
+def resolve_discriminator_pg_type(
+    cls_name: str,
+    field_name: str,
+    resolved: ResolvedColType,
+    disc_spec: DiscriminatorSpec,
+) -> tuple[str, type[Enum]]:
+    if resolved.nullable:
+        raise SchemaLintError(f"Discriminator column {cls_name}.{field_name} cannot be nullable.")
+    if resolved.pg_type == "text" or resolved.pg_type.startswith("varchar"):
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} cannot be a string type; "
+            f"annotate with Col[{disc_spec.enum_type.__name__}]."
+        )
+    if resolved.enum_type is not None and resolved.enum_type is not disc_spec.enum_type:
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} is annotated with "
+            f"{resolved.enum_type.__name__}, but target TypeTable "
+            f"{disc_spec.type_table.__name__} uses {disc_spec.enum_type.__name__}."
+        )
+    if resolved.explicit_int_width and resolved.pg_type != disc_spec.pg_type:
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} type {resolved.pg_type!r} does not "
+            f"match {disc_spec.type_table.__name__}.{disc_spec.ref_column} ({disc_spec.pg_type!r})."
+        )
+    if resolved.enum_type is None and resolved.pg_type != disc_spec.pg_type:
+        raise SchemaLintError(
+            f"Discriminator column {cls_name}.{field_name} type {resolved.pg_type!r} does not "
+            f"match {disc_spec.type_table.__name__}.{disc_spec.ref_column} ({disc_spec.pg_type!r})."
+        )
+    # Match the exact PG width of the referenced TypeTable PK (e.g. int2 / int4 / int8 / uuid).
+    return disc_spec.pg_type, disc_spec.enum_type
+
+
+def validate_variant_member(
+    cls_name: str,
+    variant: Any,
+    root_cls: Any,
+    existing_variants: Mapping[Any, Any],
+) -> Enum:
+    disc_spec: DiscriminatorSpec | None = root_cls.__pg_discriminator_spec__
+    if disc_spec is None:
+        raise SchemaLintError(
+            f"{cls_name}(variant={variant!r}) requires parent {root_cls.__name__!r} to declare "
+            "a TypeTable-backed `pg.discriminator(...)` column."
+        )
+    expected_enum = disc_spec.enum_type
+    if not isinstance(variant, expected_enum):
+        raise SchemaLintError(
+            f"{cls_name}(variant={variant!r}) must be a member of {expected_enum.__name__} "
+            f"(from {disc_spec.type_table.__name__}); raw strings/ints are forbidden."
+        )
+    if variant in existing_variants:
+        other = existing_variants[variant]
+        raise SchemaLintError(
+            f"Duplicate variant {variant!r} on {cls_name!r}; already registered by "
+            f"{other.__name__!r}."
+        )
+    return variant
+
+
+def validate_primary_key(cls: Any, columns: dict[str, Col[Any]], order: list[str]) -> None:
+    if any(tc.is_primary_key for tc in cls.__pg_resolved_temporal__):
+        return
+    expected_pk = f"{cls.__pg_table__}_id"
+    pk_cols = [n for n in order if columns[n].primary_key]
+    if cls.__pg_partition_by__ is not None:
+        part_cols = cls.__pg_partition_by__.columns
+        required = {expected_pk, *part_cols}
+        if set(pk_cols) != required:
+            needed = ", ".join((expected_pk, *(c for c in part_cols if c != expected_pk)))
+            raise SchemaLintError(
+                f"Partitioned table {cls.__name__!r} ({cls.__pg_table__!r}) must declare "
+                f"primary key ({needed}) to satisfy both own-PK hygiene and PostgreSQL "
+                f"partitioning, got {tuple(pk_cols)!r} (or pass strict_pk=False)."
+            )
+        return
+    if not pk_cols:
+        raise SchemaLintError(
+            f"Table {cls.__name__!r} ({cls.__pg_table__!r}) must declare primary key column "
+            f"{expected_pk!r} (or pass strict_pk=False)."
+        )
+    if len(pk_cols) > 1:
+        raise SchemaLintError(
+            f"Table {cls.__name__!r} ({cls.__pg_table__!r}) declares composite PK "
+            f"{tuple(pk_cols)!r}; give every table its own {expected_pk!r} PK and use "
+            f"pg.Unique(...) for composite uniqueness (or pass strict_pk=False)."
+        )
+    if pk_cols[0] != expected_pk:
+        raise SchemaLintError(
+            f"Table {cls.__name__!r} ({cls.__pg_table__!r}) primary key must be named "
+            f"{expected_pk!r}, got {pk_cols[0]!r} (or pass strict_pk=False)."
+        )

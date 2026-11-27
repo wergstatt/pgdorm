@@ -23,6 +23,7 @@ pub struct PgRange {
 pub enum Value {
     Null,
     Bool(bool),
+    Int2(i16),
     Int4(i32),
     Int8(i64),
     Float8(f64),

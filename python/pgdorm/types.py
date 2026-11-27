@@ -2,6 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum, IntEnum
 from types import UnionType
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 from uuid import UUID
@@ -11,12 +12,28 @@ _UNSET: Any = object()
 ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null"]
 
 
+class SchemaLintError(ValueError):
+    """Raised when a Table or TypeTable definition violates pgdorm schema hygiene rules."""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _Int2Marker:
+    pass
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _Int4Marker:
     pass
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _BigIntMarker:
+    pass
+
+
+Int2 = Annotated[int, _Int2Marker()]
 Int4 = Annotated[int, _Int4Marker()]
+BigInt = Annotated[int, _BigIntMarker()]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -159,6 +176,14 @@ class ForeignKeySpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class DiscriminatorSpec:
+    type_table: type[Any]
+    ref_column: str
+    enum_type: type[Enum]
+    pg_type: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _FieldSpec:
     primary_key: bool = False
     identity: bool = False
@@ -168,7 +193,7 @@ class _FieldSpec:
     default_sql: str | None = None
     fk: ForeignKeySpec | None = None
     generated: GeneratedSpec | None = None
-    is_discriminator: bool = False
+    discriminator: DiscriminatorSpec | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -238,7 +263,15 @@ class TableIrSpec:
     temp_mode: Literal["delete_rows", "drop"] | None = None
 
 
-def resolve_pg_type(annotation: Any, *, col_origin: Any) -> tuple[str, bool]:
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedColType:
+    pg_type: str
+    nullable: bool
+    enum_type: type[Enum] | None = None
+    explicit_int_width: bool = False
+
+
+def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
     origin = get_origin(annotation)
 
     if origin is col_origin:
@@ -248,22 +281,42 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> tuple[str, bool]:
         args = [a for a in get_args(annotation) if a is not type(None)]
         if len(args) != 1:
             raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
-        pg_ty, _ = resolve_pg_type(args[0], col_origin=col_origin)
-        return pg_ty, True
+        inner = resolve_pg_type(args[0], col_origin=col_origin)
+        return ResolvedColType(
+            pg_type=inner.pg_type,
+            nullable=True,
+            enum_type=inner.enum_type,
+            explicit_int_width=inner.explicit_int_width,
+        )
 
     if origin is Jsonb:
-        return "jsonb", False
+        return ResolvedColType(pg_type="jsonb", nullable=False)
 
     if origin is Annotated:
         args = get_args(annotation)
-        base, metadata = args[0], args[1:]
+        base, raw_metadata = args[0], args[1:]
+        metadata: list[Any] = []
+        for meta in raw_metadata:
+            if get_origin(meta) is Annotated:
+                metadata.extend(get_args(meta)[1:])
+            else:
+                metadata.append(meta)
         for meta in metadata:
             if isinstance(meta, _JsonbMarker):
-                return "jsonb", False
-        pg_ty, nullable = resolve_pg_type(base, col_origin=col_origin)
+                return ResolvedColType(pg_type="jsonb", nullable=False)
+        inner = resolve_pg_type(base, col_origin=col_origin)
+        pg_ty = inner.pg_type
+        explicit_width = inner.explicit_int_width
         for meta in metadata:
-            if isinstance(meta, _Int4Marker):
+            if isinstance(meta, _Int2Marker):
+                pg_ty = "int2"
+                explicit_width = True
+            elif isinstance(meta, _Int4Marker):
                 pg_ty = "int4"
+                explicit_width = True
+            elif isinstance(meta, _BigIntMarker):
+                pg_ty = "int8"
+                explicit_width = True
             elif isinstance(meta, MaxLen):
                 pg_ty = f"varchar({meta.length})"
             elif isinstance(meta, Numeric):
@@ -272,24 +325,54 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> tuple[str, bool]:
                     if meta.scale is not None
                     else f"numeric({meta.precision})"
                 )
-        return pg_ty, nullable
+        return ResolvedColType(
+            pg_type=pg_ty,
+            nullable=inner.nullable,
+            enum_type=inner.enum_type,
+            explicit_int_width=explicit_width,
+        )
 
     if origin is Range:
         elem = get_args(annotation)[0]
-        elem_ty, _ = resolve_pg_type(elem, col_origin=col_origin)
+        elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
         if elem_ty == "int4":
-            return "int4range", False
+            return ResolvedColType(pg_type="int4range", nullable=False)
         if elem_ty == "int8":
-            return "int8range", False
+            return ResolvedColType(pg_type="int8range", nullable=False)
         if elem_ty == "timestamptz":
-            return "tstzrange", False
+            return ResolvedColType(pg_type="tstzrange", nullable=False)
         raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
 
     if origin is list:
         elem = get_args(annotation)[0]
-        elem_ty, _ = resolve_pg_type(elem, col_origin=col_origin)
-        return f"{elem_ty}[]", False
+        elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
+        return ResolvedColType(pg_type=f"{elem_ty}[]", nullable=False)
 
+    if isinstance(annotation, type) and issubclass(annotation, Enum):
+        members = list(annotation)
+        if not members:
+            raise SchemaLintError(f"Enum {annotation.__name__!r} must define at least one member")
+        vals = [m.value for m in members]
+        if issubclass(annotation, IntEnum) or all(
+            isinstance(v, int) and not isinstance(v, bool) for v in vals
+        ):
+            # Opinionated default: TypeTable / lookup IntEnums map to compact 4-byte INTEGER
+            # (`int4`), whereas plain `int` entity PKs stay 8-byte BIGINT (`int8`) to prevent
+            # 32-bit sequence wraparound. Override via `Annotated[MyEnum, pg.Int2 | pg.BigInt]`.
+            return ResolvedColType(pg_type="int4", nullable=False, enum_type=annotation)
+        if all(isinstance(v, UUID) for v in vals):
+            return ResolvedColType(pg_type="uuid", nullable=False, enum_type=annotation)
+        if any(isinstance(v, str) for v in vals):
+            raise SchemaLintError(
+                f"Enum {annotation.__name__!r} uses string values; pgdorm forbids string-keyed "
+                "enums/discriminators — use IntEnum (int4/int2/int8) or a UUID-valued Enum "
+                "backed by a pg.TypeTable."
+            )
+        raise TypeError(f"Unsupported Enum member value types on {annotation.__name__!r}")
+
+    # Opinionated default: plain Python `int` maps to 8-byte BIGINT (`int8`) so entity primary keys
+    # never risk 32-bit sequence exhaustion; use `pg.Int4` / `pg.Int2` (or an `IntEnum` TypeTable)
+    # when a narrower integer width is intended.
     scalar_map: dict[Any, str] = {
         bool: "bool",
         int: "int8",
@@ -301,6 +384,6 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> tuple[str, bool]:
         Decimal: "numeric",
     }
     if annotation in scalar_map:
-        return scalar_map[annotation], False
+        return ResolvedColType(pg_type=scalar_map[annotation], nullable=False)
 
     raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")

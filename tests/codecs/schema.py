@@ -2,11 +2,12 @@ from datetime import datetime
 from decimal import Decimal
 
 import pgdorm as pg
-from pgdorm import Col, Int4, Jsonb, Range
+from pgdorm import Col, Int2, Int4, Jsonb, Range
 
 
 class CodecRow(pg.Table):
     codec_row_id: Col[int] = pg.pk(default=pg.identity())
+    i2: Col[Int2] = pg.col()
     i4: Col[Int4] = pg.col()
     i8: Col[int] = pg.col()
     f8: Col[float] = pg.col()

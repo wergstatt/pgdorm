@@ -1,14 +1,17 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from pgdorm._pgdorm import RustExpr, new_uuidv7
 from pgdorm.expr import Expr, OrderSpec
 from pgdorm.types import (
     _UNSET,
+    DiscriminatorSpec,
     ForeignKeySpec,
     GeneratedSpec,
     ReferentialAction,
+    SchemaLintError,
     _FieldSpec,
 )
 
@@ -21,6 +24,8 @@ class Col[T]:
         "default",
         "default_factory",
         "default_sql",
+        "discriminator",
+        "enum_type",
         "fk",
         "generated",
         "identity",
@@ -41,12 +46,14 @@ class Col[T]:
         nullable: bool,
         owner: type[Table],
         spec: _FieldSpec,
+        enum_type: type[Enum] | None = None,
     ) -> None:
         self.name = name
         self.slot_name = f"_col_{name}"
         self.pg_type = pg_type
         self.nullable = nullable
         self.owner = owner
+        self.enum_type = enum_type
         self.primary_key = spec.primary_key
         self.identity = spec.identity
         self.unique = spec.unique
@@ -55,6 +62,7 @@ class Col[T]:
         self.default_sql = spec.default_sql
         self.fk = spec.fk
         self.generated = spec.generated
+        self.discriminator = spec.discriminator
 
     @overload
     def __get__(self, instance: None, owner: type[Any]) -> Col[T]: ...
@@ -217,6 +225,45 @@ def fk(
     )
 
 
-def discriminator(*, init: Literal[False] = False) -> Any:
+def discriminator(
+    target: Col[Any],
+    *,
+    on_delete: ReferentialAction = "restrict",
+    auto_index: bool = True,
+    init: Literal[False] = False,
+) -> Any:
     _ = init
-    return _FieldSpec(default=None, is_discriminator=True)
+    if not isinstance(target, Col):
+        raise SchemaLintError(
+            "pg.discriminator(target) requires a TypeTable primary key column "
+            "(e.g. pg.discriminator(PaymentType.payment_type_id)); string discriminators "
+            "are forbidden."
+        )
+    owner = target.owner
+    enum_cls = getattr(owner, "__pg_type_enum__", None)
+    if not getattr(owner, "__pg_is_type_table__", False) or enum_cls is None:
+        raise SchemaLintError(
+            f"pg.discriminator({owner.__name__}.{target.name}) target must belong to a "
+            "pg.TypeTable subclass backed by an Enum."
+        )
+    if not target.primary_key:
+        raise SchemaLintError(
+            f"pg.discriminator({owner.__name__}.{target.name}) must reference the TypeTable's "
+            "primary key column."
+        )
+    return _FieldSpec(
+        default=None,
+        fk=ForeignKeySpec(
+            ref_table=owner.__pg_table__,
+            ref_column=target.name,
+            ref_schema=owner.__pg_schema__,
+            on_delete=on_delete,
+            auto_index=auto_index,
+        ),
+        discriminator=DiscriminatorSpec(
+            type_table=owner,
+            ref_column=target.name,
+            enum_type=enum_cls,
+            pg_type=target.pg_type,
+        ),
+    )

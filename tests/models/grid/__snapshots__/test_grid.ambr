@@ -16,7 +16,7 @@
     ),
     PowerLine(
       edge_id: int = 1,
-      kind: str = 'line',
+      edge_type_id: EdgeKind = EdgeKind.LINE,
       from_vertex_id: int = 1,
       to_vertex_id: int = 2,
       name: str = 'L-380-N1',
@@ -25,7 +25,7 @@
     ),
     Transformer(
       edge_id: int = 2,
-      kind: str = 'transformer',
+      edge_type_id: EdgeKind = EdgeKind.TRANSFORMER,
       from_vertex_id: int = 1,
       to_vertex_id: int = 2,
       name: str = 'T-380-110',
@@ -76,7 +76,7 @@
         -> [Outer] Nested Loop (Inner)
           -> [Outer] Index Scan using power_line_pkey on power_line
                index_cond: (edge_id = '1'::bigint)
-          -> [Inner] Index Scan using edge_edge_id_kind_key on edge
+          -> [Inner] Index Scan using edge_edge_id_edge_type_id_key on edge
                index_cond: (edge_id = '1'::bigint)
         -> [Inner] Index Scan using vertex_pkey on vertex
              index_cond: (vertex_id = edge.from_vertex_id)

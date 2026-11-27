@@ -5,6 +5,7 @@ pub mod oid {
     pub const BOOL: u32 = 16;
     pub const BYTEA: u32 = 17;
     pub const INT8: u32 = 20;
+    pub const INT2: u32 = 21;
     pub const INT4: u32 = 23;
     pub const TEXT: u32 = 25;
     pub const FLOAT8: u32 = 701;
@@ -21,6 +22,7 @@ pub mod oid {
     // Built-in 1D array OIDs
     pub const BOOL_ARRAY: u32 = 1000;
     pub const BYTEA_ARRAY: u32 = 1001;
+    pub const INT2_ARRAY: u32 = 1005;
     pub const INT4_ARRAY: u32 = 1007;
     pub const TEXT_ARRAY: u32 = 1009;
     pub const INT8_ARRAY: u32 = 1016;
@@ -88,6 +90,7 @@ impl RangeSubType {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PgType {
     Bool,
+    Int2,
     Int4,
     Int8,
     Float8,
@@ -110,6 +113,7 @@ impl PgType {
     pub fn sql_name(&self) -> String {
         match self {
             PgType::Bool => "BOOLEAN".to_string(),
+            PgType::Int2 => "SMALLINT".to_string(),
             PgType::Int4 => "INTEGER".to_string(),
             PgType::Int8 => "BIGINT".to_string(),
             PgType::Float8 => "DOUBLE PRECISION".to_string(),
@@ -137,6 +141,7 @@ impl PgType {
     pub fn pg_oid(&self) -> u32 {
         match self {
             PgType::Bool => oid::BOOL,
+            PgType::Int2 => oid::INT2,
             PgType::Int4 => oid::INT4,
             PgType::Int8 => oid::INT8,
             PgType::Float8 => oid::FLOAT8,
@@ -155,6 +160,7 @@ impl PgType {
     pub fn array_oid(&self) -> u32 {
         match self {
             PgType::Bool => oid::BOOL_ARRAY,
+            PgType::Int2 => oid::INT2_ARRAY,
             PgType::Int4 => oid::INT4_ARRAY,
             PgType::Int8 => oid::INT8_ARRAY,
             PgType::Float8 => oid::FLOAT8_ARRAY,
@@ -173,6 +179,7 @@ impl PgType {
     pub fn from_oid(pg_oid: u32) -> Option<Self> {
         match pg_oid {
             oid::BOOL => Some(PgType::Bool),
+            oid::INT2 => Some(PgType::Int2),
             oid::INT4 => Some(PgType::Int4),
             oid::INT8 => Some(PgType::Int8),
             oid::FLOAT8 => Some(PgType::Float8),
@@ -189,6 +196,7 @@ impl PgType {
             oid::INT8RANGE => Some(PgType::Range(RangeSubType::Int8)),
             oid::TSTZRANGE => Some(PgType::Range(RangeSubType::Timestamptz)),
             oid::BOOL_ARRAY => Some(PgType::Array(Box::new(PgType::Bool))),
+            oid::INT2_ARRAY => Some(PgType::Array(Box::new(PgType::Int2))),
             oid::INT4_ARRAY => Some(PgType::Array(Box::new(PgType::Int4))),
             oid::INT8_ARRAY => Some(PgType::Array(Box::new(PgType::Int8))),
             oid::FLOAT8_ARRAY => Some(PgType::Array(Box::new(PgType::Float8))),
