@@ -29,6 +29,7 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `pgbouncer` | [schema.py](./pgbouncer/schema.py) | [test_pgbouncer.py](./pgbouncer/test_pgbouncer.py) | — | [README.md](./pgbouncer/README.md) |
 | `pipelining` | [schema.py](./pipelining/schema.py) | [test_pipelining.py](./pipelining/test_pipelining.py) | [typecheck.py](./pipelining/typecheck.py) | [README.md](./pipelining/README.md) |
 | `quickstart` | [schema.py](./quickstart/schema.py) | [test_quickstart.py](./quickstart/test_quickstart.py) | [typecheck.py](./quickstart/typecheck.py) | [README.md](./quickstart/README.md) |
+| `readonly` | [schema.py](./readonly/schema.py) | [test_readonly.py](./readonly/test_readonly.py) | [typecheck.py](./readonly/typecheck.py) | [README.md](./readonly/README.md) |
 | `relations/composite` | [schema.py](./relations/composite/schema.py) | [test_composite.py](./relations/composite/test_composite.py) | [typecheck.py](./relations/composite/typecheck.py) | [README.md](./relations/composite/README.md) |
 | `relations/links` | [schema.py](./relations/links/schema.py) | [test_links.py](./relations/links/test_links.py) | — | [README.md](./relations/links/README.md) |
 | `sql/analytics` | [schema.py](./sql/analytics/schema.py) | [test_analytics.py](./sql/analytics/test_analytics.py) | [typecheck.py](./sql/analytics/typecheck.py) | [README.md](./sql/analytics/README.md) |
@@ -39,4 +40,4 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `web` | [schema.py](./web/schema.py) | [test_web.py](./web/test_web.py) | [typecheck.py](./web/typecheck.py) | [README.md](./web/README.md) |
 | `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
 
-> Verified automatically by `pytest --check-readmes` (57 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (60 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
