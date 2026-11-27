@@ -158,13 +158,15 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
         )
 
         # Savepoint 1: duplicate unique `code` rolls back cleanly without poisoning outer tx!
-        with pytest.raises(RuntimeError, match="23505"):
+        with pytest.raises(pg.UniqueViolationError) as uq_exc:
             async with tx.savepoint():
                 await tx.one(
                     pg.insert(Account)
                     .values(Account(tenant_id="t1", code="SP-1", name="Duplicate"))
                     .returning(Account)
                 )
+        assert uq_exc.value.sqlstate == "23505"
+        assert uq_exc.value.constraint == "account_code_key"
 
         # Savepoints 2 & 3 succeed within limit
         async with tx.savepoint():

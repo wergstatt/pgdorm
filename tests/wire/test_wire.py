@@ -24,13 +24,17 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
     )
     try:
         # 5-statement pipeline inside tx where stmt #3 violates UNIQUE(code) (SQLSTATE 23505)
-        with pytest.raises(RuntimeError, match="23505"):
+        with pytest.raises(pg.UniqueViolationError) as exc_info:
             async with pool.transaction() as tx, tx.pipeline() as p:
                 p.add(pg.insert(Account).values(Account(code="A1", balance=10)))
                 p.add(pg.insert(Account).values(Account(code="A2", balance=20)))
                 p.add(pg.insert(Account).values(Account(code="A1", balance=99)))
                 p.add(pg.insert(Account).values(Account(code="A3", balance=30)))
                 p.add(pg.insert(Account).values(Account(code="A4", balance=40)))
+        assert exc_info.value.sqlstate == "23505"
+        assert exc_info.value.table == "account"
+        assert exc_info.value.constraint == "account_code_key"
+        assert exc_info.value.detail is not None and "A1" in exc_info.value.detail
 
         # Transaction rolled back cleanly; exact same max_size=1 connection is healthy!
         assert await pool.all(pg.select(Account)) == []
@@ -100,12 +104,37 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
             assert after_dealloc.code == "S1" and after_dealloc.balance == 42
 
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
-        #    change result type) -> transparent eviction & auto-retry!
+        #    change result type) -> transparent eviction & auto-retry (and stays healthy
+        #    on subsequent calls even under PgBouncer's SQL-deduplicated PGBOUNCER_N cache)!
         await pool.execute_raw(t'ALTER TABLE {Account} ALTER COLUMN "balance" TYPE int4')
         after_alter = await pool.one(q)
         assert after_alter.code == "S1" and after_alter.balance == 42
+        after_alter_again = await pool.one(q)
+        assert after_alter_again.code == "S1" and after_alter_again.balance == 42
     finally:
         await pool.close()
+
+
+async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
+    await pg_db.create_all(Account, Transfer)
+
+    # ForeignKeyViolationError (23503) exposes table + constraint + detail
+    with pytest.raises(pg.ForeignKeyViolationError) as fk_exc:
+        await pg_db.execute(
+            pg.insert(Transfer).values(Transfer(from_account_id=999, to_account_id=999, amount=10))
+        )
+    assert isinstance(fk_exc.value, pg.IntegrityError)
+    assert isinstance(fk_exc.value, pg.PostgresError)
+    assert fk_exc.value.sqlstate == "23503"
+    assert fk_exc.value.table == "transfer"
+    assert fk_exc.value.constraint is not None
+
+    # NotNullViolationError (23502) exposes table + column
+    with pytest.raises(pg.NotNullViolationError) as nn_exc:
+        await pg_db.execute_raw(t'INSERT INTO {Account} ("code", "balance") VALUES (NULL, 0)')
+    assert nn_exc.value.sqlstate == "23502"
+    assert nn_exc.value.table == "account"
+    assert nn_exc.value.column == "code"
 
 
 async def test_temp_table_rollback_recreation_on_single_connection(

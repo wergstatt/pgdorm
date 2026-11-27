@@ -19,7 +19,7 @@ use tokio::net::TcpStream;
 
 use crate::codec::encode_value;
 use crate::config::{PgConfig, PoolMode};
-use crate::error::WireError;
+use crate::error::{PgError, WireError};
 use crate::observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
 
@@ -37,6 +37,8 @@ pub struct PgConn {
     write_buf: BytesMut,
     capabilities: PgCapabilities,
     stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
+    /// Shapes pinned to unnamed `""` after `0A000` under transaction pooling (PgBouncer keeps stale `PGBOUNCER_N`).
+    unnamed_pinned: HashSet<(u64, Vec<u32>)>,
     next_stmt_id: u64,
     bytes_read_counter: usize,
     initialized_temp_tables: HashSet<String>,
@@ -57,6 +59,7 @@ impl PgConn {
             write_buf: BytesMut::with_capacity(4096),
             capabilities: PgCapabilities::from_version_num(pgdorm_ir::MIN_POSTGRES_VERSION)?,
             stmt_cache: LruCache::new(NonZeroUsize::new(STMT_CACHE_CAPACITY).unwrap()),
+            unnamed_pinned: HashSet::new(),
             next_stmt_id: 0,
             bytes_read_counter: 0,
             initialized_temp_tables: HashSet::new(),
@@ -269,7 +272,7 @@ impl PgConn {
             Err(err) if err.is_stale_plan() => {
                 let is_deallocated_all = matches!(
                     &err,
-                    WireError::Postgres { sqlstate, .. } if sqlstate == "26000"
+                    WireError::Postgres(pg) if pg.sqlstate == "26000"
                 );
                 let mut evicted = false;
                 if is_deallocated_all {
@@ -281,7 +284,11 @@ impl PgConn {
                     for q in queries {
                         if self.prepared_statements && q.is_safe_to_cache_prepared {
                             let oids: Vec<u32> = q.param_types.iter().map(|t| t.pg_oid()).collect();
-                            if let Some(old) = self.stmt_cache.pop(&(q.shape_hash, oids)) {
+                            let key = (q.shape_hash, oids);
+                            if self.pool_mode == PoolMode::Transaction {
+                                self.unnamed_pinned.insert(key.clone());
+                            }
+                            if let Some(old) = self.stmt_cache.pop(&key) {
                                 if self.is_idle() {
                                     self.close_statement(&old.name).await.ok();
                                 }
@@ -333,8 +340,10 @@ impl PgConn {
             let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
             let cache_key = (query.shape_hash, param_oids.clone());
 
-            let cacheable =
-                !force_unnamed && self.prepared_statements && query.is_safe_to_cache_prepared;
+            let cacheable = !force_unnamed
+                && self.prepared_statements
+                && query.is_safe_to_cache_prepared
+                && !self.unnamed_pinned.contains(&cache_key);
             let cached = if cacheable {
                 self.stmt_cache.get(&cache_key).cloned()
             } else {
@@ -624,20 +633,33 @@ fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
     let mut sqlstate = String::from("XX000");
     let mut message = String::from("unknown PostgreSQL error");
     let mut detail = None;
+    let mut hint = None;
+    let mut table = None;
+    let mut column = None;
+    let mut constraint = None;
     let mut fields = err.fields();
     while let Ok(Some(field)) = fields.next() {
+        let val = || String::from_utf8_lossy(field.value_bytes()).into_owned();
         match field.type_() {
-            b'C' => sqlstate = String::from_utf8_lossy(field.value_bytes()).into_owned(),
-            b'M' => message = String::from_utf8_lossy(field.value_bytes()).into_owned(),
-            b'D' => detail = Some(String::from_utf8_lossy(field.value_bytes()).into_owned()),
+            b'C' => sqlstate = val(),
+            b'M' => message = val(),
+            b'D' => detail = Some(val()),
+            b'H' => hint = Some(val()),
+            b't' => table = Some(val()),
+            b'c' => column = Some(val()),
+            b'n' => constraint = Some(val()),
             _ => {}
         }
     }
-    WireError::Postgres {
+    WireError::Postgres(Box::new(PgError {
         sqlstate,
         message,
         detail,
-    }
+        hint,
+        table,
+        column,
+        constraint,
+    }))
 }
 
 fn parse_command_tag_rows(tag: &str) -> u64 {

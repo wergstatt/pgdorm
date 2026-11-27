@@ -3,26 +3,16 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
-use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TxOptions, WireError};
-use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TxOptions};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::convert::value_to_py;
+use crate::errors::wire_err_to_py;
 use crate::query::{PyCompiledQuery, PyTraceRecorder};
 use crate::schema::parse_table_def;
-
-pyo3::create_exception!(_pgdorm, SubtransactionLimitError, PyRuntimeError);
-pyo3::create_exception!(_pgdorm, RetryablePgError, PyRuntimeError);
-
-pub fn wire_err_to_py(err: WireError) -> PyErr {
-    match &err {
-        WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
-        _ if err.is_retryable() => RetryablePgError::new_err(err.to_string()),
-        _ => PyRuntimeError::new_err(err.to_string()),
-    }
-}
 
 #[pyclass(name = "RustPool")]
 pub struct PyPool {
