@@ -84,6 +84,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             }
             Ok(Value::Bool(bytes[0] != 0))
         }
+        2278 /* VOID */ => Ok(Value::Null),
         oid::INT2 => {
             let arr: [u8; 2] = bytes
                 .try_into()

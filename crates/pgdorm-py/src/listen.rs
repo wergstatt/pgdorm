@@ -1,0 +1,69 @@
+//! PyO3 async PostgreSQL `LISTEN` / `NOTIFY` listener handle (`RustListener`).
+
+use std::sync::Arc;
+
+use pgdorm_wire::PgListener;
+use pyo3::prelude::*;
+use tokio::sync::Mutex as AsyncMutex;
+
+use crate::errors::wire_err_to_py;
+
+#[pyclass(name = "RustListener")]
+pub struct PyListener {
+    inner: Arc<AsyncMutex<Option<PgListener>>>,
+}
+
+impl PyListener {
+    pub fn new(listener: PgListener) -> Self {
+        Self {
+            inner: Arc::new(AsyncMutex::new(Some(listener))),
+        }
+    }
+}
+
+#[pymethods]
+impl PyListener {
+    #[pyo3(signature = (timeout_ms=None))]
+    fn recv<'py>(&self, py: Python<'py>, timeout_ms: Option<u64>) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = inner.lock().await;
+            let Some(listener) = guard.as_mut() else {
+                return Ok(None::<(i32, String, String)>);
+            };
+            let note = listener.recv(timeout_ms).await.map_err(wire_err_to_py)?;
+            Ok(note.map(|n| (n.pid, n.channel, n.payload)))
+        })
+    }
+
+    fn listen<'py>(&self, py: Python<'py>, channel: String) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = inner.lock().await;
+            if let Some(listener) = guard.as_mut() {
+                listener.listen(&channel).await.map_err(wire_err_to_py)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn unlisten<'py>(&self, py: Python<'py>, channel: String) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = inner.lock().await;
+            if let Some(listener) = guard.as_mut() {
+                listener.unlisten(&channel).await.map_err(wire_err_to_py)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = inner.lock().await;
+            guard.take();
+            Ok(())
+        })
+    }
+}

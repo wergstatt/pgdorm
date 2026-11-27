@@ -14,6 +14,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use crate::config::{PgConfig, PoolMode};
 use crate::conn::PgConn;
 use crate::error::WireError;
+use crate::listen::PgListener;
 use crate::observer::{FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder};
 use crate::row::QueryResult;
 use crate::tx::{PgTx, TxOptions};
@@ -286,6 +287,11 @@ impl PgPool {
             guard.discard();
         }
         res
+    }
+
+    /// Open a dedicated `LISTEN` connection subscribed to `channels` (direct mode only).
+    pub async fn listen(&self, channels: &[String]) -> Result<PgListener, WireError> {
+        PgListener::connect(&self.inner.config, channels).await
     }
 
     /// Acquire a pinned connection and start a `PgTx` (lazy `BEGIN` + 0-RTT `local_settings`).

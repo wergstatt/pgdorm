@@ -2,10 +2,12 @@
 
 use pgdorm_compiler::{
     compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_merge,
-    compile_raw, compile_select, compile_update, CompiledQuery, DeleteStmt, GroupByItem,
-    InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode,
-    MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy,
-    ReturningItem, RowLock, RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    compile_raw, compile_select, compile_set_op, compile_update, compile_with_ctes,
+    format_chunked_jsonb_object, CompiledQuery, CteCycle, CteDef, CteMaterialized, CteSearch,
+    DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
+    JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict,
+    OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SearchOrder, SelectColumn,
+    SelectItem, SelectStmt, SetOpKind, UpdateStmt,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
@@ -29,6 +31,18 @@ type PyJoinSpec = (
 );
 type PyGroupBySpec = (String, Vec<Vec<PyExpr>>);
 type PyRowLockSpec = (String, Vec<String>, String);
+type PyCteSearchSpec = (String, Vec<String>, String);
+type PyCteCycleSpec = (Vec<String>, String, String);
+type PyCteDefSpec = (
+    String,
+    Vec<String>,
+    bool,
+    Option<bool>,
+    PyCompiledQuery,
+    Option<(bool, PyCompiledQuery)>,
+    Option<PyCteSearchSpec>,
+    Option<PyCteCycleSpec>,
+);
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
 #[derive(Clone)]
@@ -515,6 +529,108 @@ impl PyCompiledQuery {
                 tag,
             }),
         })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (op, left, right, order_by=None, limit=None, tag=None))]
+    fn compile_set_op(
+        op: &str,
+        left: &PyCompiledQuery,
+        right: &PyCompiledQuery,
+        order_by: Option<Vec<PyOrderBySpec>>,
+        limit: Option<i64>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let kind = match op {
+            "union" => SetOpKind::Union,
+            "union_all" => SetOpKind::UnionAll,
+            "intersect" => SetOpKind::Intersect,
+            "intersect_all" => SetOpKind::IntersectAll,
+            "except" => SetOpKind::Except,
+            "except_all" => SetOpKind::ExceptAll,
+            other => return Err(PyValueError::new_err(format!("unknown set op: {other}"))),
+        };
+        let order_specs: Vec<OrderBy> = order_by
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(table, column, descending, nulls_last)| OrderBy {
+                table,
+                column,
+                descending,
+                nulls_last,
+            })
+            .collect();
+        Ok(Self {
+            inner: compile_set_op(
+                kind,
+                &left.inner,
+                &right.inner,
+                &order_specs,
+                limit,
+                tag.as_deref(),
+            ),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (ctes, main, tag=None))]
+    fn compile_with_ctes(
+        ctes: Vec<PyCteDefSpec>,
+        main: &PyCompiledQuery,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let mut parsed = Vec::with_capacity(ctes.len());
+        for (name, columns, recursive, mat, base, rec_step, search, cycle) in ctes {
+            let materialized = mat.map(|m| {
+                if m {
+                    CteMaterialized::Materialized
+                } else {
+                    CteMaterialized::NotMaterialized
+                }
+            });
+            let parsed_search = match search {
+                None => None,
+                Some((order_str, by_columns, set_column)) => {
+                    let order = match order_str.as_str() {
+                        "depth" => SearchOrder::Depth,
+                        "breadth" => SearchOrder::Breadth,
+                        other => {
+                            return Err(PyValueError::new_err(format!(
+                                "unknown CTE SEARCH order: {other}"
+                            )))
+                        }
+                    };
+                    Some(CteSearch {
+                        order,
+                        by_columns,
+                        set_column,
+                    })
+                }
+            };
+            let parsed_cycle = cycle.map(|(columns, set_column, using_column)| CteCycle {
+                columns,
+                set_column,
+                using_column,
+            });
+            parsed.push(CteDef {
+                name,
+                columns,
+                recursive,
+                materialized,
+                base: base.inner,
+                recursive_step: rec_step.map(|(ua, q)| (ua, q.inner)),
+                search: parsed_search,
+                cycle: parsed_cycle,
+            });
+        }
+        Ok(Self {
+            inner: compile_with_ctes(&parsed, &main.inner, tag.as_deref()),
+        })
+    }
+
+    #[staticmethod]
+    fn format_chunked_jsonb_object(table_alias: String, fields: Vec<(String, String)>) -> String {
+        format_chunked_jsonb_object(&table_alias, &fields)
     }
 }
 

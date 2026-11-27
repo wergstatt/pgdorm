@@ -1,6 +1,7 @@
 //! Deterministic PostgreSQL SQL compiler, AST, and `ShapeHash` cache keys.
 
 pub mod ast;
+pub mod compose;
 pub mod ddl;
 pub mod emit;
 pub mod writer;
@@ -10,6 +11,10 @@ pub use ast::{
     JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt,
     NullTreatment, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait,
     SelectColumn, SelectItem, SelectStmt, UpdateStmt, WindowSpec,
+};
+pub use compose::{
+    compile_set_op, compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef,
+    CteMaterialized, CteSearch, SearchOrder, SetOpKind, MAX_JSONB_OBJECT_FIELDS,
 };
 pub use ddl::compile_create_table;
 pub use emit::{

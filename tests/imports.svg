@@ -33,7 +33,7 @@
   <rect class="panel" x="24" y="24" width="972" height="452" rx="10"/>
   <path class="panel-hdr" d="M 34 24 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="41" dominant-baseline="central">python/pgdorm — Layered Subpackages (facade-only · 0 cycles)</text>
-  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">3 subpackages · 7 layer edges · 21 modules</text>
+  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">3 subpackages · 7 layer edges · 24 modules</text>
   <path class="edge" d="M 223 134 L 181 134" marker-end="url(#arr)"/>
   <path class="edge" d="M 433 120 C 433 84, 131 84, 131 120" marker-end="url(#arr)"/>
   <path class="edge" d="M 377 134 L 335 134" marker-end="url(#arr)"/>
@@ -87,21 +87,26 @@
   <rect class="tcard" x="359" y="214" width="301" height="242" rx="7"/>
   <path class="tcard-hdr" d="M 366 214 h 287 a 7 7 0 0 1 7 7 v 19 h -301 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="369" y="228" dominant-baseline="central">pgdorm.query/</text>
-  <text class="tcard-sub" x="650" y="228" text-anchor="end" dominant-baseline="central">6 files · 8 edges</text>
-  <path class="edge-local" d="M 509 300 C 509 308, 509 308, 509 316" marker-end="url(#arr)"/>
+  <text class="tcard-sub" x="650" y="228" text-anchor="end" dominant-baseline="central">7 files · 11 edges</text>
+  <path class="edge-local" d="M 509 300 C 509 308, 448 308, 448 316" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 509 300 C 509 308, 570 308, 570 316" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 457 288 C 375 288, 375 408, 457 408" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 561 288 C 644 288, 644 408, 683 408" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 457 288 C 367 288, 367 368, 457 368" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 561 328 C 652 328, 652 408, 683 408" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 509 340 C 509 348, 509 348, 509 356" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 500 328 C 652 328, 652 408, 683 408" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 448 340 C 448 348, 509 348, 509 356" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 622 328 C 652 328, 652 408, 683 408" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 570 340 C 570 348, 509 348, 509 356" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 509 380 C 509 388, 387 388, 387 396" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 509 380 C 509 388, 509 388, 509 396" marker-end="url(#arr)"/>
   <rect class="mod-node" x="335" y="396" width="104" height="24" rx="5"/>
   <text class="mod-lbl" x="387" y="408" text-anchor="middle" dominant-baseline="central">_agg</text>
   <rect class="mod-node" x="457" y="276" width="104" height="24" rx="5"/>
   <text class="mod-lbl" x="509" y="288" text-anchor="middle" dominant-baseline="central">_compile</text>
-  <rect class="mod-node" x="457" y="316" width="104" height="24" rx="5"/>
-  <text class="mod-lbl" x="509" y="328" text-anchor="middle" dominant-baseline="central">_cti</text>
+  <rect class="mod-node" x="396" y="316" width="104" height="24" rx="5"/>
+  <text class="mod-lbl" x="448" y="328" text-anchor="middle" dominant-baseline="central">_compose</text>
+  <rect class="mod-node" x="518" y="316" width="104" height="24" rx="5"/>
+  <text class="mod-lbl" x="570" y="328" text-anchor="middle" dominant-baseline="central">_cti</text>
   <rect class="mod-node" x="457" y="396" width="104" height="24" rx="5"/>
   <text class="mod-lbl" x="509" y="408" text-anchor="middle" dominant-baseline="central">_joins</text>
   <rect class="mod-node" x="579" y="396" width="104" height="24" rx="5"/>
@@ -111,23 +116,29 @@
   <rect class="tcard" x="678" y="214" width="301" height="242" rx="7"/>
   <path class="tcard-hdr" d="M 685 214 h 287 a 7 7 0 0 1 7 7 v 19 h -301 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="688" y="228" dominant-baseline="central">pgdorm.runtime/</text>
-  <text class="tcard-sub" x="969" y="228" text-anchor="end" dominant-baseline="central">4 files · 4 edges</text>
+  <text class="tcard-sub" x="969" y="228" text-anchor="end" dominant-baseline="central">6 files · 6 edges</text>
+  <path class="edge-local" d="M 776 308 C 694 308, 694 388, 593 388" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 776 308 C 694 308, 694 388, 715 388" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 880 308 C 971 308, 971 388, 941 388" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 828 320 C 828 328, 828 328, 828 336" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 880 308 C 963 308, 963 388, 941 388" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 828 360 C 828 368, 889 368, 889 376" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 880 308 C 971 308, 971 388, 1063 388" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 828 360 C 828 368, 1011 368, 1011 376" marker-end="url(#arr)"/>
+  <rect class="mod-node" x="593" y="376" width="104" height="24" rx="5"/>
+  <text class="mod-lbl" x="645" y="388" text-anchor="middle" dominant-baseline="central">_listen</text>
   <rect class="mod-node" x="715" y="376" width="104" height="24" rx="5"/>
   <text class="mod-lbl" x="767" y="388" text-anchor="middle" dominant-baseline="central">_pipeline</text>
   <rect class="mod-node" x="776" y="296" width="104" height="24" rx="5"/>
   <text class="mod-lbl" x="828" y="308" text-anchor="middle" dominant-baseline="central">_pool</text>
+  <rect class="mod-node" x="837" y="376" width="104" height="24" rx="5"/>
+  <text class="mod-lbl" x="889" y="388" text-anchor="middle" dominant-baseline="central">_split</text>
   <rect class="mod-node" x="776" y="336" width="104" height="24" rx="5"/>
   <text class="mod-lbl" x="828" y="348" text-anchor="middle" dominant-baseline="central">_telemetry</text>
-  <rect class="mod-node" x="837" y="376" width="104" height="24" rx="5"/>
-  <text class="mod-lbl" x="889" y="388" text-anchor="middle" dominant-baseline="central">_trace</text>
+  <rect class="mod-node" x="959" y="376" width="104" height="24" rx="5"/>
+  <text class="mod-lbl" x="1011" y="388" text-anchor="middle" dominant-baseline="central">_trace</text>
   <rect class="panel" x="24" y="500" width="972" height="676" rx="10"/>
   <path class="panel-hdr" d="M 34 500 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="517" dominant-baseline="central">tests/ — Strict Import Tree (public API + local/ancestor only)</text>
-  <text class="panel-sub" x="982" y="517" text-anchor="end" dominant-baseline="central">18 scopes · 49 modules · 0 cross-branch edges</text>
+  <text class="panel-sub" x="982" y="517" text-anchor="end" dominant-baseline="central">20 scopes · 54 modules · 0 cross-branch edges</text>
   <rect class="tcard" x="24" y="544" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 31 544 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="34" y="558" dominant-baseline="central">tests (root)</text>
@@ -295,38 +306,59 @@
   <text class="tfile" x="560" y="1007" dominant-baseline="central">typecheck → schema</text>
   <rect class="tcard" x="768" y="922" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 775 922 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="778" y="936" dominant-baseline="central">staging</text>
+  <text class="tcard-title" x="778" y="936" dominant-baseline="central">sql.graph</text>
   <rect x="776" y="956" width="26" height="14" rx="3" fill="#fef3c7"/>
   <text class="tbadge" x="789" y="963" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
   <text class="tfile" x="808" y="963" dominant-baseline="central">schema</text>
   <rect x="776" y="978" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="789" y="985" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="808" y="985" dominant-baseline="central">test_staging → schema</text>
+  <text class="tfile" x="808" y="985" dominant-baseline="central">test_graph → schema</text>
   <rect x="776" y="1000" width="26" height="14" rx="3" fill="#e0e7ff"/>
   <text class="tbadge" x="789" y="1007" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
   <text class="tfile" x="808" y="1007" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="24" y="1048" width="228" height="108" rx="7"/>
+  <rect class="tcard" x="24" y="1048" width="228" height="86" rx="7"/>
   <path class="tcard-hdr" d="M 31 1048 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="34" y="1062" dominant-baseline="central">telemetry</text>
+  <text class="tcard-title" x="34" y="1062" dominant-baseline="central">sql.listen</text>
   <rect x="32" y="1082" width="26" height="14" rx="3" fill="#fef3c7"/>
   <text class="tbadge" x="45" y="1089" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
   <text class="tfile" x="64" y="1089" dominant-baseline="central">schema</text>
   <rect x="32" y="1104" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="45" y="1111" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="1111" dominant-baseline="central">test_telemetry → schema</text>
-  <rect x="32" y="1126" width="26" height="14" rx="3" fill="#e0e7ff"/>
-  <text class="tbadge" x="45" y="1133" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
-  <text class="tfile" x="64" y="1133" dominant-baseline="central">typecheck → schema</text>
+  <text class="tfile" x="64" y="1111" dominant-baseline="central">test_listen → schema</text>
   <rect class="tcard" x="272" y="1048" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 279 1048 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="282" y="1062" dominant-baseline="central">wire</text>
+  <text class="tcard-title" x="282" y="1062" dominant-baseline="central">staging</text>
   <rect x="280" y="1082" width="26" height="14" rx="3" fill="#fef3c7"/>
   <text class="tbadge" x="293" y="1089" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
   <text class="tfile" x="312" y="1089" dominant-baseline="central">schema</text>
   <rect x="280" y="1104" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="1111" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1111" dominant-baseline="central">test_wire → schema</text>
+  <text class="tfile" x="312" y="1111" dominant-baseline="central">test_staging → schema</text>
   <rect x="280" y="1126" width="26" height="14" rx="3" fill="#e0e7ff"/>
   <text class="tbadge" x="293" y="1133" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
   <text class="tfile" x="312" y="1133" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="520" y="1048" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 527 1048 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="530" y="1062" dominant-baseline="central">telemetry</text>
+  <rect x="528" y="1082" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="541" y="1089" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="560" y="1089" dominant-baseline="central">schema</text>
+  <rect x="528" y="1104" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="541" y="1111" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="560" y="1111" dominant-baseline="central">test_telemetry → schema</text>
+  <rect x="528" y="1126" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="541" y="1133" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="560" y="1133" dominant-baseline="central">typecheck → schema</text>
+  <rect class="tcard" x="768" y="1048" width="228" height="108" rx="7"/>
+  <path class="tcard-hdr" d="M 775 1048 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
+  <text class="tcard-title" x="778" y="1062" dominant-baseline="central">wire</text>
+  <rect x="776" y="1082" width="26" height="14" rx="3" fill="#fef3c7"/>
+  <text class="tbadge" x="789" y="1089" text-anchor="middle" dominant-baseline="central" fill="#b45309">SCH</text>
+  <text class="tfile" x="808" y="1089" dominant-baseline="central">schema</text>
+  <rect x="776" y="1104" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="789" y="1111" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="808" y="1111" dominant-baseline="central">test_wire → schema</text>
+  <rect x="776" y="1126" width="26" height="14" rx="3" fill="#e0e7ff"/>
+  <text class="tbadge" x="789" y="1133" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
+  <text class="tfile" x="808" y="1133" dominant-baseline="central">typecheck → schema</text>
 </svg>
