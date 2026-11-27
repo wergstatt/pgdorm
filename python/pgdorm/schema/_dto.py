@@ -1,0 +1,238 @@
+from typing import Any, Self, cast, get_args
+
+from pgdorm.schema._columns import Col
+from pgdorm.schema._pydantic import build_create_core_schema, build_patch_core_schema
+from pgdorm.schema._table import Table
+from pgdorm.schema._types import UNSET, UnsetType
+
+
+def _discriminator_col(target: type[Table]) -> str | None:
+    if target.__pg_sti_root__ is not None:
+        return target.__pg_sti_root__.__pg_discriminator_col__
+    return target.__pg_discriminator_col__
+
+
+def _compute_create_fields(target: type[Table]) -> tuple[str, ...]:
+    if target.__pg_abstract__:
+        raise TypeError(f"Cannot build Create[...] for abstract mixin {target.__name__!r}")
+    disc_col = _discriminator_col(target)
+    fields: list[str] = []
+    for name in target.__pg_column_order__:
+        c = target.__pg_columns__[name]
+        if c.identity or c.generated is not None or c.server_managed:
+            continue
+        if c.primary_key and (c.default_sql is not None or c.default_factory is not None):
+            continue
+        if target.__pg_variant__ is not None and name == disc_col:
+            continue
+        fields.append(name)
+    return tuple(fields)
+
+
+def _compute_patch_fields(target: type[Table]) -> tuple[str, ...]:
+    if target.__pg_abstract__:
+        raise TypeError(f"Cannot build Patch[...] for abstract mixin {target.__name__!r}")
+    disc_col = _discriminator_col(target)
+    fields: list[str] = []
+    for name in target.__pg_column_order__:
+        c = target.__pg_columns__[name]
+        if c.primary_key or c.generated is not None or c.server_managed:
+            continue
+        if name == disc_col:
+            continue
+        fields.append(name)
+    return tuple(fields)
+
+
+class Create[T: Table]:
+    """Derived creation DTO excluding identity/defaulted PKs, generated, and server_managed cols."""
+
+    __slots__ = ("_fields", "_target", "_values")
+
+    def __init__(self, target: type[T], **values: Any) -> None:
+        fields = _compute_create_fields(target)
+        allowed = set(fields)
+        unknown = set(values) - allowed
+        if unknown:
+            raise AttributeError(
+                f"Invalid or server-managed columns for Create[{target.__name__}]: "
+                f"{sorted(unknown)}"
+            )
+        cleaned: dict[str, Any] = {}
+        for name in fields:
+            if name in values and values[name] is not UNSET:
+                c = target.__pg_columns__[name]
+                val = values[name]
+                if val is None and not c.nullable:
+                    raise TypeError(
+                        f"Create[{target.__name__}]: column {name!r} is NOT NULL and cannot be None"
+                    )
+                cleaned[name] = val
+        object.__setattr__(self, "_target", target)
+        object.__setattr__(self, "_fields", fields)
+        object.__setattr__(self, "_values", cleaned)
+
+    @classmethod
+    def of[M: Table](cls, target: type[M], **values: Any) -> Create[M]:
+        return Create(target, **values)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
+        args = get_args(source_type)
+        if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
+            raise TypeError("Create must be parameterized with a pg.Table subclass: Create[T]")
+        target = args[0]
+        return build_create_core_schema(cls, target, _compute_create_fields(target), handler)
+
+    @property
+    def target(self) -> type[T]:
+        return cast(type[T], self._target)
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self._values)
+
+    def to_model(self, **overrides: Any) -> T:
+        merged = {**self._values, **overrides}
+        return cast(T, self._target(**merged))
+
+    def __getattr__(self, item: str) -> Any:
+        if item in self._fields:
+            return self._values.get(item, UNSET)
+        raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
+
+    def __repr__(self) -> str:
+        inner = ", ".join(f"{k}={v!r}" for k, v in self._values.items())
+        return f"Create[{self._target.__name__}]({inner})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Create):
+            return NotImplemented
+        return self._target is other._target and self._values == other._values
+
+
+class Patch[T: Table]:
+    """3-state partial-update DTO (`UNSET` vs `None` vs falsy value) backed by a dirty bitmask."""
+
+    __slots__ = ("_dirty_mask", "_fields", "_ordinals", "_target", "_values")
+
+    def __init__(self, target: type[T], **values: Any) -> None:
+        fields = _compute_patch_fields(target)
+        ordinals = {name: idx for idx, name in enumerate(target.__pg_column_order__)}
+        allowed = set(fields)
+        unknown = set(values) - allowed
+        if unknown:
+            raise AttributeError(
+                f"Invalid or read-only columns for Patch[{target.__name__}]: {sorted(unknown)}"
+            )
+        cleaned: dict[str, Any] = {}
+        mask = 0
+        for name in fields:
+            if name not in values:
+                continue
+            val = values[name]
+            if isinstance(val, UnsetType):
+                continue
+            c = target.__pg_columns__[name]
+            if val is None and not c.nullable:
+                raise TypeError(
+                    f"Patch[{target.__name__}]: column {name!r} is NOT NULL and cannot be set to "
+                    "None"
+                )
+            cleaned[name] = val
+            mask |= 1 << ordinals[name]
+        object.__setattr__(self, "_target", target)
+        object.__setattr__(self, "_fields", fields)
+        object.__setattr__(self, "_ordinals", ordinals)
+        object.__setattr__(self, "_values", cleaned)
+        object.__setattr__(self, "_dirty_mask", mask)
+
+    @classmethod
+    def of[M: Table](cls, target: type[M]) -> Patch[M]:
+        return Patch(target)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
+        args = get_args(source_type)
+        if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
+            raise TypeError("Patch must be parameterized with a pg.Table subclass: Patch[T]")
+        target = args[0]
+        return build_patch_core_schema(cls, target, _compute_patch_fields(target), handler)
+
+    @property
+    def target(self) -> type[T]:
+        return cast(type[T], self._target)
+
+    @property
+    def dirty_mask(self) -> int:
+        return self._dirty_mask
+
+    def set[V](self, column: Col[V], value: V) -> Self:
+        if column.owner is not self._target and not issubclass(
+            self._target, cast(type, column.owner)
+        ):
+            raise TypeError(
+                f"Column {column.owner.__name__}.{column.name} does not belong to "
+                f"{self._target.__name__}"
+            )
+        if column.name not in self._fields:
+            raise ValueError(
+                f"Column {self._target.__name__}.{column.name} is read-only and cannot be patched"
+            )
+        if isinstance(value, UnsetType):
+            return self
+        if value is None and not column.nullable:
+            raise TypeError(
+                f"Patch[{self._target.__name__}]: column {column.name!r} is NOT NULL and cannot "
+                "be set to None"
+            )
+        next_vals = dict(self._values)
+        next_vals[column.name] = value
+        next_mask = self._dirty_mask | (1 << self._ordinals[column.name])
+        inst = object.__new__(type(self))
+        object.__setattr__(inst, "_target", self._target)
+        object.__setattr__(inst, "_fields", self._fields)
+        object.__setattr__(inst, "_ordinals", self._ordinals)
+        object.__setattr__(inst, "_values", next_vals)
+        object.__setattr__(inst, "_dirty_mask", next_mask)
+        return inst
+
+    def get[V](self, column: Col[V]) -> V | UnsetType:
+        ordinal = self._ordinals.get(column.name)
+        if ordinal is None or not (self._dirty_mask & (1 << ordinal)):
+            return UNSET
+        return cast(V, self._values[column.name])
+
+    def dirty_fields(self) -> tuple[str, ...]:
+        return tuple(
+            name
+            for name in self._target.__pg_column_order__
+            if self._dirty_mask & (1 << self._ordinals[name])
+        )
+
+    def to_values(self) -> dict[str, Any]:
+        return {
+            name: self._values[name]
+            for name in self._target.__pg_column_order__
+            if self._dirty_mask & (1 << self._ordinals[name])
+        }
+
+    def __bool__(self) -> bool:
+        return self._dirty_mask != 0
+
+    def __getattr__(self, item: str) -> Any:
+        if item in self._fields:
+            return self._values.get(item, UNSET)
+        raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
+
+    def __repr__(self) -> str:
+        inner = ", ".join(f"{k}={v!r}" for k, v in self.to_values().items())
+        return f"Patch[{self._target.__name__}]({inner})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Patch):
+            return NotImplemented
+        return (
+            self._target is other._target
+            and self._dirty_mask == other._dirty_mask
+            and self._values == other._values
+        )

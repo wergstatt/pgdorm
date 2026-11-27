@@ -15,6 +15,7 @@ from typing import (
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.schema._columns import Col, col, discriminator, fk, generated, pk
 from pgdorm.schema._inheritance import build_inheritance_checks, init_cti_subclass
+from pgdorm.schema._pydantic import build_table_core_schema
 from pgdorm.schema._rules import (
     camel_to_snake,
     resolve_constraints,
@@ -256,10 +257,12 @@ class Table(metaclass=TableMeta):
             resolved = resolve_pg_type(ann, col_origin=Col)
             pg_ty = resolved.pg_type
             enum_ty = resolved.enum_type
+            py_ty = resolved.py_type
             if spec.discriminator is not None:
                 pg_ty, enum_ty = resolve_discriminator_pg_type(
                     cls.__name__, field_name, resolved, spec.discriminator
                 )
+                py_ty = enum_ty
                 cls.__pg_discriminator_col__ = field_name
                 cls.__pg_discriminator_spec__ = spec.discriminator
                 cls.__pg_sti_root__ = cls
@@ -269,7 +272,11 @@ class Table(metaclass=TableMeta):
                 nullable=resolved.nullable,
                 owner=cls,
                 spec=spec,
+                py_type=py_ty,
                 enum_type=enum_ty,
+                max_length=resolved.max_length,
+                numeric_precision=resolved.numeric_precision,
+                numeric_scale=resolved.numeric_scale,
             )
             setattr(cls, field_name, descriptor)
             columns[field_name] = descriptor
@@ -287,7 +294,11 @@ class Table(metaclass=TableMeta):
                         nullable=True,
                         owner=sti_root,
                         spec=_FieldSpec(default=None),
+                        py_type=py_ty,
                         enum_type=enum_ty,
+                        max_length=resolved.max_length,
+                        numeric_precision=resolved.numeric_precision,
+                        numeric_scale=resolved.numeric_scale,
                     )
                     sti_root.__pg_columns__[field_name] = root_desc
                     sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
@@ -341,7 +352,11 @@ class Table(metaclass=TableMeta):
                         nullable=resolved.nullable,
                         owner=cls,
                         spec=m_spec,
+                        py_type=resolved.py_type,
                         enum_type=resolved.enum_type,
+                        max_length=resolved.max_length,
+                        numeric_precision=resolved.numeric_precision,
+                        numeric_scale=resolved.numeric_scale,
                     )
                     setattr(cls, m_name, desc)
                     columns[m_name] = desc
@@ -407,7 +422,12 @@ class Table(metaclass=TableMeta):
                 object.__setattr__(self, c.slot_name, c.default_factory())
             elif c.default is not _UNSET:
                 object.__setattr__(self, c.slot_name, c.default)
-            elif c.identity or c.default_sql is not None or c.generated is not None:
+            elif (
+                c.identity
+                or c.default_sql is not None
+                or c.generated is not None
+                or c.server_managed
+            ):
                 object.__setattr__(self, c.slot_name, None)
             else:
                 raise TypeError(f"{cls.__name__}() missing required argument: {name!r}")
@@ -468,6 +488,10 @@ class Table(metaclass=TableMeta):
         if not name or not name.strip():
             raise ValueError("Table alias must be a non-empty string")
         return cast(type[Self], _TableAlias(cls, name))
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
+        return build_table_core_schema(cls, handler)
 
     def __repr__(self) -> str:
         fields = ", ".join(

@@ -28,11 +28,16 @@ class Col[T]:
         "fk",
         "generated",
         "identity",
+        "max_length",
         "name",
         "nullable",
+        "numeric_precision",
+        "numeric_scale",
         "owner",
         "pg_type",
         "primary_key",
+        "py_type",
+        "server_managed",
         "slot_name",
         "unique",
     )
@@ -45,7 +50,11 @@ class Col[T]:
         nullable: bool,
         owner: TableRef,
         spec: _FieldSpec,
+        py_type: Any = Any,
         enum_type: type[Enum] | None = None,
+        max_length: int | None = None,
+        numeric_precision: int | None = None,
+        numeric_scale: int | None = None,
         alias: str | None = None,
     ) -> None:
         self.name = name
@@ -54,10 +63,15 @@ class Col[T]:
         self.nullable = nullable
         self.owner = owner
         self.alias = alias
+        self.py_type = py_type
         self.enum_type = enum_type
+        self.max_length = max_length
+        self.numeric_precision = numeric_precision
+        self.numeric_scale = numeric_scale
         self.primary_key = spec.primary_key
         self.identity = spec.identity
         self.unique = spec.unique
+        self.server_managed = spec.server_managed
         self.default = spec.default
         self.default_factory = spec.default_factory
         self.default_sql = spec.default_sql
@@ -74,6 +88,7 @@ class Col[T]:
             primary_key=self.primary_key,
             identity=self.identity,
             unique=self.unique,
+            server_managed=self.server_managed,
             default=self.default,
             default_factory=self.default_factory,
             default_sql=self.default_sql,
@@ -87,7 +102,11 @@ class Col[T]:
             nullable=self.nullable,
             owner=self.owner,
             spec=spec,
+            py_type=self.py_type,
             enum_type=self.enum_type,
+            max_length=self.max_length,
+            numeric_precision=self.numeric_precision,
+            numeric_scale=self.numeric_scale,
             alias=alias,
         )
 
@@ -223,17 +242,24 @@ def generated(
 def col(
     *,
     unique: bool = False,
+    server_managed: bool = False,
     default: Any = _UNSET,
     default_factory: Callable[[], Any] | None = None,
 ) -> Any:
     if isinstance(default, ServerDefault):
         return _FieldSpec(
             unique=unique,
+            server_managed=server_managed,
             identity=default.is_identity,
             default_sql=default.sql,
             default_factory=default.client_factory,
         )
-    return _FieldSpec(unique=unique, default=default, default_factory=default_factory)
+    return _FieldSpec(
+        unique=unique,
+        server_managed=server_managed,
+        default=default,
+        default_factory=default_factory,
+    )
 
 
 def pk(

@@ -69,8 +69,12 @@ class _PgTypeHint:
         return ResolvedColType(
             pg_type=self.pg_type,
             nullable=inner.nullable,
+            py_type=inner.py_type,
             enum_type=inner.enum_type,
             explicit_int_width=self.explicit_int_width or inner.explicit_int_width,
+            max_length=inner.max_length,
+            numeric_precision=inner.numeric_precision,
+            numeric_scale=inner.numeric_scale,
         )
 
 
@@ -89,8 +93,12 @@ class MaxLen:
         return ResolvedColType(
             pg_type=f"varchar({self.length})",
             nullable=inner.nullable,
+            py_type=inner.py_type,
             enum_type=inner.enum_type,
             explicit_int_width=inner.explicit_int_width,
+            max_length=self.length,
+            numeric_precision=inner.numeric_precision,
+            numeric_scale=inner.numeric_scale,
         )
 
 
@@ -108,8 +116,12 @@ class Numeric:
         return ResolvedColType(
             pg_type=pg_ty,
             nullable=inner.nullable,
+            py_type=inner.py_type,
             enum_type=inner.enum_type,
             explicit_int_width=inner.explicit_int_width,
+            max_length=inner.max_length,
+            numeric_precision=self.precision,
+            numeric_scale=self.scale,
         )
 
 
@@ -120,6 +132,56 @@ class Range[T]:
     lower_inc: bool = True
     upper_inc: bool = False
     empty: bool = False
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
+        from pydantic_core import core_schema
+
+        args = get_args(source_type)
+        elem_type: Any = args[0] if args else Any
+        elem_schema = handler.generate_schema(elem_type)
+        nullable_elem = core_schema.nullable_schema(elem_schema)
+        bool_s = core_schema.bool_schema()
+        fields_schema = core_schema.typed_dict_schema(
+            {
+                "lower": core_schema.typed_dict_field(nullable_elem, required=False),
+                "upper": core_schema.typed_dict_field(nullable_elem, required=False),
+                "lower_inc": core_schema.typed_dict_field(bool_s, required=False),
+                "upper_inc": core_schema.typed_dict_field(bool_s, required=False),
+                "empty": core_schema.typed_dict_field(bool_s, required=False),
+            },
+            extra_behavior="forbid",
+        )
+
+        def _from_dict(data: dict[str, Any]) -> Range[Any]:
+            return cls(
+                lower=data.get("lower"),
+                upper=data.get("upper"),
+                lower_inc=data.get("lower_inc", True),
+                upper_inc=data.get("upper_inc", False),
+                empty=data.get("empty", False),
+            )
+
+        def _to_dict(val: Range[Any]) -> dict[str, Any]:
+            return {
+                "lower": val.lower,
+                "upper": val.upper,
+                "lower_inc": val.lower_inc,
+                "upper_inc": val.upper_inc,
+                "empty": val.empty,
+            }
+
+        from_dict_schema = core_schema.no_info_after_validator_function(_from_dict, fields_schema)
+        return core_schema.json_or_python_schema(
+            json_schema=from_dict_schema,
+            python_schema=core_schema.union_schema(
+                [core_schema.is_instance_schema(cls), from_dict_schema]
+            ),
+            serialization=core_schema.plain_serializer_function_ser_schema(
+                _to_dict,
+                return_schema=fields_schema,
+            ),
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -237,6 +299,7 @@ class _FieldSpec:
     primary_key: bool = False
     identity: bool = False
     unique: bool = False
+    server_managed: bool = False
     default: Any = _UNSET
     default_factory: Callable[[], Any] | None = None
     default_sql: str | None = None
@@ -316,8 +379,12 @@ class TableIrSpec:
 class ResolvedColType:
     pg_type: str
     nullable: bool
+    py_type: Any = Any
     enum_type: type[Enum] | None = None
     explicit_int_width: bool = False
+    max_length: int | None = None
+    numeric_precision: int | None = None
+    numeric_scale: int | None = None
 
 
 def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
@@ -334,12 +401,17 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         return ResolvedColType(
             pg_type=inner.pg_type,
             nullable=True,
+            py_type=inner.py_type,
             enum_type=inner.enum_type,
             explicit_int_width=inner.explicit_int_width,
+            max_length=inner.max_length,
+            numeric_precision=inner.numeric_precision,
+            numeric_scale=inner.numeric_scale,
         )
 
     if origin is Jsonb:
-        return ResolvedColType(pg_type="jsonb", nullable=False)
+        elem = get_args(annotation)[0]
+        return ResolvedColType(pg_type="jsonb", nullable=False, py_type=elem)
 
     if origin is Annotated:
         args = get_args(annotation)
@@ -352,7 +424,7 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
                 metadata.append(meta)
         for meta in metadata:
             if isinstance(meta, _PgTypeHint) and meta.replaces_base:
-                return ResolvedColType(pg_type=meta.pg_type, nullable=False)
+                return ResolvedColType(pg_type=meta.pg_type, nullable=False, py_type=base)
         resolved = resolve_pg_type(base, col_origin=col_origin)
         for meta in metadata:
             if isinstance(meta, _TypeModifier):
@@ -363,17 +435,17 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         elem = get_args(annotation)[0]
         elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
         if elem_ty == "int4":
-            return ResolvedColType(pg_type="int4range", nullable=False)
+            return ResolvedColType(pg_type="int4range", nullable=False, py_type=annotation)
         if elem_ty == "int8":
-            return ResolvedColType(pg_type="int8range", nullable=False)
+            return ResolvedColType(pg_type="int8range", nullable=False, py_type=annotation)
         if elem_ty == "timestamptz":
-            return ResolvedColType(pg_type="tstzrange", nullable=False)
+            return ResolvedColType(pg_type="tstzrange", nullable=False, py_type=annotation)
         raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
 
     if origin is list:
         elem = get_args(annotation)[0]
         elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
-        return ResolvedColType(pg_type=f"{elem_ty}[]", nullable=False)
+        return ResolvedColType(pg_type=f"{elem_ty}[]", nullable=False, py_type=annotation)
 
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         members = list(annotation)
@@ -384,9 +456,13 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
             # Opinionated default: TypeTable / lookup IntEnums map to compact 4-byte INTEGER
             # (`int4`), whereas plain `int` entity PKs stay 8-byte BIGINT (`int8`) to prevent
             # 32-bit sequence wraparound. Override via `Annotated[MyEnum, pg.Int2 | pg.BigInt]`.
-            return ResolvedColType(pg_type="int4", nullable=False, enum_type=annotation)
+            return ResolvedColType(
+                pg_type="int4", nullable=False, py_type=annotation, enum_type=annotation
+            )
         if all(isinstance(v, UUID) for v in vals):
-            return ResolvedColType(pg_type="uuid", nullable=False, enum_type=annotation)
+            return ResolvedColType(
+                pg_type="uuid", nullable=False, py_type=annotation, enum_type=annotation
+            )
         if any(isinstance(v, str) for v in vals):
             raise SchemaLintError(
                 f"Enum {annotation.__name__!r} uses string values; pgdorm forbids string-keyed "
@@ -409,6 +485,6 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         Decimal: "numeric",
     }
     if annotation in scalar_map:
-        return ResolvedColType(pg_type=scalar_map[annotation], nullable=False)
+        return ResolvedColType(pg_type=scalar_map[annotation], nullable=False, py_type=annotation)
 
     raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 817 438" width="817" height="438" role="img" aria-label="PostgreSQL Schema ERD">
+  <defs>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/>
+    </filter>
+    <style>
+      .bg { fill: #f8fafc; }
+      .card-fill { fill: #ffffff; }
+      .card-stroke { fill: none; stroke: #cbd5e1; stroke-width: 1.25; }
+      .header { fill: #1e293b; }
+      .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
+      .schema-tag { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
+      .row-alt { fill: #f8fafc; }
+      .col-name { font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0f172a; }
+      .col-type { font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #475569; }
+      .badge-text { font: 700 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .footer-bg { fill: #f1f5f9; }
+      .footer-text { font: 400 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #334155; }
+      .fk-line { fill: none; stroke: #0284c7; stroke-width: 1.75; }
+      .fk-dot { fill: #0284c7; }
+      .fk-pill { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
+      .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
+    </style>
+    <clipPath id="clip-card-0"><rect x="28" y="28" width="319" height="96" rx="10"/></clipPath>
+    <clipPath id="clip-card-1"><rect x="499" y="28" width="290" height="382" rx="10"/></clipPath>
+  </defs>
+  <rect class="bg" x="0" y="0" width="817" height="438" rx="12"/>
+  <path class="fk-line" d="M 499 138 C 423 138, 423 82, 347 82"/>
+  <path class="fk-line" d="M 490 133 L 499 138 L 490 143"/>
+  <circle class="fk-dot" cx="347" cy="82" r="3.5"/>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="28" y="28" width="319" height="96" rx="10"/>
+    <g clip-path="url(#clip-card-0)">
+      <rect class="header" x="28" y="28" width="319" height="40"/>
+      <text class="title" x="42" y="48" dominant-baseline="central">invoice_status_type</text>
+      <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">invoice_status_type_id</text>
+      <text class="col-type" x="333" y="82" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="28" y="96" width="319" height="28"/>
+      <rect x="40" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="54" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="76" y="110" dominant-baseline="central">code</text>
+      <text class="col-type" x="333" y="110" text-anchor="end" dominant-baseline="central">TEXT</text>
+    </g>
+    <rect class="card-stroke" x="28" y="28" width="319" height="96" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="499" y="28" width="290" height="382" rx="10"/>
+    <g clip-path="url(#clip-card-1)">
+      <rect class="header" x="499" y="28" width="290" height="40"/>
+      <text class="title" x="513" y="48" dominant-baseline="central">invoice</text>
+      <rect x="511" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="525" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="547" y="82" dominant-baseline="central">invoice_id</text>
+      <text class="col-type" x="775" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="499" y="96" width="290" height="28"/>
+      <rect x="511" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="525" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="547" y="110" dominant-baseline="central">code</text>
+      <text class="col-type" x="775" y="110" text-anchor="end" dominant-baseline="central">VARCHAR(32)</text>
+      <rect x="511" y="130" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="525" y="138" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="547" y="138" dominant-baseline="central">status</text>
+      <text class="col-type" x="775" y="138" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="499" y="152" width="290" height="28"/>
+      <text class="col-name" x="547" y="166" dominant-baseline="central">amount</text>
+      <text class="col-type" x="775" y="166" text-anchor="end" dominant-baseline="central">NUMERIC(12, 2)</text>
+      <text class="col-name" x="547" y="194" dominant-baseline="central">discount</text>
+      <text class="col-type" x="775" y="194" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="499" y="208" width="290" height="28"/>
+      <text class="col-name" x="547" y="222" dominant-baseline="central">tax_exempt</text>
+      <text class="col-type" x="775" y="222" text-anchor="end" dominant-baseline="central">BOOLEAN</text>
+      <text class="col-name" x="547" y="250" dominant-baseline="central">note</text>
+      <text class="col-type" x="775" y="250" text-anchor="end" dominant-baseline="central">TEXT?</text>
+      <rect class="row-alt" x="499" y="264" width="290" height="28"/>
+      <text class="col-name" x="547" y="278" dominant-baseline="central">billing_window</text>
+      <text class="col-type" x="775" y="278" text-anchor="end" dominant-baseline="central">TSTZRANGE?</text>
+      <text class="col-name" x="547" y="306" dominant-baseline="central">meta</text>
+      <text class="col-type" x="775" y="306" text-anchor="end" dominant-baseline="central">JSONB</text>
+      <rect class="row-alt" x="499" y="320" width="290" height="28"/>
+      <text class="col-name" x="547" y="334" dominant-baseline="central">created_at</text>
+      <text class="col-type" x="775" y="334" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
+      <rect x="511" y="354" width="28" height="16" rx="4" fill="#dcfce7"/>
+      <text class="badge-text" x="525" y="362" text-anchor="middle" dominant-baseline="central" fill="#15803d">GEN</text>
+      <text class="col-name" x="547" y="362" dominant-baseline="central">net_amount</text>
+      <text class="col-type" x="775" y="362" text-anchor="end" dominant-baseline="central">NUMERIC</text>
+      <rect class="footer-bg" x="499" y="376" width="290" height="34"/>
+      <line x1="499" y1="376" x2="789" y2="376" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="511" y="393" dominant-baseline="central">IDX idx_invoice_status (status)</text>
+    </g>
+    <rect class="card-stroke" x="499" y="28" width="290" height="382" rx="10"/>
+  </g>
+  <rect class="fk-pill" x="405" y="101" width="36" height="18" rx="9"/>
+  <text class="fk-label" x="423" y="110" text-anchor="middle" dominant-baseline="central">1:N</text>
+</svg>

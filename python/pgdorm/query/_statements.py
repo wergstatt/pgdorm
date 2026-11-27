@@ -4,7 +4,7 @@ from typing import Any, Literal, cast, overload
 
 from pgdorm.query._agg import GroupBySpec, RowLockWait
 from pgdorm.query._joins import JoinKind, JoinSpec, resolve_join
-from pgdorm.schema import UNSET, Col, Expr, OrderSpec, Table, TableRef
+from pgdorm.schema import UNSET, Col, Create, Expr, OrderSpec, Patch, Table, TableRef
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
 
@@ -215,8 +215,9 @@ class Insert[T: Table, RetT]:
     _hydrate_table: bool = False
     _tag: str | None = None
 
-    def values(self, instance: T) -> Insert[T, RetT]:
-        return replace(self, _instance=instance)
+    def values(self, instance: T | Create[T]) -> Insert[T, RetT]:
+        resolved = instance.to_model() if isinstance(instance, Create) else instance
+        return replace(self, _instance=resolved)
 
     def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
         return replace(self, _on_conflict=("do_nothing", tuple(c.name for c in target), None))
@@ -311,6 +312,17 @@ class Update[T: Table, RetT]:
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
         )
         return replace(self, _sets=ordered)
+
+    def patch(self, patch: Patch[T]) -> Update[T, RetT]:
+        if patch.target is not self._table:
+            raise TypeError(
+                f"Cannot apply Patch[{patch.target.__name__}] to update({self._table.__name__})"
+            )
+        if not patch:
+            raise ValueError(
+                f"Cannot apply empty Patch[{self._table.__name__}] with no dirty fields"
+            )
+        return self.set(**patch.to_values())
 
     def allow_full_table(self, *, reason: str) -> Update[T, RetT]:
         if not reason.strip():

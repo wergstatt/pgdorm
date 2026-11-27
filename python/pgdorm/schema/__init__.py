@@ -9,6 +9,7 @@ from pgdorm.schema._columns import (
     pk,
     uuidv7,
 )
+from pgdorm.schema._dto import Create, Patch
 from pgdorm.schema._expr import Expr, OrderSpec, make_func_expr
 from pgdorm.schema._table import Table, TableMeta, TypeTable, to_svg_erd
 from pgdorm.schema._types import (
@@ -39,6 +40,7 @@ __all__ = [
     "BigInt",
     "Check",
     "Col",
+    "Create",
     "Expr",
     "ForeignKey",
     "Int2",
@@ -48,6 +50,7 @@ __all__ = [
     "Numeric",
     "OrderSpec",
     "PartitionBy",
+    "Patch",
     "PrimaryKey",
     "Range",
     "ResolvedForeignKey",
