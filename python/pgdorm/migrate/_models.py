@@ -1,8 +1,22 @@
 import hashlib
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, fields, is_dataclass
 from enum import IntEnum
+from types import MappingProxyType
 from typing import Any
+
+
+def to_json_data(obj: Any) -> Any:
+    """Recursively convert frozen dataclasses, tuples, and mappings into JSON-ready values."""
+    if is_dataclass(obj) and not isinstance(obj, type):
+        return {f.name: to_json_data(getattr(obj, f.name)) for f in fields(obj)}
+    if isinstance(obj, Mapping):
+        return {str(k): to_json_data(v) for k, v in sorted(obj.items())}
+    if isinstance(obj, (tuple, list)):
+        return [to_json_data(item) for item in obj]
+    return obj
+
 
 PGDORM_SCHEMA = "_pgdorm"
 PG_MAX_IDENT_BYTES = 63
@@ -238,18 +252,7 @@ class ColumnSnapshot:
     generated_stored: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "pg_type": self.pg_type,
-            "nullable": self.nullable,
-            "not_null_constraint": self.not_null_constraint,
-            "not_null_validated": self.not_null_validated,
-            "primary_key": self.primary_key,
-            "identity": self.identity,
-            "default_sql": self.default_sql,
-            "generated_expr": self.generated_expr,
-            "generated_stored": self.generated_stored,
-        }
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ColumnSnapshot:
@@ -278,15 +281,7 @@ class FkSnapshot:
     validated: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "columns": list(self.columns),
-            "ref_schema": self.ref_schema,
-            "ref_table": self.ref_table,
-            "ref_columns": list(self.ref_columns),
-            "on_delete": self.on_delete,
-            "validated": self.validated,
-        }
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FkSnapshot:
@@ -307,7 +302,7 @@ class UniqueSnapshot:
     columns: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "columns": list(self.columns)}
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> UniqueSnapshot:
@@ -321,7 +316,7 @@ class CheckSnapshot:
     validated: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "expr_sql": self.expr_sql, "validated": self.validated}
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CheckSnapshot:
@@ -340,12 +335,7 @@ class TemporalSnapshot:
     is_primary_key: bool
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "columns": list(self.columns),
-            "range_column": self.range_column,
-            "is_primary_key": self.is_primary_key,
-        }
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TemporalSnapshot:
@@ -366,13 +356,7 @@ class IndexSnapshot:
     valid: bool = True
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "columns": list(self.columns),
-            "unique": self.unique,
-            "where_sql": self.where_sql,
-            "valid": self.valid,
-        }
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> IndexSnapshot:
@@ -391,7 +375,7 @@ class PartitionSnapshot:
     columns: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
-        return {"strategy": self.strategy, "columns": list(self.columns)}
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PartitionSnapshot:
@@ -414,17 +398,7 @@ class TableSnapshot:
         return {c.name: c for c in self.columns}
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "columns": [c.to_dict() for c in self.columns],
-            "foreign_keys": [f.to_dict() for f in self.foreign_keys],
-            "unique_constraints": [u.to_dict() for u in self.unique_constraints],
-            "checks": [c.to_dict() for c in self.checks],
-            "temporal_constraints": [t.to_dict() for t in self.temporal_constraints],
-            "indexes": [i.to_dict() for i in self.indexes],
-            "partition_by": self.partition_by.to_dict() if self.partition_by else None,
-            "type_seeds": [[k, v] for k, v in self.type_seeds],
-        }
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TableSnapshot:
@@ -449,7 +423,11 @@ class TableSnapshot:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SchemaSnapshot:
     schema: str
-    tables: dict[str, TableSnapshot]
+    tables: Mapping[str, TableSnapshot]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.tables, MappingProxyType):
+            object.__setattr__(self, "tables", MappingProxyType(dict(self.tables)))
 
     @property
     def invalid_indexes(self) -> tuple[tuple[str, str], ...]:
@@ -477,10 +455,7 @@ class SchemaSnapshot:
         return tuple(found)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema": self.schema,
-            "tables": {k: self.tables[k].to_dict() for k in sorted(self.tables)},
-        }
+        return to_json_data(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SchemaSnapshot:

@@ -2,7 +2,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar, assert_never
 
 from pgdorm.migrate._models import (
     CheckSnapshot,
@@ -14,6 +14,7 @@ from pgdorm.migrate._models import (
     clamp_pg_ident,
     normalize_pg_type,
     normalize_sql_expr,
+    to_json_data,
 )
 from pgdorm.runtime import Transaction
 from pgdorm.schema import Col, Table
@@ -21,302 +22,159 @@ from pgdorm.schema import Col, Table
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateTable:
+    op_kind: ClassVar[str] = "create_table"
     table: TableSnapshot
     defer_fks: tuple[str, ...] = ()
-
-    @property
-    def op_kind(self) -> str:
-        return "create_table"
-
-    @property
-    def target_table(self) -> str:
-        return self.table.name
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropTable:
+    op_kind: ClassVar[str] = "drop_table"
     table: str
     cascade: bool = False
-
-    @property
-    def op_kind(self) -> str:
-        return "drop_table"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameTable:
+    op_kind: ClassVar[str] = "rename_table"
     old_name: str
     new_name: str
-
-    @property
-    def op_kind(self) -> str:
-        return "rename_table"
-
-    @property
-    def target_table(self) -> str:
-        return self.old_name
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddColumn:
+    op_kind: ClassVar[str] = "add_column"
     table: str
     column: ColumnSnapshot
-
-    @property
-    def op_kind(self) -> str:
-        return "add_column"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumn:
+    op_kind: ClassVar[str] = "drop_column"
     table: str
     column: str
-
-    @property
-    def op_kind(self) -> str:
-        return "drop_column"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenameColumn:
+    op_kind: ClassVar[str] = "rename_column"
     table: str
     old_name: str
     new_name: str
 
-    @property
-    def op_kind(self) -> str:
-        return "rename_column"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AlterColumnType:
+    op_kind: ClassVar[str] = "alter_column_type"
     table: str
     column: str
     old_type: str | None = None
     new_type: str
     using_sql: str | None = None
 
-    @property
-    def op_kind(self) -> str:
-        return "alter_column_type"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetColumnDefault:
+    op_kind: ClassVar[str] = "set_column_default"
     table: str
     column: str
     default_sql: str
 
-    @property
-    def op_kind(self) -> str:
-        return "set_column_default"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropColumnDefault:
+    op_kind: ClassVar[str] = "drop_column_default"
     table: str
     column: str
-
-    @property
-    def op_kind(self) -> str:
-        return "drop_column_default"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetNotNull:
+    op_kind: ClassVar[str] = "set_not_null"
     table: str
     column: str
     constraint_name: str | None = None
 
-    @property
-    def op_kind(self) -> str:
-        return "set_not_null"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropNotNull:
+    op_kind: ClassVar[str] = "drop_not_null"
     table: str
     column: str
-
-    @property
-    def op_kind(self) -> str:
-        return "drop_not_null"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddForeignKey:
+    op_kind: ClassVar[str] = "add_foreign_key"
     table: str
     fk: FkSnapshot
-
-    @property
-    def op_kind(self) -> str:
-        return "add_foreign_key"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddCheck:
+    op_kind: ClassVar[str] = "add_check"
     table: str
     check: CheckSnapshot
-
-    @property
-    def op_kind(self) -> str:
-        return "add_check"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AddUnique:
+    op_kind: ClassVar[str] = "add_unique"
     table: str
     unique: UniqueSnapshot
-
-    @property
-    def op_kind(self) -> str:
-        return "add_unique"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropConstraint:
+    op_kind: ClassVar[str] = "drop_constraint"
     table: str
     name: str
-
-    @property
-    def op_kind(self) -> str:
-        return "drop_constraint"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ValidateConstraint:
+    op_kind: ClassVar[str] = "validate_constraint"
     table: str
     name: str
-
-    @property
-    def op_kind(self) -> str:
-        return "validate_constraint"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CreateIndex:
+    op_kind: ClassVar[str] = "create_index"
     table: str
     index: IndexSnapshot
     partitioned: bool = False
 
-    @property
-    def op_kind(self) -> str:
-        return "create_index"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DropIndex:
+    op_kind: ClassVar[str] = "drop_index"
     table: str
     name: str
     partitioned: bool = False
 
-    @property
-    def op_kind(self) -> str:
-        return "drop_index"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SyncTypeTable:
+    op_kind: ClassVar[str] = "sync_type_table"
     table: str
     pk_column: str
     pk_pg_type: str
     seeds: tuple[tuple[str, str], ...]
 
-    @property
-    def op_kind(self) -> str:
-        return "sync_type_table"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AnalyzeTable:
+    op_kind: ClassVar[str] = "analyze_table"
     table: str
-
-    @property
-    def op_kind(self) -> str:
-        return "analyze_table"
-
-    @property
-    def target_table(self) -> str:
-        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RunPython:
+    op_kind: ClassVar[str] = "run_python"
     name: str
     fn: Callable[[Transaction], Awaitable[None]]
     target_table: str | None = None
-
-    @property
-    def op_kind(self) -> str:
-        return "run_python"
 
 
 type MigrationOp = (
@@ -342,6 +200,40 @@ type MigrationOp = (
     | AnalyzeTable
     | RunPython
 )
+
+
+def op_target_table(op: MigrationOp) -> str | None:
+    """Pure exhaustive extractor for the primary table affected by a `MigrationOp`."""
+    match op:
+        case CreateTable(table=tbl):
+            return tbl.name
+        case RenameTable(old_name=old):
+            return old
+        case RunPython(target_table=t):
+            return t
+        case (
+            DropTable(table=t)
+            | AddColumn(table=t)
+            | DropColumn(table=t)
+            | RenameColumn(table=t)
+            | AlterColumnType(table=t)
+            | SetColumnDefault(table=t)
+            | DropColumnDefault(table=t)
+            | SetNotNull(table=t)
+            | DropNotNull(table=t)
+            | AddForeignKey(table=t)
+            | AddCheck(table=t)
+            | AddUnique(table=t)
+            | DropConstraint(table=t)
+            | ValidateConstraint(table=t)
+            | CreateIndex(table=t)
+            | DropIndex(table=t)
+            | SyncTypeTable(table=t)
+            | AnalyzeTable(table=t)
+        ):
+            return t
+        case _:
+            assert_never(op)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -488,98 +380,16 @@ def sync_type_table(table: type[Table]) -> SyncTypeTable:
 
 
 def op_to_dict(op: MigrationOp) -> dict[str, Any]:
-    match op:
-        case CreateTable():
-            return {
-                "op": op.op_kind,
-                "table": op.table.to_dict(),
-                "defer_fks": list(op.defer_fks),
-            }
-        case DropTable():
-            return {"op": op.op_kind, "table": op.table, "cascade": op.cascade}
-        case RenameTable():
-            return {"op": op.op_kind, "old_name": op.old_name, "new_name": op.new_name}
-        case AddColumn():
-            return {"op": op.op_kind, "table": op.table, "column": op.column.to_dict()}
-        case DropColumn():
-            return {"op": op.op_kind, "table": op.table, "column": op.column}
-        case RenameColumn():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "old_name": op.old_name,
-                "new_name": op.new_name,
-            }
-        case AlterColumnType():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "column": op.column,
-                "old_type": op.old_type,
-                "new_type": op.new_type,
-                "using_sql": op.using_sql,
-            }
-        case SetColumnDefault():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "column": op.column,
-                "default_sql": op.default_sql,
-            }
-        case DropColumnDefault():
-            return {"op": op.op_kind, "table": op.table, "column": op.column}
-        case SetNotNull():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "column": op.column,
-                "constraint_name": op.constraint_name,
-            }
-        case DropNotNull():
-            return {"op": op.op_kind, "table": op.table, "column": op.column}
-        case AddForeignKey():
-            return {"op": op.op_kind, "table": op.table, "fk": op.fk.to_dict()}
-        case AddCheck():
-            return {"op": op.op_kind, "table": op.table, "check": op.check.to_dict()}
-        case AddUnique():
-            return {"op": op.op_kind, "table": op.table, "unique": op.unique.to_dict()}
-        case DropConstraint():
-            return {"op": op.op_kind, "table": op.table, "name": op.name}
-        case ValidateConstraint():
-            return {"op": op.op_kind, "table": op.table, "name": op.name}
-        case CreateIndex():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "index": op.index.to_dict(),
-                "partitioned": op.partitioned,
-            }
-        case DropIndex():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "name": op.name,
-                "partitioned": op.partitioned,
-            }
-        case SyncTypeTable():
-            return {
-                "op": op.op_kind,
-                "table": op.table,
-                "pk_column": op.pk_column,
-                "pk_pg_type": op.pk_pg_type,
-                "seeds": [[k, v] for k, v in op.seeds],
-            }
-        case AnalyzeTable():
-            return {"op": op.op_kind, "table": op.table}
-        case RunPython():
-            fn_mod = getattr(op.fn, "__module__", "")
-            fn_qual = getattr(op.fn, "__qualname__", repr(op.fn))
-            return {
-                "op": op.op_kind,
-                "name": op.name,
-                "fn": f"{fn_mod}.{fn_qual}",
-                "target_table": op.target_table,
-            }
+    if isinstance(op, RunPython):
+        fn_mod = getattr(op.fn, "__module__", "")
+        fn_qual = getattr(op.fn, "__qualname__", repr(op.fn))
+        return {
+            "op": op.op_kind,
+            "name": op.name,
+            "fn": f"{fn_mod}.{fn_qual}",
+            "target_table": op.target_table,
+        }
+    return {"op": op.op_kind, **to_json_data(op)}
 
 
 def compute_checksum(version: str, name: str, ops: Sequence[MigrationOp]) -> str:
