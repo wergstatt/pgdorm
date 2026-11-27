@@ -13,7 +13,7 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset({"pgdorm", "pgdorm.testing"})
 
 # Strict bottom-up layer order for `python/pgdorm/`.
 # Cross-package imports must only point strictly downward to a subpackage's `__init__` facade.
-SUBPACKAGES = ("schema", "query", "runtime")
+SUBPACKAGES = ("schema", "query", "runtime", "migrate")
 PKG_LAYERS = ("_pgdorm", *SUBPACKAGES, "pgdorm", "testing")
 LAYER_RANK = {name: i for i, name in enumerate(PKG_LAYERS)}
 
@@ -225,8 +225,8 @@ def _render_imports_svg(
         ]
     )
 
-    # Strip A: 6-node Package Spine (left = leaf Rust core, right = public testing harness)
-    spine_w, spine_bh, spine_gap = 112, 28, 42
+    # Strip A: N-node Package Spine (left = leaf Rust core, right = public testing harness)
+    spine_w, spine_bh, spine_gap = 104, 28, 30
     spine_total_w = len(PKG_LAYERS) * spine_w + (len(PKG_LAYERS) - 1) * spine_gap
     spine_x0 = pad + (pw - spine_total_w) // 2
     spine_y = y1 + 32 + 64
@@ -310,8 +310,8 @@ def _render_imports_svg(
             ]
         )
 
-        mod_w = 104
-        mod_gap_x = 18
+        mod_w = min(104, max(72, (sub_card_w - 28) // max(1, max(len(r) for r in layers)) - 10))
+        mod_gap_x = 10
         inner_h = len(layers) * mod_h + max(0, len(layers) - 1) * mod_gap_y
         start_y = cy + 26 + ((sub_card_h - 26) - inner_h) // 2
         mpos: dict[str, tuple[int, int]] = {}

@@ -9,6 +9,9 @@ description = "A 100%-PostgreSQL (18+) Python ORM powered by Rust, PyO3, wire pi
 requires-python = ">=3.14"
 dependencies = []
 
+[project.scripts]
+pgdorm = "pgdorm.migrate._cli:main"
+
 [dependency-groups]
 dev = [
     "fastapi>=0.115",
