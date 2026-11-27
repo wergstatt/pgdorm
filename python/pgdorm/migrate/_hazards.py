@@ -16,13 +16,18 @@ from pgdorm.migrate._ops import (
     AlterColumnType,
     AnalyzeTable,
     CreateIndex,
+    CreatePolicy,
+    CreateSchema,
     CreateTable,
     DropColumn,
     DropColumnDefault,
     DropConstraint,
     DropIndex,
     DropNotNull,
+    DropSchema,
     DropTable,
+    EnableRls,
+    GrantSchema,
     MigrationOp,
     RenameColumn,
     RenameTable,
@@ -246,8 +251,23 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
         case CreateIndex():
             return _ident_len_hazards(op.index.name, op.table)
 
+        case DropSchema():
+            return (
+                MigrationHazard(
+                    level=HazardLevel.DESTRUCTIVE,
+                    code="drop_schema",
+                    table=None,
+                    message=f"Dropping schema {op.schema!r} permanently deletes all objects in it.",
+                    suggestion="Pass allow_destructive=True after verifying no active readers.",
+                ),
+            )
+
+        case CreatePolicy():
+            return _ident_len_hazards(op.name, op.table)
+
         case (
-            SetColumnDefault()
+            CreateSchema()
+            | SetColumnDefault()
             | DropColumnDefault()
             | DropNotNull()
             | DropConstraint()
@@ -255,6 +275,8 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
             | DropIndex()
             | SyncTypeTable()
             | AnalyzeTable()
+            | EnableRls()
+            | GrantSchema()
             | RunPython()
         ):
             return ()

@@ -3,6 +3,7 @@
 pub mod ast;
 pub mod compose;
 pub mod ddl;
+pub mod ddl_ops;
 pub mod emit;
 pub mod writer;
 
@@ -17,6 +18,7 @@ pub use compose::{
     CteMaterialized, CteSearch, SearchOrder, SetOpKind, MAX_JSONB_OBJECT_FIELDS,
 };
 pub use ddl::compile_create_table;
+pub use ddl_ops::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_many, compile_merge,
     compile_raw, compile_select, compile_update,

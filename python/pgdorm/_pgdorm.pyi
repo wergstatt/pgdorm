@@ -60,6 +60,125 @@ class RustExpr:
         frame: str | None = None,
     ) -> RustExpr: ...
 
+class RustCompiledDdl:
+    @property
+    def sql(self) -> str: ...
+    @staticmethod
+    def create_schema(schema: str, if_not_exists: bool = True) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_schema(
+        schema: str, if_exists: bool = True, cascade: bool = False
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def create_table(
+        schema: str,
+        name: str,
+        columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]],
+        pk_columns: list[str],
+        uniques: list[tuple[str, list[str]]],
+        temporals: list[tuple[str, list[str], str, bool]],
+        fks: list[tuple[str, list[str], str | None, str, list[str], str | None]],
+        checks: list[tuple[str, str]],
+        partition_by: tuple[str, list[str]] | None,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def create_partition(
+        schema: str | None,
+        parent: str,
+        name: str,
+        for_values: str | None = None,
+        is_default: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_table(schema: str, table: str, cascade: bool = False) -> RustCompiledDdl: ...
+    @staticmethod
+    def rename_table(schema: str, old_name: str, new_name: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_column(
+        schema: str,
+        table: str,
+        column: tuple[str, str, bool, bool, str | None, str | None, bool],
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_column(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def rename_column(schema: str, table: str, old_name: str, new_name: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def alter_column_type(
+        schema: str,
+        table: str,
+        column: str,
+        new_type: str,
+        using_sql: str | None = None,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def set_column_default(
+        schema: str, table: str, column: str, default_sql: str
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_column_default(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_not_null_not_valid(
+        schema: str, table: str, column: str, constraint_name: str
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def set_not_null(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_not_null(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_foreign_key(
+        schema: str,
+        table: str,
+        fk: tuple[str, list[str], str | None, str, list[str], str | None],
+        not_valid: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_check(
+        schema: str,
+        table: str,
+        name: str,
+        expr_sql: str,
+        not_valid: bool = False,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_unique(schema: str, table: str, name: str, columns: list[str]) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_unique_using_index(
+        schema: str, table: str, name: str, index_name: str
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_constraint(schema: str, table: str, name: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def validate_constraint(schema: str, table: str, name: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def create_index(
+        schema: str,
+        table: str,
+        name: str,
+        columns: list[str],
+        unique: bool = False,
+        concurrently: bool = False,
+        where_sql: str | None = None,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_index(schema: str, name: str, concurrently: bool = False) -> RustCompiledDdl: ...
+    @staticmethod
+    def analyze_table(schema: str, table: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def enable_rls(schema: str, table: str, force: bool = False) -> RustCompiledDdl: ...
+    @staticmethod
+    def create_policy(
+        schema: str,
+        table: str,
+        name: str,
+        using_sql: str,
+        with_check_sql: str | None = None,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def grant_schema(schema: str, role: str, scope: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def deallocate_all() -> RustCompiledDdl: ...
+
 class RustCompiledQuery:
     @property
     def sql(self) -> str: ...
@@ -148,6 +267,23 @@ class RustCompiledQuery:
         cache_prepared: bool = True,
         temp_init_key: str | None = None,
     ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_type_table_seed(
+        schema: str | None,
+        table: str,
+        pk_column: str,
+        pk_pg_type: str,
+        seeds: list[tuple[Any, str]],
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_temp_index(
+        table: str,
+        name: str,
+        columns: list[str],
+        temp_init_key: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_temp_analyze(table: str) -> RustCompiledQuery: ...
     @staticmethod
     def compile_temp_ddl(
         table_spec: Any,
@@ -244,7 +380,8 @@ class RustPool:
         table_spec: Any,
         schema_override: str | None = None,
     ) -> Awaitable[list[str]]: ...
-    def execute_ddl(self, sql: str) -> Awaitable[None]: ...
+    def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
+    def _debug_leave_conn_in_tx(self) -> Awaitable[None]: ...
     def execute_compiled(
         self, query: RustCompiledQuery, hydrate_cls: Any = None
     ) -> Awaitable[tuple[list[Any], int]]: ...
@@ -316,7 +453,7 @@ class RustTx:
         commit: bool = False,
         hydrate_classes: list[Any] | None = None,
     ) -> Awaitable[list[tuple[list[Any], int]]]: ...
-    def execute_ddl(self, sql: str) -> Awaitable[None]: ...
+    def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
     def savepoint(self) -> Awaitable[str]: ...
     def release_savepoint(self, name: str) -> Awaitable[None]: ...
     def rollback_to_savepoint(self, name: str) -> Awaitable[None]: ...

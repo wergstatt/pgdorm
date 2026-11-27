@@ -10,13 +10,18 @@ from pgdorm.migrate._ops import (
     AlterColumnType,
     AnalyzeTable,
     CreateIndex,
+    CreatePolicy,
+    CreateSchema,
     CreateTable,
     DropColumn,
     DropColumnDefault,
     DropConstraint,
     DropIndex,
     DropNotNull,
+    DropSchema,
     DropTable,
+    EnableRls,
+    GrantSchema,
     MigrationOp,
     RenameColumn,
     RenameTable,
@@ -49,6 +54,13 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 
 def _render_op_expr(op: MigrationOp) -> str:
     match op:
+        case CreateSchema():
+            return f"pg.CreateSchema(schema={op.schema!r}, if_not_exists={op.if_not_exists!r})"
+        case DropSchema():
+            return (
+                f"pg.DropSchema(schema={op.schema!r}, if_exists={op.if_exists!r}, "
+                f"cascade={op.cascade!r})"
+            )
         case CreateTable():
             return (
                 f"pg.CreateTable(table=pg.TableSnapshot.from_dict({op.table.to_dict()!r}), "
@@ -126,6 +138,15 @@ def _render_op_expr(op: MigrationOp) -> str:
             )
         case AnalyzeTable():
             return f"pg.AnalyzeTable(table={op.table!r})"
+        case EnableRls():
+            return f"pg.EnableRls(table={op.table!r}, force={op.force!r})"
+        case CreatePolicy():
+            return (
+                f"pg.CreatePolicy(table={op.table!r}, name={op.name!r}, "
+                f"using_sql={op.using_sql!r}, with_check_sql={op.with_check_sql!r})"
+            )
+        case GrantSchema():
+            return f"pg.GrantSchema(schema={op.schema!r}, role={op.role!r}, scope={op.scope!r})"
         case RunPython():
             fn_name = getattr(op.fn, "__name__", op.name)
             return f"pg.RunPython(name={op.name!r}, fn={fn_name})"

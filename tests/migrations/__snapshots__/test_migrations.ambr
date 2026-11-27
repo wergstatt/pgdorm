@@ -16,6 +16,10 @@
     'ALTER TABLE "customer_order" ADD COLUMN "note" TEXT',
     'ALTER TABLE "customer_order" ADD CONSTRAINT "chk_order_amount_nonneg" CHECK (amount >= 0) NOT VALID',
     'ALTER TABLE "customer_order" VALIDATE CONSTRAINT "chk_order_amount_nonneg"',
-    'INSERT INTO "order_status" ("order_status_id", "code") VALUES (1, \'draft\'), (2, \'open\'), (3, \'shipped\') ON CONFLICT ("order_status_id") DO UPDATE SET "code" = EXCLUDED."code"',
+    '''
+      INSERT INTO "order_status" ("order_status_id", "code")
+      VALUES ($1, $2), ($3, $4), ($5, $6)
+      ON CONFLICT ("order_status_id") DO UPDATE SET "code" = EXCLUDED."code"
+    ''',
   ])
 # ---

@@ -2,6 +2,7 @@
 
 mod arrow;
 mod convert;
+mod ddl;
 mod errors;
 mod expr;
 mod hydrate;
@@ -14,6 +15,7 @@ use pyo3::prelude::*;
 
 use crate::arrow::PyArrowStream;
 use crate::convert::new_uuidv7;
+use crate::ddl::PyCompiledDdl;
 use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
 use crate::listen::PyListener;
@@ -42,6 +44,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPool>()?;
     m.add_class::<PyTx>()?;
     m.add_class::<PyExpr>()?;
+    m.add_class::<PyCompiledDdl>()?;
     m.add_class::<PyCompiledQuery>()?;
     m.add_class::<PyTraceRecorder>()?;
     register_exceptions(m)?;

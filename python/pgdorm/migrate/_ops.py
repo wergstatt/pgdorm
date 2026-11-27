@@ -2,7 +2,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, assert_never
+from typing import Any, ClassVar, Literal, assert_never
 
 from pgdorm.migrate._models import (
     CheckSnapshot,
@@ -163,6 +163,48 @@ class SyncTypeTable:
     seeds: tuple[tuple[str, str], ...]
 
 
+GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateSchema:
+    op_kind: ClassVar[str] = "create_schema"
+    schema: str
+    if_not_exists: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropSchema:
+    op_kind: ClassVar[str] = "drop_schema"
+    schema: str
+    if_exists: bool = True
+    cascade: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class EnableRls:
+    op_kind: ClassVar[str] = "enable_rls"
+    table: str
+    force: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreatePolicy:
+    op_kind: ClassVar[str] = "create_policy"
+    table: str
+    name: str
+    using_sql: str
+    with_check_sql: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSchema:
+    op_kind: ClassVar[str] = "grant_schema"
+    schema: str
+    role: str
+    scope: GrantScopeName = "schema_usage"
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AnalyzeTable:
     op_kind: ClassVar[str] = "analyze_table"
@@ -178,7 +220,9 @@ class RunPython:
 
 
 type MigrationOp = (
-    CreateTable
+    CreateSchema
+    | DropSchema
+    | CreateTable
     | DropTable
     | RenameTable
     | AddColumn
@@ -198,6 +242,9 @@ type MigrationOp = (
     | DropIndex
     | SyncTypeTable
     | AnalyzeTable
+    | EnableRls
+    | CreatePolicy
+    | GrantSchema
     | RunPython
 )
 
@@ -205,6 +252,8 @@ type MigrationOp = (
 def op_target_table(op: MigrationOp) -> str | None:
     """Pure exhaustive extractor for the primary table affected by a `MigrationOp`."""
     match op:
+        case CreateSchema() | DropSchema() | GrantSchema():
+            return None
         case CreateTable(table=tbl):
             return tbl.name
         case RenameTable(old_name=old):
@@ -230,6 +279,8 @@ def op_target_table(op: MigrationOp) -> str | None:
             | DropIndex(table=t)
             | SyncTypeTable(table=t)
             | AnalyzeTable(table=t)
+            | EnableRls(table=t)
+            | CreatePolicy(table=t)
         ):
             return t
         case _:
@@ -359,6 +410,42 @@ def add_check(table: type[Table] | str, *, name: str, expr_sql: str) -> AddCheck
         table=_table_name(table),
         check=CheckSnapshot(name=name, expr_sql=expr_sql, validated=True),
     )
+
+
+def create_schema(schema: str, *, if_not_exists: bool = True) -> CreateSchema:
+    return CreateSchema(schema=schema, if_not_exists=if_not_exists)
+
+
+def drop_schema(schema: str, *, if_exists: bool = True, cascade: bool = False) -> DropSchema:
+    return DropSchema(schema=schema, if_exists=if_exists, cascade=cascade)
+
+
+def enable_rls(table: type[Table] | str, *, force: bool = True) -> EnableRls:
+    return EnableRls(table=_table_name(table), force=force)
+
+
+def create_policy(
+    table: type[Table] | str,
+    *,
+    name: str,
+    using_sql: str,
+    with_check_sql: str | None = None,
+) -> CreatePolicy:
+    return CreatePolicy(
+        table=_table_name(table),
+        name=name,
+        using_sql=using_sql,
+        with_check_sql=with_check_sql,
+    )
+
+
+def grant_schema(
+    schema: str,
+    *,
+    role: str,
+    scope: GrantScopeName = "schema_usage",
+) -> GrantSchema:
+    return GrantSchema(schema=schema, role=role, scope=scope)
 
 
 def analyze_table(table: type[Table] | str) -> AnalyzeTable:

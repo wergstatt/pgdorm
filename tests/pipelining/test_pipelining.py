@@ -21,19 +21,18 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     await pg_db.create_all(Account, LedgerEntry, AuditEvent)
 
     # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
-    qschema = f'"{pg_db.schema}"'
-    qacc = f'"{pg_db.schema}"."account"'
-    await pg_db._execute_ddl(f"GRANT USAGE ON SCHEMA {qschema} TO pgdorm_rls_user")
-    await pg_db._execute_ddl(f"GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO pgdorm_rls_user")
-    await pg_db._execute_ddl(
-        f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO pgdorm_rls_user"
-    )
-    await pg_db._execute_ddl(f"ALTER TABLE {qacc} ENABLE ROW LEVEL SECURITY")
-    await pg_db._execute_ddl(f"ALTER TABLE {qacc} FORCE ROW LEVEL SECURITY")
-    await pg_db._execute_ddl(
-        f"CREATE POLICY tenant_isolation ON {qacc} "
-        "USING (tenant_id = current_setting('app.tenant_id', true)) "
-        "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
+    await pg.apply_ddl(
+        pg_db,
+        pg.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="schema_usage"),
+        pg.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_tables"),
+        pg.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_sequences"),
+        pg.enable_rls(Account, force=True),
+        pg.create_policy(
+            Account,
+            name="tenant_isolation",
+            using_sql="tenant_id = current_setting('app.tenant_id', true)",
+            with_check_sql="tenant_id = current_setting('app.tenant_id', true)",
+        ),
     )
 
     # BEGIN + SELECT set_config('app.tenant_id', 'acme', true) + INSERT parent +
