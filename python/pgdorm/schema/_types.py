@@ -254,6 +254,30 @@ class Unique:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class Index:
+    """Declarative table-level B-tree index (supports composite, unique, and partial `where=`)."""
+
+    col_refs: tuple[Any, ...]
+    name: str | None = None
+    unique: bool = False
+    where_sql: str | None = None
+
+    def __init__(
+        self,
+        *cols: Any,
+        name: str | None = None,
+        unique: bool = False,
+        where: str | None = None,
+    ) -> None:
+        if not cols:
+            raise ValueError("Index requires at least one column")
+        object.__setattr__(self, "col_refs", cols)
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "unique", unique)
+        object.__setattr__(self, "where_sql", where)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalPrimaryKey:
     col_refs: tuple[Any, ...]
     name: str | None = None

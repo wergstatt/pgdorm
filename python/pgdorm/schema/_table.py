@@ -32,6 +32,7 @@ from pgdorm.schema._types import (
     PartitionBy,
     ResolvedCheck,
     ResolvedForeignKey,
+    ResolvedIndex,
     ResolvedTemporal,
     ResolvedUnique,
     SchemaLintError,
@@ -128,6 +129,7 @@ class Table(metaclass=TableMeta):
     __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
     __pg_resolved_fks__: ClassVar[tuple[ResolvedForeignKey, ...]] = ()
     __pg_resolved_uniques__: ClassVar[tuple[ResolvedUnique, ...]] = ()
+    __pg_resolved_indexes__: ClassVar[tuple[ResolvedIndex, ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
@@ -483,6 +485,7 @@ class Table(metaclass=TableMeta):
             columns=cols_spec,
             foreign_keys=cls.__pg_resolved_fks__,
             unique_constraints=cls.__pg_resolved_uniques__,
+            indexes=cls.__pg_resolved_indexes__,
             temporal_constraints=cls.__pg_resolved_temporal__,
             checks=tuple(build_inheritance_checks(cls)),
             partition_by=cls.__pg_partition_by__,

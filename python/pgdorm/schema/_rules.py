@@ -9,10 +9,12 @@ from pgdorm.schema._types import (
     Check,
     DiscriminatorSpec,
     ForeignKey,
+    Index,
     PrimaryKey,
     ResolvedCheck,
     ResolvedColType,
     ResolvedForeignKey,
+    ResolvedIndex,
     ResolvedTemporal,
     ResolvedUnique,
     SchemaLintError,
@@ -249,6 +251,7 @@ def resolve_constraints(
             )
 
     resolved_uniques: list[ResolvedUnique] = []
+    resolved_indexes: list[ResolvedIndex] = []
     resolved_temporal: list[ResolvedTemporal] = []
     for constraint in cls.__dict__.get("__constraints__", ()):
         match constraint:
@@ -258,6 +261,16 @@ def resolve_constraints(
             case Unique(name=uq_name, col_refs=refs):
                 resolved_uniques.append(
                     ResolvedUnique(name=uq_name, columns=tuple(_resolve_ref(r) for r in refs))
+                )
+            case Index(name=idx_name, col_refs=refs, unique=is_uniq, where_sql=where_sql):
+                col_names = tuple(_resolve_ref(r) for r in refs)
+                resolved_indexes.append(
+                    ResolvedIndex(
+                        name=idx_name or f"idx_{cls.__pg_table__}_{'_'.join(col_names)}",
+                        columns=col_names,
+                        unique=is_uniq,
+                        where_sql=where_sql,
+                    )
                 )
             case Check(name=chk_name, expr_sql=expr_sql):
                 cls.__pg_resolved_checks__.append(ResolvedCheck(name=chk_name, expr_sql=expr_sql))
@@ -320,4 +333,5 @@ def resolve_constraints(
                 )
     cls.__pg_resolved_fks__ = tuple(resolved_fks)
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
+    cls.__pg_resolved_indexes__ = tuple(resolved_indexes)
     cls.__pg_resolved_temporal__ = tuple(resolved_temporal)

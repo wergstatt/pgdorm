@@ -11,7 +11,7 @@ from pgdorm.migrate._models import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.schema import Col, Jsonb, Table, TypeTable, Unique, col, fk, identity, now, pk
+from pgdorm.schema import Col, Index, Jsonb, Table, TypeTable, Unique, col, fk, identity, now, pk
 
 
 class MigrationMode(
@@ -96,6 +96,42 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA, name="migration"):
     finished_at: Col[datetime | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)
     error_detail: Col[str | None] = col(default=None)
+
+    # Partial unique indexes enforcing PgBouncer-safe mutual exclusion & linear applied history.
+    __constraints__ = (
+        Index(
+            "target_schema",
+            name="_pgdorm_mig_one_running",
+            unique=True,
+            where=f"migration_status_id = {int(MigrationStatusEnum.RUNNING)}",
+        ),
+        Index(
+            "target_schema",
+            name="_pgdorm_mig_one_root",
+            unique=True,
+            where=(
+                f"(parent_version IS NULL) AND "
+                f"(migration_status_id = {int(MigrationStatusEnum.APPLIED)})"
+            ),
+        ),
+        Index(
+            "target_schema",
+            "parent_version",
+            name="_pgdorm_mig_linear_parent",
+            unique=True,
+            where=(
+                f"(parent_version IS NOT NULL) AND "
+                f"(migration_status_id = {int(MigrationStatusEnum.APPLIED)})"
+            ),
+        ),
+        Index(
+            "target_schema",
+            "version",
+            name="_pgdorm_mig_unique_applied",
+            unique=True,
+            where=f"migration_status_id = {int(MigrationStatusEnum.APPLIED)}",
+        ),
+    )
 
 
 class MigrationStepRecord(Table, schema=PGDORM_SCHEMA, name="migration_step"):
