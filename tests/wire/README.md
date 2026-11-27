@@ -1,6 +1,6 @@
 # Wire Protocol Resilience, Pool Hygiene & Ambiguous FK Disambiguation
 
-Battle-tested transport and query-planner invariants: mid-pipeline error recovery on a `max_size=1` pool, duplicate cold statements in a 1-RTT pipeline, transparent `26000`/`0A000` stale-plan recovery, rolled-back `pg_temp` re-creation, `ReadyForQuery` `tx_status` pool hygiene, and `JoinLint` detection + `on=` disambiguation for multi-FK tables.
+Battle-tested transport and query-planner invariants: mid-pipeline error recovery on a `max_size=1` pool, duplicate cold statements in a 1-RTT pipeline, transparent `26000`/`0A000` stale-plan recovery, rolled-back `pg_temp` re-creation, `ReadyForQuery` `tx_status` pool hygiene, and `JoinLint` detection + `via=` disambiguation for multi-FK tables.
 
 > Source: [schema.py](./schema.py) · [test_wire.py](./test_wire.py)
 

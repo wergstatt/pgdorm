@@ -240,16 +240,16 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
     assert "from_account_id" in str(exc_info.value)
     assert "to_account_id" in str(exc_info.value)
 
-    # Explicit disambiguation via `on=` selects the exact FK cleanly
+    # Explicit disambiguation via `via=` selects the exact FK cleanly
     q_sender = (
         pg.select(Transfer)
-        .join(Account, on=Transfer.from_account_id)
+        .join(Account, via=Transfer.from_account_id)
         .columns(Account.code, Transfer.amount)
         .tag("wire.transfer_sender")
     )
     q_receiver = (
         pg.select(Transfer)
-        .join(Account, on=Transfer.to_account_id)
+        .join(Account, via=Transfer.to_account_id)
         .columns(Account.code, Transfer.amount)
         .tag("wire.transfer_receiver")
     )
@@ -259,7 +259,7 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
     # Parent -> child direction also disambiguates cleanly
     q_incoming = (
         pg.select(Account)
-        .join(Transfer, on=Transfer.to_account_id)
+        .join(Transfer, via=Transfer.to_account_id)
         .columns(Account.code, Transfer.amount)
         .tag("wire.account_incoming")
     )
@@ -275,7 +275,7 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
                 "recovery on a `max_size=1` pool, duplicate cold statements in a 1-RTT "
                 "pipeline, transparent `26000`/`0A000` stale-plan recovery, rolled-back "
                 "`pg_temp` re-creation, `ReadyForQuery` `tx_status` pool hygiene, and "
-                "`JoinLint` detection + `on=` disambiguation for multi-FK tables."
+                "`JoinLint` detection + `via=` disambiguation for multi-FK tables."
             ),
             tables=[Account, Transfer],
             records=[

@@ -77,11 +77,11 @@ async def test_aliases_keyset_rollup_windows_qualify_and_row_locks(
         )
     )
 
-    # 1. Self-join via typed `Table.alias("mgr")` (checked by JoinLint!)
+    # 1. Self-join via typed `Table.alias("mgr")` (strictly FK-verified via `via=`)
     mgr = Employee.alias("mgr")
     q_self = (
         pg.select(Employee)
-        .join(mgr, kind="left", on=(Employee.manager_id, mgr.employee_id))
+        .join(mgr, kind="left", via=Employee.manager_id)
         .columns(Employee.name, mgr.name)
         .order_by(Employee.employee_id.asc())
         .tag("sql.employee_managers")

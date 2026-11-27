@@ -69,12 +69,12 @@ class _FkCandidate:
     left_cols: tuple[str, ...]
     target_table: str
     target_cols: tuple[str, ...]
-    fk_owner: str
+    fk_owner_qual: str
     fk_local_cols: tuple[str, ...]
     lint_msg: str | None
 
     def describe(self) -> str:
-        if self.fk_owner == self.target_table:
+        if self.fk_owner_qual == self.target_table:
             return (
                 f"{self.target_table}({', '.join(self.target_cols)}) -> "
                 f"{self.left_table}({', '.join(self.left_cols)})"
@@ -111,56 +111,12 @@ def resolve_join(
     target: type[Table],
     *,
     kind: JoinKind,
-    on: Col[Any] | tuple[Col[Any], ...] | None = None,
+    via: Col[Any] | tuple[Col[Any], ...] | None = None,
     require_using: bool,
 ) -> JoinSpec:
     target_alias: str | None = getattr(target, "__pg_alias__", None)
     target_base = _base_table(target)
     target_qual = _qualifier_of(target)
-
-    # Explicit 2-column cross-table predicate `on=(left_col, right_col)` for self-joins & aliases.
-    if (
-        isinstance(on, tuple)
-        and len(on) == 2
-        and isinstance(on[0], Col)
-        and isinstance(on[1], Col)
-        and on[0].qualifier != on[1].qualifier
-    ):
-        left_col, right_col = on
-        if left_col.qualifier == target_qual:
-            left_col, right_col = right_col, left_col
-        if right_col.qualifier != target_qual:
-            raise JoinLintError(
-                f"join(on=({left_col.qualifier}.{left_col.name}, "
-                f"{right_col.qualifier}.{right_col.name})) does not reference "
-                f"target {target_qual!r}"
-            )
-        # Verify an FK backs this join pair and check FK index hygiene.
-        lint_msg: str | None = None
-        left_base_tbl = _base_table(left_col.owner)
-        for fk in left_base_tbl.__pg_resolved_fks__:
-            if fk.columns == (left_col.name,) and fk.ref_table == target_base.__pg_table__:
-                if not _is_fk_indexed(left_base_tbl, fk):
-                    lint_msg = (
-                        f"JoinLint: joining {left_col.qualifier!r} -> {target_qual!r} "
-                        f"on unindexed FK ({left_col.name}). Enable auto_index=True or "
-                        "call .allow_seq_scan(reason=...)."
-                    )
-                break
-        if require_using:
-            raise JoinLintError(
-                f"JoinLint(require_using=True): explicit aliased/self-join on "
-                f"{left_col.qualifier}.{left_col.name} = {right_col.qualifier}.{right_col.name} "
-                "cannot use USING"
-            )
-        return JoinSpec(
-            kind=kind,
-            target=TableSource(table=target_base, alias=target_alias),
-            predicate=OnJoin(
-                pairs=((left_col.qualifier, left_col.name, right_col.qualifier, right_col.name),)
-            ),
-            lint_warning=lint_msg,
-        )
 
     candidates: list[_FkCandidate] = []
     for left in existing_tables:
@@ -183,7 +139,7 @@ def resolve_join(
                         left_cols=fk.ref_columns,
                         target_table=target_qual,
                         target_cols=fk.columns,
-                        fk_owner=target_base.__pg_table__,
+                        fk_owner_qual=target_qual,
                         fk_local_cols=fk.columns,
                         lint_msg=lint_msg,
                     )
@@ -197,27 +153,27 @@ def resolve_join(
                         left_cols=fk.columns,
                         target_table=target_qual,
                         target_cols=fk.ref_columns,
-                        fk_owner=left_base.__pg_table__,
+                        fk_owner_qual=left_qual,
                         fk_local_cols=fk.columns,
                         lint_msg=None,
                     )
                 )
 
-    if on is not None:
-        on_cols = (on,) if isinstance(on, Col) else tuple(on)
-        if not on_cols or not all(isinstance(c, Col) for c in on_cols):
-            raise TypeError("join(on=...) expects a Col or non-empty tuple of Col references")
-        owners = {c.owner.__pg_table__ for c in on_cols}
-        if len(owners) != 1:
-            raise JoinLintError("join(on=...) columns must belong to a single table")
-        on_owner = next(iter(owners))
-        on_names = tuple(c.name for c in on_cols)
+    if via is not None:
+        via_cols = (via,) if isinstance(via, Col) else tuple(via)
+        if not via_cols or not all(isinstance(c, Col) for c in via_cols):
+            raise TypeError("join(via=...) expects a Col or non-empty tuple of Col references")
+        qualifiers = {c.qualifier for c in via_cols}
+        if len(qualifiers) != 1:
+            raise JoinLintError("join(via=...) columns must belong to a single table")
+        via_qual = next(iter(qualifiers))
+        via_names = tuple(c.name for c in via_cols)
         candidates = [
-            c for c in candidates if c.fk_owner == on_owner and c.fk_local_cols == on_names
+            c for c in candidates if c.fk_owner_qual == via_qual and c.fk_local_cols == via_names
         ]
         if not candidates:
             raise JoinLintError(
-                f"No foreign key matching on={on_owner}({', '.join(on_names)}) found between "
+                f"No foreign key matching via={via_qual}({', '.join(via_names)}) found between "
                 f"{[_qualifier_of(t) for t in existing_tables]} and {target_qual!r}"
             )
 
@@ -232,7 +188,7 @@ def resolve_join(
         raise JoinLintError(
             f"JoinLint: ambiguous join between {[_qualifier_of(t) for t in existing_tables]} "
             f"and {target_qual!r} — {len(candidates)} foreign keys match: {choices}. "
-            "Disambiguate with .join(..., on=<Col>)."
+            "Disambiguate with .join(..., via=<Col>)."
         )
 
     chosen = candidates[0]
@@ -247,7 +203,7 @@ def resolve_join(
         raise JoinLintError(
             f"JoinLint(require_using=True): cannot use USING between "
             f"{chosen.left_table}({', '.join(chosen.left_cols)}) and "
-            f"{chosen.target_table}({', '.join(chosen.target_cols)}) — column names differ"
+            f"{chosen.target_table}({', '.join(chosen.target_cols)})"
         )
     pairs = tuple(
         (chosen.left_table, lc, chosen.target_table, tc)
