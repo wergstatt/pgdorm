@@ -1,0 +1,107 @@
+# GitLab CI for pgdorm — manual pipelines ONLY (triggered via GitLab UI "Run pipeline", API, or trigger).
+# Never triggers automatically on pushes or merge requests.
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_PIPELINE_SOURCE == "api"'
+    - if: '$CI_PIPELINE_SOURCE == "trigger"'
+    - when: never
+
+stages:
+  - lint
+  - test
+  - bench
+
+variables:
+  CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
+  UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
+  DOCKER_HOST: "tcp://docker:2375"
+  DOCKER_TLS_CERTDIR: ""
+  TESTCONTAINERS_RYUK_DISABLED: "true"
+
+.rust-python-base:
+  image: rust:1.88-slim-bookworm
+  cache:
+    key: "pgdorm-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .cargo/registry
+      - .cargo/git
+      - .uv-cache
+      - target
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git build-essential
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv python install 3.14
+    - uv sync --no-install-project
+
+rust-checks:
+  stage: lint
+  image: rust:1.88-slim-bookworm
+  cache:
+    key: "pgdorm-rust-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .cargo/registry
+      - .cargo/git
+      - target
+  before_script:
+    - rustup component add rustfmt clippy
+  script:
+    - cargo fmt --all -- --check
+    - cargo clippy --workspace --all-targets -- -D warnings
+    - cargo test --workspace --exclude pgdorm-py
+
+python-checks:
+  extends: .rust-python-base
+  stage: lint
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv run --no-sync maturin develop
+    - uv run --no-sync ruff check python tests benchmarks
+    - uv run --no-sync ruff format --check python tests benchmarks
+    - uv run --no-sync ty check python tests
+
+.integration-base:
+  extends: .rust-python-base
+  stage: test
+  services:
+    - name: docker:28-dind
+      alias: docker
+
+integration-pg18:
+  extends: .integration-base
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv run --no-sync maturin develop
+    - uv run --no-sync pytest -n 4 --pg=18 --check-readmes --cov=pgdorm --cov-report=term-missing --cov-report=xml:coverage.xml -v
+  coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+
+integration-pg19:
+  extends: .integration-base
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv run --no-sync maturin develop
+    - uv run --no-sync pytest -n 4 --pg=19 -v
+
+integration-pgbouncer:
+  extends: .integration-base
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv run --no-sync maturin develop
+    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer --check-readmes -v
+
+benchmarks:
+  extends: .integration-base
+  stage: bench
+  when: manual
+  allow_failure: true
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv run --no-sync maturin develop --release
+    - uv run --no-sync python benchmarks/bench_pgdorm.py --rows 10000
