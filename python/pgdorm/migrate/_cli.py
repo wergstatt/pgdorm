@@ -26,7 +26,7 @@ from pgdorm.migrate._models import (
     UnsafeMigrationError,
 )
 from pgdorm.migrate._ops import MigrationApp
-from pgdorm.migrate._planner import render_python_migration
+from pgdorm.migrate._render import render_python_migration
 from pgdorm.migrate._runner import (
     baseline_schema,
     check_drift,
