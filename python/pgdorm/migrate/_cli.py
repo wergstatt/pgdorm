@@ -6,7 +6,8 @@ import os
 import sys
 import time
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,9 @@ from pgdorm.migrate._models import (
     CliCommandEnum,
     CliOutcomeEnum,
     DriftError,
+    DriftReport,
     MigrationError,
+    MigrationPlan,
     UnsafeMigrationError,
 )
 from pgdorm.migrate._ops import MigrationApp
@@ -34,6 +37,7 @@ from pgdorm.migrate._runner import (
     sync_schema,
     upgrade_schema,
 )
+from pgdorm.migrate._schema import CliInvocationRecord, MigrationRecord
 from pgdorm.runtime import Pool
 
 _CMD_ENUM: dict[str, CliCommandEnum] = {
@@ -166,6 +170,319 @@ def _extract_flags(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _CmdResult:
+    output: str
+    summary: dict[str, Any]
+    outcome: CliOutcomeEnum = CliOutcomeEnum.SUCCEEDED
+    exit_code: int = 0
+    linked_migration_ids: tuple[int, ...] = ()
+    trailing_newline: bool = True
+
+
+def _format_audit(entries: Sequence[CliInvocationRecord], *, as_json: bool) -> str:
+    if as_json:
+        return json.dumps(
+            [
+                {
+                    "cli_invocation_id": e.cli_invocation_id,
+                    "command": e.cli_command_id.name.lower(),
+                    "outcome": e.cli_outcome_id.name.lower(),
+                    "exit_code": e.exit_code,
+                    "target_schema": e.target_schema,
+                    "app_target": e.app_target,
+                    "argv": e.argv_json,
+                    "flags": e.flags_json,
+                    "actor_host": e.actor_host,
+                    "summary": e.summary_json,
+                    "error_detail": e.error_detail,
+                    "duration_ms": e.duration_ms,
+                }
+                for e in entries
+            ],
+            indent=2,
+        )
+    return "\n".join(
+        f"#{e.cli_invocation_id:<4} {e.cli_command_id.name:<8} "
+        f"{e.cli_outcome_id.name:<9} exit={e.exit_code} "
+        f"({e.duration_ms}ms) {e.actor_host}"
+        for e in entries
+    )
+
+
+def _format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
+    if as_json:
+        return json.dumps(
+            {
+                "version": plan.version,
+                "name": plan.name,
+                "checksum": plan.checksum,
+                "steps": [
+                    {
+                        "description": s.description,
+                        "sql": s.sql,
+                        "lock_mode": s.lock_mode.label,
+                        "transactional": s.transactional,
+                        "separate_tx": s.separate_tx,
+                    }
+                    for s in plan.steps
+                ],
+                "hazards": [
+                    {"level": h.level.label, "code": h.code, "message": h.message}
+                    for h in plan.hazards
+                ],
+            },
+            indent=2,
+        )
+    if plan.is_empty:
+        return "Schema is up to date (0 steps)."
+    lines: list[str] = []
+    for i, s in enumerate(plan.steps, start=1):
+        tx_tag = "tx" if s.transactional else "non-tx"
+        lines.append(f"[{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
+        if s.sql:  # pragma: no branch - declarative plan_migration emits SQL steps
+            lines.append(f"    {s.sql};")
+    for h in plan.hazards:
+        lines.append(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}")
+    return "\n".join(lines)
+
+
+def _format_drift(
+    report: DriftReport,
+    target_schema: str,
+    summary: dict[str, Any],
+    *,
+    as_json: bool,
+) -> str:
+    if as_json:
+        return json.dumps(summary, indent=2)
+    if report.in_sync:
+        return f"Schema {target_schema!r} is in sync with recorded snapshot."
+    lines = [f"Drift detected in schema {target_schema!r}:"]
+    for item in report.items:
+        lines.append(f"  - {item.kind} ({item.table}): {item.detail}")
+    for tname, iname in report.invalid_indexes:  # pragma: no cover - interrupted CONCURRENTLY
+        lines.append(f"  - invalid_index ({tname}): {iname}")
+    for tname, cname in report.unvalidated_constraints:
+        lines.append(f"  - unvalidated_constraint ({tname}): {cname}")
+    return "\n".join(lines)
+
+
+def _format_history(
+    hist: Sequence[MigrationRecord],
+    rows_payload: list[dict[str, Any]],
+    *,
+    as_json: bool,
+) -> str:
+    if as_json:
+        return json.dumps(rows_payload, indent=2)
+    return "\n".join(
+        f"{r.version}  {r.migration_mode_id.name:<9}  "
+        f"{r.migration_status_id.name:<11}  {r.name} ({r.duration_ms}ms)"
+        for r in hist
+    )
+
+
+async def _cmd_status(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    hist = await migration_history(pool, schema=target_schema)
+    drift = await check_drift(pool, schema=target_schema, tables=app.tables)
+    plan = await plan_migration(pool, app.tables, schema=target_schema, online=app.online)
+    summary = {
+        "schema": target_schema,
+        "ledger_schema": PGDORM_SCHEMA,
+        "applied_count": len(hist),
+        "latest_version": hist[-1].version if hist else None,
+        "in_sync": drift.in_sync,
+        "pending_ops": len(plan.ops),
+        "pending_steps": len(plan.steps),
+    }
+    output = (
+        json.dumps(summary, indent=2)
+        if args.as_json
+        else (
+            f"schema={summary['schema']} ledger={PGDORM_SCHEMA} "
+            f"latest={summary['latest_version'] or '<none>'} "
+            f"drift={'clean' if drift.in_sync else 'DRIFTED'} "
+            f"pending_ops={summary['pending_ops']}"
+        )
+    )
+    return _CmdResult(output=output, summary=summary)
+
+
+async def _cmd_plan(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    plan = await plan_migration(
+        pool, app.tables, schema=target_schema, name=args.name, online=app.online
+    )
+    summary = {
+        "version": plan.version,
+        "name": plan.name,
+        "checksum": plan.checksum,
+        "step_count": len(plan.steps),
+        "hazard_codes": [h.code for h in plan.hazards],
+    }
+    return _CmdResult(output=_format_plan(plan, as_json=args.as_json), summary=summary)
+
+
+async def _cmd_sync(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    rec = await sync_schema(
+        pool,
+        app.tables,
+        schema=target_schema,
+        name=args.name,
+        online=app.online,
+        lock_timeout=app.lock_timeout,
+        statement_timeout=app.statement_timeout,
+        lock_retries=app.lock_retries,
+        lock_retry_delay=app.lock_retry_delay,
+        allow_destructive=args.allow_destructive,
+        allow_breaking=args.allow_breaking,
+        allow_drift=args.allow_drift,
+    )
+    if rec is None:
+        summary: dict[str, Any] = {"noop": True}
+        output = json.dumps(None, indent=2) if args.as_json else "Already up to date."
+        return _CmdResult(output=output, summary=summary)
+    summary = {
+        "version": rec.version,
+        "name": rec.name,
+        "status": rec.migration_status_id.name,
+        "duration_ms": rec.duration_ms,
+    }
+    output = (
+        json.dumps(summary, indent=2)
+        if args.as_json
+        else f"Synced {rec.version} ({rec.name}) in {rec.duration_ms}ms."
+    )
+    return _CmdResult(output=output, summary=summary, linked_migration_ids=(rec.migration_id,))
+
+
+async def _cmd_upgrade(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    applied = await upgrade_schema(
+        pool,
+        app.migrations,
+        schema=target_schema,
+        tables=app.tables,
+        online=app.online,
+        lock_timeout=app.lock_timeout,
+        statement_timeout=app.statement_timeout,
+        lock_retries=app.lock_retries,
+        lock_retry_delay=app.lock_retry_delay,
+        allow_destructive=args.allow_destructive,
+        allow_breaking=args.allow_breaking,
+    )
+    rows_payload = [
+        {"version": r.version, "name": r.name, "status": r.migration_status_id.name}
+        for r in applied
+    ]
+    output = (
+        json.dumps(rows_payload, indent=2)
+        if args.as_json
+        else f"Applied {len(applied)} migration(s)."
+    )
+    return _CmdResult(
+        output=output,
+        summary={"applied": rows_payload},
+        linked_migration_ids=tuple(r.migration_id for r in applied),
+    )
+
+
+async def _cmd_drift(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    report = await check_drift(pool, schema=target_schema, tables=app.tables)
+    summary = {
+        "in_sync": report.in_sync,
+        "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
+        "invalid_indexes": [list(x) for x in report.invalid_indexes],
+        "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
+    }
+    return _CmdResult(
+        output=_format_drift(report, target_schema, summary, as_json=args.as_json),
+        summary=summary,
+        outcome=CliOutcomeEnum.SUCCEEDED if report.in_sync else CliOutcomeEnum.DRIFTED,
+        exit_code=0 if report.in_sync else 2,
+    )
+
+
+async def _cmd_baseline(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    rec = await baseline_schema(
+        pool,
+        app.tables,
+        schema=target_schema,
+        version=args.version,
+        name=args.name,
+    )
+    summary = {"version": rec.version, "name": rec.name}
+    output = (
+        json.dumps(summary, indent=2)
+        if args.as_json
+        else f"Baselined {target_schema!r} at {rec.version}."
+    )
+    return _CmdResult(output=output, summary=summary, linked_migration_ids=(rec.migration_id,))
+
+
+async def _cmd_history(
+    pool: Pool, _app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    hist = await migration_history(pool, schema=target_schema)
+    rows_payload = [
+        {
+            "version": r.version,
+            "name": r.name,
+            "mode": r.migration_mode_id.name,
+            "status": r.migration_status_id.name,
+            "duration_ms": r.duration_ms,
+        }
+        for r in hist
+    ]
+    return _CmdResult(
+        output=_format_history(hist, rows_payload, as_json=args.as_json),
+        summary={"count": len(rows_payload)},
+    )
+
+
+async def _cmd_render(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    plan = await plan_migration(
+        pool,
+        app.tables,
+        schema=target_schema,
+        version=args.version,
+        name=args.name,
+        online=app.online,
+    )
+    return _CmdResult(
+        output=render_python_migration(plan, var_name=args.var_name),
+        summary={"version": plan.version, "name": plan.name, "ops": len(plan.ops)},
+        trailing_newline=False,
+    )
+
+
+_CmdHandler = Callable[[Pool, MigrationApp, str, argparse.Namespace], Awaitable[_CmdResult]]
+
+_HANDLERS: dict[str, _CmdHandler] = {
+    "status": _cmd_status,
+    "plan": _cmd_plan,
+    "sync": _cmd_sync,
+    "upgrade": _cmd_upgrade,
+    "drift": _cmd_drift,
+    "baseline": _cmd_baseline,
+    "history": _cmd_history,
+    "render": _cmd_render,
+}
+
+
 async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
     cfg = _load_pyproject_config(args.config)
     app_target = args.app or cfg.get("app")
@@ -178,10 +495,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         return 1
     dsn = args.dsn or os.environ.get("DATABASE_URL") or cfg.get("dsn")
     if not dsn:
-        print(
-            "Error: no DSN configured. Pass --dsn or set DATABASE_URL.",
-            file=sys.stderr,
-        )
+        print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
         return 1
 
     app = _import_migration_app(str(app_target))
@@ -196,36 +510,9 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
     ) as pool:
         if cmd == "audit":
             entries = await cli_audit_log(pool, schema=target_schema)
-            if args.as_json:
-                print(
-                    json.dumps(
-                        [
-                            {
-                                "cli_invocation_id": e.cli_invocation_id,
-                                "command": e.cli_command_id.name.lower(),
-                                "outcome": e.cli_outcome_id.name.lower(),
-                                "exit_code": e.exit_code,
-                                "target_schema": e.target_schema,
-                                "app_target": e.app_target,
-                                "argv": e.argv_json,
-                                "flags": e.flags_json,
-                                "actor_host": e.actor_host,
-                                "summary": e.summary_json,
-                                "error_detail": e.error_detail,
-                                "duration_ms": e.duration_ms,
-                            }
-                            for e in entries
-                        ],
-                        indent=2,
-                    )
-                )
-            else:
-                for e in entries:
-                    print(
-                        f"#{e.cli_invocation_id:<4} {e.cli_command_id.name:<8} "
-                        f"{e.cli_outcome_id.name:<9} exit={e.exit_code} "
-                        f"({e.duration_ms}ms) {e.actor_host}"
-                    )
+            text = _format_audit(entries, as_json=args.as_json)
+            if text:  # pragma: no branch - non-empty audit log prints lines
+                print(text)
             return 0
 
         t0 = time.monotonic()
@@ -241,224 +528,19 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         outcome = CliOutcomeEnum.SUCCEEDED
         summary: dict[str, Any] = {}
         error_detail: str | None = None
-        linked_migration_ids: list[int] = []
+        linked_migration_ids: tuple[int, ...] = ()
 
         try:
-            if cmd == "status":
-                hist = await migration_history(pool, schema=target_schema)
-                drift = await check_drift(pool, schema=target_schema, tables=app.tables)
-                plan = await plan_migration(
-                    pool, app.tables, schema=target_schema, online=app.online
-                )
-                summary = {
-                    "schema": target_schema,
-                    "ledger_schema": PGDORM_SCHEMA,
-                    "applied_count": len(hist),
-                    "latest_version": hist[-1].version if hist else None,
-                    "in_sync": drift.in_sync,
-                    "pending_ops": len(plan.ops),
-                    "pending_steps": len(plan.steps),
-                }
-                if args.as_json:
-                    print(json.dumps(summary, indent=2))
-                else:
-                    print(
-                        f"schema={summary['schema']} ledger={PGDORM_SCHEMA} "
-                        f"latest={summary['latest_version'] or '<none>'} "
-                        f"drift={'clean' if drift.in_sync else 'DRIFTED'} "
-                        f"pending_ops={summary['pending_ops']}"
-                    )
-
-            elif cmd == "plan":
-                plan = await plan_migration(
-                    pool, app.tables, schema=target_schema, name=args.name, online=app.online
-                )
-                summary = {
-                    "version": plan.version,
-                    "name": plan.name,
-                    "checksum": plan.checksum,
-                    "step_count": len(plan.steps),
-                    "hazard_codes": [h.code for h in plan.hazards],
-                }
-                if args.as_json:
-                    print(
-                        json.dumps(
-                            {
-                                "version": plan.version,
-                                "name": plan.name,
-                                "checksum": plan.checksum,
-                                "steps": [
-                                    {
-                                        "description": s.description,
-                                        "sql": s.sql,
-                                        "lock_mode": s.lock_mode.label,
-                                        "transactional": s.transactional,
-                                        "separate_tx": s.separate_tx,
-                                    }
-                                    for s in plan.steps
-                                ],
-                                "hazards": [
-                                    {
-                                        "level": h.level.label,
-                                        "code": h.code,
-                                        "message": h.message,
-                                    }
-                                    for h in plan.hazards
-                                ],
-                            },
-                            indent=2,
-                        )
-                    )
-                elif plan.is_empty:
-                    print("Schema is up to date (0 steps).")
-                else:
-                    for i, s in enumerate(plan.steps, start=1):
-                        tx_tag = "tx" if s.transactional else "non-tx"
-                        print(f"[{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
-                        if s.sql:  # pragma: no branch - declarative plan_migration emits SQL steps
-                            print(f"    {s.sql};")
-                    for h in plan.hazards:
-                        print(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}")
-
-            elif cmd == "sync":
-                rec = await sync_schema(
-                    pool,
-                    app.tables,
-                    schema=target_schema,
-                    name=args.name,
-                    online=app.online,
-                    lock_timeout=app.lock_timeout,
-                    statement_timeout=app.statement_timeout,
-                    lock_retries=app.lock_retries,
-                    lock_retry_delay=app.lock_retry_delay,
-                    allow_destructive=args.allow_destructive,
-                    allow_breaking=args.allow_breaking,
-                    allow_drift=args.allow_drift,
-                )
-                if rec is not None:
-                    linked_migration_ids.append(rec.migration_id)
-                    summary = {
-                        "version": rec.version,
-                        "name": rec.name,
-                        "status": rec.migration_status_id.name,
-                        "duration_ms": rec.duration_ms,
-                    }
-                else:
-                    summary = {"noop": True}
-                if args.as_json:
-                    print(json.dumps(None if rec is None else summary, indent=2))
-                elif rec is None:
-                    print("Already up to date.")
-                else:
-                    print(f"Synced {rec.version} ({rec.name}) in {rec.duration_ms}ms.")
-
-            elif cmd == "upgrade":
-                applied = await upgrade_schema(
-                    pool,
-                    app.migrations,
-                    schema=target_schema,
-                    tables=app.tables,
-                    online=app.online,
-                    lock_timeout=app.lock_timeout,
-                    statement_timeout=app.statement_timeout,
-                    lock_retries=app.lock_retries,
-                    lock_retry_delay=app.lock_retry_delay,
-                    allow_destructive=args.allow_destructive,
-                    allow_breaking=args.allow_breaking,
-                )
-                linked_migration_ids.extend(r.migration_id for r in applied)
-                rows_payload = [
-                    {
-                        "version": r.version,
-                        "name": r.name,
-                        "status": r.migration_status_id.name,
-                    }
-                    for r in applied
-                ]
-                summary = {"applied": rows_payload}
-                if args.as_json:
-                    print(json.dumps(rows_payload, indent=2))
-                else:
-                    print(f"Applied {len(applied)} migration(s).")
-
-            elif cmd == "drift":
-                report = await check_drift(pool, schema=target_schema, tables=app.tables)
-                summary = {
-                    "in_sync": report.in_sync,
-                    "items": [
-                        {"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items
-                    ],
-                    "invalid_indexes": [list(x) for x in report.invalid_indexes],
-                    "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
-                }
-                if args.as_json:
-                    print(json.dumps(summary, indent=2))
-                elif report.in_sync:
-                    print(f"Schema {target_schema!r} is in sync with recorded snapshot.")
-                else:
-                    print(f"Drift detected in schema {target_schema!r}:")
-                    for item in report.items:
-                        print(f"  - {item.kind} ({item.table}): {item.detail}")
-                    for (
-                        tname,
-                        iname,
-                    ) in report.invalid_indexes:  # pragma: no cover - interrupted CONCURRENTLY
-                        print(f"  - invalid_index ({tname}): {iname}")
-                    for tname, cname in report.unvalidated_constraints:
-                        print(f"  - unvalidated_constraint ({tname}): {cname}")
-                if not report.in_sync:
-                    outcome = CliOutcomeEnum.DRIFTED
-                    exit_code = 2
-
-            elif cmd == "baseline":
-                rec = await baseline_schema(
-                    pool,
-                    app.tables,
-                    schema=target_schema,
-                    version=args.version,
-                    name=args.name,
-                )
-                linked_migration_ids.append(rec.migration_id)
-                summary = {"version": rec.version, "name": rec.name}
-                if args.as_json:
-                    print(json.dumps(summary, indent=2))
-                else:
-                    print(f"Baselined {target_schema!r} at {rec.version}.")
-
-            elif cmd == "history":
-                hist = await migration_history(pool, schema=target_schema)
-                rows_payload = [
-                    {
-                        "version": r.version,
-                        "name": r.name,
-                        "mode": r.migration_mode_id.name,
-                        "status": r.migration_status_id.name,
-                        "duration_ms": r.duration_ms,
-                    }
-                    for r in hist
-                ]
-                summary = {"count": len(rows_payload)}
-                if args.as_json:
-                    print(json.dumps(rows_payload, indent=2))
-                else:
-                    for r in hist:
-                        print(
-                            f"{r.version}  {r.migration_mode_id.name:<9}  "
-                            f"{r.migration_status_id.name:<11}  {r.name} ({r.duration_ms}ms)"
-                        )
-
-            elif cmd == "render":  # pragma: no branch - argparse enforces known subcommands
-                plan = await plan_migration(
-                    pool,
-                    app.tables,
-                    schema=target_schema,
-                    version=args.version,
-                    name=args.name,
-                    online=app.online,
-                )
-                summary = {"version": plan.version, "name": plan.name, "ops": len(plan.ops)}
-                print(render_python_migration(plan, var_name=args.var_name), end="")
-
+            res = await _HANDLERS[cmd](pool, app, target_schema, args)
+            summary = res.summary
+            outcome = res.outcome
+            exit_code = res.exit_code
+            linked_migration_ids = res.linked_migration_ids
+            if res.trailing_newline:
+                if res.output:  # pragma: no branch - formatted text/JSON output
+                    print(res.output)
+            else:
+                print(res.output, end="")
         except (UnsafeMigrationError, DriftError) as exc:
             outcome = CliOutcomeEnum.BLOCKED
             exit_code = 1
