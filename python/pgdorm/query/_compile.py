@@ -1,10 +1,12 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
+from string.templatelib import Template
 from typing import Any, Literal
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import JoinLintError
-from pgdorm.query._sql import quote_ident
+from pgdorm.query._sql import Sql, quote_ident, render_template
 from pgdorm.query._statements import (
     CurrvalRef,
     Delete,
@@ -20,6 +22,40 @@ from pgdorm.query._statements import (
 from pgdorm.schema import Col, Table
 
 PoolMode = Literal["direct", "transaction"]
+
+
+class UnsafeDmlError(ValueError):
+    """Raised on `WHERE`-less `UPDATE` / `DELETE` without `.allow_full_table(reason=...)`."""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CompiledQuery:
+    sql: str
+    shape_hash: int
+    param_types: tuple[str, ...]
+    cacheable: bool
+    requires_pg19: bool
+
+
+def compile(
+    stmt: Statement[Any] | Template | Sql,
+    *,
+    search_path: str | None = None,
+) -> CompiledQuery:
+    """Dry-run compile a statement or PEP 750 `t\"...\"` template without touching PostgreSQL."""
+    if isinstance(stmt, Template):
+        q = render_template(stmt, search_path=search_path).compile()
+    elif isinstance(stmt, Sql):
+        q = stmt.compile()
+    else:
+        q = compile_statement(stmt, search_path=search_path)
+    return CompiledQuery(
+        sql=q.sql,
+        shape_hash=q.shape_hash,
+        param_types=tuple(q.param_types),
+        cacheable=q.cacheable,
+        requires_pg19=q.requires_pg19,
+    )
 
 
 def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
@@ -244,6 +280,12 @@ def compile_statement(
     if isinstance(stmt, Update):
         if not stmt._sets:
             raise ValueError("Update statement requires at least one .set(...) field")
+        if stmt._filter is None and stmt._allow_full_table_reason is None:
+            raise UnsafeDmlError(
+                f"Refusing to compile UPDATE on {tbl.__pg_table__!r} without a .where(...) "
+                "predicate. Add .where(...) or call .allow_full_table(reason=...) if a "
+                "full-table update is intended."
+            )
         set_cols = [k for k, _ in stmt._sets]
         if tbl.__pg_cti_parent__ is not None:
             own = set(tbl.__pg_own_columns__)
@@ -275,6 +317,12 @@ def compile_statement(
         )
 
     if isinstance(stmt, Delete):
+        if stmt._filter is None and stmt._allow_full_table_reason is None:
+            raise UnsafeDmlError(
+                f"Refusing to compile DELETE on {tbl.__pg_table__!r} without a .where(...) "
+                "predicate. Add .where(...) or call .allow_full_table(reason=...) if a "
+                "full-table delete is intended."
+            )
         returning = [(r.kind, r.column) for r in stmt._returning]
         return RustCompiledQuery.compile_delete(
             schema,

@@ -40,6 +40,8 @@ impl PyExpr {
         let bin_op = match op {
             "=" => BinOp::Eq,
             "<>" => BinOp::Ne,
+            "IS DISTINCT FROM" => BinOp::IsDistinctFrom,
+            "IS NOT DISTINCT FROM" => BinOp::IsNotDistinctFrom,
             "<" => BinOp::Lt,
             "<=" => BinOp::Le,
             ">" => BinOp::Gt,

@@ -254,20 +254,20 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
 
     schema_pat = f'%"{pg_db.schema}"."audit_event"%'
     ins_stats = await pg_db.query_raw(t"""
-        SELECT queryid, calls
+        SELECT queryid, calls, query
         FROM pg_stat_statements
         WHERE query LIKE {schema_pat}
-          AND query LIKE 'INSERT INTO%'
+          AND query LIKE '%/* op:pipelining.o1_insert_many */%'
           AND query NOT LIKE '%pg_stat_statements%'
     """)
     assert len(ins_stats) == 1, f"Expected O(1) queryid for UNNEST insert_many, got {ins_stats}"
     assert ins_stats[0][1] == 3
 
     sel_stats = await pg_db.query_raw(t"""
-        SELECT queryid, calls
+        SELECT queryid, calls, query
         FROM pg_stat_statements
         WHERE query LIKE {schema_pat}
-          AND query LIKE 'SELECT%'
+          AND query LIKE '%/* op:pipelining.o1_in_any */%'
           AND query NOT LIKE '%pg_stat_statements%'
     """)
     assert len(sel_stats) == 1, f"Expected O(1) queryid for = ANY($1) select, got {sel_stats}"

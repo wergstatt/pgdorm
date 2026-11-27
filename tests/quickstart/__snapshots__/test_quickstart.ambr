@@ -2,7 +2,6 @@
 # name: test_auto_fk_index_is_used_by_pg_planner[plan_posts_by_author]
   ExplainPlan(
     sql:
-      /* op:quickstart.posts_by_author */
       SELECT
         "post_id",
         "author_id",
@@ -12,6 +11,7 @@
       FROM "post"
       WHERE "author_id" = $1
       ORDER BY "views" DESC
+      /* op:quickstart.posts_by_author */
     plan:
       Sort
         sort_key: [views DESC]
@@ -24,7 +24,6 @@
 # name: test_auto_fk_index_is_used_by_pg_planner[plan_posts_by_ids]
   ExplainPlan(
     sql:
-      /* op:quickstart.posts_by_ids */
       SELECT
         "post_id",
         "author_id",
@@ -33,6 +32,7 @@
         "views"
       FROM "post"
       WHERE "post_id" = ANY($1)
+      /* op:quickstart.posts_by_ids */
     plan:
       Bitmap Heap Scan on post
         recheck_cond: (post_id = ANY ('{1,2}'::bigint[]))
@@ -124,7 +124,6 @@
   Trace(rtts=1, statements=2, flushes=[
     Wave(sync=1, sql=[
       ---
-        /* op:quickstart.get_user */
         SELECT
           "user_id",
           "external_id",
@@ -136,8 +135,8 @@
           "created_at"
         FROM "user"
         WHERE "user_id" = $1
+        /* op:quickstart.get_user */
       ---
-        /* op:quickstart.posts_by_author */
         SELECT
           "post_id",
           "author_id",
@@ -147,6 +146,7 @@
         FROM "post"
         WHERE "author_id" = $1
         ORDER BY "views" DESC
+        /* op:quickstart.posts_by_author */
     ]),
   ])
 # ---

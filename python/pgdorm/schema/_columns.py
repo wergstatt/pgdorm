@@ -84,13 +84,31 @@ class Col[T]:
 
     def __eq__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
         if other is None:
-            return self.is_null()
+            raise TypeError(
+                f"Comparing {self.owner.__pg_table__}.{self.name} == None is forbidden "
+                "(it silently splits pg_stat_statements shapes and conflates SQL `=` with NULL). "
+                "Use `.is_null()` for static NULL checks, or `.is_not_distinct_from(val)` for "
+                "nullable variables with a single constant SQL shape."
+            )
         return Expr(RustExpr.binary(self._rust_col(), "=", _coerce_rhs(self, other)))
 
     def __ne__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
         if other is None:
-            return self.is_not_null()
+            raise TypeError(
+                f"Comparing {self.owner.__pg_table__}.{self.name} != None is forbidden "
+                "(it silently splits pg_stat_statements shapes and conflates SQL `<>` with NULL). "
+                "Use `.is_not_null()` for static NOT NULL checks, or `.is_distinct_from(val)` for "
+                "nullable variables with a single constant SQL shape."
+            )
         return Expr(RustExpr.binary(self._rust_col(), "<>", _coerce_rhs(self, other)))
+
+    def is_distinct_from(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "IS DISTINCT FROM", _coerce_rhs(self, other)))
+
+    def is_not_distinct_from(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._rust_col(), "IS NOT DISTINCT FROM", _coerce_rhs(self, other))
+        )
 
     def __lt__(self, other: Any) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "<", _coerce_rhs(self, other)))

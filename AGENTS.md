@@ -24,7 +24,7 @@
 - **Minimal comments**: Skip boilerplate file-top or class docstrings. Write comments/docstrings only when explaining *why*, a non-obvious invariant, or a PostgreSQL protocol/planner quirk.
 - **Focused modules**: Keep source files compact (~150–350 LOC) with clear single responsibilities rather than accumulating monoliths.
 - **Layered subpackages (`python/pgdorm/`)**: Organize internals into strictly layered subpackages (`_pgdorm` ← `schema/` ← `query/` ← `runtime/` ← `pgdorm` ← `testing`) with `_`-prefixed private implementation files, facade-only cross-package imports (through each subpackage's `__init__.py`), and zero `if TYPE_CHECKING:` blocks (AST-enforced in `tests/test_architecture.py`).
-- **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional leading `/* op:<area>.<op> */\n` comment when `.tag(...)` is set.
+- **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` comment when `.tag(...)` is set (trailing so PostgreSQL `pg_stat_statements` preserves the operation tag).
 
 ## Testing & Executable Specs
 - **Tests are examples**: Organize integration tests in unnumbered, single-word (optionally nested) folders (`tests/quickstart/`, `tests/relations/composite/`, `tests/models/mixins/`).

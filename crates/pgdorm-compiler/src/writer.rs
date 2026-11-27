@@ -24,24 +24,27 @@ pub(crate) struct SqlWriter {
     param_types: Vec<PgType>,
     params: Vec<Value>,
     itoa_buf: itoa::Buffer,
+    tag: Option<String>,
+    cacheable: bool,
     pub(crate) requires_pg19: bool,
 }
 
 impl SqlWriter {
     pub(crate) fn new(tag: Option<&str>) -> Self {
-        let mut sql = String::with_capacity(256);
-        if let Some(t) = tag {
-            sql.push_str("/* op:");
-            sql.push_str(&t.replace("*/", ""));
-            sql.push_str(" */\n");
-        }
         Self {
-            sql,
+            sql: String::with_capacity(256),
             param_types: Vec::new(),
             params: Vec::new(),
             itoa_buf: itoa::Buffer::new(),
+            tag: tag.map(|t| t.replace("*/", "")),
+            cacheable: true,
             requires_pg19: false,
         }
+    }
+
+    /// Taint this query so the wire layer never stores it in the prepared-statement LRU cache.
+    pub(crate) fn mark_uncacheable(&mut self) {
+        self.cacheable = false;
     }
 
     pub(crate) fn push_str(&mut self, s: &str) {
@@ -140,14 +143,20 @@ impl SqlWriter {
         }
     }
 
-    pub(crate) fn finish(self, is_safe_to_cache_prepared: bool) -> CompiledQuery {
+    pub(crate) fn finish(mut self) -> CompiledQuery {
+        // Emit trailing comment so PostgreSQL `pg_stat_statements` preserves the `/* op:... */` tag.
+        if let Some(t) = &self.tag {
+            self.sql.push_str("\n/* op:");
+            self.sql.push_str(t);
+            self.sql.push_str(" */");
+        }
         let shape_hash = compute_shape_hash(&self.sql, &self.param_types);
         CompiledQuery {
             sql: self.sql,
             shape_hash,
             param_types: self.param_types,
             params: self.params,
-            is_safe_to_cache_prepared,
+            is_safe_to_cache_prepared: self.cacheable,
             requires_pg19: self.requires_pg19,
             temp_init_key: None,
         }

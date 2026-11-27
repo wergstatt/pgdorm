@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast, overload
 
 from pgdorm.query._joins import JoinKind, JoinSpec, resolve_join
-from pgdorm.schema import Col, Expr, OrderSpec, Table, TableRef
+from pgdorm.schema import UNSET, Col, Expr, OrderSpec, Table, TableRef
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
 
@@ -194,20 +194,28 @@ class Update[T: Table, RetT]:
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _allow_full_table_reason: str | None = None
 
     def set(self, **values: Any) -> Update[T, RetT]:
-        merged = dict(self._sets)
-        merged.update(values)
-        unknown = set(merged) - set(self._table.__pg_columns__)
+        unknown = set(values) - set(self._table.__pg_columns__)
         if unknown:
             raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
-        for col_name in merged:
+        for col_name in values:
             if self._table.__pg_columns__[col_name].generated is not None:
                 raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
+        merged = dict(self._sets)
+        for col_name, val in values.items():
+            if val is not UNSET:
+                merged[col_name] = val
         ordered = tuple(
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
         )
         return replace(self, _sets=ordered)
+
+    def allow_full_table(self, *, reason: str) -> Update[T, RetT]:
+        if not reason.strip():
+            raise ValueError("allow_full_table requires a non-empty reason")
+        return replace(self, _allow_full_table_reason=reason)
 
     def where(self, predicate: Expr) -> Update[T, RetT]:
         combined = predicate if self._filter is None else (self._filter & predicate)
@@ -234,6 +242,12 @@ class Delete[T: Table, RetT]:
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _allow_full_table_reason: str | None = None
+
+    def allow_full_table(self, *, reason: str) -> Delete[T, RetT]:
+        if not reason.strip():
+            raise ValueError("allow_full_table requires a non-empty reason")
+        return replace(self, _allow_full_table_reason=reason)
 
     def where(self, predicate: Expr) -> Delete[T, RetT]:
         combined = predicate if self._filter is None else (self._filter & predicate)

@@ -16,10 +16,10 @@ Battle-tested transport and query-planner invariants: mid-pipeline error recover
 - **PG 18 Plan (`enable_seqscan = off`):** `Hash Join → Index Scan using idx_transfer_from_account_id → Hash → Index Scan using account_pkey`
 
 ```sql
-/* op:wire.transfer_sender */
 SELECT "account"."code", "transfer"."amount"
 FROM "transfer"
 INNER JOIN "account" ON "transfer"."from_account_id" = "account"."account_id"
+/* op:wire.transfer_sender */
 ```
 
 ### `transfer_receiver`
@@ -28,8 +28,8 @@ INNER JOIN "account" ON "transfer"."from_account_id" = "account"."account_id"
 - **PG 18 Plan (`enable_seqscan = off`):** `Hash Join → Index Scan using idx_transfer_to_account_id → Hash → Index Scan using account_pkey`
 
 ```sql
-/* op:wire.transfer_receiver */
 SELECT "account"."code", "transfer"."amount"
 FROM "transfer"
 INNER JOIN "account" ON "transfer"."to_account_id" = "account"."account_id"
+/* op:wire.transfer_receiver */
 ```

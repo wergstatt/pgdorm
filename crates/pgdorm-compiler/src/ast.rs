@@ -6,6 +6,8 @@ use pgdorm_ir::{PgType, Value};
 pub enum BinOp {
     Eq,
     Ne,
+    IsDistinctFrom,
+    IsNotDistinctFrom,
     Lt,
     Le,
     Gt,
@@ -21,6 +23,8 @@ impl BinOp {
         match self {
             BinOp::Eq => "=",
             BinOp::Ne => "<>",
+            BinOp::IsDistinctFrom => "IS DISTINCT FROM",
+            BinOp::IsNotDistinctFrom => "IS NOT DISTINCT FROM",
             BinOp::Lt => "<",
             BinOp::Le => "<=",
             BinOp::Gt => ">",
@@ -38,6 +42,8 @@ impl BinOp {
             BinOp::And => 2,
             BinOp::Eq
             | BinOp::Ne
+            | BinOp::IsDistinctFrom
+            | BinOp::IsNotDistinctFrom
             | BinOp::Lt
             | BinOp::Le
             | BinOp::Gt

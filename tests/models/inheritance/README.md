@@ -16,7 +16,6 @@ Maps a discriminated sum type (`Payment` -> `CardPayment` | `WirePayment`) onto 
 - **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using payment_pkey`
 
 ```sql
-/* op:inheritance.get_payment */
 SELECT
   "payment_id",
   "payment_type_id",
@@ -25,6 +24,7 @@ SELECT
   "iban"
 FROM "payment"
 WHERE "payment_id" = $1
+/* op:inheritance.get_payment */
 ```
 
 ### `card_payments (auto-scoped)`
@@ -33,7 +33,6 @@ WHERE "payment_id" = $1
 - **PG 18 Plan (`enable_seqscan = off`):** `Scoped by payment_type_id = $1 (INT4)`
 
 ```sql
-/* op:inheritance.card_payments */
 SELECT
   "payment_id",
   "payment_type_id",
@@ -41,4 +40,5 @@ SELECT
   "card_last4"
 FROM "payment"
 WHERE "payment_type_id" = $1
+/* op:inheritance.card_payments */
 ```

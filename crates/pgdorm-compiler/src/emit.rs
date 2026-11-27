@@ -107,7 +107,7 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
         w.push_param(Value::Int8(limit), PgType::Int8);
     }
 
-    w.finish(true)
+    w.finish()
 }
 
 pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
@@ -163,7 +163,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     }
 
     w.write_returning(&stmt.returning);
-    w.finish(true)
+    w.finish()
 }
 
 pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
@@ -205,8 +205,9 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
             }
             w.push_str(")");
         }
+        w.mark_uncacheable();
         w.write_returning(&stmt.returning);
-        return w.finish(false);
+        return w.finish();
     }
 
     w.push_str(")\nSELECT ");
@@ -238,7 +239,7 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
     }
     w.push_str(", ord)\nORDER BY u.ord");
     w.write_returning(&stmt.returning);
-    w.finish(true)
+    w.finish()
 }
 
 pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
@@ -268,7 +269,7 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
         w.write_expr(filter, 0, false);
     }
     w.write_returning(&stmt.returning);
-    w.finish(true)
+    w.finish()
 }
 
 pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
@@ -280,7 +281,7 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
         w.write_expr(filter, 0, false);
     }
     w.write_returning(&stmt.returning);
-    w.finish(true)
+    w.finish()
 }
 
 pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
@@ -382,7 +383,10 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         }
     }
 
-    w.finish(!stmt.source_is_temp)
+    if stmt.source_is_temp {
+        w.mark_uncacheable();
+    }
+    w.finish()
 }
 
 pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> CompiledQuery {
@@ -499,8 +503,45 @@ mod tests {
         assert!(q.requires_pg19);
         assert_eq!(
             q.sql,
-            "/* op:tags.get_or_create */\nINSERT INTO \"tags\" (\"name\")\nVALUES ($1)\nON CONFLICT (\"name\") DO SELECT FOR UPDATE\nRETURNING OLD.\"id\", NEW.\"id\", \"name\""
+            "INSERT INTO \"tags\" (\"name\")\nVALUES ($1)\nON CONFLICT (\"name\") DO SELECT FOR UPDATE\nRETURNING OLD.\"id\", NEW.\"id\", \"name\"\n/* op:tags.get_or_create */"
         );
+    }
+
+    #[test]
+    fn is_not_distinct_from_keeps_constant_shape_for_null_and_non_null() {
+        let mk = |val: Value| {
+            compile_select(&SelectStmt {
+                schema: None,
+                table: "users".into(),
+                columns: vec![SelectColumn {
+                    table: None,
+                    name: "id".into(),
+                }],
+                joins: vec![],
+                filter: Some(Expr::Binary {
+                    left: Box::new(Expr::Column {
+                        table: None,
+                        name: "deleted_at".into(),
+                    }),
+                    op: BinOp::IsNotDistinctFrom,
+                    right: Box::new(Expr::Param {
+                        value: val,
+                        pg_type: PgType::Text,
+                    }),
+                }),
+                order_by: vec![],
+                limit: None,
+                tag: None,
+            })
+        };
+        let q_null = mk(Value::Null);
+        let q_val = mk(Value::Text("2026-01-01".into()));
+        assert_eq!(q_null.sql, q_val.sql);
+        assert_eq!(q_null.shape_hash, q_val.shape_hash);
+        assert!(q_null
+            .sql
+            .contains("\"deleted_at\" IS NOT DISTINCT FROM $1"));
+        assert!(q_null.is_safe_to_cache_prepared);
     }
 
     #[test]
