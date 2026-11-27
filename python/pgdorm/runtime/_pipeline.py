@@ -13,16 +13,16 @@ from pgdorm.query import (
     Update,
     compile_stage_batch,
     compile_statement,
+    hydration_target,
 )
 from pgdorm.schema import Col, Table
 
 
 class PipeHandle[RetT]:
-    __slots__ = ("_hydrate_table", "_rows", "_rows_affected", "_table")
+    __slots__ = ("_hydrate_cls", "_rows", "_rows_affected")
 
-    def __init__(self, table: type[Table], *, hydrate_table: bool) -> None:
-        self._table = table
-        self._hydrate_table = hydrate_table
+    def __init__(self, hydrate_cls: type[Table] | None = None) -> None:
+        self._hydrate_cls = hydrate_cls
         self._rows: list[Any] | None = None
         self._rows_affected: int = 0
 
@@ -84,9 +84,7 @@ class Pipeline:
 
     def add(self, stmt: Any) -> PipeHandle[Any]:
         compiled = compile_statement(stmt, search_path=self._search_path)
-        handle: PipeHandle[Any] = PipeHandle(
-            stmt._table, hydrate_table=bool(getattr(stmt, "_hydrate_table", False))
-        )
+        handle: PipeHandle[Any] = PipeHandle(hydration_target(stmt))
         self._entries.append((compiled, handle))
         return handle
 
@@ -106,7 +104,7 @@ class Pipeline:
             index_on=index_on,
             analyze=analyze,
         ):
-            self._entries.append((compiled, PipeHandle(table, hydrate_table=False)))
+            self._entries.append((compiled, PipeHandle(None)))
 
     def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]:
         self._waves.append(builder)
@@ -123,7 +121,7 @@ class Pipeline:
         queries = [q for q, _ in self._entries]
         entries = list(self._entries)
         self._entries.clear()
-        hydrate_classes = [h._table if h._hydrate_table else None for _, h in entries]
+        hydrate_classes = [h._hydrate_cls for _, h in entries]
         if isinstance(self._rust_exec, RustTx):
             results = await self._rust_exec.execute_pipeline(
                 queries, commit=commit, hydrate_classes=hydrate_classes

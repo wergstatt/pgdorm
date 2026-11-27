@@ -99,7 +99,6 @@ class SetOp:
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
-    _hydrate_table: bool = False
 
     def order_by(self, *specs: OrderSpec) -> SetOp:
         return replace(self, _order_by=(*self._order_by, *specs))
@@ -144,7 +143,6 @@ class WithQuery:
     _ctes: tuple[Cte, ...]
     _main: Select[Any] | SetOp
     _tag: str | None = None
-    _hydrate_table: bool = False
 
     def tag(self, op_name: str) -> WithQuery:
         return replace(self, _tag=op_name)
@@ -175,7 +173,6 @@ class LateralJsonb:
     _child_order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
-    _hydrate_table: bool = False
 
     def where(self, predicate: Expr) -> LateralJsonb:
         combined = predicate if self._filter is None else (self._filter & predicate)

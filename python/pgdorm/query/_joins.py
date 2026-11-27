@@ -23,13 +23,43 @@ class JoinLintError(ValueError):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class TableSource:
+    table: type[Table]
+    alias: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CteSource:
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ScalarSource:
+    pass
+
+
+type FromSource = TableSource | CteSource | ScalarSource
+type JoinTarget = TableSource | CteSource
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UsingJoin:
+    cols: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OnJoin:
+    pairs: tuple[tuple[str, str, str, str], ...]
+
+
+type JoinPredicate = UsingJoin | OnJoin
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class JoinSpec:
     kind: JoinKind
-    target: type[Table] | None = None
-    cte_name: str | None = None
-    alias: str | None = None
-    using_cols: tuple[str, ...] | None = None
-    on_pairs: tuple[tuple[str, str, str, str], ...] | None = None
+    target: JoinTarget
+    predicate: JoinPredicate
     lint_warning: str | None = None
 
 
@@ -125,9 +155,10 @@ def resolve_join(
             )
         return JoinSpec(
             kind=kind,
-            target=target_base,
-            alias=target_alias,
-            on_pairs=((left_col.qualifier, left_col.name, right_col.qualifier, right_col.name),),
+            target=TableSource(table=target_base, alias=target_alias),
+            predicate=OnJoin(
+                pairs=((left_col.qualifier, left_col.name, right_col.qualifier, right_col.name),)
+            ),
             lint_warning=lint_msg,
         )
 
@@ -208,8 +239,8 @@ def resolve_join(
     if target_alias is None and chosen.left_cols == chosen.target_cols:
         return JoinSpec(
             kind=kind,
-            target=target_base,
-            using_cols=chosen.left_cols,
+            target=TableSource(table=target_base),
+            predicate=UsingJoin(cols=chosen.left_cols),
             lint_warning=chosen.lint_msg,
         )
     if require_using:
@@ -224,8 +255,7 @@ def resolve_join(
     )
     return JoinSpec(
         kind=kind,
-        target=target_base,
-        alias=target_alias,
-        on_pairs=pairs,
+        target=TableSource(table=target_base, alias=target_alias),
+        predicate=OnJoin(pairs=pairs),
         lint_warning=chosen.lint_msg,
     )

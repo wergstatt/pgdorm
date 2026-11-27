@@ -35,6 +35,7 @@ from pgdorm.query._compile import (
     compile_stage_batch,
     compile_statement,
     compile_type_table_seed,
+    hydration_target,
 )
 from pgdorm.query._compose import (
     Cte,
@@ -126,6 +127,7 @@ __all__ = [
     "func",
     "grouping",
     "grouping_sets",
+    "hydration_target",
     "insert",
     "insert_many",
     "insert_subtype",
