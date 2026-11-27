@@ -1,0 +1,528 @@
+from collections.abc import Callable
+from datetime import datetime
+from enum import Enum, IntEnum
+from typing import Annotated, Any, ClassVar
+from uuid import UUID
+
+import pytest
+from pydantic import TypeAdapter
+
+import pgdorm as pg
+
+
+class EmptyEnum(Enum):
+    pass
+
+
+class StrEnum(Enum):
+    A = "a"
+
+
+class FloatEnum(Enum):
+    A = 1.5
+
+
+class Kind(IntEnum):
+    A = 1
+    B = 2
+
+
+class OtherKind(IntEnum):
+    X = 1
+
+
+class UuidKind(Enum):
+    A = UUID("00000000-0000-0000-0000-000000000001")
+    B = UUID("00000000-0000-0000-0000-000000000002")
+    C = UUID("00000000-0000-0000-0000-000000000003")
+
+
+class GoodType(pg.TypeTable, name="good_type", enum=Kind):
+    good_type_id: pg.Col[Kind] = pg.pk()
+
+
+class IntKindType(pg.TypeTable, name="int_kind", enum=OtherKind):
+    int_kind_id: pg.Col[OtherKind] = pg.pk()
+
+
+class UuidKindType(pg.TypeTable, name="uuid_kind", enum=UuidKind):
+    uuid_kind_id: pg.Col[UuidKind] = pg.pk()
+
+
+class Plain(pg.Table, name="plain"):
+    _meta_tag: ClassVar[str] = "plain"
+    plain_id: pg.Col[int] = pg.pk()
+    label: pg.Col[str] = pg.col()
+
+
+class GoodSti(pg.Table, name="good_sti"):
+    good_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
+    good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
+    amount: pg.Col[int] = pg.col()
+    doubled: pg.Col[int] = pg.generated("amount * 2", mode="virtual")
+
+
+class UuidSti(pg.Table, name="uuid_sti"):
+    uuid_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
+    uuid_kind_id: pg.Col[UuidKind] = pg.discriminator(UuidKindType.uuid_kind_id)
+    note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col()
+
+
+class UuidVarA(UuidSti, variant=UuidKind.A):
+    extra: pg.Col[str | None] = pg.col(default=None)
+
+
+class UuidVarB(UuidSti, variant=UuidKind.B):
+    note: pg.Col[str] = pg.col()
+    extra: pg.Col[str | None] = pg.col(default=None)
+
+
+class UuidVarC(UuidSti, variant=UuidKind.C):
+    other: pg.Col[str | None] = pg.col(default=None)
+
+
+class CompositePkParent(pg.Table, name="comp_pk_parent", strict_pk=False):
+    a_id: pg.Col[int] = pg.col()
+    b_id: pg.Col[int] = pg.col()
+    __constraints__ = (pg.PrimaryKey(a_id, b_id),)
+
+
+class AbsMixin(pg.Table, abstract=True):
+    tag: pg.Col[str] = pg.col()
+
+
+@pytest.mark.parametrize(
+    ("bad_type", "exc_cls", "match"),
+    [
+        pytest.param(EmptyEnum, pg.SchemaLintError, "at least one member", id="empty-enum"),
+        pytest.param(StrEnum, pg.SchemaLintError, "uses string values", id="str-enum"),
+        pytest.param(FloatEnum, TypeError, "Unsupported Enum", id="float-enum"),
+        pytest.param(int | str, TypeError, "Unsupported union", id="multi-union"),
+        pytest.param(pg.Range[str], TypeError, "Unsupported PostgreSQL Range", id="range-str"),
+        pytest.param(object, TypeError, "Unsupported Python type", id="object"),
+    ],
+)
+def test_invalid_column_annotations_rejected(
+    bad_type: Any, exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        type(
+            "BadColTable",
+            (pg.Table,),
+            {
+                "__annotations__": {"bad_col_table_id": pg.Col[int], "bad": pg.Col[bad_type]},
+                "bad_col_table_id": pg.pk(),
+                "bad": pg.col(),
+            },
+        )
+
+
+def _decl_type_table(
+    *,
+    base: type[pg.Table] = pg.TypeTable,
+    pk_type: Any = Kind,
+    code_unique: bool = True,
+    **kw: Any,
+) -> None:
+    ns: dict[str, Any] = {
+        "__annotations__": {"bad_tt_id": pg.Col[pk_type]},
+        "bad_tt_id": pg.pk(),
+    }
+    if not code_unique:
+        ns["__annotations__"]["code"] = pg.Col[str]
+        ns["code"] = pg.col(unique=False)
+    type("BadTt", (base,), ns, **kw)
+
+
+@pytest.mark.parametrize(
+    ("decl", "match"),
+    [
+        pytest.param(
+            lambda: _decl_type_table(enum=int, pk_type=int),
+            "must be an Enum subclass",
+            id="non-enum",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=EmptyEnum, pk_type=int),
+            "at least one member",
+            id="empty-enum",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=Kind, pk_type=str), "forbidden type", id="str-pk"
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=UuidKind, pk_type=int),
+            "must be uuid",
+            id="uuid-enum-int-pk",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=OtherKind, pk_type=UUID),
+            "must be int2/int4/int8",
+            id="int-enum-uuid-pk",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=Kind, code_fn=lambda _m: "same"),
+            "duplicate seeded code",
+            id="dup-code",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=Kind, code_fn=lambda _m: ""),
+            "empty/invalid code",
+            id="empty-code",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(base=pg.Table, enum=OtherKind, pk_type=int),
+            "only valid on",
+            id="non-type-table-enum",
+        ),
+        pytest.param(
+            lambda: _decl_type_table(pk_type=int), "must specify `enum=", id="missing-enum"
+        ),
+        pytest.param(
+            lambda: _decl_type_table(enum=OtherKind, pk_type=OtherKind, code_unique=False),
+            "unique TEXT `code`",
+            id="non-unique-code",
+        ),
+    ],
+)
+def test_type_table_lint_errors(decl: Callable[[], None], match: str) -> None:
+    with pytest.raises(pg.SchemaLintError, match=match):
+        decl()
+
+
+def _decl_disc_table(ann: Any, target: Any) -> None:
+    type(
+        "BadDisc",
+        (pg.Table,),
+        {
+            "__annotations__": {"bad_disc_id": pg.Col[int], "disc_id": pg.Col[ann]},
+            "bad_disc_id": pg.pk(),
+            "disc_id": pg.discriminator(target),
+        },
+    )
+
+
+_RAW_STR_COL: Any = "kind"
+_GOOD_STI_ANY: Any = GoodSti
+_PATCH_PLAIN_ANY: Any = pg.Patch.of(Plain)
+
+
+@pytest.mark.parametrize(
+    ("decl", "match"),
+    [
+        pytest.param(
+            lambda: pg.discriminator(_RAW_STR_COL),
+            "string discriminators are forbidden",
+            id="raw-str",
+        ),
+        pytest.param(
+            lambda: pg.discriminator(Plain.plain_id),
+            r"belong to a pg\.TypeTable",
+            id="non-type-table",
+        ),
+        pytest.param(
+            lambda: pg.discriminator(GoodType.code), "primary key column", id="non-pk-col"
+        ),
+        pytest.param(
+            lambda: _decl_disc_table(Kind | None, GoodType.good_type_id),
+            "cannot be nullable",
+            id="nullable-disc",
+        ),
+        pytest.param(
+            lambda: _decl_disc_table(str, GoodType.good_type_id),
+            "cannot be a string type",
+            id="str-disc",
+        ),
+        pytest.param(
+            lambda: _decl_disc_table(UuidKind, IntKindType.int_kind_id),
+            "uses OtherKind",
+            id="wrong-enum",
+        ),
+        pytest.param(
+            lambda: _decl_disc_table(pg.Int2, IntKindType.int_kind_id),
+            "does not match",
+            id="wrong-width",
+        ),
+        pytest.param(
+            lambda: _decl_disc_table(float, IntKindType.int_kind_id),
+            "does not match",
+            id="wrong-scalar",
+        ),
+        pytest.param(
+            lambda: type("BadVar", (GoodSti,), {}, variant=99),
+            "must be a member of",
+            id="invalid-variant",
+        ),
+        pytest.param(
+            lambda: type("BadSti", (Plain,), {}, variant=OtherKind.X),
+            "discriminator",
+            id="no-parent-disc",
+        ),
+    ],
+)
+def test_discriminator_and_variant_lint_errors(decl: Callable[[], Any], match: str) -> None:
+    with pytest.raises(pg.SchemaLintError, match=match):
+        decl()
+
+
+@pytest.mark.parametrize(
+    ("decl", "exc_cls", "match"),
+    [
+        pytest.param(
+            lambda: type("BadCtiRoot", (pg.Table,), {}, joined=True),
+            pg.SchemaLintError,
+            "must subclass a concrete Table",
+            id="cti-no-parent",
+        ),
+        pytest.param(
+            lambda: type("BadCtiFromSti", (UuidVarA,), {}, joined=True),
+            pg.SchemaLintError,
+            "cannot inherit from STI variant",
+            id="cti-from-sti",
+        ),
+        pytest.param(
+            lambda: type("BadCtiComp", (CompositePkParent,), {}, joined=True),
+            pg.SchemaLintError,
+            "single-column primary key",
+            id="cti-composite-pk",
+        ),
+        pytest.param(
+            lambda: type(
+                "BadCtiPk",
+                (Plain,),
+                {"__annotations__": {"extra_id": pg.Col[int]}, "extra_id": pg.pk()},
+                joined=True,
+            ),
+            pg.SchemaLintError,
+            "cannot declare another PK",
+            id="cti-own-pk",
+        ),
+        pytest.param(
+            lambda: type(
+                "BadFkEmpty",
+                (pg.Table,),
+                {
+                    "__annotations__": {"bad_fk_empty_id": pg.Col[int]},
+                    "bad_fk_empty_id": (pk_spec := pg.pk()),
+                    "__constraints__": (pg.ForeignKey(local_refs=(pk_spec,), ref_cols=()),),
+                },
+            ),
+            ValueError,
+            "referenced columns",
+            id="fk-empty-refs",
+        ),
+        pytest.param(
+            lambda: type(
+                "BadFkLen",
+                (pg.Table,),
+                {
+                    "__annotations__": {"bad_fk_len_id": pg.Col[int], "a": pg.Col[int]},
+                    "bad_fk_len_id": (pk_spec := pg.pk()),
+                    "a": (a_spec := pg.col()),
+                    "__constraints__": (
+                        pg.ForeignKey(local_refs=(pk_spec, a_spec), ref_cols=(Plain.plain_id,)),
+                    ),
+                },
+            ),
+            ValueError,
+            "counts must match",
+            id="fk-count-mismatch",
+        ),
+    ],
+)
+def test_cti_and_constraint_lint_errors(
+    decl: Callable[[], Any], exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        decl()
+
+
+def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
+    assert UuidVarA(note="a").uuid_kind_id is UuidKind.A
+    assert UuidVarB(note="b").uuid_kind_id is UuidKind.B
+    uuid_sti_snap = pg.snapshot_from_tables(UuidKindType, UuidSti, UuidVarA, schema="public")
+    assert uuid_sti_snap.tables["uuid_sti"].checks
+
+    class EmptySti(pg.Table, name="empty_sti"):
+        empty_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
+        int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_id)
+
+    class EmptyVar(EmptySti, variant=OtherKind.X):
+        pass
+
+    assert EmptyVar().int_kind_id is OtherKind.X
+    assert (
+        pg.snapshot_from_tables(IntKindType, EmptySti, schema="public").tables["empty_sti"].checks
+    )
+
+    class StrRefPk(pg.Table, name="str_ref_pk", strict_pk=False):
+        k_id: pg.Col[int] = pg.col()
+        a_id: pg.Col[int] = pg.col()
+        __constraints__ = (
+            pg.PrimaryKey("k_id"),
+            pg.Unique(CompositePkParent.a_id, name="uq_col_ref"),
+        )
+
+    assert StrRefPk.k_id.primary_key
+    assert CompositePkParent.a_id.primary_key and CompositePkParent.b_id.primary_key
+
+    plain_five: Any = 5
+
+    class GoodCti(Plain, joined=True):
+        _helper_tag: ClassVar[str] = "ok"
+        score: pg.Col[int] = plain_five
+        created_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+    assert GoodCti.score.default == 5
+
+
+def test_abstract_mixin_diamond_and_private_fields() -> None:
+    class MixA(pg.Table, abstract=True):
+        _private: ClassVar[int] = 1
+        shared: pg.Col[str] = pg.col()
+
+    class MixB(MixA, abstract=True):
+        shared: pg.Col[str] = pg.col(default="override")
+
+    class MixB2(MixA, abstract=True):
+        other_mix: pg.Col[str | None] = pg.col(default=None)
+
+    class MixDiamond(MixB, MixB2, abstract=True):
+        pass
+
+    class MixConcrete(MixDiamond, name="mix_concrete"):
+        mix_concrete_id: pg.Col[int] = pg.pk()
+
+    assert {"mix_concrete_id", "shared", "other_mix"} <= set(MixConcrete.__pg_columns__)
+
+
+@pytest.mark.parametrize(
+    ("action", "exc_cls", "match"),
+    [
+        pytest.param(
+            lambda: _GOOD_STI_ANY(good_type_id=Kind.A, amount=5, doubled=10),
+            ValueError,
+            "generated column",
+            id="assign-generated",
+        ),
+        pytest.param(
+            lambda: _GOOD_STI_ANY(good_type_id=Kind.A),
+            TypeError,
+            "missing required argument",
+            id="missing-required",
+        ),
+        pytest.param(
+            lambda: GoodSti.alias(""),
+            ValueError,
+            "non-empty string",
+            id="empty-alias",
+        ),
+        pytest.param(
+            lambda: pg.Create.of(AbsMixin, tag="x"),
+            TypeError,
+            "abstract mixin",
+            id="create-abstract",
+        ),
+        pytest.param(
+            lambda: pg.Patch.of(AbsMixin),
+            TypeError,
+            "abstract mixin",
+            id="patch-abstract",
+        ),
+        pytest.param(
+            lambda: pg.Create.of(Plain, plain_id=1, label="hi").nonexistent_field,
+            AttributeError,
+            "nonexistent_field",
+            id="create-bad-getattr",
+        ),
+        pytest.param(
+            lambda: pg.Create.of(Plain, plain_id=1, label="hi", bogus=1),
+            AttributeError,
+            "bogus",
+            id="create-unknown-kwarg",
+        ),
+        pytest.param(
+            lambda: pg.Create.of(Plain, plain_id=1, label=None),
+            TypeError,
+            "NOT NULL",
+            id="create-null-for-not-null",
+        ),
+        pytest.param(
+            lambda: pg.Create.of(Plain, plain_id=1).to_model(),
+            TypeError,
+            "missing required",
+            id="create-missing-required",
+        ),
+        pytest.param(
+            lambda: pg.Patch.of(Plain).nonexistent_field,
+            AttributeError,
+            "nonexistent_field",
+            id="patch-bad-getattr",
+        ),
+        pytest.param(
+            lambda: pg.Patch(Plain, bogus=1),
+            AttributeError,
+            "bogus",
+            id="patch-unknown-kwarg",
+        ),
+        pytest.param(
+            lambda: pg.Patch.of(Plain).set(GoodSti.amount, 1),
+            TypeError,
+            "does not belong to",
+            id="patch-wrong-table-col",
+        ),
+        pytest.param(
+            lambda: _PATCH_PLAIN_ANY.set(Plain.label, None),
+            TypeError,
+            "NOT NULL",
+            id="patch-null-for-not-null",
+        ),
+        pytest.param(
+            lambda: TypeAdapter(pg.Create),
+            TypeError,
+            r"Create\[T\]",
+            id="pydantic-unparam-create",
+        ),
+        pytest.param(
+            lambda: TypeAdapter(pg.Patch),
+            TypeError,
+            r"Patch\[T\]",
+            id="pydantic-unparam-patch",
+        ),
+    ],
+)
+def test_model_dto_and_pydantic_guardrails(
+    action: Callable[[], Any], exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        action()
+
+
+def test_pydantic_sti_client_uuid_and_generated_models() -> None:
+    class UuidPkModel(pg.Table, name="uuid_pk_model"):
+        uuid_pk_model_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7(client_generated=True))
+        title: pg.Col[str] = pg.col()
+
+    assert "uuid_pk_model_id" not in pg.Create.of(UuidPkModel, title="ok").to_dict()
+    assert pg.Patch(Plain, label=pg.UNSET).dirty_mask == 0
+    assert pg.Patch(UuidSti, note="ok").to_values() == {"note": "ok"}
+    assert "note" in pg.Create.of(UuidVarA, note="hi").to_dict()
+
+    inst_sti = TypeAdapter(UuidSti).validate_python(
+        {
+            "uuid_sti_id": 1,
+            "uuid_kind_id": UuidKind.A,
+            "note": "n",
+            "extra": "e",
+            "other": None,
+        }
+    )
+    assert isinstance(inst_sti, UuidVarA) and isinstance(UuidVarC(note="x"), UuidVarC)
+
+    class WithGenPyd(pg.Table, name="with_gen_pyd"):
+        with_gen_pyd_id: pg.Col[int] = pg.pk(default=pg.identity())
+        a: pg.Col[int] = pg.col()
+        b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
+
+    g_inst = TypeAdapter(WithGenPyd).validate_python({"with_gen_pyd_id": 1, "a": 5})
+    assert g_inst.a == 5 and g_inst.b is None

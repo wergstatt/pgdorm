@@ -1,0 +1,472 @@
+from collections.abc import Callable
+from datetime import datetime
+from enum import IntEnum
+from typing import Annotated, Any
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.testing import assert_compiles
+
+
+class OtherKind(IntEnum):
+    X = 1
+
+
+class IntKindType(pg.TypeTable, name="int_kind", enum=OtherKind):
+    int_kind_id: pg.Col[OtherKind] = pg.pk()
+
+
+class Parent(pg.Table, name="parent"):
+    parent_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[Annotated[str, pg.MaxLen(length=50)]] = pg.col()
+
+
+class Child(pg.Table, name="child"):
+    child_id: pg.Col[int] = pg.pk(default=pg.identity())
+    parent_id: pg.Col[int] = pg.fk(Parent.parent_id)
+    other_id: pg.Col[int] = pg.col()
+
+
+class WithGen(pg.Table, name="with_gen"):
+    with_gen_id: pg.Col[int] = pg.pk(default=pg.identity())
+    a: pg.Col[int] = pg.col()
+    b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
+
+
+class GoodCti(Parent, joined=True):
+    score: pg.Col[int] = pg.col()
+    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+
+class GenCtiParent(pg.Table, name="gen_cti_parent"):
+    gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
+    x: pg.Col[int] = pg.col()
+    x2: pg.Col[int] = pg.generated("x * 2", mode="virtual")
+
+
+class GenCtiChild(GenCtiParent, joined=True):
+    y: pg.Col[int] = pg.col()
+    y2: pg.Col[int] = pg.generated("y * 2", mode="virtual")
+
+
+class DiscCtiRoot(pg.Table, name="disc_cti_root"):
+    disc_cti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
+    int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_id)
+
+
+class DiscCtiSub(DiscCtiRoot, joined=True, variant=OtherKind.X):
+    val: pg.Col[int] = pg.col()
+
+
+class JoinTarget(pg.Table, name="join_target"):
+    join_target_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+
+class JoinPkCovered(pg.Table, name="join_pk_cov", strict_pk=False):
+    join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+    __constraints__ = (pg.PrimaryKey(join_target_id),)
+
+
+class JoinUqCovered(pg.Table, name="join_uq_cov"):
+    join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
+    join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+    extra_id: pg.Col[int] = pg.col()
+    __constraints__ = (pg.Unique(extra_id), pg.Unique(join_target_id, extra_id))
+
+
+class JoinUnindexed(pg.Table, name="join_unidx"):
+    join_unidx_id: pg.Col[int] = pg.pk(default=pg.identity())
+    join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+    other_col: pg.Col[int] = pg.col()
+
+
+class JoinDoubleRev(pg.Table, name="join_dbl"):
+    join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
+    first_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
+    second_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
+
+
+class Unrelated(pg.Table, name="unrelated"):
+    unrelated_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+
+_CTE_PARENT = pg.cte("c_parent", pg.select(Parent))
+_JT_ALIAS = JoinTarget.alias("jt")
+
+
+@pytest.mark.parametrize(
+    ("stmt", "expected_sql"),
+    [
+        pytest.param(
+            pg.select(Parent),
+            'SELECT "parent_id", "name"\nFROM "parent"',
+            id="simple-select",
+        ),
+        pytest.param(
+            pg.select_expr(pg.lit(OtherKind.X)),
+            "SELECT $1",
+            id="select-expr-enum-lit",
+        ),
+        pytest.param(
+            pg.select_expr(Parent.name),
+            'SELECT "name"',
+            id="select-expr-col",
+        ),
+        pytest.param(
+            pg.select(Parent).columns(pg.lead(Parent.name)),
+            'SELECT LEAD("name")\nFROM "parent"',
+            id="lead-no-offset",
+        ),
+        pytest.param(
+            pg.select(Parent).columns(pg.lead(Parent.name, offset=2)),
+            'SELECT LEAD("name", $1)\nFROM "parent"',
+            id="lead-int4-offset",
+        ),
+        pytest.param(
+            pg.insert_many(WithGen, [WithGen(a=1)]),
+            'INSERT INTO "with_gen" ("a")\n'
+            "SELECT u.c0\n"
+            "FROM unnest($1) WITH ORDINALITY AS u(c0, ord)\n"
+            "ORDER BY u.ord",
+            id="insert-many-skips-generated",
+        ),
+        pytest.param(
+            pg.insert(GenCtiChild).values(GenCtiChild(x=1, y=2)),
+            'WITH "_pgdorm_cti_0" AS (\n'
+            '  INSERT INTO "gen_cti_parent" ("x")\n'
+            "  VALUES ($1)\n"
+            '  RETURNING "gen_cti_parent_id", "x", "x2"\n'
+            ")\n"
+            'INSERT INTO "gen_cti_child" ("gen_cti_parent_id", "y")\n'
+            'SELECT "gen_cti_parent_id", $2\n'
+            'FROM "_pgdorm_cti_0"',
+            id="cti-insert-skips-generated",
+        ),
+        pytest.param(
+            pg.insert(GoodCti).values(GoodCti(name="x", score=9)).returning(GoodCti.name),
+            'WITH "_pgdorm_cti_0" AS (\n'
+            '  INSERT INTO "parent" ("name")\n'
+            "  VALUES ($1)\n"
+            '  RETURNING "parent_id", "name"\n'
+            '), "_pgdorm_cti_1" AS (\n'
+            '  INSERT INTO "good_cti" ("parent_id", "score")\n'
+            '  SELECT "parent_id", $2\n'
+            '  FROM "_pgdorm_cti_0"\n'
+            '  RETURNING "parent_id", "score", "created_at"\n'
+            ")\n"
+            'SELECT "_pgdorm_cti_0"."name"\n'
+            'FROM "_pgdorm_cti_0"\n'
+            'INNER JOIN "_pgdorm_cti_1" USING ("parent_id")',
+            id="cti-insert-returning-parent-col",
+        ),
+        pytest.param(
+            pg.insert_subtype(GoodCti, parent_id=1, score=9),
+            'INSERT INTO "good_cti" ("parent_id", "score")\nVALUES ($1, $2)',
+            id="cti-insert-subtype",
+        ),
+        pytest.param(
+            pg.insert_subtype(GenCtiChild, gen_cti_parent_id=1, y=2),
+            'INSERT INTO "gen_cti_child" ("gen_cti_parent_id", "y")\nVALUES ($1, $2)',
+            id="cti-insert-subtype-skips-generated",
+        ),
+        pytest.param(
+            pg.insert_subtype(DiscCtiSub, disc_cti_root_id=1, val=5),
+            'INSERT INTO "disc_cti_sub" ("disc_cti_root_id", "int_kind_id", "val")\n'
+            "VALUES ($1, $2, $3)",
+            id="cti-insert-subtype-injects-discriminator",
+        ),
+        pytest.param(
+            pg.select(JoinTarget).join(JoinPkCovered),
+            'SELECT "join_target"."join_target_id"\n'
+            'FROM "join_target"\n'
+            'INNER JOIN "join_pk_cov" USING ("join_target_id")',
+            id="join-pk-covered-fk",
+        ),
+        pytest.param(
+            pg.select(JoinTarget).join(JoinUqCovered),
+            'SELECT "join_target"."join_target_id"\n'
+            'FROM "join_target"\n'
+            'INNER JOIN "join_uq_cov" USING ("join_target_id")',
+            id="join-unique-covered-fk",
+        ),
+        pytest.param(
+            pg.select(JoinUqCovered).join(_JT_ALIAS, via=JoinUqCovered.join_target_id),
+            'SELECT "join_uq_cov"."join_uq_cov_id", "join_uq_cov"."join_target_id", '
+            '"join_uq_cov"."extra_id"\n'
+            'FROM "join_uq_cov"\n'
+            'INNER JOIN "join_target" AS "jt" '
+            'ON "join_uq_cov"."join_target_id" = "jt"."join_target_id"',
+            id="join-aliased-via-fk",
+        ),
+        pytest.param(
+            pg.select(Parent).join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), Parent.parent_id),
+            'SELECT "parent"."parent_id", "parent"."name"\n'
+            'FROM "parent"\n'
+            'INNER JOIN "c_parent" ON "c_parent"."parent_id" = "parent"."parent_id"',
+            id="join-cte-from-table",
+        ),
+        pytest.param(
+            pg.select(_CTE_PARENT)
+            .columns(_CTE_PARENT.col("parent_id"))
+            .join_cte(_CTE_PARENT, _CTE_PARENT.col("parent_id"), _CTE_PARENT.col("parent_id")),
+            'SELECT "c_parent"."parent_id"\n'
+            'FROM "c_parent"\n'
+            'INNER JOIN "c_parent" ON "c_parent"."parent_id" = "c_parent"."parent_id"',
+            id="join-cte-from-cte",
+        ),
+    ],
+)
+def test_canonical_query_compilation(stmt: Any, expected_sql: str) -> None:
+    assert_compiles(stmt, expected_sql)
+
+
+_CAST_EXPR = Parent.name.cast("text")
+_BAD_DELETE: Any = pg.delete(Parent).where(Parent.parent_id == 1)
+_WRONG_PATCH: Any = pg.Patch(Child, other_id=1)
+
+
+@pytest.mark.parametrize(
+    ("action", "exc_cls", "match"),
+    [
+        pytest.param(lambda: _CAST_EXPR == None, TypeError, "is_null", id="eq-none"),  # noqa: E711
+        pytest.param(lambda: _CAST_EXPR != None, TypeError, "is_not_null", id="ne-none"),  # noqa: E711
+        pytest.param(
+            lambda: _CAST_EXPR.filter(Parent.name == "a"),
+            TypeError,
+            "aggregate",
+            id="filter-non-agg",
+        ),
+        pytest.param(lambda: _CAST_EXPR.over(), TypeError, "window", id="over-non-win"),
+        pytest.param(lambda: _CAST_EXPR.asc(), TypeError, "alias", id="asc-unaliased"),
+        pytest.param(lambda: _CAST_EXPR.desc(), TypeError, "alias", id="desc-unaliased"),
+        pytest.param(
+            lambda: pg.tuple_(Parent.parent_id, Parent.name) == (1,),
+            ValueError,
+            "arity mismatch",
+            id="tuple-arity",
+        ),
+        pytest.param(
+            lambda: pg.with_(pg.cte("c", pg.select(Parent)), query=_BAD_DELETE),
+            TypeError,
+            "SELECT or SetOp",
+            id="with-dml-query",
+        ),
+        pytest.param(
+            lambda: pg.select(Parent).for_update(nowait=True, skip_locked=True),
+            ValueError,
+            "nowait=True and skip_locked=True",
+            id="lock-nowait-skip-locked",
+        ),
+        pytest.param(
+            lambda: pg.select(Parent).allow_seq_scan(reason=""),
+            ValueError,
+            "non-empty reason",
+            id="empty-seq-scan-reason",
+        ),
+        pytest.param(
+            lambda: pg.delete(Parent).allow_full_table(reason=""),
+            ValueError,
+            "non-empty reason",
+            id="empty-delete-reason",
+        ),
+        pytest.param(
+            lambda: pg.update(Parent).allow_full_table(reason=""),
+            ValueError,
+            "non-empty reason",
+            id="empty-update-reason",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.insert(Parent)),
+            ValueError,
+            r"no \.values",
+            id="insert-no-values",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.insert_many(Parent, [])),
+            ValueError,
+            "at least 1 row",
+            id="insert-many-empty",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.update(Parent).where(Parent.parent_id == 1)),
+            ValueError,
+            r"at least one \.set",
+            id="update-no-set",
+        ),
+        pytest.param(
+            lambda: pg.update(Parent).patch(_WRONG_PATCH),
+            TypeError,
+            "Cannot apply Patch",
+            id="update-wrong-patch",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.merge(Parent)),
+            ValueError,
+            r"requires \.using",
+            id="merge-no-using",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.merge(Parent).using(Child)),
+            ValueError,
+            r"requires \.on",
+            id="merge-no-on",
+        ),
+        pytest.param(
+            lambda: pg.insert_subtype(Parent, name="x"),
+            ValueError,
+            "not a joined=True CTI subtype",
+            id="insert-subtype-non-cti",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.insert(GoodCti)),
+            ValueError,
+            r"no \.values",
+            id="cti-insert-no-values",
+        ),
+        pytest.param(
+            lambda: pg.compile(
+                pg.insert(GoodCti).values(GoodCti(name="x", score=1)).on_conflict_do_nothing()
+            ),
+            ValueError,
+            "ON CONFLICT",
+            id="cti-insert-on-conflict",
+        ),
+        pytest.param(
+            lambda: pg.compile(
+                pg.insert(GoodCti)
+                .values(GoodCti(name="x", score=1))
+                .returning(pg.old(GoodCti.name))
+            ),
+            ValueError,
+            "OLD",
+            id="cti-insert-returning-old",
+        ),
+        pytest.param(
+            lambda: pg.insert_subtype(GoodCti, name="parent_col"),
+            AttributeError,
+            "Unknown or parent-owned",
+            id="cti-insert-subtype-parent-col",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.insert_subtype(GoodCti, parent_id=1)),
+            TypeError,
+            "missing required",
+            id="cti-insert-subtype-missing-col",
+        ),
+        pytest.param(
+            lambda: pg.compile(
+                pg.update(GoodCti)
+                .set(score=10)
+                .where(GoodCti.parent_id == 1)
+                .returning(GoodCti.name)
+            ),
+            ValueError,
+            "RETURNING cannot include parent",
+            id="cti-update-returning-parent",
+        ),
+    ],
+)
+def test_expr_and_statement_guardrails(
+    action: Callable[[], Any], exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        action()
+
+
+_BAD_CTE_AS_TBL: Any = _CTE_PARENT
+_BAD_TBL_AS_CTE: Any = Parent
+
+
+@pytest.mark.parametrize(
+    ("action", "exc_cls", "match"),
+    [
+        pytest.param(
+            lambda: pg.select(Child).join(Parent, via=(Child.parent_id, Parent.parent_id)),
+            pg.JoinLintError,
+            "single table",
+            id="via-multi-table",
+        ),
+        pytest.param(
+            lambda: pg.select(Child).join(Parent, via=()),
+            TypeError,
+            "Col or non-empty tuple",
+            id="via-empty-tuple",
+        ),
+        pytest.param(
+            lambda: pg.select(Child).join(Parent, via=Child.other_id),
+            pg.JoinLintError,
+            "No foreign key matching",
+            id="via-non-fk-col",
+        ),
+        pytest.param(
+            lambda: pg.select(JoinUnindexed).join(_JT_ALIAS, via=JoinUnindexed.other_col),
+            pg.JoinLintError,
+            "No foreign key matching",
+            id="aliased-non-fk-rejected",
+        ),
+        pytest.param(
+            lambda: pg.select(JoinPkCovered).join(
+                _JT_ALIAS, via=JoinPkCovered.join_target_id, require_using=True
+            ),
+            pg.JoinLintError,
+            "cannot use USING",
+            id="aliased-require-using",
+        ),
+        pytest.param(
+            lambda: pg.compile(pg.select(JoinTarget).join(JoinUnindexed)),
+            pg.JoinLintError,
+            "unindexed FK",
+            id="unindexed-fk-lint",
+        ),
+        pytest.param(
+            lambda: pg.select(JoinTarget).join(JoinDoubleRev),
+            pg.JoinLintError,
+            "ambiguous join",
+            id="ambiguous-reverse-fk",
+        ),
+        pytest.param(
+            lambda: pg.select(JoinTarget).join(Unrelated),
+            pg.JoinLintError,
+            "No foreign key relationship",
+            id="unrelated-tables",
+        ),
+        pytest.param(
+            lambda: pg.select(Parent).join(_BAD_CTE_AS_TBL),
+            TypeError,
+            "join_cte",
+            id="join-rejects-cte",
+        ),
+        pytest.param(
+            lambda: pg.select(Parent).join_cte(_BAD_TBL_AS_CTE, Parent.parent_id, Parent.parent_id),
+            TypeError,
+            "Cte or CteRef",
+            id="join-cte-rejects-table",
+        ),
+        pytest.param(
+            lambda: pg.select(Parent).join_cte(
+                _CTE_PARENT, pg.lit(1), _CTE_PARENT.col("parent_id")
+            ),
+            TypeError,
+            "Unsupported left join column",
+            id="join-cte-bad-left",
+        ),
+        pytest.param(
+            lambda: pg.select(Parent).join_cte(_CTE_PARENT, Parent.parent_id, pg.lit(1)),
+            TypeError,
+            "Unsupported right join column",
+            id="join-cte-bad-right",
+        ),
+        pytest.param(
+            lambda: pg.select(_CTE_PARENT).join(Parent),
+            TypeError,
+            "Cannot join a Table",
+            id="select-cte-join-table",
+        ),
+    ],
+)
+def test_join_and_cte_guardrails(
+    action: Callable[[], Any], exc_cls: type[Exception], match: str
+) -> None:
+    with pytest.raises(exc_cls, match=match):
+        action()
