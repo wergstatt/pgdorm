@@ -30,6 +30,7 @@ from pgdorm.migrate._ops import (
     SetNotNull,
     SyncTypeTable,
     ValidateConstraint,
+    op_target_table,
 )
 
 
@@ -296,7 +297,7 @@ def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
         items.append(
             DriftItem(
                 kind=op.op_kind,
-                table=op.target_table or "",
+                table=op_target_table(op) or "",
                 detail=f"Live DB differs from last recorded snapshot ({op.op_kind})",
             )
         )
