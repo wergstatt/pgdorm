@@ -97,10 +97,6 @@ async def test_listen_async_iterator_and_dynamic_channel_subscribe(
     if pg_info.pgbouncer:
         return
 
-    with pytest.raises(ValueError, match="at least one channel"):
-        async with pg_db.listen():
-            pass
-
     ch1 = f"stream_a_{pg_db.schema}"
     ch2 = f"stream_b_{pg_db.schema}"
     async with pg_db.listen(ch1) as listener:

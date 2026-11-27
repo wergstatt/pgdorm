@@ -148,13 +148,11 @@ class WithQuery:
         return replace(self, _tag=op_name)
 
 
-def with_(*ctes: Cte, query: Select[Any] | SetOp) -> WithQuery:
+def with_(first: Cte, *rest: Cte, query: Select[Any] | SetOp) -> WithQuery:
     """Attach one or more SELECT-only CTEs to a main SELECT or SetOp query."""
-    if not ctes:
-        raise ValueError("pg.with_(...) requires at least one CTE")
     if not isinstance(query, (Select, SetOp)):
         raise TypeError("pg.with_(..., query=...) only accepts SELECT or SetOp queries")
-    return WithQuery(_ctes=tuple(ctes), _main=query)
+    return WithQuery(_ctes=(first, *rest), _main=query)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -3,19 +3,29 @@ from typing import Any, Self, cast, get_args
 from pgdorm.schema._columns import Col
 from pgdorm.schema._pydantic import build_create_core_schema, build_patch_core_schema
 from pgdorm.schema._table import Table
-from pgdorm.schema._types import UNSET, UnsetType
+from pgdorm.schema._types import (
+    UNSET,
+    DiscriminatedRootInfo,
+    UnsetType,
+    fixed_variant,
+)
 
 
-def _discriminator_col(target: type[Table]) -> str | None:
-    if target.__pg_sti_root__ is not None:
-        return target.__pg_sti_root__.__pg_discriminator_col__
-    return target.__pg_discriminator_col__
+def _discriminator_info(target: type[Table]) -> tuple[str | None, bool]:
+    """Return `(discriminator_col, is_fixed_variant)` for a Table."""
+    inh = target.__pg_inheritance__
+    fv = fixed_variant(inh)
+    if fv is not None:
+        return (fv[0], True)
+    if isinstance(inh, DiscriminatedRootInfo):
+        return (inh.discriminator_col, False)
+    return (None, False)
 
 
 def _compute_create_fields(target: type[Table]) -> tuple[str, ...]:
     if target.__pg_abstract__:
         raise TypeError(f"Cannot build Create[...] for abstract mixin {target.__name__!r}")
-    disc_col = _discriminator_col(target)
+    disc_col, is_variant = _discriminator_info(target)
     fields: list[str] = []
     for name in target.__pg_column_order__:
         c = target.__pg_columns__[name]
@@ -23,7 +33,7 @@ def _compute_create_fields(target: type[Table]) -> tuple[str, ...]:
             continue
         if c.primary_key and (c.default_sql is not None or c.default_factory is not None):
             continue
-        if target.__pg_variant__ is not None and name == disc_col:
+        if is_variant and name == disc_col:
             continue
         fields.append(name)
     return tuple(fields)
@@ -32,7 +42,7 @@ def _compute_create_fields(target: type[Table]) -> tuple[str, ...]:
 def _compute_patch_fields(target: type[Table]) -> tuple[str, ...]:
     if target.__pg_abstract__:
         raise TypeError(f"Cannot build Patch[...] for abstract mixin {target.__name__!r}")
-    disc_col = _discriminator_col(target)
+    disc_col, _ = _discriminator_info(target)
     fields: list[str] = []
     for name in target.__pg_column_order__:
         c = target.__pg_columns__[name]

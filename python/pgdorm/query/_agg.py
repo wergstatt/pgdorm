@@ -46,10 +46,9 @@ def cast(value: Col[Any] | Expr | Any, pg_type: str) -> Expr:
             return make_lit_expr(value).cast(pg_type)
 
 
-def tuple_(*cols: Col[Any]) -> Expr:
+def tuple_(first: Col[Any], second: Col[Any], *rest: Col[Any]) -> Expr:
     """Build a PostgreSQL row-value tuple `(c1, c2)` for index-backed keyset pagination."""
-    if len(cols) < 2:
-        raise ValueError("pg.tuple_(...) requires at least 2 columns")
+    cols = (first, second, *rest)
     return Expr(
         RustExpr.tuple_([c._rust_col() for c in cols]),
         tuple_types=tuple(c.pg_type for c in cols),
@@ -85,30 +84,26 @@ def max(col: Col[Any] | Expr) -> Expr:
     return make_func_expr("MAX", [col], pg_type=pg_ty)
 
 
-def grouping(*cols: Col[Any] | Expr) -> Expr:
-    if not cols:
-        raise ValueError("pg.grouping(...) requires at least 1 column")
-    return make_func_expr("GROUPING", cols, pg_type="int4")
+def grouping(first: Col[Any] | Expr, *rest: Col[Any] | Expr) -> Expr:
+    return make_func_expr("GROUPING", (first, *rest), pg_type="int4")
 
 
-def rollup(*cols: Col[Any] | Expr) -> GroupBySpec:
-    if not cols:
-        raise ValueError("pg.rollup(...) requires at least 1 column")
-    return GroupBySpec(kind="rollup", sets=(tuple(_col_or_expr_to_rust(c) for c in cols),))
+def rollup(first: Col[Any] | Expr, *rest: Col[Any] | Expr) -> GroupBySpec:
+    return GroupBySpec(
+        kind="rollup", sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),)
+    )
 
 
-def cube(*cols: Col[Any] | Expr) -> GroupBySpec:
-    if not cols:
-        raise ValueError("pg.cube(...) requires at least 1 column")
-    return GroupBySpec(kind="cube", sets=(tuple(_col_or_expr_to_rust(c) for c in cols),))
+def cube(first: Col[Any] | Expr, *rest: Col[Any] | Expr) -> GroupBySpec:
+    return GroupBySpec(kind="cube", sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),))
 
 
-def grouping_sets(*sets: Sequence[Col[Any] | Expr]) -> GroupBySpec:
-    if not sets:
-        raise ValueError("pg.grouping_sets(...) requires at least 1 grouping set")
+def grouping_sets(
+    first: Sequence[Col[Any] | Expr], *rest: Sequence[Col[Any] | Expr]
+) -> GroupBySpec:
     return GroupBySpec(
         kind="grouping_sets",
-        sets=tuple(tuple(_col_or_expr_to_rust(c) for c in s) for s in sets),
+        sets=tuple(tuple(_col_or_expr_to_rust(c) for c in s) for s in (first, *rest)),
     )
 
 

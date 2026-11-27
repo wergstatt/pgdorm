@@ -581,10 +581,8 @@ class Pool(_WriteExecutor, ReadPool):
         return ddl.sql
 
     @asynccontextmanager
-    async def listen(self, *channels: str) -> AsyncGenerator[Listener]:
-        if not channels:
-            raise ValueError("listen() requires at least one channel name")
-        rust_listener = await self._rust.listen(list(channels))
+    async def listen(self, channel: str, *extra_channels: str) -> AsyncGenerator[Listener]:
+        rust_listener = await self._rust.listen([channel, *extra_channels])
         listener = Listener(rust_listener)
         try:
             yield listener

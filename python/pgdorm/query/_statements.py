@@ -15,7 +15,17 @@ from pgdorm.query._joins import (
     UsingJoin,
     resolve_join,
 )
-from pgdorm.schema import UNSET, Col, Create, Expr, OrderSpec, Patch, Table, TableRef
+from pgdorm.schema import (
+    UNSET,
+    Col,
+    Create,
+    CtiSubtypeInfo,
+    Expr,
+    OrderSpec,
+    Patch,
+    Table,
+    TableRef,
+)
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
 
@@ -588,18 +598,16 @@ def select(table: type[Table] | CteTarget) -> Select[Any]:
     base_table: type[Table] = cast(type[Table], getattr(table, "__pg_alias_target__", table))
     joins: list[JoinSpec] = []
     cur: type[Table] = base_table
-    while cur.__pg_cti_parent__ is not None:
-        parent = cur.__pg_cti_parent__
-        pk_name = cur.__pg_cti_pk__
-        assert pk_name is not None
+    while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
+        cti_info = cur.__pg_inheritance__
         joins.append(
             JoinSpec(
                 kind="inner",
-                target=TableSource(table=parent),
-                predicate=UsingJoin(cols=(pk_name,)),
+                target=TableSource(table=cti_info.parent),
+                predicate=UsingJoin(cols=(cti_info.pk_name,)),
             )
         )
-        cur = parent
+        cur = cti_info.parent
     return Select(
         _source=TableSource(table=base_table, alias=table_alias),
         _projection=_ALL_TABLE_COLS,
@@ -607,12 +615,10 @@ def select(table: type[Table] | CteTarget) -> Select[Any]:
     )
 
 
-def select_expr(*items: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
+def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
-    if not items:
-        raise ValueError("pg.select_expr(...) requires at least one expression")
     expr_items: list[tuple[Any, str | None]] = []
-    for it in items:
+    for it in (first, *rest):
         match it:
             case Col():
                 expr_items.append((it._rust_col(), None))
@@ -644,7 +650,7 @@ def insert[T: Table](table: type[T]) -> Insert[T, T]:
 
 def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, T]:
     _ensure_writable(table, "INSERT into")
-    if table.__pg_cti_parent__ is None:
+    if not isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
         raise ValueError(f"{table.__name__} is not a joined=True CTI subtype")
     allowed = set(table.__pg_own_columns__)
     unknown = set(values) - allowed

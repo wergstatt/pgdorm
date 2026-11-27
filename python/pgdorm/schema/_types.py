@@ -184,10 +184,8 @@ class ForeignKey:
 class PrimaryKey:
     col_refs: tuple[Any, ...]
 
-    def __init__(self, *cols: Any) -> None:
-        if not cols:
-            raise ValueError("PrimaryKey requires at least one column")
-        object.__setattr__(self, "col_refs", cols)
+    def __init__(self, first: Any, *rest: Any) -> None:
+        object.__setattr__(self, "col_refs", (first, *rest))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -195,10 +193,8 @@ class Unique:
     col_refs: tuple[Any, ...]
     name: str | None = None
 
-    def __init__(self, *cols: Any, name: str | None = None) -> None:
-        if not cols:
-            raise ValueError("Unique requires at least one column")
-        object.__setattr__(self, "col_refs", cols)
+    def __init__(self, first: Any, *rest: Any, name: str | None = None) -> None:
+        object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
 
 
@@ -213,14 +209,13 @@ class Index:
 
     def __init__(
         self,
-        *cols: Any,
+        first: Any,
+        *rest: Any,
         name: str | None = None,
         unique: bool = False,
         where: str | None = None,
     ) -> None:
-        if not cols:
-            raise ValueError("Index requires at least one column")
-        object.__setattr__(self, "col_refs", cols)
+        object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "unique", unique)
         object.__setattr__(self, "where_sql", where)
@@ -231,10 +226,8 @@ class TemporalPrimaryKey:
     col_refs: tuple[Any, ...]
     name: str | None = None
 
-    def __init__(self, *cols: Any, name: str | None = None) -> None:
-        if not cols:
-            raise ValueError("TemporalPrimaryKey requires at least a range column")
-        object.__setattr__(self, "col_refs", cols)
+    def __init__(self, first: Any, *rest: Any, name: str | None = None) -> None:
+        object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
 
 
@@ -243,10 +236,8 @@ class TemporalUnique:
     col_refs: tuple[Any, ...]
     name: str | None = None
 
-    def __init__(self, *cols: Any, name: str | None = None) -> None:
-        if not cols:
-            raise ValueError("TemporalUnique requires at least a range column")
-        object.__setattr__(self, "col_refs", cols)
+    def __init__(self, first: Any, *rest: Any, name: str | None = None) -> None:
+        object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
 
 
@@ -265,6 +256,54 @@ class DiscriminatorSpec:
     ref_column: str
     enum_type: type[Enum]
     pg_type: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlainInheritance:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DiscriminatedRootInfo:
+    discriminator_col: str
+    discriminator_spec: DiscriminatorSpec
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StiVariantInfo:
+    root: type[Any]
+    variant: Enum
+    discriminator_col: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CtiDisjointSpec:
+    variant: Enum
+    discriminator_col: str
+    discriminator_spec: DiscriminatorSpec
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CtiSubtypeInfo:
+    parent: type[Any]
+    pk_name: str
+    disjoint: CtiDisjointSpec | None = None
+
+
+type InheritanceInfo = PlainInheritance | DiscriminatedRootInfo | StiVariantInfo | CtiSubtypeInfo
+
+PLAIN_INHERITANCE = PlainInheritance()
+
+
+def fixed_variant(info: InheritanceInfo) -> tuple[str, Enum] | None:
+    """Return `(discriminator_col, variant)` if this table fixes a single variant."""
+    match info:
+        case StiVariantInfo(discriminator_col=d, variant=v):
+            return (d, v)
+        case CtiSubtypeInfo(disjoint=CtiDisjointSpec(discriminator_col=d, variant=v)):
+            return (d, v)
+        case _:
+            return None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

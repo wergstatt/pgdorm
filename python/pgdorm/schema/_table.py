@@ -27,8 +27,12 @@ from pgdorm.schema._rules import (
 )
 from pgdorm.schema._types import (
     _UNSET,
+    PLAIN_INHERITANCE,
     ColumnIrSpec,
-    DiscriminatorSpec,
+    CtiDisjointSpec,
+    CtiSubtypeInfo,
+    DiscriminatedRootInfo,
+    InheritanceInfo,
     PartitionBy,
     ResolvedCheck,
     ResolvedForeignKey,
@@ -36,8 +40,10 @@ from pgdorm.schema._types import (
     ResolvedTemporal,
     ResolvedUnique,
     SchemaLintError,
+    StiVariantInfo,
     TableIrSpec,
     _FieldSpec,
+    fixed_variant,
     resolve_pg_type,
 )
 
@@ -108,15 +114,10 @@ class Table(metaclass=TableMeta):
     __pg_type_seeds__: ClassVar[tuple[tuple[Enum, str], ...]] = ()
     __pg_mixin_specs__: ClassVar[dict[str, tuple[Any, _FieldSpec]]] = {}
     __pg_mixin_order__: ClassVar[tuple[str, ...]] = ()
-    __pg_discriminator_col__: ClassVar[str | None] = None
-    __pg_discriminator_spec__: ClassVar[DiscriminatorSpec | None] = None
-    __pg_sti_root__: ClassVar[type[Table] | None] = None
-    __pg_variant__: ClassVar[Enum | None] = None
+    __pg_inheritance__: ClassVar[InheritanceInfo] = PLAIN_INHERITANCE
     __pg_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_variant_own_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
-    __pg_cti_parent__: ClassVar[type[Table] | None] = None
-    __pg_cti_pk__: ClassVar[str | None] = None
     __pg_cti_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
@@ -154,16 +155,11 @@ class Table(metaclass=TableMeta):
         cls.__pg_type_enum__ = None
         cls.__pg_type_seeds__ = ()
         cls.__pg_partition_by__ = partition_by
+        cls.__pg_inheritance__ = PLAIN_INHERITANCE
         cls.__pg_variants__ = {}
         cls.__pg_variant_own_cols__ = {}
         cls.__pg_variant_required_cols__ = {}
-        cls.__pg_cti_parent__ = None
-        cls.__pg_cti_pk__ = None
         cls.__pg_cti_variants__ = {}
-        cls.__pg_variant__ = None
-        cls.__pg_sti_root__ = None
-        cls.__pg_discriminator_col__ = None
-        cls.__pg_discriminator_spec__ = None
         cls.__pg_resolved_checks__ = []
 
         all_hints = get_type_hints(cls, include_extras=True)
@@ -210,14 +206,19 @@ class Table(metaclass=TableMeta):
                 "`variant=<EnumMember>` for Single-Table Inheritance."
             )
 
-        sti_root = cls._find_sti_root(variant) if variant is not None else None
+        sti_found = cls._find_sti_root(variant) if variant is not None else None
+        sti_root: type[Table] | None = None
         validated_variant: Enum | None = None
-        if sti_root is not None:
+        if sti_found is not None:
+            sti_root, sti_disc_info = sti_found
             validated_variant = validate_variant_member(
-                cls.__name__, variant, sti_root, sti_root.__pg_variants__
+                cls.__name__, variant, sti_disc_info.discriminator_spec, sti_root.__pg_variants__
             )
-            cls.__pg_variant__ = validated_variant
-            cls.__pg_sti_root__ = sti_root
+            cls.__pg_inheritance__ = StiVariantInfo(
+                root=sti_root,
+                variant=validated_variant,
+                discriminator_col=sti_disc_info.discriminator_col,
+            )
             cls.__pg_schema__ = sti_root.__pg_schema__
             cls.__pg_table__ = sti_root.__pg_table__
             cls.__pg_temp_mode__ = sti_root.__pg_temp_mode__
@@ -262,9 +263,10 @@ class Table(metaclass=TableMeta):
                     cls.__name__, field_name, resolved, spec.discriminator
                 )
                 py_ty = enum_ty
-                cls.__pg_discriminator_col__ = field_name
-                cls.__pg_discriminator_spec__ = spec.discriminator
-                cls.__pg_sti_root__ = cls
+                cls.__pg_inheritance__ = DiscriminatedRootInfo(
+                    discriminator_col=field_name,
+                    discriminator_spec=spec.discriminator,
+                )
             descriptor: Col[Any] = Col(
                 name=field_name,
                 pg_type=pg_ty,
@@ -390,12 +392,16 @@ class Table(metaclass=TableMeta):
         cls.__pg_mixin_order__ = tuple(mixin_order)
 
     @classmethod
-    def _find_sti_root(cls, variant: Any) -> type[Table]:
+    def _find_sti_root(cls, variant: Any) -> tuple[type[Table], DiscriminatedRootInfo]:
         for base in cls.__mro__[1:]:
             if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
-                root = base.__pg_sti_root__ or base
-                if root.__pg_discriminator_col__ is not None:
-                    return root
+                root: type[Table] = (
+                    base.__pg_inheritance__.root
+                    if isinstance(base.__pg_inheritance__, StiVariantInfo)
+                    else base
+                )
+                if isinstance(root.__pg_inheritance__, DiscriminatedRootInfo):
+                    return root, root.__pg_inheritance__
         raise SchemaLintError(
             f"{cls.__name__}(variant={variant!r}) must inherit from a Table "
             "declaring a TypeTable-backed `pg.discriminator(...)` column"
@@ -403,14 +409,9 @@ class Table(metaclass=TableMeta):
 
     def __init__(self, **kwargs: Any) -> None:
         cls = type(self)
-        if cls.__pg_variant__ is not None:
-            disc = (
-                cls.__pg_sti_root__.__pg_discriminator_col__
-                if cls.__pg_sti_root__ is not None
-                else cls.__pg_discriminator_col__
-            )
-            if disc is not None and disc not in kwargs:
-                kwargs[disc] = cls.__pg_variant__
+        fv = fixed_variant(cls.__pg_inheritance__)
+        if fv is not None and fv[0] not in kwargs:
+            kwargs[fv[0]] = fv[1]
         for name in self.__pg_column_order__:
             c = self.__pg_columns__[name]
             if name in kwargs:
@@ -439,6 +440,14 @@ class Table(metaclass=TableMeta):
             raise SchemaLintError(
                 f"Cannot emit DDL for read_only=True table {cls.__name__!r} ({cls.__pg_table__!r})"
             )
+        disc_col: str | None = None
+        match cls.__pg_inheritance__:
+            case DiscriminatedRootInfo(discriminator_col=d):
+                disc_col = d
+            case CtiSubtypeInfo(disjoint=CtiDisjointSpec(discriminator_col=d)):
+                disc_col = d
+            case _:
+                pass
         cols_spec = tuple(
             ColumnIrSpec(
                 name=c.name,
@@ -447,7 +456,7 @@ class Table(metaclass=TableMeta):
                 primary_key=c.primary_key,
                 unique=c.unique,
                 identity=c.identity,
-                is_discriminator=c.name == cls.__pg_discriminator_col__,
+                is_discriminator=c.name == disc_col,
                 default_sql=c.default_sql,
                 generated=c.generated,
             )
