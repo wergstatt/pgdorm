@@ -2,10 +2,10 @@
 
 use pgdorm_compiler::{
     compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_merge,
-    compile_raw, compile_select, compile_update, CompiledQuery, DeleteStmt, InsertManyStmt,
-    InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode, MergeAction,
-    MergeClause, MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy,
-    ReturningItem, SelectColumn, SelectStmt, UpdateStmt,
+    compile_raw, compile_select, compile_update, CompiledQuery, DeleteStmt, GroupByItem,
+    InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode,
+    MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy,
+    ReturningItem, RowLock, RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
@@ -23,9 +23,12 @@ type PyJoinSpec = (
     String,
     Option<String>,
     String,
+    Option<String>,
     Option<Vec<String>>,
     Option<Vec<(String, String, String, String)>>,
 );
+type PyGroupBySpec = (String, Vec<Vec<PyExpr>>);
+type PyRowLockSpec = (String, Vec<String>, String);
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
 #[derive(Clone)]
@@ -119,7 +122,7 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None))]
+    #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None, table_alias=None, select_exprs=None, group_by=None, having=None, qualify=None, for_lock=None))]
     #[allow(clippy::too_many_arguments)]
     fn compile_select(
         schema: Option<String>,
@@ -130,13 +133,31 @@ impl PyCompiledQuery {
         order_by: Option<Vec<PyOrderBySpec>>,
         limit: Option<i64>,
         tag: Option<String>,
+        table_alias: Option<String>,
+        select_exprs: Option<Vec<(PyExpr, Option<String>)>>,
+        group_by: Option<Vec<PyGroupBySpec>>,
+        having: Option<PyExpr>,
+        qualify: Option<PyExpr>,
+        for_lock: Option<PyRowLockSpec>,
     ) -> PyResult<Self> {
-        let cols = columns
-            .into_iter()
-            .map(|(t, name)| SelectColumn { table: t, name })
-            .collect();
+        let items: Vec<SelectItem> = if let Some(exprs) = select_exprs {
+            exprs
+                .into_iter()
+                .map(|(e, alias)| SelectItem::Expr {
+                    expr: e.inner,
+                    alias,
+                })
+                .collect()
+        } else {
+            columns
+                .into_iter()
+                .map(|(t, name)| SelectItem::Column(SelectColumn { table: t, name }))
+                .collect()
+        };
         let mut join_clauses = Vec::new();
-        for (kind_str, j_schema, j_table, using_cols, on_pairs) in joins.unwrap_or_default() {
+        for (kind_str, j_schema, j_table, j_alias, using_cols, on_pairs) in
+            joins.unwrap_or_default()
+        {
             let kind = match kind_str.as_str() {
                 "inner" => JoinKind::Inner,
                 "left" => JoinKind::Left,
@@ -155,9 +176,73 @@ impl PyCompiledQuery {
                 kind,
                 schema: j_schema,
                 table: j_table,
+                alias: j_alias,
                 condition,
             });
         }
+        let mut group_items = Vec::new();
+        for (kind, sets) in group_by.unwrap_or_default() {
+            match kind.as_str() {
+                "expr" => {
+                    for s in sets {
+                        for e in s {
+                            group_items.push(GroupByItem::Expr(e.inner));
+                        }
+                    }
+                }
+                "rollup" => {
+                    let exprs = sets.into_iter().flatten().map(|e| e.inner).collect();
+                    group_items.push(GroupByItem::Rollup(exprs));
+                }
+                "cube" => {
+                    let exprs = sets.into_iter().flatten().map(|e| e.inner).collect();
+                    group_items.push(GroupByItem::Cube(exprs));
+                }
+                "grouping_sets" => {
+                    let gsets = sets
+                        .into_iter()
+                        .map(|s| s.into_iter().map(|e| e.inner).collect())
+                        .collect();
+                    group_items.push(GroupByItem::GroupingSets(gsets));
+                }
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "unknown group_by kind: {other}"
+                    )))
+                }
+            }
+        }
+        let parsed_lock = match for_lock {
+            None => None,
+            Some((mode_str, of_tables, wait_str)) => {
+                let mode = match mode_str.as_str() {
+                    "update" => LockMode::ForUpdate,
+                    "no_key_update" => LockMode::ForNoKeyUpdate,
+                    "share" => LockMode::ForShare,
+                    "key_share" => LockMode::ForKeyShare,
+                    other => {
+                        return Err(PyValueError::new_err(format!(
+                            "unknown row lock mode: {other}"
+                        )))
+                    }
+                };
+                let wait = match wait_str.as_str() {
+                    "wait" => RowLockWait::Wait,
+                    "nowait" => RowLockWait::Nowait,
+                    "skip_locked" => RowLockWait::SkipLocked,
+                    other => {
+                        return Err(PyValueError::new_err(format!(
+                            "unknown row lock wait policy: {other}"
+                        )))
+                    }
+                };
+                Some(RowLock {
+                    mode,
+                    of_tables,
+                    wait,
+                })
+            }
+        };
         let order_specs = order_by
             .unwrap_or_default()
             .into_iter()
@@ -172,11 +257,16 @@ impl PyCompiledQuery {
             inner: compile_select(&SelectStmt {
                 schema,
                 table,
-                columns: cols,
+                table_alias,
+                items,
                 joins: join_clauses,
                 filter: filter.map(|e| e.inner),
+                group_by: group_items,
+                having: having.map(|e| e.inner),
+                qualify: qualify.map(|e| e.inner),
                 order_by: order_specs,
                 limit,
+                for_lock: parsed_lock,
                 tag,
             }),
         })

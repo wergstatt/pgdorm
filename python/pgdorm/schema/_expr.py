@@ -1,6 +1,32 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from enum import Enum
+from typing import Any
+from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
+
+
+def _infer_scalar_pg_type(value: Any) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, Enum):
+        return _infer_scalar_pg_type(value.value)
+    if isinstance(value, int):
+        return "int8"
+    if isinstance(value, float):
+        return "float8"
+    if isinstance(value, Decimal):
+        return "numeric"
+    if isinstance(value, UUID):
+        return "uuid"
+    if isinstance(value, datetime):
+        return "timestamptz"
+    if isinstance(value, (bytes, bytearray)):
+        return "bytea"
+    return "text"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -11,11 +37,158 @@ class OrderSpec:
     table: str | None = None
 
 
-class Expr:
-    __slots__ = ("_rust",)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _FuncCallSpec:
+    name: str
+    args: tuple[RustExpr, ...]
+    distinct: bool = False
+    filter_expr: RustExpr | None = None
+    null_treatment: str | None = None
+    partition_by: tuple[RustExpr, ...] | None = None
+    order_by: tuple[OrderSpec, ...] | None = None
+    frame: str | None = None
 
-    def __init__(self, rust_expr: RustExpr) -> None:
+    def to_rust(self) -> RustExpr:
+        order_tuples = (
+            [(o.table, o.column, o.descending, o.nulls_last) for o in self.order_by]
+            if self.order_by is not None
+            else None
+        )
+        part_list = list(self.partition_by) if self.partition_by is not None else None
+        return RustExpr.func(
+            self.name,
+            list(self.args),
+            distinct=self.distinct,
+            filter=self.filter_expr,
+            null_treatment=self.null_treatment,
+            partition_by=part_list,
+            order_by=order_tuples,
+            frame=self.frame,
+        )
+
+
+def make_func_expr(
+    name: str,
+    args: Sequence[Any],
+    *,
+    pg_type: str | None = None,
+    distinct: bool = False,
+    null_treatment: str | None = None,
+) -> Expr:
+    spec = _FuncCallSpec(
+        name=name,
+        args=tuple(_to_rust_arg(a) for a in args),
+        distinct=distinct,
+        null_treatment=null_treatment,
+    )
+    return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
+
+
+def _to_rust_arg(item: Any) -> RustExpr:
+    if isinstance(item, Expr):
+        return item._rust
+    if hasattr(item, "_rust_col"):
+        return item._rust_col()
+    return RustExpr.param(item, _infer_scalar_pg_type(item))
+
+
+class Expr:
+    __slots__ = ("_alias", "_func", "_pg_type", "_rust", "_tuple_types")
+
+    def __init__(
+        self,
+        rust_expr: RustExpr,
+        *,
+        pg_type: str | None = None,
+        alias: str | None = None,
+        tuple_types: tuple[str, ...] | None = None,
+        func: _FuncCallSpec | None = None,
+    ) -> None:
         self._rust = rust_expr
+        self._pg_type = pg_type
+        self._alias = alias
+        self._tuple_types = tuple_types
+        self._func = func
+
+    def _cmp_lhs(self) -> RustExpr:
+        # When an aliased expression (e.g. `rn = pg.row_number().over(...).alias("rn")`) is
+        # compared inside `.qualify(rn <= 2)`, reference its projected output alias cleanly.
+        if self._alias is not None:
+            return RustExpr.column(self._alias, None)
+        return self._rust
+
+    def _coerce_rhs(self, other: Any) -> RustExpr:
+        if isinstance(other, Expr):
+            return other._cmp_lhs()
+        if hasattr(other, "_rust_col"):
+            return other._rust_col()
+        if self._tuple_types is not None and isinstance(other, tuple):
+            if len(other) != len(self._tuple_types):
+                raise ValueError(
+                    f"Tuple comparison arity mismatch: expected {len(self._tuple_types)} "
+                    f"values, got {len(other)}"
+                )
+            items = [
+                RustExpr.param(val, ty) for val, ty in zip(other, self._tuple_types, strict=True)
+            ]
+            return RustExpr.tuple_(items)
+        pg_ty = self._pg_type or _infer_scalar_pg_type(other)
+        return RustExpr.param(other, pg_ty)
+
+    def alias(self, name: str) -> Expr:
+        return Expr(
+            self._rust,
+            pg_type=self._pg_type,
+            alias=name,
+            tuple_types=self._tuple_types,
+            func=self._func,
+        )
+
+    def filter(self, predicate: Expr) -> Expr:
+        if self._func is None:
+            raise TypeError("`.filter(...)` can only be applied to aggregate expressions")
+        spec = _FuncCallSpec(
+            name=self._func.name,
+            args=self._func.args,
+            distinct=self._func.distinct,
+            filter_expr=predicate._rust,
+            null_treatment=self._func.null_treatment,
+            partition_by=self._func.partition_by,
+            order_by=self._func.order_by,
+            frame=self._func.frame,
+        )
+        return Expr(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
+
+    def over(
+        self,
+        *,
+        partition_by: Sequence[Any] = (),
+        order_by: Sequence[OrderSpec] = (),
+        frame: str | None = None,
+    ) -> Expr:
+        if self._func is None:
+            raise TypeError("`.over(...)` can only be applied to aggregate or window functions")
+        spec = _FuncCallSpec(
+            name=self._func.name,
+            args=self._func.args,
+            distinct=self._func.distinct,
+            filter_expr=self._func.filter_expr,
+            null_treatment=self._func.null_treatment,
+            partition_by=tuple(_to_rust_arg(p) for p in partition_by),
+            order_by=tuple(order_by),
+            frame=frame,
+        )
+        return Expr(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
+
+    def asc(self, *, nulls_last: bool = False) -> OrderSpec:
+        if self._alias is None:
+            raise TypeError("Call `.alias('name')` before ordering by a computed expression")
+        return OrderSpec(column=self._alias, descending=False, nulls_last=nulls_last, table=None)
+
+    def desc(self, *, nulls_last: bool = False) -> OrderSpec:
+        if self._alias is None:
+            raise TypeError("Call `.alias('name')` before ordering by a computed expression")
+        return OrderSpec(column=self._alias, descending=True, nulls_last=nulls_last, table=None)
 
     def __and__(self, other: Expr) -> Expr:
         return Expr(RustExpr.binary(self._rust, "AND", other._rust))
@@ -25,3 +198,45 @@ class Expr:
 
     def __invert__(self) -> Expr:
         return Expr(RustExpr.not_(self._rust))
+
+    def __eq__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+        if other is None:
+            raise TypeError(
+                "Comparing Expr == None is forbidden; "
+                "use `.is_null()` or `.is_not_distinct_from(val)`."
+            )
+        return Expr(RustExpr.binary(self._cmp_lhs(), "=", self._coerce_rhs(other)))
+
+    def __ne__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+        if other is None:
+            raise TypeError(
+                "Comparing Expr != None is forbidden; "
+                "use `.is_not_null()` or `.is_distinct_from(val)`."
+            )
+        return Expr(RustExpr.binary(self._cmp_lhs(), "<>", self._coerce_rhs(other)))
+
+    def __lt__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), "<", self._coerce_rhs(other)))
+
+    def __le__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), "<=", self._coerce_rhs(other)))
+
+    def __gt__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), ">", self._coerce_rhs(other)))
+
+    def __ge__(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), ">=", self._coerce_rhs(other)))
+
+    def is_null(self) -> Expr:
+        return Expr(RustExpr.is_null(self._cmp_lhs()))
+
+    def is_not_null(self) -> Expr:
+        return Expr(RustExpr.is_not_null(self._cmp_lhs()))
+
+    def is_distinct_from(self, other: Any) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), "IS DISTINCT FROM", self._coerce_rhs(other)))
+
+    def is_not_distinct_from(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._cmp_lhs(), "IS NOT DISTINCT FROM", self._coerce_rhs(other))
+        )

@@ -1,11 +1,13 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
-use pgdorm_compiler::{BinOp, Expr};
+use pgdorm_compiler::{BinOp, Expr, NullTreatment, OrderBy, WindowSpec};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::convert::{parse_pg_type, py_to_value};
+
+type PyOrderSpec = (Option<String>, String, bool, bool);
 
 #[pyclass(name = "RustExpr", frozen, from_py_object)]
 #[derive(Clone)]
@@ -96,5 +98,74 @@ impl PyExpr {
         Self {
             inner: Expr::Not(Box::new(inner.inner.clone())),
         }
+    }
+
+    #[staticmethod]
+    fn star() -> Self {
+        Self { inner: Expr::Star }
+    }
+
+    #[staticmethod]
+    fn tuple_(items: Vec<PyExpr>) -> Self {
+        Self {
+            inner: Expr::Tuple(items.into_iter().map(|e| e.inner).collect()),
+        }
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (name, args, distinct=false, filter=None, null_treatment=None, partition_by=None, order_by=None, frame=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn func(
+        name: String,
+        args: Vec<PyExpr>,
+        distinct: bool,
+        filter: Option<PyExpr>,
+        null_treatment: Option<String>,
+        partition_by: Option<Vec<PyExpr>>,
+        order_by: Option<Vec<PyOrderSpec>>,
+        frame: Option<String>,
+    ) -> PyResult<Self> {
+        let nt = match null_treatment.as_deref() {
+            None => None,
+            Some("ignore") => Some(NullTreatment::IgnoreNulls),
+            Some("respect") => Some(NullTreatment::RespectNulls),
+            Some(other) => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown null_treatment {other:?}: expected 'ignore' or 'respect'"
+                )))
+            }
+        };
+        let over = if partition_by.is_some() || order_by.is_some() || frame.is_some() {
+            Some(WindowSpec {
+                partition_by: partition_by
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|e| e.inner)
+                    .collect(),
+                order_by: order_by
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(table, column, descending, nulls_last)| OrderBy {
+                        table,
+                        column,
+                        descending,
+                        nulls_last,
+                    })
+                    .collect(),
+                frame,
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            inner: Expr::Func {
+                name,
+                args: args.into_iter().map(|e| e.inner).collect(),
+                distinct,
+                filter: filter.map(|f| Box::new(f.inner)),
+                null_treatment: nt,
+                over,
+            },
+        })
     }
 }

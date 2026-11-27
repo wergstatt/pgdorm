@@ -1,7 +1,16 @@
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Any, ClassVar, Literal, dataclass_transform, get_origin, get_type_hints
+from typing import (
+    Any,
+    ClassVar,
+    Literal,
+    Self,
+    cast,
+    dataclass_transform,
+    get_origin,
+    get_type_hints,
+)
 
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.schema._columns import Col, col, discriminator, fk, generated, pk
@@ -453,6 +462,13 @@ class Table(metaclass=TableMeta):
             temp_mode=cls.__pg_temp_mode__,
         )
 
+    @classmethod
+    def alias(cls, name: str) -> type[Self]:
+        """Return a typed table alias handle (`mgr = Employee.alias('mgr')`) for self-joins."""
+        if not name or not name.strip():
+            raise ValueError("Table alias must be a non-empty string")
+        return cast(type[Self], _TableAlias(cls, name))
+
     def __repr__(self) -> str:
         fields = ", ".join(
             f"{name}={getattr(self, self.__pg_columns__[name].slot_name)!r}"
@@ -468,6 +484,32 @@ class Table(metaclass=TableMeta):
             == getattr(other, self.__pg_columns__[n].slot_name)
             for n in self.__pg_column_order__
         )
+
+
+class _TableAlias:
+    """Lightweight typed alias proxy returned by `Table.alias('name')`."""
+
+    __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
+
+    def __init__(self, target: type[Table], alias_name: str) -> None:
+        self.__pg_alias__ = alias_name
+        self.__pg_alias_target__ = target
+        self._aliased_cols = {
+            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
+        }
+
+    @property
+    def __name__(self) -> str:
+        return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
+
+    @property
+    def __pg_columns__(self) -> dict[str, Col[Any]]:
+        return self._aliased_cols
+
+    def __getattr__(self, item: str) -> Any:
+        if item in self._aliased_cols:
+            return self._aliased_cols[item]
+        return getattr(self.__pg_alias_target__, item)
 
 
 class TypeTable(Table, abstract=True):

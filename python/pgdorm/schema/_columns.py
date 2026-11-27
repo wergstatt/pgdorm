@@ -19,6 +19,7 @@ from pgdorm.schema._types import (
 
 class Col[T]:
     __slots__ = (
+        "alias",
         "default",
         "default_factory",
         "default_sql",
@@ -45,12 +46,14 @@ class Col[T]:
         owner: TableRef,
         spec: _FieldSpec,
         enum_type: type[Enum] | None = None,
+        alias: str | None = None,
     ) -> None:
         self.name = name
         self.slot_name = f"_col_{name}"
         self.pg_type = pg_type
         self.nullable = nullable
         self.owner = owner
+        self.alias = alias
         self.enum_type = enum_type
         self.primary_key = spec.primary_key
         self.identity = spec.identity
@@ -61,6 +64,32 @@ class Col[T]:
         self.fk = spec.fk
         self.generated = spec.generated
         self.discriminator = spec.discriminator
+
+    @property
+    def qualifier(self) -> str:
+        return self.alias or self.owner.__pg_table__
+
+    def _with_alias(self, alias: str) -> Col[T]:
+        spec = _FieldSpec(
+            primary_key=self.primary_key,
+            identity=self.identity,
+            unique=self.unique,
+            default=self.default,
+            default_factory=self.default_factory,
+            default_sql=self.default_sql,
+            fk=self.fk,
+            generated=self.generated,
+            discriminator=self.discriminator,
+        )
+        return Col(
+            name=self.name,
+            pg_type=self.pg_type,
+            nullable=self.nullable,
+            owner=self.owner,
+            spec=spec,
+            enum_type=self.enum_type,
+            alias=alias,
+        )
 
     @overload
     def __get__(self, instance: None, owner: type[Any]) -> Col[T]: ...
@@ -77,7 +106,7 @@ class Col[T]:
         object.__setattr__(instance, self.slot_name, value)
 
     def _rust_col(self) -> RustExpr:
-        return RustExpr.column(self.name, self.owner.__pg_table__)
+        return RustExpr.column(self.name, self.qualifier)
 
     def __hash__(self) -> int:
         return object.__hash__(self)
@@ -139,18 +168,18 @@ class Col[T]:
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
-            column=self.name, descending=False, nulls_last=nulls_last, table=self.owner.__pg_table__
+            column=self.name, descending=False, nulls_last=nulls_last, table=self.qualifier
         )
 
     def desc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
-            column=self.name, descending=True, nulls_last=nulls_last, table=self.owner.__pg_table__
+            column=self.name, descending=True, nulls_last=nulls_last, table=self.qualifier
         )
 
 
 def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
     if isinstance(other, Col):
-        return RustExpr.column(other.name, other.owner.__pg_table__)
+        return RustExpr.column(other.name, other.qualifier)
     if isinstance(other, Expr):
         return other._rust
     return RustExpr.param(other, col.pg_type)

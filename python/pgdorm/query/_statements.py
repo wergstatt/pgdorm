@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, cast, overload
 
+from pgdorm.query._agg import GroupBySpec, RowLockWait
 from pgdorm.query._joins import JoinKind, JoinSpec, resolve_join
 from pgdorm.schema import UNSET, Col, Expr, OrderSpec, Table, TableRef
 
@@ -58,14 +59,27 @@ def _normalize_returning(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class RowLockSpec:
+    mode: LockMode
+    of_tables: tuple[str, ...] = ()
+    wait: RowLockWait = "wait"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT]:
     _table: type[Table]
+    _table_alias: str | None = None
     _columns: tuple[tuple[str | None, str], ...] | None = None
+    _select_exprs: tuple[tuple[Any, str | None], ...] | None = None
     _hydrate_table: bool = True
     _joins: tuple[JoinSpec, ...] = ()
     _filter: Expr | None = None
+    _group_by: tuple[GroupBySpec, ...] = ()
+    _having: Expr | None = None
+    _qualify: Expr | None = None
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
+    _for_lock: RowLockSpec | None = None
     _tag: str | None = None
     _allow_seq_scan_reason: str | None = None
 
@@ -77,16 +91,101 @@ class Select[RetT]:
         on: Col[Any] | tuple[Col[Any], ...] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
-        existing = (self._table, *(j.target for j in self._joins))
+        existing = (
+            self._table if self._table_alias is None else self._table.alias(self._table_alias),
+            *(j.target if j.alias is None else j.target.alias(j.alias) for j in self._joins),
+        )
         spec = resolve_join(existing, target, kind=kind, on=on, require_using=require_using)
         return replace(self, _joins=(*self._joins, spec))
 
-    def columns(self, *cols: Col[Any]) -> Select[tuple[Any, ...]]:
-        projected = tuple((c.owner.__pg_table__, c.name) for c in cols)
+    def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]:
+        if all(isinstance(it, Col) for it in items):
+            projected = tuple((c.qualifier, c.name) for c in cast(tuple[Col[Any], ...], items))
+            return cast(
+                Select[tuple[Any, ...]],
+                replace(self, _columns=projected, _select_exprs=None, _hydrate_table=False),
+            )
+        expr_items: list[tuple[Any, str | None]] = []
+        for it in items:
+            match it:
+                case Col():
+                    expr_items.append((it._rust_col(), None))
+                case Expr():
+                    expr_items.append((it._rust, it._alias))
         return cast(
             Select[tuple[Any, ...]],
-            replace(self, _columns=projected, _hydrate_table=False),
+            replace(self, _columns=None, _select_exprs=tuple(expr_items), _hydrate_table=False),
         )
+
+    def group_by(self, *items: Col[Any] | Expr | GroupBySpec) -> Select[RetT]:
+        specs: list[GroupBySpec] = []
+        for it in items:
+            match it:
+                case GroupBySpec():
+                    specs.append(it)
+                case Col():
+                    specs.append(GroupBySpec(kind="expr", sets=((it._rust_col(),),)))
+                case Expr():
+                    specs.append(GroupBySpec(kind="expr", sets=((it._rust,),)))
+        return replace(self, _group_by=(*self._group_by, *specs))
+
+    def having(self, predicate: Expr) -> Select[RetT]:
+        combined = predicate if self._having is None else (self._having & predicate)
+        return replace(self, _having=combined)
+
+    def qualify(self, predicate: Expr) -> Select[RetT]:
+        combined = predicate if self._qualify is None else (self._qualify & predicate)
+        return replace(self, _qualify=combined)
+
+    def _with_lock(
+        self,
+        mode: LockMode,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        if nowait and skip_locked:
+            raise ValueError("Cannot combine nowait=True and skip_locked=True")
+        wait: RowLockWait = "nowait" if nowait else ("skip_locked" if skip_locked else "wait")
+        of_names = tuple(getattr(t, "__pg_alias__", None) or t.__pg_table__ for t in of)
+        return replace(self, _for_lock=RowLockSpec(mode=mode, of_tables=of_names, wait=wait))
+
+    def for_update(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("update", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_no_key_update(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("no_key_update", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_share(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("share", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_key_share(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("key_share", of=of, nowait=nowait, skip_locked=skip_locked)
 
     def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
         if not reason.strip():
@@ -333,15 +432,17 @@ type Statement[RetT] = (
 
 
 def select[T: Table](table: type[T]) -> Select[T]:
+    table_alias: str | None = getattr(table, "__pg_alias__", None)
+    base_table: type[T] = getattr(table, "__pg_alias_target__", table)
     joins: list[JoinSpec] = []
-    cur: type[Table] = table
+    cur: type[Table] = base_table
     while cur.__pg_cti_parent__ is not None:
         parent = cur.__pg_cti_parent__
         pk_name = cur.__pg_cti_pk__
         assert pk_name is not None
         joins.append(JoinSpec(kind="inner", target=parent, using_cols=(pk_name,)))
         cur = parent
-    return Select(_table=table, _joins=tuple(joins))
+    return Select(_table=base_table, _table_alias=table_alias, _joins=tuple(joins))
 
 
 def insert[T: Table](table: type[T]) -> Insert[T, T]:

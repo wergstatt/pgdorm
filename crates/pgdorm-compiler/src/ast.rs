@@ -54,6 +54,30 @@ impl BinOp {
     }
 }
 
+/// PG 19+ window function null treatment (`IGNORE NULLS` / `RESPECT NULLS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NullTreatment {
+    IgnoreNulls,
+    RespectNulls,
+}
+
+impl NullTreatment {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            NullTreatment::IgnoreNulls => "IGNORE NULLS",
+            NullTreatment::RespectNulls => "RESPECT NULLS",
+        }
+    }
+}
+
+/// Window specification for `OVER (PARTITION BY ... ORDER BY ... <frame>)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowSpec {
+    pub partition_by: Vec<Expr>,
+    pub order_by: Vec<OrderBy>,
+    pub frame: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Column {
@@ -78,6 +102,19 @@ pub enum Expr {
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
     Not(Box<Expr>),
+    /// Wildcard `*` for `COUNT(*)`.
+    Star,
+    /// Row-value tuple `(a, b)` for index-backed keyset pagination `(a, b) > ($1, $2)`.
+    Tuple(Vec<Expr>),
+    /// Aggregate, scalar, or window function call with optional `FILTER`, `IGNORE NULLS`, `OVER`.
+    Func {
+        name: String,
+        args: Vec<Expr>,
+        distinct: bool,
+        filter: Option<Box<Expr>>,
+        null_treatment: Option<NullTreatment>,
+        over: Option<WindowSpec>,
+    },
 }
 
 /// Projection item inside a `RETURNING` clause (including PG 18 `OLD` / `NEW`!).
@@ -155,11 +192,34 @@ pub enum JoinCondition {
     On(Vec<(String, String, String, String)>),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RowLockWait {
+    Wait,
+    Nowait,
+    SkipLocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowLock {
+    pub mode: LockMode,
+    pub of_tables: Vec<String>,
+    pub wait: RowLockWait,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum GroupByItem {
+    Expr(Expr),
+    Rollup(Vec<Expr>),
+    Cube(Vec<Expr>),
+    GroupingSets(Vec<Vec<Expr>>),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JoinClause {
     pub kind: JoinKind,
     pub schema: Option<String>,
     pub table: String,
+    pub alias: Option<String>,
     pub condition: JoinCondition,
 }
 
@@ -170,14 +230,25 @@ pub struct SelectColumn {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum SelectItem {
+    Column(SelectColumn),
+    Expr { expr: Expr, alias: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct SelectStmt {
     pub schema: Option<String>,
     pub table: String,
-    pub columns: Vec<SelectColumn>,
+    pub table_alias: Option<String>,
+    pub items: Vec<SelectItem>,
     pub joins: Vec<JoinClause>,
     pub filter: Option<Expr>,
+    pub group_by: Vec<GroupByItem>,
+    pub having: Option<Expr>,
+    pub qualify: Option<Expr>,
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
+    pub for_lock: Option<RowLock>,
     pub tag: Option<String>,
 }
 
