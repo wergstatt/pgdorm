@@ -133,6 +133,8 @@ async def test_using_joins_and_join_lint(
     assert notes == [(order.order_id, "vip")]
 
     if pg_info.major_version == 18:
+        assert plan_using == pg_snapshot(name="plan_order_lines_using")
+        assert plan_on == pg_snapshot(name="plan_tasks_with_assignee")
         readme_md, schema_svg = render_scenario_readme(
             title="Composite Foreign Keys, PG 15 `SET NULL (col)`, `USING` Joins & `JoinLint`",
             overview=(

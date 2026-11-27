@@ -2,3 +2,56 @@
 # name: test_using_joins_and_join_lint[order_lines_using]
   [(1, 'paid', 'BOOK-1', Decimal('29.00')), (1, 'paid', 'MUG-2', Decimal('12.50'))]
 # ---
+# name: test_using_joins_and_join_lint[plan_order_lines_using]
+  ExplainPlan(
+    sql:
+      SELECT
+        "order"."order_id",
+        "order"."status",
+        "order_item"."sku",
+        "order_item"."amount"
+      FROM "order"
+      INNER JOIN "order_item" USING ("tenant_id", "order_id")
+      WHERE "order"."tenant_id" = $1
+      ORDER BY "order_item"."line_no" ASC
+  
+      /* op:composite.order_lines_using */
+    plan:
+      Sort
+        sort_key: [order_item.line_no]
+        -> [Outer] Nested Loop (Inner)
+             join_filter: ("order".order_id = order_item.order_id)
+          -> [Outer] Bitmap Heap Scan on order
+               recheck_cond: (tenant_id = '1'::bigint)
+            -> [Outer] Bitmap Index Scan using order_tenant_id_order_id_key
+                 index_cond: (tenant_id = '1'::bigint)
+          -> [Inner] Materialize
+            -> [Outer] Bitmap Heap Scan on order_item
+                 recheck_cond: (tenant_id = '1'::bigint)
+              -> [Outer] Bitmap Index Scan using order_item_tenant_id_order_id_line_no_key
+                   index_cond: (tenant_id = '1'::bigint)
+  )
+# ---
+# name: test_using_joins_and_join_lint[plan_tasks_with_assignee]
+  ExplainPlan(
+    sql:
+      SELECT "task"."title", "member"."name"
+      FROM "task"
+      LEFT JOIN "member" ON "task"."tenant_id" = "member"."tenant_id" AND "task"."assignee_id" = "member"."member_id"
+      WHERE "task"."tenant_id" = $1
+  
+      /* op:composite.tasks_with_assignee */
+    plan:
+      Hash Join (Left)
+        hash_cond: (task.assignee_id = member.member_id)
+        -> [Outer] Bitmap Heap Scan on task
+             recheck_cond: (tenant_id = '1'::bigint)
+          -> [Outer] Bitmap Index Scan using idx_task_tenant_id_assignee_id
+               index_cond: (tenant_id = '1'::bigint)
+        -> [Inner] Hash
+          -> [Outer] Bitmap Heap Scan on member
+               recheck_cond: (tenant_id = '1'::bigint)
+            -> [Outer] Bitmap Index Scan using member_tenant_id_member_id_key
+                 index_cond: (tenant_id = '1'::bigint)
+  )
+# ---

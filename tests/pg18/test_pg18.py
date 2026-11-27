@@ -120,6 +120,7 @@ async def test_temporal_without_overlaps_and_range_codec(
     plan_upd = await pg_db.explain(q_upd_old_new, disable_seqscan=True)
 
     if pg_info.major_version == 18:
+        assert plan_overlap == pg_snapshot(name="plan_overlapping_reservations")
         readme_md, schema_svg = render_scenario_readme(
             title="PostgreSQL 18 — `uuidv7()`, `VIRTUAL` Columns, `RETURNING OLD/NEW` & Temporal",
             overview=(

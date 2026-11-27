@@ -74,6 +74,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     compiled_cards = pg_db._compile(q_cards)
 
     if pg_info.major_version == 18:
+        assert plan_pk == pg_snapshot(name="plan_get_payment")
         readme_md, schema_svg = render_scenario_readme(
             title="Discriminated Single-Table Inheritance (STI) with Auto-`CHECK`",
             overview=(

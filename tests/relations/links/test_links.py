@@ -118,6 +118,8 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     plan_by_project.assert_uses_index("idx_project_membership_tenant_id_project_id")
 
     if pg_info.major_version == 18:
+        assert plan_roster == pg_snapshot(name="plan_project_roster")
+        assert plan_by_project == pg_snapshot(name="plan_memberships_by_project")
         readme_md, schema_svg = render_scenario_readme(
             title="Ternary Link Tables, Leftmost-Prefix FK Dedup & Chained `USING` Joins",
             overview=(

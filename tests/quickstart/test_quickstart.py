@@ -155,6 +155,7 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
 
 async def test_auto_fk_index_is_used_by_pg_planner(
     pg_db: TestDB,
+    pg_snapshot: Any,
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
@@ -207,8 +208,10 @@ async def test_auto_fk_index_is_used_by_pg_planner(
 
     plan_bulk = await pg_db.explain(q_bulk, disable_seqscan=True)
 
-    # Sync/verify tests/quickstart/README.md + schema.svg on PG 18 baseline
+    # Sync/verify structural PG 18 plans + tests/quickstart/README.md + schema.svg
     if pg_info.major_version == 18:
+        assert plan_author == pg_snapshot(name="plan_posts_by_author")
+        assert plan_ids == pg_snapshot(name="plan_posts_by_ids")
         readme_md, schema_svg = render_scenario_readme(
             title="Quickstart — Pure Python Types, Binary Wire, `UNNEST` & 1-RTT Pipelining",
             overview=(

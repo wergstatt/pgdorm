@@ -218,6 +218,7 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
 
 async def test_pg_stat_statements_o1_queryid_and_readme(
     pg_db: TestDB,
+    pg_snapshot: Any,
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
@@ -292,6 +293,8 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     plan_any.assert_uses_index("audit_event_pkey")
 
     if pg_info.major_version == 18:
+        assert plan_fk == pg_snapshot(name="plan_ledger_by_account")
+        assert plan_any == pg_snapshot(name="plan_o1_in_any")
         readme_md, schema_svg = render_scenario_readme(
             title="Pipelining, Transactions, RLS & O(1) `pg_stat_statements`",
             overview=(

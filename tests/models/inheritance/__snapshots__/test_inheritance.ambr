@@ -1,4 +1,22 @@
 # serializer version: 1
+# name: test_discriminated_sti_auto_check_and_polymorphic_hydration[plan_get_payment]
+  ExplainPlan(
+    sql:
+      SELECT
+        "payment_id",
+        "kind",
+        "amount",
+        "card_last4",
+        "iban"
+      FROM "payment"
+      WHERE "payment_id" = $1
+  
+      /* op:inheritance.get_payment */
+    plan:
+      Index Scan using payment_pkey on payment
+        index_cond: (payment_id = '1'::bigint)
+  )
+# ---
 # name: test_discriminated_sti_auto_check_and_polymorphic_hydration[polymorphic_payments]
   [
     CardPayment(
