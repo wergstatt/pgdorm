@@ -376,3 +376,16 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: Te
     # Empty pipeline inside transaction commits cleanly without failing
     async with pg_db.transaction() as tx, tx.pipeline():
         pass
+
+    # Transaction.one / one_or_none error guards and retry_transaction validation
+    async with pg_db.transaction() as tx:
+        with pytest.raises(LookupError, match="exactly 1"):
+            await tx.one(pg.select(Account).where(Account.code == "NO-SUCH-CODE"))
+        await tx.execute(
+            pg.insert(Account).values(Account(tenant_id="t1", code="W2", name="Wave2"))
+        )
+        with pytest.raises(LookupError, match="at most 1"):
+            await tx.one_or_none(pg.select(Account))
+
+    with pytest.raises(ValueError, match="max_attempts must be >= 1"):
+        await pg_db.retry_transaction(lambda _tx: pg_db.all(pg.select(Account)), max_attempts=0)

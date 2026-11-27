@@ -1,9 +1,14 @@
+from datetime import datetime
 from enum import Enum, IntEnum
-from typing import Annotated, Any
+from pathlib import Path
+from typing import Annotated, Any, ClassVar
+from uuid import UUID
 
 import pytest
+from pydantic import TypeAdapter
 
 import pgdorm as pg
+from pgdorm.testing import write_or_check_readme
 
 
 def test_schema_lint_and_type_validation_contracts() -> None:
@@ -251,3 +256,464 @@ def test_query_expression_and_join_guardrail_contracts() -> None:
         pg.select(Child).join(Parent, on=())  # type: ignore[arg-type]
     with pytest.raises(pg.JoinLintError):
         pg.select(Child).join(Parent, on=Child.other_id)
+
+
+def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> None:
+    # 1. UUID TypeTable + UUID discriminator + table-level PrimaryKey + non-modifier Annotated
+    class UuidKind(Enum):
+        A = UUID("00000000-0000-0000-0000-000000000001")
+        B = UUID("00000000-0000-0000-0000-000000000002")
+
+    class OtherKind(IntEnum):
+        X = 1
+
+    class UuidKindType(pg.TypeTable, name="uuid_kind", enum=UuidKind):
+        uuid_kind_id: pg.Col[UuidKind] = pg.pk()
+
+    class UuidSti(pg.Table, name="uuid_sti"):
+        uuid_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
+        uuid_kind_id: pg.Col[UuidKind] = pg.discriminator(UuidKindType.uuid_kind_id)
+        note: pg.Col[Annotated[str, "arbitrary_meta"]] = pg.col()
+
+    class UuidVarA(UuidSti, variant=UuidKind.A):
+        extra: pg.Col[str | None] = pg.col(default=None)
+
+    assert UuidVarA.__pg_variant__ is UuidKind.A
+
+    # Table-level PrimaryKey (with Col & str refs) + FK covered by PK / Unique
+    class CompositePkParent(pg.Table, name="comp_pk_parent", strict_pk=False):
+        a_id: pg.Col[int] = pg.col()
+        b_id: pg.Col[int] = pg.col()
+        __constraints__ = (pg.PrimaryKey(a_id, b_id),)
+
+    assert CompositePkParent.a_id.primary_key and CompositePkParent.b_id.primary_key
+
+    # TypeTable & discriminator mismatch lint errors
+    with pytest.raises(pg.SchemaLintError, match="must be uuid"):
+
+        class BadUuidPk(pg.TypeTable, enum=UuidKind):
+            bad_uuid_pk_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="must be int2/int4/int8"):
+
+        class BadIntPk(pg.TypeTable, enum=OtherKind):
+            bad_int_pk_id: pg.Col[UUID] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="only valid on"):
+
+        class NonTypeWithEnum(pg.Table, enum=OtherKind):
+            non_type_with_enum_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="must specify `enum="):
+
+        class MissingEnumType(pg.TypeTable):
+            missing_enum_type_id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="unique TEXT `code`"):
+
+        class BadCodeType(pg.TypeTable, enum=OtherKind):
+            bad_code_type_id: pg.Col[OtherKind] = pg.pk()
+            code: pg.Col[str] = pg.col(unique=False)
+
+    class IntKindType(pg.TypeTable, name="int_kind", enum=OtherKind):
+        int_kind_id: pg.Col[OtherKind] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="uses OtherKind"):
+
+        class DiscWrongEnum(pg.Table):
+            disc_wrong_enum_id: pg.Col[int] = pg.pk()
+            int_kind_id: pg.Col[UuidKind] = pg.discriminator(IntKindType.int_kind_id)
+
+    with pytest.raises(pg.SchemaLintError, match="does not match"):
+
+        class DiscWrongWidth(pg.Table):
+            disc_wrong_width_id: pg.Col[int] = pg.pk()
+            int_kind_id: pg.Col[pg.Int2] = pg.discriminator(IntKindType.int_kind_id)
+
+    with pytest.raises(pg.SchemaLintError, match="does not match"):
+
+        class DiscWrongType(pg.Table):
+            disc_wrong_type_id: pg.Col[int] = pg.pk()
+            int_kind_id: pg.Col[float] = pg.discriminator(IntKindType.int_kind_id)
+
+    class PlainBase(pg.Table, name="plain_base"):
+        plain_base_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str] = pg.col()
+
+    with pytest.raises(pg.SchemaLintError, match="discriminator"):
+
+        class BadStiChild(PlainBase, variant=OtherKind.X):
+            pass
+
+    # CTI lint contracts & plain-default CTI child
+    with pytest.raises(pg.SchemaLintError, match="must subclass a concrete Table"):
+
+        class BadCtiRoot(pg.Table, joined=True):
+            pass
+
+    with pytest.raises(pg.SchemaLintError, match="cannot inherit from STI variant"):
+
+        class BadCtiFromSti(UuidVarA, joined=True):
+            pass
+
+    with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
+
+        class BadCtiComposite(CompositePkParent, joined=True):
+            pass
+
+    with pytest.raises(pg.SchemaLintError, match="cannot declare another PK"):
+
+        class BadCtiOwnPk(PlainBase, joined=True):
+            extra_id: pg.Col[int] = pg.pk()
+
+    plain_five: Any = 5
+
+    class GoodCti(PlainBase, joined=True):
+        _helper_tag: ClassVar[str] = "ok"
+        score: pg.Col[int] = plain_five
+        created_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+    assert GoodCti.score.default == 5
+
+    # Mixin private/ClassVar skip + diamond/override mixin dedup
+    class MixA(pg.Table, abstract=True):
+        _private: ClassVar[int] = 1
+        shared: pg.Col[str] = pg.col()
+
+    class MixB(MixA, abstract=True):
+        shared: pg.Col[str] = pg.col(default="override")
+
+    class MixConcrete(MixB, name="mix_concrete"):
+        mix_concrete_id: pg.Col[int] = pg.pk()
+
+    assert "shared" in MixConcrete.__pg_columns__
+
+    # Create/Patch unparameterized Pydantic guards & NOT NULL Patch.set
+    with pytest.raises(TypeError, match=r"Create\[T\]"):
+        TypeAdapter(pg.Create)
+    with pytest.raises(TypeError, match=r"Patch\[T\]"):
+        TypeAdapter(pg.Patch)
+    bad_patch_set: Any = pg.Patch.of(PlainBase)
+    with pytest.raises(TypeError, match="NOT NULL"):
+        bad_patch_set.set(PlainBase.label, None)
+    assert pg.Patch(PlainBase, label=pg.UNSET).dirty_mask == 0
+
+    # Create skips generated/discriminator/server_managed; Pydantic STI ignores unknown keys
+    c_sti = pg.Create.of(UuidVarA, note="hi")
+    assert "note" in c_sti.to_dict()
+    ta_sti = TypeAdapter(UuidSti)
+    inst_sti = ta_sti.validate_python(
+        {"uuid_sti_id": 1, "uuid_kind_id": UuidKind.A, "note": "n", "extra": "e"}
+    )
+    assert isinstance(inst_sti, UuidVarA)
+
+    # 2. Query / CTI / Join / Expr contracts
+    assert pg.compile(pg.select(PlainBase)).sql.startswith("SELECT")
+    assert pg.compile(pg.select_expr(pg.lit(OtherKind.X))).sql.startswith("SELECT")
+    assert pg.compile(pg.select_expr(PlainBase.label)).sql.startswith("SELECT")
+    assert pg.compile(pg.select(PlainBase).columns(pg.lead(PlainBase.label))).sql
+    assert pg.compile(pg.select(PlainBase).columns(pg.lead(PlainBase.label, offset=2))).sql
+
+    # Tuple comparison arity mismatch fails loudly
+    with pytest.raises(ValueError, match="arity mismatch"):
+        _ = pg.tuple_(PlainBase.plain_base_id, PlainBase.label) == (1,)
+
+    # Update empty set, patch wrong table, allow_full_table empty reason
+    with pytest.raises(ValueError, match=r"at least one \.set"):
+        pg.compile(pg.update(PlainBase).where(PlainBase.plain_base_id == 1))
+    wrong_patch: Any = pg.Patch(UuidSti, note="x")
+    with pytest.raises(TypeError, match="Cannot apply Patch"):
+        pg.update(PlainBase).patch(wrong_patch)
+    with pytest.raises(ValueError, match="non-empty reason"):
+        pg.update(PlainBase).allow_full_table(reason="")
+
+    # insert_many skips generated columns
+    class WithGen(pg.Table, name="with_gen"):
+        with_gen_id: pg.Col[int] = pg.pk(default=pg.identity())
+        a: pg.Col[int] = pg.col()
+        b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
+
+    assert "b" not in pg.compile(pg.insert_many(WithGen, [WithGen(a=1)])).sql
+
+    # CTI insert / insert_subtype compile & error contracts
+    with pytest.raises(ValueError, match="no \\.values"):
+        pg.compile(pg.insert(GoodCti))
+    with pytest.raises(ValueError, match="ON CONFLICT"):
+        pg.compile(pg.insert(GoodCti).values(GoodCti(label="x")).on_conflict_do_nothing())
+    with pytest.raises(ValueError, match="OLD"):
+        pg.compile(pg.insert(GoodCti).values(GoodCti(label="x")).returning(pg.old(GoodCti.label)))
+    assert (
+        "SELECT"
+        in pg.compile(pg.insert(GoodCti).values(GoodCti(label="x")).returning(GoodCti.label)).sql
+    )
+    with pytest.raises(AttributeError, match="Unknown or parent-owned"):
+        pg.insert_subtype(GoodCti, label="parent_col")
+    with pytest.raises(TypeError, match="missing required"):
+        pg.compile(pg.insert_subtype(GoodCti, plain_base_id=1))
+    assert "INSERT INTO" in pg.compile(pg.insert_subtype(GoodCti, plain_base_id=1, score=9)).sql
+
+    # Discriminated CTI insert_subtype auto-injects variant discriminator
+    class DiscCtiRoot(pg.Table, name="disc_cti_root"):
+        disc_cti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
+        int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_id)
+
+    class DiscCtiSub(DiscCtiRoot, joined=True, variant=OtherKind.X):
+        val: pg.Col[int] = pg.col()
+
+    assert "int_kind_id" in pg.compile(pg.insert_subtype(DiscCtiSub, disc_cti_root_id=1, val=5)).sql
+
+    # Join edge contracts: FK covered by PK/Unique, reversed on=(target, left), unindexed FK,
+    # ambiguous reverse FK, no FK, CTE/scalar joins
+    class JoinTarget(pg.Table, name="join_target"):
+        join_target_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    class JoinPkCovered(pg.Table, name="join_pk_cov", strict_pk=False):
+        join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+        __constraints__ = (pg.PrimaryKey(join_target_id),)
+
+    class JoinUqCovered(pg.Table, name="join_uq_cov"):
+        join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
+        join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+        __constraints__ = (pg.Unique(join_target_id),)
+
+    class JoinUnindexed(pg.Table, name="join_unidx"):
+        join_unidx_id: pg.Col[int] = pg.pk(default=pg.identity())
+        join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+
+    class JoinDoubleRev(pg.Table, name="join_dbl"):
+        join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
+        first_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
+        second_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
+
+    class Unrelated(pg.Table, name="unrelated"):
+        unrelated_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    assert pg.compile(pg.select(JoinPkCovered).join(JoinTarget)).sql
+    assert pg.compile(pg.select(JoinUqCovered).join(JoinTarget)).sql
+    # Reversed explicit 2-col on=(target_col, left_col)
+    jt_alias = JoinTarget.alias("jt")
+    assert pg.compile(
+        pg.select(JoinPkCovered).join(
+            jt_alias, on=(jt_alias.join_target_id, JoinPkCovered.join_target_id)
+        )
+    ).sql
+    with pytest.raises(pg.JoinLintError, match="does not reference target"):
+        pg.select(JoinPkCovered).join(
+            Unrelated, on=(JoinPkCovered.join_target_id, JoinTarget.join_target_id)
+        )
+    with pytest.raises(pg.JoinLintError, match="cannot use USING"):
+        pg.select(JoinPkCovered).join(
+            jt_alias,
+            on=(JoinPkCovered.join_target_id, jt_alias.join_target_id),
+            require_using=True,
+        )
+    with pytest.raises(pg.JoinLintError, match="unindexed FK"):
+        pg.compile(
+            pg.select(JoinUnindexed).join(
+                jt_alias, on=(JoinUnindexed.join_target_id, jt_alias.join_target_id)
+            )
+        )
+    with pytest.raises(pg.JoinLintError, match="ambiguous join"):
+        pg.select(JoinTarget).join(JoinDoubleRev)
+    with pytest.raises(pg.JoinLintError, match="No foreign key relationship"):
+        pg.select(JoinTarget).join(Unrelated)
+
+    # CTE & scalar join error contracts
+    cte_t = pg.cte("c_plain", pg.select(PlainBase))
+    with pytest.raises(TypeError, match="explicit on="):
+        pg.select(PlainBase).join(cte_t)
+    with pytest.raises(TypeError, match="Unsupported left join column"):
+        pg.select(PlainBase).join(cte_t, on=(pg.lit(1), cte_t.col("plain_base_id")))
+    with pytest.raises(TypeError, match="Unsupported right join column"):
+        pg.select(PlainBase).join(cte_t, on=(PlainBase.plain_base_id, pg.lit(1)))
+    with pytest.raises(TypeError, match="Cannot join a Table"):
+        pg.select(cte_t).join(PlainBase)
+    # Valid CTE join using cte_t.col(...) on left and Col on right
+    assert (
+        "JOIN"
+        in pg.compile(
+            pg.select(PlainBase).join(
+                cte_t, on=(cte_t.col("plain_base_id"), PlainBase.plain_base_id)
+            )
+        ).sql
+    )
+    assert (
+        "JOIN"
+        in pg.compile(
+            pg.select(cte_t).join(
+                cte_t, on=(cte_t.col("plain_base_id"), cte_t.col("plain_base_id"))
+            )
+        ).sql
+    )
+
+    # 3. Migrate pure-logic contracts (_models, _diff, _hazards, _ddl, _introspect)
+    s_part = pg.PartitionSnapshot(strategy="range", columns=("ts",))
+    s_temp = pg.TemporalSnapshot(
+        name="tpk", columns=("room_id",), range_column="during", is_primary_key=True
+    )
+    assert s_part.to_dict()["strategy"] == "range"
+    assert s_temp.to_dict()["is_primary_key"] is True
+
+    unval_snap = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "t": pg.TableSnapshot(
+                name="t",
+                columns=(
+                    pg.ColumnSnapshot(
+                        name="t_id", pg_type="bigint", primary_key=True, identity=True
+                    ),
+                    pg.ColumnSnapshot(name="tags", pg_type="text[]", default_sql="(('a)b'))"),
+                    pg.ColumnSnapshot(
+                        name="amt", pg_type="numeric(12)", default_sql="CURRENT_TIMESTAMP"
+                    ),
+                    pg.ColumnSnapshot(name="custom", pg_type="citext"),
+                ),
+                foreign_keys=(
+                    pg.FkSnapshot(
+                        name="fk_unval",
+                        columns=("t_id",),
+                        ref_schema="public",
+                        ref_table="t",
+                        ref_columns=("t_id",),
+                        validated=False,
+                    ),
+                ),
+                checks=(pg.CheckSnapshot(name="chk_unval", expr_sql="amt > 0", validated=False),),
+            )
+        },
+    )
+    assert ("t", "fk_unval") in unval_snap.unvalidated_constraints
+    assert ("t", "chk_unval") in unval_snap.unvalidated_constraints
+
+    # diff_snapshots: SetColumnDefault, ValidateConstraint (FK & CHECK), AddForeignKey, detect_drift
+    target_snap = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "t": pg.TableSnapshot(
+                name="t",
+                columns=(
+                    pg.ColumnSnapshot(
+                        name="t_id", pg_type="bigint", primary_key=True, identity=True
+                    ),
+                    pg.ColumnSnapshot(name="tags", pg_type="text[]", default_sql="'{}'"),
+                    pg.ColumnSnapshot(
+                        name="amt", pg_type="numeric(12)", default_sql="CURRENT_TIMESTAMP"
+                    ),
+                    pg.ColumnSnapshot(name="custom", pg_type="citext"),
+                ),
+                foreign_keys=(
+                    pg.FkSnapshot(
+                        name="fk_unval",
+                        columns=("t_id",),
+                        ref_schema="public",
+                        ref_table="t",
+                        ref_columns=("t_id",),
+                        validated=True,
+                    ),
+                    pg.FkSnapshot(
+                        name="fk_new",
+                        columns=("amt",),
+                        ref_schema="public",
+                        ref_table="t",
+                        ref_columns=("t_id",),
+                        validated=True,
+                    ),
+                ),
+                checks=(pg.CheckSnapshot(name="chk_unval", expr_sql="amt > 0", validated=True),),
+            )
+        },
+    )
+    d_ops = pg.diff_snapshots(unval_snap, target_snap)
+    d_kinds = {op.op_kind for op in d_ops}
+    assert {"set_column_default", "validate_constraint", "add_foreign_key"} <= d_kinds
+
+    drift_rep = pg.detect_drift(recorded=unval_snap, live=target_snap)
+    assert not drift_rep.in_sync
+    assert pg.detect_drift(recorded=unval_snap, live=unval_snap).items == ()
+
+    # Hazards: NOT NULL without default, narrowing varchar/numeric, non-numeric widening
+    haz_plan = pg.compile_plan(
+        (
+            pg.AddColumn(
+                table="t",
+                column=pg.ColumnSnapshot(name="req", pg_type="text", nullable=False),
+            ),
+            pg.AlterColumnType(
+                table="t",
+                column="c1",
+                old_type="character varying(64)",
+                new_type="character varying(16)",
+            ),
+            pg.AlterColumnType(
+                table="t", column="c2", old_type="numeric(10,2)", new_type="numeric(8,2)"
+            ),
+            pg.AlterColumnType(table="t", column="c3", old_type="numeric(10,2)", new_type="text"),
+            pg.EnableRls(table="t", force=False),
+            pg.SyncTypeTable(table="empty_tt", pk_column="id", pk_pg_type="text", seeds=()),
+            pg.SyncTypeTable(
+                table="str_tt", pk_column="id", pk_pg_type="text", seeds=(("k", "code"),)
+            ),
+        ),
+        version="0001",
+        name="haz",
+        schema="public",
+    )
+    haz_codes = {h.code for h in haz_plan.hazards}
+    assert "add_not_null_without_default" in haz_codes
+    assert "alter_column_type_rewrite" in haz_codes
+
+    # snapshot_from_tables skips temp & read_only tables, handles no_action & auto_index=False
+    class TmpTbl(pg.Table, temp=True):
+        val: pg.Col[int] = pg.col()
+
+    class RoTbl(pg.Table, read_only=True):
+        val: pg.Col[int] = pg.col()
+
+    class NoActionChild(pg.Table, name="no_act"):
+        no_act_id: pg.Col[int] = pg.pk()
+        plain_base_id: pg.Col[int] = pg.fk(
+            PlainBase.plain_base_id, on_delete="no_action", auto_index=False
+        )
+
+    snap_skip = pg.snapshot_from_tables(TmpTbl, RoTbl, PlainBase, NoActionChild, schema="public")
+    assert set(snap_skip.tables) == {"plain_base", "no_act"}
+
+    # 4. Telemetry & testing.py helper contracts
+    class _SpanNoEnd:
+        pass
+
+    class _MinTracer:
+        def start_span(self, name: str, *, attributes: dict[str, Any]) -> _SpanNoEnd:
+            return _SpanNoEnd()
+
+    pg.OtelTelemetry(_MinTracer()).on_flush(
+        pg.WireFlushInfo(
+            wave_index=0,
+            sync_count=1,
+            bytes_sent=1,
+            bytes_recv=1,
+            wall_us=1,
+            pool_wait_us=0,
+            statements=(),
+        )
+    )
+    pg.LoggingTelemetry(slow_query_ms=60_000.0, log_all=False).on_flush(
+        pg.WireFlushInfo(
+            wave_index=0,
+            sync_count=1,
+            bytes_sent=1,
+            bytes_recv=1,
+            wall_us=1,
+            pool_wait_us=0,
+            statements=(),
+        )
+    )
+
+    readme_p = tmp_path / "README.md"
+    with pytest.raises(AssertionError, match="Missing generated artifact"):
+        write_or_check_readme(readme_p, "# hi\n", update=False, check=True)
+    write_or_check_readme(readme_p, "# hi\n", update=True, check=False)
+    write_or_check_readme(readme_p, "# hi\n", update=False, check=False)
+    with pytest.raises(AssertionError, match="Artifact drift"):
+        write_or_check_readme(readme_p, "# changed\n", update=False, check=True)

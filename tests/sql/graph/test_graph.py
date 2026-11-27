@@ -311,6 +311,32 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     assert plan_desc.total_cost >= 0.0
     assert len(plan_desc.node_types) >= 1
     assert "Backward" in plan_desc.format_structure()
+    with pytest.raises(AssertionError, match="Expected index"):
+        plan_desc.assert_uses_index("nonexistent_idx_xyz")
+
+    plan_seq = await pg_db.explain(pg.select(OrgNode), disable_seqscan=False)
+    with pytest.raises(AssertionError, match="Unexpected Seq Scan"):
+        plan_seq.assert_no_seq_scan()
+
+    plan_del = await pg_db.explain(
+        pg.delete(OrgNode).where(OrgNode.org_node_id == -999), disable_seqscan=True
+    )
+    assert "(Delete)" in plan_del.format_structure()
+
+    # SplitQuery with dedup=False
+    no_dedup_split = await pg_db.split_load(
+        pg.select(OrgNode).where(OrgNode.org_node_id == eng.org_node_id),
+        relations=(
+            pg.SplitRelation(
+                name="projects",
+                child_table=Project,
+                child_fk=Project.org_node_id,
+                parent_key=OrgNode.org_node_id,
+            ),
+        ),
+        dedup=False,
+    )
+    assert len(no_dedup_split.for_parent("projects", eng.org_node_id)) == 2
 
     # SplitQuery empty parents short-circuits cleanly (1 RTT, no child wave needed!)
     empty_split = await pg_db.split_load(

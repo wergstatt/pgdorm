@@ -1002,7 +1002,7 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     plan_v2 = pg.compile_plan(
         diff_ops, version="0002_evolve", name="evolve", schema=pg_db.schema, online=True
     )
-    assert not any(h.code == "table_rewrite_type_change" for h in plan_v2.hazards)
+    assert not any(h.code == "alter_column_type_rewrite" for h in plan_v2.hazards)
 
     await pg.sync_schema(
         pg_db,
@@ -1170,6 +1170,11 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     assert await pg.migration_history(pg_db) == []
     assert await pg.migration_steps(pg_db) == []
     assert await pg.migration_events(pg_db) == []
+
+    # Runtime ReadPool rejection on write migration function
+    ro_any: Any = pg_db.read_only()
+    with pytest.raises(TypeError, match="read-write"):
+        await pg.sync_schema(ro_any, (Account,))
 
     # Invalid empty version rejected upfront
     with pytest.raises(ValueError, match="non-empty `version`"):
