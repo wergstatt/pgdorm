@@ -78,7 +78,7 @@ def compile_cti_insert(
                     ins_cols.append(quote_ident(c.name))
                     val_exprs.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
                     continue
-                if val is None and (c.identity or c.default_sql is not None):
+                if val is None and (c.identity or c.default_sql is not None or c.server_managed):
                     continue
                 vals.append(val)
                 types.append(c.pg_type)
@@ -110,7 +110,7 @@ def compile_cti_insert(
                 if c.generated is not None:
                     continue
                 val = getattr(inst, c.slot_name)
-                if val is None and (c.identity or c.default_sql is not None):
+                if val is None and (c.identity or c.default_sql is not None or c.server_managed):
                     continue
                 vals.append(val)
                 types.append(c.pg_type)

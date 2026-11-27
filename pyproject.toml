@@ -11,10 +11,13 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "fastapi>=0.115",
     "filelock>=3.16",
+    "httpx>=0.28",
     "maturin>=1.7,<2.0",
     "polars>=1.25",
     "pre-commit>=4.0",
+    "pydantic>=2.10",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "pytest-cov>=6.0",

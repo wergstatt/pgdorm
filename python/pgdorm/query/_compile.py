@@ -173,6 +173,7 @@ def compile_copy_from(
             for name in table.__pg_column_order__
             if table.__pg_columns__[name].generated is None
             and not table.__pg_columns__[name].identity
+            and not table.__pg_columns__[name].server_managed
         ]
     if not col_objs:
         raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
@@ -347,7 +348,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
             vals.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
             types.append("__sql__")
             continue
-        if val is None and (c.identity or c.default_sql is not None):
+        if val is None and (c.identity or c.default_sql is not None or c.server_managed):
             continue
         ins_cols.append(c.name)
         vals.append(val)
@@ -378,7 +379,9 @@ def _compile_insert_many(
         if c.generated is not None:
             continue
         col_vals = [getattr(inst, c.slot_name) for inst in stmt._instances]
-        if all(v is None for v in col_vals) and (c.identity or c.default_sql is not None):
+        if all(v is None for v in col_vals) and (
+            c.identity or c.default_sql is not None or c.server_managed
+        ):
             continue
         im_cols.append(c.name)
         col_types.append(c.pg_type)

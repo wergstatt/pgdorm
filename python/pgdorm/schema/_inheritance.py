@@ -88,7 +88,11 @@ def init_cti_subclass(
             default=pk_init_default,
             default_factory=parent_pk_col.default_factory,
         ),
+        py_type=parent_pk_col.py_type,
         enum_type=parent_pk_col.enum_type,
+        max_length=parent_pk_col.max_length,
+        numeric_precision=parent_pk_col.numeric_precision,
+        numeric_scale=parent_pk_col.numeric_scale,
     )
     setattr(cls, pk_name, sub_pk_desc)
     columns[pk_name] = sub_pk_desc
@@ -111,6 +115,7 @@ def init_cti_subclass(
                     default_sql=lit,
                     discriminator=parent.__pg_discriminator_spec__,
                 ),
+                py_type=parent_disc.py_type,
                 enum_type=parent_disc.enum_type,
             )
             setattr(cls, p_name, sub_disc)
@@ -156,7 +161,11 @@ def init_cti_subclass(
             nullable=resolved.nullable,
             owner=cls,
             spec=spec,
+            py_type=resolved.py_type,
             enum_type=resolved.enum_type,
+            max_length=resolved.max_length,
+            numeric_precision=resolved.numeric_precision,
+            numeric_scale=resolved.numeric_scale,
         )
         setattr(cls, field_name, descriptor)
         columns[field_name] = descriptor
