@@ -1,6 +1,6 @@
 # Class-Table Inheritance (CTI) — Electrical Grid Graph (`Vertex` & `Edge`)
 
-Demonstrates normalized Class-Table Inheritance (`joined=True`) on an electrical grid graph: open overlapping `Vertex` subtypes (`Substation`, `Generator`) and strictly disjoint discriminated `Edge` subtypes (`PowerLine`, `Transformer`) enforced purely by PostgreSQL `UNIQUE` + `CHECK` + composite FK (zero triggers), with 1-RTT writable-CTE inserts and auto-`JOIN ... USING` selects.
+Demonstrates normalized Class-Table Inheritance (`joined=True`) on an electrical grid graph: open overlapping `Vertex` subtypes (`Substation`, `Generator`) and strictly disjoint `EdgeType`-discriminated `Edge` subtypes (`PowerLine`, `Transformer`) enforced purely by PostgreSQL `UNIQUE` + `CHECK` + composite FK (zero triggers), with 1-RTT writable-CTE inserts and auto-`JOIN ... USING`.
 
 > Source: [schema.py](./schema.py) · [test_grid.py](./test_grid.py)
 
@@ -31,7 +31,7 @@ ORDER BY "vertex"."code" ASC
 ### `line_with_origin_vertex (graph join)`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Nested Loop → Nested Loop → Index Scan using power_line_pkey → Index Scan using edge_edge_id_kind_key → Index Scan using vertex_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Nested Loop → Nested Loop → Index Scan using power_line_pkey → Index Scan using edge_edge_id_edge_type_id_key → Index Scan using vertex_pkey`
 
 ```sql
 /* op:grid.line_with_origin_vertex */

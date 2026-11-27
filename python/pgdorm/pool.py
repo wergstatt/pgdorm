@@ -231,7 +231,36 @@ class Pool(_QueryExecutor):
                 schema_override=self._search_path,
             )
             executed.extend(stmts)
+            if tbl.__pg_is_type_table__ and tbl.__pg_type_seeds__:
+                seed_sql = await self._seed_type_table(tbl)
+                executed.append(seed_sql)
         return executed
+
+    async def _seed_type_table(self, tbl: type[Table]) -> str:
+        pk_name = f"{tbl.__pg_table__}_id"
+        pk_col = tbl.__pg_columns__[pk_name]
+        schema = tbl.__pg_schema__ or self._search_path
+        q_table = (
+            f"{quote_ident(schema)}.{quote_ident(tbl.__pg_table__)}"
+            if schema is not None
+            else quote_ident(tbl.__pg_table__)
+        )
+        vals: list[Any] = []
+        types: list[str] = []
+        row_placeholders: list[str] = []
+        for member, code_str in tbl.__pg_type_seeds__:
+            vals.extend((member, code_str))
+            types.extend((pk_col.pg_type, "text"))
+            row_placeholders.append(f"(${len(vals) - 1}, ${len(vals)})")
+        q_pk = quote_ident(pk_name)
+        sql = (
+            f'INSERT INTO {q_table} ({q_pk}, "code")\n'
+            f"VALUES {', '.join(row_placeholders)}\n"
+            f'ON CONFLICT ({q_pk}) DO UPDATE SET "code" = EXCLUDED."code"'
+        )
+        compiled = RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=False)
+        await self._rust.execute_compiled(compiled)
+        return sql
 
     async def create_partition(
         self,

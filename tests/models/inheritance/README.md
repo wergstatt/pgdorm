@@ -1,6 +1,6 @@
-# Discriminated Single-Table Inheritance (STI) with Auto-`CHECK`
+# Discriminated Single-Table Inheritance (STI) with `TypeTable` & Auto-`CHECK`
 
-Maps a discriminated sum type (`Payment` -> `CardPayment` | `WirePayment`) onto one PostgreSQL table with auto-generated `CHECK` constraints enforcing variant NOT NULL invariants, polymorphic hydration, and auto-scoped variant queries.
+Maps a discriminated sum type (`Payment` -> `CardPayment` | `WirePayment`) onto a `PaymentType` integer lookup table (`pg.TypeTable`, never string discriminators) with strict disjoint auto-`CHECK` constraints, polymorphic `IntEnum` hydration, and auto-scoped variant queries.
 
 > Source: [schema.py](./schema.py) · [test_inheritance.py](./test_inheritance.py)
 
@@ -19,7 +19,7 @@ Maps a discriminated sum type (`Payment` -> `CardPayment` | `WirePayment`) onto 
 /* op:inheritance.get_payment */
 SELECT
   "payment_id",
-  "kind",
+  "payment_type_id",
   "amount",
   "card_last4",
   "iban"
@@ -30,15 +30,15 @@ WHERE "payment_id" = $1
 ### `card_payments (auto-scoped)`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Scoped by kind = $1`
+- **PG 18 Plan (`enable_seqscan = off`):** `Scoped by payment_type_id = $1 (INT4)`
 
 ```sql
 /* op:inheritance.card_payments */
 SELECT
   "payment_id",
-  "kind",
+  "payment_type_id",
   "amount",
   "card_last4"
 FROM "payment"
-WHERE "kind" = $1
+WHERE "payment_type_id" = $1
 ```

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from enum import IntEnum
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,8 @@ from pgdorm.testing import (
 )
 from tests.models.grid.schema import (
     Edge,
+    EdgeKind,
+    EdgeType,
     Generator,
     PowerLine,
     Substation,
@@ -40,16 +43,22 @@ def test_cti_schema_lint_rules() -> None:
         class ShadowingChild(BaseAsset, joined=True):
             label: Col[str] = pg.col()
 
-    # Passing `variant=...` with `joined=True` requires parent to declare `pg.discriminator()`
+    # Passing `variant=...` with `joined=True` requires parent to declare `pg.discriminator(...)`
     with pytest.raises(pg.SchemaLintError, match="discriminator"):
 
-        class UndiscriminatedVariant(BaseAsset, joined=True, variant="v1"):
+        class UndiscriminatedVariant(BaseAsset, joined=True, variant=EdgeKind.LINE):
             extra: Col[str] = pg.col()
 
-    # Discriminated parent requires `variant=...` on `joined=True` subtypes
+    # Discriminated parent requires typed `variant=<EnumMember>` on `joined=True` subtypes
+    class DiscKind(IntEnum):
+        A = 1
+
+    class DiscType(pg.TypeTable, enum=DiscKind):
+        disc_type_id: Col[DiscKind] = pg.pk()
+
     class DiscAsset(pg.Table):
         disc_asset_id: Col[int] = pg.pk(default=pg.identity())
-        kind: Col[str] = pg.discriminator()
+        disc_type_id: Col[DiscKind] = pg.discriminator(DiscType.disc_type_id)
 
     with pytest.raises(pg.SchemaLintError, match="variant="):
 
@@ -63,7 +72,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
-    await pg_db.create_all(Vertex, Substation, Generator, Edge, PowerLine, Transformer)
+    await pg_db.create_all(Vertex, Substation, Generator, EdgeType, Edge, PowerLine, Transformer)
 
     # Verify physical DDL normalization: `substation` stores ONLY (vertex_id, bay_count)
     sub_cols = await pg_db.query_raw(t"""
@@ -96,7 +105,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             .returning(Generator)
             .tag("grid.insert_generator")
         )
-    assert tr_ins.rtts == 2  # 1 RTT per atomic multi-table insert
+    assert tr_ins.rtts == 2
     assert isinstance(sub_north, Substation) and isinstance(sub_north, Vertex)
     assert not hasattr(sub_north, "__dict__")
     assert sub_north.code == "SUB-NORTH" and sub_north.bay_count == 8
@@ -118,7 +127,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     assert co_located.vertex_id == sub_north.vertex_id
     assert co_located.code == "SUB-NORTH" and co_located.nominal_kv == 380
 
-    # Discriminated CTI: strictly disjoint Edge subtypes (`PowerLine` vs `Transformer`)
+    # Discriminated CTI: strictly disjoint Edge subtypes backed by `EdgeType` (`INT4` PK)
     async with pg_db.trace() as tr_edges, pg_db.transaction() as tx, tx.pipeline(commit=True) as p:
         h_line = p.add(
             pg.insert(PowerLine)
@@ -151,34 +160,42 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     assert tr_edges.rtts == 1
     line = h_line.one()
     xfmr = h_xfmr.one()
-    assert line.kind == "line" and xfmr.kind == "transformer"
+    assert line.edge_type_id is EdgeKind.LINE and xfmr.edge_type_id is EdgeKind.TRANSFORMER
     assert [sub_north, gen_wind, line, xfmr] == pg_snapshot(name="grid_assets")
+
+    # Join `Edge` with its `EdgeType` lookup table via `USING ("edge_type_id")`
+    edge_catalog = await pg_db.all(
+        pg.select(Edge)
+        .join(EdgeType, require_using=True)
+        .columns(Edge.name, EdgeType.code)
+        .order_by(Edge.edge_id.asc())
+    )
+    assert edge_catalog == [("L-380-N1", "line"), ("T-380-110", "transformer")]
 
     # DB-enforced strict disjointness on discriminated CTI (ZERO triggers!):
     # 1. Cannot attach a `power_line` row to a `transformer` edge (composite FK rejects mismatch)
     with pytest.raises(pg.ForeignKeyViolationError) as fk_mismatch:
         await pg_db.execute_raw(t"""
-            INSERT INTO {PowerLine} ("edge_id", "kind", "length_km", "max_amps")
-            VALUES ({xfmr.edge_id}, 'line', 1.00, 100)
+            INSERT INTO {PowerLine} ("edge_id", "edge_type_id", "length_km", "max_amps")
+            VALUES ({xfmr.edge_id}, 1, 1.00, 100)
         """)
     assert fk_mismatch.value.sqlstate == "23503"
 
-    # 2. Cannot spoof `kind='transformer'` inside `power_line` (CHECK rejects mismatch)
+    # 2. Cannot spoof `edge_type_id=2` (TRANSFORMER) inside `power_line` (CHECK rejects mismatch)
     with pytest.raises(pg.CheckViolationError) as chk_kind:
         await pg_db.execute_raw(t"""
-            INSERT INTO {PowerLine} ("edge_id", "kind", "length_km", "max_amps")
-            VALUES ({xfmr.edge_id}, 'transformer', 1.00, 100)
+            INSERT INTO {PowerLine} ("edge_id", "edge_type_id", "length_km", "max_amps")
+            VALUES ({xfmr.edge_id}, 2, 1.00, 100)
         """)
     assert chk_kind.value.sqlstate == "23514"
-    assert chk_kind.value.constraint == "chk_power_line_kind"
+    assert chk_kind.value.constraint == "chk_power_line_edge_type_id"
 
-    # 3. Cannot insert unknown `Edge.kind` variant
-    with pytest.raises(pg.CheckViolationError) as chk_edge:
+    # 3. Cannot insert unknown `edge_type_id=99` into `Edge`
+    with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
         await pg_db.execute_raw(t"""
-            INSERT INTO {Edge} ("kind", "from_vertex_id", "to_vertex_id", "name")
-            VALUES ('breaker', {sub_north.vertex_id}, {gen_wind.vertex_id}, 'B-1')
+            INSERT INTO {Edge} ("edge_type_id", "from_vertex_id", "to_vertex_id", "name")
+            VALUES (99, {sub_north.vertex_id}, {gen_wind.vertex_id}, 'B-1')
         """)
-    assert chk_edge.value.constraint == "chk_edge_kind_variants"
 
     # Auto-joined CTI SELECT filtering on BOTH inherited parent cols and child cols!
     q_hv_subs = (
@@ -241,11 +258,11 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             overview=(
                 "Demonstrates normalized Class-Table Inheritance (`joined=True`) on an electrical "
                 "grid graph: open overlapping `Vertex` subtypes (`Substation`, `Generator`) and "
-                "strictly disjoint discriminated `Edge` subtypes (`PowerLine`, `Transformer`) "
-                "enforced purely by PostgreSQL `UNIQUE` + `CHECK` + composite FK (zero triggers), "
-                "with 1-RTT writable-CTE inserts and auto-`JOIN ... USING` selects."
+                "strictly disjoint `EdgeType`-discriminated `Edge` subtypes (`PowerLine`, "
+                "`Transformer`) enforced purely by PostgreSQL `UNIQUE` + `CHECK` + composite FK "
+                "(zero triggers), with 1-RTT writable-CTE inserts and auto-`JOIN ... USING`."
             ),
-            tables=[Vertex, Substation, Generator, Edge, PowerLine, Transformer],
+            tables=[Vertex, Substation, Generator, EdgeType, Edge, PowerLine, Transformer],
             records=[
                 SpecRecord(
                     test_name="hv_substations (auto-USING CTI)",

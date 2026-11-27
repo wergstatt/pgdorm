@@ -55,11 +55,13 @@ from pgdorm.queries import (
     update,
 )
 from pgdorm.sql import Ident, RawFragment, Sql, ident, raw, sql
-from pgdorm.table import SchemaLintError, Table, to_svg_erd
+from pgdorm.table import SchemaLintError, Table, TypeTable, to_svg_erd
 from pgdorm.trace import ExplainPlan, PlanNode, Trace
 from pgdorm.types import (
+    BigInt,
     Check,
     ForeignKey,
+    Int2,
     Int4,
     Jsonb,
     MaxLen,
@@ -74,6 +76,7 @@ from pgdorm.types import (
 )
 
 __all__ = [
+    "BigInt",
     "Check",
     "CheckViolationError",
     "Col",
@@ -88,6 +91,7 @@ __all__ = [
     "Insert",
     "InsertMany",
     "InsertSubtype",
+    "Int2",
     "Int4",
     "IntegrityError",
     "IsolationLevel",
@@ -122,6 +126,7 @@ __all__ = [
     "TemporalUnique",
     "Trace",
     "Transaction",
+    "TypeTable",
     "Unique",
     "UniqueViolationError",
     "Update",

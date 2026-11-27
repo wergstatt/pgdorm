@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -93,6 +94,8 @@ def _format_value(val: Any, indent: int = 0) -> str:
         lo = _format_value(val.lower, indent)
         hi = _format_value(val.upper, indent)
         return f"Range({lb}{lo}, {hi}{ub})"
+    if isinstance(val, Enum):
+        return f"{type(val).__name__}.{val.name}"
     if isinstance(val, UUID):
         return f"<UUID(v{val.version})>"
     if isinstance(val, datetime):

@@ -1,14 +1,24 @@
 import re
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
+from enum import Enum
 from typing import Any, ClassVar, Literal, dataclass_transform, get_origin, get_type_hints
 
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.columns import Col, col, discriminator, fk, generated, pk
+from pgdorm.schema_rules import (
+    format_sql_literal,
+    resolve_discriminator_pg_type,
+    resolve_type_table_seeds,
+    validate_primary_key,
+    validate_type_table_pk,
+    validate_variant_member,
+)
 from pgdorm.types import (
     _UNSET,
     Check,
     ColumnIrSpec,
+    DiscriminatorSpec,
     ForeignKey,
     PartitionBy,
     PrimaryKey,
@@ -17,6 +27,7 @@ from pgdorm.types import (
     ResolvedForeignKey,
     ResolvedTemporal,
     ResolvedUnique,
+    SchemaLintError,
     SetNull,
     TableIrSpec,
     TemporalPrimaryKey,
@@ -26,11 +37,7 @@ from pgdorm.types import (
     resolve_pg_type,
 )
 
-__all__ = ["Col", "Range", "SchemaLintError", "Table", "TableMeta", "to_svg_erd"]
-
-
-class SchemaLintError(ValueError):
-    """Raised when a Table definition violates pgdorm schema hygiene rules."""
+__all__ = ["Col", "Range", "SchemaLintError", "Table", "TableMeta", "TypeTable", "to_svg_erd"]
 
 
 def _camel_to_snake(name: str) -> str:
@@ -43,6 +50,12 @@ def _extract_class_annotations(ns: dict[str, Any]) -> dict[str, Any]:
     if annotate is not None:
         return call_annotate_function(annotate, Format.FORWARDREF)
     return ns.get("__annotations__", {})
+
+
+def _hydrate_value(c: Col[Any], val: Any) -> Any:
+    if val is not None and c.enum_type is not None and not isinstance(val, c.enum_type):
+        return c.enum_type(val)
+    return val
 
 
 class TableMeta(type):
@@ -98,17 +111,21 @@ class Table(metaclass=TableMeta):
     __pg_table__: ClassVar[str] = ""
     __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
     __pg_abstract__: ClassVar[bool] = False
+    __pg_is_type_table__: ClassVar[bool] = False
+    __pg_type_enum__: ClassVar[type[Enum] | None] = None
+    __pg_type_seeds__: ClassVar[tuple[tuple[Enum, str], ...]] = ()
     __pg_mixin_specs__: ClassVar[dict[str, tuple[Any, _FieldSpec]]] = {}
     __pg_mixin_order__: ClassVar[tuple[str, ...]] = ()
     __pg_discriminator_col__: ClassVar[str | None] = None
+    __pg_discriminator_spec__: ClassVar[DiscriminatorSpec | None] = None
     __pg_sti_root__: ClassVar[type[Table] | None] = None
-    __pg_variant__: ClassVar[str | None] = None
-    __pg_variants__: ClassVar[dict[str, type[Table]]] = {}
-    __pg_variant_own_cols__: ClassVar[dict[str, tuple[str, ...]]] = {}
-    __pg_variant_required_cols__: ClassVar[dict[str, tuple[str, ...]]] = {}
+    __pg_variant__: ClassVar[Enum | None] = None
+    __pg_variants__: ClassVar[dict[Enum, type[Table]]] = {}
+    __pg_variant_own_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
+    __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_cti_parent__: ClassVar[type[Table] | None] = None
     __pg_cti_pk__: ClassVar[str | None] = None
-    __pg_cti_variants__: ClassVar[dict[str, type[Table]]] = {}
+    __pg_cti_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
     __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
@@ -127,14 +144,20 @@ class Table(metaclass=TableMeta):
         temp: bool = False,
         on_commit: Literal["delete_rows", "drop"] = "delete_rows",
         abstract: bool = False,
-        variant: str | None = None,
+        variant: Any = None,
         joined: bool = False,
         partition_by: PartitionBy | None = None,
         strict_pk: bool = True,
+        enum: type[Enum] | None = None,
+        code_fn: Callable[[Any], str] | None = None,
+        codes: Mapping[Any, str] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init_subclass__(**kwargs)
         cls.__pg_abstract__ = abstract
+        cls.__pg_is_type_table__ = False
+        cls.__pg_type_enum__ = None
+        cls.__pg_type_seeds__ = ()
         cls.__pg_partition_by__ = partition_by
         cls.__pg_variants__ = {}
         cls.__pg_variant_own_cols__ = {}
@@ -142,9 +165,10 @@ class Table(metaclass=TableMeta):
         cls.__pg_cti_parent__ = None
         cls.__pg_cti_pk__ = None
         cls.__pg_cti_variants__ = {}
-        cls.__pg_variant__ = variant
+        cls.__pg_variant__ = None
         cls.__pg_sti_root__ = None
         cls.__pg_discriminator_col__ = None
+        cls.__pg_discriminator_spec__ = None
         cls.__pg_resolved_checks__ = []
 
         all_hints = get_type_hints(cls, include_extras=True)
@@ -153,6 +177,23 @@ class Table(metaclass=TableMeta):
         if abstract:
             cls._register_mixin(all_hints, own_anns)
             return
+
+        is_type_table = any(b.__name__ == "TypeTable" and b is not cls for b in cls.__mro__[1:])
+        if not is_type_table and (enum is not None or code_fn is not None or codes is not None):
+            raise SchemaLintError(
+                f"{cls.__name__}: `enum=`, `code_fn=`, and `codes=` are only valid on "
+                "pg.TypeTable subclasses."
+            )
+        if is_type_table:
+            if enum is None:
+                raise SchemaLintError(
+                    f"TypeTable {cls.__name__!r} must specify `enum=<IntEnum|UUID Enum>`."
+                )
+            cls.__pg_is_type_table__ = True
+            cls.__pg_type_enum__ = enum
+            cls.__pg_type_seeds__ = resolve_type_table_seeds(
+                cls.__name__, enum, code_fn=code_fn, codes=codes
+            )
 
         if joined:
             cls._init_cti_subclass(
@@ -169,11 +210,16 @@ class Table(metaclass=TableMeta):
             raise SchemaLintError(
                 f"{cls.__name__} subclasses concrete table {concrete_parent.__name__!r}; "
                 "specify `joined=True` for Class-Table Inheritance (separate table) or "
-                "`variant='...'` for Single-Table Inheritance."
+                "`variant=<EnumMember>` for Single-Table Inheritance."
             )
 
         sti_root = cls._find_sti_root(variant) if variant is not None else None
+        validated_variant: Enum | None = None
         if sti_root is not None:
+            validated_variant = validate_variant_member(
+                cls.__name__, variant, sti_root, sti_root.__pg_variants__
+            )
+            cls.__pg_variant__ = validated_variant
             cls.__pg_sti_root__ = sti_root
             cls.__pg_schema__ = sti_root.__pg_schema__
             cls.__pg_table__ = sti_root.__pg_table__
@@ -195,24 +241,8 @@ class Table(metaclass=TableMeta):
                 ):
                     columns[col_name] = root_col
                     order.append(col_name)
-        else:
-            for base in reversed(cls.__mro__[1:]):
-                if issubclass(base, Table) and base.__pg_abstract__:
-                    for m_name in base.__pg_mixin_order__:
-                        if m_name in columns or m_name in own_anns:
-                            continue
-                        m_ann, m_spec = base.__pg_mixin_specs__[m_name]
-                        pg_ty, nullable = resolve_pg_type(m_ann, col_origin=Col)
-                        desc: Col[Any] = Col(
-                            name=m_name,
-                            pg_type=pg_ty,
-                            nullable=nullable,
-                            owner=cls,
-                            spec=m_spec,
-                        )
-                        setattr(cls, m_name, desc)
-                        columns[m_name] = desc
-                        order.append(m_name)
+        elif not is_type_table:
+            cls._apply_abstract_mixins(columns, order, own_anns)
 
         own_variant_cols: list[str] = []
         own_variant_required_cols: list[str] = []
@@ -226,12 +256,23 @@ class Table(metaclass=TableMeta):
                 spec = raw_spec
             else:
                 spec = _FieldSpec(default=raw_spec)
-            pg_ty, nullable = resolve_pg_type(ann, col_origin=Col)
-            if spec.is_discriminator:
+            resolved = resolve_pg_type(ann, col_origin=Col)
+            pg_ty = resolved.pg_type
+            enum_ty = resolved.enum_type
+            if spec.discriminator is not None:
+                pg_ty, enum_ty = resolve_discriminator_pg_type(
+                    cls.__name__, field_name, resolved, spec.discriminator
+                )
                 cls.__pg_discriminator_col__ = field_name
+                cls.__pg_discriminator_spec__ = spec.discriminator
                 cls.__pg_sti_root__ = cls
             descriptor: Col[Any] = Col(
-                name=field_name, pg_type=pg_ty, nullable=nullable, owner=cls, spec=spec
+                name=field_name,
+                pg_type=pg_ty,
+                nullable=resolved.nullable,
+                owner=cls,
+                spec=spec,
+                enum_type=enum_ty,
             )
             setattr(cls, field_name, descriptor)
             columns[field_name] = descriptor
@@ -240,7 +281,7 @@ class Table(metaclass=TableMeta):
 
             if sti_root is not None:
                 own_variant_cols.append(field_name)
-                if not nullable:
+                if not resolved.nullable:
                     own_variant_required_cols.append(field_name)
                 if field_name not in sti_root.__pg_columns__:
                     root_desc: Col[Any] = Col(
@@ -249,23 +290,65 @@ class Table(metaclass=TableMeta):
                         nullable=True,
                         owner=sti_root,
                         spec=_FieldSpec(default=None),
+                        enum_type=enum_ty,
                     )
                     sti_root.__pg_columns__[field_name] = root_desc
                     sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
                     sti_root.__pg_own_columns__ = sti_root.__pg_column_order__
 
+        if is_type_table:
+            # Place TypeTable's own PK first, then inherited `code` + any mixin columns.
+            cls._apply_abstract_mixins(columns, order, own_anns)
+
         cls.__pg_columns__ = columns
         cls.__pg_column_order__ = tuple(order)
         cls.__pg_own_columns__ = tuple(order)
 
-        if sti_root is not None and variant is not None:
-            sti_root.__pg_variants__[variant] = cls
-            sti_root.__pg_variant_own_cols__[variant] = tuple(own_variant_cols)
-            sti_root.__pg_variant_required_cols__[variant] = tuple(own_variant_required_cols)
+        if sti_root is not None and validated_variant is not None:
+            sti_root.__pg_variants__[validated_variant] = cls
+            sti_root.__pg_variant_own_cols__[validated_variant] = tuple(own_variant_cols)
+            sti_root.__pg_variant_required_cols__[validated_variant] = tuple(
+                own_variant_required_cols
+            )
 
         cls._resolve_constraints(columns, order, spec_id_to_name)
         if strict_pk and sti_root is None and cls.__pg_temp_mode__ is None:
-            cls._validate_primary_key(columns, order)
+            validate_primary_key(cls, columns, order)
+
+        if is_type_table and enum is not None:
+            pk_col = columns[f"{cls.__pg_table__}_id"]
+            validate_type_table_pk(cls.__name__, cls.__pg_table__, pk_col, enum)
+            code_col = columns.get("code")
+            if code_col is None or not code_col.unique or code_col.pg_type != "text":
+                raise SchemaLintError(
+                    f"TypeTable {cls.__name__!r} must keep a unique TEXT `code` column."
+                )
+
+    @classmethod
+    def _apply_abstract_mixins(
+        cls,
+        columns: dict[str, Col[Any]],
+        order: list[str],
+        own_anns: dict[str, Any],
+    ) -> None:
+        for base in reversed(cls.__mro__[1:]):
+            if issubclass(base, Table) and base.__pg_abstract__:
+                for m_name in base.__pg_mixin_order__:
+                    if m_name in columns or m_name in own_anns:
+                        continue
+                    m_ann, m_spec = base.__pg_mixin_specs__[m_name]
+                    resolved = resolve_pg_type(m_ann, col_origin=Col)
+                    desc: Col[Any] = Col(
+                        name=m_name,
+                        pg_type=resolved.pg_type,
+                        nullable=resolved.nullable,
+                        owner=cls,
+                        spec=m_spec,
+                        enum_type=resolved.enum_type,
+                    )
+                    setattr(cls, m_name, desc)
+                    columns[m_name] = desc
+                    order.append(m_name)
 
     @classmethod
     def _find_concrete_parent(cls) -> type[Table] | None:
@@ -282,7 +365,7 @@ class Table(metaclass=TableMeta):
         own_anns: dict[str, Any],
         schema: str | None,
         name: str | None,
-        variant: str | None,
+        variant: Any,
     ) -> None:
         parent = cls._find_concrete_parent()
         if parent is None:
@@ -301,19 +384,25 @@ class Table(metaclass=TableMeta):
         parent_pk_col = parent.__pg_columns__[pk_name]
         disc_col_name = parent.__pg_discriminator_col__
 
-        if disc_col_name is not None and variant is None:
-            raise SchemaLintError(
-                f"CTI subtype {cls.__name__}(joined=True) inherits from discriminated table "
-                f"{parent.__name__!r}; pass `variant='...'` to enforce disjointness."
+        validated_variant: Enum | None = None
+        if disc_col_name is not None:
+            if variant is None:
+                raise SchemaLintError(
+                    f"CTI subtype {cls.__name__}(joined=True) inherits from discriminated table "
+                    f"{parent.__name__!r}; pass `variant=<EnumMember>` to enforce disjointness."
+                )
+            validated_variant = validate_variant_member(
+                cls.__name__, variant, parent, parent.__pg_cti_variants__
             )
-        if disc_col_name is None and variant is not None:
+        elif variant is not None:
             raise SchemaLintError(
                 f"CTI subtype {cls.__name__}(joined=True, variant={variant!r}) requires parent "
-                f"{parent.__name__!r} to declare a `pg.discriminator()` column."
+                f"{parent.__name__!r} to declare a TypeTable-backed `pg.discriminator(...)`."
             )
 
         cls.__pg_cti_parent__ = parent
         cls.__pg_cti_pk__ = pk_name
+        cls.__pg_variant__ = validated_variant
         cls.__pg_schema__ = schema if schema is not None else parent.__pg_schema__
         cls.__pg_table__ = name or _camel_to_snake(cls.__name__)
         cls.__pg_temp_mode__ = None
@@ -323,7 +412,6 @@ class Table(metaclass=TableMeta):
         own_order: list[str] = []
         spec_id_to_name: dict[int, str] = {}
 
-        # Clone parent's PK column onto subtype (shared 1:1 PK, no duplicate IDENTITY sequence)
         pk_init_default = (
             None
             if (parent_pk_col.identity or parent_pk_col.default_sql is not None)
@@ -339,38 +427,41 @@ class Table(metaclass=TableMeta):
                 default=pk_init_default,
                 default_factory=parent_pk_col.default_factory,
             ),
+            enum_type=parent_pk_col.enum_type,
         )
         setattr(cls, pk_name, sub_pk_desc)
         columns[pk_name] = sub_pk_desc
         order.append(pk_name)
         own_order.append(pk_name)
 
-        # Inherit parent's non-PK columns (staying owned by parent for automatic JOIN resolution)
         for p_name in parent.__pg_column_order__:
             if p_name == pk_name:
                 continue
-            if p_name == disc_col_name and variant is not None:
-                escaped_v = variant.replace("'", "''")
+            if p_name == disc_col_name and validated_variant is not None:
+                parent_disc = parent.__pg_columns__[p_name]
+                lit = format_sql_literal(validated_variant, parent_disc.pg_type)
                 sub_disc: Col[Any] = Col(
                     name=p_name,
-                    pg_type=parent.__pg_columns__[p_name].pg_type,
+                    pg_type=parent_disc.pg_type,
                     nullable=False,
                     owner=cls,
                     spec=_FieldSpec(
-                        default=variant,
-                        default_sql=f"'{escaped_v}'",
-                        is_discriminator=True,
+                        default=validated_variant,
+                        default_sql=lit,
+                        discriminator=parent.__pg_discriminator_spec__,
                     ),
+                    enum_type=parent_disc.enum_type,
                 )
                 setattr(cls, p_name, sub_disc)
                 columns[p_name] = sub_disc
                 order.append(p_name)
                 own_order.append(p_name)
                 cls.__pg_discriminator_col__ = p_name
+                cls.__pg_discriminator_spec__ = parent.__pg_discriminator_spec__
                 cls.__pg_resolved_checks__.append(
                     ResolvedCheck(
                         name=f"chk_{cls.__pg_table__}_{p_name}",
-                        expr_sql=f"\"{p_name}\" = '{escaped_v}'",
+                        expr_sql=f'"{p_name}" = {lit}',
                     )
                 )
             else:
@@ -397,9 +488,14 @@ class Table(metaclass=TableMeta):
                     f"CTI subtype {cls.__name__!r} shares parent primary key {pk_name!r} "
                     f"and cannot declare another PK column {field_name!r}"
                 )
-            pg_ty, nullable = resolve_pg_type(ann, col_origin=Col)
+            resolved = resolve_pg_type(ann, col_origin=Col)
             descriptor: Col[Any] = Col(
-                name=field_name, pg_type=pg_ty, nullable=nullable, owner=cls, spec=spec
+                name=field_name,
+                pg_type=resolved.pg_type,
+                nullable=resolved.nullable,
+                owner=cls,
+                spec=spec,
+                enum_type=resolved.enum_type,
             )
             setattr(cls, field_name, descriptor)
             columns[field_name] = descriptor
@@ -411,9 +507,8 @@ class Table(metaclass=TableMeta):
         cls.__pg_own_columns__ = tuple(own_order)
         cls._resolve_constraints(columns, own_order, spec_id_to_name)
 
-        # Auto-attach 1:1 IS-A foreign key back to parent table
-        if disc_col_name is not None and variant is not None:
-            parent.__pg_cti_variants__[variant] = cls
+        if disc_col_name is not None and validated_variant is not None:
+            parent.__pg_cti_variants__[validated_variant] = cls
             uq_cols = (pk_name, disc_col_name)
             if not any(u.columns == uq_cols for u in parent.__pg_resolved_uniques__):
                 parent.__pg_resolved_uniques__ = (
@@ -440,40 +535,6 @@ class Table(metaclass=TableMeta):
         cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)
 
     @classmethod
-    def _validate_primary_key(cls, columns: dict[str, Col[Any]], order: list[str]) -> None:
-        if any(tc.is_primary_key for tc in cls.__pg_resolved_temporal__):
-            return
-        expected_pk = f"{cls.__pg_table__}_id"
-        pk_cols = [n for n in order if columns[n].primary_key]
-        if cls.__pg_partition_by__ is not None:
-            part_cols = cls.__pg_partition_by__.columns
-            required = {expected_pk, *part_cols}
-            if set(pk_cols) != required:
-                needed = ", ".join((expected_pk, *(c for c in part_cols if c != expected_pk)))
-                raise SchemaLintError(
-                    f"Partitioned table {cls.__name__!r} ({cls.__pg_table__!r}) must declare "
-                    f"primary key ({needed}) to satisfy both own-PK hygiene and PostgreSQL "
-                    f"partitioning, got {tuple(pk_cols)!r} (or pass strict_pk=False)."
-                )
-            return
-        if not pk_cols:
-            raise SchemaLintError(
-                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) must declare primary key column "
-                f"{expected_pk!r} (or pass strict_pk=False)."
-            )
-        if len(pk_cols) > 1:
-            raise SchemaLintError(
-                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) declares composite PK "
-                f"{tuple(pk_cols)!r}; give every table its own {expected_pk!r} PK and use "
-                f"pg.Unique(...) for composite uniqueness (or pass strict_pk=False)."
-            )
-        if pk_cols[0] != expected_pk:
-            raise SchemaLintError(
-                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) primary key must be named "
-                f"{expected_pk!r}, got {pk_cols[0]!r} (or pass strict_pk=False)."
-            )
-
-    @classmethod
     def _register_mixin(cls, all_hints: dict[str, Any], own_anns: dict[str, Any]) -> None:
         mixin_specs: dict[str, tuple[Any, _FieldSpec]] = {}
         mixin_order: list[str] = []
@@ -495,15 +556,15 @@ class Table(metaclass=TableMeta):
         cls.__pg_mixin_order__ = tuple(mixin_order)
 
     @classmethod
-    def _find_sti_root(cls, variant: str) -> type[Table]:
+    def _find_sti_root(cls, variant: Any) -> type[Table]:
         for base in cls.__mro__[1:]:
             if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
                 root = base.__pg_sti_root__ or base
                 if root.__pg_discriminator_col__ is not None:
                     return root
-        raise TypeError(
+        raise SchemaLintError(
             f"{cls.__name__}(variant={variant!r}) must inherit from a Table "
-            "declaring a `pg.discriminator()` column"
+            "declaring a TypeTable-backed `pg.discriminator(...)` column"
         )
 
     @classmethod
@@ -623,16 +684,20 @@ class Table(metaclass=TableMeta):
     @classmethod
     def _from_row[RowT: "Table"](cls: type[RowT], row: tuple[Any, ...]) -> RowT:
         if cls.__pg_variants__ and cls.__pg_discriminator_col__ is not None:
-            row_map = dict(zip(cls.__pg_column_order__, row, strict=True))
+            row_map = {
+                name: _hydrate_value(cls.__pg_columns__[name], val)
+                for name, val in zip(cls.__pg_column_order__, row, strict=True)
+            }
             disc_val = row_map.get(cls.__pg_discriminator_col__)
-            target_cls: type[Any] = cls.__pg_variants__.get(str(disc_val), cls)
+            target_cls: type[Any] = cls.__pg_variants__.get(disc_val, cls)
             inst = object.__new__(target_cls)
             for name in target_cls.__pg_column_order__:
                 object.__setattr__(inst, target_cls.__pg_columns__[name].slot_name, row_map[name])
             return inst  # type: ignore[return-value]
         inst = object.__new__(cls)
         for name, val in zip(cls.__pg_column_order__, row, strict=True):
-            object.__setattr__(inst, cls.__pg_columns__[name].slot_name, val)
+            c = cls.__pg_columns__[name]
+            object.__setattr__(inst, c.slot_name, _hydrate_value(c, val))
         return inst
 
     @classmethod
@@ -655,44 +720,44 @@ class Table(metaclass=TableMeta):
             for c in (cls.__pg_columns__[name],)
         )
         checks = list(cls.__pg_resolved_checks__)
-        # Strict STI disjointness checks: each variant requires its non-null cols AND forbids
-        # setting exclusive columns belonging to sibling variants.
         if cls.__pg_variants__ and cls.__pg_discriminator_col__ is not None:
             disc = cls.__pg_discriminator_col__
+            disc_ty = cls.__pg_columns__[disc].pg_type
             all_variant_cols: list[str] = []
             for v_cols in cls.__pg_variant_own_cols__.values():
                 for c_name in v_cols:
                     if c_name not in all_variant_cols:
                         all_variant_cols.append(c_name)
-            for v_name in cls.__pg_variants__:
-                own_set = set(cls.__pg_variant_own_cols__.get(v_name, ()))
-                req_cols = cls.__pg_variant_required_cols__.get(v_name, ())
+            for v_member in cls.__pg_variants__:
+                own_set = set(cls.__pg_variant_own_cols__.get(v_member, ()))
+                req_cols = cls.__pg_variant_required_cols__.get(v_member, ())
                 forbidden_cols = [c for c in all_variant_cols if c not in own_set]
                 clauses = [f'"{c}" IS NOT NULL' for c in req_cols] + [
                     f'"{c}" IS NULL' for c in forbidden_cols
                 ]
                 if clauses:
-                    escaped_v = v_name.replace("'", "''")
+                    lit = format_sql_literal(v_member, disc_ty)
                     checks.append(
                         ResolvedCheck(
-                            name=f"chk_{cls.__pg_table__}_{v_name}",
-                            expr_sql=f"\"{disc}\" <> '{escaped_v}' OR ({' AND '.join(clauses)})",
+                            name=f"chk_{cls.__pg_table__}_{v_member.name.lower()}",
+                            expr_sql=f'"{disc}" <> {lit} OR ({" AND ".join(clauses)})',
                         )
                     )
-            vals = ", ".join("'" + v.replace("'", "''") + "'" for v in cls.__pg_variants__)
+            lits = ", ".join(format_sql_literal(v, disc_ty) for v in cls.__pg_variants__)
             checks.append(
                 ResolvedCheck(
                     name=f"chk_{cls.__pg_table__}_{disc}_variants",
-                    expr_sql=f'"{disc}" IN ({vals})',
+                    expr_sql=f'"{disc}" IN ({lits})',
                 )
             )
         elif cls.__pg_cti_variants__ and cls.__pg_discriminator_col__ is not None:
             disc = cls.__pg_discriminator_col__
-            vals = ", ".join("'" + v.replace("'", "''") + "'" for v in cls.__pg_cti_variants__)
+            disc_ty = cls.__pg_columns__[disc].pg_type
+            lits = ", ".join(format_sql_literal(v, disc_ty) for v in cls.__pg_cti_variants__)
             checks.append(
                 ResolvedCheck(
                     name=f"chk_{cls.__pg_table__}_{disc}_variants",
-                    expr_sql=f'"{disc}" IN ({vals})',
+                    expr_sql=f'"{disc}" IN ({lits})',
                 )
             )
         return TableIrSpec(
@@ -722,6 +787,12 @@ class Table(metaclass=TableMeta):
             == getattr(other, self.__pg_columns__[n].slot_name)
             for n in self.__pg_column_order__
         )
+
+
+class TypeTable(Table, abstract=True):
+    """Lookup table base class backed by a Python Enum (enforces unique `code` column)."""
+
+    code: Col[str] = col(unique=True)
 
 
 def to_svg_erd(*tables: type[Table]) -> str:

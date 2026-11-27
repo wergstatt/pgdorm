@@ -19,6 +19,7 @@ Battle-tested PostgreSQL v3 binary protocol round-trips covering INT4/INT8 min/m
 /* op:codecs.empty_any_array */
 SELECT
   "codec_row_id",
+  "i2",
   "i4",
   "i8",
   "f8",
@@ -43,6 +44,7 @@ WHERE "codec_row_id" = ANY($1)
 /* op:codecs.sqli_bound_where */
 SELECT
   "codec_row_id",
+  "i2",
   "i4",
   "i8",
   "f8",

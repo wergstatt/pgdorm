@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use uuid::Uuid;
 
 struct PyTypeCache {
+    enum_cls: Py<PyAny>,
     uuid_cls: Py<PyAny>,
     decimal_cls: Py<PyAny>,
     datetime_cls: Py<PyAny>,
@@ -24,6 +25,7 @@ static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
 
 fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
     PY_TYPE_CACHE.get_or_try_init(py, || {
+        let enum_cls = py.import("enum")?.getattr("Enum")?.unbind();
         let uuid_cls = py.import("uuid")?.getattr("UUID")?.unbind();
         let decimal_cls = py.import("decimal")?.getattr("Decimal")?.unbind();
         let dt_mod = py.import("datetime")?;
@@ -37,6 +39,7 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
         let json_dumps = json_mod.getattr("dumps")?.unbind();
         let json_loads = json_mod.getattr("loads")?.unbind();
         Ok(PyTypeCache {
+            enum_cls,
             uuid_cls,
             decimal_cls,
             datetime_cls: datetime_cls_bound.unbind(),
@@ -105,6 +108,7 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
     }
     match spec {
         "bool" => Ok(PgType::Bool),
+        "int2" => Ok(PgType::Int2),
         "int4" => Ok(PgType::Int4),
         "int8" => Ok(PgType::Int8),
         "float8" => Ok(PgType::Float8),
@@ -131,8 +135,14 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
     if obj.is_none() {
         return Ok(Value::Null);
     }
+    let py = obj.py();
+    let cache = py_types(py)?;
+    if obj.is_instance(cache.enum_cls.bind(py))? {
+        return py_to_value(&obj.getattr("value")?, pg_type);
+    }
     match pg_type {
         PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
+        PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
         PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
         PgType::Int8 => Ok(Value::Int8(obj.extract::<i64>()?)),
         PgType::Float8 => Ok(Value::Float8(obj.extract::<f64>()?)),
@@ -231,6 +241,7 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
     match val {
         Value::Null => Ok(py.None()),
         Value::Bool(b) => Ok(PyBool::new(py, b).to_owned().into_any().unbind()),
+        Value::Int2(v) => Ok(PyInt::new(py, v).into_any().unbind()),
         Value::Int4(v) => Ok(PyInt::new(py, v).into_any().unbind()),
         Value::Int8(v) => Ok(PyInt::new(py, v).into_any().unbind()),
         Value::Float8(v) => Ok(PyFloat::new(py, v).into_any().unbind()),

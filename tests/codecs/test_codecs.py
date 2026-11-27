@@ -34,6 +34,7 @@ async def test_scalar_and_composite_codec_boundaries(
 
     rows_in = [
         CodecRow(
+            i2=-(2**15),
             i4=-(2**31),
             i8=-(2**63),
             f8=-0.0,
@@ -47,6 +48,7 @@ async def test_scalar_and_composite_codec_boundaries(
             ts_span=pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
         ),
         CodecRow(
+            i2=2**15 - 1,
             i4=2**31 - 1,
             i8=2**63 - 1,
             f8=float("inf"),
@@ -60,6 +62,7 @@ async def test_scalar_and_composite_codec_boundaries(
             ts_span=pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
         ),
         CodecRow(
+            i2=0,
             i4=0,
             i8=0,
             f8=float("-inf"),
@@ -73,6 +76,7 @@ async def test_scalar_and_composite_codec_boundaries(
             ts_span=pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
         ),
         CodecRow(
+            i2=42,
             i4=42,
             i8=42,
             f8=float("nan"),
@@ -181,6 +185,7 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(pg_db: TestDB) -
         await pg_db.execute(
             pg.insert(CodecRow).values(
                 CodecRow(
+                    i2=1,
                     i4=1,
                     i8=1,
                     f8=0.0,

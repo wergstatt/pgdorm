@@ -23,6 +23,10 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
             buf.put_u8(u8::from(*b));
             Ok(IsNull::No)
         }
+        Value::Int2(v) => {
+            buf.put_i16(*v);
+            Ok(IsNull::No)
+        }
         Value::Int4(v) => {
             buf.put_i32(*v);
             Ok(IsNull::No)
@@ -80,6 +84,12 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             }
             Ok(Value::Bool(bytes[0] != 0))
         }
+        oid::INT2 => {
+            let arr: [u8; 2] = bytes
+                .try_into()
+                .map_err(|_| WireError::Codec("invalid int2 length".into()))?;
+            Ok(Value::Int2(i16::from_be_bytes(arr)))
+        }
         oid::INT4 => {
             let arr: [u8; 4] = bytes
                 .try_into()
@@ -129,6 +139,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
         oid::BOOL_ARRAY
+        | oid::INT2_ARRAY
         | oid::INT4_ARRAY
         | oid::INT8_ARRAY
         | oid::FLOAT8_ARRAY
@@ -506,6 +517,16 @@ mod tests {
                 err.to_string().contains(expected_substr),
                 "expected {expected_substr} in {err}"
             );
+        }
+    }
+
+    #[test]
+    fn int2_binary_roundtrip() {
+        for v in [i16::MIN, -1, 0, 1, 42, i16::MAX] {
+            let mut buf = BytesMut::new();
+            encode_value(&Value::Int2(v), &mut buf).unwrap();
+            assert_eq!(buf.len(), 2);
+            assert_eq!(decode_value(&buf, oid::INT2).unwrap(), Value::Int2(v));
         }
     }
 

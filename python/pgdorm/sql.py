@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from enum import Enum, IntEnum
 from string.templatelib import Interpolation, Template
 from textwrap import dedent
 from typing import Any
@@ -41,6 +42,10 @@ def raw(fragment: str) -> RawFragment:
 def infer_pg_type(value: Any) -> str:
     if value is None:
         return "text"
+    if isinstance(value, IntEnum):
+        return "int4"
+    if isinstance(value, Enum):
+        return infer_pg_type(value.value)
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, int):

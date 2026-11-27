@@ -2,13 +2,24 @@ from decimal import Decimal
 from typing import assert_type
 
 import pgdorm as pg
-from tests.models.grid.schema import Edge, Generator, PowerLine, Substation, Vertex
+from tests.models.grid.schema import (
+    Edge,
+    EdgeKind,
+    EdgeType,
+    Generator,
+    PowerLine,
+    Substation,
+    Vertex,
+)
 
 
 def verify_cti_grid_types() -> None:
     assert_type(Substation.vertex_id, pg.Col[int])
     assert_type(Substation.code, pg.Col[str])
     assert_type(Substation.bay_count, pg.Col[int])
+    assert_type(EdgeType.edge_type_id, pg.Col[EdgeKind])
+    assert_type(EdgeType.code, pg.Col[str])
+    assert_type(Edge.edge_type_id, pg.Col[EdgeKind])
 
     sub = Substation(code="SUB-1", nominal_kv=380, bay_count=8)
     parent_ref: Vertex = sub
@@ -26,6 +37,7 @@ def verify_cti_grid_types() -> None:
     )
     edge_ref: Edge = line
     assert_type(edge_ref.edge_id, int)
+    assert_type(line.edge_type_id, EdgeKind)
     assert_type(line.from_vertex_id, int)
     assert_type(line.length_km, Decimal)
 
