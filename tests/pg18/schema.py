@@ -7,9 +7,9 @@ import pgdorm as pg
 from pgdorm import Col, Range
 
 
-class Order(pg.Table, name="orders"):
+class Order(pg.Table):
     # PG 18 native `DEFAULT uuidv7()` (server-generated monotonic UUIDv7)
-    id: Col[UUID] = pg.pk(default=pg.uuidv7())
+    order_id: Col[UUID] = pg.pk(default=pg.uuidv7())
     # Client-generated RFC 9562 UUIDv7 in Rust (zero RTT dependency!)
     correlation_id: Col[UUID] = pg.col(default=pg.uuidv7(client_generated=True))
     subtotal: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
@@ -21,9 +21,7 @@ class Order(pg.Table, name="orders"):
     )
 
 
-class Reservation(pg.Table, name="reservations"):
-    """PG 18 native temporal PRIMARY KEY (`WITHOUT OVERLAPS`) over `TSTZRANGE`."""
-
+class Reservation(pg.Table):
     room_id: Col[int] = pg.col()
     during: Col[Range[datetime]] = pg.col()
     guest: Col[str] = pg.col()

@@ -13,15 +13,15 @@ Transaction-pooler safety (`pool_mode='transaction'`): omits startup `options` (
 ### `select_by_code`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using ledger_entries_code_key`
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using ledger_entry_code_key`
 
 ```sql
 SELECT
-  "id",
+  "ledger_entry_id",
   "tenant_id",
   "code",
   "amount"
-FROM "ledger_entries"
+FROM "ledger_entry"
 WHERE "code" = $1
 
 /* op:pgbouncer.select_by_code */

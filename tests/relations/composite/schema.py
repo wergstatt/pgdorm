@@ -5,22 +5,22 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Tenant(pg.Table, name="tenants"):
+class Tenant(pg.Table):
     tenant_id: Col[int] = pg.pk(default=pg.identity())
     slug: Col[str] = pg.col(unique=True)
 
 
-class Member(pg.Table, name="members"):
-    tenant_id: Col[int] = pg.pk()
-    user_id: Col[int] = pg.pk()
+class Member(pg.Table):
+    member_id: Col[int] = pg.pk(default=pg.identity())
+    tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete="cascade")
     name: Col[str] = pg.col()
 
-    __constraints__ = (pg.ForeignKey((tenant_id,), (Tenant.tenant_id,), on_delete="cascade"),)
+    __constraints__ = (pg.Unique(tenant_id, member_id),)
 
 
-class Task(pg.Table, name="tasks"):
-    tenant_id: Col[int] = pg.pk()
-    task_id: Col[int] = pg.pk()
+class Task(pg.Table):
+    task_id: Col[int] = pg.pk(default=pg.identity())
+    tenant_id: Col[int] = pg.col()
     assignee_id: Col[int | None] = pg.col(default=None)
     title: Col[str] = pg.col()
 
@@ -28,28 +28,30 @@ class Task(pg.Table, name="tasks"):
     __constraints__ = (
         pg.ForeignKey(
             (tenant_id, assignee_id),
-            (Member.tenant_id, Member.user_id),
+            (Member.tenant_id, Member.member_id),
             on_delete=pg.SetNull(assignee_id),
         ),
     )
 
 
-class Order(pg.Table, name="orders"):
-    tenant_id: Col[int] = pg.pk()
-    order_id: Col[int] = pg.pk()
+class Order(pg.Table):
+    order_id: Col[int] = pg.pk(default=pg.identity())
+    tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete="cascade")
     status: Col[str] = pg.col()
 
-    __constraints__ = (pg.ForeignKey((tenant_id,), (Tenant.tenant_id,), on_delete="cascade"),)
+    __constraints__ = (pg.Unique(tenant_id, order_id),)
 
 
-class OrderItem(pg.Table, name="order_items"):
-    tenant_id: Col[int] = pg.pk()
-    order_id: Col[int] = pg.pk()
-    line_no: Col[pg.Int4] = pg.pk()
+class OrderItem(pg.Table):
+    order_item_id: Col[int] = pg.pk(default=pg.identity())
+    tenant_id: Col[int] = pg.col()
+    order_id: Col[int] = pg.col()
+    line_no: Col[pg.Int4] = pg.col()
     sku: Col[str] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
 
     __constraints__ = (
+        pg.Unique(tenant_id, order_id, line_no),
         pg.ForeignKey(
             (tenant_id, order_id),
             (Order.tenant_id, Order.order_id),
@@ -58,8 +60,8 @@ class OrderItem(pg.Table, name="order_items"):
     )
 
 
-class UnindexedNote(pg.Table, name="unindexed_notes"):
-    note_id: Col[int] = pg.pk(default=pg.identity())
+class UnindexedNote(pg.Table):
+    unindexed_note_id: Col[int] = pg.pk(default=pg.identity())
     tenant_id: Col[int] = pg.col()
     order_id: Col[int] = pg.col()
     body: Col[str] = pg.col()

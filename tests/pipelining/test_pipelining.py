@@ -54,7 +54,7 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
             pg.insert(LedgerEntry)
             .values(
                 LedgerEntry(
-                    account_id=pg.currval(Account.id),
+                    account_id=pg.currval(Account.account_id),
                     amount=Decimal("1000.00"),
                     memo="Opening deposit",
                 )
@@ -74,7 +74,7 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     acc = h_acc.one()
     led = h_led.one()
     aud = h_aud.one()
-    assert led.account_id == acc.id
+    assert led.account_id == acc.account_id
     assert [acc, led, aud] == pg_snapshot(name="rls_currval_1rtt_rows")
     assert tr == pg_snapshot(name="rls_currval_1rtt_trace")
 
@@ -121,15 +121,21 @@ async def test_wavefront_two_wave_pipeline(pg_db: TestDB, pg_snapshot: Any) -> N
                 pg.insert_many(
                     LedgerEntry,
                     [
-                        LedgerEntry(account_id=acc.id, amount=Decimal("500.00"), memo="wire_in"),
-                        LedgerEntry(account_id=acc.id, amount=Decimal("-15.00"), memo="wire_fee"),
+                        LedgerEntry(
+                            account_id=acc.account_id, amount=Decimal("500.00"), memo="wire_in"
+                        ),
+                        LedgerEntry(
+                            account_id=acc.account_id, amount=Decimal("-15.00"), memo="wire_fee"
+                        ),
                     ],
                 )
                 .returning(LedgerEntry)
                 .tag("pipelining.wf_wave2_entries")
             )
             h_readback = p.add(
-                pg.select(Account).where(Account.id == acc.id).tag("pipelining.wf_wave2_readback")
+                pg.select(Account)
+                .where(Account.account_id == acc.account_id)
+                .tag("pipelining.wf_wave2_readback")
             )
 
     # Wave 1: BEGIN + 2 INSERTs (1 RTT); Wave 2: UNNEST bulk INSERT + SELECT + COMMIT (1 RTT)
@@ -179,9 +185,9 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
             async with tx.savepoint():
                 pass
 
-    rows = await pg_db.all(pg.select(Account).order_by(Account.id.asc()))
+    rows = await pg_db.all(pg.select(Account).order_by(Account.account_id.asc()))
     assert [r.code for r in rows] == ["SP-1", "SP-2", "SP-3"]
-    assert rows[0].id == kept.id
+    assert rows[0].account_id == kept.account_id
 
     # `retry_transaction` automatically retries real PG SQLSTATE 40001 (serialization_failure)
     attempts = 0
@@ -235,17 +241,17 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         rows = await pg_db.all(
             pg.insert_many(AuditEvent, batch).returning(AuditEvent).tag("pipelining.o1_insert_many")
         )
-        inserted_ids.extend(r.id for r in rows)
+        inserted_ids.extend(r.audit_event_id for r in rows)
 
         found = await pg_db.all(
             pg.select(AuditEvent)
-            .where(AuditEvent.id.in_any(inserted_ids[:batch_size]))
+            .where(AuditEvent.audit_event_id.in_any(inserted_ids[:batch_size]))
             .tag("pipelining.o1_in_any")
         )
         assert len(found) == batch_size
 
     # Trailing `/* op:... */` comments are preserved inside PostgreSQL's `pg_stat_statements`!
-    schema_pat = f'%"{pg_db.schema}"."audit_events"%'
+    schema_pat = f'%"{pg_db.schema}"."audit_event"%'
     ins_stats = await pg_db.query_raw(t"""
         SELECT queryid, calls
         FROM pg_stat_statements
@@ -269,21 +275,21 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     # Verify auto-indexed FK lookup plan + EXPLAIN snapshots for README
     q_fk = (
         pg.select(LedgerEntry)
-        .where(LedgerEntry.account_id == acc.id)
+        .where(LedgerEntry.account_id == acc.account_id)
         .tag("pipelining.ledger_by_account")
     )
     plan_fk = await pg_db.explain(q_fk, disable_seqscan=True)
     plan_fk.assert_no_seq_scan()
-    plan_fk.assert_uses_index("idx_ledger_entries_account_id")
+    plan_fk.assert_uses_index("idx_ledger_entry_account_id")
 
     q_any = (
         pg.select(AuditEvent)
-        .where(AuditEvent.id.in_any(inserted_ids[:10]))
+        .where(AuditEvent.audit_event_id.in_any(inserted_ids[:10]))
         .tag("pipelining.o1_in_any")
     )
     plan_any = await pg_db.explain(q_any, disable_seqscan=True)
     plan_any.assert_no_seq_scan()
-    plan_any.assert_uses_index("audit_events_pkey")
+    plan_any.assert_uses_index("audit_event_pkey")
 
     if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(

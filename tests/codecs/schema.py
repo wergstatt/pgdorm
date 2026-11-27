@@ -5,8 +5,8 @@ import pgdorm as pg
 from pgdorm import Col, Int4, Jsonb, Range
 
 
-class CodecRow(pg.Table, name="codec_rows"):
-    id: Col[int] = pg.pk(default=pg.identity())
+class CodecRow(pg.Table):
+    codec_row_id: Col[int] = pg.pk(default=pg.identity())
     i4: Col[Int4] = pg.col()
     i8: Col[int] = pg.col()
     f8: Col[float] = pg.col()

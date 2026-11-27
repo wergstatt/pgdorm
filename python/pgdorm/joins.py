@@ -48,6 +48,10 @@ def _is_fk_indexed(table: type[Table], fk: dict[str, Any]) -> bool:
     pk_cols = [n for n in table.__pg_column_order__ if table.__pg_columns__[n].primary_key]
     if len(fk_cols) <= len(pk_cols) and pk_cols[: len(fk_cols)] == fk_cols:
         return True
+    for uq in table.__pg_resolved_uniques__:
+        uq_cols = uq["columns"]
+        if len(fk_cols) <= len(uq_cols) and uq_cols[: len(fk_cols)] == fk_cols:
+            return True
     return len(fk_cols) == 1 and table.__pg_columns__[fk_cols[0]].unique
 
 

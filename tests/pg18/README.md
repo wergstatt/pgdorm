@@ -13,12 +13,12 @@ Exercises PostgreSQL 18 native features: server & client monotonic `uuidv7()`, z
 ### `update_order_returning_old_new`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on orders → Index Scan using orders_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on order → Index Scan using order_pkey`
 
 ```sql
-UPDATE "orders"
+UPDATE "order"
 SET "subtotal" = $1
-WHERE "id" = $2
+WHERE "order_id" = $2
 RETURNING OLD."total", NEW."total"
 
 /* op:pg18.update_order_returning_old_new */
@@ -27,11 +27,11 @@ RETURNING OLD."total", NEW."total"
 ### `find_overlapping_reservations`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using reservations_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using reservation_pkey`
 
 ```sql
 SELECT "room_id", "during", "guest"
-FROM "reservations"
+FROM "reservation"
 WHERE "room_id" = $1 AND "during" && $2
 
 /* op:pg18.find_overlapping_reservations */

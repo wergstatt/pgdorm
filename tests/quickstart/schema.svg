@@ -32,10 +32,10 @@
     <rect class="card-fill" x="28" y="28" width="290" height="264" rx="10"/>
     <g clip-path="url(#clip-card-0)">
       <rect class="header" x="28" y="28" width="290" height="40"/>
-      <text class="title" x="42" y="48" dominant-baseline="central">users</text>
+      <text class="title" x="42" y="48" dominant-baseline="central">user</text>
       <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
-      <text class="col-name" x="76" y="82" dominant-baseline="central">id</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">user_id</text>
       <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
       <rect class="row-alt" x="28" y="96" width="290" height="28"/>
       <rect x="40" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
@@ -66,10 +66,10 @@
     <rect class="card-fill" x="470" y="28" width="290" height="214" rx="10"/>
     <g clip-path="url(#clip-card-1)">
       <rect class="header" x="470" y="28" width="290" height="40"/>
-      <text class="title" x="484" y="48" dominant-baseline="central">posts</text>
+      <text class="title" x="484" y="48" dominant-baseline="central">post</text>
       <rect x="482" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="496" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
-      <text class="col-name" x="518" y="82" dominant-baseline="central">id</text>
+      <text class="col-name" x="518" y="82" dominant-baseline="central">post_id</text>
       <text class="col-type" x="746" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
       <rect class="row-alt" x="470" y="96" width="290" height="28"/>
       <rect x="482" y="102" width="28" height="16" rx="4" fill="#e0f2fe"/>
@@ -85,7 +85,7 @@
       <text class="col-type" x="746" y="194" text-anchor="end" dominant-baseline="central">INTEGER</text>
       <rect class="footer-bg" x="470" y="208" width="290" height="34"/>
       <line x1="470" y1="208" x2="760" y2="208" stroke="#e2e8f0" stroke-width="1"/>
-      <text class="footer-text" x="482" y="225" dominant-baseline="central">IDX idx_posts_author_id (author_id)</text>
+      <text class="footer-text" x="482" y="225" dominant-baseline="central">IDX idx_post_author_id (author_id)</text>
     </g>
     <rect class="card-stroke" x="470" y="28" width="290" height="214" rx="10"/>
   </g>

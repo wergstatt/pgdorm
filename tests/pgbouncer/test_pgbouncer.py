@@ -99,7 +99,7 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
 
         if pg_info.major_version == 18:
             plan_select = await pool.explain(q_select, disable_seqscan=True)
-            plan_select.assert_uses_index("ledger_entries_code_key")
+            plan_select.assert_uses_index("ledger_entry_code_key")
             readme_md, schema_svg = render_scenario_readme(
                 title="PgBouncer Transaction Pooling & Unnamed-Statement Mode",
                 overview=(

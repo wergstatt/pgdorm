@@ -20,27 +20,19 @@ async def test_pg15_composite_fk_set_null_column_list(pg_db: TestDB) -> None:
 
     t = await pg_db.one(pg.insert(Tenant).values(Tenant(slug="acme")).returning(Tenant))
     alice = await pg_db.one(
-        pg.insert(Member)
-        .values(Member(tenant_id=t.tenant_id, user_id=10, name="Alice"))
-        .returning(Member)
+        pg.insert(Member).values(Member(tenant_id=t.tenant_id, name="Alice")).returning(Member)
     )
     task = await pg_db.one(
         pg.insert(Task)
-        .values(Task(tenant_id=t.tenant_id, task_id=1, assignee_id=alice.user_id, title="Ship v1"))
+        .values(Task(tenant_id=t.tenant_id, assignee_id=alice.member_id, title="Ship v1"))
         .returning(Task)
     )
-    assert task.assignee_id == 10
+    assert task.assignee_id == alice.member_id
 
     # Deleting Alice triggers PG 15 `ON DELETE SET NULL ("assignee_id")`:
     # `tenant_id` stays NOT NULL while ONLY `assignee_id` becomes NULL!
-    await pg_db.execute(
-        pg.delete(Member).where(
-            (Member.tenant_id == t.tenant_id) & (Member.user_id == alice.user_id)
-        )
-    )
-    after = await pg_db.one(
-        pg.select(Task).where((Task.tenant_id == t.tenant_id) & (Task.task_id == 1))
-    )
+    await pg_db.execute(pg.delete(Member).where(Member.member_id == alice.member_id))
+    after = await pg_db.one(pg.select(Task).where(Task.task_id == task.task_id))
     assert after.tenant_id == t.tenant_id
     assert after.assignee_id is None
 
@@ -54,20 +46,16 @@ async def test_using_joins_and_join_lint(
     await pg_db.create_all(Tenant, Member, Task, Order, OrderItem, UnindexedNote)
 
     t = await pg_db.one(pg.insert(Tenant).values(Tenant(slug="beta")).returning(Tenant))
-    await pg_db.one(
-        pg.insert(Member)
-        .values(Member(tenant_id=t.tenant_id, user_id=7, name="Bob"))
-        .returning(Member)
+    bob = await pg_db.one(
+        pg.insert(Member).values(Member(tenant_id=t.tenant_id, name="Bob")).returning(Member)
     )
     await pg_db.one(
         pg.insert(Task)
-        .values(Task(tenant_id=t.tenant_id, task_id=1, assignee_id=7, title="Review PR"))
+        .values(Task(tenant_id=t.tenant_id, assignee_id=bob.member_id, title="Review PR"))
         .returning(Task)
     )
-    await pg_db.one(
-        pg.insert(Order)
-        .values(Order(tenant_id=t.tenant_id, order_id=100, status="paid"))
-        .returning(Order)
+    order = await pg_db.one(
+        pg.insert(Order).values(Order(tenant_id=t.tenant_id, status="paid")).returning(Order)
     )
     await pg_db.all(
         pg.insert_many(
@@ -75,14 +63,14 @@ async def test_using_joins_and_join_lint(
             [
                 OrderItem(
                     tenant_id=t.tenant_id,
-                    order_id=100,
+                    order_id=order.order_id,
                     line_no=1,
                     sku="BOOK-1",
                     amount=Decimal("29.00"),
                 ),
                 OrderItem(
                     tenant_id=t.tenant_id,
-                    order_id=100,
+                    order_id=order.order_id,
                     line_no=2,
                     sku="MUG-2",
                     amount=Decimal("12.50"),
@@ -92,11 +80,11 @@ async def test_using_joins_and_join_lint(
     )
     await pg_db.one(
         pg.insert(UnindexedNote)
-        .values(UnindexedNote(tenant_id=t.tenant_id, order_id=100, body="vip"))
+        .values(UnindexedNote(tenant_id=t.tenant_id, order_id=order.order_id, body="vip"))
         .returning(UnindexedNote)
     )
 
-    # Symmetric composite FK -> emits `INNER JOIN "order_items" USING ("tenant_id", "order_id")`!
+    # Symmetric composite FK -> emits `INNER JOIN "order_item" USING ("tenant_id", "order_id")`!
     q_using = (
         pg.select(Order)
         .join(OrderItem, require_using=True)
@@ -112,9 +100,9 @@ async def test_using_joins_and_join_lint(
 
     plan_using = await pg_db.explain(q_using, disable_seqscan=True)
     plan_using.assert_no_seq_scan()
-    plan_using.assert_uses_index("order_items_pkey")
+    plan_using.assert_uses_index("order_item_tenant_id_order_id_line_no_key")
 
-    # Role-named asymmetric FK (`assignee_id` -> `user_id`):
+    # Role-named asymmetric FK (`assignee_id` -> `member_id`):
     # `require_using=True` fails loudly via JoinLintError; default emits clean `LEFT JOIN ... ON`.
     with pytest.raises(pg.JoinLintError, match="require_using=True"):
         pg.select(Task).join(Member, kind="left", require_using=True)
@@ -142,16 +130,16 @@ async def test_using_joins_and_join_lint(
         await pg_db.all(q_unindexed)
 
     notes = await pg_db.all(q_unindexed.allow_seq_scan(reason="small admin export"))
-    assert notes == [(100, "vip")]
+    assert notes == [(order.order_id, "vip")]
 
     if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(
             title="Composite Foreign Keys, PG 15 `SET NULL (col)`, `USING` Joins & `JoinLint`",
             overview=(
-                "Multi-tenant composite PKs/FKs demonstrating PG 15 column-targeted "
-                "`ON DELETE SET NULL (assignee_id)`, automatic `JOIN ... USING (...)` for "
-                "symmetric natural/composite keys, `ON` fallback for role-named FKs, and "
-                "compile-time `JoinLint` rejecting unindexed joins unless explicitly acknowledged."
+                "Every table owns its own `<table_name>_id` PK while composite `UNIQUE` "
+                "constraints back multi-tenant composite FKs, PG 15 column-targeted "
+                "`ON DELETE SET NULL (assignee_id)`, automatic `JOIN ... USING (...)`, "
+                "`ON` fallback for role-named FKs, and compile-time `JoinLint`."
             ),
             tables=[Tenant, Member, Task, Order, OrderItem],
             records=[

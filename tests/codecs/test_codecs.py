@@ -117,22 +117,24 @@ async def test_scalar_and_composite_codec_boundaries(
     assert [r0, r1, r2] == pg_snapshot(name="codec_boundary_rows")
 
     # Empty ANY($1) array must return 0 rows cleanly (no syntax error / no type ambiguity)
-    q_empty_any = pg.select(CodecRow).where(CodecRow.id.in_any([])).tag("codecs.empty_any_array")
+    q_empty_any = (
+        pg.select(CodecRow).where(CodecRow.codec_row_id.in_any([])).tag("codecs.empty_any_array")
+    )
     assert await pg_db.all(q_empty_any) == []
 
     # SQL-injection payload through BOTH ORM .where(...) and PEP 750 t"..." binds safely
     q_sqli = pg.select(CodecRow).where(CodecRow.txt == SQLI_PAYLOAD).tag("codecs.sqli_bound_where")
     by_where = await pg_db.all(q_sqli)
-    assert [r.id for r in by_where] == [r2.id]
+    assert [r.codec_row_id for r in by_where] == [r2.codec_row_id]
 
     by_template = await pg_db.query_raw(
         t"""
-        SELECT {CodecRow.id}, {CodecRow.txt}
+        SELECT {CodecRow.codec_row_id}, {CodecRow.txt}
         FROM {CodecRow}
         WHERE {CodecRow.txt} = {SQLI_PAYLOAD}
         """
     )
-    assert by_template == [(r2.id, SQLI_PAYLOAD)]
+    assert by_template == [(r2.codec_row_id, SQLI_PAYLOAD)]
 
     if pg_info.major_version == 18:
         plan_empty_any = await pg_db.explain(q_empty_any)

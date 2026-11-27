@@ -13,7 +13,7 @@ Combines slot-safe `abstract=True` mixins (`TenantScoped`, `Timestamped`) with b
 ### `get_article`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using articles_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using article_pkey`
 
 ```sql
 SELECT
@@ -23,7 +23,7 @@ SELECT
   "title",
   "meta",
   "region"
-FROM "articles"
+FROM "article"
 WHERE "article_id" = $1
 
 /* op:mixins.get_article */

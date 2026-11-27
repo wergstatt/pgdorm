@@ -1,6 +1,6 @@
 # Quickstart — Pure Python Types, Binary Wire, `UNNEST` & 1-RTT Pipelining
 
-Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, `Decimal`, `list[str]`, `datetime`), automatic FK indexing (`idx_posts_author_id`), ordered `UNNEST` bulk inserts, `= ANY($1)` predicates, and 1-RTT pipelining.
+Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, `Decimal`, `list[str]`, `datetime`), automatic FK indexing (`idx_post_author_id`), ordered `UNNEST` bulk inserts, `= ANY($1)` predicates, and 1-RTT pipelining.
 
 > Source: [schema.py](./schema.py) · [test_quickstart.py](./test_quickstart.py)
 
@@ -13,16 +13,16 @@ Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, `Dec
 ### `posts_by_author`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Sort → Bitmap Heap Scan on posts → Bitmap Index Scan using idx_posts_author_id`
+- **PG 18 Plan (`enable_seqscan = off`):** `Sort → Bitmap Heap Scan on post → Bitmap Index Scan using idx_post_author_id`
 
 ```sql
 SELECT
-  "id",
+  "post_id",
   "author_id",
   "title",
   "published",
   "views"
-FROM "posts"
+FROM "post"
 WHERE "author_id" = $1
 ORDER BY "views" DESC
 
@@ -32,17 +32,17 @@ ORDER BY "views" DESC
 ### `posts_by_ids`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on posts → Bitmap Index Scan using posts_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on post → Bitmap Index Scan using post_pkey`
 
 ```sql
 SELECT
-  "id",
+  "post_id",
   "author_id",
   "title",
   "published",
   "views"
-FROM "posts"
-WHERE "id" = ANY($1)
+FROM "post"
+WHERE "post_id" = ANY($1)
 
 /* op:quickstart.posts_by_ids */
 ```
@@ -50,14 +50,14 @@ WHERE "id" = ANY($1)
 ### `bulk_insert_posts`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on posts → Subquery Scan → Function Scan`
+- **PG 18 Plan (`enable_seqscan = off`):** `ModifyTable on post → Subquery Scan → Function Scan`
 
 ```sql
-INSERT INTO "posts" ("author_id", "title", "published", "views")
+INSERT INTO "post" ("author_id", "title", "published", "views")
 SELECT u.c0, u.c1, u.c2, u.c3
 FROM unnest($1, $2, $3, $4) WITH ORDINALITY AS u(c0, c1, c2, c3, ord)
 ORDER BY u.ord
-RETURNING "id", "author_id", "title", "published", "views"
+RETURNING "post_id", "author_id", "title", "published", "views"
 
 /* op:quickstart.bulk_insert_posts */
 ```

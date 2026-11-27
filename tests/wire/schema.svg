@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 883 262" width="883" height="262" role="img" aria-label="PostgreSQL Schema ERD">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 876 262" width="876" height="262" role="img" aria-label="PostgreSQL Schema ERD">
   <defs>
     <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
       <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/>
@@ -22,9 +22,9 @@
       .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
     </style>
     <clipPath id="clip-card-0"><rect x="28" y="28" width="290" height="124" rx="10"/></clipPath>
-    <clipPath id="clip-card-1"><rect x="470" y="28" width="385" height="206" rx="10"/></clipPath>
+    <clipPath id="clip-card-1"><rect x="470" y="28" width="378" height="206" rx="10"/></clipPath>
   </defs>
-  <rect class="bg" x="0" y="0" width="883" height="262" rx="12"/>
+  <rect class="bg" x="0" y="0" width="876" height="262" rx="12"/>
   <path class="fk-line" d="M 470 110 C 394 110, 394 82, 318 82"/>
   <path class="fk-line" d="M 461 105 L 470 110 L 461 115"/>
   <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
@@ -35,7 +35,7 @@
     <rect class="card-fill" x="28" y="28" width="290" height="124" rx="10"/>
     <g clip-path="url(#clip-card-0)">
       <rect class="header" x="28" y="28" width="290" height="40"/>
-      <text class="title" x="42" y="48" dominant-baseline="central">accounts</text>
+      <text class="title" x="42" y="48" dominant-baseline="central">account</text>
       <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
       <text class="col-name" x="76" y="82" dominant-baseline="central">account_id</text>
@@ -51,32 +51,32 @@
     <rect class="card-stroke" x="28" y="28" width="290" height="124" rx="10"/>
   </g>
   <g filter="url(#card-shadow)">
-    <rect class="card-fill" x="470" y="28" width="385" height="206" rx="10"/>
+    <rect class="card-fill" x="470" y="28" width="378" height="206" rx="10"/>
     <g clip-path="url(#clip-card-1)">
-      <rect class="header" x="470" y="28" width="385" height="40"/>
-      <text class="title" x="484" y="48" dominant-baseline="central">transfers</text>
+      <rect class="header" x="470" y="28" width="378" height="40"/>
+      <text class="title" x="484" y="48" dominant-baseline="central">transfer</text>
       <rect x="482" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="496" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
       <text class="col-name" x="518" y="82" dominant-baseline="central">transfer_id</text>
-      <text class="col-type" x="841" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="470" y="96" width="385" height="28"/>
+      <text class="col-type" x="834" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="470" y="96" width="378" height="28"/>
       <rect x="482" y="102" width="28" height="16" rx="4" fill="#e0f2fe"/>
       <text class="badge-text" x="496" y="110" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
       <text class="col-name" x="518" y="110" dominant-baseline="central">from_account_id</text>
-      <text class="col-type" x="841" y="110" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <text class="col-type" x="834" y="110" text-anchor="end" dominant-baseline="central">BIGINT</text>
       <rect x="482" y="130" width="28" height="16" rx="4" fill="#e0f2fe"/>
       <text class="badge-text" x="496" y="138" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
       <text class="col-name" x="518" y="138" dominant-baseline="central">to_account_id</text>
-      <text class="col-type" x="841" y="138" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="row-alt" x="470" y="152" width="385" height="28"/>
+      <text class="col-type" x="834" y="138" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="470" y="152" width="378" height="28"/>
       <text class="col-name" x="518" y="166" dominant-baseline="central">amount</text>
-      <text class="col-type" x="841" y="166" text-anchor="end" dominant-baseline="central">BIGINT</text>
-      <rect class="footer-bg" x="470" y="180" width="385" height="54"/>
-      <line x1="470" y1="180" x2="855" y2="180" stroke="#e2e8f0" stroke-width="1"/>
-      <text class="footer-text" x="482" y="197" dominant-baseline="central">IDX idx_transfers_from_account_id (from_account_id)</text>
-      <text class="footer-text" x="482" y="217" dominant-baseline="central">IDX idx_transfers_to_account_id (to_account_id)</text>
+      <text class="col-type" x="834" y="166" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="footer-bg" x="470" y="180" width="378" height="54"/>
+      <line x1="470" y1="180" x2="848" y2="180" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="482" y="197" dominant-baseline="central">IDX idx_transfer_from_account_id (from_account_id)</text>
+      <text class="footer-text" x="482" y="217" dominant-baseline="central">IDX idx_transfer_to_account_id (to_account_id)</text>
     </g>
-    <rect class="card-stroke" x="470" y="28" width="385" height="206" rx="10"/>
+    <rect class="card-stroke" x="470" y="28" width="378" height="206" rx="10"/>
   </g>
   <rect class="fk-pill" x="376" y="87" width="36" height="18" rx="9"/>
   <text class="fk-label" x="394" y="96" text-anchor="middle" dominant-baseline="central">1:N</text>

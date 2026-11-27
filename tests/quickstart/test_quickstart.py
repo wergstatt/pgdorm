@@ -37,7 +37,7 @@ async def test_insert_and_select_binary_roundtrip(pg_db: TestDB, pg_snapshot: An
     assert alice == pg_snapshot
     # Verify true C-level __slots__ (zero per-instance __dict__) and hashable Col descriptors
     assert not hasattr(alice, "__dict__")
-    assert len({User.id, User.email}) == 2
+    assert len({User.user_id, User.email}) == 2
 
     fetched = await pg_db.one_or_none(
         pg.select(User).where((User.email == "alice@example.com") & User.bio.is_null())
@@ -59,10 +59,10 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
         pg.insert_many(
             Post,
             [
-                Post(author_id=alice.id, title="Intro", published=True, views=10),
-                Post(author_id=alice.id, title="Draft", published=False, views=0),
-                Post(author_id=alice.id, title="Pipelining", published=True, views=250),
-                Post(author_id=alice.id, title="PG18", published=True, views=95),
+                Post(author_id=alice.user_id, title="Intro", published=True, views=10),
+                Post(author_id=alice.user_id, title="Draft", published=False, views=0),
+                Post(author_id=alice.user_id, title="Pipelining", published=True, views=250),
+                Post(author_id=alice.user_id, title="PG18", published=True, views=95),
             ],
         )
         .returning(Post)
@@ -73,7 +73,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
     # Filter with `= ANY($1::int8[])` (never variable-length `IN (...)`)
     selected = await pg_db.all(
         pg.select(Post)
-        .where(Post.id.in_any([created[0].id, created[2].id]))
+        .where(Post.post_id.in_any([created[0].post_id, created[2].post_id]))
         .order_by(Post.views.desc())
         .tag("quickstart.posts_by_ids")
     )
@@ -83,7 +83,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
     updated = await pg_db.one(
         pg.update(Post)
         .set(published=True, views=42)
-        .where(Post.id == created[1].id)
+        .where(Post.post_id == created[1].post_id)
         .returning(Post)
         .tag("quickstart.publish_draft")
     )
@@ -92,13 +92,13 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
     # DELETE ... RETURNING
     deleted = await pg_db.one(
         pg.delete(Post)
-        .where(Post.id == created[0].id)
+        .where(Post.post_id == created[0].post_id)
         .returning(Post)
         .tag("quickstart.delete_post")
     )
     assert deleted == pg_snapshot(name="deleted_post")
-    remaining = await pg_db.all(pg.select(Post).order_by(Post.id.asc()))
-    assert [p.id for p in remaining] == [2, 3, 4]
+    remaining = await pg_db.all(pg.select(Post).order_by(Post.post_id.asc()))
+    assert [p.post_id for p in remaining] == [2, 3, 4]
 
 
 async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_snapshot: Any) -> None:
@@ -113,18 +113,20 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
         pg.insert_many(
             Post,
             [
-                Post(author_id=alice.id, title="One", published=True, views=100),
-                Post(author_id=alice.id, title="Two", published=True, views=200),
+                Post(author_id=alice.user_id, title="One", published=True, views=100),
+                Post(author_id=alice.user_id, title="Two", published=True, views=200),
             ],
         ).returning(Post)
     )
 
     # Cold pipeline: 2 separate statements flushed in ONE PostgreSQL network round-trip!
     async with pg_db.trace() as cold, pg_db.pipeline() as pipe:
-        user_h = pipe.add(pg.select(User).where(User.id == alice.id).tag("quickstart.get_user"))
+        user_h = pipe.add(
+            pg.select(User).where(User.user_id == alice.user_id).tag("quickstart.get_user")
+        )
         posts_h = pipe.add(
             pg.select(Post)
-            .where(Post.author_id == alice.id)
+            .where(Post.author_id == alice.user_id)
             .order_by(Post.views.desc())
             .tag("quickstart.posts_by_author")
         )
@@ -138,10 +140,10 @@ async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_sna
 
     # Warm pipeline: 1 RTT AND 100% prepared-statement cache hits (zero Parse messages!)
     async with pg_db.trace() as warm, pg_db.pipeline() as pipe:
-        pipe.add(pg.select(User).where(User.id == alice.id).tag("quickstart.get_user"))
+        pipe.add(pg.select(User).where(User.user_id == alice.user_id).tag("quickstart.get_user"))
         pipe.add(
             pg.select(Post)
-            .where(Post.author_id == alice.id)
+            .where(Post.author_id == alice.user_id)
             .order_by(Post.views.desc())
             .tag("quickstart.posts_by_author")
         )
@@ -162,9 +164,9 @@ async def test_auto_fk_index_is_used_by_pg_planner(
         SELECT indexname
         FROM pg_indexes
         WHERE schemaname = {pg_db.schema}
-          AND tablename = 'posts'
+          AND tablename = 'post'
     """)
-    assert "idx_posts_author_id" in {r[0] for r in idx_rows}
+    assert "idx_post_author_id" in {r[0] for r in idx_rows}
 
     alice = await pg_db.one(
         pg.insert(User)
@@ -174,21 +176,21 @@ async def test_auto_fk_index_is_used_by_pg_planner(
     await pg_db.all(
         pg.insert_many(
             Post,
-            [Post(author_id=alice.id, title="Indexed", published=True, views=10)],
+            [Post(author_id=alice.user_id, title="Indexed", published=True, views=10)],
         ).returning(Post)
     )
 
     q_by_author = (
         pg.select(Post)
-        .where(Post.author_id == alice.id)
+        .where(Post.author_id == alice.user_id)
         .order_by(Post.views.desc())
         .tag("quickstart.posts_by_author")
     )
-    q_by_ids = pg.select(Post).where(Post.id.in_any([1, 2])).tag("quickstart.posts_by_ids")
+    q_by_ids = pg.select(Post).where(Post.post_id.in_any([1, 2])).tag("quickstart.posts_by_ids")
     q_bulk = (
         pg.insert_many(
             Post,
-            [Post(author_id=alice.id, title="Bulk", published=False, views=1)],
+            [Post(author_id=alice.user_id, title="Bulk", published=False, views=1)],
         )
         .returning(Post)
         .tag("quickstart.bulk_insert_posts")
@@ -197,11 +199,11 @@ async def test_auto_fk_index_is_used_by_pg_planner(
     # `disable_seqscan=True` proves structurally that PG 18 uses our auto-created FK index!
     plan_author = await pg_db.explain(q_by_author, disable_seqscan=True)
     plan_author.assert_no_seq_scan()
-    plan_author.assert_uses_index("idx_posts_author_id")
+    plan_author.assert_uses_index("idx_post_author_id")
 
     plan_ids = await pg_db.explain(q_by_ids, disable_seqscan=True)
     plan_ids.assert_no_seq_scan()
-    plan_ids.assert_uses_index("posts_pkey")
+    plan_ids.assert_uses_index("post_pkey")
 
     plan_bulk = await pg_db.explain(q_bulk, disable_seqscan=True)
 
@@ -212,7 +214,7 @@ async def test_auto_fk_index_is_used_by_pg_planner(
             overview=(
                 "Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, "
                 "`Decimal`, `list[str]`, `datetime`), automatic FK indexing "
-                "(`idx_posts_author_id`), ordered `UNNEST` bulk inserts, `= ANY($1)` predicates, "
+                "(`idx_post_author_id`), ordered `UNNEST` bulk inserts, `= ANY($1)` predicates, "
                 "and 1-RTT pipelining."
             ),
             tables=[User, Post],

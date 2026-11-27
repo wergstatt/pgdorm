@@ -14,12 +14,12 @@ def verify_col_and_instance_types() -> None:
     assert_type(Post.author_id, pg.Col[int])
 
     # Comparisons and `in_any` produce `Expr`, NOT `bool`!
-    pred = (User.email == "alice@example.com") & User.bio.is_null() & Post.id.in_any([1, 2])
+    pred = (User.email == "alice@example.com") & User.bio.is_null() & Post.post_id.in_any([1, 2])
     assert_type(pred, pg.Expr)
 
     # Instances expose plain Python field types
     u = User(external_id=uuid4(), email="alice@example.com", display_name="Alice")
-    assert_type(u.id, int)
+    assert_type(u.user_id, int)
     assert_type(u.external_id, UUID)
     assert_type(u.email, str)
     assert_type(u.tags, list[str])
@@ -28,14 +28,14 @@ def verify_col_and_instance_types() -> None:
     assert_type(u.created_at, datetime)
 
     # Queries preserve target table type
-    q_sel = pg.select(User).where(pred).order_by(User.id.asc()).limit(5).tag("quickstart.sel")
+    q_sel = pg.select(User).where(pred).order_by(User.user_id.asc()).limit(5).tag("quickstart.sel")
     assert_type(q_sel, pg.Select[User])
 
     q_ins = pg.insert_many(Post, [Post(author_id=1, title="Hi")]).returning(Post)
     assert_type(q_ins, pg.InsertMany[Post, Post])
 
-    q_upd = pg.update(Post).set(published=True).where(Post.id == 1).returning(Post)
+    q_upd = pg.update(Post).set(published=True).where(Post.post_id == 1).returning(Post)
     assert_type(q_upd, pg.Update[Post, Post])
 
-    q_del = pg.delete(Post).where(Post.id == 1).returning(Post)
+    q_del = pg.delete(Post).where(Post.post_id == 1).returning(Post)
     assert_type(q_del, pg.Delete[Post, Post])

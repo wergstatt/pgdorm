@@ -29,7 +29,7 @@ async def test_uuidv7_virtual_generated_and_returning_old_new(
     created = await pg_db.one(
         pg.insert(Order).values(draft).returning(Order).tag("pg18.insert_order")
     )
-    assert created.id.version == 7
+    assert created.order_id.version == 7
     assert created.correlation_id == draft.correlation_id
     assert created == pg_snapshot(name="created_order")
 
@@ -41,9 +41,9 @@ async def test_uuidv7_virtual_generated_and_returning_old_new(
     delta = await pg_db.one(
         pg.update(Order)
         .set(subtotal=Decimal("250.00"))
-        .where(Order.id == created.id)
+        .where(Order.order_id == created.order_id)
         .returning(
-            Order.id,
+            Order.order_id,
             pg.old(Order.subtotal),
             pg.new(Order.subtotal),
             pg.old(Order.total),
@@ -107,12 +107,12 @@ async def test_temporal_without_overlaps_and_range_codec(
 
     plan_overlap = await pg_db.explain(q_overlap, disable_seqscan=True)
     plan_overlap.assert_no_seq_scan()
-    plan_overlap.assert_uses_index("reservations_pkey")
+    plan_overlap.assert_uses_index("reservation_pkey")
 
     q_upd_old_new = (
         pg.update(Order)
         .set(subtotal=Decimal("250.00"))
-        .where(Order.id == pg.new_uuidv7())
+        .where(Order.order_id == pg.new_uuidv7())
         .returning(pg.old(Order.total), pg.new(Order.total))
         .tag("pg18.update_order_returning_old_new")
     )

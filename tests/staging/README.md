@@ -13,11 +13,11 @@ Demonstrates zero-catalog-churn `pg_temp` tables (`ON COMMIT DELETE ROWS` reused
 ### `upsert_products (1-RTT warm stage + MERGE + COMMIT)`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Merge on products (using pg_temp.stage_products + products_sku_key)`
+- **PG 18 Plan (`enable_seqscan = off`):** `Merge on product (using pg_temp.stage_product + product_sku_key)`
 
 ```sql
-MERGE INTO "products" AS t
-USING "pg_temp"."stage_products" AS s
+MERGE INTO "product" AS t
+USING "pg_temp"."stage_product" AS s
 ON t."sku" = s."sku"
 WHEN MATCHED THEN
   UPDATE SET
@@ -34,15 +34,15 @@ RETURNING merge_action(), t."sku", OLD."price", NEW."price"
 ### `product_by_sku`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using products_sku_key`
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using product_sku_key`
 
 ```sql
 SELECT
-  "id",
+  "product_id",
   "sku",
   "name",
   "price"
-FROM "products"
+FROM "product"
 WHERE "sku" = $1
 
 /* op:staging.product_by_sku */

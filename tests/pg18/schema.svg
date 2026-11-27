@@ -29,10 +29,10 @@
     <rect class="card-fill" x="28" y="28" width="290" height="180" rx="10"/>
     <g clip-path="url(#clip-card-0)">
       <rect class="header" x="28" y="28" width="290" height="40"/>
-      <text class="title" x="42" y="48" dominant-baseline="central">orders</text>
+      <text class="title" x="42" y="48" dominant-baseline="central">order</text>
       <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
-      <text class="col-name" x="76" y="82" dominant-baseline="central">id</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">order_id</text>
       <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">UUID</text>
       <rect class="row-alt" x="28" y="96" width="290" height="28"/>
       <text class="col-name" x="76" y="110" dominant-baseline="central">correlation_id</text>
@@ -53,7 +53,7 @@
     <rect class="card-fill" x="470" y="28" width="290" height="158" rx="10"/>
     <g clip-path="url(#clip-card-1)">
       <rect class="header" x="470" y="28" width="290" height="40"/>
-      <text class="title" x="484" y="48" dominant-baseline="central">reservations</text>
+      <text class="title" x="484" y="48" dominant-baseline="central">reservation</text>
       <rect x="482" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="496" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
       <text class="col-name" x="518" y="82" dominant-baseline="central">room_id</text>

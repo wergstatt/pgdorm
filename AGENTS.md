@@ -11,7 +11,8 @@
   - **PgBouncer / transaction-pooling hygiene**: `Pool.connect(..., pool_mode="transaction")` omits startup `options` (`08P01`), fails loudly if a staging table uses `on_commit="delete_rows"`, and supports `prepared_statements=False` (unnamed `""` statements) for `max_prepared_statements = 0` proxies.
   - Send `Execute { max_rows: 0 }` (preserves PG parallel query workers) and eager `Close(Portal)` before `Sync`.
 - **Schema & Join Defaults**:
-  - `auto_index_fk = True` by default with leftmost-prefix deduplication against PK/UNIQUE/explicit indexes.
+  - Default table names are derived from the class name in singular `snake_case` (`OrderItem` → `"order_item"`; explicit `name="..."` override allowed). Every permanent table — including child and junction/link tables — must declare its own `<table_name>_id` primary key (`SchemaLintError`, with PG-mandated exemptions for `temp=True`, `TemporalPrimaryKey`, `partition_by` requiring `<table_name>_id` + partition cols, and opt-out `strict_pk=False`); use `pg.Unique(...)` for composite uniqueness.
+  - `auto_index_fk = True` by default with leftmost-prefix deduplication against PK, column/table `UNIQUE`, and explicit indexes.
   - Auto-emit `JOIN ... USING (...)` whenever FK and referenced columns share symmetric names; fall back to `ON` for role-named FKs; fail loudly via `JoinLintError` on ambiguous FKs, violated `require_using=True`, or unindexed FKs without `.allow_seq_scan(reason=...)`.
 
 ## Code Style & Module Hygiene

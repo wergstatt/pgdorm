@@ -23,42 +23,42 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     await pg_db.create_all(Member, Project, Role, ProjectMembership)
 
     # Verify leftmost-prefix dedup in live PG 18 `pg_indexes`:
-    # `(tenant_id, user_id)` is covered by PK `(tenant_id, user_id, project_id, role_id)` so NO
-    # redundant index is created, while `(tenant_id, project_id)` & `(tenant_id, role_id)` ARE!
+    # Own PK `project_membership_id` + `UNIQUE (tenant_id, member_id, project_id, role_id)`
+    # covers `(tenant_id, member_id)` so NO redundant index is created, while
+    # `(tenant_id, project_id)` and `(tenant_id, role_id)` ARE auto-indexed!
     idx_rows = await pg_db.query_raw(t"""
         SELECT indexname
         FROM pg_indexes
         WHERE schemaname = {pg_db.schema}
-          AND tablename = 'project_memberships'
+          AND tablename = 'project_membership'
         ORDER BY indexname
     """)
     idx_names = [r[0] for r in idx_rows]
     assert idx_names == [
-        "idx_project_memberships_tenant_id_project_id",
-        "idx_project_memberships_tenant_id_role_id",
-        "project_memberships_pkey",
+        "idx_project_membership_tenant_id_project_id",
+        "idx_project_membership_tenant_id_role_id",
+        "project_membership_pkey",
+        "project_membership_tenant_id_member_id_project_id_role_id_key",
     ]
 
-    await pg_db.all(
+    members = await pg_db.all(
         pg.insert_many(
             Member,
             [
-                Member(tenant_id=1, user_id=10, email="alice@acme.io"),
-                Member(tenant_id=1, user_id=20, email="bob@acme.io"),
+                Member(tenant_id=1, email="alice@acme.io"),
+                Member(tenant_id=1, email="bob@acme.io"),
             ],
         ).returning(Member)
     )
-    await pg_db.one(
-        pg.insert(Project)
-        .values(Project(tenant_id=1, project_id=100, slug="core"))
-        .returning(Project)
+    proj = await pg_db.one(
+        pg.insert(Project).values(Project(tenant_id=1, slug="core")).returning(Project)
     )
-    await pg_db.all(
+    roles = await pg_db.all(
         pg.insert_many(
             Role,
             [
-                Role(tenant_id=1, role_id=1, name="owner"),
-                Role(tenant_id=1, role_id=2, name="reviewer"),
+                Role(tenant_id=1, name="owner"),
+                Role(tenant_id=1, name="reviewer"),
             ],
         ).returning(Role)
     )
@@ -66,21 +66,33 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
         pg.insert_many(
             ProjectMembership,
             [
-                ProjectMembership(tenant_id=1, user_id=10, project_id=100, role_id=1),
-                ProjectMembership(tenant_id=1, user_id=20, project_id=100, role_id=2),
+                ProjectMembership(
+                    tenant_id=1,
+                    member_id=members[0].member_id,
+                    project_id=proj.project_id,
+                    role_id=roles[0].role_id,
+                ),
+                ProjectMembership(
+                    tenant_id=1,
+                    member_id=members[1].member_id,
+                    project_id=proj.project_id,
+                    role_id=roles[1].role_id,
+                ),
             ],
         ).returning(ProjectMembership)
     )
 
-    # Chained 4-table natural-key `JOIN ... USING (...)` with strict `require_using=True`!
+    # Chained 4-table composite `JOIN ... USING (...)` with strict `require_using=True`!
     q_roster = (
         pg.select(ProjectMembership)
         .join(Member, require_using=True)
         .join(Project, require_using=True)
         .join(Role, require_using=True)
         .columns(Project.slug, Member.email, Role.name)
-        .where((ProjectMembership.tenant_id == 1) & (ProjectMembership.project_id == 100))
-        .order_by(Member.user_id.asc())
+        .where(
+            (ProjectMembership.tenant_id == 1) & (ProjectMembership.project_id == proj.project_id)
+        )
+        .order_by(Member.member_id.asc())
         .tag("links.project_roster")
     )
     roster = await pg_db.all(q_roster)
@@ -89,33 +101,29 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     plan_roster = await pg_db.explain(q_roster, disable_seqscan=True)
     plan_roster.assert_no_seq_scan()
     # Every table in the 4-way USING join uses an index (zero Seq Scans!)
-    plan_roster.assert_uses_index("members_pkey")
-    plan_roster.assert_uses_index("projects_pkey")
-    plan_roster.assert_uses_index("roles_pkey")
+    plan_roster.assert_uses_index("member_tenant_id_member_id_key")
+    plan_roster.assert_uses_index("project_tenant_id_project_id_key")
+    plan_roster.assert_uses_index("role_tenant_id_role_id_key")
 
-    # Querying by the non-PK-prefix composite FK `(tenant_id, project_id)` directly:
+    # Querying by the non-prefix composite FK `(tenant_id, project_id)` directly:
     q_by_project = (
         pg.select(ProjectMembership)
-        .where((ProjectMembership.tenant_id == 1) & (ProjectMembership.project_id == 100))
+        .where(
+            (ProjectMembership.tenant_id == 1) & (ProjectMembership.project_id == proj.project_id)
+        )
         .tag("links.memberships_by_project")
     )
     plan_by_project = await pg_db.explain(q_by_project, disable_seqscan=True)
     plan_by_project.assert_no_seq_scan()
-    assert any(
-        idx in plan_by_project.index_names
-        for idx in (
-            "idx_project_memberships_tenant_id_project_id",
-            "project_memberships_pkey",
-        )
-    )
+    plan_by_project.assert_uses_index("idx_project_membership_tenant_id_project_id")
 
     if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(
             title="Ternary Link Tables, Leftmost-Prefix FK Dedup & Chained `USING` Joins",
             overview=(
                 "Models a multi-tenant ternary membership table (`Member x Project x Role`) with "
-                "4-column composite PK, automatic leftmost-prefix FK index deduplication, and "
-                "strict chained `INNER JOIN ... USING (...)` across all four tables."
+                "its own `project_membership_id` PK, a 4-column `UNIQUE` constraint deduplicating "
+                "the leading FK index, and strict chained `INNER JOIN ... USING (...)`."
             ),
             tables=[Member, Project, Role, ProjectMembership],
             records=[

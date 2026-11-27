@@ -28,10 +28,10 @@
     <rect class="card-fill" x="28" y="28" width="290" height="186" rx="10"/>
     <g clip-path="url(#clip-card-0)">
       <rect class="header" x="28" y="28" width="290" height="40"/>
-      <text class="title" x="42" y="48" dominant-baseline="central">metric_events</text>
+      <text class="title" x="42" y="48" dominant-baseline="central">metric_event</text>
       <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
-      <text class="col-name" x="76" y="82" dominant-baseline="central">event_id</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">metric_event_id</text>
       <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
       <rect class="row-alt" x="28" y="96" width="290" height="28"/>
       <rect x="40" y="102" width="28" height="16" rx="4" fill="#fef3c7"/>

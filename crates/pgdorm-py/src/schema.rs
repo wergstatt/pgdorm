@@ -2,7 +2,7 @@
 
 use pgdorm_ir::{
     to_svg_erd, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
-    PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint,
+    PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -92,6 +92,17 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         }
     }
 
+    let mut unique_constraints = Vec::new();
+    if let Some(py_uqs) = spec.get_item("unique_constraints")? {
+        for item in py_uqs.cast::<PyList>()?.iter() {
+            let d = item.cast::<PyDict>()?;
+            unique_constraints.push(UniqueConstraint {
+                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
+                columns: d.get_item("columns")?.unwrap().extract()?,
+            });
+        }
+    }
+
     let mut indexes = Vec::new();
     if let Some(py_idxs) = spec.get_item("indexes")? {
         for item in py_idxs.cast::<PyList>()?.iter() {
@@ -166,6 +177,7 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
         name,
         columns,
         foreign_keys,
+        unique_constraints,
         indexes,
         temporal_constraints,
         checks,

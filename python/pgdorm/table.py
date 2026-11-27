@@ -15,11 +15,16 @@ from pgdorm.types import (
     SetNull,
     TemporalPrimaryKey,
     TemporalUnique,
+    Unique,
     _FieldSpec,
     resolve_pg_type,
 )
 
-__all__ = ["Col", "Range", "Table", "TableMeta", "to_svg_erd"]
+__all__ = ["Col", "Range", "SchemaLintError", "Table", "TableMeta", "to_svg_erd"]
+
+
+class SchemaLintError(ValueError):
+    """Raised when a Table definition violates pgdorm schema hygiene rules."""
 
 
 def _camel_to_snake(name: str) -> str:
@@ -96,6 +101,7 @@ class Table(metaclass=TableMeta):
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
     __pg_resolved_fks__: ClassVar[tuple[dict[str, Any], ...]] = ()
+    __pg_resolved_uniques__: ClassVar[tuple[dict[str, Any], ...]] = ()
     __pg_resolved_temporal__: ClassVar[tuple[dict[str, Any], ...]] = ()
     __pg_resolved_checks__: ClassVar[list[dict[str, Any]]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
@@ -111,6 +117,7 @@ class Table(metaclass=TableMeta):
         abstract: bool = False,
         variant: str | None = None,
         partition_by: PartitionBy | None = None,
+        strict_pk: bool = True,
         **kwargs: Any,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -226,6 +233,42 @@ class Table(metaclass=TableMeta):
                 )
 
         cls._resolve_constraints(columns, order, spec_id_to_name)
+        if strict_pk and sti_root is None and cls.__pg_temp_mode__ is None:
+            cls._validate_primary_key(columns, order)
+
+    @classmethod
+    def _validate_primary_key(cls, columns: dict[str, Col[Any]], order: list[str]) -> None:
+        if any(tc["is_primary_key"] for tc in cls.__pg_resolved_temporal__):
+            return
+        expected_pk = f"{cls.__pg_table__}_id"
+        pk_cols = [n for n in order if columns[n].primary_key]
+        if cls.__pg_partition_by__ is not None:
+            part_cols = cls.__pg_partition_by__.columns
+            required = {expected_pk, *part_cols}
+            if set(pk_cols) != required:
+                needed = ", ".join((expected_pk, *(c for c in part_cols if c != expected_pk)))
+                raise SchemaLintError(
+                    f"Partitioned table {cls.__name__!r} ({cls.__pg_table__!r}) must declare "
+                    f"primary key ({needed}) to satisfy both own-PK hygiene and PostgreSQL "
+                    f"partitioning, got {tuple(pk_cols)!r} (or pass strict_pk=False)."
+                )
+            return
+        if not pk_cols:
+            raise SchemaLintError(
+                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) must declare primary key column "
+                f"{expected_pk!r} (or pass strict_pk=False)."
+            )
+        if len(pk_cols) > 1:
+            raise SchemaLintError(
+                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) declares composite PK "
+                f"{tuple(pk_cols)!r}; give every table its own {expected_pk!r} PK and use "
+                f"pg.Unique(...) for composite uniqueness (or pass strict_pk=False)."
+            )
+        if pk_cols[0] != expected_pk:
+            raise SchemaLintError(
+                f"Table {cls.__name__!r} ({cls.__pg_table__!r}) primary key must be named "
+                f"{expected_pk!r}, got {pk_cols[0]!r} (or pass strict_pk=False)."
+            )
 
     @classmethod
     def _register_mixin(cls, all_hints: dict[str, Any], own_anns: dict[str, Any]) -> None:
@@ -293,11 +336,19 @@ class Table(metaclass=TableMeta):
                     }
                 )
 
+        resolved_uniques: list[dict[str, Any]] = []
         resolved_temporal: list[dict[str, Any]] = []
         for constraint in cls.__dict__.get("__constraints__", ()):
             if isinstance(constraint, PrimaryKey):
                 for ref in constraint.col_refs:
                     columns[_resolve_ref(ref)].primary_key = True
+            elif isinstance(constraint, Unique):
+                resolved_uniques.append(
+                    {
+                        "name": constraint.name,
+                        "columns": [_resolve_ref(r) for r in constraint.col_refs],
+                    }
+                )
             elif isinstance(constraint, Check):
                 cls.__pg_resolved_checks__.append(
                     {"name": constraint.name, "expr_sql": constraint.expr_sql}
@@ -340,6 +391,7 @@ class Table(metaclass=TableMeta):
                     }
                 )
         cls.__pg_resolved_fks__ = tuple(resolved_fks)
+        cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
         cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
 
     def __init__(self, **kwargs: Any) -> None:
@@ -423,6 +475,7 @@ class Table(metaclass=TableMeta):
             "name": cls.__pg_table__,
             "columns": cols_spec,
             "foreign_keys": list(cls.__pg_resolved_fks__),
+            "unique_constraints": list(cls.__pg_resolved_uniques__),
             "indexes": [],
             "temporal_constraints": list(cls.__pg_resolved_temporal__),
             "checks": checks,

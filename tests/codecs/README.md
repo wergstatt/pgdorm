@@ -13,11 +13,11 @@ Battle-tested PostgreSQL v3 binary protocol round-trips covering INT4/INT8 min/m
 ### `empty_any_array`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using codec_rows_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using codec_row_pkey`
 
 ```sql
 SELECT
-  "id",
+  "codec_row_id",
   "i4",
   "i8",
   "f8",
@@ -29,8 +29,8 @@ SELECT
   "tags",
   "int_span",
   "ts_span"
-FROM "codec_rows"
-WHERE "id" = ANY($1)
+FROM "codec_row"
+WHERE "codec_row_id" = ANY($1)
 
 /* op:codecs.empty_any_array */
 ```
@@ -38,11 +38,11 @@ WHERE "id" = ANY($1)
 ### `sqli_bound_where`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Seq Scan on codec_rows`
+- **PG 18 Plan (`enable_seqscan = off`):** `Seq Scan on codec_row`
 
 ```sql
 SELECT
-  "id",
+  "codec_row_id",
   "i4",
   "i8",
   "f8",
@@ -54,7 +54,7 @@ SELECT
   "tags",
   "int_span",
   "ts_span"
-FROM "codec_rows"
+FROM "codec_row"
 WHERE "txt" = $1
 
 /* op:codecs.sqli_bound_where */

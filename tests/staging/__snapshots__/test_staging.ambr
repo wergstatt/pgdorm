@@ -2,19 +2,19 @@
 # name: test_pg_temp_delete_rows_zero_catalog_churn_and_1rtt_merge[final_products]
   [
     Product(
-      id: int = 1,
+      product_id: int = 1,
       sku: str = 'SKU-1',
       name: str = 'Widget Pro',
       price: Decimal = Decimal('14.50'),
     ),
     Product(
-      id: int = 2,
+      product_id: int = 2,
       sku: str = 'SKU-2',
       name: str = 'Gadget',
       price: Decimal = Decimal('25.00'),
     ),
     Product(
-      id: int = 3,
+      product_id: int = 3,
       sku: str = 'SKU-3',
       name: str = 'Sprocket',
       price: Decimal = Decimal('7.25'),
@@ -27,15 +27,15 @@
       ---
         BEGIN
       ---
-        INSERT INTO "pg_temp"."stage_products" ("sku", "name", "price")
+        INSERT INTO "pg_temp"."stage_product" ("sku", "name", "price")
         SELECT u.c0, u.c1, u.c2
         FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
         ORDER BY u.ord
       ---
-        ANALYZE "pg_temp"."stage_products"
+        ANALYZE "pg_temp"."stage_product"
       ---
-        MERGE INTO "products" AS t
-        USING "pg_temp"."stage_products" AS s
+        MERGE INTO "product" AS t
+        USING "pg_temp"."stage_product" AS s
         ON t."sku" = s."sku"
         WHEN MATCHED THEN
           UPDATE SET

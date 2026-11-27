@@ -2,7 +2,7 @@
 # name: test_declarative_range_partitioning_and_pg18_partition_pruning[jan_partition_rows]
   [
     MetricEvent(
-      event_id: int = 1,
+      metric_event_id: int = 1,
       occurred_at: datetime = <datetime(UTC)>,
       service: str = 'api',
       latency_ms: int = 14,

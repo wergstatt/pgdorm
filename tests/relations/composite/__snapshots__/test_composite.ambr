@@ -1,4 +1,4 @@
 # serializer version: 1
 # name: test_using_joins_and_join_lint[order_lines_using]
-  [(100, 'paid', 'BOOK-1', Decimal('29.00')), (100, 'paid', 'MUG-2', Decimal('12.50'))]
+  [(1, 'paid', 'BOOK-1', Decimal('29.00')), (1, 'paid', 'MUG-2', Decimal('12.50'))]
 # ---
