@@ -623,7 +623,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         await gate.wait()
 
         async def _release_soon() -> None:
-            await asyncio.sleep(0.15)
+            await asyncio.sleep(0.25)
             release.set()
 
         rel_task = asyncio.create_task(_release_soon())
@@ -631,7 +631,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             pg_db,
             (AccountAdd,),
             version="0002_retried",
-            lock_timeout="120ms",
+            lock_timeout="50ms",
             lock_retries=5,
             lock_retry_delay=0.08,
         )
@@ -1166,10 +1166,16 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
 
 
 async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestDB) -> None:
-    # Cold-schema queries before any migrations in this schema
+    # Cold-schema queries before any migrations (incl. missing TypeTable introspection)
     assert await pg.migration_history(pg_db) == []
     assert await pg.migration_steps(pg_db) == []
     assert await pg.migration_events(pg_db) == []
+    empty_intro = await pg.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
+    assert empty_intro.tables == {}
+
+    await pg_db.create_all(Account)
+    partial_intro = await pg.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
+    assert "account" in partial_intro.tables and "order_status" not in partial_intro.tables
 
     # Runtime ReadPool rejection on write migration function
     ro_any: Any = pg_db.read_only()

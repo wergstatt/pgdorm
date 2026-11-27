@@ -373,8 +373,12 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: Te
         with pytest.raises(LookupError, match="exactly 1"):
             h_miss.one()
 
-    # Empty pipeline inside transaction commits cleanly without failing
+    # Empty pipeline inside transaction (commit=False & commit=True) and directly on pool
     async with pg_db.transaction() as tx, tx.pipeline():
+        pass
+    async with pg_db.transaction() as tx, tx.pipeline(commit=True):
+        pass
+    async with pg_db.pipeline():
         pass
 
     # Transaction.one / one_or_none error guards and retry_transaction validation

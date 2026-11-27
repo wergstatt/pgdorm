@@ -1,6 +1,8 @@
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum, IntEnum
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
@@ -8,7 +10,7 @@ import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pg
-from pgdorm.testing import write_or_check_readme
+from pgdorm.testing import make_syrupy_extension, write_or_check_readme
 
 
 def test_schema_lint_and_type_validation_contracts() -> None:
@@ -263,6 +265,7 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     class UuidKind(Enum):
         A = UUID("00000000-0000-0000-0000-000000000001")
         B = UUID("00000000-0000-0000-0000-000000000002")
+        C = UUID("00000000-0000-0000-0000-000000000003")
 
     class OtherKind(IntEnum):
         X = 1
@@ -278,14 +281,45 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     class UuidVarA(UuidSti, variant=UuidKind.A):
         extra: pg.Col[str | None] = pg.col(default=None)
 
-    assert UuidVarA.__pg_variant__ is UuidKind.A
+    class UuidVarB(UuidSti, variant=UuidKind.B):
+        note: pg.Col[str] = pg.col()
+        extra: pg.Col[str | None] = pg.col(default=None)
 
-    # Table-level PrimaryKey (with Col & str refs) + FK covered by PK / Unique
+    assert UuidVarA.__pg_variant__ is UuidKind.A
+    assert UuidVarB.__pg_variant__ is UuidKind.B
+    # Snapshot UUID-discriminated STI (including STI variant subclass -> skipped cleanly)
+    uuid_sti_snap = pg.snapshot_from_tables(UuidKindType, UuidSti, UuidVarA, schema="public")
+    assert uuid_sti_snap.tables["uuid_sti"].checks
+
+    # STI variant with zero variant-specific columns (clauses == [])
+    class MarkerType(pg.TypeTable, name="marker_type", enum=OtherKind):
+        marker_type_id: pg.Col[OtherKind] = pg.pk()
+
+    class EmptySti(pg.Table, name="empty_sti"):
+        empty_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
+        marker_type_id: pg.Col[OtherKind] = pg.discriminator(MarkerType.marker_type_id)
+
+    class EmptyVar(EmptySti, variant=OtherKind.X):
+        pass
+
+    assert EmptyVar.__pg_variant__ is OtherKind.X
+    assert pg.snapshot_from_tables(MarkerType, EmptySti, schema="public").tables["empty_sti"].checks
+
+    # Table-level PrimaryKey (with Col & str refs) + inherited Col ref in Unique
     class CompositePkParent(pg.Table, name="comp_pk_parent", strict_pk=False):
         a_id: pg.Col[int] = pg.col()
         b_id: pg.Col[int] = pg.col()
         __constraints__ = (pg.PrimaryKey(a_id, b_id),)
 
+    class StrRefPk(pg.Table, name="str_ref_pk", strict_pk=False):
+        k_id: pg.Col[int] = pg.col()
+        a_id: pg.Col[int] = pg.col()
+        __constraints__ = (
+            pg.PrimaryKey("k_id"),
+            pg.Unique(CompositePkParent.a_id, name="uq_col_ref"),
+        )
+
+    assert StrRefPk.k_id.primary_key
     assert CompositePkParent.a_id.primary_key and CompositePkParent.b_id.primary_key
 
     # TypeTable & discriminator mismatch lint errors
@@ -383,12 +417,23 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     class MixB(MixA, abstract=True):
         shared: pg.Col[str] = pg.col(default="override")
 
-    class MixConcrete(MixB, name="mix_concrete"):
+    class MixB2(MixA, abstract=True):
+        other_mix: pg.Col[str | None] = pg.col(default=None)
+
+    class MixDiamond(MixB, MixB2, abstract=True):
+        pass
+
+    class MixConcrete(MixDiamond, name="mix_concrete"):
         mix_concrete_id: pg.Col[int] = pg.pk()
 
     assert "shared" in MixConcrete.__pg_columns__
 
-    # Create/Patch unparameterized Pydantic guards & NOT NULL Patch.set
+    # Create/Patch unparameterized Pydantic guards, client-generated PK skip, & NOT NULL Patch.set
+    class UuidPkModel(pg.Table, name="uuid_pk_model"):
+        uuid_pk_model_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7(client_generated=True))
+        title: pg.Col[str] = pg.col()
+
+    assert "uuid_pk_model_id" not in pg.Create.of(UuidPkModel, title="ok").to_dict()
     with pytest.raises(TypeError, match=r"Create\[T\]"):
         TypeAdapter(pg.Create)
     with pytest.raises(TypeError, match=r"Patch\[T\]"):
@@ -398,14 +443,32 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
         bad_patch_set.set(PlainBase.label, None)
     assert pg.Patch(PlainBase, label=pg.UNSET).dirty_mask == 0
 
-    # Create skips generated/discriminator/server_managed; Pydantic STI ignores unknown keys
+    # Create skips generated/discriminator/server_managed; Pydantic STI ignores sibling variant cols
+    class UuidVarC(UuidSti, variant=UuidKind.C):
+        other: pg.Col[str | None] = pg.col(default=None)
+
     c_sti = pg.Create.of(UuidVarA, note="hi")
     assert "note" in c_sti.to_dict()
     ta_sti = TypeAdapter(UuidSti)
     inst_sti = ta_sti.validate_python(
-        {"uuid_sti_id": 1, "uuid_kind_id": UuidKind.A, "note": "n", "extra": "e"}
+        {
+            "uuid_sti_id": 1,
+            "uuid_kind_id": UuidKind.A,
+            "note": "n",
+            "extra": "e",
+            "other": None,
+        }
     )
-    assert isinstance(inst_sti, UuidVarA)
+    assert isinstance(inst_sti, UuidVarA) and isinstance(UuidVarC(note="x"), UuidVarC)
+
+    # Non-STI table with generated column validated without generated field in input dict
+    class WithGenPyd(pg.Table, name="with_gen_pyd"):
+        with_gen_pyd_id: pg.Col[int] = pg.pk(default=pg.identity())
+        a: pg.Col[int] = pg.col()
+        b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
+
+    g_inst = TypeAdapter(WithGenPyd).validate_python({"with_gen_pyd_id": 1, "a": 5})
+    assert g_inst.a == 5 and g_inst.b is None
 
     # 2. Query / CTI / Join / Expr contracts
     assert pg.compile(pg.select(PlainBase)).sql.startswith("SELECT")
@@ -451,6 +514,29 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     with pytest.raises(TypeError, match="missing required"):
         pg.compile(pg.insert_subtype(GoodCti, plain_base_id=1))
     assert "INSERT INTO" in pg.compile(pg.insert_subtype(GoodCti, plain_base_id=1, score=9)).sql
+    # CTI subtype UPDATE RETURNING parent column fails loudly
+    with pytest.raises(ValueError, match="RETURNING cannot include parent"):
+        pg.compile(
+            pg.update(GoodCti)
+            .set(score=10)
+            .where(GoodCti.plain_base_id == 1)
+            .returning(GoodCti.label)
+        )
+
+    # CTI parent + subtype with generated columns skip generated cols on insert / insert_subtype
+    class GenCtiParent(pg.Table, name="gen_cti_parent"):
+        gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
+        x: pg.Col[int] = pg.col()
+        x2: pg.Col[int] = pg.generated("x * 2", mode="virtual")
+
+    class GenCtiChild(GenCtiParent, joined=True):
+        y: pg.Col[int] = pg.col()
+        y2: pg.Col[int] = pg.generated("y * 2", mode="virtual")
+
+    gen_cti_sql = pg.compile(pg.insert(GenCtiChild).values(GenCtiChild(x=1, y=2))).sql
+    assert 'INSERT INTO "gen_cti_parent" ("x")' in gen_cti_sql
+    assert 'INSERT INTO "gen_cti_child" ("gen_cti_parent_id", "y")' in gen_cti_sql
+    assert "y2" not in pg.compile(pg.insert_subtype(GenCtiChild, gen_cti_parent_id=1, y=2)).sql
 
     # Discriminated CTI insert_subtype auto-injects variant discriminator
     class DiscCtiRoot(pg.Table, name="disc_cti_root"):
@@ -474,11 +560,16 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     class JoinUqCovered(pg.Table, name="join_uq_cov"):
         join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
         join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
-        __constraints__ = (pg.Unique(join_target_id),)
+        extra_id: pg.Col[int] = pg.col()
+        __constraints__ = (
+            pg.Unique(extra_id),
+            pg.Unique(join_target_id, extra_id),
+        )
 
     class JoinUnindexed(pg.Table, name="join_unidx"):
         join_unidx_id: pg.Col[int] = pg.pk(default=pg.identity())
         join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
+        other_col: pg.Col[int] = pg.col()
 
     class JoinDoubleRev(pg.Table, name="join_dbl"):
         join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -490,8 +581,18 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
 
     assert pg.compile(pg.select(JoinPkCovered).join(JoinTarget)).sql
     assert pg.compile(pg.select(JoinUqCovered).join(JoinTarget)).sql
-    # Reversed explicit 2-col on=(target_col, left_col)
+    # Reversed explicit 2-col on=(target_col, left_col) & non-FK explicit join column
     jt_alias = JoinTarget.alias("jt")
+    assert pg.compile(
+        pg.select(JoinUqCovered).join(
+            jt_alias, on=(JoinUqCovered.join_target_id, jt_alias.join_target_id)
+        )
+    ).sql
+    assert pg.compile(
+        pg.select(JoinUnindexed).join(
+            jt_alias, on=(JoinUnindexed.other_col, jt_alias.join_target_id)
+        )
+    ).sql
     assert pg.compile(
         pg.select(JoinPkCovered).join(
             jt_alias, on=(jt_alias.join_target_id, JoinPkCovered.join_target_id)
@@ -676,8 +777,111 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
             PlainBase.plain_base_id, on_delete="no_action", auto_index=False
         )
 
-    snap_skip = pg.snapshot_from_tables(TmpTbl, RoTbl, PlainBase, NoActionChild, schema="public")
-    assert set(snap_skip.tables) == {"plain_base", "no_act"}
+    # detect_drift ignores DropIndex on invalid_indexes already reported separately
+    inv_idx = pg.IndexSnapshot(name="idx_broken", columns=("amt",), valid=False)
+    valid_idx = pg.IndexSnapshot(name="idx_broken", columns=("other",), valid=True)
+    snap_with_inv = pg.SchemaSnapshot(
+        schema="public",
+        tables=MappingProxyType(
+            {
+                "t": pg.TableSnapshot(
+                    name="t",
+                    columns=(pg.ColumnSnapshot(name="t_id", pg_type="bigint", primary_key=True),),
+                    indexes=(inv_idx,),
+                )
+            }
+        ),
+    )
+    snap_clean = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "t": pg.TableSnapshot(
+                name="t",
+                columns=(pg.ColumnSnapshot(name="t_id", pg_type="bigint", primary_key=True),),
+                indexes=(valid_idx,),
+            )
+        },
+    )
+    inv_drift = pg.detect_drift(recorded=snap_clean, live=snap_with_inv)
+    assert inv_drift.invalid_indexes == (("t", "idx_broken"),)
+    assert any(i.kind == "create_index" for i in inv_drift.items)
+    assert not any(i.kind == "drop_index" for i in inv_drift.items)
+
+    # Circular FK table that ALSO has a non-deferred FK (covers diff_snapshots defer_set filter)
+    cyc_a = pg.TableSnapshot(
+        name="cyc_a",
+        columns=(
+            pg.ColumnSnapshot(name="cyc_a_id", pg_type="bigint", primary_key=True),
+            pg.ColumnSnapshot(name="cyc_b_id", pg_type="bigint"),
+            pg.ColumnSnapshot(name="plain_id", pg_type="bigint"),
+        ),
+        foreign_keys=(
+            pg.FkSnapshot(
+                name="fk_a_b",
+                columns=("cyc_b_id",),
+                ref_schema="public",
+                ref_table="cyc_b",
+                ref_columns=("cyc_b_id",),
+            ),
+            pg.FkSnapshot(
+                name="fk_a_plain",
+                columns=("plain_id",),
+                ref_schema="public",
+                ref_table="plain_base",
+                ref_columns=("plain_base_id",),
+            ),
+        ),
+    )
+    cyc_b = pg.TableSnapshot(
+        name="cyc_b",
+        columns=(
+            pg.ColumnSnapshot(name="cyc_b_id", pg_type="bigint", primary_key=True),
+            pg.ColumnSnapshot(name="cyc_a_id", pg_type="bigint"),
+        ),
+        foreign_keys=(
+            pg.FkSnapshot(
+                name="fk_b_a",
+                columns=("cyc_a_id",),
+                ref_schema="public",
+                ref_table="cyc_a",
+                ref_columns=("cyc_a_id",),
+            ),
+        ),
+    )
+    assert pg.diff_snapshots(
+        pg.SchemaSnapshot(schema="public", tables={}),
+        pg.SchemaSnapshot(schema="public", tables={"cyc_a": cyc_a, "cyc_b": cyc_b}),
+    )
+
+    # snapshot_from_tables skips abstract/temp/read_only and normalizes arrays/numerics/exprs
+    class RichNorm(pg.Table, name="rich_norm"):
+        rich_norm_id: pg.Col[int] = pg.pk()
+        tags: pg.Col[list[str]] = pg.col()
+        score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
+        __constraints__ = (
+            pg.Index(tags, name="idx_rich_tags", where="TRUE"),
+            pg.Check(expr_sql="(('a)b'))::text = 'a)b'", name="chk_paren_lit"),
+        )
+
+    snap_rich = pg.snapshot_from_tables(
+        MixA, TmpTbl, RoTbl, PlainBase, NoActionChild, RichNorm, schema="public"
+    )
+    assert snap_rich.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
+    assert snap_rich.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12)"
+    assert snap_rich.tables["rich_norm"].indexes[0].where_sql == "true"
+    assert pg.create_index("t", "c", where_sql="(('a)b'))::text").index.where_sql == "'a)b'"
+    assert (
+        pg.add_column(PlainBase.label).column.pg_type == "text"
+        and pg.TableSnapshot.from_dict(
+            {
+                "name": "x",
+                "columns": [{"name": "x_id", "pg_type": "citext"}],
+            }
+        )
+        .columns[0]
+        .pg_type
+        == "citext"
+    )
 
     # 4. Telemetry & testing.py helper contracts
     class _SpanNoEnd:
@@ -710,10 +914,23 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
         )
     )
 
+    # testing.py serializer & readme check coverage (naive datetime, duplicate name, clean check)
+    ext_cls = make_syrupy_extension()
+    ext = ext_cls()
+
+    class _Loc:
+        snapshot_name = "test_foo[pg18]"
+
+    assert ext_cls.get_snapshot_name(test_location=_Loc(), index=2) == "test_foo.2"
+    assert "<datetime(naive)>" in ext.serialize(
+        GoodCti(label="x", created_at=datetime(2026, 1, 1, 0, 0))
+    )
+
     readme_p = tmp_path / "README.md"
     with pytest.raises(AssertionError, match="Missing generated artifact"):
         write_or_check_readme(readme_p, "# hi\n", update=False, check=True)
     write_or_check_readme(readme_p, "# hi\n", update=True, check=False)
+    write_or_check_readme(readme_p, "# hi\n", update=False, check=True)
     write_or_check_readme(readme_p, "# hi\n", update=False, check=False)
     with pytest.raises(AssertionError, match="Artifact drift"):
         write_or_check_readme(readme_p, "# changed\n", update=False, check=True)

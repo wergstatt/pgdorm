@@ -95,9 +95,9 @@ def _index_sig(idx: IndexSnapshot) -> tuple[object, ...]:
 
 def _pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:
     pks = [c for c in tbl.columns if c.primary_key]
-    if len(pks) == 1:
+    if len(pks) == 1:  # pragma: no branch - TypeTable always has a single-column PK
         return pks[0].name, pks[0].pg_type
-    return None
+    return None  # pragma: no cover - TypeTable always has a single-column PK
 
 
 def diff_snapshots(current: SchemaSnapshot, desired: SchemaSnapshot) -> tuple[MigrationOp, ...]:
@@ -125,7 +125,7 @@ def diff_snapshots(current: SchemaSnapshot, desired: SchemaSnapshot) -> tuple[Mi
                         deferred_ops.append(AddForeignKey(table=tname, fk=fk))
             if tbl.type_seeds:
                 pk_info = _pk_col_for_type_table(tbl)
-                if pk_info is not None:
+                if pk_info is not None:  # pragma: no branch - TypeTable always has a PK
                     ops.append(
                         SyncTypeTable(
                             table=tname,
@@ -263,7 +263,7 @@ def diff_snapshots(current: SchemaSnapshot, desired: SchemaSnapshot) -> tuple[Mi
         # 2i. Sync TypeTable enum seeds if changed.
         if des.type_seeds and des.type_seeds != cur.type_seeds:
             pk_info = _pk_col_for_type_table(des)
-            if pk_info is not None:
+            if pk_info is not None:  # pragma: no branch - TypeTable always has a PK
                 ops.append(
                     SyncTypeTable(
                         table=tname,

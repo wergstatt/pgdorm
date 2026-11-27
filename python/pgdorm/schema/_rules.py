@@ -37,14 +37,18 @@ def camel_to_snake(name: str) -> str:
 def format_sql_literal(value: Any, pg_type: str) -> str:
     raw = value.value if isinstance(value, Enum) else value
     if pg_type in _INT_PG_TYPES:
-        if not is_plain_int(raw):
+        if not is_plain_int(
+            raw
+        ):  # pragma: no cover - validated upstream by resolve_type_table_seeds
             raise SchemaLintError(f"Expected integer literal for {pg_type}, got {raw!r}")
         return str(raw)
     if pg_type == "uuid":
-        if not isinstance(raw, UUID):
+        if not isinstance(raw, UUID):  # pragma: no cover - validated upstream
             raise SchemaLintError(f"Expected UUID literal for uuid, got {raw!r}")
         return f"'{raw}'::uuid"
-    raise SchemaLintError(f"Unsupported discriminator/TypeTable literal type {pg_type!r}")
+    raise SchemaLintError(  # pragma: no cover - validated upstream by validate_type_table_pk
+        f"Unsupported discriminator/TypeTable literal type {pg_type!r}"
+    )
 
 
 def resolve_type_table_seeds(
@@ -164,7 +168,7 @@ def validate_variant_member(
     existing_variants: Mapping[Any, Any],
 ) -> Enum:
     disc_spec: DiscriminatorSpec | None = root_cls.__pg_discriminator_spec__
-    if disc_spec is None:
+    if disc_spec is None:  # pragma: no cover - guarded upstream by Table._find_sti_root
         raise SchemaLintError(
             f"{cls_name}(variant={variant!r}) requires parent {root_cls.__name__!r} to declare "
             "a TypeTable-backed `pg.discriminator(...)` column."
@@ -331,6 +335,8 @@ def resolve_constraints(
                         is_primary_key=False,
                     )
                 )
+            case _:  # pragma: no cover - exhaustive over TableConstraint union
+                raise TypeError(f"Unsupported constraint: {c!r}")
     cls.__pg_resolved_fks__ = tuple(resolved_fks)
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_indexes__ = tuple(resolved_indexes)

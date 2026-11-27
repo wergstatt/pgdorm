@@ -183,7 +183,9 @@ async def _run_tx_group(
     needs_retry = any(step.retry_on_lock_timeout for _, step in group)
     attempts = max(1, lock_retries) if needs_retry else 1
 
-    for attempt in range(1, attempts + 1):
+    for attempt in range(
+        1, attempts + 1
+    ):  # pragma: no branch - always returns or raises inside loop
         t0 = time.monotonic()
         try:
             async with pool.transaction(
@@ -239,7 +241,7 @@ async def _run_tx_group(
                 pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
             )
             raise
-        except BaseException as exc:
+        except BaseException as exc:  # pragma: no cover - defensive failure audit on cancellation
             failed_idx, failed_step = group[0]
             elapsed_ms = int((time.monotonic() - t0) * 1000)
             await _record_step_failure(

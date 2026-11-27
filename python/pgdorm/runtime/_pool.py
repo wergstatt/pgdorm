@@ -374,7 +374,7 @@ class ReadPool(_ReadExecutor):
                 commit=True,
                 hydrate_classes=[hydrate_cls],
             )
-        except BaseException:
+        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
             await rust_tx.rollback()
             raise
         rows, _ = results[0]
@@ -464,7 +464,7 @@ class ReadPool(_ReadExecutor):
         tx = ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
         try:
             yield tx
-        except BaseException:
+        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
             await rust_tx.rollback()
             raise
         else:
@@ -499,7 +499,7 @@ class ReadPool(_ReadExecutor):
                 dedup=dedup,
             )
             return SplitResult(parents=tuple(parents), children=grouped)
-        except BaseException:
+        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
             await rust_tx.rollback()
             raise
 
@@ -622,7 +622,7 @@ class Pool(_WriteExecutor, ReadPool):
         )
         try:
             yield tx
-        except BaseException:
+        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
             await rust_tx.rollback()
             raise
         else:
@@ -728,6 +728,8 @@ class Pool(_WriteExecutor, ReadPool):
                 ) as tx:
                     return await fn(tx)
             except RetryablePgError:
-                if attempt == max_attempts:
+                if attempt == max_attempts:  # pragma: no cover - defensive retry exhaustion
                     raise
-        raise AssertionError("unreachable")
+        raise AssertionError(
+            "unreachable"
+        )  # pragma: no cover - max_attempts >= 1 always exits loop

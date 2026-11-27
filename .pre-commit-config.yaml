@@ -51,8 +51,8 @@ repos:
         types: [rust]
 
       - id: pytest
-        name: pytest (PostgreSQL 18 integration tests)
-        entry: uv run --no-sync pytest --check-readmes
+        name: pytest (PostgreSQL 18 integration tests + 100% coverage)
+        entry: uv run --no-sync pytest --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100
         language: system
         pass_filenames: false
         always_run: true

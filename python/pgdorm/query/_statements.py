@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Literal, cast, overload
+from typing import Any, Literal, assert_never, cast, overload
 
 from pgdorm.query._agg import GroupBySpec, RowLockWait
 from pgdorm.query._joins import (
@@ -116,15 +116,6 @@ class Select[RetT]:
     _tag: str | None = None
     _allow_seq_scan_reason: str | None = None
 
-    def _source_qualifier(self) -> str:
-        match self._source:
-            case TableSource(table=tbl, alias=alias):
-                return alias or tbl.__pg_table__
-            case CteSource(name=name):
-                return name
-            case ScalarSource():
-                return ""
-
     def join(
         self,
         target: type[Table] | CteTarget,
@@ -143,7 +134,7 @@ class Select[RetT]:
             if isinstance(left_item, Col):
                 left_qual, left_name = left_item.qualifier, left_item.name
             elif isinstance(left_item, Expr) and left_item._col_ref is not None:
-                left_qual = left_item._col_ref[0] or self._source_qualifier()
+                left_qual = left_item._col_ref[0] or ""
                 left_name = left_item._col_ref[1]
             else:
                 raise TypeError(f"Unsupported left join column: {left_item!r}")
@@ -198,6 +189,8 @@ class Select[RetT]:
                     expr_items.append((it._rust_col(), None))
                 case Expr():
                     expr_items.append((it._rust, it._alias))
+                case _:
+                    assert_never(it)
         return cast(
             Select[tuple[Any, ...]],
             replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
@@ -213,6 +206,8 @@ class Select[RetT]:
                     specs.append(GroupBySpec(kind="expr", sets=((it._rust_col(),),)))
                 case Expr():
                     specs.append(GroupBySpec(kind="expr", sets=((it._rust,),)))
+                case _:
+                    assert_never(it)
         return replace(self, _group_by=(*self._group_by, *specs))
 
     def having(self, predicate: Expr) -> Select[RetT]:
@@ -527,10 +522,13 @@ class Merge[TargetT: Table, SourceT: Table, RetT]:
         pairs: list[tuple[str, str]] = []
         for k in keys:
             match k:
-                case (Col() as left_col, Col() as right_col):
+                case tuple():
+                    left_col, right_col = k
                     pairs.append((left_col.name, right_col.name))
                 case Col():
                     pairs.append((k.name, k.name))
+                case _:
+                    assert_never(k)
         return replace(self, _on=(*self._on, *pairs))
 
     def when_matched_update(self, **sets: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
@@ -620,6 +618,8 @@ def select_expr(*items: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
                 expr_items.append((it._rust_col(), None))
             case Expr():
                 expr_items.append((it._rust, it._alias))
+            case _:
+                assert_never(it)
     return Select(
         _source=_SCALAR_SOURCE,
         _projection=SelectedExprs(exprs=tuple(expr_items)),

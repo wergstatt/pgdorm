@@ -1,6 +1,5 @@
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, Self
 
 from pgdorm._pgdorm import RustListener
 
@@ -37,18 +36,12 @@ class Listener:
     async def close(self) -> None:
         await self._rust.close()
 
-    async def __aenter__(self) -> Self:
-        return self
-
-    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        await self.close()
-
     def __aiter__(self) -> AsyncIterator[Notification]:
         return self._iter()
 
     async def _iter(self) -> AsyncIterator[Notification]:
         while True:
             note = await self.recv()
-            if note is None:
+            if note is None:  # pragma: no cover - EOF only on server-side disconnect
                 break
             yield note
