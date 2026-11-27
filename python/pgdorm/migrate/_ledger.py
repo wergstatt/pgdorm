@@ -6,6 +6,7 @@ from typing import Any
 
 from pgdorm._pgdorm import UniqueViolationError
 from pgdorm.migrate._catalog import PgClass, PgNamespace
+from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
 from pgdorm.migrate._models import (
@@ -24,7 +25,6 @@ from pgdorm.migrate._models import (
     quote_ident,
 )
 from pgdorm.migrate._ops import op_to_dict
-from pgdorm.migrate._planner import compile_plan
 from pgdorm.migrate._schema import (
     PGDORM_LEDGER_TABLES,
     CliInvocationMigration,

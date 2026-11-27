@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from pgdorm._pgdorm import PostgresError
+from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
 from pgdorm.migrate._ledger import (
@@ -31,7 +32,6 @@ from pgdorm.migrate._models import (
     UnsafeMigrationError,
 )
 from pgdorm.migrate._ops import Migration, compute_checksum
-from pgdorm.migrate._planner import compile_plan
 from pgdorm.migrate._schema import MigrationRecord
 from pgdorm.runtime import Pool
 from pgdorm.schema import Table

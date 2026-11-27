@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     PgTables,
 )
 from pgdorm.migrate._cli import main as cli_main
+from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
 from pgdorm.migrate._ledger import (
@@ -86,7 +87,7 @@ from pgdorm.migrate._ops import (
     set_not_null,
     sync_type_table,
 )
-from pgdorm.migrate._planner import compile_plan, render_python_migration
+from pgdorm.migrate._render import render_python_migration
 from pgdorm.migrate._runner import (
     baseline_schema,
     check_drift,
