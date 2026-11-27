@@ -45,7 +45,7 @@ from pgdorm.queries import (
     update,
 )
 from pgdorm.sql import Ident, RawFragment, Sql, ident, raw, sql
-from pgdorm.table import Table, to_svg_erd
+from pgdorm.table import SchemaLintError, Table, to_svg_erd
 from pgdorm.trace import ExplainPlan, Trace
 from pgdorm.types import (
     Check,
@@ -60,6 +60,7 @@ from pgdorm.types import (
     SetNull,
     TemporalPrimaryKey,
     TemporalUnique,
+    Unique,
 )
 
 __all__ = [
@@ -92,6 +93,7 @@ __all__ = [
     "RawFragment",
     "RetryablePgError",
     "ReturningRef",
+    "SchemaLintError",
     "Select",
     "SetNull",
     "Sql",
@@ -101,6 +103,7 @@ __all__ = [
     "TemporalUnique",
     "Trace",
     "Transaction",
+    "Unique",
     "Update",
     "col",
     "currval",

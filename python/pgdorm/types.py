@@ -105,6 +105,18 @@ class PrimaryKey:
 
 
 @dataclass(frozen=True, slots=True)
+class Unique:
+    col_refs: tuple[Any, ...]
+    name: str | None = None
+
+    def __init__(self, *cols: Any, name: str | None = None) -> None:
+        if not cols:
+            raise ValueError("Unique requires at least one column")
+        object.__setattr__(self, "col_refs", cols)
+        object.__setattr__(self, "name", name)
+
+
+@dataclass(frozen=True, slots=True)
 class TemporalPrimaryKey:
     col_refs: tuple[Any, ...]
     name: str | None = None

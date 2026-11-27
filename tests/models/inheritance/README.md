@@ -13,7 +13,7 @@ Maps a discriminated sum type (`Payment` -> `CardPayment` | `WirePayment`) onto 
 ### `get_payment (polymorphic)`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using payments_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Index Scan using payment_pkey`
 
 ```sql
 SELECT
@@ -22,7 +22,7 @@ SELECT
   "amount",
   "card_last4",
   "iban"
-FROM "payments"
+FROM "payment"
 WHERE "payment_id" = $1
 
 /* op:inheritance.get_payment */
@@ -39,7 +39,7 @@ SELECT
   "kind",
   "amount",
   "card_last4"
-FROM "payments"
+FROM "payment"
 WHERE "kind" = $1
 
 /* op:inheritance.card_payments */

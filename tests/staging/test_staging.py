@@ -126,7 +126,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
         SELECT 1
         FROM pg_tables
         WHERE schemaname LIKE 'pg_temp_%'
-          AND tablename = 'stage_products_drop'
+          AND tablename = 'stage_product_drop'
     """)
     assert exists == []
 
@@ -154,7 +154,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
         q_sku = pg.select(Product).where(Product.sku == "DROP-1").tag("staging.product_by_sku")
         plan_sku = await pg_db.explain(q_sku, disable_seqscan=True)
         plan_sku.assert_no_seq_scan()
-        plan_sku.assert_uses_index("products_sku_key")
+        plan_sku.assert_uses_index("product_sku_key")
 
         readme_md, schema_svg = render_scenario_readme(
             title="Staging `pg_temp` Tables & PostgreSQL 18 `MERGE ... RETURNING`",
@@ -170,7 +170,7 @@ async def test_pg_temp_on_commit_drop_and_readme(
                     "upsert_products (1-RTT warm stage + MERGE + COMMIT)",
                     compiled_merge.sql,
                     1,
-                    "Merge on products (using pg_temp.stage_products + products_sku_key)",
+                    "Merge on product (using pg_temp.stage_product + product_sku_key)",
                 ),
                 SpecRecord("product_by_sku", plan_sku.sql, 1, plan_sku.summary()),
             ],

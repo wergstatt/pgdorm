@@ -68,6 +68,19 @@ pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> 
         defs.push(format!("PRIMARY KEY ({})", cols_sql.join(", ")));
     }
 
+    for uq in &table.unique_constraints {
+        if uq.columns.is_empty() {
+            continue;
+        }
+        let cols_sql: Vec<String> = uq.columns.iter().map(|c| quote_ident(c)).collect();
+        let mut clause = String::new();
+        if let Some(name) = &uq.name {
+            clause.push_str(&format!("CONSTRAINT {} ", quote_ident(name)));
+        }
+        clause.push_str(&format!("UNIQUE ({})", cols_sql.join(", ")));
+        defs.push(clause);
+    }
+
     // PG 18 temporal PRIMARY KEY / UNIQUE (... , range_col WITHOUT OVERLAPS)
     for tc in &table.temporal_constraints {
         let mut parts: Vec<String> = tc.columns.iter().map(|c| quote_ident(c)).collect();
@@ -216,6 +229,7 @@ mod tests {
                 on_delete: Some(ReferentialAction::Cascade),
                 auto_index: true,
             }],
+            unique_constraints: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
             checks: vec![],

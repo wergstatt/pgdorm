@@ -2,20 +2,20 @@
 # name: test_1rtt_transactional_currval_and_rls_local_settings[rls_currval_1rtt_rows]
   [
     Account(
-      id: int = 1,
+      account_id: int = 1,
       tenant_id: str = 'acme',
       code: str = 'ACCT-001',
       name: str = 'Operating',
       created_at: datetime = <datetime(UTC)>,
     ),
     LedgerEntry(
-      id: int = 1,
+      ledger_entry_id: int = 1,
       account_id: int = 1,
       amount: Decimal = Decimal('1000.00'),
       memo: str = 'Opening deposit',
     ),
     AuditEvent(
-      id: UUID = <UUID(v7)>,
+      audit_event_id: UUID = <UUID(v7)>,
       entity_code: str = 'ACCT-001',
       action: str = 'opened',
     ),
@@ -31,21 +31,21 @@
       ---
         SELECT set_config($1, $2, true)
       ---
-        INSERT INTO "accounts" ("tenant_id", "code", "name")
+        INSERT INTO "account" ("tenant_id", "code", "name")
         VALUES ($1, $2, $3)
-        RETURNING "id", "tenant_id", "code", "name", "created_at"
+        RETURNING "account_id", "tenant_id", "code", "name", "created_at"
   
         /* op:pipelining.insert_account */
       ---
-        INSERT INTO "ledger_entries" ("account_id", "amount", "memo")
-        VALUES (currval(pg_get_serial_sequence('"accounts"', 'id')), $1, $2)
-        RETURNING "id", "account_id", "amount", "memo"
+        INSERT INTO "ledger_entry" ("account_id", "amount", "memo")
+        VALUES (currval(pg_get_serial_sequence('"account"', 'account_id')), $1, $2)
+        RETURNING "ledger_entry_id", "account_id", "amount", "memo"
   
         /* op:pipelining.insert_ledger_currval */
       ---
-        INSERT INTO "audit_events" ("id", "entity_code", "action")
+        INSERT INTO "audit_event" ("audit_event_id", "entity_code", "action")
         VALUES ($1, $2, $3)
-        RETURNING "id", "entity_code", "action"
+        RETURNING "audit_event_id", "entity_code", "action"
   
         /* op:pipelining.insert_audit */
       ---
@@ -59,36 +59,36 @@
       ---
         BEGIN
       ---
-        INSERT INTO "accounts" ("tenant_id", "code", "name")
+        INSERT INTO "account" ("tenant_id", "code", "name")
         VALUES ($1, $2, $3)
-        RETURNING "id", "tenant_id", "code", "name", "created_at"
+        RETURNING "account_id", "tenant_id", "code", "name", "created_at"
   
         /* op:pipelining.wf_wave1_account */
       ---
-        INSERT INTO "audit_events" ("id", "entity_code", "action")
+        INSERT INTO "audit_event" ("audit_event_id", "entity_code", "action")
         VALUES ($1, $2, $3)
-        RETURNING "id", "entity_code", "action"
+        RETURNING "audit_event_id", "entity_code", "action"
   
         /* op:pipelining.wf_wave1_audit */
     ]),
     Wave(sync=1, sql=[
       ---
-        INSERT INTO "ledger_entries" ("account_id", "amount", "memo")
+        INSERT INTO "ledger_entry" ("account_id", "amount", "memo")
         SELECT u.c0, u.c1, u.c2
         FROM unnest($1, $2, $3) WITH ORDINALITY AS u(c0, c1, c2, ord)
         ORDER BY u.ord
-        RETURNING "id", "account_id", "amount", "memo"
+        RETURNING "ledger_entry_id", "account_id", "amount", "memo"
   
         /* op:pipelining.wf_wave2_entries */
       ---
         SELECT
-          "id",
+          "account_id",
           "tenant_id",
           "code",
           "name",
           "created_at"
-        FROM "accounts"
-        WHERE "id" = $1
+        FROM "account"
+        WHERE "account_id" = $1
   
         /* op:pipelining.wf_wave2_readback */
       ---

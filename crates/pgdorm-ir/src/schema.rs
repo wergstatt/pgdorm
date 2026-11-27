@@ -108,6 +108,13 @@ pub struct CheckConstraint {
     pub expr_sql: String,
 }
 
+/// Table-level `UNIQUE (col1, col2, ...)` constraint.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UniqueConstraint {
+    pub name: Option<String>,
+    pub columns: Vec<String>,
+}
+
 /// PostgreSQL declarative partitioning strategy (`PARTITION BY RANGE | LIST | HASH`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PartitionStrategy {
@@ -139,6 +146,7 @@ pub struct TableDef {
     pub name: String,
     pub columns: Vec<ColumnDef>,
     pub foreign_keys: Vec<ForeignKeyDef>,
+    pub unique_constraints: Vec<UniqueConstraint>,
     pub indexes: Vec<IndexDef>,
     pub temporal_constraints: Vec<TemporalConstraint>,
     pub checks: Vec<CheckConstraint>,
@@ -161,7 +169,7 @@ impl TableDef {
     pub fn resolved_indexes(&self) -> Vec<IndexDef> {
         let mut out = self.indexes.clone();
 
-        // Collect all existing index column sequences (PK, single-col UNIQUE, explicit indexes)
+        // Collect all existing index column sequences (PK, column/table UNIQUE, explicit indexes)
         let mut covered_prefixes: Vec<Vec<&str>> = Vec::new();
         let pk_cols = self.primary_key_columns();
         if !pk_cols.is_empty() {
@@ -170,6 +178,11 @@ impl TableDef {
         for col in &self.columns {
             if col.unique {
                 covered_prefixes.push(vec![col.name.as_str()]);
+            }
+        }
+        for uq in &self.unique_constraints {
+            if !uq.columns.is_empty() {
+                covered_prefixes.push(uq.columns.iter().map(String::as_str).collect());
             }
         }
         for idx in &self.indexes {
@@ -304,6 +317,7 @@ mod tests {
                     auto_index: true,
                 },
             ],
+            unique_constraints: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
             checks: vec![],
@@ -318,5 +332,92 @@ mod tests {
             "idx_project_membership_tenant_id_project_id"
         );
         assert_eq!(indexes[1].name, "idx_project_membership_tenant_id_role_id");
+    }
+
+    #[test]
+    fn auto_index_fk_skips_table_unique_leftmost_prefix() {
+        // Own surrogate PK `project_membership_id` + composite UNIQUE covers `(tenant_id, member_id)`
+        let table = TableDef {
+            schema: None,
+            name: "project_membership".to_string(),
+            columns: vec![
+                ColumnDef {
+                    name: "project_membership_id".into(),
+                    pg_type: PgType::Int8,
+                    nullable: false,
+                    primary_key: true,
+                    unique: false,
+                    identity: true,
+                    default_sql: None,
+                    generated: None,
+                },
+                ColumnDef {
+                    name: "tenant_id".into(),
+                    pg_type: PgType::Int8,
+                    nullable: false,
+                    primary_key: false,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                    generated: None,
+                },
+                ColumnDef {
+                    name: "member_id".into(),
+                    pg_type: PgType::Int8,
+                    nullable: false,
+                    primary_key: false,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                    generated: None,
+                },
+                ColumnDef {
+                    name: "project_id".into(),
+                    pg_type: PgType::Int8,
+                    nullable: false,
+                    primary_key: false,
+                    unique: false,
+                    identity: false,
+                    default_sql: None,
+                    generated: None,
+                },
+            ],
+            foreign_keys: vec![
+                ForeignKeyDef {
+                    name: None,
+                    columns: vec!["tenant_id".into(), "member_id".into()],
+                    ref_schema: None,
+                    ref_table: "member".into(),
+                    ref_columns: vec!["tenant_id".into(), "member_id".into()],
+                    on_delete: Some(ReferentialAction::Cascade),
+                    auto_index: true,
+                },
+                ForeignKeyDef {
+                    name: None,
+                    columns: vec!["tenant_id".into(), "project_id".into()],
+                    ref_schema: None,
+                    ref_table: "project".into(),
+                    ref_columns: vec!["tenant_id".into(), "project_id".into()],
+                    on_delete: Some(ReferentialAction::Cascade),
+                    auto_index: true,
+                },
+            ],
+            unique_constraints: vec![UniqueConstraint {
+                name: None,
+                columns: vec!["tenant_id".into(), "member_id".into(), "project_id".into()],
+            }],
+            indexes: vec![],
+            temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
+            temp_mode: None,
+        };
+
+        let indexes = table.resolved_indexes();
+        assert_eq!(indexes.len(), 1);
+        assert_eq!(
+            indexes[0].name,
+            "idx_project_membership_tenant_id_project_id"
+        );
     }
 }

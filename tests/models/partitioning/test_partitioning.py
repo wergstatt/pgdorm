@@ -24,12 +24,12 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
     await pg_db.create_all(MetricEvent)
     await pg_db.create_partition(
         MetricEvent,
-        name="metric_events_2026_01",
+        name="metric_event_2026_01",
         for_values="FROM ('2026-01-01 00:00:00+00') TO ('2026-02-01 00:00:00+00')",
     )
     await pg_db.create_partition(
         MetricEvent,
-        name="metric_events_2026_02",
+        name="metric_event_2026_02",
         for_values="FROM ('2026-02-01 00:00:00+00') TO ('2026-03-01 00:00:00+00')",
     )
 
@@ -62,11 +62,11 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
     jan_rows = await pg_db.all(q_jan)
     assert jan_rows == pg_snapshot(name="jan_partition_rows")
 
-    # Verify live PostgreSQL 18 partition pruning: ONLY `metric_events_2026_01` appears in EXPLAIN!
+    # Verify live PostgreSQL 18 partition pruning: ONLY `metric_event_2026_01` appears in EXPLAIN!
     plan_jan = await pg_db.explain(q_jan, disable_seqscan=True)
     plan_jan.assert_no_seq_scan()
-    assert "metric_events_2026_01" in plan_jan.raw_json
-    assert "metric_events_2026_02" not in plan_jan.raw_json
+    assert "metric_event_2026_01" in plan_jan.raw_json
+    assert "metric_event_2026_02" not in plan_jan.raw_json
 
     if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(

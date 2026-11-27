@@ -5,7 +5,7 @@ import pgdorm as pg
 from pgdorm import Col
 
 
-class Payment(pg.Table, name="payments"):
+class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     kind: Col[str] = pg.discriminator()
     amount: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()

@@ -49,7 +49,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     )
     plan = await pg_db.explain(q_by_id, disable_seqscan=True)
     plan.assert_no_seq_scan()
-    plan.assert_uses_index("articles_pkey")
+    plan.assert_uses_index("article_pkey")
 
     if pg_info.major_version == 18:
         readme_md, schema_svg = render_scenario_readme(

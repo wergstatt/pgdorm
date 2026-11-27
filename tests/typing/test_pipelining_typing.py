@@ -6,7 +6,7 @@ from tests.pipelining.schema import Account, LedgerEntry
 
 
 async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
-    ref = pg.currval(Account.id)
+    ref = pg.currval(Account.account_id)
     assert_type(ref, int)
 
     async with pool.transaction(
@@ -28,7 +28,7 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
                 pg.insert(LedgerEntry)
                 .values(
                     LedgerEntry(
-                        account_id=pg.currval(Account.id),
+                        account_id=pg.currval(Account.account_id),
                         amount=Decimal("10.00"),
                         memo="init",
                     )

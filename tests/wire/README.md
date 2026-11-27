@@ -13,12 +13,12 @@ Battle-tested transport and query-planner invariants: mid-pipeline error recover
 ### `transfer_sender`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Hash Join → Index Scan using idx_transfers_from_account_id → Hash → Index Scan using accounts_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Hash Join → Index Scan using idx_transfer_from_account_id → Hash → Index Scan using account_pkey`
 
 ```sql
-SELECT "accounts"."code", "transfers"."amount"
-FROM "transfers"
-INNER JOIN "accounts" ON "transfers"."from_account_id" = "accounts"."account_id"
+SELECT "account"."code", "transfer"."amount"
+FROM "transfer"
+INNER JOIN "account" ON "transfer"."from_account_id" = "account"."account_id"
 
 /* op:wire.transfer_sender */
 ```
@@ -26,12 +26,12 @@ INNER JOIN "accounts" ON "transfers"."from_account_id" = "accounts"."account_id"
 ### `transfer_receiver`
 
 - **Round-trips:** 1 RTT
-- **PG 18 Plan (`enable_seqscan = off`):** `Hash Join → Index Scan using idx_transfers_to_account_id → Hash → Index Scan using accounts_pkey`
+- **PG 18 Plan (`enable_seqscan = off`):** `Hash Join → Index Scan using idx_transfer_to_account_id → Hash → Index Scan using account_pkey`
 
 ```sql
-SELECT "accounts"."code", "transfers"."amount"
-FROM "transfers"
-INNER JOIN "accounts" ON "transfers"."to_account_id" = "accounts"."account_id"
+SELECT "account"."code", "transfer"."amount"
+FROM "transfer"
+INNER JOIN "account" ON "transfer"."to_account_id" = "account"."account_id"
 
 /* op:wire.transfer_receiver */
 ```

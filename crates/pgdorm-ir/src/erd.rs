@@ -85,6 +85,12 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 p.columns.join(", ")
             ));
         }
+        for uq in &t.unique_constraints {
+            match &uq.name {
+                Some(name) => footers.push(format!("UQ {name} ({})", uq.columns.join(", "))),
+                None => footers.push(format!("UQ ({})", uq.columns.join(", "))),
+            }
+        }
         for chk in &t.checks {
             if let Some(name) = &chk.name {
                 footers.push(format!("CHECK {name}"));
@@ -482,6 +488,7 @@ mod tests {
                 },
             ],
             foreign_keys: vec![],
+            unique_constraints: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
             checks: vec![],
@@ -522,6 +529,7 @@ mod tests {
                 on_delete: Some(ReferentialAction::Cascade),
                 auto_index: true,
             }],
+            unique_constraints: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
             checks: vec![],
