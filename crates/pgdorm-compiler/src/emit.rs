@@ -499,7 +499,7 @@ mod tests {
         assert!(q.requires_pg19);
         assert_eq!(
             q.sql,
-            "INSERT INTO \"tags\" (\"name\")\nVALUES ($1)\nON CONFLICT (\"name\") DO SELECT FOR UPDATE\nRETURNING OLD.\"id\", NEW.\"id\", \"name\"\n\n/* op:tags.get_or_create */"
+            "/* op:tags.get_or_create */\nINSERT INTO \"tags\" (\"name\")\nVALUES ($1)\nON CONFLICT (\"name\") DO SELECT FOR UPDATE\nRETURNING OLD.\"id\", NEW.\"id\", \"name\""
         );
     }
 

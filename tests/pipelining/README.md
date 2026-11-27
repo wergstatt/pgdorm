@@ -16,6 +16,7 @@ Proves `pgdorm`'s signature 1-RTT transactional pipelining (`BEGIN` + RLS `set_c
 - **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on ledger_entry → Bitmap Index Scan using idx_ledger_entry_account_id`
 
 ```sql
+/* op:pipelining.ledger_by_account */
 SELECT
   "ledger_entry_id",
   "account_id",
@@ -23,8 +24,6 @@ SELECT
   "memo"
 FROM "ledger_entry"
 WHERE "account_id" = $1
-
-/* op:pipelining.ledger_by_account */
 ```
 
 ### `o1_in_any (1..50 = 1 queryid)`
@@ -33,9 +32,8 @@ WHERE "account_id" = $1
 - **PG 18 Plan (`enable_seqscan = off`):** `Bitmap Heap Scan on audit_event → Bitmap Index Scan using audit_event_pkey`
 
 ```sql
+/* op:pipelining.o1_in_any */
 SELECT "audit_event_id", "entity_code", "action"
 FROM "audit_event"
 WHERE "audit_event_id" = ANY($1)
-
-/* op:pipelining.o1_in_any */
 ```

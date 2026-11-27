@@ -12,6 +12,7 @@
 # name: test_abstract_mixins_jsonb_and_virtual_projection[plan_get_article]
   ExplainPlan(
     sql:
+      /* op:mixins.get_article */
       SELECT
         "created_at",
         "tenant_id",
@@ -21,8 +22,6 @@
         "region"
       FROM "article"
       WHERE "article_id" = $1
-  
-      /* op:mixins.get_article */
     plan:
       Index Scan using article_pkey on article
         index_cond: (article_id = '1'::bigint)

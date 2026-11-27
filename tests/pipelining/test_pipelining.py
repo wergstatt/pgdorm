@@ -233,8 +233,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     )
 
     # No global pg_stat_statements_reset() needed — `AuditEvent` is never bulk-inserted
-    # elsewhere, and filtering by our isolated schema + trailing `/* op:... */` tag is
-    # 100% parallel-safe under `pytest -n auto`!
+    # elsewhere, and filtering by our isolated `t_<hex>` schema is 100% parallel-safe!
     inserted_ids: list[Any] = []
     for batch_size in (1, 10, 50):
         batch = [
@@ -253,13 +252,12 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         )
         assert len(found) == batch_size
 
-    # Trailing `/* op:... */` comments are preserved inside PostgreSQL's `pg_stat_statements`!
     schema_pat = f'%"{pg_db.schema}"."audit_event"%'
     ins_stats = await pg_db.query_raw(t"""
         SELECT queryid, calls
         FROM pg_stat_statements
         WHERE query LIKE {schema_pat}
-          AND query LIKE '%/* op:pipelining.o1_insert_many */%'
+          AND query LIKE 'INSERT INTO%'
           AND query NOT LIKE '%pg_stat_statements%'
     """)
     assert len(ins_stats) == 1, f"Expected O(1) queryid for UNNEST insert_many, got {ins_stats}"
@@ -269,7 +267,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         SELECT queryid, calls
         FROM pg_stat_statements
         WHERE query LIKE {schema_pat}
-          AND query LIKE '%/* op:pipelining.o1_in_any */%'
+          AND query LIKE 'SELECT%'
           AND query NOT LIKE '%pg_stat_statements%'
     """)
     assert len(sel_stats) == 1, f"Expected O(1) queryid for = ANY($1) select, got {sel_stats}"
