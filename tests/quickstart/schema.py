@@ -11,9 +11,11 @@ class User(pg.Table):
     user_id: Col[int] = pg.pk(default=pg.identity())
     external_id: Col[UUID] = pg.col(unique=True)
     email: Col[str] = pg.col(unique=True)
-    display_name: Col[Annotated[str, pg.MaxLen(80)]] = pg.col()
+    display_name: Col[Annotated[str, pg.MaxLen(length=80)]] = pg.col()
     tags: Col[list[str]] = pg.col(default_factory=list)
-    balance: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col(default=Decimal("0.00"))
+    balance: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col(
+        default=Decimal("0.00")
+    )
     bio: Col[str | None] = pg.col(default=None)
     created_at: Col[datetime] = pg.col(default=pg.now())
 

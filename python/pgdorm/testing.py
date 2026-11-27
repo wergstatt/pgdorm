@@ -11,7 +11,7 @@ from pgdorm.table import Range, Table, to_svg_erd
 from pgdorm.trace import ExplainPlan, Trace
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class PgContainerInfo:
     """Connection metadata for a running PostgreSQL (optionally via PgBouncer) test container."""
 
@@ -32,7 +32,7 @@ class PgContainerInfo:
         return "transaction" if self.pgbouncer else "direct"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class SpecRecord:
     """Captured SQL, RTT count, and PG EXPLAIN summary for one executable spec test."""
 

@@ -56,7 +56,7 @@ from pgdorm.queries import (
 )
 from pgdorm.sql import Ident, RawFragment, Sql, ident, raw, sql
 from pgdorm.table import SchemaLintError, Table, to_svg_erd
-from pgdorm.trace import ExplainPlan, Trace
+from pgdorm.trace import ExplainPlan, PlanNode, Trace
 from pgdorm.types import (
     Check,
     ForeignKey,
@@ -102,6 +102,7 @@ __all__ = [
     "PartitionBy",
     "PipeHandle",
     "Pipeline",
+    "PlanNode",
     "Pool",
     "PoolMode",
     "PostgresError",

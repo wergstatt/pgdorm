@@ -167,12 +167,17 @@ async def test_pg_temp_on_commit_drop_and_readme(
             tables=[Product, ProductStage],
             records=[
                 SpecRecord(
-                    "upsert_products (1-RTT warm stage + MERGE + COMMIT)",
-                    compiled_merge.sql,
-                    1,
-                    "Merge on product (using pg_temp.stage_product + product_sku_key)",
+                    test_name="upsert_products (1-RTT warm stage + MERGE + COMMIT)",
+                    sql=compiled_merge.sql,
+                    rtts=1,
+                    plan_summary="Merge on product (using pg_temp.stage_product + product_sku_key)",
                 ),
-                SpecRecord("product_by_sku", plan_sku.sql, 1, plan_sku.summary()),
+                SpecRecord(
+                    test_name="product_by_sku",
+                    sql=plan_sku.sql,
+                    rtts=1,
+                    plan_summary=plan_sku.summary(),
+                ),
             ],
             test_file="test_staging.py",
         )

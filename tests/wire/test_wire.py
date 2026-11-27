@@ -269,8 +269,18 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
             ),
             tables=[Account, Transfer],
             records=[
-                SpecRecord("transfer_sender", plan_sender.sql, 1, plan_sender.summary()),
-                SpecRecord("transfer_receiver", plan_receiver.sql, 1, plan_receiver.summary()),
+                SpecRecord(
+                    test_name="transfer_sender",
+                    sql=plan_sender.sql,
+                    rtts=1,
+                    plan_summary=plan_sender.summary(),
+                ),
+                SpecRecord(
+                    test_name="transfer_receiver",
+                    sql=plan_receiver.sql,
+                    rtts=1,
+                    plan_summary=plan_receiver.summary(),
+                ),
             ],
             test_file="test_wire.py",
         )

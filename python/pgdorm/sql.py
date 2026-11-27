@@ -14,7 +14,7 @@ def quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Ident:
     name: str
     schema: str | None = None
@@ -25,17 +25,17 @@ class Ident:
         return quote_ident(self.name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class RawFragment:
     sql: str
 
 
 def ident(name: str, *, schema: str | None = None) -> Ident:
-    return Ident(name, schema)
+    return Ident(name=name, schema=schema)
 
 
 def raw(fragment: str) -> RawFragment:
-    return RawFragment(fragment)
+    return RawFragment(sql=fragment)
 
 
 def infer_pg_type(value: Any) -> str:
@@ -69,7 +69,7 @@ def infer_pg_type(value: Any) -> str:
     raise TypeError(f"Cannot infer PostgreSQL type for template parameter {value!r}")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Sql:
     text: str
     params: tuple[Any, ...]
@@ -113,7 +113,11 @@ def render_template(template: Template, *, search_path: str | None = None) -> Sq
             param_types.append(pg_type)
             parts.append(f"${len(params)}")
 
-    return Sql(dedent("".join(parts)).strip(), tuple(params), tuple(param_types))
+    return Sql(
+        text=dedent("".join(parts)).strip(),
+        params=tuple(params),
+        param_types=tuple(param_types),
+    )
 
 
 def sql(template: Template, *, search_path: str | None = None) -> Sql:

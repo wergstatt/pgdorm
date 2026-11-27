@@ -8,11 +8,17 @@ from pgdorm.columns import Col, col, discriminator, fk, generated, pk
 from pgdorm.types import (
     _UNSET,
     Check,
+    ColumnIrSpec,
     ForeignKey,
     PartitionBy,
     PrimaryKey,
     Range,
+    ResolvedCheck,
+    ResolvedForeignKey,
+    ResolvedTemporal,
+    ResolvedUnique,
     SetNull,
+    TableIrSpec,
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
@@ -106,10 +112,10 @@ class Table(metaclass=TableMeta):
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
     __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
-    __pg_resolved_fks__: ClassVar[tuple[dict[str, Any], ...]] = ()
-    __pg_resolved_uniques__: ClassVar[tuple[dict[str, Any], ...]] = ()
-    __pg_resolved_temporal__: ClassVar[tuple[dict[str, Any], ...]] = ()
-    __pg_resolved_checks__: ClassVar[list[dict[str, Any]]] = []
+    __pg_resolved_fks__: ClassVar[tuple[ResolvedForeignKey, ...]] = ()
+    __pg_resolved_uniques__: ClassVar[tuple[ResolvedUnique, ...]] = ()
+    __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
+    __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
     __constraints__: ClassVar[Sequence[Any]] = ()
 
@@ -362,10 +368,10 @@ class Table(metaclass=TableMeta):
                 own_order.append(p_name)
                 cls.__pg_discriminator_col__ = p_name
                 cls.__pg_resolved_checks__.append(
-                    {
-                        "name": f"chk_{cls.__pg_table__}_{p_name}",
-                        "expr_sql": f"\"{p_name}\" = '{escaped_v}'",
-                    }
+                    ResolvedCheck(
+                        name=f"chk_{cls.__pg_table__}_{p_name}",
+                        expr_sql=f"\"{p_name}\" = '{escaped_v}'",
+                    )
                 )
             else:
                 columns[p_name] = parent.__pg_columns__[p_name]
@@ -408,38 +414,34 @@ class Table(metaclass=TableMeta):
         # Auto-attach 1:1 IS-A foreign key back to parent table
         if disc_col_name is not None and variant is not None:
             parent.__pg_cti_variants__[variant] = cls
-            uq_cols = [pk_name, disc_col_name]
-            if not any(u["columns"] == uq_cols for u in parent.__pg_resolved_uniques__):
+            uq_cols = (pk_name, disc_col_name)
+            if not any(u.columns == uq_cols for u in parent.__pg_resolved_uniques__):
                 parent.__pg_resolved_uniques__ = (
                     *parent.__pg_resolved_uniques__,
-                    {"name": None, "columns": uq_cols},
+                    ResolvedUnique(columns=uq_cols),
                 )
-            sub_fk = {
-                "name": None,
-                "columns": [pk_name, disc_col_name],
-                "ref_schema": parent.__pg_schema__,
-                "ref_table": parent.__pg_table__,
-                "ref_columns": [pk_name, disc_col_name],
-                "on_delete": "cascade",
-                "on_delete_columns": [],
-                "auto_index": False,
-            }
+            sub_fk = ResolvedForeignKey(
+                columns=(pk_name, disc_col_name),
+                ref_schema=parent.__pg_schema__,
+                ref_table=parent.__pg_table__,
+                ref_columns=(pk_name, disc_col_name),
+                on_delete="cascade",
+                auto_index=False,
+            )
         else:
-            sub_fk = {
-                "name": None,
-                "columns": [pk_name],
-                "ref_schema": parent.__pg_schema__,
-                "ref_table": parent.__pg_table__,
-                "ref_columns": [pk_name],
-                "on_delete": "cascade",
-                "on_delete_columns": [],
-                "auto_index": True,
-            }
+            sub_fk = ResolvedForeignKey(
+                columns=(pk_name,),
+                ref_schema=parent.__pg_schema__,
+                ref_table=parent.__pg_table__,
+                ref_columns=(pk_name,),
+                on_delete="cascade",
+                auto_index=True,
+            )
         cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)
 
     @classmethod
     def _validate_primary_key(cls, columns: dict[str, Col[Any]], order: list[str]) -> None:
-        if any(tc["is_primary_key"] for tc in cls.__pg_resolved_temporal__):
+        if any(tc.is_primary_key for tc in cls.__pg_resolved_temporal__):
             return
         expected_pk = f"{cls.__pg_table__}_id"
         pk_cols = [n for n in order if columns[n].primary_key]
@@ -520,76 +522,74 @@ class Table(metaclass=TableMeta):
                 return spec_id_to_name[id(ref)]
             raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
 
-        resolved_fks: list[dict[str, Any]] = []
+        resolved_fks: list[ResolvedForeignKey] = []
         for col_name in order:
             c = columns[col_name]
             if c.fk is not None:
                 resolved_fks.append(
-                    {
-                        "name": None,
-                        "columns": [c.name],
-                        "ref_schema": c.fk.ref_schema,
-                        "ref_table": c.fk.ref_table,
-                        "ref_columns": [c.fk.ref_column],
-                        "on_delete": c.fk.on_delete,
-                        "on_delete_columns": [],
-                        "auto_index": c.fk.auto_index,
-                    }
+                    ResolvedForeignKey(
+                        columns=(c.name,),
+                        ref_schema=c.fk.ref_schema,
+                        ref_table=c.fk.ref_table,
+                        ref_columns=(c.fk.ref_column,),
+                        on_delete=c.fk.on_delete,
+                        auto_index=c.fk.auto_index,
+                    )
                 )
 
-        resolved_uniques: list[dict[str, Any]] = []
-        resolved_temporal: list[dict[str, Any]] = []
+        resolved_uniques: list[ResolvedUnique] = []
+        resolved_temporal: list[ResolvedTemporal] = []
         for constraint in cls.__dict__.get("__constraints__", ()):
             if isinstance(constraint, PrimaryKey):
                 for ref in constraint.col_refs:
                     columns[_resolve_ref(ref)].primary_key = True
             elif isinstance(constraint, Unique):
                 resolved_uniques.append(
-                    {
-                        "name": constraint.name,
-                        "columns": [_resolve_ref(r) for r in constraint.col_refs],
-                    }
+                    ResolvedUnique(
+                        name=constraint.name,
+                        columns=tuple(_resolve_ref(r) for r in constraint.col_refs),
+                    )
                 )
             elif isinstance(constraint, Check):
                 cls.__pg_resolved_checks__.append(
-                    {"name": constraint.name, "expr_sql": constraint.expr_sql}
+                    ResolvedCheck(name=constraint.name, expr_sql=constraint.expr_sql)
                 )
             elif isinstance(constraint, ForeignKey):
-                local_cols = [_resolve_ref(r) for r in constraint.local_refs]
+                local_cols = tuple(_resolve_ref(r) for r in constraint.local_refs)
                 if not constraint.ref_cols:
                     raise ValueError("ForeignKey requires referenced columns")
                 if len(local_cols) != len(constraint.ref_cols):
                     raise ValueError("ForeignKey local and referenced column counts must match")
                 ref_owner = constraint.ref_cols[0].owner
-                ref_cols = [c.name for c in constraint.ref_cols]
+                ref_cols = tuple(c.name for c in constraint.ref_cols)
                 on_del: str | None
-                on_del_cols: list[str] = []
+                on_del_cols: tuple[str, ...] = ()
                 if isinstance(constraint.on_delete, SetNull):
                     on_del = "set_null"
-                    on_del_cols = [_resolve_ref(r) for r in constraint.on_delete.col_refs]
+                    on_del_cols = tuple(_resolve_ref(r) for r in constraint.on_delete.col_refs)
                 else:
                     on_del = constraint.on_delete
                 resolved_fks.append(
-                    {
-                        "name": constraint.name,
-                        "columns": local_cols,
-                        "ref_schema": ref_owner.__pg_schema__,
-                        "ref_table": ref_owner.__pg_table__,
-                        "ref_columns": ref_cols,
-                        "on_delete": on_del,
-                        "on_delete_columns": on_del_cols,
-                        "auto_index": constraint.auto_index,
-                    }
+                    ResolvedForeignKey(
+                        name=constraint.name,
+                        columns=local_cols,
+                        ref_schema=ref_owner.__pg_schema__,
+                        ref_table=ref_owner.__pg_table__,
+                        ref_columns=ref_cols,
+                        on_delete=on_del,
+                        on_delete_columns=on_del_cols,
+                        auto_index=constraint.auto_index,
+                    )
                 )
             elif isinstance(constraint, (TemporalPrimaryKey, TemporalUnique)):
-                names = [_resolve_ref(ref) for ref in constraint.col_refs]
+                names = tuple(_resolve_ref(ref) for ref in constraint.col_refs)
                 resolved_temporal.append(
-                    {
-                        "name": constraint.name,
-                        "columns": names[:-1],
-                        "range_column": names[-1],
-                        "is_primary_key": isinstance(constraint, TemporalPrimaryKey),
-                    }
+                    ResolvedTemporal(
+                        name=constraint.name,
+                        columns=names[:-1],
+                        range_column=names[-1],
+                        is_primary_key=isinstance(constraint, TemporalPrimaryKey),
+                    )
                 )
         cls.__pg_resolved_fks__ = tuple(resolved_fks)
         cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
@@ -636,28 +636,24 @@ class Table(metaclass=TableMeta):
         return inst
 
     @classmethod
-    def _to_ir_spec(cls) -> dict[str, Any]:
+    def _to_ir_spec(cls) -> TableIrSpec:
         if cls.__pg_abstract__:
             raise TypeError(f"Cannot create database table for abstract mixin {cls.__name__!r}")
-        cols_spec = [
-            {
-                "name": c.name,
-                "pg_type": c.pg_type,
-                "nullable": c.nullable,
-                "primary_key": c.primary_key,
-                "unique": c.unique,
-                "identity": c.identity,
-                "is_discriminator": c.name == cls.__pg_discriminator_col__,
-                "default_sql": c.default_sql,
-                "generated": (
-                    {"expr_sql": c.generated.expr_sql, "stored": c.generated.stored}
-                    if c.generated is not None
-                    else None
-                ),
-            }
+        cols_spec = tuple(
+            ColumnIrSpec(
+                name=c.name,
+                pg_type=c.pg_type,
+                nullable=c.nullable,
+                primary_key=c.primary_key,
+                unique=c.unique,
+                identity=c.identity,
+                is_discriminator=c.name == cls.__pg_discriminator_col__,
+                default_sql=c.default_sql,
+                generated=c.generated,
+            )
             for name in cls.__pg_own_columns__
             for c in (cls.__pg_columns__[name],)
-        ]
+        )
         checks = list(cls.__pg_resolved_checks__)
         # Strict STI disjointness checks: each variant requires its non-null cols AND forbids
         # setting exclusive columns belonging to sibling variants.
@@ -678,47 +674,38 @@ class Table(metaclass=TableMeta):
                 if clauses:
                     escaped_v = v_name.replace("'", "''")
                     checks.append(
-                        {
-                            "name": f"chk_{cls.__pg_table__}_{v_name}",
-                            "expr_sql": f"\"{disc}\" <> '{escaped_v}' OR ({' AND '.join(clauses)})",
-                        }
+                        ResolvedCheck(
+                            name=f"chk_{cls.__pg_table__}_{v_name}",
+                            expr_sql=f"\"{disc}\" <> '{escaped_v}' OR ({' AND '.join(clauses)})",
+                        )
                     )
             vals = ", ".join("'" + v.replace("'", "''") + "'" for v in cls.__pg_variants__)
             checks.append(
-                {
-                    "name": f"chk_{cls.__pg_table__}_{disc}_variants",
-                    "expr_sql": f'"{disc}" IN ({vals})',
-                }
+                ResolvedCheck(
+                    name=f"chk_{cls.__pg_table__}_{disc}_variants",
+                    expr_sql=f'"{disc}" IN ({vals})',
+                )
             )
         elif cls.__pg_cti_variants__ and cls.__pg_discriminator_col__ is not None:
             disc = cls.__pg_discriminator_col__
             vals = ", ".join("'" + v.replace("'", "''") + "'" for v in cls.__pg_cti_variants__)
             checks.append(
-                {
-                    "name": f"chk_{cls.__pg_table__}_{disc}_variants",
-                    "expr_sql": f'"{disc}" IN ({vals})',
-                }
+                ResolvedCheck(
+                    name=f"chk_{cls.__pg_table__}_{disc}_variants",
+                    expr_sql=f'"{disc}" IN ({vals})',
+                )
             )
-        part_spec = (
-            {
-                "strategy": cls.__pg_partition_by__.strategy,
-                "columns": list(cls.__pg_partition_by__.columns),
-            }
-            if cls.__pg_partition_by__ is not None
-            else None
+        return TableIrSpec(
+            schema=cls.__pg_schema__,
+            name=cls.__pg_table__,
+            columns=cols_spec,
+            foreign_keys=cls.__pg_resolved_fks__,
+            unique_constraints=cls.__pg_resolved_uniques__,
+            temporal_constraints=cls.__pg_resolved_temporal__,
+            checks=tuple(checks),
+            partition_by=cls.__pg_partition_by__,
+            temp_mode=cls.__pg_temp_mode__,
         )
-        return {
-            "schema": cls.__pg_schema__,
-            "name": cls.__pg_table__,
-            "columns": cols_spec,
-            "foreign_keys": list(cls.__pg_resolved_fks__),
-            "unique_constraints": list(cls.__pg_resolved_uniques__),
-            "indexes": [],
-            "temporal_constraints": list(cls.__pg_resolved_temporal__),
-            "checks": checks,
-            "partition_by": part_spec,
-            "temp_mode": cls.__pg_temp_mode__,
-        }
 
     def __repr__(self) -> str:
         fields = ", ".join(

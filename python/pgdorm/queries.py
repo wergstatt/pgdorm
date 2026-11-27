@@ -19,20 +19,22 @@ def _normalize_returning(
     targets: tuple[Any, ...],
 ) -> tuple[bool, tuple[ReturningRef, ...]]:
     if len(targets) == 1 and targets[0] is table:
-        return True, tuple(ReturningRef("col", name) for name in table.__pg_column_order__)
+        return True, tuple(
+            ReturningRef(kind="col", column=name) for name in table.__pg_column_order__
+        )
 
     refs: list[ReturningRef] = []
     for item in targets:
         if isinstance(item, ReturningRef):
             refs.append(item)
         elif isinstance(item, Col):
-            refs.append(ReturningRef("col", item.name))
+            refs.append(ReturningRef(kind="col", column=item.name))
         else:
             raise TypeError(f"Invalid RETURNING target: {item!r}")
     return False, tuple(refs)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT]:
     _table: type[Table]
     _columns: tuple[tuple[str | None, str], ...] | None = None
@@ -82,7 +84,7 @@ class Select[RetT]:
         return replace(self, _tag=op_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Insert[T: Table, RetT]:
     _table: type[T]
     _instance: T | None = None
@@ -118,7 +120,7 @@ class Insert[T: Table, RetT]:
         return replace(self, _tag=op_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class InsertMany[T: Table, RetT]:
     _table: type[T]
     _instances: tuple[T, ...]
@@ -140,7 +142,7 @@ class InsertMany[T: Table, RetT]:
         return replace(self, _tag=op_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class InsertSubtype[T: Table, RetT]:
     _table: type[T]
     _values: tuple[tuple[str, Any], ...]
@@ -162,7 +164,7 @@ class InsertSubtype[T: Table, RetT]:
         return replace(self, _tag=op_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table, RetT]:
     _table: type[T]
     _sets: tuple[tuple[str, Any], ...] = ()
@@ -203,7 +205,7 @@ class Update[T: Table, RetT]:
         return replace(self, _tag=op_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table, RetT]:
     _table: type[T]
     _filter: Expr | None = None
@@ -229,7 +231,7 @@ class Delete[T: Table, RetT]:
         return replace(self, _tag=op_name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Merge[TargetT: Table, SourceT: Table, RetT]:
     _table: type[TargetT]
     _source: type[SourceT] | None = None
@@ -296,13 +298,13 @@ def select[T: Table](table: type[T]) -> Select[T]:
         parent = cur.__pg_cti_parent__
         pk_name = cur.__pg_cti_pk__
         assert pk_name is not None
-        joins.append(JoinSpec("inner", parent, (pk_name,), None, None))
+        joins.append(JoinSpec(kind="inner", target=parent, using_cols=(pk_name,)))
         cur = parent
-    return Select(table, _joins=tuple(joins))
+    return Select(_table=table, _joins=tuple(joins))
 
 
 def insert[T: Table](table: type[T]) -> Insert[T, T]:
-    return Insert(table)
+    return Insert(_table=table)
 
 
 def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, T]:
@@ -315,20 +317,20 @@ def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, 
             f"Unknown or parent-owned columns for insert_subtype({table.__name__}): "
             f"{sorted(unknown)}"
         )
-    return InsertSubtype(table, tuple(values.items()))
+    return InsertSubtype(_table=table, _values=tuple(values.items()))
 
 
 def insert_many[T: Table](table: type[T], instances: Sequence[T]) -> InsertMany[T, T]:
-    return InsertMany(table, tuple(instances))
+    return InsertMany(_table=table, _instances=tuple(instances))
 
 
 def update[T: Table](table: type[T]) -> Update[T, T]:
-    return Update(table)
+    return Update(_table=table)
 
 
 def delete[T: Table](table: type[T]) -> Delete[T, T]:
-    return Delete(table)
+    return Delete(_table=table)
 
 
 def merge[T: Table](target: type[T]) -> Merge[T, Any, T]:
-    return Merge(target)
+    return Merge(_table=target)

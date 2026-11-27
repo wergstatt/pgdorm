@@ -130,7 +130,10 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
             tables=[Member, Project, Role, ProjectMembership],
             records=[
                 SpecRecord(
-                    "project_roster (4-table USING)", plan_roster.sql, 1, plan_roster.summary()
+                    test_name="project_roster (4-table USING)",
+                    sql=plan_roster.sql,
+                    rtts=1,
+                    plan_summary=plan_roster.summary(),
                 ),
             ],
             test_file="test_links.py",

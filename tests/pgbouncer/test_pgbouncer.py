@@ -111,7 +111,12 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
                 ),
                 tables=[LedgerEntry, LedgerStageDrop],
                 records=[
-                    SpecRecord("select_by_code", plan_select.sql, 1, plan_select.summary()),
+                    SpecRecord(
+                        test_name="select_by_code",
+                        sql=plan_select.sql,
+                        rtts=1,
+                        plan_summary=plan_select.summary(),
+                    ),
                 ],
                 test_file="test_pgbouncer.py",
             )

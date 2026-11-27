@@ -12,10 +12,12 @@ class Order(pg.Table):
     order_id: Col[UUID] = pg.pk(default=pg.uuidv7())
     # Client-generated RFC 9562 UUIDv7 in Rust (zero RTT dependency!)
     correlation_id: Col[UUID] = pg.col(default=pg.uuidv7(client_generated=True))
-    subtotal: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
-    tax_rate: Col[Annotated[Decimal, pg.Numeric(5, 4)]] = pg.col(default=Decimal("0.19"))
+    subtotal: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+    tax_rate: Col[Annotated[Decimal, pg.Numeric(precision=5, scale=4)]] = pg.col(
+        default=Decimal("0.19")
+    )
     # PG 18 VIRTUAL generated column (zero disk storage, computed on read, read-only!)
-    total: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.generated(
+    total: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
         'round("subtotal" * (1 + "tax_rate"), 2)',
         mode="virtual",
     )

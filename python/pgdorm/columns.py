@@ -115,12 +115,12 @@ class Col[T]:
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
-            self.name, descending=False, nulls_last=nulls_last, table=self.owner.__pg_table__
+            column=self.name, descending=False, nulls_last=nulls_last, table=self.owner.__pg_table__
         )
 
     def desc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
-            self.name, descending=True, nulls_last=nulls_last, table=self.owner.__pg_table__
+            column=self.name, descending=True, nulls_last=nulls_last, table=self.owner.__pg_table__
         )
 
 
@@ -132,7 +132,7 @@ def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
     return RustExpr.param(other, col.pg_type)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ServerDefault:
     sql: str | None = None
     is_identity: bool = False

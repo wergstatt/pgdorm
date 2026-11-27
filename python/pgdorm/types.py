@@ -11,7 +11,7 @@ _UNSET: Any = object()
 ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _Int4Marker:
     pass
 
@@ -19,7 +19,7 @@ class _Int4Marker:
 Int4 = Annotated[int, _Int4Marker()]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _JsonbMarker:
     pass
 
@@ -27,18 +27,18 @@ class _JsonbMarker:
 type Jsonb[T] = Annotated[T, _JsonbMarker()]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MaxLen:
     length: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Numeric:
     precision: int
     scale: int | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Range[T]:
     lower: T | None = None
     upper: T | None = None
@@ -47,37 +47,46 @@ class Range[T]:
     empty: bool = False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class GeneratedSpec:
     expr_sql: str
     stored: bool = False
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
     name: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionBy:
     strategy: Literal["range", "list", "hash"]
     columns: tuple[str, ...]
 
     @classmethod
     def range(cls, *columns: str | Any) -> PartitionBy:
-        return cls("range", tuple(c if isinstance(c, str) else c.name for c in columns))
+        return cls(
+            strategy="range",
+            columns=tuple(c if isinstance(c, str) else c.name for c in columns),
+        )
 
     @classmethod
     def list(cls, *columns: str | Any) -> PartitionBy:
-        return cls("list", tuple(c if isinstance(c, str) else c.name for c in columns))
+        return cls(
+            strategy="list",
+            columns=tuple(c if isinstance(c, str) else c.name for c in columns),
+        )
 
     @classmethod
     def hash(cls, *columns: str | Any) -> PartitionBy:
-        return cls("hash", tuple(c if isinstance(c, str) else c.name for c in columns))
+        return cls(
+            strategy="hash",
+            columns=tuple(c if isinstance(c, str) else c.name for c in columns),
+        )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class SetNull:
     col_refs: tuple[Any, ...]
 
@@ -85,7 +94,7 @@ class SetNull:
         object.__setattr__(self, "col_refs", cols)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ForeignKey:
     local_refs: tuple[Any, ...]
     ref_cols: tuple[Any, ...]
@@ -94,7 +103,7 @@ class ForeignKey:
     name: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class PrimaryKey:
     col_refs: tuple[Any, ...]
 
@@ -104,7 +113,7 @@ class PrimaryKey:
         object.__setattr__(self, "col_refs", cols)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
     col_refs: tuple[Any, ...]
     name: str | None = None
@@ -116,7 +125,7 @@ class Unique:
         object.__setattr__(self, "name", name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalPrimaryKey:
     col_refs: tuple[Any, ...]
     name: str | None = None
@@ -128,7 +137,7 @@ class TemporalPrimaryKey:
         object.__setattr__(self, "name", name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique:
     col_refs: tuple[Any, ...]
     name: str | None = None
@@ -140,7 +149,7 @@ class TemporalUnique:
         object.__setattr__(self, "name", name)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ForeignKeySpec:
     ref_table: str
     ref_column: str
@@ -149,7 +158,7 @@ class ForeignKeySpec:
     auto_index: bool = True
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _FieldSpec:
     primary_key: bool = False
     identity: bool = False
@@ -160,6 +169,73 @@ class _FieldSpec:
     fk: ForeignKeySpec | None = None
     generated: GeneratedSpec | None = None
     is_discriminator: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedForeignKey:
+    name: str | None = None
+    columns: tuple[str, ...]
+    ref_schema: str | None = None
+    ref_table: str
+    ref_columns: tuple[str, ...]
+    on_delete: str | None = None
+    on_delete_columns: tuple[str, ...] = ()
+    auto_index: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedUnique:
+    name: str | None = None
+    columns: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedTemporal:
+    name: str | None = None
+    columns: tuple[str, ...]
+    range_column: str
+    is_primary_key: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedCheck:
+    name: str | None = None
+    expr_sql: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ResolvedIndex:
+    name: str
+    columns: tuple[str, ...]
+    unique: bool = False
+    where_sql: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ColumnIrSpec:
+    name: str
+    pg_type: str
+    nullable: bool
+    primary_key: bool
+    unique: bool
+    identity: bool
+    is_discriminator: bool = False
+    default_sql: str | None = None
+    generated: GeneratedSpec | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableIrSpec:
+    schema: str | None
+    name: str
+    columns: tuple[ColumnIrSpec, ...]
+    foreign_keys: tuple[ResolvedForeignKey, ...] = ()
+    unique_constraints: tuple[ResolvedUnique, ...] = ()
+    indexes: tuple[ResolvedIndex, ...] = ()
+    temporal_constraints: tuple[ResolvedTemporal, ...] = ()
+    checks: tuple[ResolvedCheck, ...] = ()
+    partition_by: PartitionBy | None = None
+    temp_mode: Literal["delete_rows", "drop"] | None = None
 
 
 def resolve_pg_type(annotation: Any, *, col_origin: Any) -> tuple[str, bool]:

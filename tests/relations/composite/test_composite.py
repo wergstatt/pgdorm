@@ -145,8 +145,18 @@ async def test_using_joins_and_join_lint(
             ),
             tables=[Tenant, Member, Task, Order, OrderItem],
             records=[
-                SpecRecord("order_lines_using", plan_using.sql, 1, plan_using.summary()),
-                SpecRecord("tasks_with_assignee", plan_on.sql, 1, plan_on.summary()),
+                SpecRecord(
+                    test_name="order_lines_using",
+                    sql=plan_using.sql,
+                    rtts=1,
+                    plan_summary=plan_using.summary(),
+                ),
+                SpecRecord(
+                    test_name="tasks_with_assignee",
+                    sql=plan_on.sql,
+                    rtts=1,
+                    plan_summary=plan_on.summary(),
+                ),
             ],
             test_file="test_composite.py",
         )

@@ -77,7 +77,14 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
                 "`VIRTUAL` generated column projecting `meta->>'region'`."
             ),
             tables=[Article],
-            records=[SpecRecord("get_article", plan.sql, 1, plan.summary())],
+            records=[
+                SpecRecord(
+                    test_name="get_article",
+                    sql=plan.sql,
+                    rtts=1,
+                    plan_summary=plan.summary(),
+                )
+            ],
             test_file="test_mixins.py",
         )
         write_or_check_readme(

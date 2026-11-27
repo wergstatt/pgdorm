@@ -14,7 +14,7 @@ _UUID_RE = re.compile(
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ExecutedStmtInfo:
     sql: str
     shape_hash: int
@@ -23,7 +23,7 @@ class ExecutedStmtInfo:
     rows_affected: int
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class WireFlushInfo:
     wave_index: int
     statements: tuple[ExecutedStmtInfo, ...]
@@ -31,6 +31,47 @@ class WireFlushInfo:
     bytes_sent: int
     bytes_recv: int
     wall_us: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlanNode:
+    node_type: str
+    operation: str | None = None
+    join_type: str | None = None
+    relation_name: str | None = None
+    index_name: str | None = None
+    scan_direction: str | None = None
+    parent_relationship: str | None = None
+    total_cost: float = 0.0
+    sort_key: tuple[str, ...] = ()
+    index_cond: str | None = None
+    recheck_cond: str | None = None
+    hash_cond: str | None = None
+    merge_cond: str | None = None
+    join_filter: str | None = None
+    filter: str | None = None
+    plans: tuple[PlanNode, ...] = ()
+
+    @classmethod
+    def from_raw(cls, raw: dict[str, Any]) -> PlanNode:
+        return cls(
+            node_type=str(raw["Node Type"]),
+            operation=raw.get("Operation"),
+            join_type=raw.get("Join Type"),
+            relation_name=raw.get("Relation Name"),
+            index_name=raw.get("Index Name"),
+            scan_direction=raw.get("Scan Direction"),
+            parent_relationship=raw.get("Parent Relationship"),
+            total_cost=float(raw.get("Total Cost", 0.0)),
+            sort_key=tuple(str(k) for k in raw.get("Sort Key", ())),
+            index_cond=raw.get("Index Cond"),
+            recheck_cond=raw.get("Recheck Cond"),
+            hash_cond=raw.get("Hash Cond"),
+            merge_cond=raw.get("Merge Cond"),
+            join_filter=raw.get("Join Filter"),
+            filter=raw.get("Filter"),
+            plans=tuple(cls.from_raw(child) for child in raw.get("Plans", ())),
+        )
 
 
 class Trace:
@@ -109,45 +150,44 @@ class ExplainPlan:
         self.sql = sql
         self.raw_json = raw_json
         parsed = json.loads(raw_json)
-        self.root: dict[str, Any] = parsed[0]["Plan"]
+        self.root: PlanNode = PlanNode.from_raw(parsed[0]["Plan"])
 
-    def _walk(self, node: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def _walk(self, node: PlanNode | None = None) -> list[PlanNode]:
         cur = self.root if node is None else node
         out = [cur]
-        for child in cur.get("Plans", ()):
+        for child in cur.plans:
             out.extend(self._walk(child))
         return out
 
     @property
     def node_types(self) -> list[str]:
-        return [str(n["Node Type"]) for n in self._walk()]
+        return [n.node_type for n in self._walk()]
 
     @property
     def index_names(self) -> list[str]:
-        return [str(n["Index Name"]) for n in self._walk() if "Index Name" in n]
+        return [n.index_name for n in self._walk() if n.index_name is not None]
 
     @property
     def total_cost(self) -> float:
-        return float(self.root.get("Total Cost", 0.0))
+        return self.root.total_cost
 
     def summary(self) -> str:
         parts: list[str] = []
         for n in self._walk():
-            nt = n["Node Type"]
-            if "Index Name" in n:
-                parts.append(f"{nt} using {n['Index Name']}")
-            elif "Relation Name" in n:
-                parts.append(f"{nt} on {n['Relation Name']}")
+            if n.index_name is not None:
+                parts.append(f"{n.node_type} using {n.index_name}")
+            elif n.relation_name is not None:
+                parts.append(f"{n.node_type} on {n.relation_name}")
             else:
-                parts.append(nt)
+                parts.append(n.node_type)
         return " -> ".join(parts)
 
     def assert_no_seq_scan(self, *, except_tables: Iterable[type[Table]] = ()) -> None:
         allowed = {t.__pg_table__ for t in except_tables}
         bad = [
-            n.get("Relation Name", "<unknown>")
+            n.relation_name or "<unknown>"
             for n in self._walk()
-            if n.get("Node Type") == "Seq Scan" and n.get("Relation Name") not in allowed
+            if n.node_type == "Seq Scan" and n.relation_name not in allowed
         ]
         if bad:
             raise AssertionError(
@@ -168,42 +208,40 @@ class ExplainPlan:
             text = _EPHEMERAL_SCHEMA_RE.sub("", text)
             return _UUID_RE.sub("<UUID>", text)
 
-        def _render(node: dict[str, Any], depth: int) -> list[str]:
+        def _render(node: PlanNode, depth: int) -> list[str]:
             pad = "  " * depth
             prefix = "-> " if depth > 0 else ""
-            header = str(node["Node Type"])
-            if "Operation" in node:
-                header += f" ({node['Operation']})"
-            elif "Join Type" in node:
-                header += f" ({node['Join Type']})"
-            if "Index Name" in node:
-                header += f" using {node['Index Name']}"
-            if "Relation Name" in node:
-                header += f" on {node['Relation Name']}"
-            scan_dir = node.get("Scan Direction")
-            if scan_dir and scan_dir != "Forward":
-                header += f" [{scan_dir}]"
-            parent_rel = node.get("Parent Relationship")
-            if parent_rel and depth > 0:
-                header = f"[{parent_rel}] {header}"
+            header = node.node_type
+            if node.operation is not None:
+                header += f" ({node.operation})"
+            elif node.join_type is not None:
+                header += f" ({node.join_type})"
+            if node.index_name is not None:
+                header += f" using {node.index_name}"
+            if node.relation_name is not None:
+                header += f" on {node.relation_name}"
+            if node.scan_direction and node.scan_direction != "Forward":
+                header += f" [{node.scan_direction}]"
+            if node.parent_relationship and depth > 0:
+                header = f"[{node.parent_relationship}] {header}"
 
             lines = [f"{pad}{prefix}{header}"]
             detail_pad = "  " * (depth + 1) + ("   " if depth > 0 else "")
-            if "Sort Key" in node:
-                keys = ", ".join(_norm(str(k)) for k in node["Sort Key"])
+            if node.sort_key:
+                keys = ", ".join(_norm(k) for k in node.sort_key)
                 lines.append(f"{detail_pad}sort_key: [{keys}]")
-            for field, label in (
-                ("Index Cond", "index_cond"),
-                ("Recheck Cond", "recheck_cond"),
-                ("Hash Cond", "hash_cond"),
-                ("Merge Cond", "merge_cond"),
-                ("Join Filter", "join_filter"),
-                ("Filter", "filter"),
+            for val, label in (
+                (node.index_cond, "index_cond"),
+                (node.recheck_cond, "recheck_cond"),
+                (node.hash_cond, "hash_cond"),
+                (node.merge_cond, "merge_cond"),
+                (node.join_filter, "join_filter"),
+                (node.filter, "filter"),
             ):
-                if field in node:
-                    lines.append(f"{detail_pad}{label}: {_norm(str(node[field]))}")
+                if val is not None:
+                    lines.append(f"{detail_pad}{label}: {_norm(val)}")
 
-            for child in node.get("Plans", ()):
+            for child in node.plans:
                 lines.extend(_render(child, depth + 1))
             return lines
 

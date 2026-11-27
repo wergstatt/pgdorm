@@ -222,9 +222,24 @@ async def test_auto_fk_index_is_used_by_pg_planner(
             ),
             tables=[User, Post],
             records=[
-                SpecRecord("posts_by_author", plan_author.sql, 1, plan_author.summary()),
-                SpecRecord("posts_by_ids", plan_ids.sql, 1, plan_ids.summary()),
-                SpecRecord("bulk_insert_posts", plan_bulk.sql, 1, plan_bulk.summary()),
+                SpecRecord(
+                    test_name="posts_by_author",
+                    sql=plan_author.sql,
+                    rtts=1,
+                    plan_summary=plan_author.summary(),
+                ),
+                SpecRecord(
+                    test_name="posts_by_ids",
+                    sql=plan_ids.sql,
+                    rtts=1,
+                    plan_summary=plan_ids.summary(),
+                ),
+                SpecRecord(
+                    test_name="bulk_insert_posts",
+                    sql=plan_bulk.sql,
+                    rtts=1,
+                    plan_summary=plan_bulk.summary(),
+                ),
             ],
             test_file="test_quickstart.py",
         )

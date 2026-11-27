@@ -18,7 +18,7 @@ class Substation(Vertex, joined=True):
 
 
 class Generator(Vertex, joined=True):
-    rated_mw: Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.col()
+    rated_mw: Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
     fuel_type: Col[str] = pg.col()
 
 
@@ -33,10 +33,10 @@ class Edge(pg.Table):
 
 
 class PowerLine(Edge, joined=True, variant="line"):
-    length_km: Col[Annotated[Decimal, pg.Numeric(8, 2)]] = pg.col()
+    length_km: Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]] = pg.col()
     max_amps: Col[pg.Int4] = pg.col()
 
 
 class Transformer(Edge, joined=True, variant="transformer"):
-    rated_mva: Col[Annotated[Decimal, pg.Numeric(8, 2)]] = pg.col()
+    rated_mva: Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]] = pg.col()
     tap_positions: Col[pg.Int4] = pg.col()

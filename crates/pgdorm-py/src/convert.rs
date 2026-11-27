@@ -293,13 +293,12 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
                 None => py.None(),
             };
             let kwargs = PyDict::new(py);
+            kwargs.set_item("lower", lower)?;
+            kwargs.set_item("upper", upper)?;
             kwargs.set_item("lower_inc", range.lower_inc)?;
             kwargs.set_item("upper_inc", range.upper_inc)?;
             kwargs.set_item("empty", range.empty)?;
-            let obj = cache
-                .range_cls
-                .bind(py)
-                .call((lower, upper), Some(&kwargs))?;
+            let obj = cache.range_cls.bind(py).call((), Some(&kwargs))?;
             Ok(obj.unbind())
         }
         Value::Array(_, items) => {
