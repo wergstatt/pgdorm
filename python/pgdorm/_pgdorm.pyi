@@ -142,6 +142,15 @@ class RustCompiledQuery:
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
 
+class ArrowStream:
+    @property
+    def num_rows(self) -> int: ...
+    @property
+    def num_batches(self) -> int: ...
+    @property
+    def column_names(self) -> list[str]: ...
+    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any: ...
+
 class RustTraceRecorder:
     def __init__(self) -> None: ...
     def snapshot(self) -> list[dict[str, Any]]: ...
@@ -181,6 +190,21 @@ class RustPool:
     def execute_compiled(
         self, query: RustCompiledQuery
     ) -> Awaitable[tuple[list[tuple[Any, ...]], int]]: ...
+    def execute_arrow(self, query: RustCompiledQuery) -> Awaitable[ArrowStream]: ...
+    def copy_to_arrow(
+        self,
+        copy_sql: str,
+        columns: list[tuple[str, str]],
+        batch_size: int = 65536,
+    ) -> Awaitable[ArrowStream]: ...
+    def copy_from_arrow(
+        self,
+        copy_sql: str,
+        col_types: list[str],
+        source: Any,
+        text_format: bool = False,
+        requires_pg19: bool = False,
+    ) -> Awaitable[int]: ...
     def execute_pipeline(
         self, queries: list[RustCompiledQuery]
     ) -> Awaitable[list[tuple[list[tuple[Any, ...]], int]]]: ...
@@ -205,6 +229,21 @@ class RustTx:
     def execute_compiled(
         self, query: RustCompiledQuery
     ) -> Awaitable[tuple[list[tuple[Any, ...]], int]]: ...
+    def execute_arrow(self, query: RustCompiledQuery) -> Awaitable[ArrowStream]: ...
+    def copy_to_arrow(
+        self,
+        copy_sql: str,
+        columns: list[tuple[str, str]],
+        batch_size: int = 65536,
+    ) -> Awaitable[ArrowStream]: ...
+    def copy_from_arrow(
+        self,
+        copy_sql: str,
+        col_types: list[str],
+        source: Any,
+        text_format: bool = False,
+        requires_pg19: bool = False,
+    ) -> Awaitable[int]: ...
     def execute_pipeline(
         self, queries: list[RustCompiledQuery], commit: bool = False
     ) -> Awaitable[list[tuple[list[tuple[Any, ...]], int]]]: ...

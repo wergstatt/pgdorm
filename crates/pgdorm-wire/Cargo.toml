@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
 bytes.workspace = true
 fallible-iterator.workspace = true
 lru.workspace = true

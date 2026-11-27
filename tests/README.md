@@ -18,6 +18,7 @@ Every test folder under `tests/` is a self-contained **executable specification*
 
 | Scenario | Schema | Spec | Typing | Docs |
 | :--- | :--- | :--- | :--- | :--- |
+| `arrow` | [schema.py](./arrow/schema.py) | [test_arrow.py](./arrow/test_arrow.py) | [typecheck.py](./arrow/typecheck.py) | [README.md](./arrow/README.md) |
 | `codecs` | [schema.py](./codecs/schema.py) | [test_codecs.py](./codecs/test_codecs.py) | — | [README.md](./codecs/README.md) |
 | `features/pg18` | [schema.py](./features/pg18/schema.py) | [test_pg18.py](./features/pg18/test_pg18.py) | — | [README.md](./features/pg18/README.md) |
 | `features/pg19` | [schema.py](./features/pg19/schema.py) | [test_pg19.py](./features/pg19/test_pg19.py) | — | — |
@@ -34,4 +35,4 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `telemetry` | [schema.py](./telemetry/schema.py) | [test_telemetry.py](./telemetry/test_telemetry.py) | [typecheck.py](./telemetry/typecheck.py) | [README.md](./telemetry/README.md) |
 | `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
 
-> Verified automatically by `pytest --check-readmes` (43 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (46 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.

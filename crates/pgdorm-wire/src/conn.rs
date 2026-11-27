@@ -34,7 +34,7 @@ struct PreparedEntry {
 pub struct PgConn {
     stream: TcpStream,
     read_buf: BytesMut,
-    write_buf: BytesMut,
+    pub(crate) write_buf: BytesMut,
     capabilities: PgCapabilities,
     stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
     /// Shapes pinned to unnamed `""` after `0A000` under transaction pooling (PgBouncer keeps stale `PGBOUNCER_N`).
@@ -43,7 +43,7 @@ pub struct PgConn {
     bytes_read_counter: usize,
     initialized_temp_tables: HashSet<String>,
     /// Last PostgreSQL `ReadyForQuery` transaction status byte: `b'I'` idle, `b'T'` in tx, `b'E'` failed tx.
-    tx_status: u8,
+    pub(crate) tx_status: u8,
     pool_mode: PoolMode,
     prepared_statements: bool,
 }
@@ -646,12 +646,12 @@ impl PgConn {
         Ok(())
     }
 
-    async fn flush_write(&mut self) -> Result<(), WireError> {
+    pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
         self.stream.write_all(&self.write_buf).await?;
         Ok(())
     }
 
-    async fn read_message(&mut self) -> Result<Message, WireError> {
+    pub(crate) async fn read_message(&mut self) -> Result<Message, WireError> {
         loop {
             if let Some(msg) = Message::parse(&mut self.read_buf)? {
                 return Ok(msg);
@@ -682,7 +682,7 @@ fn parse_row_description(desc: &RowDescriptionBody) -> Result<Vec<ColumnMeta>, W
     Ok(cols)
 }
 
-fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
+pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
     let mut sqlstate = String::from("XX000");
     let mut message = String::from("unknown PostgreSQL error");
     let mut detail = None;
@@ -715,7 +715,7 @@ fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
     }))
 }
 
-fn parse_command_tag_rows(tag: &str) -> u64 {
+pub(crate) fn parse_command_tag_rows(tag: &str) -> u64 {
     tag.rsplit(' ')
         .next()
         .and_then(|n| n.parse::<u64>().ok())

@@ -5,6 +5,7 @@ from textwrap import dedent
 from typing import Any, Literal, Self, cast, overload
 
 from pgdorm._pgdorm import (
+    ArrowStream,
     RetryablePgError,
     RustCompiledQuery,
     RustPool,
@@ -13,6 +14,7 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.query import (
     CompiledQuery,
+    CopyOnError,
     Delete,
     Insert,
     InsertMany,
@@ -23,6 +25,8 @@ from pgdorm.query import (
     Sql,
     Statement,
     Update,
+    compile_copy_from,
+    compile_copy_to,
     compile_create_partition,
     compile_stage_batch,
     compile_statement,
@@ -79,6 +83,41 @@ class _QueryExecutor:
         compiled = self._compile(stmt)
         _, rows_affected = await self._rust.execute_compiled(compiled)
         return rows_affected
+
+    async def arrow(self, stmt: Statement[Any]) -> ArrowStream:
+        compiled = self._compile(stmt)
+        return await self._rust.execute_arrow(compiled)
+
+    async def copy_to_arrow(
+        self,
+        source: type[Table] | Select[Any],
+        *,
+        batch_size: int = 65_536,
+    ) -> ArrowStream:
+        copy_sql, col_specs = compile_copy_to(source, search_path=self._search_path)
+        return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+
+    async def copy_from_arrow(
+        self,
+        table: type[Table],
+        source: Any,
+        *,
+        columns: Sequence[Col[Any]] | None = None,
+        on_error: CopyOnError = "stop",
+    ) -> int:
+        copy_sql, col_types, text_format, requires_pg19 = compile_copy_from(
+            table,
+            columns=columns,
+            on_error=on_error,
+            search_path=self._search_path,
+        )
+        return await self._rust.copy_from_arrow(
+            copy_sql,
+            col_types,
+            source,
+            text_format=text_format,
+            requires_pg19=requires_pg19,
+        )
 
     @overload
     async def one[RetT](self, stmt: Select[RetT]) -> RetT: ...

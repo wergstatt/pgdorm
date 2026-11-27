@@ -3,13 +3,17 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
-use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TelemetrySink, TxOptions};
+use pgdorm_wire::{
+    query_result_to_record_batch, IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TelemetrySink,
+    TxOptions,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::convert::value_to_py;
+use crate::arrow::{extract_arrow_batches, PyArrowStream};
+use crate::convert::{parse_pg_type, value_to_py};
 use crate::errors::wire_err_to_py;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
 use crate::schema::parse_table_def;
@@ -159,6 +163,73 @@ impl PyPool {
         })
     }
 
+    fn execute_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let res = pool
+                .query_compiled(&query.inner)
+                .await
+                .map_err(wire_err_to_py)?;
+            let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
+            Ok(PyArrowStream::from_single_batch(batch))
+        })
+    }
+
+    #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
+    fn copy_to_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        copy_sql: String,
+        columns: Vec<(String, String)>,
+        batch_size: usize,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mut parsed_cols = Vec::with_capacity(columns.len());
+        for (name, ty_str) in columns {
+            parsed_cols.push((name, parse_pg_type(&ty_str)?));
+        }
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let (schema, batches) = pool
+                .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
+                .await
+                .map_err(wire_err_to_py)?;
+            Ok(PyArrowStream::from_batches(schema, batches))
+        })
+    }
+
+    #[pyo3(signature = (copy_sql, col_types, source, text_format=false, requires_pg19=false))]
+    fn copy_from_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        copy_sql: String,
+        col_types: Vec<String>,
+        source: &Bound<'py, PyAny>,
+        text_format: bool,
+        requires_pg19: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mut parsed_types = Vec::with_capacity(col_types.len());
+        for ty_str in col_types {
+            parsed_types.push(parse_pg_type(&ty_str)?);
+        }
+        let batches = extract_arrow_batches(source)?;
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            pool.copy_from_arrow(
+                &copy_sql,
+                &parsed_types,
+                &batches,
+                text_format,
+                requires_pg19,
+            )
+            .await
+            .map_err(wire_err_to_py)
+        })
+    }
+
     fn execute_pipeline<'py>(
         &self,
         py: Python<'py>,
@@ -258,6 +329,77 @@ impl PyTx {
                 .await
                 .map_err(wire_err_to_py)?;
             hydrate_query_result(res)
+        })
+    }
+
+    fn execute_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let tx = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = tx.lock().await;
+            let res = guard
+                .query_compiled(&query.inner)
+                .await
+                .map_err(wire_err_to_py)?;
+            let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
+            Ok(PyArrowStream::from_single_batch(batch))
+        })
+    }
+
+    #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
+    fn copy_to_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        copy_sql: String,
+        columns: Vec<(String, String)>,
+        batch_size: usize,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mut parsed_cols = Vec::with_capacity(columns.len());
+        for (name, ty_str) in columns {
+            parsed_cols.push((name, parse_pg_type(&ty_str)?));
+        }
+        let tx = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = tx.lock().await;
+            let (schema, batches) = guard
+                .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
+                .await
+                .map_err(wire_err_to_py)?;
+            Ok(PyArrowStream::from_batches(schema, batches))
+        })
+    }
+
+    #[pyo3(signature = (copy_sql, col_types, source, text_format=false, requires_pg19=false))]
+    fn copy_from_arrow<'py>(
+        &self,
+        py: Python<'py>,
+        copy_sql: String,
+        col_types: Vec<String>,
+        source: &Bound<'py, PyAny>,
+        text_format: bool,
+        requires_pg19: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let mut parsed_types = Vec::with_capacity(col_types.len());
+        for ty_str in col_types {
+            parsed_types.push(parse_pg_type(&ty_str)?);
+        }
+        let batches = extract_arrow_batches(source)?;
+        let tx = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = tx.lock().await;
+            guard
+                .copy_from_arrow(
+                    &copy_sql,
+                    &parsed_types,
+                    &batches,
+                    text_format,
+                    requires_pg19,
+                )
+                .await
+                .map_err(wire_err_to_py)
         })
     }
 
