@@ -293,10 +293,24 @@ class Select[RetT]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class OnConflictDoNothing:
+    target: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OnConflictDoSelect:
+    target: tuple[str, ...]
+    lock: LockMode | None = None
+
+
+type OnConflictSpec = OnConflictDoNothing | OnConflictDoSelect
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Insert[T: Table, RetT]:
     _table: type[T]
     _instance: T | None = None
-    _on_conflict: tuple[str, tuple[str, ...], str | None] | None = None
+    _on_conflict: OnConflictSpec | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
@@ -306,14 +320,17 @@ class Insert[T: Table, RetT]:
         return replace(self, _instance=resolved)
 
     def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
-        return replace(self, _on_conflict=("do_nothing", tuple(c.name for c in target), None))
+        return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
 
     def on_conflict_do_select(
         self,
         *target: Col[Any],
         for_lock: LockMode | None = None,
     ) -> Insert[T, RetT]:
-        return replace(self, _on_conflict=("do_select", tuple(c.name for c in target), for_lock))
+        return replace(
+            self,
+            _on_conflict=OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock),
+        )
 
     @overload
     def returning(self, target: type[T]) -> Insert[T, T]: ...
@@ -466,11 +483,39 @@ class Delete[T: Table, RetT]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class MergeMatchedUpdate:
+    sets: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MergeMatchedDelete:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MergeNotMatchedInsert:
+    columns: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MergeNotMatchedDoNothing:
+    pass
+
+
+type MergeClause = (
+    MergeMatchedUpdate | MergeMatchedDelete | MergeNotMatchedInsert | MergeNotMatchedDoNothing
+)
+
+_MERGE_MATCHED_DELETE = MergeMatchedDelete()
+_MERGE_NOT_MATCHED_DO_NOTHING = MergeNotMatchedDoNothing()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Merge[TargetT: Table, SourceT: Table, RetT]:
     _table: type[TargetT]
     _source: type[SourceT] | None = None
     _on: tuple[tuple[str, str], ...] = ()
-    _clauses: tuple[tuple[bool, str, tuple[tuple[str, str], ...]], ...] = ()
+    _clauses: tuple[MergeClause, ...] = ()
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
@@ -490,17 +535,17 @@ class Merge[TargetT: Table, SourceT: Table, RetT]:
 
     def when_matched_update(self, **sets: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
         pairs = tuple((tcol, scol.name) for tcol, scol in sets.items())
-        return replace(self, _clauses=(*self._clauses, (True, "update", pairs)))
+        return replace(self, _clauses=(*self._clauses, MergeMatchedUpdate(sets=pairs)))
 
     def when_matched_delete(self) -> Merge[TargetT, SourceT, RetT]:
-        return replace(self, _clauses=(*self._clauses, (True, "delete", ())))
+        return replace(self, _clauses=(*self._clauses, _MERGE_MATCHED_DELETE))
 
     def when_not_matched_insert(self, **cols: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
         pairs = tuple((tcol, scol.name) for tcol, scol in cols.items())
-        return replace(self, _clauses=(*self._clauses, (False, "insert", pairs)))
+        return replace(self, _clauses=(*self._clauses, MergeNotMatchedInsert(columns=pairs)))
 
     def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT, RetT]:
-        return replace(self, _clauses=(*self._clauses, (False, "do_nothing", ())))
+        return replace(self, _clauses=(*self._clauses, _MERGE_NOT_MATCHED_DO_NOTHING))
 
     @overload
     def returning(self, target: type[TargetT]) -> Merge[TargetT, SourceT, TargetT]: ...

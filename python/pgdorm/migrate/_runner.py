@@ -2,6 +2,7 @@ import asyncio
 import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._ddl import compile_plan
@@ -19,6 +20,7 @@ from pgdorm.migrate._ledger import (
 )
 from pgdorm.migrate._models import (
     ChecksumMismatchError,
+    DdlAction,
     DriftError,
     DriftReport,
     HazardLevel,
@@ -29,6 +31,8 @@ from pgdorm.migrate._models import (
     MigrationPlan,
     MigrationStatusEnum,
     MigrationStep,
+    PythonAction,
+    QueryAction,
     UnsafeMigrationError,
 )
 from pgdorm.migrate._ops import Migration, MigrationOp, compute_checksum
@@ -41,16 +45,19 @@ _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 
 async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
     """Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python)."""
-    if step.python_fn is not None:
-        if isinstance(conn, Transaction):
-            await step.python_fn(conn)
-        else:
-            async with conn.transaction() as tx:
-                await step.python_fn(tx)
-    elif step.ddl is not None:
-        await conn._execute_ddl(step.ddl)
-    elif step.compiled_query is not None:
-        await conn._execute_compiled(step.compiled_query)
+    match step.action:
+        case DdlAction(ddl=d):
+            await conn._execute_ddl(d)
+        case QueryAction(query=q):
+            await conn._execute_compiled(q)
+        case PythonAction(fn=fn):
+            if isinstance(conn, Transaction):
+                await fn(conn)
+            else:
+                async with conn.transaction() as tx:
+                    await fn(tx)
+        case _:
+            assert_never(step.action)
 
 
 async def apply_ddl(

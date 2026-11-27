@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
 from enum import IntEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 
@@ -478,9 +478,27 @@ class MigrationHazard:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class DdlAction:
+    ddl: RustCompiledDdl
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class QueryAction:
+    query: RustCompiledQuery
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PythonAction:
+    name: str
+    fn: Any
+
+
+type StepAction = DdlAction | QueryAction | PythonAction
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationStep:
-    ddl: RustCompiledDdl | None = None
-    compiled_query: RustCompiledQuery | None = None
+    action: StepAction
     description: str
     op_kind: str
     target_table: str | None = None
@@ -489,16 +507,22 @@ class MigrationStep:
     lock_mode: LockMode = LockMode.NONE
     hazard_level: HazardLevel = HazardLevel.SAFE
     retry_on_lock_timeout: bool = False
-    python_fn_name: str | None = None
-    python_fn: Any = None
 
     @property
     def sql(self) -> str | None:
-        if self.ddl is not None:
-            return self.ddl.sql
-        if self.compiled_query is not None:
-            return self.compiled_query.sql
-        return None
+        match self.action:
+            case DdlAction(ddl=d):
+                return d.sql
+            case QueryAction(query=q):
+                return q.sql
+            case PythonAction():
+                return None
+            case _:
+                assert_never(self.action)
+
+    @property
+    def python_fn_name(self) -> str | None:
+        return self.action.name if isinstance(self.action, PythonAction) else None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -22,6 +22,14 @@ from pgdorm.query._statements import (
     InsertMany,
     InsertSubtype,
     Merge,
+    MergeClause,
+    MergeMatchedDelete,
+    MergeMatchedUpdate,
+    MergeNotMatchedDoNothing,
+    MergeNotMatchedInsert,
+    OnConflictDoNothing,
+    OnConflictDoSelect,
+    OnConflictSpec,
     Select,
     SelectedCols,
     SelectedExprs,
@@ -361,6 +369,36 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
     )
 
 
+def _compile_on_conflict(
+    spec: OnConflictSpec | None,
+) -> tuple[str, list[str], str | None] | None:
+    match spec:
+        case None:
+            return None
+        case OnConflictDoNothing(target=cols):
+            return ("do_nothing", list(cols), None)
+        case OnConflictDoSelect(target=cols, lock=lock):
+            return ("do_select", list(cols), lock)
+        case _:
+            assert_never(spec)
+
+
+def _compile_merge_clause(
+    clause: MergeClause,
+) -> tuple[bool, str, list[tuple[str, str]]]:
+    match clause:
+        case MergeMatchedUpdate(sets=sets):
+            return (True, "update", list(sets))
+        case MergeMatchedDelete():
+            return (True, "delete", [])
+        case MergeNotMatchedInsert(columns=cols):
+            return (False, "insert", list(cols))
+        case MergeNotMatchedDoNothing():
+            return (False, "do_nothing", [])
+        case _:
+            assert_never(clause)
+
+
 def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if tbl.__pg_cti_parent__ is not None:
@@ -390,11 +428,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
         vals.append(val)
         types.append(c.pg_type)
     returning = [(r.kind, r.column) for r in stmt._returning]
-    on_conflict = (
-        (stmt._on_conflict[0], list(stmt._on_conflict[1]), stmt._on_conflict[2])
-        if stmt._on_conflict is not None
-        else None
-    )
+    on_conflict = _compile_on_conflict(stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
         schema, tbl.__pg_table__, ins_cols, vals, types, returning, on_conflict, stmt._tag
     )
@@ -506,7 +540,7 @@ def _compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Ru
     src = stmt._source
     src_is_temp = src.__pg_temp_mode__ is not None
     src_schema = None if src_is_temp else (src.__pg_schema__ or search_path)
-    clauses = [(m, kind, list(pairs)) for m, kind, pairs in stmt._clauses]
+    clauses = [_compile_merge_clause(c) for c in stmt._clauses]
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_merge(
         _resolve_schema(tbl, search_path),
