@@ -94,3 +94,24 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:
+    class BaseAudit(pg.Table, abstract=True):
+        created_by: pg.Col[str] = pg.col()
+
+    class ExtendedAudit(BaseAudit, abstract=True):
+        updated_by: pg.Col[str | None] = pg.col(default=None)
+
+    class Note(ExtendedAudit, name="note"):
+        note_id: pg.Col[int] = pg.pk(default=pg.identity())
+        body: pg.Col[str] = pg.col()
+
+    n = Note(created_by="ada", body="hello")
+    assert n.updated_by is None
+    n.updated_by = "grace"
+    assert n.updated_by == "grace"
+    assert "Note(" in repr(n) and "created_by='ada'" in repr(n)
+    alias_n = Note.alias("n1")
+    assert alias_n.__name__ == "Note(n1)"
+    assert "body" in alias_n.__pg_columns__

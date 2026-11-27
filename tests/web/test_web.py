@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
+from enum import IntEnum
 from pathlib import Path
 
 import httpx
@@ -363,3 +364,84 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
     assert model.code == "INV-LOCAL"
     assert model.invoice_id is None
     assert model.created_at is None
+    assert c.target is Invoice
+    assert c.to_dict()["code"] == "INV-LOCAL"
+    assert c.code == "INV-LOCAL"
+    assert c.note is pg.UNSET
+    assert "Create[Invoice]" in repr(c)
+    assert c == pg.Create.of(Invoice, code="INV-LOCAL", amount=Decimal("10.00"))
+    assert c != "not-a-create"
+
+    assert p1.amount == Decimal("42.50")
+    assert p1.code is pg.UNSET
+    assert "Patch[Invoice]" in repr(p1)
+    assert p1 == pg.Patch(Invoice, amount=Decimal("42.50"), discount=0, note=None)
+    assert p1 != "not-a-patch"
+    assert p1.set(Invoice.code, pg.UNSET) is p1
+
+    # Pydantic dump round-trip on Create[T] & Patch[T]
+    assert TypeAdapter(pg.Create[Invoice]).dump_python(c)["code"] == "INV-LOCAL"
+    assert TypeAdapter(pg.Patch[Invoice]).dump_python(p1)["discount"] == 0
+
+
+def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
+    # 1. Range[int] and Range[datetime] Pydantic JSON/dict round-trip
+    int_range_ta = TypeAdapter(pg.Range[int])
+    parsed = int_range_ta.validate_json(
+        '{"lower": 10, "upper": 20, "lower_inc": true, "upper_inc": false}'
+    )
+    assert parsed == pg.Range(lower=10, upper=20, lower_inc=True, upper_inc=False)
+    dumped = int_range_ta.dump_python(parsed)
+    assert dumped == {
+        "lower": 10,
+        "upper": 20,
+        "lower_inc": True,
+        "upper_inc": False,
+        "empty": False,
+    }
+    assert int_range_ta.validate_python(parsed) is parsed
+
+    # 2. Single-column table Pydantic validation & serialization
+    class Solo(pg.Table, name="solo"):
+        solo_id: pg.Col[int] = pg.pk()
+
+    solo_ta = TypeAdapter(Solo)
+    s_inst = solo_ta.validate_python({"solo_id": 7})
+    assert isinstance(s_inst, Solo) and s_inst.solo_id == 7
+    assert solo_ta.dump_python(s_inst) == {"solo_id": 7}
+
+    # 3. STI polymorphic Table + Create/Patch discriminator handling in Pydantic
+    class PayKind(IntEnum):
+        CARD = 1
+        WIRE = 2
+
+    class PayKindType(pg.TypeTable, name="pay_kind", enum=PayKind):
+        pay_kind_id: pg.Col[PayKind] = pg.pk()
+
+    class PayBase(pg.Table, name="pay_base"):
+        pay_base_id: pg.Col[int] = pg.pk(default=pg.identity())
+        pay_kind_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_id)
+        amount: pg.Col[Decimal] = pg.col()
+        fee: pg.Col[Decimal] = pg.generated("amount * 0.02", mode="virtual")
+
+    class CardPay(PayBase, variant=PayKind.CARD):
+        last4: pg.Col[str | None] = pg.col(default=None)
+
+    class WirePay(PayBase, variant=PayKind.WIRE):
+        iban: pg.Col[str | None] = pg.col(default=None)
+
+    pay_ta = TypeAdapter(PayBase)
+    card = pay_ta.validate_python(
+        {"pay_base_id": 1, "pay_kind_id": 1, "amount": "50.00", "fee": "1.00", "last4": "4242"}
+    )
+    assert isinstance(card, CardPay)
+    assert card.last4 == "4242"
+    assert card.fee == Decimal("1.00")
+    assert pay_ta.dump_python(card)["last4"] == "4242"
+
+    # Create[CardPay] & Patch[CardPay] exclude the discriminator automatically
+    c_card = pg.Create.of(CardPay, amount=Decimal("10.00"), last4="1234")
+    assert "pay_kind_id" not in c_card.to_dict()
+    p_card = pg.Patch(CardPay, last4="9999")
+    assert p_card.dirty_fields() == ("last4",)
+    assert isinstance(WirePay(amount=Decimal("20.00"), iban="DE00"), WirePay)

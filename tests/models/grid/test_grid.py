@@ -324,3 +324,58 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(
+    pg_db: TestDB,
+) -> None:
+    await pg_db.create_all(Vertex, Substation, Generator, EdgeType, Edge, PowerLine, Transformer)
+
+    # CTI insert without .returning(...)
+    await pg_db.execute(
+        pg.insert(Substation).values(Substation(code="SUB-NR", nominal_kv=110, bay_count=2))
+    )
+    subs = await pg_db.all(pg.select(Substation).where(Substation.code == "SUB-NR"))
+    assert len(subs) == 1
+
+    # 1-RTT pipelined CTI insert using pg.currval(Vertex.vertex_id) for FK column!
+    async with pg_db.pipeline() as pipe:
+        h_v1 = pipe.add(
+            pg.insert(Vertex).values(Vertex(code="V-C1", nominal_kv=220)).returning(Vertex)
+        )
+        pipe.add(
+            pg.insert(PowerLine).values(
+                PowerLine(
+                    from_vertex_id=pg.currval(Vertex.vertex_id),
+                    to_vertex_id=subs[0].vertex_id,
+                    name="L-CURRVAL",
+                    length_km=Decimal("12.50"),
+                    max_amps=500,
+                )
+            )
+        )
+    v1 = h_v1.one()
+
+    # insert_subtype with column .returning(...) and without .returning(...)
+    (bay_out,) = await pg_db.one(
+        pg.insert_subtype(
+            Substation,
+            vertex_id=v1.vertex_id,
+            bay_count=8,
+        ).returning(Substation.bay_count)
+    )
+    assert bay_out == 8
+
+    v2 = await pg_db.one(
+        pg.insert(Vertex).values(Vertex(code="V-C2", nominal_kv=220)).returning(Vertex)
+    )
+    await pg_db.execute(
+        pg.insert_subtype(
+            Generator,
+            vertex_id=v2.vertex_id,
+            fuel_type="solar",
+            rated_mw=Decimal("150.00"),
+        )
+    )
+    gens = await pg_db.all(pg.select(Generator).where(Generator.code == "V-C2"))
+    assert len(gens) == 1 and gens[0].fuel_type == "solar"
