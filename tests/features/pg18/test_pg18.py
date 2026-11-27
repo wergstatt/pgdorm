@@ -14,7 +14,7 @@ from pgdorm.testing import (
     render_scenario_readme,
     write_or_check_readme,
 )
-from tests.pg18.schema import Order, Reservation
+from tests.features.pg18.schema import Order, Reservation
 
 
 async def test_uuidv7_virtual_generated_and_returning_old_new(

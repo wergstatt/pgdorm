@@ -2,10 +2,9 @@ from typing import Any, assert_type
 
 import pgdorm as pg
 from tests.relations.composite.schema import Order, OrderItem
-from tests.wire.schema import Account, Transfer
 
 
-async def verify_join_types(pool: pg.Pool) -> None:
+async def verify_composite_join_types(pool: pg.Pool) -> None:
     q_entities = pg.select(Order).join(OrderItem, require_using=True)
     assert_type(q_entities, pg.Select[Order])
     orders = await pool.all(q_entities)
@@ -16,8 +15,6 @@ async def verify_join_types(pool: pg.Pool) -> None:
     rows = await pool.all(q_cols)
     assert_type(rows, list[tuple[Any, ...]])
 
-    q_disambig = pg.select(Transfer).join(Account, on=Transfer.from_account_id)
-    assert_type(q_disambig, pg.Select[Transfer])
     q_comp_disambig = pg.select(Order).join(
         OrderItem,
         on=(OrderItem.tenant_id, OrderItem.order_id),

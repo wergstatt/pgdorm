@@ -9,10 +9,27 @@ from pgdorm.expr import (
     LockMode,
     OrderSpec,
     ReturningRef,
-    _normalize_returning,
 )
 from pgdorm.joins import JoinSpec, resolve_join
 from pgdorm.table import Table
+
+
+def _normalize_returning(
+    table: type[Table],
+    targets: tuple[Any, ...],
+) -> tuple[bool, tuple[ReturningRef, ...]]:
+    if len(targets) == 1 and targets[0] is table:
+        return True, tuple(ReturningRef("col", name) for name in table.__pg_column_order__)
+
+    refs: list[ReturningRef] = []
+    for item in targets:
+        if isinstance(item, ReturningRef):
+            refs.append(item)
+        elif isinstance(item, Col):
+            refs.append(ReturningRef("col", item.name))
+        else:
+            raise TypeError(f"Invalid RETURNING target: {item!r}")
+    return False, tuple(refs)
 
 
 @dataclass(frozen=True, slots=True)

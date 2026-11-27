@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from pgdorm._pgdorm import RustExpr, new_uuidv7
-from pgdorm.expr import Expr, OrderSpec, _coerce_rhs
+from pgdorm.expr import Expr, OrderSpec
 from pgdorm.types import (
     _UNSET,
     ForeignKeySpec,
@@ -122,6 +122,14 @@ class Col[T]:
         return OrderSpec(
             self.name, descending=True, nulls_last=nulls_last, table=self.owner.__pg_table__
         )
+
+
+def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
+    if isinstance(other, Col):
+        return RustExpr.column(other.name, other.owner.__pg_table__)
+    if isinstance(other, Expr):
+        return other._rust
+    return RustExpr.param(other, col.pg_type)
 
 
 @dataclass(frozen=True, slots=True)
