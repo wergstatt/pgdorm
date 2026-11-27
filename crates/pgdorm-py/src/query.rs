@@ -328,7 +328,7 @@ impl PyCompiledQuery {
     #[staticmethod]
     #[pyo3(signature = (table_spec, temp_init_key=None))]
     fn compile_temp_ddl(
-        table_spec: &Bound<'_, PyDict>,
+        table_spec: &Bound<'_, PyAny>,
         temp_init_key: Option<String>,
     ) -> PyResult<Vec<Self>> {
         let table = parse_table_def(table_spec)?;

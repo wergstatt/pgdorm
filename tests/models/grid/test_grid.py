@@ -248,10 +248,16 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             tables=[Vertex, Substation, Generator, Edge, PowerLine, Transformer],
             records=[
                 SpecRecord(
-                    "hv_substations (auto-USING CTI)", plan_subs.sql, 1, plan_subs.summary()
+                    test_name="hv_substations (auto-USING CTI)",
+                    sql=plan_subs.sql,
+                    rtts=1,
+                    plan_summary=plan_subs.summary(),
                 ),
                 SpecRecord(
-                    "line_with_origin_vertex (graph join)", plan_line.sql, 1, plan_line.summary()
+                    test_name="line_with_origin_vertex (graph join)",
+                    sql=plan_line.sql,
+                    rtts=1,
+                    plan_summary=plan_line.summary(),
                 ),
             ],
             test_file="test_grid.py",

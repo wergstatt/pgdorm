@@ -4,29 +4,30 @@ from typing import Any
 from pgdorm.columns import Col
 from pgdorm.expr import JoinKind
 from pgdorm.table import Table
+from pgdorm.types import ResolvedForeignKey
 
 
 class JoinLintError(ValueError):
     """Raised on unindexed FKs, violated `require_using=True`, or ambiguous FKs."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class JoinSpec:
     kind: JoinKind
     target: type[Table]
-    using_cols: tuple[str, ...] | None
-    on_pairs: tuple[tuple[str, str, str, str], ...] | None
+    using_cols: tuple[str, ...] | None = None
+    on_pairs: tuple[tuple[str, str, str, str], ...] | None = None
     lint_warning: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _FkCandidate:
     left_table: str
-    left_cols: list[str]
+    left_cols: tuple[str, ...]
     target_table: str
-    target_cols: list[str]
+    target_cols: tuple[str, ...]
     fk_owner: str
-    fk_local_cols: list[str]
+    fk_local_cols: tuple[str, ...]
     lint_msg: str | None
 
     def describe(self) -> str:
@@ -41,16 +42,15 @@ class _FkCandidate:
         )
 
 
-def _is_fk_indexed(table: type[Table], fk: dict[str, Any]) -> bool:
-    if fk.get("auto_index", True):
+def _is_fk_indexed(table: type[Table], fk: ResolvedForeignKey) -> bool:
+    if fk.auto_index:
         return True
-    fk_cols = fk["columns"]
-    pk_cols = [n for n in table.__pg_column_order__ if table.__pg_columns__[n].primary_key]
+    fk_cols = fk.columns
+    pk_cols = tuple(n for n in table.__pg_column_order__ if table.__pg_columns__[n].primary_key)
     if len(fk_cols) <= len(pk_cols) and pk_cols[: len(fk_cols)] == fk_cols:
         return True
     for uq in table.__pg_resolved_uniques__:
-        uq_cols = uq["columns"]
-        if len(fk_cols) <= len(uq_cols) and uq_cols[: len(fk_cols)] == fk_cols:
+        if len(fk_cols) <= len(uq.columns) and uq.columns[: len(fk_cols)] == fk_cols:
             return True
     return len(fk_cols) == 1 and table.__pg_columns__[fk_cols[0]].unique
 
@@ -66,42 +66,38 @@ def resolve_join(
     candidates: list[_FkCandidate] = []
     for left in existing_tables:
         for fk in target.__pg_resolved_fks__:
-            if fk["ref_table"] == left.__pg_table__:
-                t_cols: list[str] = fk["columns"]
-                l_cols: list[str] = fk["ref_columns"]
+            if fk.ref_table == left.__pg_table__:
                 lint_msg = (
                     None
                     if _is_fk_indexed(target, fk)
                     else (
                         f"JoinLint: joining {left.__pg_table__!r} -> {target.__pg_table__!r} "
-                        f"on unindexed FK ({', '.join(t_cols)}). Enable auto_index=True or call "
-                        ".allow_seq_scan(reason=...)."
+                        f"on unindexed FK ({', '.join(fk.columns)}). Enable auto_index=True or "
+                        "call .allow_seq_scan(reason=...)."
                     )
                 )
                 candidates.append(
                     _FkCandidate(
                         left_table=left.__pg_table__,
-                        left_cols=l_cols,
+                        left_cols=fk.ref_columns,
                         target_table=target.__pg_table__,
-                        target_cols=t_cols,
+                        target_cols=fk.columns,
                         fk_owner=target.__pg_table__,
-                        fk_local_cols=t_cols,
+                        fk_local_cols=fk.columns,
                         lint_msg=lint_msg,
                     )
                 )
 
         for fk in left.__pg_resolved_fks__:
-            if fk["ref_table"] == target.__pg_table__:
-                l_cols = fk["columns"]
-                t_cols = fk["ref_columns"]
+            if fk.ref_table == target.__pg_table__:
                 candidates.append(
                     _FkCandidate(
                         left_table=left.__pg_table__,
-                        left_cols=l_cols,
+                        left_cols=fk.columns,
                         target_table=target.__pg_table__,
-                        target_cols=t_cols,
+                        target_cols=fk.ref_columns,
                         fk_owner=left.__pg_table__,
-                        fk_local_cols=l_cols,
+                        fk_local_cols=fk.columns,
                         lint_msg=None,
                     )
                 )
@@ -114,7 +110,7 @@ def resolve_join(
         if len(owners) != 1:
             raise JoinLintError("join(on=...) columns must belong to a single table")
         on_owner = next(iter(owners))
-        on_names = [c.name for c in on_cols]
+        on_names = tuple(c.name for c in on_cols)
         candidates = [
             c for c in candidates if c.fk_owner == on_owner and c.fk_local_cols == on_names
         ]
@@ -140,7 +136,12 @@ def resolve_join(
 
     chosen = candidates[0]
     if chosen.left_cols == chosen.target_cols:
-        return JoinSpec(kind, target, tuple(chosen.left_cols), None, chosen.lint_msg)
+        return JoinSpec(
+            kind=kind,
+            target=target,
+            using_cols=chosen.left_cols,
+            lint_warning=chosen.lint_msg,
+        )
     if require_using:
         raise JoinLintError(
             f"JoinLint(require_using=True): cannot use USING between "
@@ -151,4 +152,4 @@ def resolve_join(
         (chosen.left_table, lc, chosen.target_table, tc)
         for lc, tc in zip(chosen.left_cols, chosen.target_cols, strict=True)
     )
-    return JoinSpec(kind, target, None, pairs, chosen.lint_msg)
+    return JoinSpec(kind=kind, target=target, on_pairs=pairs, lint_warning=chosen.lint_msg)

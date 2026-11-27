@@ -27,8 +27,8 @@ class Task(pg.Table):
     # PG 15+ column-targeted `ON DELETE SET NULL ("assignee_id")`: keeps NOT NULL `tenant_id`!
     __constraints__ = (
         pg.ForeignKey(
-            (tenant_id, assignee_id),
-            (Member.tenant_id, Member.member_id),
+            local_refs=(tenant_id, assignee_id),
+            ref_cols=(Member.tenant_id, Member.member_id),
             on_delete=pg.SetNull(assignee_id),
         ),
     )
@@ -48,13 +48,13 @@ class OrderItem(pg.Table):
     order_id: Col[int] = pg.col()
     line_no: Col[pg.Int4] = pg.col()
     sku: Col[str] = pg.col()
-    amount: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
+    amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
     __constraints__ = (
         pg.Unique(tenant_id, order_id, line_no),
         pg.ForeignKey(
-            (tenant_id, order_id),
-            (Order.tenant_id, Order.order_id),
+            local_refs=(tenant_id, order_id),
+            ref_cols=(Order.tenant_id, Order.order_id),
             on_delete="cascade",
         ),
     )
@@ -68,8 +68,8 @@ class UnindexedNote(pg.Table):
 
     __constraints__ = (
         pg.ForeignKey(
-            (tenant_id, order_id),
-            (Order.tenant_id, Order.order_id),
+            local_refs=(tenant_id, order_id),
+            ref_cols=(Order.tenant_id, Order.order_id),
             on_delete="cascade",
             auto_index=False,
         ),

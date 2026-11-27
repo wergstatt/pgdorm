@@ -6,7 +6,7 @@ use pgdorm_compiler::{compile_create_table, CompiledQuery};
 use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TxOptions};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList, PyTuple};
+use pyo3::types::{PyList, PyTuple};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::convert::value_to_py;
@@ -87,7 +87,7 @@ impl PyPool {
     fn create_table<'py>(
         &self,
         py: Python<'py>,
-        table_spec: &Bound<'py, PyDict>,
+        table_spec: &Bound<'py, PyAny>,
         schema_override: Option<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let table = parse_table_def(table_spec)?;

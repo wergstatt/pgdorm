@@ -1,4 +1,4 @@
-//! Python table-spec dict -> Rust `TableDef` parser and SVG ERD entrypoint.
+//! Python `TableIrSpec` dataclass -> Rust `TableDef` parser and SVG ERD entrypoint.
 
 use pgdorm_ir::{
     to_svg_erd, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
@@ -6,175 +6,141 @@ use pgdorm_ir::{
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
 
 use crate::convert::parse_pg_type;
 
 #[pyfunction]
-pub fn render_svg_erd(table_specs: &Bound<'_, PyList>) -> PyResult<String> {
-    let mut defs = Vec::with_capacity(table_specs.len());
-    for item in table_specs.iter() {
-        let d = item.cast::<PyDict>()?;
-        defs.push(parse_table_def(d)?);
+pub fn render_svg_erd(table_specs: &Bound<'_, PyAny>) -> PyResult<String> {
+    let mut defs = Vec::new();
+    for item in table_specs.try_iter()? {
+        defs.push(parse_table_def(&item?)?);
     }
     Ok(to_svg_erd(&defs))
 }
 
-pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
-    let schema: Option<String> = spec.get_item("schema")?.and_then(|v| v.extract().ok());
-    let name: String = spec
-        .get_item("name")?
-        .ok_or_else(|| PyValueError::new_err("table spec missing 'name'"))?
-        .extract()?;
+pub fn parse_table_def(spec: &Bound<'_, PyAny>) -> PyResult<TableDef> {
+    let schema: Option<String> = spec.getattr("schema")?.extract()?;
+    let name: String = spec.getattr("name")?.extract()?;
 
     let mut columns = Vec::new();
-    let py_cols = spec
-        .get_item("columns")?
-        .ok_or_else(|| PyValueError::new_err("table spec missing 'columns'"))?;
-    for item in py_cols.cast::<PyList>()?.iter() {
-        let d = item.cast::<PyDict>()?;
-        let pg_type_str: String = d.get_item("pg_type")?.unwrap().extract()?;
-        let generated = match d.get_item("generated")? {
-            Some(g) if !g.is_none() => {
-                let gd = g.cast::<PyDict>()?;
-                Some(GeneratedCol {
-                    expr_sql: gd.get_item("expr_sql")?.unwrap().extract()?,
-                    stored: gd.get_item("stored")?.unwrap().extract()?,
-                })
-            }
-            _ => None,
+    for item in spec.getattr("columns")?.try_iter()? {
+        let c = item?;
+        let pg_type_str: String = c.getattr("pg_type")?.extract()?;
+        let gen_obj = c.getattr("generated")?;
+        let generated = if gen_obj.is_none() {
+            None
+        } else {
+            Some(GeneratedCol {
+                expr_sql: gen_obj.getattr("expr_sql")?.extract()?,
+                stored: gen_obj.getattr("stored")?.extract()?,
+            })
         };
         columns.push(ColumnDef {
-            name: d.get_item("name")?.unwrap().extract()?,
+            name: c.getattr("name")?.extract()?,
             pg_type: parse_pg_type(&pg_type_str)?,
-            nullable: d.get_item("nullable")?.unwrap().extract()?,
-            primary_key: d.get_item("primary_key")?.unwrap().extract()?,
-            unique: d.get_item("unique")?.unwrap().extract()?,
-            identity: d.get_item("identity")?.unwrap().extract()?,
-            is_discriminator: d
-                .get_item("is_discriminator")?
-                .map(|v| v.extract())
-                .transpose()?
-                .unwrap_or(false),
-            default_sql: d.get_item("default_sql")?.and_then(|v| v.extract().ok()),
+            nullable: c.getattr("nullable")?.extract()?,
+            primary_key: c.getattr("primary_key")?.extract()?,
+            unique: c.getattr("unique")?.extract()?,
+            identity: c.getattr("identity")?.extract()?,
+            is_discriminator: c.getattr("is_discriminator")?.extract()?,
+            default_sql: c.getattr("default_sql")?.extract()?,
             generated,
         });
     }
 
     let mut foreign_keys = Vec::new();
-    if let Some(py_fks) = spec.get_item("foreign_keys")? {
-        for item in py_fks.cast::<PyList>()?.iter() {
-            let d = item.cast::<PyDict>()?;
-            let on_delete_str: Option<String> =
-                d.get_item("on_delete")?.and_then(|v| v.extract().ok());
-            let on_delete_cols: Vec<String> = d
-                .get_item("on_delete_columns")?
-                .and_then(|v| v.extract().ok())
-                .unwrap_or_default();
-            let on_delete = match on_delete_str.as_deref() {
-                None => None,
-                Some("no_action") => Some(ReferentialAction::NoAction),
-                Some("restrict") => Some(ReferentialAction::Restrict),
-                Some("cascade") => Some(ReferentialAction::Cascade),
-                Some("set_null") => Some(ReferentialAction::SetNull(on_delete_cols)),
-                Some(other) => {
-                    return Err(PyValueError::new_err(format!("unknown on_delete: {other}")))
-                }
-            };
-            foreign_keys.push(ForeignKeyDef {
-                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
-                columns: d.get_item("columns")?.unwrap().extract()?,
-                ref_schema: d.get_item("ref_schema")?.and_then(|v| v.extract().ok()),
-                ref_table: d.get_item("ref_table")?.unwrap().extract()?,
-                ref_columns: d.get_item("ref_columns")?.unwrap().extract()?,
-                on_delete,
-                auto_index: d
-                    .get_item("auto_index")?
-                    .map(|v| v.extract())
-                    .transpose()?
-                    .unwrap_or(true),
-            });
-        }
+    for item in spec.getattr("foreign_keys")?.try_iter()? {
+        let fk = item?;
+        let on_delete_str: Option<String> = fk.getattr("on_delete")?.extract()?;
+        let on_delete_cols: Vec<String> = fk.getattr("on_delete_columns")?.extract()?;
+        let on_delete = match on_delete_str.as_deref() {
+            None => None,
+            Some("no_action") => Some(ReferentialAction::NoAction),
+            Some("restrict") => Some(ReferentialAction::Restrict),
+            Some("cascade") => Some(ReferentialAction::Cascade),
+            Some("set_null") => Some(ReferentialAction::SetNull(on_delete_cols)),
+            Some(other) => {
+                return Err(PyValueError::new_err(format!("unknown on_delete: {other}")));
+            }
+        };
+        foreign_keys.push(ForeignKeyDef {
+            name: fk.getattr("name")?.extract()?,
+            columns: fk.getattr("columns")?.extract()?,
+            ref_schema: fk.getattr("ref_schema")?.extract()?,
+            ref_table: fk.getattr("ref_table")?.extract()?,
+            ref_columns: fk.getattr("ref_columns")?.extract()?,
+            on_delete,
+            auto_index: fk.getattr("auto_index")?.extract()?,
+        });
     }
 
     let mut unique_constraints = Vec::new();
-    if let Some(py_uqs) = spec.get_item("unique_constraints")? {
-        for item in py_uqs.cast::<PyList>()?.iter() {
-            let d = item.cast::<PyDict>()?;
-            unique_constraints.push(UniqueConstraint {
-                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
-                columns: d.get_item("columns")?.unwrap().extract()?,
-            });
-        }
+    for item in spec.getattr("unique_constraints")?.try_iter()? {
+        let uq = item?;
+        unique_constraints.push(UniqueConstraint {
+            name: uq.getattr("name")?.extract()?,
+            columns: uq.getattr("columns")?.extract()?,
+        });
     }
 
     let mut indexes = Vec::new();
-    if let Some(py_idxs) = spec.get_item("indexes")? {
-        for item in py_idxs.cast::<PyList>()?.iter() {
-            let d = item.cast::<PyDict>()?;
-            indexes.push(IndexDef {
-                name: d.get_item("name")?.unwrap().extract()?,
-                columns: d.get_item("columns")?.unwrap().extract()?,
-                unique: d
-                    .get_item("unique")?
-                    .map(|v| v.extract())
-                    .transpose()?
-                    .unwrap_or(false),
-                where_sql: d.get_item("where_sql")?.and_then(|v| v.extract().ok()),
-            });
-        }
+    for item in spec.getattr("indexes")?.try_iter()? {
+        let idx = item?;
+        indexes.push(IndexDef {
+            name: idx.getattr("name")?.extract()?,
+            columns: idx.getattr("columns")?.extract()?,
+            unique: idx.getattr("unique")?.extract()?,
+            where_sql: idx.getattr("where_sql")?.extract()?,
+        });
     }
 
     let mut temporal_constraints = Vec::new();
-    if let Some(py_tcs) = spec.get_item("temporal_constraints")? {
-        for item in py_tcs.cast::<PyList>()?.iter() {
-            let d = item.cast::<PyDict>()?;
-            temporal_constraints.push(TemporalConstraint {
-                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
-                columns: d.get_item("columns")?.unwrap().extract()?,
-                range_column: d.get_item("range_column")?.unwrap().extract()?,
-                is_primary_key: d.get_item("is_primary_key")?.unwrap().extract()?,
-            });
-        }
+    for item in spec.getattr("temporal_constraints")?.try_iter()? {
+        let tc = item?;
+        temporal_constraints.push(TemporalConstraint {
+            name: tc.getattr("name")?.extract()?,
+            columns: tc.getattr("columns")?.extract()?,
+            range_column: tc.getattr("range_column")?.extract()?,
+            is_primary_key: tc.getattr("is_primary_key")?.extract()?,
+        });
     }
 
     let mut checks = Vec::new();
-    if let Some(py_chks) = spec.get_item("checks")? {
-        for item in py_chks.cast::<PyList>()?.iter() {
-            let d = item.cast::<PyDict>()?;
-            checks.push(CheckConstraint {
-                name: d.get_item("name")?.and_then(|v| v.extract().ok()),
-                expr_sql: d.get_item("expr_sql")?.unwrap().extract()?,
-            });
-        }
+    for item in spec.getattr("checks")?.try_iter()? {
+        let chk = item?;
+        checks.push(CheckConstraint {
+            name: chk.getattr("name")?.extract()?,
+            expr_sql: chk.getattr("expr_sql")?.extract()?,
+        });
     }
 
-    let partition_by = match spec.get_item("partition_by")? {
-        Some(p) if !p.is_none() => {
-            let pd = p.cast::<PyDict>()?;
-            let strat_str: String = pd.get_item("strategy")?.unwrap().extract()?;
-            let strategy = match strat_str.as_str() {
-                "range" => PartitionStrategy::Range,
-                "list" => PartitionStrategy::List,
-                "hash" => PartitionStrategy::Hash,
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "unknown partition strategy: {other}"
-                    )))
-                }
-            };
-            let columns: Vec<String> = pd.get_item("columns")?.unwrap().extract()?;
-            Some(PartitionSpec { strategy, columns })
-        }
-        _ => None,
+    let part_obj = spec.getattr("partition_by")?;
+    let partition_by = if part_obj.is_none() {
+        None
+    } else {
+        let strat_str: String = part_obj.getattr("strategy")?.extract()?;
+        let strategy = match strat_str.as_str() {
+            "range" => PartitionStrategy::Range,
+            "list" => PartitionStrategy::List,
+            "hash" => PartitionStrategy::Hash,
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown partition strategy: {other}"
+                )));
+            }
+        };
+        let columns: Vec<String> = part_obj.getattr("columns")?.extract()?;
+        Some(PartitionSpec { strategy, columns })
     };
 
-    let temp_mode_str: Option<String> = spec.get_item("temp_mode")?.and_then(|v| v.extract().ok());
+    let temp_mode_str: Option<String> = spec.getattr("temp_mode")?.extract()?;
     let temp_mode = match temp_mode_str.as_deref() {
         None => None,
         Some("delete_rows") => Some(TempMode::DeleteRows),
         Some("drop") => Some(TempMode::Drop),
-        Some(other) => return Err(PyValueError::new_err(format!("unknown temp_mode: {other}"))),
+        Some(other) => {
+            return Err(PyValueError::new_err(format!("unknown temp_mode: {other}")));
+        }
     };
 
     Ok(TableDef {

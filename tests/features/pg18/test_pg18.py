@@ -63,16 +63,16 @@ async def test_temporal_without_overlaps_and_range_codec(
     await pg_db.create_all(Reservation)
 
     jan_slot = Range(
-        datetime(2026, 1, 10, 14, 0, tzinfo=UTC),
-        datetime(2026, 1, 12, 11, 0, tzinfo=UTC),
+        lower=datetime(2026, 1, 10, 14, 0, tzinfo=UTC),
+        upper=datetime(2026, 1, 12, 11, 0, tzinfo=UTC),
     )
     adjacent_slot = Range(
-        datetime(2026, 1, 12, 11, 0, tzinfo=UTC),
-        datetime(2026, 1, 15, 11, 0, tzinfo=UTC),
+        lower=datetime(2026, 1, 12, 11, 0, tzinfo=UTC),
+        upper=datetime(2026, 1, 15, 11, 0, tzinfo=UTC),
     )
     overlapping_slot = Range(
-        datetime(2026, 1, 11, 12, 0, tzinfo=UTC),
-        datetime(2026, 1, 13, 12, 0, tzinfo=UTC),
+        lower=datetime(2026, 1, 11, 12, 0, tzinfo=UTC),
+        upper=datetime(2026, 1, 13, 12, 0, tzinfo=UTC),
     )
 
     r1 = await pg_db.one(
@@ -132,9 +132,17 @@ async def test_temporal_without_overlaps_and_range_codec(
             ),
             tables=[Order, Reservation],
             records=[
-                SpecRecord("update_order_returning_old_new", plan_upd.sql, 1, plan_upd.summary()),
                 SpecRecord(
-                    "find_overlapping_reservations", plan_overlap.sql, 1, plan_overlap.summary()
+                    test_name="update_order_returning_old_new",
+                    sql=plan_upd.sql,
+                    rtts=1,
+                    plan_summary=plan_upd.summary(),
+                ),
+                SpecRecord(
+                    test_name="find_overlapping_reservations",
+                    sql=plan_overlap.sql,
+                    rtts=1,
+                    plan_summary=plan_overlap.summary(),
                 ),
             ],
             test_file="test_pg18.py",

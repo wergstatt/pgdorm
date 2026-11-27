@@ -8,7 +8,7 @@ from pgdorm import Col
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     kind: Col[str] = pg.discriminator()
-    amount: Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.col()
+    amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
 
 class CardPayment(Payment, variant="card"):

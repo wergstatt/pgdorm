@@ -305,8 +305,18 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
             ),
             tables=[Account, LedgerEntry, AuditEvent],
             records=[
-                SpecRecord("ledger_by_account (auto-FK idx)", plan_fk.sql, 1, plan_fk.summary()),
-                SpecRecord("o1_in_any (1..50 = 1 queryid)", plan_any.sql, 1, plan_any.summary()),
+                SpecRecord(
+                    test_name="ledger_by_account (auto-FK idx)",
+                    sql=plan_fk.sql,
+                    rtts=1,
+                    plan_summary=plan_fk.summary(),
+                ),
+                SpecRecord(
+                    test_name="o1_in_any (1..50 = 1 queryid)",
+                    sql=plan_any.sql,
+                    rtts=1,
+                    plan_summary=plan_any.summary(),
+                ),
             ],
             test_file="test_pipelining.py",
         )

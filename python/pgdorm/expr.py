@@ -11,7 +11,7 @@ LockMode = Literal["update", "no_key_update", "share", "key_share"]
 JoinKind = Literal["inner", "left"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class OrderSpec:
     column: str
     descending: bool = False
@@ -19,32 +19,32 @@ class OrderSpec:
     table: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ReturningRef:
     kind: Literal["col", "old", "new", "merge_action"]
     column: str
 
 
 def old(col: Col[Any]) -> ReturningRef:
-    return ReturningRef("old", col.name)
+    return ReturningRef(kind="old", column=col.name)
 
 
 def new(col: Col[Any]) -> ReturningRef:
-    return ReturningRef("new", col.name)
+    return ReturningRef(kind="new", column=col.name)
 
 
 def merge_action() -> ReturningRef:
-    return ReturningRef("merge_action", "")
+    return ReturningRef(kind="merge_action", column="")
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class CurrvalRef:
     table: type[Table]
     column: str
 
 
 def currval(col: Col[int]) -> int:
-    return cast(int, CurrvalRef(col.owner, col.name))
+    return cast(int, CurrvalRef(table=col.owner, column=col.name))
 
 
 class Expr:

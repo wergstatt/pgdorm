@@ -98,9 +98,17 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
             ),
             tables=[Payment],
             records=[
-                SpecRecord("get_payment (polymorphic)", plan_pk.sql, 1, plan_pk.summary()),
                 SpecRecord(
-                    "card_payments (auto-scoped)", compiled_cards.sql, 1, "Scoped by kind = $1"
+                    test_name="get_payment (polymorphic)",
+                    sql=plan_pk.sql,
+                    rtts=1,
+                    plan_summary=plan_pk.summary(),
+                ),
+                SpecRecord(
+                    test_name="card_payments (auto-scoped)",
+                    sql=compiled_cards.sql,
+                    rtts=1,
+                    plan_summary="Scoped by kind = $1",
                 ),
             ],
             test_file="test_inheritance.py",

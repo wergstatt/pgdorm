@@ -78,7 +78,14 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
                 "pruning eliminates untouched months directly in `EXPLAIN (FORMAT JSON)`."
             ),
             tables=[MetricEvent],
-            records=[SpecRecord("jan_metrics (prunes Feb)", plan_jan.sql, 1, plan_jan.summary())],
+            records=[
+                SpecRecord(
+                    test_name="jan_metrics (prunes Feb)",
+                    sql=plan_jan.sql,
+                    rtts=1,
+                    plan_summary=plan_jan.summary(),
+                )
+            ],
             test_file="test_partitioning.py",
         )
         write_or_check_readme(

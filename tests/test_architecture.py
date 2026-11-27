@@ -375,6 +375,38 @@ def test_pgdorm_runtime_imports_are_acyclic() -> None:
     assert not cycles, f"Circular runtime imports detected in python/pgdorm: {cycles}"
 
 
+def test_pgdorm_dataclasses_are_frozen_kw_only_and_slotted() -> None:
+    violations: list[str] = []
+    for p in sorted(PKG_ROOT.glob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for dec in node.decorator_list:
+                is_dc = (isinstance(dec, ast.Name) and dec.id == "dataclass") or (
+                    isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Name)
+                    and dec.func.id == "dataclass"
+                )
+                if not is_dc:
+                    continue
+                kws = (
+                    {
+                        kw.arg: isinstance(kw.value, ast.Constant) and kw.value.value is True
+                        for kw in dec.keywords
+                    }
+                    if isinstance(dec, ast.Call)
+                    else {}
+                )
+                missing = [k for k in ("frozen", "kw_only", "slots") if not kws.get(k, False)]
+                if missing:
+                    violations.append(f"{p.name}:{node.name} missing {missing}")
+    assert not violations, (
+        "All pgdorm dataclasses must set frozen=True, kw_only=True, slots=True:\n"
+        + "\n".join(violations)
+    )
+
+
 def test_suite_imports_respect_public_api_and_strict_tree() -> None:
     internal, pgdorm_refs = _collect_tests_graph()
 

@@ -44,7 +44,7 @@ async def test_scalar_and_composite_codec_boundaries(
             payload={},
             tags=[],
             int_span=pg.Range(empty=True),
-            ts_span=pg.Range(None, pre_2000, lower_inc=False, upper_inc=False),
+            ts_span=pg.Range(lower=None, upper=pre_2000, lower_inc=False, upper_inc=False),
         ),
         CodecRow(
             i4=2**31 - 1,
@@ -56,8 +56,8 @@ async def test_scalar_and_composite_codec_boundaries(
             ts=pre_2000,
             payload={"nested": [1, None, True, "🚀"], "empty": []},
             tags=["a", None, ""],
-            int_span=pg.Range(1, 5, lower_inc=True, upper_inc=True),
-            ts_span=pg.Range(pre_1970, plus_two_utc, lower_inc=False, upper_inc=True),
+            int_span=pg.Range(lower=1, upper=5, lower_inc=True, upper_inc=True),
+            ts_span=pg.Range(lower=pre_1970, upper=plus_two_utc, lower_inc=False, upper_inc=True),
         ),
         CodecRow(
             i4=0,
@@ -69,8 +69,8 @@ async def test_scalar_and_composite_codec_boundaries(
             ts=plus_two,
             payload=None,
             tags=[None],
-            int_span=pg.Range(10, None, lower_inc=True, upper_inc=False),
-            ts_span=pg.Range(plus_two_utc, None, lower_inc=True, upper_inc=False),
+            int_span=pg.Range(lower=10, upper=None, lower_inc=True, upper_inc=False),
+            ts_span=pg.Range(lower=plus_two_utc, upper=None, lower_inc=True, upper_inc=False),
         ),
         CodecRow(
             i4=42,
@@ -82,7 +82,7 @@ async def test_scalar_and_composite_codec_boundaries(
             ts=plus_two_utc,
             payload=[None, {"k": "v"}],
             tags=["alpha", "beta"],
-            int_span=pg.Range(None, 0, lower_inc=False, upper_inc=False),
+            int_span=pg.Range(lower=None, upper=0, lower_inc=False, upper_inc=False),
             ts_span=pg.Range(empty=True),
         ),
     ]
@@ -100,7 +100,7 @@ async def test_scalar_and_composite_codec_boundaries(
     assert math.isnan(r3.f8)
 
     # Verify discrete INT4RANGE canonicalization [1, 5] -> [1, 6)
-    assert r1.int_span == pg.Range(1, 6, lower_inc=True, upper_inc=False)
+    assert r1.int_span == pg.Range(lower=1, upper=6, lower_inc=True, upper_inc=False)
     # Verify non-UTC TIMESTAMPTZ normalized cleanly to UTC
     assert r2.ts == plus_two_utc
     # Verify NUMERIC extreme weights & leading-zero fractions
@@ -149,8 +149,18 @@ async def test_scalar_and_composite_codec_boundaries(
             ),
             tables=[CodecRow],
             records=[
-                SpecRecord("empty_any_array", plan_empty_any.sql, 1, plan_empty_any.summary()),
-                SpecRecord("sqli_bound_where", plan_sqli.sql, 1, plan_sqli.summary()),
+                SpecRecord(
+                    test_name="empty_any_array",
+                    sql=plan_empty_any.sql,
+                    rtts=1,
+                    plan_summary=plan_empty_any.summary(),
+                ),
+                SpecRecord(
+                    test_name="sqli_bound_where",
+                    sql=plan_sqli.sql,
+                    rtts=1,
+                    plan_summary=plan_sqli.summary(),
+                ),
             ],
             test_file="test_codecs.py",
         )
