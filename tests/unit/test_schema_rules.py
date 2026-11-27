@@ -526,3 +526,52 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
 
     g_inst = TypeAdapter(WithGenPyd).validate_python({"with_gen_pyd_id": 1, "a": 5})
     assert g_inst.a == 5 and g_inst.b is None
+
+
+@pytest.mark.xfail(strict=True, reason="F13: Table.__init__ silently drops unknown kwargs")
+def test_table_init_rejects_unknown_keyword_arguments() -> None:
+    kwargs: dict[str, Any] = {"plain_id": 1, "label": "ok", "lbael_typo": True}
+    with pytest.raises(TypeError, match="lbael_typo"):
+        Plain(**kwargs)
+
+
+@pytest.mark.xfail(
+    strict=True, reason="F14: STI variants with conflicting column types are not rejected"
+)
+def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
+    class Fee(pg.Table, name="unit_fee"):
+        unit_fee_id: pg.Col[int] = pg.pk(default=pg.identity())
+        good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
+
+    class FlatFee(Fee, variant=Kind.A):
+        amount: pg.Col[int] = pg.col()
+
+    assert FlatFee.__pg_columns__["amount"].pg_type == "int8"
+    with pytest.raises(pg.SchemaLintError, match="amount"):
+
+        class PercentFee(Fee, variant=Kind.B):
+            amount: pg.Col[str] = pg.col()
+
+
+@pytest.mark.xfail(
+    strict=True, reason="F15: unsupported constraint reports last column instead of constraint"
+)
+def test_unsupported_constraint_object_is_named_in_the_error() -> None:
+    with pytest.raises(TypeError, match="not-a-constraint"):
+
+        class BrokenConstraint(pg.Table, name="unit_broken_constraint"):
+            unit_broken_constraint_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
+            __constraints__ = ("not-a-constraint",)
+
+
+@pytest.mark.xfail(
+    strict=True, reason="F16: string column refs in constraints are not linted at definition time"
+)
+def test_constraint_referencing_unknown_column_fails_at_class_definition() -> None:
+    with pytest.raises(pg.SchemaLintError, match="emial"):
+
+        class BadConstraintCol(pg.Table, name="unit_bad_constraint_col"):
+            unit_bad_constraint_col_id: pg.Col[int] = pg.pk(default=pg.identity())
+            email: pg.Col[str] = pg.col()
+            __constraints__ = (pg.Unique("emial"),)

@@ -737,3 +737,22 @@ fn parse_server_version_num(raw: &str) -> Option<u32> {
         .unwrap_or(0);
     Some(major * 10_000 + minor)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_server_version_num;
+
+    #[test]
+    fn parses_release_versions() {
+        assert_eq!(parse_server_version_num("18.3"), Some(180_003));
+        assert_eq!(parse_server_version_num("19.0 (Alpine)"), Some(190_000));
+    }
+
+    #[test]
+    #[ignore = "F21: pre-release server_version tokens not yet parsed"]
+    fn parses_pre_release_versions() {
+        assert_eq!(parse_server_version_num("19devel"), Some(190_000));
+        assert_eq!(parse_server_version_num("19beta1"), Some(190_000));
+        assert_eq!(parse_server_version_num("18rc1"), Some(180_000));
+    }
+}

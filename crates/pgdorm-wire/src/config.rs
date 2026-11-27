@@ -94,3 +94,41 @@ impl PgConfig {
         format!("{}:{}", self.host, self.port)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::PgConfig;
+
+    #[test]
+    #[ignore = "F20: percent-decoding not yet implemented"]
+    fn percent_encoded_credentials_are_decoded() {
+        let cfg = PgConfig::from_dsn(
+            "postgresql://app%2Duser:p%40ss%3Aword@db.internal:5432/app",
+            None,
+        )
+        .expect("valid DSN");
+        assert_eq!(cfg.user, "app-user");
+        assert_eq!(cfg.password, "p@ss:word");
+    }
+
+    #[test]
+    #[ignore = "F3: unsupported DSN query params are currently discarded"]
+    fn unsupported_query_parameters_are_not_silently_dropped() {
+        let res = PgConfig::from_dsn(
+            "postgresql://app:secret@db.internal/app?sslmode=require",
+            None,
+        );
+        assert!(
+            res.is_err(),
+            "sslmode=require was accepted although the connection will be unencrypted"
+        );
+    }
+
+    #[test]
+    #[ignore = "F20: bracketed IPv6 host without port splits inside address"]
+    fn bracketed_ipv6_host_without_port_uses_default_port() {
+        let cfg = PgConfig::from_dsn("postgresql://app@[::1]/app", None).expect("valid DSN");
+        assert_eq!(cfg.port, 5432);
+        assert_eq!(cfg.addr(), "[::1]:5432");
+    }
+}
