@@ -35,6 +35,7 @@ class CompiledQuery:
     param_types: tuple[str, ...]
     cacheable: bool
     requires_pg19: bool
+    op_tag: str | None = None
 
 
 def compile(
@@ -56,6 +57,7 @@ def compile(
         param_types=tuple(q.param_types),
         cacheable=q.cacheable,
         requires_pg19=q.requires_pg19,
+        op_tag=q.op_tag,
     )
 
 

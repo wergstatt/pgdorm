@@ -3,15 +3,15 @@
 use std::sync::Arc;
 
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
-use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TxOptions};
+use pgdorm_wire::{IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TelemetrySink, TxOptions};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyTuple};
+use pyo3::types::{PyDict, PyList, PyTuple};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::convert::value_to_py;
 use crate::errors::wire_err_to_py;
-use crate::query::{PyCompiledQuery, PyTraceRecorder};
+use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
 use crate::schema::parse_table_def;
 
 #[pyclass(name = "RustPool")]
@@ -81,6 +81,41 @@ impl PyPool {
         self.inner
             .set_observer(recorder.map(|r| r.inner))
             .map(|inner| PyTraceRecorder { inner })
+    }
+
+    #[pyo3(signature = (callback=None))]
+    fn set_telemetry_callback(&self, callback: Option<Py<PyAny>>) {
+        let sink: Option<TelemetrySink> = callback.map(|cb| {
+            let cb = Arc::new(cb);
+            Arc::new(move |ev: &pgdorm_wire::WireFlushEvent| {
+                Python::attach(|py| match flush_event_to_py(py, ev) {
+                    Ok(dict) => {
+                        if let Err(err) = cb.bind(py).call1((dict,)) {
+                            err.write_unraisable(py, Some(cb.bind(py)));
+                        }
+                    }
+                    Err(err) => err.write_unraisable(py, None),
+                });
+            }) as TelemetrySink
+        });
+        self.inner.set_telemetry_sink(sink);
+    }
+
+    fn stats(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        let s = self.inner.stats();
+        let d = PyDict::new(py);
+        d.set_item("max_size", s.max_size)?;
+        d.set_item("connections_idle", s.connections_idle)?;
+        d.set_item("connections_in_use", s.connections_in_use)?;
+        d.set_item("connections_opened", s.connections_opened)?;
+        d.set_item("connections_closed", s.connections_closed)?;
+        d.set_item("queries_executed", s.queries_executed)?;
+        d.set_item("rtts_total", s.rtts_total)?;
+        d.set_item("prepared_hits", s.prepared_hits)?;
+        d.set_item("prepared_misses", s.prepared_misses)?;
+        d.set_item("errors_total", s.errors_total)?;
+        d.set_item("acquire_wait_us_total", s.acquire_wait_us_total)?;
+        Ok(d.into_any().unbind())
     }
 
     #[pyo3(signature = (table_spec, schema_override=None))]

@@ -8,7 +8,7 @@ use pgdorm_compiler::{
     ReturningItem, SelectColumn, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::Value;
-use pgdorm_wire::TraceRecorder;
+use pgdorm_wire::{TraceRecorder, WireFlushEvent};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -111,6 +111,11 @@ impl PyCompiledQuery {
     #[getter]
     fn requires_pg19(&self) -> bool {
         self.inner.requires_pg19
+    }
+
+    #[getter]
+    fn op_tag(&self) -> Option<&str> {
+        self.inner.op_tag.as_deref()
     }
 
     #[staticmethod]
@@ -429,6 +434,34 @@ pub struct PyTraceRecorder {
     pub inner: TraceRecorder,
 }
 
+pub(crate) fn flush_event_to_py<'py>(
+    py: Python<'py>,
+    ev: &WireFlushEvent,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    d.set_item("wave_index", ev.wave_index)?;
+    d.set_item("sync_count", ev.sync_count)?;
+    d.set_item("bytes_sent", ev.bytes_sent)?;
+    d.set_item("bytes_recv", ev.bytes_recv)?;
+    d.set_item("wall_us", ev.wall_us)?;
+    d.set_item("pool_wait_us", ev.pool_wait_us)?;
+    d.set_item("error_sqlstate", ev.error_sqlstate.as_deref())?;
+    d.set_item("error_message", ev.error_message.as_deref())?;
+    let stmts = PyList::empty(py);
+    for st in &ev.statements {
+        let sd = PyDict::new(py);
+        sd.set_item("sql", &st.sql)?;
+        sd.set_item("op_tag", st.op_tag.as_deref())?;
+        sd.set_item("shape_hash", st.shape_hash)?;
+        sd.set_item("prepared_hit", st.prepared_hit)?;
+        sd.set_item("rows", st.rows)?;
+        sd.set_item("rows_affected", st.rows_affected)?;
+        stmts.append(sd)?;
+    }
+    d.set_item("statements", stmts)?;
+    Ok(d)
+}
+
 #[pymethods]
 impl PyTraceRecorder {
     #[new]
@@ -441,25 +474,8 @@ impl PyTraceRecorder {
     fn snapshot(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let events = self.inner.snapshot();
         let py_events = PyList::empty(py);
-        for ev in events {
-            let d = PyDict::new(py);
-            d.set_item("wave_index", ev.wave_index)?;
-            d.set_item("sync_count", ev.sync_count)?;
-            d.set_item("bytes_sent", ev.bytes_sent)?;
-            d.set_item("bytes_recv", ev.bytes_recv)?;
-            d.set_item("wall_us", ev.wall_us)?;
-            let stmts = PyList::empty(py);
-            for st in ev.statements {
-                let sd = PyDict::new(py);
-                sd.set_item("sql", st.sql)?;
-                sd.set_item("shape_hash", st.shape_hash)?;
-                sd.set_item("prepared_hit", st.prepared_hit)?;
-                sd.set_item("rows", st.rows)?;
-                sd.set_item("rows_affected", st.rows_affected)?;
-                stmts.append(sd)?;
-            }
-            d.set_item("statements", stmts)?;
-            py_events.append(d)?;
+        for ev in &events {
+            py_events.append(flush_event_to_py(py, ev)?)?;
         }
         Ok(py_events.into_any().unbind())
     }

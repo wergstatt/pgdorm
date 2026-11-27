@@ -9,7 +9,7 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::config::PoolMode;
 use crate::error::WireError;
-use crate::observer::TraceRecorder;
+use crate::observer::FlushHooks;
 use crate::pool::PooledConn;
 use crate::row::QueryResult;
 
@@ -64,13 +64,14 @@ fn control_query(sql: String) -> CompiledQuery {
         is_safe_to_cache_prepared: false,
         requires_pg19: false,
         temp_init_key: None,
+        op_tag: None,
     }
 }
 
 /// Active PostgreSQL transaction pinned to a single physical `PgConn`.
 pub struct PgTx {
     conn: Option<PooledConn>,
-    observer: Option<TraceRecorder>,
+    hooks: FlushHooks,
     options: TxOptions,
     started: bool,
     finished: bool,
@@ -80,20 +81,22 @@ pub struct PgTx {
 }
 
 impl PgTx {
-    pub(crate) fn new(
-        conn: PooledConn,
-        observer: Option<TraceRecorder>,
-        options: TxOptions,
-    ) -> Self {
+    pub(crate) fn new(conn: PooledConn, hooks: FlushHooks, options: TxOptions) -> Self {
         Self {
             conn: Some(conn),
-            observer,
+            hooks,
             options,
             started: false,
             finished: false,
             savepoint_counter: 0,
             pending_temp_inits: HashSet::new(),
         }
+    }
+
+    fn take_hooks(&mut self) -> FlushHooks {
+        let h = self.hooks.clone();
+        self.hooks.pool_wait_us = 0;
+        h
     }
 
     fn build_preamble(&self) -> Vec<CompiledQuery> {
@@ -120,6 +123,7 @@ impl PgTx {
                 is_safe_to_cache_prepared: true,
                 requires_pg19: false,
                 temp_init_key: None,
+                op_tag: None,
             });
         }
         preamble
@@ -130,10 +134,10 @@ impl PgTx {
             return Ok(());
         }
         let preamble = self.build_preamble();
-        let observer = self.observer.clone();
+        let hooks = self.take_hooks();
         self.started = true;
         let conn = self.conn_mut()?;
-        conn.query_pipeline(&preamble, observer.as_ref()).await?;
+        conn.query_pipeline(&preamble, &hooks).await?;
         Ok(())
     }
 
@@ -158,7 +162,7 @@ impl PgTx {
         if queries.is_empty() && !commit {
             return Ok(Vec::new());
         }
-        let observer = self.observer.clone();
+        let hooks = self.take_hooks();
         let mut combined = Vec::new();
         let preamble_len = if !self.started {
             let preamble = self.build_preamble();
@@ -201,7 +205,7 @@ impl PgTx {
         }
 
         let conn = self.conn_mut()?;
-        let mut raw_results = conn.query_pipeline(&combined, observer.as_ref()).await?;
+        let mut raw_results = conn.query_pipeline(&combined, &hooks).await?;
         if commit {
             raw_results.pop();
         }
@@ -265,29 +269,29 @@ impl PgTx {
         self.ensure_started().await?;
         self.savepoint_counter += 1;
         let name = format!("sp_{}", self.savepoint_counter);
-        let observer = self.observer.clone();
+        let hooks = self.take_hooks();
         let q = control_query(format!("SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
-        conn.query_pipeline(&[q], observer.as_ref()).await?;
+        conn.query_pipeline(&[q], &hooks).await?;
         Ok(name)
     }
 
     pub async fn release_savepoint(&mut self, name: &str) -> Result<(), WireError> {
-        let observer = self.observer.clone();
+        let hooks = self.take_hooks();
         let q = control_query(format!("RELEASE SAVEPOINT {name}"));
         let conn = self.conn_mut()?;
-        conn.query_pipeline(&[q], observer.as_ref()).await?;
+        conn.query_pipeline(&[q], &hooks).await?;
         Ok(())
     }
 
     pub async fn rollback_to_savepoint(&mut self, name: &str) -> Result<(), WireError> {
-        let observer = self.observer.clone();
+        let hooks = self.take_hooks();
         let batch = [
             control_query(format!("ROLLBACK TO SAVEPOINT {name}")),
             control_query(format!("RELEASE SAVEPOINT {name}")),
         ];
         let conn = self.conn_mut()?;
-        conn.query_pipeline(&batch, observer.as_ref()).await?;
+        conn.query_pipeline(&batch, &hooks).await?;
         Ok(())
     }
 
@@ -297,10 +301,10 @@ impl PgTx {
         }
         self.finished = true;
         if self.started {
-            let observer = self.observer.clone();
+            let hooks = self.take_hooks();
             let commit_q = control_query("COMMIT".to_string());
             if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
-                c.query_pipeline(&[commit_q], observer.as_ref()).await?;
+                c.query_pipeline(&[commit_q], &hooks).await?;
                 for key in self.pending_temp_inits.drain() {
                     c.mark_temp_initialized(key);
                 }

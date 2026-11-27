@@ -31,7 +31,8 @@ from pgdorm.query import (
 )
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._pipeline import Pipeline
-from pgdorm.runtime._trace import ExplainPlan, Trace
+from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
+from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
 from pgdorm.schema import Col, Table
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
@@ -197,6 +198,7 @@ class Pool(_QueryExecutor):
         search_path: str | None = None,
         pool_mode: PoolMode = "direct",
         prepared_statements: bool = True,
+        telemetry: TelemetryHook | None = None,
     ) -> Pool:
         rust_pool = await RustPool.connect(
             dsn,
@@ -205,7 +207,19 @@ class Pool(_QueryExecutor):
             pool_mode=pool_mode,
             prepared_statements=prepared_statements,
         )
-        return cls(rust_pool, search_path=search_path, pool_mode=pool_mode)
+        pool = cls(rust_pool, search_path=search_path, pool_mode=pool_mode)
+        if telemetry is not None:
+            pool.set_telemetry(telemetry)
+        return pool
+
+    def set_telemetry(self, hook: TelemetryHook | None) -> None:
+        if hook is None:
+            self._rust.set_telemetry_callback(None)
+        else:
+            self._rust.set_telemetry_callback(lambda raw: hook.on_flush(wire_flush_from_raw(raw)))
+
+    def stats(self) -> PoolStats:
+        return PoolStats.from_raw(self._rust.stats())
 
     @property
     def server_version_num(self) -> int:

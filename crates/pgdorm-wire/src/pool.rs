@@ -1,6 +1,8 @@
-//! Async connection pool for `PgConn` with optional `TraceRecorder` observer.
+//! Async connection pool for `PgConn` with lock-free `PoolCounters` & telemetry/trace hooks.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Instant;
 
 use parking_lot::Mutex;
 use pgdorm_compiler::CompiledQuery;
@@ -10,16 +12,19 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use crate::config::{PgConfig, PoolMode};
 use crate::conn::PgConn;
 use crate::error::WireError;
-use crate::observer::TraceRecorder;
+use crate::observer::{FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder};
 use crate::row::QueryResult;
 use crate::tx::{PgTx, TxOptions};
 
 struct PoolInner {
     config: PgConfig,
+    max_size: usize,
     idle: Mutex<Vec<PgConn>>,
     permits: Arc<Semaphore>,
     capabilities: PgCapabilities,
     observer: Mutex<Option<TraceRecorder>>,
+    telemetry: Mutex<Option<TelemetrySink>>,
+    counters: Arc<PoolCounters>,
 }
 
 #[derive(Clone)]
@@ -31,6 +36,7 @@ pub(crate) struct PooledConn {
     conn: Option<PgConn>,
     inner: Arc<PoolInner>,
     _permit: OwnedSemaphorePermit,
+    wait_us: u64,
 }
 
 impl PooledConn {
@@ -39,7 +45,16 @@ impl PooledConn {
     }
 
     pub(crate) fn discard(&mut self) {
-        self.conn.take();
+        if self.conn.take().is_some() {
+            self.inner
+                .counters
+                .connections_closed
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn take_wait_us(&mut self) -> u64 {
+        std::mem::take(&mut self.wait_us)
     }
 }
 
@@ -48,9 +63,14 @@ impl Drop for PooledConn {
         if let Some(conn) = self.conn.take() {
             if conn.is_idle() {
                 self.inner.idle.lock().push(conn);
+            } else {
+                // Non-idle connections (e.g. unclosed manual BEGIN, failed tx 'E', or
+                // cancelled async task mid-transaction) are closed instead of poisoning the pool.
+                self.inner
+                    .counters
+                    .connections_closed
+                    .fetch_add(1, Ordering::Relaxed);
             }
-            // Non-idle connections (e.g. unclosed manual BEGIN, failed tx 'E', or
-            // cancelled async task mid-transaction) are closed instead of poisoning the pool.
         }
     }
 }
@@ -60,19 +80,28 @@ impl PgPool {
         let max_size = max_size.max(1);
         let first = PgConn::connect(&config).await?;
         let capabilities = first.capabilities();
+        let counters = Arc::new(PoolCounters::default());
+        counters.connections_opened.fetch_add(1, Ordering::Relaxed);
         Ok(Self {
             inner: Arc::new(PoolInner {
                 config,
+                max_size,
                 idle: Mutex::new(vec![first]),
                 permits: Arc::new(Semaphore::new(max_size)),
                 capabilities,
                 observer: Mutex::new(None),
+                telemetry: Mutex::new(None),
+                counters,
             }),
         })
     }
 
     pub fn capabilities(&self) -> PgCapabilities {
         self.inner.capabilities
+    }
+
+    pub fn config(&self) -> &PgConfig {
+        &self.inner.config
     }
 
     pub fn pool_mode(&self) -> PoolMode {
@@ -85,7 +114,15 @@ impl PgPool {
 
     pub fn close(&self) {
         self.inner.permits.close();
-        self.inner.idle.lock().clear();
+        let mut idle = self.inner.idle.lock();
+        let closed = idle.len() as u64;
+        idle.clear();
+        if closed > 0 {
+            self.inner
+                .counters
+                .connections_closed
+                .fetch_add(closed, Ordering::Relaxed);
+        }
     }
 
     /// Attach or detach a `TraceRecorder` for exact RTT & SQL statement tracing.
@@ -93,11 +130,43 @@ impl PgPool {
         std::mem::replace(&mut *self.inner.observer.lock(), observer)
     }
 
-    fn current_observer(&self) -> Option<TraceRecorder> {
-        self.inner.observer.lock().clone()
+    /// Attach or detach a persistent `TelemetrySink` for structured logging / OTel spans.
+    pub fn set_telemetry_sink(&self, sink: Option<TelemetrySink>) -> Option<TelemetrySink> {
+        std::mem::replace(&mut *self.inner.telemetry.lock(), sink)
     }
 
-    async fn acquire(&self) -> Result<PooledConn, WireError> {
+    /// Point-in-time snapshot of pool connections and execution counters.
+    pub fn stats(&self) -> PoolStatsSnapshot {
+        let idle = self.inner.idle.lock().len();
+        let available = self.inner.permits.available_permits();
+        let in_use = self.inner.max_size.saturating_sub(available);
+        let c = &self.inner.counters;
+        PoolStatsSnapshot {
+            max_size: self.inner.max_size,
+            connections_idle: idle,
+            connections_in_use: in_use,
+            connections_opened: c.connections_opened.load(Ordering::Relaxed),
+            connections_closed: c.connections_closed.load(Ordering::Relaxed),
+            queries_executed: c.queries_executed.load(Ordering::Relaxed),
+            rtts_total: c.rtts_total.load(Ordering::Relaxed),
+            prepared_hits: c.prepared_hits.load(Ordering::Relaxed),
+            prepared_misses: c.prepared_misses.load(Ordering::Relaxed),
+            errors_total: c.errors_total.load(Ordering::Relaxed),
+            acquire_wait_us_total: c.acquire_wait_us_total.load(Ordering::Relaxed),
+        }
+    }
+
+    pub(crate) fn flush_hooks(&self, pool_wait_us: u64) -> FlushHooks {
+        FlushHooks {
+            trace: self.inner.observer.lock().clone(),
+            telemetry: self.inner.telemetry.lock().clone(),
+            counters: Some(Arc::clone(&self.inner.counters)),
+            pool_wait_us,
+        }
+    }
+
+    pub(crate) async fn acquire(&self) -> Result<PooledConn, WireError> {
+        let started = Instant::now();
         let permit = Arc::clone(&self.inner.permits)
             .acquire_owned()
             .await
@@ -106,12 +175,25 @@ impl PgPool {
         let existing = self.inner.idle.lock().pop();
         let conn = match existing {
             Some(c) => c,
-            None => PgConn::connect(&self.inner.config).await?,
+            None => {
+                let c = PgConn::connect(&self.inner.config).await?;
+                self.inner
+                    .counters
+                    .connections_opened
+                    .fetch_add(1, Ordering::Relaxed);
+                c
+            }
         };
+        let wait_us = started.elapsed().as_micros() as u64;
+        self.inner
+            .counters
+            .acquire_wait_us_total
+            .fetch_add(wait_us, Ordering::Relaxed);
         Ok(PooledConn {
             conn: Some(conn),
             inner: Arc::clone(&self.inner),
             _permit: permit,
+            wait_us,
         })
     }
 
@@ -120,18 +202,18 @@ impl PgPool {
         let conn = guard.conn.as_mut().unwrap();
         let res = conn.execute_simple(sql).await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.conn.take();
+            guard.discard();
         }
         res
     }
 
     pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
         let mut guard = self.acquire().await?;
+        let hooks = self.flush_hooks(guard.take_wait_us());
         let conn = guard.conn.as_mut().unwrap();
-        let obs = self.current_observer();
-        let res = conn.query_compiled(query, obs.as_ref()).await;
+        let res = conn.query_compiled(query, &hooks).await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.conn.take();
+            guard.discard();
         }
         res
     }
@@ -141,11 +223,11 @@ impl PgPool {
         queries: &[CompiledQuery],
     ) -> Result<Vec<QueryResult>, WireError> {
         let mut guard = self.acquire().await?;
+        let hooks = self.flush_hooks(guard.take_wait_us());
         let conn = guard.conn.as_mut().unwrap();
-        let obs = self.current_observer();
-        let res = conn.query_pipeline(queries, obs.as_ref()).await;
+        let res = conn.query_pipeline(queries, &hooks).await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.conn.take();
+            guard.discard();
         }
         res
     }
@@ -163,15 +245,16 @@ impl PgPool {
             .explain_compiled(query, disable_seqscan, analyze, buffers)
             .await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.conn.take();
+            guard.discard();
         }
         res
     }
 
     /// Acquire a pinned connection and start a `PgTx` (lazy `BEGIN` + 0-RTT `local_settings`).
     pub async fn begin(&self, options: TxOptions) -> Result<PgTx, WireError> {
-        let guard = self.acquire().await?;
-        Ok(PgTx::new(guard, self.current_observer(), options))
+        let mut guard = self.acquire().await?;
+        let hooks = self.flush_hooks(guard.take_wait_us());
+        Ok(PgTx::new(guard, hooks, options))
     }
 
     /// Execute a raw parameterized-free query returning decoded rows (e.g. `pg_stat_statements`).
@@ -184,12 +267,14 @@ impl PgPool {
             is_safe_to_cache_prepared: false,
             requires_pg19: false,
             temp_init_key: None,
+            op_tag: None,
         };
         let mut guard = self.acquire().await?;
+        let no_hooks = FlushHooks::default();
         let conn = guard.conn.as_mut().unwrap();
-        let res = conn.query_compiled(&q, None).await;
+        let res = conn.query_compiled(&q, &no_hooks).await;
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.conn.take();
+            guard.discard();
         }
         res
     }

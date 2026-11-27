@@ -21,6 +21,7 @@ class ExecutedStmtInfo:
     prepared_hit: bool
     rows: int
     rows_affected: int
+    op_tag: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -31,6 +32,33 @@ class WireFlushInfo:
     bytes_sent: int
     bytes_recv: int
     wall_us: int
+    pool_wait_us: int = 0
+    error_sqlstate: str | None = None
+    error_message: str | None = None
+
+
+def wire_flush_from_raw(ev: dict[str, Any]) -> WireFlushInfo:
+    return WireFlushInfo(
+        wave_index=ev["wave_index"],
+        statements=tuple(
+            ExecutedStmtInfo(
+                sql=s["sql"],
+                op_tag=s.get("op_tag"),
+                shape_hash=s["shape_hash"],
+                prepared_hit=s["prepared_hit"],
+                rows=s["rows"],
+                rows_affected=s["rows_affected"],
+            )
+            for s in ev["statements"]
+        ),
+        sync_count=ev["sync_count"],
+        bytes_sent=ev["bytes_sent"],
+        bytes_recv=ev["bytes_recv"],
+        wall_us=ev["wall_us"],
+        pool_wait_us=ev.get("pool_wait_us", 0),
+        error_sqlstate=ev.get("error_sqlstate"),
+        error_message=ev.get("error_message"),
+    )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -82,27 +110,7 @@ class Trace:
         self._events: list[WireFlushInfo] = []
 
     def _finalize(self) -> None:
-        raw_events = self._recorder.snapshot()
-        self._events = [
-            WireFlushInfo(
-                wave_index=ev["wave_index"],
-                statements=tuple(
-                    ExecutedStmtInfo(
-                        sql=s["sql"],
-                        shape_hash=s["shape_hash"],
-                        prepared_hit=s["prepared_hit"],
-                        rows=s["rows"],
-                        rows_affected=s["rows_affected"],
-                    )
-                    for s in ev["statements"]
-                ),
-                sync_count=ev["sync_count"],
-                bytes_sent=ev["bytes_sent"],
-                bytes_recv=ev["bytes_recv"],
-                wall_us=ev["wall_us"],
-            )
-            for ev in raw_events
-        ]
+        self._events = [wire_flush_from_raw(ev) for ev in self._recorder.snapshot()]
 
     @property
     def events(self) -> list[WireFlushInfo]:
