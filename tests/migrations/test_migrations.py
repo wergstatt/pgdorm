@@ -3,6 +3,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -867,3 +868,342 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
     )
     assert proc.returncode != 0
     assert "invalid-argument-type" in (proc.stdout + proc.stderr)
+
+
+# ---------------------------------------------------------------------------
+# Wave 1 User Flows: Cross-schema FKs, full op lifecycle, render round-trip, ledger
+# ---------------------------------------------------------------------------
+
+
+async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB) -> None:
+    ref_schema = f"{pg_db.schema}_ref"
+    await pg.apply_ddl(pg_db, pg.create_schema(ref_schema, if_not_exists=True))
+    try:
+
+        class RefTenant(pg.Table, name="ref_tenant", schema=ref_schema):
+            ref_tenant_id: pg.Col[int] = pg.pk(default=pg.identity())
+            slug: pg.Col[str] = pg.col(unique=True)
+
+        class TeamMember(pg.Table, name="team_member"):
+            team_member_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="restrict")
+            member_code: pg.Col[int] = pg.col()
+            __constraints__ = (pg.Unique(ref_tenant_id, member_code, name="uq_member_tenant_code"),)
+
+        class FallbackOwner(pg.Table, name="fallback_owner"):
+            fallback_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
+
+        class Ticket(pg.Table, name="ticket"):
+            ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="cascade")
+            assignee_code: pg.Col[int | None] = pg.col(default=None)
+            fallback_owner_id: pg.Col[int] = pg.col(default=1)
+            __constraints__ = (
+                pg.ForeignKey(
+                    local_refs=(ref_tenant_id, assignee_code),
+                    ref_cols=(TeamMember.ref_tenant_id, TeamMember.member_code),
+                    on_delete=pg.SetNull(assignee_code),
+                    name="fk_ticket_assignee",
+                ),
+            )
+
+        await pg_db.create_all(RefTenant, TeamMember, FallbackOwner, Ticket)
+
+        # Triggers Wave 3 cross-schema FK resolution + SET NULL (col) decoding
+        live = await pg.introspect_schema(pg_db, pg_db.schema)
+        desired = pg.snapshot_from_tables(TeamMember, FallbackOwner, Ticket, schema=pg_db.schema)
+        assert pg.diff_snapshots(live, desired) == ()
+
+        # Also add an ON DELETE SET DEFAULT FK via typed AddForeignKey and verify introspection
+        await pg.apply_ddl(
+            pg_db,
+            pg.AddForeignKey(
+                table="ticket",
+                fk=pg.FkSnapshot(
+                    name="fk_ticket_fallback_default",
+                    columns=("fallback_owner_id",),
+                    ref_schema=pg_db.schema,
+                    ref_table="fallback_owner",
+                    ref_columns=("fallback_owner_id",),
+                    on_delete="SET DEFAULT",
+                ),
+            ),
+        )
+        live_with_default = await pg.introspect_schema(pg_db, pg_db.schema)
+        fks = {fk.name: fk for fk in live_with_default.tables["ticket"].foreign_keys}
+        assert fks["fk_ticket_assignee"].on_delete == 'SET NULL ("assignee_code")'
+        assert any(
+            fk.ref_schema == ref_schema and fk.ref_table == "ref_tenant" for fk in fks.values()
+        )
+        assert fks["fk_ticket_fallback_default"].on_delete == "SET DEFAULT"
+    finally:
+        await pg.apply_ddl(pg_db, pg.drop_schema(ref_schema, if_exists=True, cascade=True))
+
+
+async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: TestDB) -> None:
+    class RegionCode(Enum):
+        EU = UUID("00000000-0000-0000-0000-000000000001")
+        US = UUID("00000000-0000-0000-0000-000000000002")
+
+    class RegionType(pg.TypeTable, name="region_type", enum=RegionCode):
+        region_type_id: pg.Col[RegionCode] = pg.pk()
+
+    class ProductV1(pg.Table, name="product"):
+        product_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
+        price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
+            default=Decimal("0.00")
+        )
+        region_type_id: pg.Col[RegionCode] = pg.fk(RegionType.region_type_id, on_delete="restrict")
+        legacy_tag: pg.Col[str] = pg.col(default="old")
+        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        __constraints__ = (
+            pg.Unique(sku, name="uq_product_sku"),
+            pg.Check(expr_sql="price >= 0", name="chk_product_price"),
+            pg.Index(legacy_tag, name="idx_product_legacy"),
+        )
+
+    # sync_type_table helper validation
+    assert pg.sync_type_table(RegionType).pk_pg_type == "uuid"
+    with pytest.raises(ValueError, match=r"not a pg\.TypeTable"):
+        pg.sync_type_table(Account)
+
+    # Initial sync with UUID-PK TypeTable
+    await pg.sync_schema(pg_db, (RegionType, ProductV1), version="0001_init")
+    seeded = await pg_db.all(pg.select(RegionType).order_by(RegionType.code.asc()))
+    assert [(r.region_type_id, r.code) for r in seeded] == [
+        (RegionCode.EU, "eu"),
+        (RegionCode.US, "us"),
+    ]
+
+    # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
+    class ProductV2(pg.Table, name="product"):
+        product_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+        price: pg.Col[Decimal] = pg.col()
+        region_type_id: pg.Col[RegionCode] = pg.col()
+        legacy_tag: pg.Col[str | None] = pg.col()
+        created_at: pg.Col[datetime] = pg.col()
+
+    live_v1 = await pg.introspect_schema(pg_db, pg_db.schema, type_tables=(RegionType,))
+    desired_v2 = pg.snapshot_from_tables(RegionType, ProductV2, schema=pg_db.schema)
+    diff_ops = pg.diff_snapshots(live_v1, desired_v2)
+    op_kinds = {op.op_kind for op in diff_ops}
+    assert {
+        "alter_column_type",
+        "drop_column_default",
+        "drop_not_null",
+        "drop_constraint",
+        "drop_index",
+    } <= op_kinds
+
+    # Safe varchar(32)->varchar(64) and numeric(10,2)->numeric emit zero table-rewrite hazards!
+    plan_v2 = pg.compile_plan(
+        diff_ops, version="0002_evolve", name="evolve", schema=pg_db.schema, online=True
+    )
+    assert not any(h.code == "table_rewrite_type_change" for h in plan_v2.hazards)
+
+    await pg.sync_schema(
+        pg_db,
+        (RegionType, ProductV2),
+        version="0002_evolve",
+        allow_breaking=True,
+        allow_destructive=True,
+    )
+
+    # Exercise typed op helpers, DropTable(cascade=True), offline DDL, and ident hazard
+    class ProductHelper(pg.Table, name="product"):
+        product_id: pg.Col[int] = pg.pk(default=pg.identity())
+        notes: pg.Col[str | None] = pg.col(default=None)
+
+    m_helpers = pg.Migration(
+        version="0003_helpers",
+        name="helpers",
+        ops=(
+            pg.add_column(ProductHelper.notes),
+            pg.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
+            pg.add_unique(ProductHelper, ProductHelper.notes, name="uq_product_notes"),
+            pg.add_check(ProductHelper, name="chk_notes_len", expr_sql="length(notes) < 200"),
+            pg.drop_not_null(ProductHelper.notes),
+            pg.drop_column(ProductHelper, ProductHelper.notes),
+        ),
+    )
+    await pg.upgrade_schema(
+        pg_db, [m_helpers], online=False, allow_breaking=True, allow_destructive=True
+    )
+
+    # Offline DDL & 63-byte identifier hazard checks via pure compile_plan
+    long_ident = "x" * 70
+    offline_plan = pg.compile_plan(
+        (
+            pg.SetNotNull(table="product", column="legacy_tag", constraint_name=long_ident),
+            pg.AddForeignKey(
+                table="product",
+                fk=pg.FkSnapshot(
+                    name="fk_prod_region",
+                    columns=("region_type_id",),
+                    ref_schema=pg_db.schema,
+                    ref_table="region_type",
+                    ref_columns=("region_type_id",),
+                ),
+            ),
+            pg.AlterColumnType(
+                table="product",
+                column="sku",
+                old_type="character varying(64)",
+                new_type="character varying(64)",
+            ),
+            pg.AlterColumnType(
+                table="product",
+                column="sku",
+                old_type=None,
+                new_type="text",
+            ),
+            pg.DropIndex(table="product", name="idx_offline_gone", partitioned=False),
+            pg.DropTable(table="product", cascade=True),
+        ),
+        version="0004_offline",
+        name="offline",
+        schema=pg_db.schema,
+        online=False,
+    )
+    assert any(h.code == "identifier_too_long" for h in offline_plan.hazards)
+    assert any("CASCADE" in (s.sql or "") for s in offline_plan.steps)
+
+    # Apply DropTable(cascade=True) live to prove DDL executes cleanly
+    await pg.apply_ddl(pg_db, pg.DropTable(table="product", cascade=True))
+    assert "product" not in (await pg.introspect_schema(pg_db, pg_db.schema)).tables
+
+
+def test_render_python_migration_round_trip_for_all_ops() -> None:
+    async def backfill_fn(tx: pg.Transaction) -> None:
+        await tx.all(pg.select_expr(pg.lit(1)))
+
+    tbl = pg.TableSnapshot(
+        name="item",
+        columns=(
+            pg.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True, identity=True),
+            pg.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+        ),
+    )
+    all_ops: tuple[pg.MigrationOp, ...] = (
+        pg.create_schema("aux_schema"),
+        pg.CreateTable(table=tbl, defer_fks=()),
+        pg.AddColumn(
+            table="item",
+            column=pg.ColumnSnapshot(name="label", pg_type="text", nullable=True),
+        ),
+        pg.SetColumnDefault(table="item", column="label", default_sql="'none'"),
+        pg.DropColumnDefault(table="item", column="label"),
+        pg.SetNotNull(table="item", column="label", constraint_name="item_label_nn"),
+        pg.DropNotNull(table="item", column="label"),
+        pg.AlterColumnType(
+            table="item",
+            column="label",
+            old_type="character varying(32)",
+            new_type="text",
+            using_sql="label::text",
+        ),
+        pg.RenameColumn(table="item", old_name="label", new_name="title"),
+        pg.AddForeignKey(
+            table="item",
+            fk=pg.FkSnapshot(
+                name="fk_item_parent",
+                columns=("item_id",),
+                ref_schema="public",
+                ref_table="item",
+                ref_columns=("item_id",),
+            ),
+        ),
+        pg.AddCheck(
+            table="item",
+            check=pg.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0"),
+        ),
+        pg.AddUnique(
+            table="item",
+            unique=pg.UniqueSnapshot(name="uq_code", columns=("code",)),
+        ),
+        pg.ValidateConstraint(table="item", name="chk_code"),
+        pg.DropConstraint(table="item", name="chk_code"),
+        pg.CreateIndex(
+            table="item",
+            index=pg.IndexSnapshot(name="idx_item_title", columns=("title",)),
+            partitioned=False,
+        ),
+        pg.DropIndex(table="item", name="idx_item_title", partitioned=False),
+        pg.SyncTypeTable(
+            table="status",
+            pk_column="status_id",
+            pk_pg_type="integer",
+            seeds=(("1", "open"),),
+        ),
+        pg.analyze_table("item"),
+        pg.enable_rls("item", force=True),
+        pg.create_policy("item", name="p_tenant", using_sql="true", with_check_sql="true"),
+        pg.grant_schema("aux_schema", role="app_role", scope="schema_usage"),
+        pg.RunPython(name="backfill_fn", fn=backfill_fn),
+        pg.DropColumn(table="item", column="title"),
+        pg.RenameTable(old_name="item", new_name="archived_item"),
+        pg.DropTable(table="archived_item", cascade=True),
+        pg.drop_schema("aux_schema", if_exists=True, cascade=True),
+    )
+
+    plan = pg.compile_plan(all_ops, version="0099", name="full_catalog", schema="public")
+    rendered = pg.render_python_migration(plan)
+
+    ns: dict[str, Any] = {"pg": pg, "backfill_fn": backfill_fn}
+    exec(rendered, ns)
+    rehydrated = ns["M_0099_FULL_CATALOG"]
+    assert isinstance(rehydrated, pg.Migration)
+    assert rehydrated.ops == all_ops
+
+    plan2 = pg.compile_plan(
+        rehydrated.ops, version=rehydrated.version, name=rehydrated.name, schema="public"
+    )
+    assert plan2.checksum == plan.checksum
+    assert [s.sql for s in plan2.steps] == [s.sql for s in plan.steps]
+
+
+async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestDB) -> None:
+    # Cold-schema queries before any migrations in this schema
+    assert await pg.migration_history(pg_db) == []
+    assert await pg.migration_steps(pg_db) == []
+    assert await pg.migration_events(pg_db) == []
+
+    # Invalid empty version rejected upfront
+    with pytest.raises(ValueError, match="non-empty `version`"):
+        await pg.upgrade_schema(pg_db, [pg.Migration(version="", name="bad", ops=())])
+
+    # execute_step handles RunPython actions directly
+    ran: list[int] = []
+
+    async def _py_step(tx: pg.Transaction) -> None:
+        val = await tx.one(pg.select_expr(pg.lit(7)))
+        ran.append(val[0])
+
+    py_plan = pg.compile_plan(
+        (pg.RunPython(name="record_seven", fn=_py_step),),
+        version="0001_py",
+        name="py",
+        schema=pg_db.schema,
+    )
+    await pg.execute_step(pg_db, py_plan.steps[0])
+    assert ran == [7]
+
+    # A failing transactional migration records a FAILED migration + FAILED step + event in _pgdorm
+    bad_mig = pg.Migration(
+        version="0002_boom",
+        name="boom",
+        ops=(pg.DropColumn(table="nonexistent_table_xyz", column="x"),),
+    )
+    with pytest.raises(pg.PostgresError):
+        await pg.upgrade_schema(pg_db, [bad_mig], allow_destructive=True)
+
+    hist = await pg.migration_history(pg_db)
+    assert len(hist) == 1
+    assert hist[0].migration_status_id is pg.MigrationStatusEnum.FAILED
+    steps = await pg.migration_steps(pg_db)
+    assert any(s.migration_status_id is pg.MigrationStatusEnum.FAILED for s in steps)
+    events = await pg.migration_events(pg_db)
+    assert any(e.migration_event_type_id is pg.MigrationEventTypeEnum.STEP_FAIL for e in events)
