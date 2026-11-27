@@ -21,7 +21,6 @@ from pgdorm.migrate._models import (
     MigrationPlan,
     MigrationStatusEnum,
     SchemaSnapshot,
-    qualify_table,
     quote_ident,
 )
 from pgdorm.migrate._ops import op_to_dict
@@ -64,7 +63,6 @@ async def pgdorm_table_exists(pool: Pool, table_name: str = "migration") -> bool
 
 async def ensure_pgdorm_schema(pool: Pool) -> None:
     """Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema."""
-    qmig = qualify_table(PGDORM_SCHEMA, "migration")
     desired = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
 
     # Serialize bootstrap/self-migration across concurrent workers via PgBouncer-safe advisory lock.
@@ -89,30 +87,6 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             for step in plan.steps:
                 if step.sql is not None:
                     await tx._execute_ddl(step.sql)
-
-        # Partial unique indexes enforcing PgBouncer-safe mutual exclusion & linear history.
-        await tx._execute_ddl(
-            f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_one_running "
-            f"ON {qmig} (target_schema) "
-            f"WHERE migration_status_id = {int(MigrationStatusEnum.RUNNING)}"
-        )
-        await tx._execute_ddl(
-            f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_one_root "
-            f"ON {qmig} (target_schema) "
-            f"WHERE parent_version IS NULL "
-            f"AND migration_status_id = {int(MigrationStatusEnum.APPLIED)}"
-        )
-        await tx._execute_ddl(
-            f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_linear_parent "
-            f"ON {qmig} (target_schema, parent_version) "
-            f"WHERE parent_version IS NOT NULL "
-            f"AND migration_status_id = {int(MigrationStatusEnum.APPLIED)}"
-        )
-        await tx._execute_ddl(
-            f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_unique_applied "
-            f"ON {qmig} (target_schema, version) "
-            f"WHERE migration_status_id = {int(MigrationStatusEnum.APPLIED)}"
-        )
 
 
 async def latest_applied(

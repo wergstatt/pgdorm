@@ -90,13 +90,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
         )
     assert tr_introspect.rtts == 2
     pgdorm_desired = pg.snapshot_from_tables(*pg.PGDORM_LEDGER_TABLES, schema=pg.PGDORM_SCHEMA)
-    # Ignore the 4 custom partial unique indexes on `_pgdorm.migration` when verifying table diff.
-    self_ops = [
-        op
-        for op in pg.diff_snapshots(pgdorm_live, pgdorm_desired)
-        if not (isinstance(op, pg.DropIndex) and op.name.startswith("_pgdorm_mig_"))
-    ]
-    assert self_ops == []
+    assert pg.diff_snapshots(pgdorm_live, pgdorm_desired) == ()
 
     # Seed v1 rows to prove additive online evolution preserves data.
     acc = await pg_db.one(

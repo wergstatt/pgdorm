@@ -161,6 +161,20 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
         added_fk_prefixes: list[tuple[str, ...]] = []
         col_by_name = {c.name: c for c in cols}
 
+        for idx_spec in spec.indexes:
+            norm_where = normalize_sql_expr(idx_spec.where_sql)
+            indexes.append(
+                IndexSnapshot(
+                    name=clamp_pg_ident(idx_spec.name),
+                    columns=idx_spec.columns,
+                    unique=idx_spec.unique,
+                    where_sql=norm_where,
+                    valid=True,
+                )
+            )
+            if norm_where is None and idx_spec.columns:
+                covered_prefixes.append(idx_spec.columns)
+
         for fk_spec in spec.foreign_keys:
             fk_name = fk_spec.name or clamp_pg_ident(
                 f"{spec.name}_{'_'.join(fk_spec.columns)}_fkey"
