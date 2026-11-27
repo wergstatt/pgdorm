@@ -51,16 +51,21 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     assert cards == [card]
 
     # Auto-generated PostgreSQL CHECK constraints enforce variant invariants at the DB level!
-    with pytest.raises(RuntimeError, match="chk_payment_card"):
+    with pytest.raises(pg.CheckViolationError) as chk_card:
         await pg_db.execute_raw(t"""
             INSERT INTO {Payment} ("kind", "amount", "card_last4")
             VALUES ('card', 10.00, NULL)
         """)
-    with pytest.raises(RuntimeError, match="chk_payment_kind_variants"):
+    assert chk_card.value.sqlstate == "23514"
+    assert chk_card.value.constraint == "chk_payment_card"
+
+    with pytest.raises(pg.CheckViolationError) as chk_kind:
         await pg_db.execute_raw(t"""
             INSERT INTO {Payment} ("kind", "amount")
             VALUES ('crypto', 10.00)
         """)
+    assert chk_kind.value.sqlstate == "23514"
+    assert chk_kind.value.constraint == "chk_payment_kind_variants"
 
     q_pk = (
         pg.select(Payment)

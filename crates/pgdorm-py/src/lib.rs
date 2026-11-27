@@ -1,6 +1,7 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
 
 mod convert;
+mod errors;
 mod expr;
 mod pool;
 mod query;
@@ -9,8 +10,9 @@ mod schema;
 use pyo3::prelude::*;
 
 use crate::convert::new_uuidv7;
+use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
-use crate::pool::{PyPool, PyTx, RetryablePgError, SubtransactionLimitError};
+use crate::pool::{PyPool, PyTx};
 use crate::query::{PyCompiledQuery, PyTraceRecorder};
 use crate::schema::render_svg_erd;
 
@@ -35,10 +37,6 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyExpr>()?;
     m.add_class::<PyCompiledQuery>()?;
     m.add_class::<PyTraceRecorder>()?;
-    m.add(
-        "SubtransactionLimitError",
-        m.py().get_type::<SubtransactionLimitError>(),
-    )?;
-    m.add("RetryablePgError", m.py().get_type::<RetryablePgError>())?;
+    register_exceptions(m)?;
     Ok(())
 }

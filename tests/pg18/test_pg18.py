@@ -89,12 +89,14 @@ async def test_temporal_without_overlaps_and_range_codec(
     assert [r1, r2] == pg_snapshot(name="non_overlapping_reservations")
 
     # Overlapping range for the same room is rejected natively by PG 18 WITHOUT OVERLAPS PK!
-    with pytest.raises(RuntimeError, match=r"23P01|23505|conflicts with existing key"):
+    with pytest.raises(pg.ExclusionViolationError) as exc_info:
         await pg_db.one(
             pg.insert(Reservation)
             .values(Reservation(room_id=101, during=overlapping_slot, guest="Eve"))
             .returning(Reservation)
         )
+    assert exc_info.value.sqlstate == "23P01"
+    assert exc_info.value.constraint == "reservation_pkey"
 
     # Range overlap query (`&&`) hits the PG 18 temporal GiST PK index!
     q_overlap = (

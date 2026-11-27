@@ -3,6 +3,19 @@
 use pgdorm_ir::IrError;
 use thiserror::Error;
 
+/// Structured PostgreSQL server `ErrorResponse` fields (boxed inside `WireError` to keep
+/// `Result<T, WireError>` compact on the happy path).
+#[derive(Debug)]
+pub struct PgError {
+    pub sqlstate: String,
+    pub message: String,
+    pub detail: Option<String>,
+    pub hint: Option<String>,
+    pub table: Option<String>,
+    pub column: Option<String>,
+    pub constraint: Option<String>,
+}
+
 #[derive(Debug, Error)]
 pub enum WireError {
     #[error(transparent)]
@@ -14,12 +27,8 @@ pub enum WireError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("PostgreSQL error [{sqlstate}]: {message}")]
-    Postgres {
-        sqlstate: String,
-        message: String,
-        detail: Option<String>,
-    },
+    #[error("PostgreSQL error [{}]: {}", .0.sqlstate, .0.message)]
+    Postgres(Box<PgError>),
 
     #[error("protocol error: {0}")]
     Protocol(String),
@@ -44,8 +53,8 @@ impl WireError {
     pub fn is_stale_plan(&self) -> bool {
         matches!(
             self,
-            WireError::Postgres { sqlstate, .. }
-                if sqlstate == "0A000" || sqlstate == "26000"
+            WireError::Postgres(pg)
+                if pg.sqlstate == "0A000" || pg.sqlstate == "26000"
         )
     }
 
@@ -53,8 +62,8 @@ impl WireError {
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
-            WireError::Postgres { sqlstate, .. }
-                if sqlstate == "40001" || sqlstate == "40P01"
+            WireError::Postgres(pg)
+                if pg.sqlstate == "40001" || pg.sqlstate == "40P01"
         )
     }
 }
