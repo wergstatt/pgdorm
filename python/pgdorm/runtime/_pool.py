@@ -550,13 +550,14 @@ class Pool(_WriteExecutor, ReadPool):
     async def create_all(self, *tables: type[Table]) -> list[str]:
         executed: list[str] = []
         for tbl in tables:
+            target_schema = tbl.__pg_schema__ or self._search_path
             stmts = await self._rust.create_table(
                 tbl._to_ir_spec(),
-                schema_override=self._search_path,
+                schema_override=target_schema,
             )
             executed.extend(stmts)
             if tbl.__pg_is_type_table__ and tbl.__pg_type_seeds__:
-                seed_sql, compiled = compile_type_table_seed(tbl, search_path=self._search_path)
+                seed_sql, compiled = compile_type_table_seed(tbl, search_path=target_schema)
                 await self._rust.execute_compiled(compiled)
                 executed.append(seed_sql)
         return executed
