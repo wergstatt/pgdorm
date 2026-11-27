@@ -3,12 +3,14 @@ from typing import Any, Literal
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.columns import Col
+from pgdorm.cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.expr import CurrvalRef
 from pgdorm.joins import JoinLintError
 from pgdorm.queries import (
     Delete,
     Insert,
     InsertMany,
+    InsertSubtype,
     Merge,
     Select,
     Statement,
@@ -100,7 +102,7 @@ def compile_statement(
         cols = (
             list(stmt._columns)
             if stmt._columns is not None
-            else [(tbl.__pg_table__, c) for c in tbl.__pg_column_order__]
+            else [(tbl.__pg_columns__[c].owner.__pg_table__, c) for c in tbl.__pg_column_order__]
         )
         joins_spec = (
             [
@@ -130,6 +132,8 @@ def compile_statement(
         )
 
     if isinstance(stmt, Insert):
+        if tbl.__pg_cti_parent__ is not None:
+            return compile_cti_insert(stmt, search_path=search_path)
         inst = stmt._instance
         if inst is None:
             raise ValueError("Insert statement has no .values(...) attached")
@@ -167,6 +171,9 @@ def compile_statement(
             schema, tbl.__pg_table__, ins_cols, vals, types, returning, on_conflict, stmt._tag
         )
 
+    if isinstance(stmt, InsertSubtype):
+        return compile_insert_subtype(stmt, search_path=search_path)
+
     if isinstance(stmt, InsertMany):
         if not stmt._instances:
             raise ValueError("insert_many requires at least 1 row")
@@ -192,6 +199,21 @@ def compile_statement(
         if not stmt._sets:
             raise ValueError("Update statement requires at least one .set(...) field")
         set_cols = [k for k, _ in stmt._sets]
+        if tbl.__pg_cti_parent__ is not None:
+            own = set(tbl.__pg_own_columns__)
+            parent_cols = [k for k in set_cols if k not in own]
+            if parent_cols:
+                raise ValueError(
+                    f"Columns {parent_cols!r} are owned by parent table "
+                    f"{tbl.__pg_cti_parent__.__name__!r}; update them via "
+                    f"pg.update({tbl.__pg_cti_parent__.__name__}) instead."
+                )
+            bad_ret = [r.column for r in stmt._returning if r.column not in own]
+            if bad_ret:
+                raise ValueError(
+                    f"UPDATE {tbl.__name__} RETURNING cannot include parent columns {bad_ret!r}; "
+                    "return subtype columns or re-select the subtype."
+                )
         set_vals = [v for _, v in stmt._sets]
         set_types = [tbl.__pg_columns__[k].pg_type for k in set_cols]
         returning = [(r.kind, r.column) for r in stmt._returning]

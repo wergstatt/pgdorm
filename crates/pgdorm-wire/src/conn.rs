@@ -405,6 +405,14 @@ impl PgConn {
                 frontend::BindError::Serialization(io) => WireError::Io(io),
             })?;
 
+            // Under transaction pooling (PgBouncer), a cache hit can land on a different PG
+            // backend that freshly prepared the statement after an ALTER COLUMN TYPE (no 0A000).
+            // Sending Describe(Portal) in the same pipeline costs 0 RTTs and keeps RowDescription
+            // OIDs exact for binary decoding.
+            if !need_parse && self.pool_mode == PoolMode::Transaction {
+                frontend::describe(b'P', "", &mut self.write_buf)?;
+            }
+
             // Always `max_rows = 0` so PG never disables parallel query workers!
             frontend::execute("", 0, &mut self.write_buf)?;
             // Eagerly release portal memory

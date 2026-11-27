@@ -7,6 +7,7 @@ use pyo3::prelude::*;
 pyo3::create_exception!(_pgdorm, SubtransactionLimitError, PyRuntimeError);
 pyo3::create_exception!(_pgdorm, PostgresError, PyRuntimeError);
 pyo3::create_exception!(_pgdorm, IntegrityError, PostgresError);
+pyo3::create_exception!(_pgdorm, RestrictViolationError, IntegrityError);
 pyo3::create_exception!(_pgdorm, NotNullViolationError, IntegrityError);
 pyo3::create_exception!(_pgdorm, ForeignKeyViolationError, IntegrityError);
 pyo3::create_exception!(_pgdorm, UniqueViolationError, IntegrityError);
@@ -22,6 +23,10 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("PostgresError", py.get_type::<PostgresError>())?;
     m.add("IntegrityError", py.get_type::<IntegrityError>())?;
+    m.add(
+        "RestrictViolationError",
+        py.get_type::<RestrictViolationError>(),
+    )?;
     m.add(
         "NotNullViolationError",
         py.get_type::<NotNullViolationError>(),
@@ -49,6 +54,7 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
         WireError::Postgres(pg) => {
             let display = err.to_string();
             let py_err = match pg.sqlstate.as_str() {
+                "23001" => RestrictViolationError::new_err(display),
                 "23502" => NotNullViolationError::new_err(display),
                 "23503" => ForeignKeyViolationError::new_err(display),
                 "23505" => UniqueViolationError::new_err(display),

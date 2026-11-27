@@ -51,6 +51,11 @@ pub fn parse_table_def(spec: &Bound<'_, PyDict>) -> PyResult<TableDef> {
             primary_key: d.get_item("primary_key")?.unwrap().extract()?,
             unique: d.get_item("unique")?.unwrap().extract()?,
             identity: d.get_item("identity")?.unwrap().extract()?,
+            is_discriminator: d
+                .get_item("is_discriminator")?
+                .map(|v| v.extract())
+                .transpose()?
+                .unwrap_or(false),
             default_sql: d.get_item("default_sql")?.and_then(|v| v.extract().ok()),
             generated,
         });

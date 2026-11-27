@@ -92,8 +92,10 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
             }
         }
         for chk in &t.checks {
-            if let Some(name) = &chk.name {
-                footers.push(format!("CHECK {name}"));
+            let expr = format_check_expr(&chk.expr_sql);
+            match &chk.name {
+                Some(name) => footers.push(format!("CHECK {name}: {expr}")),
+                None => footers.push(format!("CHECK ({expr})")),
             }
         }
         for idx in t.resolved_indexes() {
@@ -249,27 +251,39 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
                 (sx, tx, sx + 56, tx + 56, sx + 56, (y1 + y2) / 2)
             };
 
+            let is_one_to_one = is_one_to_one_fk(child.table, fk);
             let _ = writeln!(
                 svg,
                 "  <path class=\"fk-line\" d=\"M {x1} {y1} C {c1x} {y1}, {c2x} {y2}, {x2} {y2}\"/>"
             );
             let cf_dir = if c1x < x1 { -9 } else { 9 };
-            let _ = writeln!(
-                svg,
-                "  <path class=\"fk-line\" d=\"M {} {} L {x1} {y1} L {} {}\"/>",
-                x1 + cf_dir,
-                y1 - 5,
-                x1 + cf_dir,
-                y1 + 5
-            );
+            if is_one_to_one {
+                let bar_x = x1 + (cf_dir / 2);
+                let _ = writeln!(
+                    svg,
+                    "  <path class=\"fk-line\" d=\"M {bar_x} {} L {bar_x} {}\"/>",
+                    y1 - 6,
+                    y1 + 6
+                );
+            } else {
+                let _ = writeln!(
+                    svg,
+                    "  <path class=\"fk-line\" d=\"M {} {} L {x1} {y1} L {} {}\"/>",
+                    x1 + cf_dir,
+                    y1 - 5,
+                    x1 + cf_dir,
+                    y1 + 5
+                );
+            }
             let _ = writeln!(
                 svg,
                 "  <circle class=\"fk-dot\" cx=\"{x2}\" cy=\"{y2}\" r=\"3.5\"/>"
             );
 
+            let card_lbl = if is_one_to_one { "1:1" } else { "1:N" };
             let label = match &fk.on_delete {
-                Some(act) => format!("1:N · {}", act.short_label()),
-                None => "1:N".to_string(),
+                Some(act) => format!("{card_lbl} · {}", act.short_label()),
+                None => card_lbl.to_string(),
             };
             fk_labels.push(FkLabel {
                 x: lx,
@@ -346,6 +360,8 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
 
             let badge: Option<(&str, &str, &str)> = if col.primary_key || is_temporal_pk_col {
                 Some(("PK", "#fef3c7", "#b45309"))
+            } else if col.is_discriminator {
+                Some(("DSC", "#e0e7ff", "#4338ca"))
             } else if is_fk {
                 Some(("FK", "#e0f2fe", "#0369a1"))
             } else if col.generated.is_some() {
@@ -445,6 +461,33 @@ pub fn to_svg_erd(tables: &[TableDef]) -> String {
     svg
 }
 
+fn is_one_to_one_fk(table: &TableDef, fk: &crate::schema::ForeignKeyDef) -> bool {
+    let pk_cols = table.primary_key_columns();
+    if !pk_cols.is_empty()
+        && fk.columns.len() >= pk_cols.len()
+        && pk_cols
+            .iter()
+            .all(|pk| fk.columns.iter().any(|c| c.as_str() == *pk))
+    {
+        return true;
+    }
+    fk.columns.len() == 1
+        && table
+            .columns
+            .iter()
+            .any(|c| c.name == fk.columns[0] && c.unique)
+}
+
+fn format_check_expr(expr: &str) -> String {
+    let clean = expr.replace('"', "");
+    if clean.chars().count() > 74 {
+        let truncated: String = clean.chars().take(73).collect();
+        format!("{truncated}…")
+    } else {
+        clean
+    }
+}
+
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -470,6 +513,7 @@ mod tests {
                     primary_key: true,
                     unique: false,
                     identity: true,
+                    is_discriminator: false,
                     default_sql: None,
                     generated: None,
                 },
@@ -483,6 +527,7 @@ mod tests {
                     primary_key: false,
                     unique: false,
                     identity: false,
+                    is_discriminator: false,
                     default_sql: None,
                     generated: None,
                 },
@@ -506,6 +551,7 @@ mod tests {
                     primary_key: true,
                     unique: false,
                     identity: true,
+                    is_discriminator: false,
                     default_sql: None,
                     generated: None,
                 },
@@ -516,6 +562,7 @@ mod tests {
                     primary_key: false,
                     unique: false,
                     identity: false,
+                    is_discriminator: false,
                     default_sql: None,
                     generated: None,
                 },
