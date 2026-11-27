@@ -1,7 +1,5 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from string.templatelib import Template
-from textwrap import dedent
 from typing import Any, Literal, Self, overload
 
 from pgdorm._pgdorm import (
@@ -24,7 +22,6 @@ from pgdorm.query import (
     PoolMode,
     Select,
     SetOp,
-    Sql,
     Statement,
     Update,
     WithQuery,
@@ -34,7 +31,7 @@ from pgdorm.query import (
     compile_stage_batch,
     compile_statement,
     compile_type_table_seed,
-    render_template,
+    quote_ident,
 )
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._listen import Listener
@@ -50,7 +47,6 @@ from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
 from pgdorm.schema import Col, Table
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
-RawQueryInput = str | Template | Sql
 
 
 class _ReadExecutor:
@@ -65,9 +61,7 @@ class _ReadExecutor:
     ) -> RustCompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
 
-    def compile(
-        self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | Template | Sql
-    ) -> CompiledQuery:
+    def compile(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> CompiledQuery:
         return compile_query(stmt, search_path=self._search_path)
 
     async def _run_read_compiled(
@@ -249,35 +243,8 @@ class _WriteExecutor(_ReadExecutor):
             requires_pg19=requires_pg19,
         )
 
-    async def query_raw(self, query: RawQueryInput) -> list[tuple[Any, ...]]:
-        match query:
-            case Template():
-                compiled = render_template(query, search_path=self._search_path).compile()
-                rows, _ = await self._rust.execute_compiled(compiled)
-            case Sql():
-                rows, _ = await self._rust.execute_compiled(query.compile())
-            case str():
-                rows, _ = await self._rust.query_raw(dedent(query).strip())
-        return rows
-
-    async def _exec_raw_sql(self, sql: str) -> None:
-        await self._rust.query_raw(sql)
-
-    async def execute_raw(self, query: RawQueryInput) -> None:
-        match query:
-            case Template():
-                rendered = render_template(query, search_path=self._search_path)
-                if rendered.params:
-                    await self._rust.execute_compiled(rendered.compile())
-                else:
-                    await self._exec_raw_sql(rendered.text)
-            case Sql():
-                if query.params:
-                    await self._rust.execute_compiled(query.compile())
-                else:
-                    await self._exec_raw_sql(query.text)
-            case str():
-                await self._exec_raw_sql(dedent(query).strip())
+    async def _execute_ddl(self, sql: str) -> None:
+        await self._rust.execute_ddl(sql)
 
 
 class ReadTransaction(_ReadExecutor):
@@ -560,8 +527,18 @@ class Pool(_WriteExecutor, ReadPool):
             owns_pool=False,
         )
 
-    async def _exec_raw_sql(self, sql: str) -> None:
-        await self._rust.execute_raw(sql)
+    async def create_schema(self, name: str, *, if_not_exists: bool = True) -> None:
+        clause = "IF NOT EXISTS " if if_not_exists else ""
+        await self._rust.execute_ddl(f"CREATE SCHEMA {clause}{quote_ident(name)}")
+
+    async def drop_schema(
+        self, name: str, *, if_exists: bool = True, cascade: bool = False
+    ) -> None:
+        exists_clause = "IF EXISTS " if if_exists else ""
+        cascade_clause = " CASCADE" if cascade else ""
+        await self._rust.execute_ddl(
+            f"DROP SCHEMA {exists_clause}{quote_ident(name)}{cascade_clause}"
+        )
 
     async def create_all(self, *tables: type[Table]) -> list[str]:
         executed: list[str] = []
@@ -592,7 +569,7 @@ class Pool(_WriteExecutor, ReadPool):
             default=default,
             search_path=self._search_path,
         )
-        await self._rust.execute_raw(sql)
+        await self._rust.execute_ddl(sql)
         return sql
 
     @asynccontextmanager

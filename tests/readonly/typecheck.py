@@ -24,7 +24,6 @@ async def write_helper(pool: pg.Pool) -> None:
 
     async with pool.transaction() as tx:
         check_tx: pg.Transaction = tx
-        await check_tx.execute_raw(t"SELECT 1")
         _ = await check_tx.all(
             pg.insert(LedgerItem).values(LedgerItem(label="ok", amount=10)).returning(LedgerItem)
         )

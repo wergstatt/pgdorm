@@ -59,7 +59,9 @@ def test_schema_hygiene_singular_names_and_own_pk_lint() -> None:
 
 
 async def test_postgres_container_ready(pg_db: TestDB, pg_info: PgContainerInfo) -> None:
-    rows = await pg_db.query_raw("SELECT current_setting('server_version_num')::int")
+    rows = await pg_db.all(
+        pg.select_expr(pg.cast(pg.func("current_setting", pg.lit("server_version_num")), "int4"))
+    )
     assert rows[0][0] >= pg.min_postgres_version()
     assert pg_db.schema.startswith("t_")
     assert pg_info.major_version >= 18
@@ -122,9 +124,13 @@ def test_dry_run_compile_guardrails_unset_and_null_safety() -> None:
     assert '"count" = $3' in c_patch.sql
     assert c_patch.param_types == ("TEXT", "BOOLEAN", "BIGINT", "BIGINT")
 
-    # 6. Cache-safety taint: static t"..." is cacheable; pg.raw(...) taints cacheable=False
-    c_static = pg.compile(t"SELECT * FROM {Item} WHERE {Item.item_id} = {42}")
-    assert c_static.cacheable is True
-    assert c_static.param_types == ("BIGINT",)
-    c_raw = pg.compile(t"SELECT * FROM {Item} WHERE {pg.raw('1 = 1')}")
-    assert c_raw.cacheable is False
+    # 6. Typed scalar expressions (`select_expr`, `cast`, `like`) compile with zero raw SQL
+    c_scalar = pg.compile(
+        pg.select_expr(pg.cast(pg.func("current_setting", pg.lit("server_version_num")), "int4"))
+    )
+    assert c_scalar.sql == "SELECT CAST(current_setting($1) AS INTEGER)"
+    assert c_scalar.param_types == ("TEXT",)
+    assert c_scalar.cacheable is True
+
+    c_like = pg.compile(pg.select(Item).where(Item.label.like("pg_%") & Item.label.not_like("%x")))
+    assert 'LIKE $1 AND "label" NOT LIKE $2' in c_like.sql

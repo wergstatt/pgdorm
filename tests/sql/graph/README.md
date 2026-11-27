@@ -21,11 +21,15 @@ SELECT "org_node_id", "name", "parent_id"
 FROM "org_node"
 WHERE "parent_id" IS NULL
 UNION ALL
-SELECT n."org_node_id", n."name", n."parent_id" FROM "org_node" AS n INNER JOIN "org_tree" AS t ON n."parent_id" = t."org_node_id"
+SELECT "org_node"."org_node_id", "org_node"."name", "org_node"."parent_id"
+FROM "org_node"
+INNER JOIN "org_tree" ON "org_node"."parent_id" = "org_tree"."org_node_id"
 )
 SEARCH DEPTH FIRST BY "org_node_id" SET "order_col"
 CYCLE "org_node_id" SET "is_cycle" USING "path"
-SELECT "name", "is_cycle" FROM "org_tree" ORDER BY "order_col"
+SELECT "name", "is_cycle"
+FROM "org_tree"
+ORDER BY "order_col" ASC
 /* op:sql.org_tree_recursive */
 ```
 

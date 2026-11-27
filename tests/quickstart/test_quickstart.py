@@ -201,12 +201,11 @@ async def test_auto_fk_index_is_used_by_pg_planner(
 ) -> None:
     await pg_db.create_all(User, Post)
 
-    idx_rows = await pg_db.query_raw(t"""
-        SELECT indexname
-        FROM pg_indexes
-        WHERE schemaname = {pg_db.schema}
-          AND tablename = 'post'
-    """)
+    idx_rows = await pg_db.all(
+        pg.select(pg.PgIndexes)
+        .columns(pg.PgIndexes.indexname)
+        .where((pg.PgIndexes.schemaname == pg_db.schema) & (pg.PgIndexes.tablename == "post"))
+    )
     assert "idx_post_author_id" in {r[0] for r in idx_rows}
 
     alice = await pg_db.one(

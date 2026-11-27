@@ -48,6 +48,9 @@ impl PyExpr {
             "<=" => BinOp::Le,
             ">" => BinOp::Gt,
             ">=" => BinOp::Ge,
+            "LIKE" => BinOp::Like,
+            "NOT LIKE" => BinOp::NotLike,
+            "ILIKE" => BinOp::ILike,
             "AND" => BinOp::And,
             "OR" => BinOp::Or,
             "&&" => BinOp::Overlaps,
@@ -110,6 +113,17 @@ impl PyExpr {
         Self {
             inner: Expr::Tuple(items.into_iter().map(|e| e.inner).collect()),
         }
+    }
+
+    #[staticmethod]
+    fn cast(inner: &PyExpr, pg_type: &str) -> PyResult<Self> {
+        let ty = parse_pg_type(pg_type)?;
+        Ok(Self {
+            inner: Expr::Cast {
+                expr: Box::new(inner.inner.clone()),
+                pg_type: ty,
+            },
+        })
     }
 
     #[staticmethod]

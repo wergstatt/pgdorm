@@ -142,7 +142,7 @@ impl PyPool {
         })
     }
 
-    fn execute_raw<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
+    fn execute_ddl<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             pool.execute_simple(&sql).await.map_err(wire_err_to_py)?;
@@ -283,14 +283,6 @@ impl PyPool {
             pool.explain_compiled(&query.inner, disable_seqscan, analyze, buffers)
                 .await
                 .map_err(wire_err_to_py)
-        })
-    }
-
-    fn query_raw<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let res = pool.query_raw(&sql).await.map_err(wire_err_to_py)?;
-            hydrate_query_result(res, None)
         })
     }
 
@@ -474,12 +466,11 @@ impl PyTx {
         })
     }
 
-    fn query_raw<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
+    fn execute_ddl<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let mut guard = tx.lock().await;
-            let res = guard.query_raw(&sql).await.map_err(wire_err_to_py)?;
-            hydrate_query_result(res, None)
+            guard.execute_ddl(&sql).await.map_err(wire_err_to_py)
         })
     }
 

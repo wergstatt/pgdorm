@@ -7,7 +7,7 @@ use pgdorm_compiler::{
     DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
     JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict,
     OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SearchOrder, SelectColumn,
-    SelectItem, SelectStmt, SetOpKind, UpdateStmt,
+    SelectItem, SelectStmt, SetOpKind, UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
@@ -391,9 +391,14 @@ impl PyCompiledQuery {
             .zip(set_values.iter())
             .zip(set_types.iter())
         {
-            let ty = parse_pg_type(ty_str)?;
-            let v = py_to_value(&py_val, &ty)?;
-            sets.push((col, v, ty));
+            if ty_str == "__expr__" {
+                let expr: PyExpr = py_val.extract()?;
+                sets.push((col, UpdateValue::Expr(expr.inner)));
+            } else {
+                let ty = parse_pg_type(ty_str)?;
+                let v = py_to_value(&py_val, &ty)?;
+                sets.push((col, UpdateValue::Param(v, ty)));
+            }
         }
         Ok(Self {
             inner: compile_update(&UpdateStmt {

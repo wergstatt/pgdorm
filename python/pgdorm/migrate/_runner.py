@@ -162,7 +162,7 @@ async def _run_tx_group(
                     if step.python_fn is not None:
                         await step.python_fn(tx)
                     elif step.sql is not None:
-                        await tx.execute_raw(step.sql)
+                        await tx._execute_ddl(step.sql)
             elapsed_ms = int((time.monotonic() - t0) * 1000)
             for idx, step in group:
                 await record_step(
@@ -226,7 +226,7 @@ async def _run_non_tx_step(
     t0 = time.monotonic()
     try:
         assert step.sql is not None
-        await pool.execute_raw(step.sql)
+        await pool._execute_ddl(step.sql)
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         await record_step(
             pool,

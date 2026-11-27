@@ -126,19 +126,17 @@ async def test_scalar_and_composite_codec_boundaries(
     )
     assert await pg_db.all(q_empty_any) == []
 
-    # SQL-injection payload through BOTH ORM .where(...) and PEP 750 t"..." binds safely
+    # SQL-injection payload binds safely as a binary parameter (zero raw SQL execution)
     q_sqli = pg.select(CodecRow).where(CodecRow.txt == SQLI_PAYLOAD).tag("codecs.sqli_bound_where")
     by_where = await pg_db.all(q_sqli)
     assert [r.codec_row_id for r in by_where] == [r2.codec_row_id]
 
-    by_template = await pg_db.query_raw(
-        t"""
-        SELECT {CodecRow.codec_row_id}, {CodecRow.txt}
-        FROM {CodecRow}
-        WHERE {CodecRow.txt} = {SQLI_PAYLOAD}
-        """
+    by_like = await pg_db.all(
+        pg.select(CodecRow)
+        .columns(CodecRow.codec_row_id, CodecRow.txt)
+        .where(CodecRow.txt.like(SQLI_PAYLOAD))
     )
-    assert by_template == [(r2.codec_row_id, SQLI_PAYLOAD)]
+    assert by_like == [(r2.codec_row_id, SQLI_PAYLOAD)]
 
     if pg_info.major_version == 18:
         plan_empty_any = await pg_db.explain(q_empty_any)
@@ -203,17 +201,17 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(pg_db: TestDB) -
 
     # PostgreSQL NUMERIC NaN / +Infinity / -Infinity fail cleanly (never silently decode as 0!)
     with pytest.raises(RuntimeError, match="NaN NUMERIC"):
-        await pg_db.query_raw(t"SELECT 'NaN'::numeric")
+        await pg_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), "numeric")))
 
     with pytest.raises(RuntimeError, match=r"\+Infinity NUMERIC"):
-        await pg_db.query_raw(t"SELECT 'Infinity'::numeric")
+        await pg_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), "numeric")))
 
     with pytest.raises(RuntimeError, match="-Infinity NUMERIC"):
-        await pg_db.query_raw(t"SELECT '-Infinity'::numeric")
+        await pg_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
 
     # PostgreSQL TIMESTAMPTZ 'infinity' / '-infinity' raise ValueError cleanly (no overflow panic)
     with pytest.raises(ValueError, match="infinity"):
-        await pg_db.query_raw(t"SELECT 'infinity'::timestamptz")
+        await pg_db.all(pg.select_expr(pg.cast(pg.lit("infinity"), "timestamptz")))
 
     with pytest.raises(ValueError, match="infinity"):
-        await pg_db.query_raw(t"SELECT '-infinity'::timestamptz")
+        await pg_db.all(pg.select_expr(pg.cast(pg.lit("-infinity"), "timestamptz")))

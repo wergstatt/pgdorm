@@ -179,6 +179,18 @@ class Col[T]:
     def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
         return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.pg_type))
 
+    def like(self, pattern: str) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "LIKE", RustExpr.param(pattern, "text")))
+
+    def not_like(self, pattern: str) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "NOT LIKE", RustExpr.param(pattern, "text")))
+
+    def ilike(self, pattern: str) -> Expr:
+        return Expr(RustExpr.binary(self._rust_col(), "ILIKE", RustExpr.param(pattern, "text")))
+
+    def cast(self, pg_type: str) -> Expr:
+        return Expr(RustExpr.cast(self._rust_col(), pg_type), pg_type=pg_type)
+
     def overlaps(self, other: Any) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, other)))
 

@@ -92,8 +92,13 @@ def _to_rust_arg(item: Any) -> RustExpr:
     return RustExpr.param(item, _infer_scalar_pg_type(item))
 
 
+def make_lit_expr(value: Any, *, pg_type: str | None = None) -> Expr:
+    ty = pg_type or _infer_scalar_pg_type(value)
+    return Expr(RustExpr.param(value, ty), pg_type=ty)
+
+
 class Expr:
-    __slots__ = ("_alias", "_func", "_pg_type", "_rust", "_tuple_types")
+    __slots__ = ("_alias", "_col_ref", "_func", "_pg_type", "_rust", "_tuple_types")
 
     def __init__(
         self,
@@ -101,12 +106,14 @@ class Expr:
         *,
         pg_type: str | None = None,
         alias: str | None = None,
+        col_ref: tuple[str | None, str] | None = None,
         tuple_types: tuple[str, ...] | None = None,
         func: _FuncCallSpec | None = None,
     ) -> None:
         self._rust = rust_expr
         self._pg_type = pg_type
         self._alias = alias
+        self._col_ref = col_ref
         self._tuple_types = tuple_types
         self._func = func
 
@@ -140,9 +147,13 @@ class Expr:
             self._rust,
             pg_type=self._pg_type,
             alias=name,
+            col_ref=self._col_ref,
             tuple_types=self._tuple_types,
             func=self._func,
         )
+
+    def cast(self, pg_type: str) -> Expr:
+        return Expr(RustExpr.cast(self._rust, pg_type), pg_type=pg_type)
 
     def filter(self, predicate: Expr) -> Expr:
         if self._func is None:
@@ -181,14 +192,16 @@ class Expr:
         return Expr(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
-        if self._alias is None:
+        col_name = self._alias or (self._col_ref[1] if self._col_ref is not None else None)
+        if col_name is None:
             raise TypeError("Call `.alias('name')` before ordering by a computed expression")
-        return OrderSpec(column=self._alias, descending=False, nulls_last=nulls_last, table=None)
+        return OrderSpec(column=col_name, descending=False, nulls_last=nulls_last, table=None)
 
     def desc(self, *, nulls_last: bool = False) -> OrderSpec:
-        if self._alias is None:
+        col_name = self._alias or (self._col_ref[1] if self._col_ref is not None else None)
+        if col_name is None:
             raise TypeError("Call `.alias('name')` before ordering by a computed expression")
-        return OrderSpec(column=self._alias, descending=True, nulls_last=nulls_last, table=None)
+        return OrderSpec(column=col_name, descending=True, nulls_last=nulls_last, table=None)
 
     def __and__(self, other: Expr) -> Expr:
         return Expr(RustExpr.binary(self._rust, "AND", other._rust))
@@ -240,3 +253,12 @@ class Expr:
         return Expr(
             RustExpr.binary(self._cmp_lhs(), "IS NOT DISTINCT FROM", self._coerce_rhs(other))
         )
+
+    def like(self, pattern: str) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), "LIKE", RustExpr.param(pattern, "text")))
+
+    def not_like(self, pattern: str) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), "NOT LIKE", RustExpr.param(pattern, "text")))
+
+    def ilike(self, pattern: str) -> Expr:
+        return Expr(RustExpr.binary(self._cmp_lhs(), "ILIKE", RustExpr.param(pattern, "text")))

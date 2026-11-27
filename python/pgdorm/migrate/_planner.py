@@ -1,6 +1,5 @@
 import re
 from collections.abc import Sequence
-from string.templatelib import Template
 
 from pgdorm.migrate._models import (
     PG_MAX_IDENT_BYTES,
@@ -23,6 +22,7 @@ from pgdorm.migrate._ops import (
     AddForeignKey,
     AddUnique,
     AlterColumnType,
+    AnalyzeTable,
     CreateIndex,
     CreateTable,
     DropColumn,
@@ -35,14 +35,12 @@ from pgdorm.migrate._ops import (
     RenameColumn,
     RenameTable,
     RunPython,
-    RunSql,
     SetColumnDefault,
     SetNotNull,
     SyncTypeTable,
     ValidateConstraint,
     compute_checksum,
 )
-from pgdorm.query import render_template
 
 _VOLATILE_FN_RE = re.compile(
     r"\b(uuidv7|gen_random_uuid|uuid_generate_v\d|random|clock_timestamp|timeofday|nextval)\s*\(",
@@ -181,8 +179,8 @@ def compile_plan(
     ops: Sequence[MigrationOp],
     *,
     schema: str,
-    version: str,
-    name: str,
+    version: str = "plan",
+    name: str = "adhoc",
     online: bool = True,
     target_snapshot: SchemaSnapshot | None = None,
 ) -> MigrationPlan:
@@ -810,27 +808,18 @@ def compile_plan(
                         )
                     )
 
-            case RunSql():
-                if isinstance(op.sql, Template):
-                    rendered = render_template(op.sql, search_path=schema)
-                    if rendered.params:
-                        raise ValueError(
-                            "RunSql t-strings in migrations only support identifier/table "
-                            "interpolations; use RunPython for parameterized DML."
-                        )
-                    sql_text = rendered.text
-                else:
-                    sql_text = op.sql.strip()
+            case AnalyzeTable():
+                qtbl = qualify_table(schema, op.table)
                 steps.append(
                     MigrationStep(
-                        sql=sql_text,
-                        description=op.description,
+                        sql=f"ANALYZE {qtbl}",
+                        description=f"Analyze {op.table}",
                         op_kind=op.op_kind,
-                        target_table=op.target_table,
-                        transactional=op.transactional,
-                        lock_mode=op.lock_mode,
-                        hazard_level=HazardLevel.LOCK_SENSITIVE,
-                        retry_on_lock_timeout=op.transactional,
+                        target_table=op.table,
+                        transactional=True,
+                        lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
+                        hazard_level=HazardLevel.SAFE,
+                        retry_on_lock_timeout=True,
                     )
                 )
 
@@ -957,11 +946,8 @@ def _render_op_expr(op: MigrationOp) -> str:
                 f"pg.SyncTypeTable(table={op.table!r}, pk_column={op.pk_column!r}, "
                 f"pk_pg_type={op.pk_pg_type!r}, seeds={op.seeds!r})"
             )
-        case RunSql():
-            return (
-                f"pg.RunSql(sql={str(op.sql)!r}, description={op.description!r}, "
-                f"transactional={op.transactional!r})"
-            )
+        case AnalyzeTable():
+            return f"pg.AnalyzeTable(table={op.table!r})"
         case RunPython():
             fn_name = getattr(op.fn, "__name__", op.name)
             return f"pg.RunPython(name={op.name!r}, fn={fn_name})"

@@ -206,8 +206,11 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
                             LedgerEntry(tenant_id=tenant, code=f"{tag}-{idx}", amount=idx)
                         )
                     )
-                    [(seen_tenant, pid)] = await tx.query_raw(
-                        t"SELECT current_setting('app.tenant_id'), pg_backend_pid()"
+                    [(seen_tenant, pid)] = await tx.all(
+                        pg.select_expr(
+                            pg.func("current_setting", pg.lit("app.tenant_id")),
+                            pg.func("pg_backend_pid"),
+                        )
                     )
                     return str(seen_tenant), int(pid)
 

@@ -649,18 +649,51 @@ def test_suite_imports_respect_public_api_and_strict_tree() -> None:
     assert not cycles, f"Circular imports detected in tests/: {cycles}"
 
 
-def test_migrate_subpackage_uses_zero_raw_sql_queries() -> None:
-    """Enforce that `python/pgdorm/migrate/` never calls `query_raw` or `compile_raw`."""
-    forbidden = frozenset({"query_raw", "compile_raw"})
+def test_zero_raw_sql_api_and_internal_discipline() -> None:
+    """Enforce zero public raw SQL execution API across `pgdorm` and zero `query_raw` in code."""
+    import importlib
+
+    import pgdorm as pg
+
+    rust_mod = importlib.import_module("pgdorm._pgdorm")
+
+    forbidden_public = frozenset(
+        {"query_raw", "execute_raw", "sql", "raw", "ident", "Sql", "RawFragment", "Ident", "RunSql"}
+    )
+    leaked_exports = sorted(set(pg.__all__) & forbidden_public)
+    assert not leaked_exports, f"Public raw SQL exports are forbidden: {leaked_exports}"
+
+    for cls in (
+        pg.Pool,
+        pg.ReadPool,
+        pg.Transaction,
+        pg.ReadTransaction,
+        rust_mod.RustPool,
+        rust_mod.RustTx,
+    ):
+        leaked_attrs = sorted(a for a in forbidden_public if hasattr(cls, a))
+        assert not leaked_attrs, f"{cls.__name__} must not expose raw SQL methods: {leaked_attrs}"
+
+    forbidden_anywhere = frozenset({"query_raw", "execute_raw"})
     hits: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in forbidden_anywhere:
+                hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} (.{node.attr})")
+    assert not hits, "python/pgdorm/ must never reference query_raw/execute_raw:\n  " + "\n  ".join(
+        hits
+    )
+
+    migrate_hits: list[str] = []
     for p in sorted((PKG_ROOT / "migrate").rglob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and node.attr in forbidden:
-                hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} (.{node.attr})")
-    assert not hits, (
-        "python/pgdorm/migrate/ must use typed ORM queries (no query_raw/compile_raw):\n  "
-        + "\n  ".join(hits)
+            if isinstance(node, ast.Attribute) and node.attr == "compile_raw":
+                migrate_hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} (.compile_raw)")
+    assert not migrate_hits, (
+        "python/pgdorm/migrate/ must use typed ORM queries (no compile_raw):\n  "
+        + "\n  ".join(migrate_hits)
     )
 
 

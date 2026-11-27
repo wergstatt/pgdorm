@@ -1,9 +1,21 @@
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
-from pgdorm.schema import Col, ResolvedForeignKey, Table
+from pgdorm.schema import Col, Expr, ResolvedForeignKey, Table
 
 JoinKind = Literal["inner", "left"]
+
+
+class CteTarget(Protocol):
+    """Structural protocol satisfied by `Cte` and `CteRef` for pure-ORM CTE queries & joins."""
+
+    @property
+    def __pg_is_cte__(self) -> bool: ...
+
+    @property
+    def name(self) -> str: ...
+
+    def col(self, col_name: str) -> Expr: ...
 
 
 class JoinLintError(ValueError):
@@ -13,7 +25,8 @@ class JoinLintError(ValueError):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class JoinSpec:
     kind: JoinKind
-    target: type[Table]
+    target: type[Table] | None = None
+    cte_name: str | None = None
     alias: str | None = None
     using_cols: tuple[str, ...] | None = None
     on_pairs: tuple[tuple[str, str, str, str], ...] | None = None

@@ -64,17 +64,16 @@ async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
     with pytest.raises(TypeError, match="only supports SELECT queries"):
         pg.cte("bad", bad_dml)
 
-    # 2. WITH RECURSIVE + PG 14 SEARCH DEPTH FIRST + CYCLE protection!
+    # 2. WITH RECURSIVE + PG 14 SEARCH DEPTH FIRST + CYCLE protection (100% pure ORM, zero raw SQL!)
     org_tree = pg.recursive_cte(
         "org_tree",
         base=pg.select(OrgNode)
         .columns(OrgNode.org_node_id, OrgNode.name, OrgNode.parent_id)
         .where(OrgNode.parent_id.is_null()),
-        step=lambda self_ref: pg.sql(
-            t'SELECT n."org_node_id", n."name", n."parent_id" '
-            t"FROM {OrgNode} AS n "
-            t'INNER JOIN {pg.ident(self_ref.name)} AS t ON n."parent_id" = t."org_node_id"',
-            search_path=pg_db.schema,
+        step=lambda self_ref: (
+            pg.select(OrgNode)
+            .columns(OrgNode.org_node_id, OrgNode.name, OrgNode.parent_id)
+            .join(self_ref, on=(OrgNode.parent_id, self_ref.col("org_node_id")))
         ),
         columns=("org_node_id", "name", "parent_id"),
         search=("depth", ("org_node_id",), "order_col"),
@@ -82,7 +81,11 @@ async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
     )
     q_tree = pg.with_(
         org_tree,
-        query=pg.sql(t'SELECT "name", "is_cycle" FROM "org_tree" ORDER BY "order_col"'),
+        query=(
+            pg.select(org_tree)
+            .columns(org_tree.col("name"), org_tree.col("is_cycle"))
+            .order_by(org_tree.col("order_col").asc())
+        ),
     ).tag("sql.org_tree_recursive")
     tree_rows = await pg_db.all(q_tree)
     assert tree_rows == [

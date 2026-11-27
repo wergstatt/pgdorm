@@ -86,21 +86,19 @@ async def test_readonly_pool_and_transaction_capabilities(
         await ro.all(sneaky_delete)
     assert exc_info2.value.sqlstate == "25006"
 
-    # Write Transaction exposes `execute_raw` with normal rollback/commit semantics.
+    # Write Transaction exposes typed DML with normal rollback/commit semantics.
     with pytest.raises(RuntimeError):
         async with pg_db.transaction() as tx:
             assert isinstance(tx, pg.Transaction)
             assert isinstance(tx, pg.ReadTransaction)
-            await tx.execute_raw(
-                t"INSERT INTO {LedgerItem} (label, amount) VALUES ({'rolled_back'}, {999})"
+            await tx.execute(
+                pg.insert(LedgerItem).values(LedgerItem(label="rolled_back", amount=999))
             )
             raise RuntimeError("abort")
     assert len(await ro.all(stmt)) == 2
 
     async with pg_db.transaction() as tx:
-        await tx.execute_raw(
-            t"INSERT INTO {LedgerItem} (label, amount) VALUES ({'committed'}, {42})"
-        )
+        await tx.execute(pg.insert(LedgerItem).values(LedgerItem(label="committed", amount=42)))
     assert len(await ro.all(stmt)) == 3
 
     readme, svg = render_scenario_readme(

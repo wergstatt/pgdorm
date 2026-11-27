@@ -21,19 +21,20 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     await pg_db.create_all(Account, LedgerEntry, AuditEvent)
 
     # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
-    schema_id = pg.ident(pg_db.schema)
-    await pg_db.execute_raw(t"GRANT USAGE ON SCHEMA {schema_id} TO pgdorm_rls_user")
-    await pg_db.execute_raw(t"GRANT ALL ON ALL TABLES IN SCHEMA {schema_id} TO pgdorm_rls_user")
-    await pg_db.execute_raw(
-        t"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema_id} TO pgdorm_rls_user"
+    qschema = f'"{pg_db.schema}"'
+    qacc = f'"{pg_db.schema}"."account"'
+    await pg_db._execute_ddl(f"GRANT USAGE ON SCHEMA {qschema} TO pgdorm_rls_user")
+    await pg_db._execute_ddl(f"GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO pgdorm_rls_user")
+    await pg_db._execute_ddl(
+        f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO pgdorm_rls_user"
     )
-    await pg_db.execute_raw(t"ALTER TABLE {Account} ENABLE ROW LEVEL SECURITY")
-    await pg_db.execute_raw(t"ALTER TABLE {Account} FORCE ROW LEVEL SECURITY")
-    await pg_db.execute_raw(t"""
-        CREATE POLICY tenant_isolation ON {Account}
-        USING (tenant_id = current_setting('app.tenant_id', true))
-        WITH CHECK (tenant_id = current_setting('app.tenant_id', true))
-    """)
+    await pg_db._execute_ddl(f"ALTER TABLE {qacc} ENABLE ROW LEVEL SECURITY")
+    await pg_db._execute_ddl(f"ALTER TABLE {qacc} FORCE ROW LEVEL SECURITY")
+    await pg_db._execute_ddl(
+        f"CREATE POLICY tenant_isolation ON {qacc} "
+        "USING (tenant_id = current_setting('app.tenant_id', true)) "
+        "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
+    )
 
     # BEGIN + SELECT set_config('app.tenant_id', 'acme', true) + INSERT parent +
     # INSERT child (via currval) + INSERT audit (client UUIDv7) + COMMIT = 1 SINGLE RTT!
@@ -192,20 +193,29 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
     assert rows[0].account_id == kept.account_id
 
     # `retry_transaction` automatically retries real PG SQLSTATE 40001 (serialization_failure)
+    await pg_db.execute(
+        pg.insert(Account).values(Account(tenant_id="t1", code="SSI-SEED", name="v0"))
+    )
     attempts = 0
 
     async def flaky_serializable_work(tx: pg.Transaction) -> str:
         nonlocal attempts
         attempts += 1
+        # Pin the SERIALIZABLE snapshot before the concurrent writer commits.
+        _ = await tx.one(pg.select(Account).where(Account.code == "SSI-SEED"))
         await tx.one(
             pg.insert(Account)
             .values(Account(tenant_id="t1", code=f"RETRY-{attempts}", name="Attempt"))
             .returning(Account)
         )
         if attempts == 1:
-            await tx.query_raw(
-                "DO $$ BEGIN RAISE EXCEPTION 'simulated conflict' USING ERRCODE = '40001'; END $$"
+            # Concurrent committed update on a second connection triggers real PG 40001!
+            await pg_db.execute(
+                pg.update(Account).set(name="concurrent_v1").where(Account.code == "SSI-SEED")
             )
+        await tx.execute(
+            pg.update(Account).set(name=f"tx_attempt_{attempts}").where(Account.code == "SSI-SEED")
+        )
         return f"committed_on_attempt_{attempts}"
 
     outcome = await pg_db.retry_transaction(
@@ -252,24 +262,33 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         )
         assert len(found) == batch_size
 
+    class PgStatStatements(pg.Table, schema="public", name="pg_stat_statements", read_only=True):
+        queryid: pg.Col[int] = pg.col()
+        calls: pg.Col[int] = pg.col()
+        query: pg.Col[str] = pg.col()
+
     schema_pat = f'%"{pg_db.schema}"."audit_event"%'
-    ins_stats = await pg_db.query_raw(t"""
-        SELECT queryid, calls, query
-        FROM pg_stat_statements
-        WHERE query LIKE {schema_pat}
-          AND query LIKE '%/* op:pipelining.o1_insert_many */%'
-          AND query NOT LIKE '%pg_stat_statements%'
-    """)
+    ins_stats = await pg_db.all(
+        pg.select(PgStatStatements)
+        .columns(PgStatStatements.queryid, PgStatStatements.calls, PgStatStatements.query)
+        .where(
+            PgStatStatements.query.like(schema_pat)
+            & PgStatStatements.query.like("%/* op:pipelining.o1_insert_many */%")
+            & PgStatStatements.query.not_like("%pg_stat_statements%")
+        )
+    )
     assert len(ins_stats) == 1, f"Expected O(1) queryid for UNNEST insert_many, got {ins_stats}"
     assert ins_stats[0][1] == 3
 
-    sel_stats = await pg_db.query_raw(t"""
-        SELECT queryid, calls, query
-        FROM pg_stat_statements
-        WHERE query LIKE {schema_pat}
-          AND query LIKE '%/* op:pipelining.o1_in_any */%'
-          AND query NOT LIKE '%pg_stat_statements%'
-    """)
+    sel_stats = await pg_db.all(
+        pg.select(PgStatStatements)
+        .columns(PgStatStatements.queryid, PgStatStatements.calls, PgStatStatements.query)
+        .where(
+            PgStatStatements.query.like(schema_pat)
+            & PgStatStatements.query.like("%/* op:pipelining.o1_in_any */%")
+            & PgStatStatements.query.not_like("%pg_stat_statements%")
+        )
+    )
     assert len(sel_stats) == 1, f"Expected O(1) queryid for = ANY($1) select, got {sel_stats}"
     assert sel_stats[0][1] == 3
 

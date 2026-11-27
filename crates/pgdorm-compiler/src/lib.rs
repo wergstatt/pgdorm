@@ -10,7 +10,7 @@ pub use ast::{
     BinOp, DeleteStmt, Expr, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause,
     JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt,
     NullTreatment, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait,
-    SelectColumn, SelectItem, SelectStmt, UpdateStmt, WindowSpec,
+    SelectColumn, SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
 };
 pub use compose::{
     compile_set_op, compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef,

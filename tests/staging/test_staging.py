@@ -122,12 +122,14 @@ async def test_pg_temp_on_commit_drop_and_readme(
         assert res == [("INSERT", "DROP-1")]
 
     # After COMMIT, `ON COMMIT DROP` temp table is completely gone from pg_temp!
-    exists = await pg_db.query_raw(t"""
-        SELECT 1
-        FROM pg_tables
-        WHERE schemaname LIKE 'pg_temp_%'
-          AND tablename = 'stage_product_drop'
-    """)
+    exists = await pg_db.all(
+        pg.select(pg.PgTables)
+        .columns(pg.PgTables.tablename)
+        .where(
+            pg.PgTables.schemaname.like("pg_temp_%")
+            & (pg.PgTables.tablename == "stage_product_drop")
+        )
+    )
     assert exists == []
 
     # Generate/check scenario README + SVG ERD on PG 18
