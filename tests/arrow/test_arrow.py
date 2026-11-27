@@ -171,6 +171,19 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
     loaded = await pg_db.copy_from_arrow(Metric, bad_rows, on_error="ignore")
     assert loaded == 1
 
+    # COPY BINARY error guardrails (parameterized, non-table, expressions, non-temp stage)
+    with pytest.raises(ValueError, match="parameter-free Select"):
+        await pg_db.copy_to_arrow(pg.select(Metric).where(Metric.service == "api"))
+    with pytest.raises(ValueError, match="Table-backed Select"):
+        await pg_db.copy_to_arrow(pg.select(pg.cte("c_m", pg.select(Metric))))
+    with pytest.raises(ValueError, match="column projections"):
+        await pg_db.copy_to_arrow(pg.select(Metric).columns(pg.count()))
+    with pytest.raises(ValueError, match="No writable columns"):
+        await pg_db.copy_from_arrow(Metric, stage_df, columns=())
+    with pytest.raises(ValueError, match="temp=True"):
+        async with pg_db.pipeline() as bad_pipe:
+            bad_pipe.stage(Metric, [])
+
     # PG 19 `on_error="set_null"` is capability-gated on PG 18 and runs live on PG 19
     if not pg_db.is_pg19:
         with pytest.raises(RuntimeError, match="PostgreSQL 19"):

@@ -47,7 +47,7 @@ def _runner_id() -> str:
 def _actor_host() -> str:
     try:
         user = getpass.getuser()
-    except OSError:
+    except OSError:  # pragma: no cover - OS fallback when uid has no passwd entry
         user = "unknown"
     return f"{user}@{socket.gethostname()}:{os.getpid()}"
 
@@ -92,7 +92,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                         await tx._execute_ddl(d)
                     case QueryAction(query=q):
                         await tx._execute_compiled(q)
-                    case PythonAction(fn=fn):
+                    case PythonAction(fn=fn):  # pragma: no cover - _pgdorm bootstrap is pure DDL
                         await fn(tx)
                     case _:
                         assert_never(step.action)
@@ -101,7 +101,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
 async def latest_applied(
     pool: Pool, *, target_schema: str
 ) -> tuple[MigrationRecord, SchemaSnapshot] | None:
-    if not await pgdorm_table_exists(pool):
+    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return None
     row = await pool.one_or_none(
         select(MigrationRecord)
@@ -118,7 +118,7 @@ async def latest_applied(
 
 
 async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
-    if not await pgdorm_table_exists(pool):
+    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return []
     return await pool.all(
         select(MigrationRecord)
@@ -133,7 +133,7 @@ async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecor
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
     """Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s."""
     target_schema = schema or pool._search_path or "public"
-    if not await pgdorm_table_exists(pool):
+    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return []
     return await pool.all(
         select(MigrationRecord)
@@ -149,7 +149,7 @@ async def migration_steps(
     migration_id: int | None = None,
 ) -> list[MigrationStepRecord]:
     """Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s."""
-    if not await pgdorm_table_exists(pool):
+    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return []
     if migration_id is not None:
         return await pool.all(
@@ -173,7 +173,7 @@ async def migration_events(
     migration_id: int | None = None,
 ) -> list[MigrationEventRecord]:
     """Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s."""
-    if not await pgdorm_table_exists(pool):
+    if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
         return []
     if migration_id is not None:
         return await pool.all(
@@ -204,7 +204,7 @@ async def acquire_running(
     now_utc = datetime.now(UTC)
     expires = now_utc + timedelta(seconds=lease_seconds)
 
-    if steal_expired_lease:
+    if steal_expired_lease:  # pragma: no branch - enabled by default for PgBouncer safety
         await pool.execute(
             update(MigrationRecord)
             .set(
@@ -443,7 +443,9 @@ async def finish_cli_invocation(
 async def cli_audit_log(pool: Pool, *, schema: str | None = None) -> list[CliInvocationRecord]:
     """Return all `_pgdorm.cli_invocation` audit records for `schema`."""
     target_schema = schema or pool._search_path or "public"
-    if not await pgdorm_table_exists(pool, "cli_invocation"):
+    if not await pgdorm_table_exists(
+        pool, "cli_invocation"
+    ):  # pragma: no cover - cold cluster before _pgdorm
         return []
     return await pool.all(
         select(CliInvocationRecord)

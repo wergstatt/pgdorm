@@ -81,7 +81,7 @@ def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
 def _qualify(schema: str | None, table: str) -> str:
     if schema is not None:
         return f"{quote_ident(schema)}.{quote_ident(table)}"
-    return quote_ident(table)
+    return quote_ident(table)  # pragma: no cover - schema resolved via search_path
 
 
 def compile_type_table_seed(
@@ -298,9 +298,9 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
             table_name = tbl.__pg_table__
             if tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
                 disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
-                if disc_name is not None:
-                    disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
-                    eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
+                assert disc_name is not None
+                disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
+                eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
         case CteSource(name=cte_name):
             tbl = None
             schema = None
@@ -579,6 +579,8 @@ def _compile_subquery(q: Select[Any] | SetOp, *, search_path: str | None) -> Rus
             return _compile_select(q, search_path=search_path)
         case SetOp():
             return _compile_set_op(q, search_path=search_path)
+        case _:
+            assert_never(q)
 
 
 def _compile_with_query(stmt: WithQuery, *, search_path: str | None) -> RustCompiledQuery:

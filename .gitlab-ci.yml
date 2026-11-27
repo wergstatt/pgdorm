@@ -74,7 +74,7 @@ integration-pg18:
   script:
     - export PATH="$HOME/.local/bin:$PATH"
     - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=18 --check-readmes --cov=pgdorm --cov-report=term-missing --cov-report=xml:coverage.xml -v
+    - uv run --no-sync pytest -n 4 --pg=18 --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100 --cov-report=term-missing --cov-report=xml:coverage.xml -v
   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
     reports:

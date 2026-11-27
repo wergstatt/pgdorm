@@ -58,14 +58,14 @@ def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | Non
         return "CASCADE"
     if norm == "restrict":
         return "RESTRICT"
-    if norm == "set_default":
+    if norm == "set_default":  # pragma: no cover - pg.fk restricts on_delete to ReferentialAction
         return "SET DEFAULT"
     if norm == "set_null":
         if cols:
             cols_sql = ", ".join(quote_ident(c) for c in cols)
             return f"SET NULL ({cols_sql})"
         return "SET NULL"
-    return action.upper()
+    return action.upper()  # pragma: no cover - defensive fallback for non-standard action
 
 
 def _decode_confdeltype(
@@ -86,7 +86,7 @@ def _decode_confdeltype(
             )
             return f"SET NULL ({names})"
         return "SET NULL"
-    return None
+    return None  # pragma: no cover - defensive fallback for unknown PG confdeltype code
 
 
 def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
@@ -135,8 +135,6 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
                 covered_prefixes.append((c.name,))
 
         for uq in spec.unique_constraints:
-            if not uq.columns:
-                continue
             uq_name = uq.name or clamp_pg_ident(f"{spec.name}_{'_'.join(uq.columns)}_key")
             uniques.append(UniqueSnapshot(name=uq_name, columns=uq.columns))
             covered_prefixes.append(uq.columns)

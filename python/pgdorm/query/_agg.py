@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, assert_never
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.schema import Col, Expr, make_func_expr, make_lit_expr
@@ -21,6 +21,8 @@ def _col_or_expr_to_rust(item: Col[Any] | Expr) -> RustExpr:
             return item._rust_col()
         case Expr():
             return item._rust
+        case _:
+            assert_never(item)
 
 
 def func(name: str, *args: Any, pg_type: str | None = None) -> Expr:

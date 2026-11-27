@@ -94,7 +94,7 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert rc == 0, err
     assert "in sync" in out
 
-    # 5. Out-of-band DDL -> `drift` exits with code 2 (DRIFTED), `sync` blocked (BLOCKED)
+    # 5. Out-of-band DDL + unvalidated CHECK -> `drift` exits 2 (DRIFTED), `sync` blocked (BLOCKED)
     await pg.apply_ddl(
         pg_db,
         pg.AddColumn(
@@ -102,6 +102,19 @@ async def test_cli_end_to_end_and_full_audit_trail(
             column=pg.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
         ),
     )
+    unval_plan = pg.compile_plan(
+        (
+            pg.AddCheck(
+                table="account",
+                check=pg.CheckSnapshot(name="chk_cli_unval", expr_sql="length(email) > 0"),
+            ),
+        ),
+        version="tmp",
+        name="tmp",
+        schema=pg_db.schema,
+        online=True,
+    )
+    await pg.execute_step(pg_db, unval_plan.steps[0])
     rc, out, err = await _invoke(capsys, *common, "--json", "drift")
     assert rc == 2
     assert json.loads(out)["in_sync"] is False
@@ -109,6 +122,7 @@ async def test_cli_end_to_end_and_full_audit_trail(
     rc, out, err = await _invoke(capsys, *common, "drift")
     assert rc == 2
     assert "Drift detected" in out
+    assert "unvalidated_constraint" in out
 
     rc, out, err = await _invoke(capsys, *common, "sync")
     assert rc == 1
@@ -218,12 +232,12 @@ async def test_cli_baseline_upgrade_and_config_guards(
         "--pool-mode",
         pg_info.pool_mode,
     ]
-    rc, out, err = await _invoke(capsys, *base_args, "baseline", "--version", "0000_base")
+    rc, out, err = await _invoke(capsys, *base_args, "--json", "baseline", "--version", "0000_base")
     assert rc == 0, err
-    assert "Baselined" in out
+    assert json.loads(out)["version"] == "0000_base"
 
     # Duplicate baseline fails cleanly as MigrationError (outcome=FAILED)
-    rc, _, err = await _invoke(capsys, *base_args, "--json", "baseline", "--version", "0000_base")
+    rc, _, err = await _invoke(capsys, *base_args, "baseline", "--version", "0000_base")
     assert rc == 1
     assert "MigrationError:" in err
 
@@ -251,6 +265,29 @@ async def test_cli_baseline_upgrade_and_config_guards(
     rc, out, err = await _invoke(capsys, *base_args, "sync", "--allow-drift", "--allow-destructive")
     assert rc == 0, err
     assert "Synced " in out
+
+    # Also verify human-readable `baseline` output on an isolated sibling schema
+    base_schema = f"{pg_db.schema}_cli_base"
+    await pg.apply_ddl(pg_db, pg.create_schema(base_schema, if_not_exists=True))
+    try:
+        rc, out, err = await _invoke(
+            capsys,
+            "--app",
+            "tests.migrations.schema:CLI_MIGRATION_APP",
+            "--dsn",
+            pg_info.dsn,
+            "--schema",
+            base_schema,
+            "--pool-mode",
+            pg_info.pool_mode,
+            "baseline",
+            "--version",
+            "0000_text",
+        )
+        assert rc == 0, err
+        assert "Baselined" in out
+    finally:
+        await pg.apply_ddl(pg_db, pg.drop_schema(base_schema, if_exists=True, cascade=True))
 
     # Verify `--dsn=...` equals-form redaction in audit trail
     entries = await pg.cli_audit_log(pg_db)

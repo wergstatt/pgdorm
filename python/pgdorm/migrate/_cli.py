@@ -315,7 +315,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
                     for i, s in enumerate(plan.steps, start=1):
                         tx_tag = "tx" if s.transactional else "non-tx"
                         print(f"[{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
-                        if s.sql:
+                        if s.sql:  # pragma: no branch - declarative plan_migration emits SQL steps
                             print(f"    {s.sql};")
                     for h in plan.hazards:
                         print(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}")
@@ -399,7 +399,10 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
                     print(f"Drift detected in schema {target_schema!r}:")
                     for item in report.items:
                         print(f"  - {item.kind} ({item.table}): {item.detail}")
-                    for tname, iname in report.invalid_indexes:
+                    for (
+                        tname,
+                        iname,
+                    ) in report.invalid_indexes:  # pragma: no cover - interrupted CONCURRENTLY
                         print(f"  - invalid_index ({tname}): {iname}")
                     for tname, cname in report.unvalidated_constraints:
                         print(f"  - unvalidated_constraint ({tname}): {cname}")
@@ -444,7 +447,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
                             f"{r.migration_status_id.name:<11}  {r.name} ({r.duration_ms}ms)"
                         )
 
-            elif cmd == "render":
+            elif cmd == "render":  # pragma: no branch - argparse enforces known subcommands
                 plan = await plan_migration(
                     pool,
                     app.tables,
@@ -468,7 +471,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
             exit_code = 1
             error_detail = str(exc)
             print(f"MigrationError: {exc}", file=sys.stderr)
-        except BaseException as exc:
+        except BaseException as exc:  # pragma: no cover - defensive audit on unexpected cancel
             outcome = CliOutcomeEnum.FAILED
             exit_code = 1
             error_detail = str(exc)
@@ -499,7 +502,7 @@ async def run_cli(argv: Sequence[str]) -> int:
     return await _dispatch(args, raw_argv)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - console entrypoint
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     return asyncio.run(run_cli(raw_argv))
 

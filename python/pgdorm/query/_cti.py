@@ -158,7 +158,7 @@ def compile_insert_subtype(
     cls = stmt._table
     parent = cls.__pg_cti_parent__
     pk_name = cls.__pg_cti_pk__
-    if parent is None or pk_name is None:
+    if parent is None or pk_name is None:  # pragma: no cover - guarded by pg.insert_subtype()
         raise ValueError(f"{cls.__name__} is not a joined=True CTI subtype")
 
     schema = cls.__pg_schema__ or search_path
