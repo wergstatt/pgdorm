@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
+from functools import singledispatch
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -53,6 +54,8 @@ class TestDB(Pool):
 
 _SCHEMA_QUAL_RE = re.compile(r'"t_[0-9a-f]{12}"\.')
 _PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]")
+_SNAPSHOT_TYPES = (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)
+_SNAPSHOT_LIST_ELEMS = (Table, ExplainPlan, Range, tuple)
 
 
 def normalize_sql_for_docs(sql: str) -> str:
@@ -61,77 +64,110 @@ def normalize_sql_for_docs(sql: str) -> str:
 
 
 def _format_type_name(val: Any) -> str:
-    if isinstance(val, list):
-        if not val:
+    match val:
+        case list() if not val:
             return "list"
-        elem_types = sorted({type(x).__name__ for x in val})
-        return f"list[{' | '.join(elem_types)}]"
-    return type(val).__name__
+        case list():
+            elem_types = sorted({type(x).__name__ for x in val})
+            return f"list[{' | '.join(elem_types)}]"
+        case _:
+            return type(val).__name__
 
 
+@singledispatch
 def _format_value(val: Any, indent: int = 0) -> str:
-    pad = " " * indent
-    inner_pad = " " * (indent + 2)
-    if isinstance(val, Table):
-        cls = type(val)
-        lines = [f"{cls.__name__}("]
-        for col_name in cls.__pg_column_order__:
-            c = cls.__pg_columns__[col_name]
-            v = getattr(val, c.slot_name)
-            lines.append(
-                f"{inner_pad}{col_name}: {_format_type_name(v)} = {_format_value(v, indent + 2)},"
-            )
-        lines.append(f"{pad})")
-        return "\n".join(lines)
-    if isinstance(val, Range):
-        if val.empty:
-            return "Range(empty)"
-        lb = "[" if val.lower_inc else "("
-        ub = "]" if val.upper_inc else ")"
-        lo = _format_value(val.lower, indent)
-        hi = _format_value(val.upper, indent)
-        return f"Range({lb}{lo}, {hi}{ub})"
-    if isinstance(val, Enum):
-        return f"{type(val).__name__}.{val.name}"
-    if isinstance(val, UUID):
-        return f"<UUID(v{val.version})>"
-    if isinstance(val, datetime):
-        if val.tzinfo is None:
-            return "<datetime(naive)>"
-        tz = "UTC" if val.tzinfo == UTC else str(val.tzinfo)
-        return f"<datetime({tz})>"
-    if isinstance(val, ExplainPlan):
-        norm_sql = normalize_sql_for_docs(val.sql)
-        sql_lines = "\n".join(f"{inner_pad}  {ln}" if ln else "" for ln in norm_sql.splitlines())
-        tree_lines = "\n".join(f"{inner_pad}  {ln}" for ln in val.format_structure().splitlines())
-        return f"ExplainPlan(\n{inner_pad}sql:\n{sql_lines}\n{inner_pad}plan:\n{tree_lines}\n{pad})"
-    if isinstance(val, Trace):
-        lines = [f"Trace(rtts={val.rtts}, statements={val.statement_count}, flushes=["]
-        for ev in val.events:
-            lines.append(f"{inner_pad}Wave(sync={ev.sync_count}, sql=[")
-            for st in ev.statements:
-                norm = normalize_sql_for_docs(st.sql)
-                indented = "\n".join(
-                    f"{inner_pad}    {ln}" if ln else "" for ln in norm.splitlines()
-                )
-                lines.append(f"{inner_pad}  ---")
-                lines.append(indented)
-            lines.append(f"{inner_pad}]),")
-        lines.append(f"{pad}])")
-        return "\n".join(lines)
-    if isinstance(val, list):
-        if not val:
-            return "[]"
-        if isinstance(val[0], Table):
+    return repr(val)
+
+
+@_format_value.register(Table)
+def _(val: Table, indent: int = 0) -> str:
+    pad, inner_pad = " " * indent, " " * (indent + 2)
+    cls = type(val)
+    lines = [f"{cls.__name__}("]
+    for col_name in cls.__pg_column_order__:
+        c = cls.__pg_columns__[col_name]
+        v = getattr(val, c.slot_name)
+        lines.append(
+            f"{inner_pad}{col_name}: {_format_type_name(v)} = {_format_value(v, indent + 2)},"
+        )
+    lines.append(f"{pad})")
+    return "\n".join(lines)
+
+
+@_format_value.register(Range)
+def _(val: Range[Any], indent: int = 0) -> str:
+    if val.empty:
+        return "Range(empty)"
+    lb = "[" if val.lower_inc else "("
+    ub = "]" if val.upper_inc else ")"
+    return f"Range({lb}{_format_value(val.lower, indent)}, {_format_value(val.upper, indent)}{ub})"
+
+
+@_format_value.register(Enum)
+def _(val: Enum, indent: int = 0) -> str:
+    _ = indent
+    return f"{type(val).__name__}.{val.name}"
+
+
+@_format_value.register(UUID)
+def _(val: UUID, indent: int = 0) -> str:
+    _ = indent
+    return f"<UUID(v{val.version})>"
+
+
+@_format_value.register(datetime)
+def _(val: datetime, indent: int = 0) -> str:
+    _ = indent
+    if val.tzinfo is None:
+        return "<datetime(naive)>"
+    tz = "UTC" if val.tzinfo == UTC else str(val.tzinfo)
+    return f"<datetime({tz})>"
+
+
+@_format_value.register(ExplainPlan)
+def _(val: ExplainPlan, indent: int = 0) -> str:
+    pad, inner_pad = " " * indent, " " * (indent + 2)
+    norm_sql = normalize_sql_for_docs(val.sql)
+    sql_lines = "\n".join(f"{inner_pad}  {ln}" if ln else "" for ln in norm_sql.splitlines())
+    tree_lines = "\n".join(f"{inner_pad}  {ln}" for ln in val.format_structure().splitlines())
+    return f"ExplainPlan(\n{inner_pad}sql:\n{sql_lines}\n{inner_pad}plan:\n{tree_lines}\n{pad})"
+
+
+@_format_value.register(Trace)
+def _(val: Trace, indent: int = 0) -> str:
+    pad, inner_pad = " " * indent, " " * (indent + 2)
+    lines = [f"Trace(rtts={val.rtts}, statements={val.statement_count}, flushes=["]
+    for ev in val.events:
+        lines.append(f"{inner_pad}Wave(sync={ev.sync_count}, sql=[")
+        for st in ev.statements:
+            norm = normalize_sql_for_docs(st.sql)
+            indented = "\n".join(f"{inner_pad}    {ln}" if ln else "" for ln in norm.splitlines())
+            lines.append(f"{inner_pad}  ---")
+            lines.append(indented)
+        lines.append(f"{inner_pad}]),")
+    lines.append(f"{pad}])")
+    return "\n".join(lines)
+
+
+@_format_value.register(list)
+def _(val: list[Any], indent: int = 0) -> str:
+    if not val:
+        return "[]"
+    match val[0]:
+        case Table():
+            pad, inner_pad = " " * indent, " " * (indent + 2)
             lines = ["["]
             for item in val:
                 lines.append(f"{inner_pad}{_format_value(item, indent + 2)},")
             lines.append(f"{pad}]")
             return "\n".join(lines)
-        return "[" + ", ".join(_format_value(x, indent) for x in val) + "]"
-    if isinstance(val, tuple):
-        return "(" + ", ".join(_format_value(x, indent) for x in val) + ")"
-    return repr(val)
+        case _:
+            return "[" + ", ".join(_format_value(x, indent) for x in val) + "]"
+
+
+@_format_value.register(tuple)
+def _(val: tuple[Any, ...], indent: int = 0) -> str:
+    return "(" + ", ".join(_format_value(x, indent) for x in val) + ")"
 
 
 def make_syrupy_extension() -> type[Any]:
@@ -142,17 +178,17 @@ def make_syrupy_extension() -> type[Any]:
         @classmethod
         def get_snapshot_name(cls, *, test_location: Any, index: Any = 0) -> str:
             base = _PG_PARAM_SUFFIX_RE.sub("", str(test_location.snapshot_name))
-            if isinstance(index, str):
-                return f"{base}[{index}]"
-            if index:
-                return f"{base}.{index}"
-            return base
+            match index:
+                case str():
+                    return f"{base}[{index}]"
+                case _ if index:
+                    return f"{base}.{index}"
+                case _:
+                    return base
 
         def serialize(self, data: Any, **kwargs: Any) -> str:
-            if isinstance(data, (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)) or (
-                isinstance(data, list)
-                and bool(data)
-                and isinstance(data[0], (Table, ExplainPlan, Range, tuple))
+            if isinstance(data, _SNAPSHOT_TYPES) or (
+                isinstance(data, list) and bool(data) and isinstance(data[0], _SNAPSHOT_LIST_ELEMS)
             ):
                 return _format_value(data)
             return super().serialize(data, **kwargs)

@@ -108,14 +108,14 @@ class _QueryExecutor:
         return rows[0] if rows else None
 
     async def query_raw(self, query: RawQueryInput) -> list[tuple[Any, ...]]:
-        if isinstance(query, Template):
-            compiled = render_template(query, search_path=self._search_path).compile()
-            rows, _ = await self._rust.execute_compiled(compiled)
-            return rows
-        if isinstance(query, Sql):
-            rows, _ = await self._rust.execute_compiled(query.compile())
-            return rows
-        rows, _ = await self._rust.query_raw(dedent(query).strip())
+        match query:
+            case Template():
+                compiled = render_template(query, search_path=self._search_path).compile()
+                rows, _ = await self._rust.execute_compiled(compiled)
+            case Sql():
+                rows, _ = await self._rust.execute_compiled(query.compile())
+            case str():
+                rows, _ = await self._rust.query_raw(dedent(query).strip())
         return rows
 
 
@@ -265,20 +265,20 @@ class Pool(_QueryExecutor):
         return sql
 
     async def execute_raw(self, query: RawQueryInput) -> None:
-        if isinstance(query, Template):
-            rendered = render_template(query, search_path=self._search_path)
-            if rendered.params:
-                await self._rust.execute_compiled(rendered.compile())
-            else:
-                await self._rust.execute_raw(rendered.text)
-            return
-        if isinstance(query, Sql):
-            if query.params:
-                await self._rust.execute_compiled(query.compile())
-            else:
-                await self._rust.execute_raw(query.text)
-            return
-        await self._rust.execute_raw(dedent(query).strip())
+        match query:
+            case Template():
+                rendered = render_template(query, search_path=self._search_path)
+                if rendered.params:
+                    await self._rust.execute_compiled(rendered.compile())
+                else:
+                    await self._rust.execute_raw(rendered.text)
+            case Sql():
+                if query.params:
+                    await self._rust.execute_compiled(query.compile())
+                else:
+                    await self._rust.execute_raw(query.text)
+            case str():
+                await self._rust.execute_raw(dedent(query).strip())
 
     async def explain(
         self,

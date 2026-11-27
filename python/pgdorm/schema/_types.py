@@ -4,7 +4,16 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum, IntEnum
 from types import UnionType
-from typing import Annotated, Any, Literal, Protocol, Union, get_args, get_origin
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    Protocol,
+    Union,
+    get_args,
+    get_origin,
+    runtime_checkable,
+)
 from uuid import UUID
 
 
@@ -36,43 +45,72 @@ class SchemaLintError(ValueError):
     """Raised when a Table or TypeTable definition violates pgdorm schema hygiene rules."""
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _Int2Marker:
-    pass
+def is_plain_int(value: object) -> bool:
+    """True for `int` values excluding `bool` (since `isinstance(True, int)` is True)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _col_names(columns: tuple[str | Any, ...]) -> tuple[str, ...]:
+    return tuple(c if isinstance(c, str) else c.name for c in columns)
+
+
+@runtime_checkable
+class _TypeModifier(Protocol):
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _Int4Marker:
-    pass
+class _PgTypeHint:
+    pg_type: str
+    explicit_int_width: bool = False
+    replaces_base: bool = False
+
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        return ResolvedColType(
+            pg_type=self.pg_type,
+            nullable=inner.nullable,
+            enum_type=inner.enum_type,
+            explicit_int_width=self.explicit_int_width or inner.explicit_int_width,
+        )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _BigIntMarker:
-    pass
+Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
+Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
+BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
 
-
-Int2 = Annotated[int, _Int2Marker()]
-Int4 = Annotated[int, _Int4Marker()]
-BigInt = Annotated[int, _BigIntMarker()]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _JsonbMarker:
-    pass
-
-
-type Jsonb[T] = Annotated[T, _JsonbMarker()]
+type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb", replaces_base=True)]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MaxLen:
     length: int
 
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        return ResolvedColType(
+            pg_type=f"varchar({self.length})",
+            nullable=inner.nullable,
+            enum_type=inner.enum_type,
+            explicit_int_width=inner.explicit_int_width,
+        )
+
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Numeric:
     precision: int
     scale: int | None = None
+
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        pg_ty = (
+            f"numeric({self.precision},{self.scale})"
+            if self.scale is not None
+            else f"numeric({self.precision})"
+        )
+        return ResolvedColType(
+            pg_type=pg_ty,
+            nullable=inner.nullable,
+            enum_type=inner.enum_type,
+            explicit_int_width=inner.explicit_int_width,
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -103,24 +141,15 @@ class PartitionBy:
 
     @classmethod
     def range(cls, *columns: str | Any) -> PartitionBy:
-        return cls(
-            strategy="range",
-            columns=tuple(c if isinstance(c, str) else c.name for c in columns),
-        )
+        return cls(strategy="range", columns=_col_names(columns))
 
     @classmethod
     def list(cls, *columns: str | Any) -> PartitionBy:
-        return cls(
-            strategy="list",
-            columns=tuple(c if isinstance(c, str) else c.name for c in columns),
-        )
+        return cls(strategy="list", columns=_col_names(columns))
 
     @classmethod
     def hash(cls, *columns: str | Any) -> PartitionBy:
-        return cls(
-            strategy="hash",
-            columns=tuple(c if isinstance(c, str) else c.name for c in columns),
-        )
+        return cls(strategy="hash", columns=_col_names(columns))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -322,35 +351,13 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
             else:
                 metadata.append(meta)
         for meta in metadata:
-            if isinstance(meta, _JsonbMarker):
-                return ResolvedColType(pg_type="jsonb", nullable=False)
-        inner = resolve_pg_type(base, col_origin=col_origin)
-        pg_ty = inner.pg_type
-        explicit_width = inner.explicit_int_width
+            if isinstance(meta, _PgTypeHint) and meta.replaces_base:
+                return ResolvedColType(pg_type=meta.pg_type, nullable=False)
+        resolved = resolve_pg_type(base, col_origin=col_origin)
         for meta in metadata:
-            if isinstance(meta, _Int2Marker):
-                pg_ty = "int2"
-                explicit_width = True
-            elif isinstance(meta, _Int4Marker):
-                pg_ty = "int4"
-                explicit_width = True
-            elif isinstance(meta, _BigIntMarker):
-                pg_ty = "int8"
-                explicit_width = True
-            elif isinstance(meta, MaxLen):
-                pg_ty = f"varchar({meta.length})"
-            elif isinstance(meta, Numeric):
-                pg_ty = (
-                    f"numeric({meta.precision},{meta.scale})"
-                    if meta.scale is not None
-                    else f"numeric({meta.precision})"
-                )
-        return ResolvedColType(
-            pg_type=pg_ty,
-            nullable=inner.nullable,
-            enum_type=inner.enum_type,
-            explicit_int_width=explicit_width,
-        )
+            if isinstance(meta, _TypeModifier):
+                resolved = meta.apply_pg_type(resolved)
+        return resolved
 
     if origin is Range:
         elem = get_args(annotation)[0]
@@ -373,9 +380,7 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         if not members:
             raise SchemaLintError(f"Enum {annotation.__name__!r} must define at least one member")
         vals = [m.value for m in members]
-        if issubclass(annotation, IntEnum) or all(
-            isinstance(v, int) and not isinstance(v, bool) for v in vals
-        ):
+        if issubclass(annotation, IntEnum) or all(is_plain_int(v) for v in vals):
             # Opinionated default: TypeTable / lookup IntEnums map to compact 4-byte INTEGER
             # (`int4`), whereas plain `int` entity PKs stay 8-byte BIGINT (`int8`) to prevent
             # 32-bit sequence wraparound. Override via `Annotated[MyEnum, pg.Int2 | pg.BigInt]`.

@@ -47,12 +47,13 @@ def _normalize_returning(
 
     refs: list[ReturningRef] = []
     for item in targets:
-        if isinstance(item, ReturningRef):
-            refs.append(item)
-        elif isinstance(item, Col):
-            refs.append(ReturningRef(kind="col", column=item.name))
-        else:
-            raise TypeError(f"Invalid RETURNING target: {item!r}")
+        match item:
+            case ReturningRef():
+                refs.append(item)
+            case Col():
+                refs.append(ReturningRef(kind="col", column=item.name))
+            case _:
+                raise TypeError(f"Invalid RETURNING target: {item!r}")
     return False, tuple(refs)
 
 
@@ -281,9 +282,13 @@ class Merge[TargetT: Table, SourceT: Table, RetT]:
         return cast(Merge[TargetT, S, RetT], replace(self, _source=cast(Any, source)))
 
     def on(self, *keys: Col[Any] | tuple[Col[Any], Col[Any]]) -> Merge[TargetT, SourceT, RetT]:
-        pairs = tuple(
-            (k[0].name, k[1].name) if isinstance(k, tuple) else (k.name, k.name) for k in keys
-        )
+        pairs: list[tuple[str, str]] = []
+        for k in keys:
+            match k:
+                case (Col() as left_col, Col() as right_col):
+                    pairs.append((left_col.name, right_col.name))
+                case Col():
+                    pairs.append((k.name, k.name))
         return replace(self, _on=(*self._on, *pairs))
 
     def when_matched_update(self, **sets: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
