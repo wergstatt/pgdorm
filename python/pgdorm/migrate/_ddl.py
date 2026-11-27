@@ -6,12 +6,15 @@ from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.migrate._hazards import analyze_op_hazards, is_safe_type_widening
 from pgdorm.migrate._models import (
     ColumnSnapshot,
+    DdlAction,
     FkSnapshot,
     HazardLevel,
     LockMode,
     MigrationHazard,
     MigrationPlan,
     MigrationStep,
+    PythonAction,
+    QueryAction,
     SchemaSnapshot,
     clamp_pg_ident,
     normalize_pg_type,
@@ -96,6 +99,31 @@ def _max_hazard_level(hazards: tuple[MigrationHazard, ...]) -> HazardLevel:
     return max((h.level for h in hazards), default=HazardLevel.SAFE)
 
 
+def _ddl_step(
+    ddl: RustCompiledDdl,
+    *,
+    description: str,
+    op_kind: str,
+    target_table: str | None,
+    lock_mode: LockMode,
+    hazard_level: HazardLevel = HazardLevel.SAFE,
+    transactional: bool = True,
+    separate_tx: bool = False,
+    retry_on_lock_timeout: bool = False,
+) -> MigrationStep:
+    return MigrationStep(
+        action=DdlAction(ddl=ddl),
+        description=description,
+        op_kind=op_kind,
+        target_table=target_table,
+        transactional=transactional,
+        separate_tx=separate_tx,
+        lock_mode=lock_mode,
+        hazard_level=hazard_level,
+        retry_on_lock_timeout=retry_on_lock_timeout,
+    )
+
+
 def compile_op_steps(
     op: MigrationOp,
     *,
@@ -108,27 +136,24 @@ def compile_op_steps(
     match op:
         case CreateSchema():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.create_schema(op.schema, if_not_exists=op.if_not_exists),
+                _ddl_step(
+                    RustCompiledDdl.create_schema(op.schema, if_not_exists=op.if_not_exists),
                     description=f"Create schema {op.schema}",
                     op_kind=op.op_kind,
                     target_table=None,
-                    transactional=True,
                     lock_mode=LockMode.NONE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case DropSchema():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_schema(
+                _ddl_step(
+                    RustCompiledDdl.drop_schema(
                         op.schema, if_exists=op.if_exists, cascade=op.cascade
                     ),
                     description=f"Drop schema {op.schema}",
                     op_kind=op.op_kind,
                     target_table=None,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.DESTRUCTIVE,
                     retry_on_lock_timeout=True,
@@ -172,26 +197,23 @@ def compile_op_steps(
                 ),
             ]
             return tuple(
-                MigrationStep(
-                    ddl=ddl,
+                _ddl_step(
+                    ddl,
                     description=f"Create table {tbl.name}",
                     op_kind=op.op_kind,
                     target_table=tbl.name,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                 )
                 for ddl in ddls
             )
 
         case DropTable():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_table(schema, op.table, cascade=op.cascade),
+                _ddl_step(
+                    RustCompiledDdl.drop_table(schema, op.table, cascade=op.cascade),
                     description=f"Drop table {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.DESTRUCTIVE,
                     retry_on_lock_timeout=True,
@@ -200,12 +222,11 @@ def compile_op_steps(
 
         case RenameTable():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.rename_table(schema, op.old_name, op.new_name),
+                _ddl_step(
+                    RustCompiledDdl.rename_table(schema, op.old_name, op.new_name),
                     description=f"Rename table {op.old_name} -> {op.new_name}",
                     op_kind=op.op_kind,
                     target_table=op.old_name,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.BREAKING,
                     retry_on_lock_timeout=True,
@@ -222,12 +243,11 @@ def compile_op_steps(
                 )
             )
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.add_column(schema, op.table, _col_spec(col)),
+                _ddl_step(
+                    RustCompiledDdl.add_column(schema, op.table, _col_spec(col)),
                     description=f"Add column {op.table}.{col.name}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=step_level,
                     retry_on_lock_timeout=not is_new_table,
@@ -236,12 +256,11 @@ def compile_op_steps(
 
         case DropColumn():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_column(schema, op.table, op.column),
+                _ddl_step(
+                    RustCompiledDdl.drop_column(schema, op.table, op.column),
                     description=f"Drop column {op.table}.{op.column}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.DESTRUCTIVE,
                     retry_on_lock_timeout=True,
@@ -250,12 +269,11 @@ def compile_op_steps(
 
         case RenameColumn():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.rename_column(schema, op.table, op.old_name, op.new_name),
+                _ddl_step(
+                    RustCompiledDdl.rename_column(schema, op.table, op.old_name, op.new_name),
                     description=f"Rename column {op.table}.{op.old_name} -> {op.new_name}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.BREAKING,
                     retry_on_lock_timeout=True,
@@ -270,14 +288,13 @@ def compile_op_steps(
                 else HazardLevel.DESTRUCTIVE
             )
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.alter_column_type(
+                _ddl_step(
+                    RustCompiledDdl.alter_column_type(
                         schema, op.table, op.column, new_ty, using_sql=op.using_sql
                     ),
                     description=f"Alter column type {op.table}.{op.column} -> {new_ty}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=level,
                     retry_on_lock_timeout=True,
@@ -286,30 +303,24 @@ def compile_op_steps(
 
         case SetColumnDefault():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.set_column_default(
-                        schema, op.table, op.column, op.default_sql
-                    ),
+                _ddl_step(
+                    RustCompiledDdl.set_column_default(schema, op.table, op.column, op.default_sql),
                     description=f"Set default on {op.table}.{op.column}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                     retry_on_lock_timeout=not is_new_table,
                 ),
             )
 
         case DropColumnDefault():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_column_default(schema, op.table, op.column),
+                _ddl_step(
+                    RustCompiledDdl.drop_column_default(schema, op.table, op.column),
                     description=f"Drop default on {op.table}.{op.column}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                     retry_on_lock_timeout=not is_new_table,
                 ),
             )
@@ -319,49 +330,41 @@ def compile_op_steps(
             if online and not is_new_table:
                 # PG 18 native 2-phase online NOT NULL in SEPARATE transactions!
                 return (
-                    MigrationStep(
-                        ddl=RustCompiledDdl.add_not_null_not_valid(
-                            schema, op.table, op.column, cname
-                        ),
+                    _ddl_step(
+                        RustCompiledDdl.add_not_null_not_valid(schema, op.table, op.column, cname),
                         description=f"Add PG 18 NOT NULL NOT VALID on {op.table}.{op.column}",
                         op_kind=op.op_kind,
                         target_table=op.table,
-                        transactional=True,
                         lock_mode=LockMode.ACCESS_EXCLUSIVE,
                         hazard_level=HazardLevel.LOCK_SENSITIVE,
                         retry_on_lock_timeout=True,
                     ),
-                    MigrationStep(
-                        ddl=RustCompiledDdl.validate_constraint(schema, op.table, cname),
+                    _ddl_step(
+                        RustCompiledDdl.validate_constraint(schema, op.table, cname),
                         description=f"Validate NOT NULL constraint {cname} on {op.table}",
                         op_kind="validate_constraint",
                         target_table=op.table,
-                        transactional=True,
                         separate_tx=True,
                         lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                        hazard_level=HazardLevel.SAFE,
                     ),
                 )
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.set_not_null(schema, op.table, op.column),
+                _ddl_step(
+                    RustCompiledDdl.set_not_null(schema, op.table, op.column),
                     description=f"Set NOT NULL on {op.table}.{op.column}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case DropNotNull():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_not_null(schema, op.table, op.column),
+                _ddl_step(
+                    RustCompiledDdl.drop_not_null(schema, op.table, op.column),
                     description=f"Drop NOT NULL on {op.table}.{op.column}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.LOCK_SENSITIVE,
                     retry_on_lock_timeout=True,
@@ -371,80 +374,70 @@ def compile_op_steps(
         case AddForeignKey():
             if online and not is_new_table:
                 return (
-                    MigrationStep(
-                        ddl=RustCompiledDdl.add_foreign_key(
+                    _ddl_step(
+                        RustCompiledDdl.add_foreign_key(
                             schema, op.table, _fk_spec(op.fk), not_valid=True
                         ),
                         description=f"Add NOT VALID FK {op.fk.name} on {op.table}",
                         op_kind=op.op_kind,
                         target_table=op.table,
-                        transactional=True,
                         lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
                         hazard_level=HazardLevel.LOCK_SENSITIVE,
                         retry_on_lock_timeout=True,
                     ),
-                    MigrationStep(
-                        ddl=RustCompiledDdl.validate_constraint(schema, op.table, op.fk.name),
+                    _ddl_step(
+                        RustCompiledDdl.validate_constraint(schema, op.table, op.fk.name),
                         description=f"Validate FK {op.fk.name} on {op.table}",
                         op_kind="validate_constraint",
                         target_table=op.table,
-                        transactional=True,
                         separate_tx=True,
                         lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                        hazard_level=HazardLevel.SAFE,
                     ),
                 )
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.add_foreign_key(
+                _ddl_step(
+                    RustCompiledDdl.add_foreign_key(
                         schema, op.table, _fk_spec(op.fk), not_valid=False
                     ),
                     description=f"Add FK {op.fk.name} on {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case AddCheck():
             if online and not is_new_table:
                 return (
-                    MigrationStep(
-                        ddl=RustCompiledDdl.add_check(
+                    _ddl_step(
+                        RustCompiledDdl.add_check(
                             schema, op.table, op.check.name, op.check.expr_sql, not_valid=True
                         ),
                         description=f"Add NOT VALID CHECK {op.check.name} on {op.table}",
                         op_kind=op.op_kind,
                         target_table=op.table,
-                        transactional=True,
                         lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
                         hazard_level=HazardLevel.LOCK_SENSITIVE,
                         retry_on_lock_timeout=True,
                     ),
-                    MigrationStep(
-                        ddl=RustCompiledDdl.validate_constraint(schema, op.table, op.check.name),
+                    _ddl_step(
+                        RustCompiledDdl.validate_constraint(schema, op.table, op.check.name),
                         description=f"Validate CHECK {op.check.name} on {op.table}",
                         op_kind="validate_constraint",
                         target_table=op.table,
-                        transactional=True,
                         separate_tx=True,
                         lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                        hazard_level=HazardLevel.SAFE,
                     ),
                 )
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.add_check(
+                _ddl_step(
+                    RustCompiledDdl.add_check(
                         schema, op.table, op.check.name, op.check.expr_sql, not_valid=False
                     ),
                     description=f"Add CHECK {op.check.name} on {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.SHARE_ROW_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
@@ -452,8 +445,8 @@ def compile_op_steps(
             if online and not is_new_table:
                 # Online 2-phase UNIQUE: concurrent unique index, then instant metadata attach!
                 return (
-                    MigrationStep(
-                        ddl=RustCompiledDdl.create_index(
+                    _ddl_step(
+                        RustCompiledDdl.create_index(
                             schema,
                             op.table,
                             op.unique.name,
@@ -466,43 +459,38 @@ def compile_op_steps(
                         target_table=op.table,
                         transactional=False,
                         lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                        hazard_level=HazardLevel.SAFE,
                     ),
-                    MigrationStep(
-                        ddl=RustCompiledDdl.add_unique_using_index(
+                    _ddl_step(
+                        RustCompiledDdl.add_unique_using_index(
                             schema, op.table, op.unique.name, op.unique.name
                         ),
                         description=f"Attach UNIQUE constraint {op.unique.name} via index",
                         op_kind=op.op_kind,
                         target_table=op.table,
-                        transactional=True,
                         lock_mode=LockMode.ACCESS_EXCLUSIVE,
                         hazard_level=HazardLevel.LOCK_SENSITIVE,
                         retry_on_lock_timeout=True,
                     ),
                 )
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.add_unique(
+                _ddl_step(
+                    RustCompiledDdl.add_unique(
                         schema, op.table, op.unique.name, list(op.unique.columns)
                     ),
                     description=f"Add UNIQUE constraint {op.unique.name}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case DropConstraint():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_constraint(schema, op.table, op.name),
+                _ddl_step(
+                    RustCompiledDdl.drop_constraint(schema, op.table, op.name),
                     description=f"Drop constraint {op.name} on {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.LOCK_SENSITIVE,
                     retry_on_lock_timeout=True,
@@ -511,15 +499,13 @@ def compile_op_steps(
 
         case ValidateConstraint():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.validate_constraint(schema, op.table, op.name),
+                _ddl_step(
+                    RustCompiledDdl.validate_constraint(schema, op.table, op.name),
                     description=f"Validate constraint {op.name} on {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     separate_tx=True,
                     lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
@@ -527,8 +513,8 @@ def compile_op_steps(
             # PG rejects CONCURRENTLY on partitioned parent tables (`relkind = 'p'`).
             use_concurrent = online and not is_new_table and not op.partitioned
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.create_index(
+                _ddl_step(
+                    RustCompiledDdl.create_index(
                         schema,
                         op.table,
                         op.index.name,
@@ -544,15 +530,14 @@ def compile_op_steps(
                     lock_mode=(
                         LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE
                     ),
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case DropIndex():
             use_concurrent = online and not op.partitioned
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.drop_index(schema, op.name, concurrently=use_concurrent),
+                _ddl_step(
+                    RustCompiledDdl.drop_index(schema, op.name, concurrently=use_concurrent),
                     description=f"Drop index {op.name}",
                     op_kind=op.op_kind,
                     target_table=op.table,
@@ -577,38 +562,33 @@ def compile_op_steps(
             )
             return (
                 MigrationStep(
-                    compiled_query=compiled,
+                    action=QueryAction(query=compiled),
                     description=f"Sync TypeTable seeds for {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.NONE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case AnalyzeTable():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.analyze_table(schema, op.table),
+                _ddl_step(
+                    RustCompiledDdl.analyze_table(schema, op.table),
                     description=f"Analyze {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.SHARE_UPDATE_EXCLUSIVE,
-                    hazard_level=HazardLevel.SAFE,
                     retry_on_lock_timeout=True,
                 ),
             )
 
         case EnableRls():
             steps = [
-                MigrationStep(
-                    ddl=RustCompiledDdl.enable_rls(schema, op.table, force=False),
+                _ddl_step(
+                    RustCompiledDdl.enable_rls(schema, op.table, force=False),
                     description=f"Enable RLS on {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.LOCK_SENSITIVE,
                     retry_on_lock_timeout=True,
@@ -616,12 +596,11 @@ def compile_op_steps(
             ]
             if op.force:
                 steps.append(
-                    MigrationStep(
-                        ddl=RustCompiledDdl.enable_rls(schema, op.table, force=True),
+                    _ddl_step(
+                        RustCompiledDdl.enable_rls(schema, op.table, force=True),
                         description=f"Force RLS on {op.table}",
                         op_kind=op.op_kind,
                         target_table=op.table,
-                        transactional=True,
                         lock_mode=LockMode.ACCESS_EXCLUSIVE,
                         hazard_level=HazardLevel.LOCK_SENSITIVE,
                         retry_on_lock_timeout=True,
@@ -631,8 +610,8 @@ def compile_op_steps(
 
         case CreatePolicy():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.create_policy(
+                _ddl_step(
+                    RustCompiledDdl.create_policy(
                         schema,
                         op.table,
                         op.name,
@@ -642,7 +621,6 @@ def compile_op_steps(
                     description=f"Create RLS policy {op.name} on {op.table}",
                     op_kind=op.op_kind,
                     target_table=op.table,
-                    transactional=True,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=HazardLevel.LOCK_SENSITIVE,
                     retry_on_lock_timeout=True,
@@ -651,29 +629,24 @@ def compile_op_steps(
 
         case GrantSchema():
             return (
-                MigrationStep(
-                    ddl=RustCompiledDdl.grant_schema(op.schema, op.role, op.scope),
+                _ddl_step(
+                    RustCompiledDdl.grant_schema(op.schema, op.role, op.scope),
                     description=f"Grant {op.scope} on {op.schema} to {op.role}",
                     op_kind=op.op_kind,
                     target_table=None,
-                    transactional=True,
                     lock_mode=LockMode.NONE,
-                    hazard_level=HazardLevel.SAFE,
                 ),
             )
 
         case RunPython():
             return (
                 MigrationStep(
+                    action=PythonAction(name=op.name, fn=op.fn),
                     description=f"Run Python migration {op.name}",
                     op_kind=op.op_kind,
                     target_table=op.target_table,
-                    transactional=True,
                     separate_tx=True,
                     lock_mode=LockMode.NONE,
-                    hazard_level=HazardLevel.SAFE,
-                    python_fn_name=op.name,
-                    python_fn=op.fn,
                 ),
             )
 

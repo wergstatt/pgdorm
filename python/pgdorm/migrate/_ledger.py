@@ -2,7 +2,7 @@ import getpass
 import os
 import socket
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import PgClass, PgNamespace
@@ -13,6 +13,7 @@ from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
     CliCommandEnum,
     CliOutcomeEnum,
+    DdlAction,
     HazardLevel,
     LockMode,
     MigrationEventTypeEnum,
@@ -20,6 +21,8 @@ from pgdorm.migrate._models import (
     MigrationModeEnum,
     MigrationPlan,
     MigrationStatusEnum,
+    PythonAction,
+    QueryAction,
     SchemaSnapshot,
 )
 from pgdorm.migrate._ops import op_to_dict
@@ -84,10 +87,15 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                 online=False,
             )
             for step in plan.steps:
-                if step.ddl is not None:
-                    await tx._execute_ddl(step.ddl)
-                elif step.compiled_query is not None:
-                    await tx._execute_compiled(step.compiled_query)
+                match step.action:
+                    case DdlAction(ddl=d):
+                        await tx._execute_ddl(d)
+                    case QueryAction(query=q):
+                        await tx._execute_compiled(q)
+                    case PythonAction(fn=fn):
+                        await fn(tx)
+                    case _:
+                        assert_never(step.action)
 
 
 async def latest_applied(
