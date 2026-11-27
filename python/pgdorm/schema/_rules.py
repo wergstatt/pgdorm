@@ -20,6 +20,7 @@ from pgdorm.schema._types import (
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
+    is_plain_int,
 )
 
 _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
@@ -34,7 +35,7 @@ def camel_to_snake(name: str) -> str:
 def format_sql_literal(value: Any, pg_type: str) -> str:
     raw = value.value if isinstance(value, Enum) else value
     if pg_type in _INT_PG_TYPES:
-        if not isinstance(raw, int) or isinstance(raw, bool):
+        if not is_plain_int(raw):
             raise SchemaLintError(f"Expected integer literal for {pg_type}, got {raw!r}")
         return str(raw)
     if pg_type == "uuid":
@@ -59,7 +60,7 @@ def resolve_type_table_seeds(
             f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} must define at least one member"
         )
     vals = [m.value for m in members]
-    is_ints = all(isinstance(v, int) and not isinstance(v, bool) for v in vals)
+    is_ints = all(is_plain_int(v) for v in vals)
     is_uuids = all(isinstance(v, UUID) for v in vals)
     if not (is_ints or is_uuids):
         raise SchemaLintError(
@@ -114,11 +115,7 @@ def validate_type_table_pk(
             f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} has UUID values, "
             f"so PK {pk_col.name!r} must be uuid (got {pk_col.pg_type!r})."
         )
-    if (
-        isinstance(sample, int)
-        and not isinstance(sample, bool)
-        and pk_col.pg_type not in _INT_PG_TYPES
-    ):
+    if is_plain_int(sample) and pk_col.pg_type not in _INT_PG_TYPES:
         raise SchemaLintError(
             f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} has integer values, "
             f"so PK {pk_col.name!r} must be int2/int4/int8 (got {pk_col.pg_type!r})."
@@ -226,13 +223,15 @@ def resolve_constraints(
     spec_id_to_name: dict[int, str],
 ) -> None:
     def _resolve_ref(ref: Any) -> str:
-        if isinstance(ref, str):
-            return ref
-        if isinstance(ref, Col):
-            return ref.name
-        if id(ref) in spec_id_to_name:
-            return spec_id_to_name[id(ref)]
-        raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+        match ref:
+            case str():
+                return ref
+            case Col():
+                return ref.name
+            case _ if id(ref) in spec_id_to_name:
+                return spec_id_to_name[id(ref)]
+            case _:
+                raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
 
     resolved_fks: list[ResolvedForeignKey] = []
     for col_name in order:
@@ -252,57 +251,69 @@ def resolve_constraints(
     resolved_uniques: list[ResolvedUnique] = []
     resolved_temporal: list[ResolvedTemporal] = []
     for constraint in cls.__dict__.get("__constraints__", ()):
-        if isinstance(constraint, PrimaryKey):
-            for ref in constraint.col_refs:
-                columns[_resolve_ref(ref)].primary_key = True
-        elif isinstance(constraint, Unique):
-            resolved_uniques.append(
-                ResolvedUnique(
-                    name=constraint.name,
-                    columns=tuple(_resolve_ref(r) for r in constraint.col_refs),
+        match constraint:
+            case PrimaryKey(col_refs=refs):
+                for ref in refs:
+                    columns[_resolve_ref(ref)].primary_key = True
+            case Unique(name=uq_name, col_refs=refs):
+                resolved_uniques.append(
+                    ResolvedUnique(name=uq_name, columns=tuple(_resolve_ref(r) for r in refs))
                 )
-            )
-        elif isinstance(constraint, Check):
-            cls.__pg_resolved_checks__.append(
-                ResolvedCheck(name=constraint.name, expr_sql=constraint.expr_sql)
-            )
-        elif isinstance(constraint, ForeignKey):
-            local_cols = tuple(_resolve_ref(r) for r in constraint.local_refs)
-            if not constraint.ref_cols:
-                raise ValueError("ForeignKey requires referenced columns")
-            if len(local_cols) != len(constraint.ref_cols):
-                raise ValueError("ForeignKey local and referenced column counts must match")
-            ref_owner = constraint.ref_cols[0].owner
-            ref_cols = tuple(c.name for c in constraint.ref_cols)
-            on_del: str | None
-            on_del_cols: tuple[str, ...] = ()
-            if isinstance(constraint.on_delete, SetNull):
-                on_del = "set_null"
-                on_del_cols = tuple(_resolve_ref(r) for r in constraint.on_delete.col_refs)
-            else:
-                on_del = constraint.on_delete
-            resolved_fks.append(
-                ResolvedForeignKey(
-                    name=constraint.name,
-                    columns=local_cols,
-                    ref_schema=ref_owner.__pg_schema__,
-                    ref_table=ref_owner.__pg_table__,
-                    ref_columns=ref_cols,
-                    on_delete=on_del,
-                    on_delete_columns=on_del_cols,
-                    auto_index=constraint.auto_index,
+            case Check(name=chk_name, expr_sql=expr_sql):
+                cls.__pg_resolved_checks__.append(ResolvedCheck(name=chk_name, expr_sql=expr_sql))
+            case ForeignKey(
+                name=fk_name,
+                local_refs=local_refs,
+                ref_cols=fk_ref_cols,
+                on_delete=fk_on_delete,
+                auto_index=fk_auto_index,
+            ):
+                local_cols = tuple(_resolve_ref(r) for r in local_refs)
+                if not fk_ref_cols:
+                    raise ValueError("ForeignKey requires referenced columns")
+                if len(local_cols) != len(fk_ref_cols):
+                    raise ValueError("ForeignKey local and referenced column counts must match")
+                ref_owner = fk_ref_cols[0].owner
+                ref_cols = tuple(c.name for c in fk_ref_cols)
+                match fk_on_delete:
+                    case SetNull(col_refs=sn_refs):
+                        on_del: str | None = "set_null"
+                        on_del_cols: tuple[str, ...] = tuple(_resolve_ref(r) for r in sn_refs)
+                    case _:
+                        on_del = fk_on_delete
+                        on_del_cols = ()
+                resolved_fks.append(
+                    ResolvedForeignKey(
+                        name=fk_name,
+                        columns=local_cols,
+                        ref_schema=ref_owner.__pg_schema__,
+                        ref_table=ref_owner.__pg_table__,
+                        ref_columns=ref_cols,
+                        on_delete=on_del,
+                        on_delete_columns=on_del_cols,
+                        auto_index=fk_auto_index,
+                    )
                 )
-            )
-        elif isinstance(constraint, (TemporalPrimaryKey, TemporalUnique)):
-            names = tuple(_resolve_ref(ref) for ref in constraint.col_refs)
-            resolved_temporal.append(
-                ResolvedTemporal(
-                    name=constraint.name,
-                    columns=names[:-1],
-                    range_column=names[-1],
-                    is_primary_key=isinstance(constraint, TemporalPrimaryKey),
+            case TemporalPrimaryKey(name=t_name, col_refs=refs):
+                names = tuple(_resolve_ref(ref) for ref in refs)
+                resolved_temporal.append(
+                    ResolvedTemporal(
+                        name=t_name,
+                        columns=names[:-1],
+                        range_column=names[-1],
+                        is_primary_key=True,
+                    )
                 )
-            )
+            case TemporalUnique(name=t_name, col_refs=refs):
+                names = tuple(_resolve_ref(ref) for ref in refs)
+                resolved_temporal.append(
+                    ResolvedTemporal(
+                        name=t_name,
+                        columns=names[:-1],
+                        range_column=names[-1],
+                        is_primary_key=False,
+                    )
+                )
     cls.__pg_resolved_fks__ = tuple(resolved_fks)
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_temporal__ = tuple(resolved_temporal)

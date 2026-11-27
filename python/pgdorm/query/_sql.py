@@ -1,7 +1,9 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum, IntEnum
+from functools import singledispatch
 from string.templatelib import Interpolation, Template
 from textwrap import dedent
 from typing import Any
@@ -39,39 +41,48 @@ def raw(fragment: str) -> RawFragment:
     return RawFragment(sql=fragment)
 
 
+def _const_pg_type(pg_type: str) -> Callable[[Any], str]:
+    def _fn(_: Any) -> str:
+        return pg_type
+
+    return _fn
+
+
+@singledispatch
 def infer_pg_type(value: Any) -> str:
     if value is None:
         return "text"
-    if isinstance(value, IntEnum):
-        return "int4"
-    if isinstance(value, Enum):
-        return infer_pg_type(value.value)
-    if isinstance(value, bool):
-        return "bool"
-    if isinstance(value, int):
-        return "int8"
-    if isinstance(value, float):
-        return "float8"
-    if isinstance(value, str):
-        return "text"
-    if isinstance(value, bytes):
-        return "bytea"
-    if isinstance(value, UUID):
-        return "uuid"
-    if isinstance(value, datetime):
-        return "timestamptz"
-    if isinstance(value, Decimal):
-        return "numeric"
-    if isinstance(value, Range):
-        sample = value.lower if value.lower is not None else value.upper
-        if isinstance(sample, datetime):
-            return "tstzrange"
-        return "int8range"
-    if isinstance(value, list):
-        if not value:
-            return "text[]"
-        return f"{infer_pg_type(value[0])}[]"
     raise TypeError(f"Cannot infer PostgreSQL type for template parameter {value!r}")
+
+
+for _py_type, _pg_type in (
+    (bool, "bool"),
+    (int, "int8"),
+    (float, "float8"),
+    (str, "text"),
+    (bytes, "bytea"),
+    (UUID, "uuid"),
+    (datetime, "timestamptz"),
+    (Decimal, "numeric"),
+    (IntEnum, "int4"),
+):
+    infer_pg_type.register(_py_type, _const_pg_type(_pg_type))
+
+
+@infer_pg_type.register(Enum)
+def _(value: Enum) -> str:
+    return infer_pg_type(value.value)
+
+
+@infer_pg_type.register(Range)
+def _(value: Range[Any]) -> str:
+    sample = value.lower if value.lower is not None else value.upper
+    return "tstzrange" if isinstance(sample, datetime) else "int8range"
+
+
+@infer_pg_type.register(list)
+def _(value: list[Any]) -> str:
+    return f"{infer_pg_type(value[0])}[]" if value else "text[]"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -98,30 +109,29 @@ def render_template(template: Template, *, search_path: str | None = None) -> Sq
     cacheable = True
 
     for item in template:
-        if isinstance(item, str):
-            parts.append(item)
-            continue
-        assert isinstance(item, Interpolation)
-        val = item.value
-        if isinstance(val, Ident):
-            parts.append(val.to_sql())
-        elif isinstance(val, RawFragment):
-            # Dynamic raw SQL fragments vary SQL shape and must not poison prepared caches.
-            cacheable = False
-            parts.append(val.sql)
-        elif isinstance(val, type) and issubclass(val, Table):
-            schema = val.__pg_schema__ or search_path
-            if schema is not None:
-                parts.append(f"{quote_ident(schema)}.{quote_ident(val.__pg_table__)}")
-            else:
-                parts.append(quote_ident(val.__pg_table__))
-        elif isinstance(val, Col):
-            parts.append(quote_ident(val.name))
-        else:
-            params.append(val)
-            pg_type = item.format_spec if item.format_spec else infer_pg_type(val)
-            param_types.append(pg_type)
-            parts.append(f"${len(params)}")
+        match item:
+            case str():
+                parts.append(item)
+            case Interpolation(value=val, format_spec=fmt):
+                match val:
+                    case Ident():
+                        parts.append(val.to_sql())
+                    case RawFragment():
+                        # Dynamic raw SQL fragments vary SQL shape and must not poison caches.
+                        cacheable = False
+                        parts.append(val.sql)
+                    case type() if issubclass(val, Table):
+                        schema = val.__pg_schema__ or search_path
+                        if schema is not None:
+                            parts.append(f"{quote_ident(schema)}.{quote_ident(val.__pg_table__)}")
+                        else:
+                            parts.append(quote_ident(val.__pg_table__))
+                    case Col():
+                        parts.append(quote_ident(val.name))
+                    case _:
+                        params.append(val)
+                        param_types.append(fmt if fmt else infer_pg_type(val))
+                        parts.append(f"${len(params)}")
 
     return Sql(
         text=dedent("".join(parts)).strip(),
