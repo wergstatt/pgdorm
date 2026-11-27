@@ -87,3 +87,20 @@ CLI_APP = pg.MigrationApp(
     tables=(OrderStatusType, Account, Order),
     schema="public",
 )
+
+CLI_MIGRATION_APP = pg.MigrationApp(
+    tables=(OrderStatusType, Account, Order),
+    migrations=(
+        pg.Migration(
+            version="0001",
+            name="add_account_bio",
+            ops=(
+                pg.AddColumn(
+                    table="account",
+                    column=pg.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
+                ),
+            ),
+        ),
+    ),
+    schema="public",
+)

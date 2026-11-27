@@ -54,3 +54,17 @@ asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-q --import-mode=importlib"
+
+[tool.coverage.run]
+branch = true
+source = ["python/pgdorm"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "assert_never\\(",
+    "^\\s*case _:\\s*$",
+    "if __name__ == .__main__.:",
+    "pragma: no cover",
+]

@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     PgTables,
 )
 from pgdorm.migrate._cli import main as cli_main
+from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
@@ -235,6 +236,7 @@ __all__ = [
     "rename_column",
     "rename_table",
     "render_python_migration",
+    "run_cli",
     "set_not_null",
     "snapshot_from_tables",
     "sync_schema",
