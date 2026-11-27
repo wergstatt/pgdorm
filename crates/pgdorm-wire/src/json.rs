@@ -138,6 +138,24 @@ fn write_raw_pg_value(slice: &[u8], pg_oid: u32, out: &mut Vec<u8>) -> Result<()
             let mut buf = itoa::Buffer::new();
             out.extend_from_slice(buf.format(i32::from_be_bytes(arr)).as_bytes());
         }
+        26 /* OID */ => {
+            let arr: [u8; 4] = slice
+                .try_into()
+                .map_err(|_| WireError::Codec("invalid oid length".into()))?;
+            let mut buf = itoa::Buffer::new();
+            out.extend_from_slice(buf.format(u32::from_be_bytes(arr)).as_bytes());
+        }
+        18 /* "char" */ => {
+            if slice.len() != 1 {
+                return Err(WireError::Codec("invalid pg_catalog char length".into()));
+            }
+            if slice[0] == 0 {
+                out.extend_from_slice(b"\"\"");
+            } else {
+                let s = String::from(slice[0] as char);
+                write_json_str(&s, out);
+            }
+        }
         oid::INT8 => {
             let arr: [u8; 8] = slice
                 .try_into()

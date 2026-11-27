@@ -861,23 +861,22 @@ def compile_plan(
     )
 
 
-def render_python_migration(plan: MigrationPlan, *, class_name: str | None = None) -> str:
-    """Render a self-contained, `ty`-clean `pg.Migration` subclass from `plan`."""
-    cls_name = class_name or (
-        "M" + re.sub(r"[^0-9A-Za-z]+", "", f"{plan.version}_{plan.name}".title())
+def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
+    """Render a self-contained, `ty`-clean `pg.Migration` data value from `plan`."""
+    ident = var_name or (
+        "M_" + re.sub(r"[^0-9A-Za-z]+", "_", f"{plan.version}_{plan.name}").strip("_").upper()
     )
     lines = [
         "import pgdorm as pg",
         "",
-        "",
-        f"class {cls_name}(pg.Migration):",
-        f"    version = {plan.version!r}",
-        f"    name = {plan.name!r}",
-        "    ops = (",
+        f"{ident} = pg.Migration(",
+        f"    version={plan.version!r},",
+        f"    name={plan.name!r},",
+        "    ops=(",
     ]
     for op in plan.ops:
         lines.append(f"        {_render_op_expr(op)},")
-    lines.extend(["    )", ""])
+    lines.extend(["    ),", ")", ""])
     return "\n".join(lines)
 
 

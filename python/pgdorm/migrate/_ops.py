@@ -3,7 +3,7 @@ import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from string.templatelib import Template
-from typing import Any, ClassVar
+from typing import Any
 
 from pgdorm.migrate._models import (
     CheckSnapshot,
@@ -346,12 +346,13 @@ type MigrationOp = (
 )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Migration:
-    """Base class for code-defined, checksum-verified Python migrations."""
+    """Pure immutable migration value (no subclassing ceremony required)."""
 
-    version: ClassVar[str] = ""
-    name: ClassVar[str] = ""
-    ops: ClassVar[Sequence[MigrationOp]] = ()
+    version: str
+    name: str
+    ops: tuple[MigrationOp, ...]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -359,13 +360,13 @@ class MigrationApp:
     """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
 
     tables: tuple[type[Table], ...]
-    migrations: tuple[type[Migration] | Migration, ...] = ()
+    migrations: tuple[Migration, ...] = ()
     schema: str = "public"
-    ledger_schema: str | None = "pgdorm_meta"
     online: bool = True
     lock_timeout: str = "2s"
     statement_timeout: str = "30s"
     lock_retries: int = 3
+    lock_retry_delay: float = 0.2
 
 
 def _table_name(table: type[Table] | str) -> str:
@@ -573,7 +574,7 @@ def op_to_dict(op: MigrationOp) -> dict[str, Any]:
                 "sql": sql_repr,
                 "description": op.description,
                 "transactional": op.transactional,
-                "lock_mode": op.lock_mode.value,
+                "lock_mode": op.lock_mode.label,
                 "target_table": op.target_table,
             }
         case RunPython():

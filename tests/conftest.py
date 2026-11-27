@@ -240,6 +240,18 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
         yield TestDB(pool, schema_name)
     finally:
         await pool.close()
+        has_ledger = await admin.all(
+            pg.select(pg.PgClass)
+            .columns(pg.PgClass.relname)
+            .join(pg.PgNamespace)
+            .where(
+                (pg.PgNamespace.nspname == pg.PGDORM_SCHEMA) & (pg.PgClass.relname == "migration")
+            )
+        )
+        if has_ledger:
+            await admin.execute(
+                pg.delete(pg.MigrationRecord).where(pg.MigrationRecord.target_schema == schema_name)
+            )
         await admin.execute_raw(t"DROP SCHEMA IF EXISTS {schema_id} CASCADE")
         await admin.close()
 

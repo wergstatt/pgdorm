@@ -9,9 +9,17 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pgdorm.migrate._models import MigrationError
+from pgdorm.migrate._ledger import migration_history
+from pgdorm.migrate._models import PGDORM_SCHEMA, MigrationError
 from pgdorm.migrate._ops import MigrationApp
-from pgdorm.migrate._runner import Migrator
+from pgdorm.migrate._planner import render_python_migration
+from pgdorm.migrate._runner import (
+    baseline_schema,
+    check_drift,
+    plan_migration,
+    sync_schema,
+    upgrade_schema,
+)
 from pgdorm.runtime import Pool
 
 
@@ -39,7 +47,7 @@ def _import_migration_app(target: str) -> MigrationApp:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pgdorm",
-        description="PostgreSQL 18+ DB-encoded migration CLI for pgdorm.",
+        description="PostgreSQL 18+ self-hosted (_pgdorm) migration CLI for pgdorm.",
     )
     parser.add_argument(
         "--app",
@@ -56,7 +64,6 @@ def _build_parser() -> argparse.ArgumentParser:
         help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn).",
     )
     parser.add_argument("--schema", help="Override target PostgreSQL schema.")
-    parser.add_argument("--ledger-schema", help="Override ledger PostgreSQL schema.")
     parser.add_argument(
         "--pool-mode",
         choices=("direct", "transaction"),
@@ -76,13 +83,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PG 18 compiled steps.")
     p_plan.add_argument("--name", default="sync")
 
-    p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in PG.")
+    p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in _pgdorm.")
     p_sync.add_argument("--name", default="sync")
     p_sync.add_argument("--allow-destructive", action="store_true")
     p_sync.add_argument("--allow-breaking", action="store_true")
     p_sync.add_argument("--allow-drift", action="store_true")
 
-    p_up = sub.add_parser("upgrade", help="Apply code-defined `pg.Migration` classes.")
+    p_up = sub.add_parser("upgrade", help="Apply code-defined `pg.Migration` values.")
     p_up.add_argument("--allow-destructive", action="store_true")
     p_up.add_argument("--allow-breaking", action="store_true")
 
@@ -90,16 +97,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "drift", help="Check live pg_catalog against last recorded snapshot (exit 2 on drift)."
     )
 
-    p_base = sub.add_parser("baseline", help="Adopt an existing schema into the DB ledger.")
+    p_base = sub.add_parser("baseline", help="Adopt an existing schema into _pgdorm.")
     p_base.add_argument("--version", default="0000_baseline")
     p_base.add_argument("--name", default="baseline")
 
     sub.add_parser("history", help="Print DB-stored migration history.")
 
-    p_ren = sub.add_parser("render", help="Render a `pg.Migration` Python class from current diff.")
+    p_ren = sub.add_parser("render", help="Render a `pg.Migration` Python value from current diff.")
     p_ren.add_argument("--version", default="0001")
     p_ren.add_argument("--name", default="auto")
-    p_ren.add_argument("--class-name", default=None)
+    p_ren.add_argument("--var-name", default=None)
     return parser
 
 
@@ -123,7 +130,6 @@ async def _dispatch(args: argparse.Namespace) -> int:
 
     app = _import_migration_app(str(app_target))
     target_schema = args.schema or app.schema
-    ledger_schema = args.ledger_schema if args.ledger_schema is not None else app.ledger_schema
 
     async with await Pool.connect(
         str(dsn),
@@ -131,25 +137,15 @@ async def _dispatch(args: argparse.Namespace) -> int:
         search_path=target_schema,
         pool_mode=args.pool_mode,
     ) as pool:
-        migrator = Migrator(
-            pool,
-            tables=app.tables,
-            schema=target_schema,
-            ledger_schema=ledger_schema,
-            online=app.online,
-            lock_timeout=app.lock_timeout,
-            statement_timeout=app.statement_timeout,
-            lock_retries=app.lock_retries,
-        )
         cmd = str(args.command)
 
         if cmd == "status":
-            hist = await migrator.history()
-            drift = await migrator.drift()
-            plan = await migrator.plan()
+            hist = await migration_history(pool, schema=target_schema)
+            drift = await check_drift(pool, schema=target_schema, tables=app.tables)
+            plan = await plan_migration(pool, app.tables, schema=target_schema, online=app.online)
             payload = {
-                "schema": migrator.schema,
-                "ledger_schema": migrator.ledger_schema,
+                "schema": target_schema,
+                "ledger_schema": PGDORM_SCHEMA,
                 "applied_count": len(hist),
                 "latest_version": hist[-1].version if hist else None,
                 "in_sync": drift.in_sync,
@@ -160,7 +156,7 @@ async def _dispatch(args: argparse.Namespace) -> int:
                 print(json.dumps(payload, indent=2))
             else:
                 print(
-                    f"schema={payload['schema']} ledger={payload['ledger_schema']} "
+                    f"schema={payload['schema']} ledger={PGDORM_SCHEMA} "
                     f"latest={payload['latest_version'] or '<none>'} "
                     f"drift={'clean' if drift.in_sync else 'DRIFTED'} "
                     f"pending_ops={payload['pending_ops']}"
@@ -168,7 +164,9 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return 0
 
         if cmd == "plan":
-            plan = await migrator.plan(name=args.name)
+            plan = await plan_migration(
+                pool, app.tables, schema=target_schema, name=args.name, online=app.online
+            )
             if args.as_json:
                 print(
                     json.dumps(
@@ -180,7 +178,7 @@ async def _dispatch(args: argparse.Namespace) -> int:
                                 {
                                     "description": s.description,
                                     "sql": s.sql,
-                                    "lock_mode": s.lock_mode.value,
+                                    "lock_mode": s.lock_mode.label,
                                     "transactional": s.transactional,
                                     "separate_tx": s.separate_tx,
                                 }
@@ -188,7 +186,7 @@ async def _dispatch(args: argparse.Namespace) -> int:
                             ],
                             "hazards": [
                                 {
-                                    "level": h.level.value,
+                                    "level": h.level.label,
                                     "code": h.code,
                                     "message": h.message,
                                 }
@@ -203,16 +201,24 @@ async def _dispatch(args: argparse.Namespace) -> int:
             else:
                 for i, s in enumerate(plan.steps, start=1):
                     tx_tag = "tx" if s.transactional else "non-tx"
-                    print(f"[{i}] ({tx_tag}, {s.lock_mode.value}) {s.description}")
+                    print(f"[{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
                     if s.sql:
                         print(f"    {s.sql};")
                 for h in plan.hazards:
-                    print(f"HAZARD [{h.level.value.upper()}] {h.code}: {h.message}")
+                    print(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}")
             return 0
 
         if cmd == "sync":
-            summary = await migrator.sync(
+            rec = await sync_schema(
+                pool,
+                app.tables,
+                schema=target_schema,
                 name=args.name,
+                online=app.online,
+                lock_timeout=app.lock_timeout,
+                statement_timeout=app.statement_timeout,
+                lock_retries=app.lock_retries,
+                lock_retry_delay=app.lock_retry_delay,
                 allow_destructive=args.allow_destructive,
                 allow_breaking=args.allow_breaking,
                 allow_drift=args.allow_drift,
@@ -221,25 +227,33 @@ async def _dispatch(args: argparse.Namespace) -> int:
                 print(
                     json.dumps(
                         None
-                        if summary is None
+                        if rec is None
                         else {
-                            "version": summary.version,
-                            "name": summary.name,
-                            "status": summary.status.name,
-                            "duration_ms": summary.duration_ms,
+                            "version": rec.version,
+                            "name": rec.name,
+                            "status": rec.migration_status_id.name,
+                            "duration_ms": rec.duration_ms,
                         },
                         indent=2,
                     )
                 )
-            elif summary is None:
+            elif rec is None:
                 print("Already up to date.")
             else:
-                print(f"Synced {summary.version} ({summary.name}) in {summary.duration_ms}ms.")
+                print(f"Synced {rec.version} ({rec.name}) in {rec.duration_ms}ms.")
             return 0
 
         if cmd == "upgrade":
-            applied = await migrator.upgrade(
+            applied = await upgrade_schema(
+                pool,
                 app.migrations,
+                schema=target_schema,
+                tables=app.tables,
+                online=app.online,
+                lock_timeout=app.lock_timeout,
+                statement_timeout=app.statement_timeout,
+                lock_retries=app.lock_retries,
+                lock_retry_delay=app.lock_retry_delay,
                 allow_destructive=args.allow_destructive,
                 allow_breaking=args.allow_breaking,
             )
@@ -247,7 +261,11 @@ async def _dispatch(args: argparse.Namespace) -> int:
                 print(
                     json.dumps(
                         [
-                            {"version": r.version, "name": r.name, "status": r.status.name}
+                            {
+                                "version": r.version,
+                                "name": r.name,
+                                "status": r.migration_status_id.name,
+                            }
                             for r in applied
                         ],
                         indent=2,
@@ -258,7 +276,7 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return 0
 
         if cmd == "drift":
-            report = await migrator.drift()
+            report = await check_drift(pool, schema=target_schema, tables=app.tables)
             if args.as_json:
                 print(
                     json.dumps(
@@ -277,9 +295,9 @@ async def _dispatch(args: argparse.Namespace) -> int:
                     )
                 )
             elif report.in_sync:
-                print(f"Schema {migrator.schema!r} is in sync with recorded snapshot.")
+                print(f"Schema {target_schema!r} is in sync with recorded snapshot.")
             else:
-                print(f"Drift detected in schema {migrator.schema!r}:")
+                print(f"Drift detected in schema {target_schema!r}:")
                 for item in report.items:
                     print(f"  - {item.kind} ({item.table}): {item.detail}")
                 for tname, iname in report.invalid_indexes:
@@ -289,15 +307,21 @@ async def _dispatch(args: argparse.Namespace) -> int:
             return 0 if report.in_sync else 2
 
         if cmd == "baseline":
-            rec = await migrator.baseline(version=args.version, name=args.name)
+            rec = await baseline_schema(
+                pool,
+                app.tables,
+                schema=target_schema,
+                version=args.version,
+                name=args.name,
+            )
             if args.as_json:
                 print(json.dumps({"version": rec.version, "name": rec.name}, indent=2))
             else:
-                print(f"Baselined {migrator.schema!r} at {rec.version}.")
+                print(f"Baselined {target_schema!r} at {rec.version}.")
             return 0
 
         if cmd == "history":
-            hist = await migrator.history()
+            hist = await migration_history(pool, schema=target_schema)
             if args.as_json:
                 print(
                     json.dumps(
@@ -305,8 +329,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
                             {
                                 "version": r.version,
                                 "name": r.name,
-                                "mode": r.mode.name,
-                                "status": r.status.name,
+                                "mode": r.migration_mode_id.name,
+                                "status": r.migration_status_id.name,
                                 "duration_ms": r.duration_ms,
                             }
                             for r in hist
@@ -317,14 +341,21 @@ async def _dispatch(args: argparse.Namespace) -> int:
             else:
                 for r in hist:
                     print(
-                        f"{r.version}  {r.mode.name:<9}  {r.status.name:<11}  "
-                        f"{r.name} ({r.duration_ms}ms)"
+                        f"{r.version}  {r.migration_mode_id.name:<9}  "
+                        f"{r.migration_status_id.name:<11}  {r.name} ({r.duration_ms}ms)"
                     )
             return 0
 
         if cmd == "render":
-            plan = await migrator.plan(version=args.version, name=args.name)
-            print(migrator.render_python(plan, class_name=args.class_name), end="")
+            plan = await plan_migration(
+                pool,
+                app.tables,
+                schema=target_schema,
+                version=args.version,
+                name=args.name,
+                online=app.online,
+            )
+            print(render_python_migration(plan, var_name=args.var_name), end="")
             return 0
 
         return 1

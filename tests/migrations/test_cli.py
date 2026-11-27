@@ -35,8 +35,6 @@ async def test_cli_end_to_end_with_pyproject_tomllib(
         pg_info.dsn,
         "--schema",
         pg_db.schema,
-        "--ledger-schema",
-        pg_db.schema,
         "--pool-mode",
         pg_info.pool_mode,
     ]
@@ -47,12 +45,12 @@ async def test_cli_end_to_end_with_pyproject_tomllib(
     plan_data = json.loads(res_plan.stdout)
     assert len(plan_data["steps"]) > 0
 
-    # 2. Render self-contained Python Migration class
+    # 2. Render self-contained Python Migration value
     res_render = _run_cli(*common, "render", "--version", "0001", "--name", "cli_init")
     assert res_render.returncode == 0, res_render.stderr
-    assert "class M0001CliInit(pg.Migration):" in res_render.stdout
+    assert "M_0001_CLI_INIT = pg.Migration(" in res_render.stdout
 
-    # 3. Sync via CLI
+    # 3. Sync via CLI (writes to fixed `_pgdorm` schema)
     res_sync = _run_cli(*common, "--json", "sync", "--name", "cli_init")
     assert res_sync.returncode == 0, res_sync.stderr
     sync_data = json.loads(res_sync.stdout)
@@ -62,6 +60,7 @@ async def test_cli_end_to_end_with_pyproject_tomllib(
     res_status = _run_cli(*common, "--json", "status")
     assert res_status.returncode == 0, res_status.stderr
     status_data = json.loads(res_status.stdout)
+    assert status_data["ledger_schema"] == "_pgdorm"
     assert status_data["in_sync"] is True
     assert status_data["pending_ops"] == 0
 

@@ -1,9 +1,10 @@
-from dataclasses import dataclass
 from datetime import datetime
-from functools import lru_cache
 from typing import Any
 
 from pgdorm.migrate._models import (
+    PGDORM_SCHEMA,
+    HazardLevel,
+    LockMode,
     MigrationEventTypeEnum,
     MigrationModeEnum,
     MigrationStatusEnum,
@@ -11,111 +12,111 @@ from pgdorm.migrate._models import (
 from pgdorm.schema import Col, Jsonb, Table, TypeTable, col, fk, identity, now, pk
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class LedgerModels:
-    """Normalized `pgdorm` Table/TypeTable definitions bound to a specific ledger schema."""
-
-    schema: str
-    mode: Any
-    status: Any
-    event_type: Any
-    migration: Any
-    step: Any
-    event: Any
-
-    @property
-    def all_tables(self) -> tuple[type[Table], ...]:
-        return (self.mode, self.status, self.event_type, self.migration, self.step, self.event)
+class MigrationMode(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="migration_mode",
+    enum=MigrationModeEnum,
+):
+    migration_mode_id: Col[MigrationModeEnum] = pk()
 
 
-@lru_cache(maxsize=64)
-def get_ledger_models(ledger_schema: str) -> LedgerModels:
-    """Build and cache normalized `pgdorm` models for the migration ledger in `ledger_schema`."""
+class MigrationStatus(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="migration_status",
+    enum=MigrationStatusEnum,
+):
+    migration_status_id: Col[MigrationStatusEnum] = pk()
 
-    class MigrationModeTable(
-        TypeTable,
-        schema=ledger_schema,
-        name="pgdorm_migration_mode",
-        enum=MigrationModeEnum,
-    ):
-        pgdorm_migration_mode_id: Col[MigrationModeEnum] = pk()
 
-    class MigrationStatusTable(
-        TypeTable,
-        schema=ledger_schema,
-        name="pgdorm_migration_status",
-        enum=MigrationStatusEnum,
-    ):
-        pgdorm_migration_status_id: Col[MigrationStatusEnum] = pk()
+class MigrationEventType(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="migration_event_type",
+    enum=MigrationEventTypeEnum,
+):
+    migration_event_type_id: Col[MigrationEventTypeEnum] = pk()
 
-    class MigrationEventTypeTable(
-        TypeTable,
-        schema=ledger_schema,
-        name="pgdorm_migration_event_type",
-        enum=MigrationEventTypeEnum,
-    ):
-        pgdorm_migration_event_type_id: Col[MigrationEventTypeEnum] = pk()
 
-    class MigrationRecordTable(Table, schema=ledger_schema, name="pgdorm_migration"):
-        pgdorm_migration_id: Col[int] = pk(default=identity())
-        target_schema: Col[str]
-        version: Col[str]
-        parent_version: Col[str | None] = col(default=None)
-        name: Col[str]
-        pgdorm_migration_mode_id: Col[MigrationModeEnum] = fk(
-            MigrationModeTable.pgdorm_migration_mode_id
-        )
-        pgdorm_migration_status_id: Col[MigrationStatusEnum] = fk(
-            MigrationStatusTable.pgdorm_migration_status_id
-        )
-        checksum: Col[str]
-        ops_json: Col[Jsonb[list[dict[str, Any]]]]
-        schema_snapshot: Col[Jsonb[dict[str, Any]]]
-        locked_by: Col[str | None] = col(default=None)
-        lease_expires_at: Col[datetime | None] = col(default=None)
-        started_at: Col[datetime] = col(default=now(), server_managed=True)
-        finished_at: Col[datetime | None] = col(default=None)
-        duration_ms: Col[int | None] = col(default=None)
-        error_detail: Col[str | None] = col(default=None)
+class HazardLevelType(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="hazard_level",
+    enum=HazardLevel,
+):
+    hazard_level_id: Col[HazardLevel] = pk()
 
-    class MigrationStepTable(Table, schema=ledger_schema, name="pgdorm_migration_step"):
-        pgdorm_migration_step_id: Col[int] = pk(default=identity())
-        pgdorm_migration_id: Col[int] = fk(
-            MigrationRecordTable.pgdorm_migration_id, on_delete="cascade"
-        )
-        step_index: Col[int]
-        op_kind: Col[str]
-        target_table: Col[str | None] = col(default=None)
-        sql_text: Col[str | None] = col(default=None)
-        lock_mode: Col[str]
-        hazard_level: Col[str]
-        transactional: Col[bool]
-        pgdorm_migration_status_id: Col[MigrationStatusEnum] = fk(
-            MigrationStatusTable.pgdorm_migration_status_id
-        )
-        duration_ms: Col[int | None] = col(default=None)
-        executed_at: Col[datetime] = col(default=now(), server_managed=True)
-        error_detail: Col[str | None] = col(default=None)
 
-    class MigrationEventTable(Table, schema=ledger_schema, name="pgdorm_migration_event"):
-        pgdorm_migration_event_id: Col[int] = pk(default=identity())
-        pgdorm_migration_id: Col[int] = fk(
-            MigrationRecordTable.pgdorm_migration_id, on_delete="cascade"
-        )
-        pgdorm_migration_event_type_id: Col[MigrationEventTypeEnum] = fk(
-            MigrationEventTypeTable.pgdorm_migration_event_type_id
-        )
-        step_index: Col[int | None] = col(default=None)
-        duration_ms: Col[int | None] = col(default=None)
-        detail: Col[str | None] = col(default=None)
-        created_at: Col[datetime] = col(default=now(), server_managed=True)
+class LockModeType(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="lock_mode",
+    enum=LockMode,
+):
+    lock_mode_id: Col[LockMode] = pk()
 
-    return LedgerModels(
-        schema=ledger_schema,
-        mode=MigrationModeTable,
-        status=MigrationStatusTable,
-        event_type=MigrationEventTypeTable,
-        migration=MigrationRecordTable,
-        step=MigrationStepTable,
-        event=MigrationEventTable,
+
+class MigrationRecord(Table, schema=PGDORM_SCHEMA, name="migration"):
+    """Persisted migration execution record in `_pgdorm.migration`."""
+
+    migration_id: Col[int] = pk(default=identity())
+    target_schema: Col[str] = col()
+    version: Col[str] = col()
+    parent_version: Col[str | None] = col(default=None)
+    name: Col[str] = col()
+    migration_mode_id: Col[MigrationModeEnum] = fk(MigrationMode.migration_mode_id)
+    migration_status_id: Col[MigrationStatusEnum] = fk(MigrationStatus.migration_status_id)
+    checksum: Col[str] = col()
+    ops_json: Col[Jsonb[list[dict[str, Any]]]] = col()
+    schema_snapshot: Col[Jsonb[dict[str, Any]]] = col()
+    locked_by: Col[str | None] = col(default=None)
+    lease_expires_at: Col[datetime | None] = col(default=None)
+    started_at: Col[datetime] = col(default=now(), server_managed=True)
+    finished_at: Col[datetime | None] = col(default=None)
+    duration_ms: Col[int | None] = col(default=None)
+    error_detail: Col[str | None] = col(default=None)
+
+
+class MigrationStepRecord(Table, schema=PGDORM_SCHEMA, name="migration_step"):
+    """Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`."""
+
+    migration_step_id: Col[int] = pk(default=identity())
+    migration_id: Col[int] = fk(MigrationRecord.migration_id, on_delete="cascade")
+    step_index: Col[int] = col()
+    op_kind: Col[str] = col()
+    target_table: Col[str | None] = col(default=None)
+    sql_text: Col[str | None] = col(default=None)
+    lock_mode_id: Col[LockMode] = fk(LockModeType.lock_mode_id)
+    hazard_level_id: Col[HazardLevel] = fk(HazardLevelType.hazard_level_id)
+    transactional: Col[bool] = col()
+    migration_status_id: Col[MigrationStatusEnum] = fk(MigrationStatus.migration_status_id)
+    duration_ms: Col[int | None] = col(default=None)
+    executed_at: Col[datetime] = col(default=now(), server_managed=True)
+    error_detail: Col[str | None] = col(default=None)
+
+
+class MigrationEventRecord(Table, schema=PGDORM_SCHEMA, name="migration_event"):
+    """Immutable append-only migration audit event in `_pgdorm.migration_event`."""
+
+    migration_event_id: Col[int] = pk(default=identity())
+    migration_id: Col[int] = fk(MigrationRecord.migration_id, on_delete="cascade")
+    migration_event_type_id: Col[MigrationEventTypeEnum] = fk(
+        MigrationEventType.migration_event_type_id
     )
+    step_index: Col[int | None] = col(default=None)
+    duration_ms: Col[int | None] = col(default=None)
+    detail: Col[str | None] = col(default=None)
+    created_at: Col[datetime] = col(default=now(), server_managed=True)
+
+
+PGDORM_LEDGER_TABLES: tuple[type[Table], ...] = (
+    MigrationMode,
+    MigrationStatus,
+    MigrationEventType,
+    HazardLevelType,
+    LockModeType,
+    MigrationRecord,
+    MigrationStepRecord,
+    MigrationEventRecord,
+)

@@ -1,22 +1,11 @@
 import hashlib
 import re
 from dataclasses import dataclass
-from datetime import datetime
-from enum import IntEnum, StrEnum
+from enum import IntEnum
 from typing import Any
 
+PGDORM_SCHEMA = "_pgdorm"
 PG_MAX_IDENT_BYTES = 63
-
-LEDGER_TABLE_NAMES: frozenset[str] = frozenset(
-    {
-        "pgdorm_migration_mode",
-        "pgdorm_migration_status",
-        "pgdorm_migration_event_type",
-        "pgdorm_migration",
-        "pgdorm_migration_step",
-        "pgdorm_migration_event",
-    }
-)
 
 
 class MigrationModeEnum(IntEnum):
@@ -42,19 +31,27 @@ class MigrationEventTypeEnum(IntEnum):
     DRIFT = 7
 
 
-class HazardLevel(StrEnum):
-    SAFE = "safe"
-    LOCK_SENSITIVE = "lock_sensitive"
-    BREAKING = "breaking"
-    DESTRUCTIVE = "destructive"
+class HazardLevel(IntEnum):
+    SAFE = 1
+    LOCK_SENSITIVE = 2
+    BREAKING = 3
+    DESTRUCTIVE = 4
+
+    @property
+    def label(self) -> str:
+        return self.name.lower()
 
 
-class LockMode(StrEnum):
-    NONE = "NONE"
-    SHARE_UPDATE_EXCLUSIVE = "SHARE UPDATE EXCLUSIVE"
-    SHARE = "SHARE"
-    SHARE_ROW_EXCLUSIVE = "SHARE ROW EXCLUSIVE"
-    ACCESS_EXCLUSIVE = "ACCESS EXCLUSIVE"
+class LockMode(IntEnum):
+    NONE = 1
+    SHARE_UPDATE_EXCLUSIVE = 2
+    SHARE = 3
+    SHARE_ROW_EXCLUSIVE = 4
+    ACCESS_EXCLUSIVE = 5
+
+    @property
+    def label(self) -> str:
+        return self.name.replace("_", " ")
 
 
 class MigrationError(RuntimeError):
@@ -132,6 +129,7 @@ _CAST_SUFFIX_RE = re.compile(
     r"|\"?[a-z_][a-z0-9_]*\"?\[\])$",
     re.IGNORECASE,
 )
+_SIMPLE_QUOTED_IDENT_RE = re.compile(r'"([a-z_][a-z0-9_]*)"')
 
 
 def normalize_pg_type(raw: str) -> str:
@@ -148,9 +146,6 @@ def normalize_pg_type(raw: str) -> str:
             return f"numeric({m.group(1)},{m.group(2)})"
         return f"numeric({m.group(1)})"
     return s
-
-
-_SIMPLE_QUOTED_IDENT_RE = re.compile(r'"([a-z_][a-z0-9_]*)"')
 
 
 def normalize_sql_expr(expr: str | None) -> str | None:
@@ -540,46 +535,3 @@ class DriftReport:
     @property
     def in_sync(self) -> bool:
         return not self.items and not self.invalid_indexes and not self.unvalidated_constraints
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationSummary:
-    migration_id: int
-    target_schema: str
-    version: str
-    parent_version: str | None
-    name: str
-    mode: MigrationModeEnum
-    status: MigrationStatusEnum
-    checksum: str
-    started_at: datetime
-    finished_at: datetime | None
-    duration_ms: int | None
-    error_detail: str | None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StepSummary:
-    migration_step_id: int
-    migration_id: int
-    step_index: int
-    op_kind: str
-    target_table: str | None
-    sql_text: str | None
-    lock_mode: str
-    hazard_level: str
-    transactional: bool
-    status: MigrationStatusEnum
-    duration_ms: int | None
-    error_detail: str | None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EventSummary:
-    migration_event_id: int
-    migration_id: int
-    event_type: MigrationEventTypeEnum
-    step_index: int | None
-    duration_ms: int | None
-    detail: str | None
-    created_at: datetime

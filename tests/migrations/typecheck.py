@@ -6,10 +6,10 @@ async def _backfill_nickname(tx: pg.Transaction) -> None:
     await tx.execute(pg.update(AccountV2).set(nickname="member").where(AccountV2.account_id > 0))
 
 
-class M0001Sample(pg.Migration):
-    version = "0001"
-    name = "sample_ops"
-    ops = (
+SAMPLE_MIGRATION = pg.Migration(
+    version="0001",
+    name="sample_ops",
+    ops=(
         pg.add_column(AccountV2.nickname),
         pg.set_not_null(Account.full_name),
         pg.drop_not_null(Account.full_name),
@@ -20,22 +20,26 @@ class M0001Sample(pg.Migration):
         pg.sync_type_table(OrderStatusType),
         pg.RunPython(name="backfill_nickname", fn=_backfill_nickname),
         pg.RunSql(sql=t"ANALYZE {Account}", description="analyze account"),
-    )
+    ),
+)
 
 
-async def check_migrator_types(pool: pg.Pool) -> None:
+async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
     app = pg.MigrationApp(
         tables=(OrderStatusType, Account, Order),
-        migrations=(M0001Sample,),
+        migrations=(SAMPLE_MIGRATION,),
     )
-    migrator = pg.Migrator(pool, tables=app.tables)
-    snap: pg.SchemaSnapshot = await migrator.introspect()
-    report: pg.DriftReport = await migrator.drift()
-    plan: pg.MigrationPlan = await migrator.plan()
-    rendered: str = migrator.render_python(plan)
-    synced: pg.MigrationSummary | None = await migrator.sync()
-    applied: list[pg.MigrationSummary] = await migrator.upgrade(app.migrations)
-    hist: list[pg.MigrationSummary] = await migrator.history()
-    steps: list[pg.StepSummary] = await migrator.steps()
-    events: list[pg.EventSummary] = await migrator.events()
-    _ = (snap, report, rendered, synced, applied, hist, steps, events)
+    snap: pg.SchemaSnapshot = await pg.introspect_schema(pool, "public")
+    report: pg.DriftReport = await pg.check_drift(pool, tables=app.tables)
+    plan: pg.MigrationPlan = await pg.plan_migration(pool, app.tables)
+    rendered: str = pg.render_python_migration(plan)
+    synced: pg.MigrationRecord | None = await pg.sync_schema(pool, app.tables)
+    applied: list[pg.MigrationRecord] = await pg.upgrade_schema(pool, app.migrations)
+    hist: list[pg.MigrationRecord] = await pg.migration_history(pool)
+    steps: list[pg.MigrationStepRecord] = await pg.migration_steps(pool)
+    events: list[pg.MigrationEventRecord] = await pg.migration_events(pool)
+
+    # Read-only pg_catalog ORM queries work cleanly on ReadPool too!
+    namespaces: list[pg.PgNamespace] = await ro.all(pg.select(pg.PgNamespace))
+    classes: list[pg.PgClass] = await ro.all(pg.select(pg.PgClass).join(pg.PgNamespace))
+    _ = (snap, report, rendered, synced, applied, hist, steps, events, namespaces, classes)

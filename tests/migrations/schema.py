@@ -86,5 +86,4 @@ class AuditLog(pg.Table, name="audit_log"):
 CLI_APP = pg.MigrationApp(
     tables=(OrderStatusType, Account, Order),
     schema="public",
-    ledger_schema=None,
 )

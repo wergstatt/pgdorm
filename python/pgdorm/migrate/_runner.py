@@ -6,13 +6,20 @@ from datetime import UTC, datetime
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
-from pgdorm.migrate._ledger import MigrationLedger
+from pgdorm.migrate._ledger import (
+    acquire_running,
+    complete_migration,
+    fail_migration,
+    latest_applied,
+    list_applied,
+    record_baseline,
+    record_event,
+    record_step,
+)
 from pgdorm.migrate._models import (
-    LEDGER_TABLE_NAMES,
     ChecksumMismatchError,
     DriftError,
     DriftReport,
-    EventSummary,
     HazardLevel,
     HistoryDivergenceError,
     MigrationEventTypeEnum,
@@ -21,28 +28,32 @@ from pgdorm.migrate._models import (
     MigrationPlan,
     MigrationStatusEnum,
     MigrationStep,
-    MigrationSummary,
-    SchemaSnapshot,
-    StepSummary,
     UnsafeMigrationError,
 )
-from pgdorm.migrate._ops import Migration, MigrationOp, compute_checksum
-from pgdorm.migrate._planner import compile_plan, render_python_migration
+from pgdorm.migrate._ops import Migration, compute_checksum
+from pgdorm.migrate._planner import compile_plan
+from pgdorm.migrate._schema import MigrationRecord
 from pgdorm.runtime import Pool
 from pgdorm.schema import Table
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 
 
-def _normalize_migration(
-    item: type[Migration] | Migration,
-) -> tuple[str, str, tuple[MigrationOp, ...]]:
-    version = item.version
-    name = item.name or (item.__name__ if isinstance(item, type) else type(item).__name__)
-    ops = tuple(item.ops)
-    if not version:
-        raise ValueError(f"Migration {name!r} must declare a non-empty `version`")
-    return version, name, ops
+def _require_write_pool(pool: Pool) -> None:
+    if not isinstance(pool, Pool):
+        raise TypeError("Migration operations require a read-write `pgdorm.Pool`, not `ReadPool`")
+
+
+def _resolve_schema(pool: Pool, schema: str | None) -> str:
+    return schema or pool._search_path or "public"
+
+
+def _type_table_specs(tables: Sequence[type[Table]]) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (t.__pg_table__, f"{t.__pg_table__}_id")
+        for t in tables
+        if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
+    )
 
 
 def _group_steps(
@@ -71,459 +82,476 @@ def _group_steps(
     return groups
 
 
-class Migrator:
-    """PostgreSQL 18+ pure-Python, DB-encoded migration engine (accepts write `Pool` only)."""
+def _enforce_hazards(
+    plan: MigrationPlan,
+    *,
+    allow_destructive: bool,
+    allow_breaking: bool,
+) -> None:
+    blocked = tuple(
+        h
+        for h in plan.hazards
+        if (h.level is HazardLevel.DESTRUCTIVE and not allow_destructive)
+        or (h.level is HazardLevel.BREAKING and not allow_breaking)
+    )
+    if blocked:
+        lines = [f"Migration {plan.version!r} ({plan.name}) blocked by safety hazards:"]
+        for h in blocked:
+            hint = f" ({h.suggestion})" if h.suggestion else ""
+            lines.append(f"  - [{h.level.label.upper()}] {h.code}: {h.message}{hint}")
+        raise UnsafeMigrationError("\n".join(lines), hazards=blocked)
 
-    __slots__ = (
-        "_ledger",
-        "_pool",
-        "_tables",
-        "_type_table_specs",
-        "ledger_schema",
-        "lock_retries",
-        "lock_retry_delay",
-        "lock_timeout",
-        "online",
-        "schema",
-        "statement_timeout",
+
+async def _record_step_failure(
+    pool: Pool,
+    migration_id: int,
+    idx: int,
+    step: MigrationStep,
+    duration_ms: int,
+    detail: str,
+) -> None:
+    await record_step(
+        pool,
+        migration_id=migration_id,
+        step_index=idx,
+        op_kind=step.op_kind,
+        target_table=step.target_table,
+        sql_text=step.sql,
+        lock_mode=step.lock_mode,
+        hazard_level=step.hazard_level,
+        transactional=step.transactional,
+        status=MigrationStatusEnum.FAILED,
+        duration_ms=duration_ms,
+        error_detail=detail,
+    )
+    await record_event(
+        pool,
+        migration_id=migration_id,
+        event_type=MigrationEventTypeEnum.STEP_FAIL,
+        step_index=idx,
+        duration_ms=duration_ms,
+        detail=detail,
     )
 
-    def __init__(
-        self,
-        pool: Pool,
-        *,
-        tables: Sequence[type[Table]] = (),
-        schema: str | None = None,
-        ledger_schema: str | None = None,
-        online: bool = True,
-        lock_timeout: str = "2s",
-        statement_timeout: str = "30s",
-        lock_retries: int = 3,
-        lock_retry_delay: float = 0.2,
-    ) -> None:
-        if not isinstance(pool, Pool):
-            raise TypeError("Migrator requires a read-write `pgdorm.Pool`, not `ReadPool`")
-        self._pool = pool
-        self._tables = tuple(tables)
-        self.schema = schema or pool._search_path or "public"
-        # Default to target schema when isolated via search_path (e.g. tests), else `pgdorm_meta`.
-        self.ledger_schema = (
-            ledger_schema
-            if ledger_schema is not None
-            else (pool._search_path if pool._search_path else "pgdorm_meta")
-        )
-        self.online = online
-        self.lock_timeout = lock_timeout
-        self.statement_timeout = statement_timeout
-        self.lock_retries = lock_retries
-        self.lock_retry_delay = lock_retry_delay
-        self._type_table_specs = tuple(
-            (t.__pg_table__, f"{t.__pg_table__}_id")
-            for t in self._tables
-            if t.__pg_is_type_table__ and not t.__pg_abstract__
-        )
-        self._ledger = MigrationLedger(
-            pool,
-            target_schema=self.schema,
-            ledger_schema=self.ledger_schema,
-        )
 
-    def desired_snapshot(self) -> SchemaSnapshot:
-        return snapshot_from_tables(*self._tables, schema=self.schema)
+async def _run_tx_group(
+    pool: Pool,
+    *,
+    target_schema: str,
+    migration_id: int,
+    group: list[tuple[int, MigrationStep]],
+    lock_timeout: str,
+    statement_timeout: str,
+    lock_retries: int,
+    lock_retry_delay: float,
+) -> None:
+    needs_retry = any(step.retry_on_lock_timeout for _, step in group)
+    attempts = max(1, lock_retries) if needs_retry else 1
+    advisory_key = target_schema.replace("'", "")
 
-    async def introspect(self) -> SchemaSnapshot:
-        ignore = LEDGER_TABLE_NAMES if self.ledger_schema == self.schema else frozenset()
-        return await introspect_schema(
-            self._pool,
-            self.schema,
-            ignore_tables=ignore,
-            type_tables=self._type_table_specs,
-        )
-
-    async def drift(self) -> DriftReport:
-        live = await self.introspect()
-        latest = await self._ledger.latest_applied()
-        if latest is None:
-            return DriftReport(
-                schema=self.schema,
-                items=(),
-                invalid_indexes=live.invalid_indexes,
-                unvalidated_constraints=live.unvalidated_constraints,
-            )
-        _, recorded = latest
-        return detect_drift(recorded, live)
-
-    async def plan(
-        self,
-        *,
-        name: str = "sync",
-        version: str | None = None,
-    ) -> MigrationPlan:
-        live = await self.introspect()
-        desired = self.desired_snapshot()
-        ops = diff_snapshots(live, desired)
-        ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
-        return compile_plan(
-            ops,
-            schema=self.schema,
-            version=ver,
-            name=name,
-            online=self.online,
-            target_snapshot=desired,
-        )
-
-    def render_python(self, plan: MigrationPlan, *, class_name: str | None = None) -> str:
-        return render_python_migration(plan, class_name=class_name)
-
-    def _enforce_hazards(
-        self,
-        plan: MigrationPlan,
-        *,
-        allow_destructive: bool,
-        allow_breaking: bool,
-    ) -> None:
-        blocked = tuple(
-            h
-            for h in plan.hazards
-            if (h.level is HazardLevel.DESTRUCTIVE and not allow_destructive)
-            or (h.level is HazardLevel.BREAKING and not allow_breaking)
-        )
-        if blocked:
-            lines = [f"Migration {plan.version!r} ({plan.name}) blocked by safety hazards:"]
-            for h in blocked:
-                hint = f" ({h.suggestion})" if h.suggestion else ""
-                lines.append(f"  - [{h.level.value.upper()}] {h.code}: {h.message}{hint}")
-            raise UnsafeMigrationError("\n".join(lines), hazards=blocked)
-
-    async def _run_tx_group(
-        self,
-        migration_id: int,
-        group: list[tuple[int, MigrationStep]],
-    ) -> None:
-        needs_retry = any(step.retry_on_lock_timeout for _, step in group)
-        attempts = max(1, self.lock_retries) if needs_retry else 1
-        advisory_key = self.schema.replace("'", "")
-
-        for attempt in range(1, attempts + 1):
-            t0 = time.monotonic()
-            try:
-                async with self._pool.transaction(
-                    local_settings={
-                        "lock_timeout": self.lock_timeout,
-                        "statement_timeout": self.statement_timeout,
-                    }
-                ) as tx:
-                    await tx.execute_raw(
-                        f"SELECT pg_advisory_xact_lock(hashtext('pgdorm_ddl:{advisory_key}'))"
-                    )
-                    for _, step in group:
-                        if step.python_fn is not None:
-                            await step.python_fn(tx)
-                        elif step.sql is not None:
-                            await tx.execute_raw(step.sql)
-                elapsed_ms = int((time.monotonic() - t0) * 1000)
-                for idx, step in group:
-                    await self._ledger.record_step(
-                        migration_id=migration_id,
-                        step_index=idx,
-                        op_kind=step.op_kind,
-                        target_table=step.target_table,
-                        sql_text=step.sql,
-                        lock_mode=step.lock_mode.value,
-                        hazard_level=step.hazard_level.value,
-                        transactional=True,
-                        status=MigrationStatusEnum.APPLIED,
-                        duration_ms=elapsed_ms,
-                    )
-                    await self._ledger.record_event(
-                        migration_id=migration_id,
-                        event_type=MigrationEventTypeEnum.STEP_OK,
-                        step_index=idx,
-                        duration_ms=elapsed_ms,
-                        detail=step.description,
-                    )
-                return
-            except PostgresError as exc:
-                if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:
-                    if attempt < attempts:
-                        await asyncio.sleep(self.lock_retry_delay * attempt)
-                        continue
-                    failed_idx, failed_step = group[0]
-                    elapsed_ms = int((time.monotonic() - t0) * 1000)
-                    await self._record_step_failure(
-                        migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
-                    )
-                    raise MigrationLockError(
-                        f"Lock timeout ({self.lock_timeout}) exceeded after {attempts} attempt(s) "
-                        f"running {failed_step.description!r}: {exc}"
-                    ) from exc
-                failed_idx, failed_step = group[0]
-                elapsed_ms = int((time.monotonic() - t0) * 1000)
-                await self._record_step_failure(
-                    migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
-                )
-                raise
-            except BaseException as exc:
-                failed_idx, failed_step = group[0]
-                elapsed_ms = int((time.monotonic() - t0) * 1000)
-                await self._record_step_failure(
-                    migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
-                )
-                raise
-
-    async def _run_non_tx_step(
-        self,
-        migration_id: int,
-        idx: int,
-        step: MigrationStep,
-    ) -> None:
+    for attempt in range(1, attempts + 1):
         t0 = time.monotonic()
         try:
-            assert step.sql is not None
-            await self._pool.execute_raw(step.sql)
+            async with pool.transaction(
+                local_settings={
+                    "lock_timeout": lock_timeout,
+                    "statement_timeout": statement_timeout,
+                }
+            ) as tx:
+                await tx.execute_raw(
+                    f"SELECT pg_advisory_xact_lock(hashtext('pgdorm_ddl:{advisory_key}'))"
+                )
+                for _, step in group:
+                    if step.python_fn is not None:
+                        await step.python_fn(tx)
+                    elif step.sql is not None:
+                        await tx.execute_raw(step.sql)
             elapsed_ms = int((time.monotonic() - t0) * 1000)
-            await self._ledger.record_step(
-                migration_id=migration_id,
-                step_index=idx,
-                op_kind=step.op_kind,
-                target_table=step.target_table,
-                sql_text=step.sql,
-                lock_mode=step.lock_mode.value,
-                hazard_level=step.hazard_level.value,
-                transactional=False,
-                status=MigrationStatusEnum.APPLIED,
-                duration_ms=elapsed_ms,
+            for idx, step in group:
+                await record_step(
+                    pool,
+                    migration_id=migration_id,
+                    step_index=idx,
+                    op_kind=step.op_kind,
+                    target_table=step.target_table,
+                    sql_text=step.sql,
+                    lock_mode=step.lock_mode,
+                    hazard_level=step.hazard_level,
+                    transactional=True,
+                    status=MigrationStatusEnum.APPLIED,
+                    duration_ms=elapsed_ms,
+                )
+                await record_event(
+                    pool,
+                    migration_id=migration_id,
+                    event_type=MigrationEventTypeEnum.STEP_OK,
+                    step_index=idx,
+                    duration_ms=elapsed_ms,
+                    detail=step.description,
+                )
+            return
+        except PostgresError as exc:
+            if exc.sqlstate == _LOCK_NOT_AVAILABLE_SQLSTATE:
+                if attempt < attempts:
+                    await asyncio.sleep(lock_retry_delay * attempt)
+                    continue
+                failed_idx, failed_step = group[0]
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
+                await _record_step_failure(
+                    pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
+                )
+                raise MigrationLockError(
+                    f"Lock timeout ({lock_timeout}) exceeded after {attempts} attempt(s) "
+                    f"running {failed_step.description!r}: {exc}"
+                ) from exc
+            failed_idx, failed_step = group[0]
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            await _record_step_failure(
+                pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
             )
-            await self._ledger.record_event(
-                migration_id=migration_id,
-                event_type=MigrationEventTypeEnum.STEP_OK,
-                step_index=idx,
-                duration_ms=elapsed_ms,
-                detail=step.description,
-            )
+            raise
         except BaseException as exc:
+            failed_idx, failed_step = group[0]
             elapsed_ms = int((time.monotonic() - t0) * 1000)
-            await self._record_step_failure(migration_id, idx, step, elapsed_ms, str(exc))
+            await _record_step_failure(
+                pool, migration_id, failed_idx, failed_step, elapsed_ms, str(exc)
+            )
             raise
 
-    async def _record_step_failure(
-        self,
-        migration_id: int,
-        idx: int,
-        step: MigrationStep,
-        duration_ms: int,
-        detail: str,
-    ) -> None:
-        await self._ledger.record_step(
+
+async def _run_non_tx_step(
+    pool: Pool,
+    *,
+    migration_id: int,
+    idx: int,
+    step: MigrationStep,
+) -> None:
+    t0 = time.monotonic()
+    try:
+        assert step.sql is not None
+        await pool.execute_raw(step.sql)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        await record_step(
+            pool,
             migration_id=migration_id,
             step_index=idx,
             op_kind=step.op_kind,
             target_table=step.target_table,
             sql_text=step.sql,
-            lock_mode=step.lock_mode.value,
-            hazard_level=step.hazard_level.value,
-            transactional=step.transactional,
-            status=MigrationStatusEnum.FAILED,
-            duration_ms=duration_ms,
-            error_detail=detail,
+            lock_mode=step.lock_mode,
+            hazard_level=step.hazard_level,
+            transactional=False,
+            status=MigrationStatusEnum.APPLIED,
+            duration_ms=elapsed_ms,
         )
-        await self._ledger.record_event(
+        await record_event(
+            pool,
             migration_id=migration_id,
-            event_type=MigrationEventTypeEnum.STEP_FAIL,
+            event_type=MigrationEventTypeEnum.STEP_OK,
             step_index=idx,
-            duration_ms=duration_ms,
-            detail=detail,
+            duration_ms=elapsed_ms,
+            detail=step.description,
         )
+    except BaseException as exc:
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        await _record_step_failure(pool, migration_id, idx, step, elapsed_ms, str(exc))
+        raise
 
-    async def _execute_plan(
-        self,
-        plan: MigrationPlan,
-        *,
-        mode: MigrationModeEnum,
-        parent_version: str | None,
-        allow_destructive: bool,
-        allow_breaking: bool,
-        lease_seconds: int = 300,
-    ) -> MigrationSummary:
-        self._enforce_hazards(
-            plan,
-            allow_destructive=allow_destructive,
-            allow_breaking=allow_breaking,
+
+async def _execute_plan(
+    pool: Pool,
+    plan: MigrationPlan,
+    *,
+    target_schema: str,
+    tables: Sequence[type[Table]],
+    mode: MigrationModeEnum,
+    parent_version: str | None,
+    allow_destructive: bool,
+    allow_breaking: bool,
+    lock_timeout: str,
+    statement_timeout: str,
+    lock_retries: int,
+    lock_retry_delay: float,
+    lease_seconds: int,
+) -> MigrationRecord:
+    _enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
+    started = time.monotonic()
+    migration_id = await acquire_running(
+        pool,
+        target_schema=target_schema,
+        plan=plan,
+        mode=mode,
+        parent_version=parent_version,
+        lease_seconds=lease_seconds,
+    )
+    await record_event(
+        pool,
+        migration_id=migration_id,
+        event_type=MigrationEventTypeEnum.START,
+        detail=f"Starting {mode.name.lower()} migration {plan.version} ({plan.name})",
+    )
+    try:
+        for is_tx, group in _group_steps(plan.steps):
+            if is_tx:
+                await _run_tx_group(
+                    pool,
+                    target_schema=target_schema,
+                    migration_id=migration_id,
+                    group=group,
+                    lock_timeout=lock_timeout,
+                    statement_timeout=statement_timeout,
+                    lock_retries=lock_retries,
+                    lock_retry_delay=lock_retry_delay,
+                )
+            else:
+                idx, step = group[0]
+                await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
+        live_after = await introspect_schema(
+            pool, target_schema, type_tables=_type_table_specs(tables)
         )
-        started = time.monotonic()
-        migration_id = await self._ledger.acquire_running(
-            plan=plan,
-            mode=mode,
-            parent_version=parent_version,
-            lease_seconds=lease_seconds,
-        )
-        await self._ledger.record_event(
+        total_ms = int((time.monotonic() - started) * 1000)
+        rec = await complete_migration(
+            pool,
             migration_id=migration_id,
-            event_type=MigrationEventTypeEnum.START,
-            detail=f"Starting {mode.name.lower()} migration {plan.version} ({plan.name})",
+            snapshot=live_after,
+            duration_ms=total_ms,
         )
-        try:
-            for is_tx, group in _group_steps(plan.steps):
-                if is_tx:
-                    await self._run_tx_group(migration_id, group)
-                else:
-                    idx, step = group[0]
-                    await self._run_non_tx_step(migration_id, idx, step)
-            live_after = await self.introspect()
-            total_ms = int((time.monotonic() - started) * 1000)
-            summary = await self._ledger.complete(
-                migration_id=migration_id,
-                snapshot=live_after,
-                duration_ms=total_ms,
-            )
-            await self._ledger.record_event(
-                migration_id=migration_id,
-                event_type=MigrationEventTypeEnum.COMPLETE,
-                duration_ms=total_ms,
-                detail=f"Completed {len(plan.steps)} step(s)",
-            )
-            return summary
-        except BaseException as exc:
-            total_ms = int((time.monotonic() - started) * 1000)
-            await self._ledger.fail(
-                migration_id=migration_id,
-                duration_ms=total_ms,
-                error_detail=str(exc),
-            )
-            raise
+        await record_event(
+            pool,
+            migration_id=migration_id,
+            event_type=MigrationEventTypeEnum.COMPLETE,
+            duration_ms=total_ms,
+            detail=f"Completed {len(plan.steps)} step(s)",
+        )
+        return rec
+    except BaseException as exc:
+        total_ms = int((time.monotonic() - started) * 1000)
+        await fail_migration(
+            pool,
+            migration_id=migration_id,
+            duration_ms=total_ms,
+            error_detail=str(exc),
+        )
+        raise
 
-    async def sync(
-        self,
-        *,
-        name: str = "sync",
-        version: str | None = None,
-        allow_destructive: bool = False,
-        allow_breaking: bool = False,
-        allow_drift: bool = False,
-        lease_seconds: int = 300,
-    ) -> MigrationSummary | None:
-        """Mode A: zero-file declarative sync encoding ops, steps, events & snapshot in PG."""
-        if not allow_drift:
-            report = await self.drift()
-            # Invalid concurrent indexes / unvalidated constraints are repairable by sync itself.
-            if report.items:
-                raise DriftError(
-                    f"Out-of-band schema drift detected in {self.schema!r} "
-                    f"({len(report.items)} difference(s)); inspect migrator.drift() or pass "
-                    "allow_drift=True.",
-                    report=report,
-                )
-        plan = await self.plan(name=name, version=version)
-        if plan.is_empty:
-            return None
-        latest = await self._ledger.latest_applied()
-        parent_version = latest[0].version if latest is not None else None
-        return await self._execute_plan(
+
+async def check_drift(
+    pool: Pool,
+    *,
+    schema: str | None = None,
+    tables: Sequence[type[Table]] = (),
+) -> DriftReport:
+    """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
+    _require_write_pool(pool)
+    target_schema = _resolve_schema(pool, schema)
+    live = await introspect_schema(pool, target_schema, type_tables=_type_table_specs(tables))
+    latest = await latest_applied(pool, target_schema=target_schema)
+    if latest is None:
+        return DriftReport(
+            schema=target_schema,
+            items=(),
+            invalid_indexes=live.invalid_indexes,
+            unvalidated_constraints=live.unvalidated_constraints,
+        )
+    _, recorded = latest
+    return detect_drift(recorded, live)
+
+
+async def plan_migration(
+    pool: Pool,
+    tables: Sequence[type[Table]],
+    *,
+    schema: str | None = None,
+    name: str = "sync",
+    version: str | None = None,
+    online: bool = True,
+) -> MigrationPlan:
+    """Dry-run diff of `tables` against live `pg_catalog` and compile PG 18 online steps."""
+    _require_write_pool(pool)
+    target_schema = _resolve_schema(pool, schema)
+    live = await introspect_schema(pool, target_schema, type_tables=_type_table_specs(tables))
+    desired = snapshot_from_tables(*tables, schema=target_schema)
+    ops = diff_snapshots(live, desired)
+    ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
+    return compile_plan(
+        ops,
+        schema=target_schema,
+        version=ver,
+        name=name,
+        online=online,
+        target_snapshot=desired,
+    )
+
+
+async def sync_schema(
+    pool: Pool,
+    tables: Sequence[type[Table]],
+    *,
+    schema: str | None = None,
+    name: str = "sync",
+    version: str | None = None,
+    online: bool = True,
+    lock_timeout: str = "2s",
+    statement_timeout: str = "30s",
+    lock_retries: int = 3,
+    lock_retry_delay: float = 0.2,
+    allow_destructive: bool = False,
+    allow_breaking: bool = False,
+    allow_drift: bool = False,
+    lease_seconds: int = 300,
+) -> MigrationRecord | None:
+    """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
+    _require_write_pool(pool)
+    target_schema = _resolve_schema(pool, schema)
+    if not allow_drift:
+        report = await check_drift(pool, schema=target_schema, tables=tables)
+        if report.items:
+            raise DriftError(
+                f"Out-of-band schema drift detected in {target_schema!r} "
+                f"({len(report.items)} difference(s)); inspect check_drift() or pass "
+                "allow_drift=True.",
+                report=report,
+            )
+    plan = await plan_migration(
+        pool,
+        tables,
+        schema=target_schema,
+        name=name,
+        version=version,
+        online=online,
+    )
+    if plan.is_empty:
+        return None
+    latest = await latest_applied(pool, target_schema=target_schema)
+    parent_version = latest[0].version if latest is not None else None
+    return await _execute_plan(
+        pool,
+        plan,
+        target_schema=target_schema,
+        tables=tables,
+        mode=MigrationModeEnum.SYNC,
+        parent_version=parent_version,
+        allow_destructive=allow_destructive,
+        allow_breaking=allow_breaking,
+        lock_timeout=lock_timeout,
+        statement_timeout=statement_timeout,
+        lock_retries=lock_retries,
+        lock_retry_delay=lock_retry_delay,
+        lease_seconds=lease_seconds,
+    )
+
+
+async def upgrade_schema(
+    pool: Pool,
+    migrations: Sequence[Migration],
+    *,
+    schema: str | None = None,
+    tables: Sequence[type[Table]] = (),
+    online: bool = True,
+    lock_timeout: str = "2s",
+    statement_timeout: str = "30s",
+    lock_retries: int = 3,
+    lock_retry_delay: float = 0.2,
+    allow_destructive: bool = False,
+    allow_breaking: bool = False,
+    verify_checksums: bool = True,
+    lease_seconds: int = 300,
+) -> list[MigrationRecord]:
+    """Mode B: apply ordered `pg.Migration` values with checksum & baseline verification."""
+    _require_write_pool(pool)
+    target_schema = _resolve_schema(pool, schema)
+    applied = await list_applied(pool, target_schema=target_schema)
+    applied_versioned = [
+        rec for rec in applied if rec.migration_mode_id is MigrationModeEnum.VERSIONED
+    ]
+    baseline_rec = next(
+        (rec for rec in reversed(applied) if rec.migration_mode_id is MigrationModeEnum.BASELINE),
+        None,
+    )
+
+    for m in migrations:
+        if not m.version:
+            raise ValueError(f"Migration {m.name!r} must declare a non-empty `version`")
+
+    local_by_version = {m.version: m for m in migrations}
+    for rec in applied_versioned:
+        if rec.version not in local_by_version:
+            raise HistoryDivergenceError(
+                f"Applied migration {rec.version!r} ({rec.name}) is missing from local "
+                "migrations list."
+            )
+        local = local_by_version[rec.version]
+        expected_sum = compute_checksum(local.version, local.name, local.ops)
+        if verify_checksums and expected_sum != rec.checksum:
+            raise ChecksumMismatchError(
+                f"Checksum mismatch for applied migration {local.version!r} ({local.name}): "
+                f"DB has {rec.checksum[:12]}..., local has {expected_sum[:12]}..."
+            )
+
+    applied_versions = {rec.version for rec in applied}
+    start_idx = 0
+    if baseline_rec is not None:
+        for idx, m in enumerate(migrations):
+            if m.version <= baseline_rec.version:
+                start_idx = idx + 1
+
+    pending = [m for m in migrations[start_idx:] if m.version not in applied_versions]
+    results: list[MigrationRecord] = []
+    latest = await latest_applied(pool, target_schema=target_schema)
+    parent_version = latest[0].version if latest is not None else None
+
+    for m in pending:
+        plan = compile_plan(
+            m.ops,
+            schema=target_schema,
+            version=m.version,
+            name=m.name,
+            online=online,
+        )
+        rec = await _execute_plan(
+            pool,
             plan,
-            mode=MigrationModeEnum.SYNC,
+            target_schema=target_schema,
+            tables=tables,
+            mode=MigrationModeEnum.VERSIONED,
             parent_version=parent_version,
             allow_destructive=allow_destructive,
             allow_breaking=allow_breaking,
+            lock_timeout=lock_timeout,
+            statement_timeout=statement_timeout,
+            lock_retries=lock_retries,
+            lock_retry_delay=lock_retry_delay,
             lease_seconds=lease_seconds,
         )
+        results.append(rec)
+        parent_version = rec.version
+    return results
 
-    async def upgrade(
-        self,
-        migrations: Sequence[type[Migration] | Migration],
-        *,
-        allow_destructive: bool = False,
-        allow_breaking: bool = False,
-        verify_checksums: bool = True,
-        lease_seconds: int = 300,
-    ) -> list[MigrationSummary]:
-        """Mode B: apply ordered code-defined `pg.Migration`s with checksum & baseline checks."""
-        applied = await self._ledger.list_applied()
-        applied_versioned = [rec for rec in applied if rec.mode is MigrationModeEnum.VERSIONED]
-        baseline_rec = next(
-            (rec for rec in reversed(applied) if rec.mode is MigrationModeEnum.BASELINE),
-            None,
+
+async def baseline_schema(
+    pool: Pool,
+    tables: Sequence[type[Table]] = (),
+    *,
+    schema: str | None = None,
+    version: str = "0000_baseline",
+    name: str = "baseline",
+) -> MigrationRecord:
+    """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
+    _require_write_pool(pool)
+    target_schema = _resolve_schema(pool, schema)
+    existing = await list_applied(pool, target_schema=target_schema)
+    if existing:
+        raise HistoryDivergenceError(
+            f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
+            "migration(s)."
         )
-
-        normalized = [_normalize_migration(m) for m in migrations]
-        local_by_version = {ver: (ver, nm, ops) for ver, nm, ops in normalized}
-
-        # Verify checksums and ordering of previously applied versioned migrations.
-        for rec in applied_versioned:
-            if rec.version not in local_by_version:
-                raise HistoryDivergenceError(
-                    f"Applied migration {rec.version!r} ({rec.name}) is missing from local "
-                    "migrations list."
-                )
-            ver, nm, ops = local_by_version[rec.version]
-            expected_sum = compute_checksum(ver, nm, ops)
-            if verify_checksums and expected_sum != rec.checksum:
-                raise ChecksumMismatchError(
-                    f"Checksum mismatch for already-applied migration {ver!r} ({nm}): "
-                    f"DB has {rec.checksum[:12]}..., local has {expected_sum[:12]}..."
-                )
-
-        # Skip migrations up through the baseline version (if present) or already applied.
-        applied_versions = {rec.version for rec in applied}
-        start_idx = 0
-        if baseline_rec is not None:
-            for idx, (ver, _, _) in enumerate(normalized):
-                if ver <= baseline_rec.version:
-                    start_idx = idx + 1
-
-        pending = [
-            (ver, nm, ops) for ver, nm, ops in normalized[start_idx:] if ver not in applied_versions
-        ]
-
-        results: list[MigrationSummary] = []
-        latest = await self._ledger.latest_applied()
-        parent_version = latest[0].version if latest is not None else None
-        for ver, nm, ops in pending:
-            plan = compile_plan(
-                ops,
-                schema=self.schema,
-                version=ver,
-                name=nm,
-                online=self.online,
-            )
-            summary = await self._execute_plan(
-                plan,
-                mode=MigrationModeEnum.VERSIONED,
-                parent_version=parent_version,
-                allow_destructive=allow_destructive,
-                allow_breaking=allow_breaking,
-                lease_seconds=lease_seconds,
-            )
-            results.append(summary)
-            parent_version = summary.version
-        return results
-
-    async def baseline(
-        self,
-        *,
-        version: str = "0000_baseline",
-        name: str = "baseline",
-    ) -> MigrationSummary:
-        """Adopt an existing schema (e.g. from `create_all()`) into the DB migration ledger."""
-        existing = await self._ledger.list_applied()
-        if existing:
-            raise HistoryDivergenceError(
-                f"Cannot baseline schema {self.schema!r}: already has {len(existing)} applied "
-                "migration(s)."
-            )
-        live = await self.introspect()
-        checksum = compute_checksum(version, name, ())
-        return await self._ledger.record_baseline(
-            version=version,
-            name=name,
-            checksum=checksum,
-            snapshot=live,
-        )
-
-    async def history(self) -> list[MigrationSummary]:
-        return await self._ledger.list_history()
-
-    async def steps(self, *, migration_id: int | None = None) -> list[StepSummary]:
-        return await self._ledger.list_steps(migration_id=migration_id)
-
-    async def events(self, *, migration_id: int | None = None) -> list[EventSummary]:
-        return await self._ledger.list_events(migration_id=migration_id)
+    live = await introspect_schema(pool, target_schema, type_tables=_type_table_specs(tables))
+    checksum = compute_checksum(version, name, ())
+    return await record_baseline(
+        pool,
+        target_schema=target_schema,
+        version=version,
+        name=name,
+        checksum=checksum,
+        snapshot=live,
+    )
