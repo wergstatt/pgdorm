@@ -11,22 +11,26 @@ from pgdorm._pgdorm import (
     RustTraceRecorder,
     RustTx,
 )
-from pgdorm.columns import Col
-from pgdorm.compile import PoolMode, compile_stage_batch, compile_statement
-from pgdorm.pipeline import Pipeline
-from pgdorm.queries import (
+from pgdorm.query import (
     Delete,
     Insert,
     InsertMany,
     InsertSubtype,
     Merge,
+    PoolMode,
     Select,
+    Sql,
     Statement,
     Update,
+    compile_create_partition,
+    compile_stage_batch,
+    compile_statement,
+    compile_type_table_seed,
+    render_template,
 )
-from pgdorm.sql import Sql, quote_ident, render_template
-from pgdorm.table import Table
-from pgdorm.trace import ExplainPlan, Trace
+from pgdorm.runtime._pipeline import Pipeline
+from pgdorm.runtime._trace import ExplainPlan, Trace
+from pgdorm.schema import Col, Table
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 RawQueryInput = str | Template | Sql
@@ -232,35 +236,10 @@ class Pool(_QueryExecutor):
             )
             executed.extend(stmts)
             if tbl.__pg_is_type_table__ and tbl.__pg_type_seeds__:
-                seed_sql = await self._seed_type_table(tbl)
+                seed_sql, compiled = compile_type_table_seed(tbl, search_path=self._search_path)
+                await self._rust.execute_compiled(compiled)
                 executed.append(seed_sql)
         return executed
-
-    async def _seed_type_table(self, tbl: type[Table]) -> str:
-        pk_name = f"{tbl.__pg_table__}_id"
-        pk_col = tbl.__pg_columns__[pk_name]
-        schema = tbl.__pg_schema__ or self._search_path
-        q_table = (
-            f"{quote_ident(schema)}.{quote_ident(tbl.__pg_table__)}"
-            if schema is not None
-            else quote_ident(tbl.__pg_table__)
-        )
-        vals: list[Any] = []
-        types: list[str] = []
-        row_placeholders: list[str] = []
-        for member, code_str in tbl.__pg_type_seeds__:
-            vals.extend((member, code_str))
-            types.extend((pk_col.pg_type, "text"))
-            row_placeholders.append(f"(${len(vals) - 1}, ${len(vals)})")
-        q_pk = quote_ident(pk_name)
-        sql = (
-            f'INSERT INTO {q_table} ({q_pk}, "code")\n'
-            f"VALUES {', '.join(row_placeholders)}\n"
-            f'ON CONFLICT ({q_pk}) DO UPDATE SET "code" = EXCLUDED."code"'
-        )
-        compiled = RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=False)
-        await self._rust.execute_compiled(compiled)
-        return sql
 
     async def create_partition(
         self,
@@ -270,24 +249,13 @@ class Pool(_QueryExecutor):
         for_values: str | None = None,
         default: bool = False,
     ) -> str:
-        schema = parent.__pg_schema__ or self._search_path
-        parent_ref = (
-            f"{quote_ident(schema)}.{quote_ident(parent.__pg_table__)}"
-            if schema is not None
-            else quote_ident(parent.__pg_table__)
+        sql = compile_create_partition(
+            parent,
+            name=name,
+            for_values=for_values,
+            default=default,
+            search_path=self._search_path,
         )
-        part_ref = (
-            f"{quote_ident(schema)}.{quote_ident(name)}"
-            if schema is not None
-            else quote_ident(name)
-        )
-        if default:
-            clause = "DEFAULT"
-        elif for_values is not None:
-            clause = f"FOR VALUES {for_values}"
-        else:
-            raise ValueError("create_partition requires either `for_values=...` or `default=True`")
-        sql = f"CREATE TABLE IF NOT EXISTS {part_ref} PARTITION OF {parent_ref} {clause}"
         await self._rust.execute_raw(sql)
         return sql
 

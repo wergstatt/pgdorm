@@ -34,7 +34,7 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
         let pg_epoch_dt = datetime_cls_bound
             .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
             .unbind();
-        let range_cls = py.import("pgdorm.table")?.getattr("Range")?.unbind();
+        let range_cls = py.import("pgdorm.schema")?.getattr("Range")?.unbind();
         let json_mod = py.import("json")?;
         let json_dumps = json_mod.getattr("dumps")?.unbind();
         let json_loads = json_mod.getattr("loads")?.unbind();

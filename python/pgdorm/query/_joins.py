@@ -1,10 +1,9 @@
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
-from pgdorm.columns import Col
-from pgdorm.expr import JoinKind
-from pgdorm.table import Table
-from pgdorm.types import ResolvedForeignKey
+from pgdorm.schema import Col, ResolvedForeignKey, Table
+
+JoinKind = Literal["inner", "left"]
 
 
 class JoinLintError(ValueError):

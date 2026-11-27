@@ -1,17 +1,39 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, cast, overload
+from typing import Any, Literal, cast, overload
 
-from pgdorm.columns import Col
-from pgdorm.expr import (
-    Expr,
-    JoinKind,
-    LockMode,
-    OrderSpec,
-    ReturningRef,
-)
-from pgdorm.joins import JoinSpec, resolve_join
-from pgdorm.table import Table
+from pgdorm.query._joins import JoinKind, JoinSpec, resolve_join
+from pgdorm.schema import Col, Expr, OrderSpec, Table, TableRef
+
+LockMode = Literal["update", "no_key_update", "share", "key_share"]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReturningRef:
+    kind: Literal["col", "old", "new", "merge_action"]
+    column: str
+
+
+def old(col: Col[Any]) -> ReturningRef:
+    return ReturningRef(kind="old", column=col.name)
+
+
+def new(col: Col[Any]) -> ReturningRef:
+    return ReturningRef(kind="new", column=col.name)
+
+
+def merge_action() -> ReturningRef:
+    return ReturningRef(kind="merge_action", column="")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CurrvalRef:
+    table: TableRef
+    column: str
+
+
+def currval(col: Col[int]) -> int:
+    return cast(int, CurrvalRef(table=col.owner, column=col.name))
 
 
 def _normalize_returning(

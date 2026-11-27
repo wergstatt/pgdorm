@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.table import Col, Range, Table
+from pgdorm.schema import Col, Range, Table
 
 
 def quote_ident(name: str) -> str:

@@ -2,11 +2,11 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.columns import Col
-from pgdorm.cti import compile_cti_insert, compile_insert_subtype
-from pgdorm.expr import CurrvalRef
-from pgdorm.joins import JoinLintError
-from pgdorm.queries import (
+from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
+from pgdorm.query._joins import JoinLintError
+from pgdorm.query._sql import quote_ident
+from pgdorm.query._statements import (
+    CurrvalRef,
     Delete,
     Insert,
     InsertMany,
@@ -17,8 +17,7 @@ from pgdorm.queries import (
     Update,
     insert_many,
 )
-from pgdorm.sql import quote_ident
-from pgdorm.table import Table
+from pgdorm.schema import Col, Table
 
 PoolMode = Literal["direct", "transaction"]
 
@@ -27,6 +26,57 @@ def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
     if tbl.__pg_temp_mode__ is not None:
         return "pg_temp"
     return tbl.__pg_schema__ or search_path
+
+
+def _qualify(schema: str | None, table: str) -> str:
+    if schema is not None:
+        return f"{quote_ident(schema)}.{quote_ident(table)}"
+    return quote_ident(table)
+
+
+def compile_type_table_seed(
+    tbl: type[Table],
+    *,
+    search_path: str | None = None,
+) -> tuple[str, RustCompiledQuery]:
+    pk_name = f"{tbl.__pg_table__}_id"
+    pk_col = tbl.__pg_columns__[pk_name]
+    schema = tbl.__pg_schema__ or search_path
+    q_table = _qualify(schema, tbl.__pg_table__)
+    vals: list[Any] = []
+    types: list[str] = []
+    row_placeholders: list[str] = []
+    for member, code_str in tbl.__pg_type_seeds__:
+        vals.extend((member, code_str))
+        types.extend((pk_col.pg_type, "text"))
+        row_placeholders.append(f"(${len(vals) - 1}, ${len(vals)})")
+    q_pk = quote_ident(pk_name)
+    sql = (
+        f'INSERT INTO {q_table} ({q_pk}, "code")\n'
+        f"VALUES {', '.join(row_placeholders)}\n"
+        f'ON CONFLICT ({q_pk}) DO UPDATE SET "code" = EXCLUDED."code"'
+    )
+    return sql, RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=False)
+
+
+def compile_create_partition(
+    parent: type[Table],
+    *,
+    name: str,
+    for_values: str | None = None,
+    default: bool = False,
+    search_path: str | None = None,
+) -> str:
+    schema = parent.__pg_schema__ or search_path
+    parent_ref = _qualify(schema, parent.__pg_table__)
+    part_ref = _qualify(schema, name)
+    if default:
+        clause = "DEFAULT"
+    elif for_values is not None:
+        clause = f"FOR VALUES {for_values}"
+    else:
+        raise ValueError("create_partition requires either `for_values=...` or `default=True`")
+    return f"CREATE TABLE IF NOT EXISTS {part_ref} PARTITION OF {parent_ref} {clause}"
 
 
 def compile_stage_batch[T: Table](
@@ -147,11 +197,7 @@ def compile_statement(
             val = getattr(inst, c.slot_name)
             if isinstance(val, CurrvalRef):
                 ref_schema = val.table.__pg_schema__ or search_path
-                rel = (
-                    f'"{ref_schema}"."{val.table.__pg_table__}"'
-                    if ref_schema is not None
-                    else f'"{val.table.__pg_table__}"'
-                )
+                rel = _qualify(ref_schema, val.table.__pg_table__)
                 ins_cols.append(c.name)
                 vals.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
                 types.append("__sql__")

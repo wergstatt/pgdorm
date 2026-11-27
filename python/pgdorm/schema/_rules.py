@@ -1,13 +1,34 @@
+import re
 from collections.abc import Callable, Mapping
 from enum import Enum
 from typing import Any
 from uuid import UUID
 
-from pgdorm.columns import Col
-from pgdorm.types import DiscriminatorSpec, ResolvedColType, SchemaLintError
+from pgdorm.schema._columns import Col
+from pgdorm.schema._types import (
+    Check,
+    DiscriminatorSpec,
+    ForeignKey,
+    PrimaryKey,
+    ResolvedCheck,
+    ResolvedColType,
+    ResolvedForeignKey,
+    ResolvedTemporal,
+    ResolvedUnique,
+    SchemaLintError,
+    SetNull,
+    TemporalPrimaryKey,
+    TemporalUnique,
+    Unique,
+)
 
 _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 _VALID_TYPE_TABLE_PK_TYPES = frozenset({"int2", "int4", "int8", "uuid"})
+
+
+def camel_to_snake(name: str) -> str:
+    s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 
 
 def format_sql_literal(value: Any, pg_type: str) -> str:
@@ -196,3 +217,92 @@ def validate_primary_key(cls: Any, columns: dict[str, Col[Any]], order: list[str
             f"Table {cls.__name__!r} ({cls.__pg_table__!r}) primary key must be named "
             f"{expected_pk!r}, got {pk_cols[0]!r} (or pass strict_pk=False)."
         )
+
+
+def resolve_constraints(
+    cls: Any,
+    columns: dict[str, Col[Any]],
+    order: list[str],
+    spec_id_to_name: dict[int, str],
+) -> None:
+    def _resolve_ref(ref: Any) -> str:
+        if isinstance(ref, str):
+            return ref
+        if isinstance(ref, Col):
+            return ref.name
+        if id(ref) in spec_id_to_name:
+            return spec_id_to_name[id(ref)]
+        raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+
+    resolved_fks: list[ResolvedForeignKey] = []
+    for col_name in order:
+        c = columns[col_name]
+        if c.fk is not None:
+            resolved_fks.append(
+                ResolvedForeignKey(
+                    columns=(c.name,),
+                    ref_schema=c.fk.ref_schema,
+                    ref_table=c.fk.ref_table,
+                    ref_columns=(c.fk.ref_column,),
+                    on_delete=c.fk.on_delete,
+                    auto_index=c.fk.auto_index,
+                )
+            )
+
+    resolved_uniques: list[ResolvedUnique] = []
+    resolved_temporal: list[ResolvedTemporal] = []
+    for constraint in cls.__dict__.get("__constraints__", ()):
+        if isinstance(constraint, PrimaryKey):
+            for ref in constraint.col_refs:
+                columns[_resolve_ref(ref)].primary_key = True
+        elif isinstance(constraint, Unique):
+            resolved_uniques.append(
+                ResolvedUnique(
+                    name=constraint.name,
+                    columns=tuple(_resolve_ref(r) for r in constraint.col_refs),
+                )
+            )
+        elif isinstance(constraint, Check):
+            cls.__pg_resolved_checks__.append(
+                ResolvedCheck(name=constraint.name, expr_sql=constraint.expr_sql)
+            )
+        elif isinstance(constraint, ForeignKey):
+            local_cols = tuple(_resolve_ref(r) for r in constraint.local_refs)
+            if not constraint.ref_cols:
+                raise ValueError("ForeignKey requires referenced columns")
+            if len(local_cols) != len(constraint.ref_cols):
+                raise ValueError("ForeignKey local and referenced column counts must match")
+            ref_owner = constraint.ref_cols[0].owner
+            ref_cols = tuple(c.name for c in constraint.ref_cols)
+            on_del: str | None
+            on_del_cols: tuple[str, ...] = ()
+            if isinstance(constraint.on_delete, SetNull):
+                on_del = "set_null"
+                on_del_cols = tuple(_resolve_ref(r) for r in constraint.on_delete.col_refs)
+            else:
+                on_del = constraint.on_delete
+            resolved_fks.append(
+                ResolvedForeignKey(
+                    name=constraint.name,
+                    columns=local_cols,
+                    ref_schema=ref_owner.__pg_schema__,
+                    ref_table=ref_owner.__pg_table__,
+                    ref_columns=ref_cols,
+                    on_delete=on_del,
+                    on_delete_columns=on_del_cols,
+                    auto_index=constraint.auto_index,
+                )
+            )
+        elif isinstance(constraint, (TemporalPrimaryKey, TemporalUnique)):
+            names = tuple(_resolve_ref(ref) for ref in constraint.col_refs)
+            resolved_temporal.append(
+                ResolvedTemporal(
+                    name=constraint.name,
+                    columns=names[:-1],
+                    range_column=names[-1],
+                    is_primary_key=isinstance(constraint, TemporalPrimaryKey),
+                )
+            )
+    cls.__pg_resolved_fks__ = tuple(resolved_fks)
+    cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
+    cls.__pg_resolved_temporal__ = tuple(resolved_temporal)

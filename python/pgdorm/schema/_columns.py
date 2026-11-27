@@ -1,22 +1,20 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Literal, overload
+from typing import Any, Literal, overload
 
 from pgdorm._pgdorm import RustExpr, new_uuidv7
-from pgdorm.expr import Expr, OrderSpec
-from pgdorm.types import (
+from pgdorm.schema._expr import Expr, OrderSpec
+from pgdorm.schema._types import (
     _UNSET,
     DiscriminatorSpec,
     ForeignKeySpec,
     GeneratedSpec,
     ReferentialAction,
     SchemaLintError,
+    TableRef,
     _FieldSpec,
 )
-
-if TYPE_CHECKING:
-    from pgdorm.table import Table
 
 
 class Col[T]:
@@ -44,7 +42,7 @@ class Col[T]:
         name: str,
         pg_type: str,
         nullable: bool,
-        owner: type[Table],
+        owner: TableRef,
         spec: _FieldSpec,
         enum_type: type[Enum] | None = None,
     ) -> None:

@@ -11,6 +11,12 @@ PKG_ROOT = REPO_ROOT / "python" / "pgdorm"
 TESTS_ROOT = REPO_ROOT / "tests"
 ALLOWED_TEST_PGDORM_IMPORTS = frozenset({"pgdorm", "pgdorm.testing"})
 
+# Strict bottom-up layer order for `python/pgdorm/`.
+# Cross-package imports must only point strictly downward to a subpackage's `__init__` facade.
+SUBPACKAGES = ("schema", "query", "runtime")
+PKG_LAYERS = ("_pgdorm", *SUBPACKAGES, "pgdorm", "testing")
+LAYER_RANK = {name: i for i, name in enumerate(PKG_LAYERS)}
+
 _SVG_CSS = """\
       .bg { fill: #f8fafc; }
       .panel { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
@@ -21,10 +27,15 @@ _SVG_CSS = """\
       .dag-facade { fill: #eef2ff; stroke: #4f46e5; stroke-width: 1.5; }
       .dag-rust { fill: #fef3c7; stroke: #d97706; stroke-width: 1.4; }
       .dag-lbl { font: 500 11px ui-monospace, Menlo, monospace; fill: #0f172a; }
-      .edge { fill: none; stroke: #cbd5e1; stroke-width: 1.15; }
+      .mod-node { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.1; }
+      .mod-lbl { font: 500 10px ui-monospace, Menlo, monospace; fill: #0f172a; }
+      .edge { fill: none; stroke: #94a3b8; stroke-width: 1.2; }
+      .edge-facade { fill: none; stroke: #a5b4fc; stroke-width: 1.1; stroke-dasharray: 4 3; }
+      .edge-local { fill: none; stroke: #94a3b8; stroke-width: 1.1; }
       .tcard { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1; }
       .tcard-hdr { fill: #334155; }
       .tcard-title { font: 600 11.5px ui-monospace, Menlo, monospace; fill: #f8fafc; }
+      .tcard-sub { font: 400 9.5px ui-monospace, Menlo, monospace; fill: #cbd5e1; }
       .tfile { font: 400 10.5px ui-monospace, Menlo, monospace; fill: #1e293b; }
       .tbadge { font: 700 8.5px -apple-system, BlinkMacSystemFont, sans-serif; }"""
 
@@ -41,49 +52,32 @@ def _package_of(mod: str) -> str:
     return mod.rsplit(".", 1)[0] if "." in mod else mod
 
 
-def _parse_imports(path: Path, *, include_type_checking: bool) -> list[str]:
+def _layer_of(mod: str) -> str:
+    if mod == "pgdorm":
+        return "pgdorm"
+    parts = mod.split(".")
+    if len(parts) >= 2 and parts[0] == "pgdorm":
+        return parts[1]
+    return mod
+
+
+def _parse_imports(path: Path) -> list[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: set[str] = set()
-
-    def _visit(stmts: list[ast.stmt]) -> None:
-        for node in stmts:
-            if isinstance(node, ast.If):
-                if (
-                    not include_type_checking
-                    and isinstance(node.test, ast.Name)
-                    and node.test.id == "TYPE_CHECKING"
-                ):
-                    continue
-                _visit(node.body)
-                _visit(node.orelse)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module)
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    found.add(alias.name)
-            elif isinstance(
-                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.With, ast.AsyncWith)
-            ):
-                _visit(node.body)
-            elif isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
-                _visit(node.body)
-                _visit(node.orelse)
-            elif isinstance(node, ast.Try):
-                _visit(node.body)
-                for h in node.handlers:
-                    _visit(h.body)
-                _visit(node.orelse)
-                _visit(node.finalbody)
-
-    _visit(tree.body)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            found.add(node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                found.add(alias.name)
     return sorted(found)
 
 
 def _collect_pkg_dag() -> dict[str, list[str]]:
     graph: dict[str, list[str]] = {}
-    for p in sorted(PKG_ROOT.glob("*.py")):
+    for p in sorted(PKG_ROOT.rglob("*.py")):
         mod = _module_name(p, PKG_ROOT, "pgdorm")
-        imps = [m for m in _parse_imports(p, include_type_checking=False) if m.startswith("pgdorm")]
+        imps = [m for m in _parse_imports(p) if m == "pgdorm" or m.startswith("pgdorm.")]
         graph[mod] = sorted(set(imps))
     return graph
 
@@ -93,7 +87,7 @@ def _collect_tests_graph() -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     pgdorm_refs: dict[str, list[str]] = {}
     for p in sorted(TESTS_ROOT.rglob("*.py")):
         mod = _module_name(p, TESTS_ROOT, "tests")
-        imps = _parse_imports(p, include_type_checking=True)
+        imps = _parse_imports(p)
         internal[mod] = sorted({m for m in imps if m.startswith("tests")})
         pgdorm_refs[mod] = sorted({m for m in imps if m == "pgdorm" or m.startswith("pgdorm.")})
     return internal, pgdorm_refs
@@ -144,18 +138,31 @@ def _rounded_top_path(x: int, y: int, w: int, h: int, r: int) -> str:
     )
 
 
+def _package_edges(pkg_dag: dict[str, list[str]]) -> dict[str, list[str]]:
+    edges: dict[str, set[str]] = {layer: set() for layer in PKG_LAYERS}
+    for mod, deps in pkg_dag.items():
+        src_layer = _layer_of(mod)
+        for dep in deps:
+            dst_layer = _layer_of(dep)
+            if src_layer != dst_layer:
+                edges.setdefault(src_layer, set()).add(dst_layer)
+    return {k: sorted(v, key=lambda n: LAYER_RANK.get(n, 99)) for k, v in edges.items()}
+
+
+def _subpackage_internal_dag(pkg_dag: dict[str, list[str]], subpkg: str) -> dict[str, list[str]]:
+    prefix = f"pgdorm.{subpkg}."
+    return {
+        mod.removeprefix(prefix): [d.removeprefix(prefix) for d in deps if d.startswith(prefix)]
+        for mod, deps in sorted(pkg_dag.items())
+        if mod.startswith(prefix)
+    }
+
+
 def _render_imports_svg(
     pkg_dag: dict[str, list[str]],
     tests_internal: dict[str, list[str]],
 ) -> str:
-    layers = _compute_dag_layers(pkg_dag)
-    node_w, node_h = 112, 28
-    col_gap, row_gap = 46, 12
     pad = 24
-    max_rows = max(len(layer) for layer in layers)
-    p1_w = pad * 2 + len(layers) * node_w + (len(layers) - 1) * col_gap
-    p1_h = 44 + max_rows * node_h + max(0, max_rows - 1) * row_gap + 20
-
     groups: dict[str, list[str]] = {}
     for mod in sorted(tests_internal):
         groups.setdefault(_package_of(mod), []).append(mod)
@@ -165,10 +172,18 @@ def _render_imports_svg(
     row_hs = [
         max(card_heights[i : i + cols_per_row]) for i in range(0, len(group_keys), cols_per_row)
     ]
-    p2_w = pad * 2 + cols_per_row * card_w + (cols_per_row - 1) * card_gap_x
-    p2_h = 44 + sum(row_hs) + max(0, len(row_hs) - 1) * card_gap_y + 20
+    total_w = pad * 2 + cols_per_row * card_w + (cols_per_row - 1) * card_gap_x
+    pw = total_w - pad * 2
 
-    total_w = max(p1_w, p2_w)
+    # Compute Panel 1 geometry: top Package Spine + 3 side-by-side Subpackage Cards.
+    sub_dags = {s: _subpackage_internal_dag(pkg_dag, s) for s in SUBPACKAGES}
+    sub_layers = {s: _compute_dag_layers(sub_dags[s]) for s in SUBPACKAGES}
+    max_sub_depth = max(len(ls) for ls in sub_layers.values())
+    mod_h, mod_gap_y = 24, 16
+    sub_card_h = 26 + 16 + max_sub_depth * mod_h + max(0, max_sub_depth - 1) * mod_gap_y + 16
+    spine_h = 158
+    p1_h = 32 + spine_h + sub_card_h + 20
+    p2_h = 44 + sum(row_hs) + max(0, len(row_hs) - 1) * card_gap_y + 20
     total_h = pad + p1_h + 24 + p2_h + pad
 
     lines = [
@@ -180,6 +195,10 @@ def _render_imports_svg(
         'markerWidth="6" markerHeight="6" orient="auto">',
         '      <path d="M 0 1 L 7 4 L 0 7 z" fill="#94a3b8"/>',
         "    </marker>",
+        '    <marker id="arr-f" viewBox="0 0 8 8" refX="7" refY="4" '
+        'markerWidth="5.5" markerHeight="5.5" orient="auto">',
+        '      <path d="M 0 1 L 7 4 L 0 7 z" fill="#a5b4fc"/>',
+        "    </marker>",
         "    <style>",
         _SVG_CSS,
         "    </style>",
@@ -187,59 +206,172 @@ def _render_imports_svg(
         f'  <rect class="bg" x="0" y="0" width="{total_w}" height="{total_h}" rx="12"/>',
     ]
 
-    # Panel 1: python/pgdorm runtime DAG
+    # Panel 1: python/pgdorm Layered Subpackage Architecture
     y1 = pad
-    pw = total_w - pad * 2
     p1_hdr = _rounded_top_path(pad, y1, pw, 32, 10)
+    pkg_edges = _package_edges(pkg_dag)
+    non_facade_edges = sum(len(v) for k, v in pkg_edges.items() if k != "pgdorm")
     lines.extend(
         [
             f'  <rect class="panel" x="{pad}" y="{y1}" width="{pw}" height="{p1_h}" rx="10"/>',
             f'  <path class="panel-hdr" d="{p1_hdr}"/>',
             f'  <text class="panel-title" x="{pad + 14}" y="{y1 + 17}" '
-            'dominant-baseline="central">python/pgdorm — Runtime Import DAG (0 cycles)</text>',
+            'dominant-baseline="central">'
+            "python/pgdorm — Layered Subpackages (facade-only · 0 cycles)</text>",
             f'  <text class="panel-sub" x="{pad + pw - 14}" y="{y1 + 17}" text-anchor="end" '
-            f'dominant-baseline="central">{len(layers)} layers · leaf → facade</text>',
+            f'dominant-baseline="central">'
+            f"{len(SUBPACKAGES)} subpackages · {non_facade_edges} layer edges · "
+            f"{len(pkg_dag)} modules</text>",
         ]
     )
 
-    pos: dict[str, tuple[int, int]] = {}
-    dag_x0 = pad + (pw - (len(layers) * node_w + (len(layers) - 1) * col_gap)) // 2
-    for li, layer in enumerate(layers):
-        lx = dag_x0 + li * (node_w + col_gap)
-        layer_h = len(layer) * node_h + max(0, len(layer) - 1) * row_gap
-        ly0 = y1 + 42 + ((p1_h - 54) - layer_h) // 2
-        for ri, mod in enumerate(layer):
-            pos[mod] = (lx, ly0 + ri * (node_h + row_gap))
+    # Strip A: 6-node Package Spine (left = leaf Rust core, right = public testing harness)
+    spine_w, spine_bh, spine_gap = 112, 28, 42
+    spine_total_w = len(PKG_LAYERS) * spine_w + (len(PKG_LAYERS) - 1) * spine_gap
+    spine_x0 = pad + (pw - spine_total_w) // 2
+    spine_y = y1 + 32 + 64
+    spine_pos: dict[str, tuple[int, int]] = {}
+    for idx, layer in enumerate(PKG_LAYERS):
+        spine_pos[layer] = (spine_x0 + idx * (spine_w + spine_gap), spine_y)
 
-    for mod, deps in sorted(pkg_dag.items()):
-        x_src, y_src = pos[mod]
-        for dep in deps:
-            if dep not in pos:
-                continue
-            x_dst, y_dst = pos[dep]
-            sx, sy = x_src, y_src + node_h // 2
-            tx, ty = x_dst + node_w, y_dst + node_h // 2
-            mid = (sx + tx) // 2
-            lines.append(
-                f'  <path class="edge" d="M {sx} {sy} C {mid} {sy}, {mid} {ty}, {tx} {ty}" '
-                'marker-end="url(#arr)"/>'
-            )
+    # Draw inter-package arrows: adjacent straight, core skips arc above, facade skips arc below
+    for src, dsts in pkg_edges.items():
+        si = LAYER_RANK[src]
+        sx0, sy0 = spine_pos[src]
+        for dst in dsts:
+            di = LAYER_RANK[dst]
+            dx0, _ = spine_pos[dst]
+            span = abs(si - di)
+            if span == 1:
+                x1, y_mid = sx0, sy0 + spine_bh // 2
+                x2 = dx0 + spine_w
+                lines.append(
+                    f'  <path class="edge" d="M {x1} {y_mid} L {x2} {y_mid}" '
+                    'marker-end="url(#arr)"/>'
+                )
+            elif src == "pgdorm":
+                # Public facade fan-out arches neatly below the spine.
+                x1 = sx0 + spine_w // 2 - (span - 2) * 8
+                x2 = dx0 + spine_w // 2 + 8
+                y_bot = sy0 + spine_bh
+                cy = y_bot + 16 + span * 10
+                lines.append(
+                    f'  <path class="edge-facade" d="M {x1} {y_bot} C {x1} {cy}, '
+                    f'{x2} {cy}, {x2} {y_bot}" marker-end="url(#arr-f)"/>'
+                )
+            else:
+                x1 = sx0 + spine_w // 2 - (span - 2) * 8
+                x2 = dx0 + spine_w // 2 + (si - 1) * 6
+                y_top = sy0
+                cy = y_top - (16 + span * 10)
+                lines.append(
+                    f'  <path class="edge" d="M {x1} {y_top} C {x1} {cy}, '
+                    f'{x2} {cy}, {x2} {y_top}" marker-end="url(#arr)"/>'
+                )
 
-    for mod, (nx, ny) in sorted(pos.items()):
-        short = "pgdorm" if mod == "pgdorm" else mod.removeprefix("pgdorm.")
+    for layer in PKG_LAYERS:
+        nx, ny = spine_pos[layer]
         cls_name = (
             "dag-rust"
-            if short == "_pgdorm"
-            else ("dag-facade" if short in ("pgdorm", "testing") else "dag-node")
+            if layer == "_pgdorm"
+            else ("dag-facade" if layer in ("pgdorm", "testing") else "dag-node")
         )
         lines.append(
             f'  <rect class="{cls_name}" x="{nx}" y="{ny}" '
-            f'width="{node_w}" height="{node_h}" rx="6"/>'
+            f'width="{spine_w}" height="{spine_bh}" rx="6"/>'
         )
         lines.append(
-            f'  <text class="dag-lbl" x="{nx + node_w // 2}" y="{ny + node_h // 2}" '
-            f'text-anchor="middle" dominant-baseline="central">{escape(short)}</text>'
+            f'  <text class="dag-lbl" x="{nx + spine_w // 2}" y="{ny + spine_bh // 2}" '
+            f'text-anchor="middle" dominant-baseline="central">{escape(layer)}</text>'
         )
+
+    # Strip B: 3 Subpackage Cards showing internal `_*.py` sibling DAGs (top = high, bottom = leaf)
+    sub_gap = 18
+    sub_card_w = (pw - 32 - sub_gap * (len(SUBPACKAGES) - 1)) // len(SUBPACKAGES)
+    sub_x0 = pad + 16
+    sub_y0 = y1 + 32 + spine_h
+    for si, subpkg in enumerate(SUBPACKAGES):
+        cx = sub_x0 + si * (sub_card_w + sub_gap)
+        cy = sub_y0
+        sd = sub_dags[subpkg]
+        layers = list(reversed(sub_layers[subpkg]))  # high at top -> leaf at bottom
+        n_edges = sum(len(v) for v in sd.values())
+        hdr = _rounded_top_path(cx, cy, sub_card_w, 26, 7)
+        lines.extend(
+            [
+                f'  <rect class="tcard" x="{cx}" y="{cy}" '
+                f'width="{sub_card_w}" height="{sub_card_h}" rx="7"/>',
+                f'  <path class="tcard-hdr" d="{hdr}"/>',
+                f'  <text class="tcard-title" x="{cx + 10}" y="{cy + 14}" '
+                f'dominant-baseline="central">pgdorm.{escape(subpkg)}/</text>',
+                f'  <text class="tcard-sub" x="{cx + sub_card_w - 10}" y="{cy + 14}" '
+                f'text-anchor="end" dominant-baseline="central">'
+                f"{len(sd)} files · {n_edges} edges</text>",
+            ]
+        )
+
+        mod_w = 104
+        mod_gap_x = 18
+        inner_h = len(layers) * mod_h + max(0, len(layers) - 1) * mod_gap_y
+        start_y = cy + 26 + ((sub_card_h - 26) - inner_h) // 2
+        mpos: dict[str, tuple[int, int]] = {}
+        mlayer: dict[str, int] = {}
+        for li, row in enumerate(layers):
+            row_w = len(row) * mod_w + max(0, len(row) - 1) * mod_gap_x
+            rx0 = cx + (sub_card_w - row_w) // 2
+            ry = start_y + li * (mod_h + mod_gap_y)
+            for ri, m in enumerate(row):
+                mpos[m] = (rx0 + ri * (mod_w + mod_gap_x), ry)
+                mlayer[m] = li
+
+        skip_idx = 0
+        for src, dsts in sorted(sd.items()):
+            sx, sy = mpos[src]
+            for dst in dsts:
+                if dst not in mpos:
+                    continue
+                dx, dy = mpos[dst]
+                row_span = mlayer[dst] - mlayer[src]
+                if row_span == 1:
+                    x1, y_s = sx + mod_w // 2, sy + mod_h
+                    x2, y_d = dx + mod_w // 2, dy
+                    ym = (y_s + y_d) // 2
+                    lines.append(
+                        f'  <path class="edge-local" d="M {x1} {y_s} C {x1} {ym}, '
+                        f'{x2} {ym}, {x2} {y_d}" marker-end="url(#arr)"/>'
+                    )
+                else:
+                    # Route multi-row internal edges along the side nearest the target box
+                    # so curves never cross behind sibling boxes on the same row.
+                    card_mid = cx + sub_card_w // 2
+                    dst_mid = dx + mod_w // 2
+                    if dst_mid < card_mid - 10:
+                        side = -1
+                    elif dst_mid > card_mid + 10:
+                        side = 1
+                    else:
+                        side = -1 if skip_idx % 2 == 0 else 1
+                    gutter_off = 12 + (skip_idx // 2) * 8
+                    skip_idx += 1
+                    x1 = sx if side < 0 else sx + mod_w
+                    x2 = dx if side < 0 else dx + mod_w
+                    gx = (cx + 28 - gutter_off) if side < 0 else (cx + sub_card_w - 28 + gutter_off)
+                    gx = max(cx + 8, min(cx + sub_card_w - 8, gx))
+                    lines.append(
+                        f'  <path class="edge-local" d="M {x1} {sy + mod_h // 2} '
+                        f"C {gx} {sy + mod_h // 2}, {gx} {dy + mod_h // 2}, "
+                        f'{x2} {dy + mod_h // 2}" marker-end="url(#arr)"/>'
+                    )
+
+        for m, (mx, my) in sorted(mpos.items()):
+            lines.append(
+                f'  <rect class="mod-node" x="{mx}" y="{my}" '
+                f'width="{mod_w}" height="{mod_h}" rx="5"/>'
+            )
+            lines.append(
+                f'  <text class="mod-lbl" x="{mx + mod_w // 2}" y="{my + mod_h // 2}" '
+                f'text-anchor="middle" dominant-baseline="central">{escape(m)}</text>'
+            )
 
     # Panel 2: tests/ strict directory tree
     y2 = y1 + p1_h + 24
@@ -326,13 +458,19 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "",
         "### Enforced AST Invariants ([test_architecture.py](./test_architecture.py))",
         "",
-        "1. **Acyclic runtime core (`python/pgdorm/`)**: Runtime imports (excluding "
-        "`if TYPE_CHECKING:`) form a strict DAG with zero circular dependencies.",
-        "2. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — "
+        "1. **Acyclic core (`python/pgdorm/`)**: Zero circular imports and zero "
+        "`if TYPE_CHECKING:` escape hatches anywhere in `python/pgdorm/`.",
+        "2. **Strict layered subpackages (`_pgdorm` ← `schema` ← `query` ← `runtime` ← `pgdorm` ← "
+        "`testing`)**: Cross-package imports must flow strictly downward through each subpackage's "
+        "`__init__.py` facade; internal implementation files are `_`-prefixed and private to their "
+        "own subpackage.",
+        "3. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — "
         "never private `pgdorm.*` internals.",
-        "3. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import "
+        "4. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import "
         "siblings in its own directory or strict ancestor helpers (e.g. `tests/conftest.py`) — "
         "never sideways across unrelated test branches.",
+        "5. **Immutable slotted records**: Every `@dataclass` in `python/pgdorm/` enforces "
+        "`frozen=True, kw_only=True, slots=True`.",
         "",
         "## Executable Scenarios",
         "",
@@ -369,15 +507,91 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
     return "\n".join(lines)
 
 
-def test_pgdorm_runtime_imports_are_acyclic() -> None:
+def test_pgdorm_imports_are_acyclic_and_have_no_type_checking_blocks() -> None:
     dag = _collect_pkg_dag()
     cycles = _find_cycles(dag)
-    assert not cycles, f"Circular runtime imports detected in python/pgdorm: {cycles}"
+    assert not cycles, f"Circular imports detected in python/pgdorm: {cycles}"
+
+    tc_hits: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.If) and (
+                (isinstance(node.test, ast.Name) and node.test.id == "TYPE_CHECKING")
+                or (isinstance(node.test, ast.Attribute) and node.test.attr == "TYPE_CHECKING")
+            ):
+                tc_hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno}")
+    assert not tc_hits, f"`if TYPE_CHECKING:` blocks are forbidden in python/pgdorm/: {tc_hits}"
+
+
+def test_pgdorm_layered_subpackage_boundaries() -> None:
+    dag = _collect_pkg_dag()
+    violations: list[str] = []
+
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        rel = p.relative_to(PKG_ROOT)
+        if (
+            len(rel.parts) == 2
+            and rel.parts[0] in SUBPACKAGES
+            and rel.name != "__init__.py"
+            and not rel.stem.startswith("_")
+        ):
+            violations.append(
+                f"{rel}: internal subpackage modules must be `_`-prefixed "
+                f"(use `_{rel.name}` and re-export via `{rel.parts[0]}/__init__.py`)"
+            )
+
+    for mod, deps in sorted(dag.items()):
+        src_layer = _layer_of(mod)
+        if src_layer not in LAYER_RANK:
+            violations.append(f"Unexpected top-level module/layer: {mod}")
+            continue
+        for dep in deps:
+            dst_layer = _layer_of(dep)
+            if dst_layer not in LAYER_RANK:
+                violations.append(f"{mod} -> {dep}: unknown target layer {dst_layer!r}")
+                continue
+
+            if src_layer == "testing":
+                if dep != "pgdorm":
+                    violations.append(f"{mod} -> {dep}: pgdorm.testing may only import `pgdorm`")
+                continue
+
+            if src_layer == "pgdorm":
+                allowed_facades = {f"pgdorm.{x}" for x in ("_pgdorm", *SUBPACKAGES)}
+                if dep not in allowed_facades:
+                    violations.append(
+                        f"{mod} -> {dep}: top-level facade may only import subpackage facades"
+                    )
+                continue
+
+            if src_layer == dst_layer:
+                # Siblings inside the same subpackage may import each other directly;
+                # never import own `__init__` from a private sibling (avoids cycles).
+                if mod != f"pgdorm.{src_layer}" and dep == f"pgdorm.{src_layer}":
+                    violations.append(
+                        f"{mod} -> {dep}: internal module must not import its own package facade"
+                    )
+                continue
+
+            if LAYER_RANK[dst_layer] >= LAYER_RANK[src_layer]:
+                violations.append(
+                    f"{mod} -> {dep}: upward/sideways layer import "
+                    f"({src_layer} -> {dst_layer}; order is {' < '.join(PKG_LAYERS)})"
+                )
+            elif dep != f"pgdorm.{dst_layer}":
+                violations.append(
+                    f"{mod} -> {dep}: cross-package import must use facade `pgdorm.{dst_layer}`"
+                )
+
+    assert not violations, "Subpackage boundary violations in python/pgdorm:\n  " + "\n  ".join(
+        violations
+    )
 
 
 def test_pgdorm_dataclasses_are_frozen_kw_only_and_slotted() -> None:
     violations: list[str] = []
-    for p in sorted(PKG_ROOT.glob("*.py")):
+    for p in sorted(PKG_ROOT.rglob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         for node in ast.walk(tree):
             if not isinstance(node, ast.ClassDef):
@@ -400,7 +614,7 @@ def test_pgdorm_dataclasses_are_frozen_kw_only_and_slotted() -> None:
                 )
                 missing = [k for k in ("frozen", "kw_only", "slots") if not kws.get(k, False)]
                 if missing:
-                    violations.append(f"{p.name}:{node.name} missing {missing}")
+                    violations.append(f"{p.relative_to(PKG_ROOT)}:{node.name} missing {missing}")
     assert not violations, (
         "All pgdorm dataclasses must set frozen=True, kw_only=True, slots=True:\n"
         + "\n".join(violations)
