@@ -63,7 +63,6 @@ class _TypeModifier(Protocol):
 class _PgTypeHint:
     pg_type: str
     explicit_int_width: bool = False
-    replaces_base: bool = False
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         return ResolvedColType(
@@ -82,7 +81,7 @@ Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
 Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
 
-type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb", replaces_base=True)]
+type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -396,9 +395,6 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
                 metadata.extend(get_args(meta)[1:])
             else:
                 metadata.append(meta)
-        for meta in metadata:
-            if isinstance(meta, _PgTypeHint) and meta.replaces_base:
-                return ResolvedColType(pg_type=meta.pg_type, nullable=False, py_type=base)
         resolved = resolve_pg_type(base, col_origin=col_origin)
         for meta in metadata:
             if isinstance(meta, _TypeModifier):

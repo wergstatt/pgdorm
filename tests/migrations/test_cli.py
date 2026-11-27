@@ -56,7 +56,7 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert rc == 0, err
     assert "M_0001_CLI_INIT = pg.Migration(" in out
 
-    # 3. Sync via CLI (writes to fixed `_pgdorm` schema + links CliInvocationMigration)
+    # 3. Sync via CLI in human-readable mode first on a second check, plus JSON sync
     rc, out, err = await _invoke(capsys, *common, "--json", "sync", "--name", "cli_init")
     assert rc == 0, err
     assert json.loads(out)["status"] == "APPLIED"
@@ -237,6 +237,20 @@ async def test_cli_baseline_upgrade_and_config_guards(
     rc, out, err = await _invoke(capsys, *base_args, "upgrade")
     assert rc == 0, err
     assert "Applied 0 migration(s)." in out
+
+    # Human-readable `plan` with hazards, human-readable `sync` blocked by UnsafeMigrationError,
+    # and human-readable `sync` applying with `--allow-destructive`
+    rc, out, err = await _invoke(capsys, *base_args, "plan")
+    assert rc == 0, err
+    assert "HAZARD [" in out
+
+    rc, _, err = await _invoke(capsys, *base_args, "sync", "--allow-drift")
+    assert rc == 1
+    assert "MigrationError:" in err
+
+    rc, out, err = await _invoke(capsys, *base_args, "sync", "--allow-drift", "--allow-destructive")
+    assert rc == 0, err
+    assert "Synced " in out
 
     # Verify `--dsn=...` equals-form redaction in audit trail
     entries = await pg.cli_audit_log(pg_db)
