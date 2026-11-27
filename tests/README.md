@@ -32,8 +32,10 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `relations/composite` | [schema.py](./relations/composite/schema.py) | [test_composite.py](./relations/composite/test_composite.py) | [typecheck.py](./relations/composite/typecheck.py) | [README.md](./relations/composite/README.md) |
 | `relations/links` | [schema.py](./relations/links/schema.py) | [test_links.py](./relations/links/test_links.py) | — | [README.md](./relations/links/README.md) |
 | `sql/analytics` | [schema.py](./sql/analytics/schema.py) | [test_analytics.py](./sql/analytics/test_analytics.py) | [typecheck.py](./sql/analytics/typecheck.py) | [README.md](./sql/analytics/README.md) |
+| `sql/graph` | [schema.py](./sql/graph/schema.py) | [test_graph.py](./sql/graph/test_graph.py) | [typecheck.py](./sql/graph/typecheck.py) | [README.md](./sql/graph/README.md) |
+| `sql/listen` | [schema.py](./sql/listen/schema.py) | [test_listen.py](./sql/listen/test_listen.py) | — | [README.md](./sql/listen/README.md) |
 | `staging` | [schema.py](./staging/schema.py) | [test_staging.py](./staging/test_staging.py) | [typecheck.py](./staging/typecheck.py) | [README.md](./staging/README.md) |
 | `telemetry` | [schema.py](./telemetry/schema.py) | [test_telemetry.py](./telemetry/test_telemetry.py) | [typecheck.py](./telemetry/typecheck.py) | [README.md](./telemetry/README.md) |
 | `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
 
-> Verified automatically by `pytest --check-readmes` (49 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (54 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.

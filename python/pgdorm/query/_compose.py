@@ -1,0 +1,228 @@
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, Literal
+
+from pgdorm._pgdorm import RustExpr
+from pgdorm.query._sql import Sql
+from pgdorm.query._statements import Select
+from pgdorm.schema import Col, Expr, OrderSpec, Table
+
+SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CteRef:
+    """Typed column handle for referencing a CTE inside its recursive step or outer SELECT."""
+
+    name: str
+
+    def col(self, col_name: str) -> Expr:
+        return Expr(RustExpr.column(col_name, self.name), alias=col_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Cte:
+    name: str
+    columns: tuple[str, ...] = ()
+    recursive: bool = False
+    materialized: bool | None = None
+    base: Select[Any] | Sql
+    recursive_step: tuple[bool, Select[Any] | Sql] | None = None
+    search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
+    cycle: tuple[tuple[str, ...], str, str] | None = None
+
+    def col(self, col_name: str) -> Expr:
+        return Expr(RustExpr.column(col_name, self.name), alias=col_name)
+
+
+def _ensure_select_only(query: Any, fn_name: str) -> Select[Any] | Sql:
+    if isinstance(query, (Select, Sql)):
+        return query
+    raise TypeError(
+        f"{fn_name} only supports SELECT queries (got {type(query).__name__}); "
+        "use tx.pipeline() + pg_temp staging tables for multi-statement writes so every "
+        "DML keeps its own pg_stat_statements shape and avoids writable-CTE snapshot surprises."
+    )
+
+
+def cte(
+    name: str,
+    query: Select[Any] | Sql,
+    *,
+    materialized: bool | None = None,
+    columns: Sequence[str] = (),
+) -> Cte:
+    """Declare a SELECT-only Common Table Expression (`WITH ... AS (...)`)."""
+    checked = _ensure_select_only(query, "pg.cte()")
+    return Cte(
+        name=name,
+        columns=tuple(columns),
+        recursive=False,
+        materialized=materialized,
+        base=checked,
+    )
+
+
+def recursive_cte(
+    name: str,
+    base: Select[Any] | Sql,
+    step: Callable[[CteRef], Select[Any] | Sql],
+    *,
+    union_all: bool = True,
+    columns: Sequence[str] = (),
+    search: tuple[Literal["depth", "breadth"], Sequence[str], str] | None = None,
+    cycle: tuple[Sequence[str], str, str] | None = None,
+) -> Cte:
+    """Declare a SELECT-only `WITH RECURSIVE` CTE with optional PG 14 `SEARCH` / `CYCLE`."""
+    checked_base = _ensure_select_only(base, "pg.recursive_cte(base=...)")
+    ref = CteRef(name=name)
+    checked_step = _ensure_select_only(step(ref), "pg.recursive_cte(step=...)")
+    norm_search = (search[0], tuple(search[1]), search[2]) if search is not None else None
+    norm_cycle = (tuple(cycle[0]), cycle[1], cycle[2]) if cycle is not None else None
+    return Cte(
+        name=name,
+        columns=tuple(columns),
+        recursive=True,
+        base=checked_base,
+        recursive_step=(union_all, checked_step),
+        search=norm_search,
+        cycle=norm_cycle,
+    )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetOp:
+    _op: SetOpKind
+    _left: Select[Any] | SetOp
+    _right: Select[Any] | SetOp
+    _order_by: tuple[OrderSpec, ...] = ()
+    _limit: int | None = None
+    _tag: str | None = None
+    _hydrate_table: bool = False
+
+    def order_by(self, *specs: OrderSpec) -> SetOp:
+        return replace(self, _order_by=(*self._order_by, *specs))
+
+    def limit(self, n: int) -> SetOp:
+        return replace(self, _limit=n)
+
+    def tag(self, op_name: str) -> SetOp:
+        return replace(self, _tag=op_name)
+
+    def union(self, other: Select[Any] | SetOp) -> SetOp:
+        return SetOp(_op="union", _left=self, _right=other)
+
+    def union_all(self, other: Select[Any] | SetOp) -> SetOp:
+        return SetOp(_op="union_all", _left=self, _right=other)
+
+    def intersect(self, other: Select[Any] | SetOp) -> SetOp:
+        return SetOp(_op="intersect", _left=self, _right=other)
+
+    def except_(self, other: Select[Any] | SetOp) -> SetOp:
+        return SetOp(_op="except", _left=self, _right=other)
+
+
+def union(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+    return SetOp(_op="union", _left=left, _right=right)
+
+
+def union_all(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+    return SetOp(_op="union_all", _left=left, _right=right)
+
+
+def intersect(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+    return SetOp(_op="intersect", _left=left, _right=right)
+
+
+def except_(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+    return SetOp(_op="except", _left=left, _right=right)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WithQuery:
+    _ctes: tuple[Cte, ...]
+    _main: Select[Any] | SetOp | Sql
+    _tag: str | None = None
+    _hydrate_table: bool = False
+
+    def tag(self, op_name: str) -> WithQuery:
+        return replace(self, _tag=op_name)
+
+
+def with_(*ctes: Cte, query: Select[Any] | SetOp | Sql) -> WithQuery:
+    """Attach one or more SELECT-only CTEs to a main SELECT / SetOp / Sql query."""
+    if not ctes:
+        raise ValueError("pg.with_(...) requires at least one CTE")
+    if not isinstance(query, (Select, SetOp, Sql)):
+        raise TypeError("pg.with_(..., query=...) only accepts SELECT/SetOp/Sql queries")
+    return WithQuery(_ctes=tuple(ctes), _main=query)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LateralJsonb:
+    """1-query `LEFT JOIN LATERAL` JSONB aggregation with 50-field chunking (`||`)."""
+
+    _parent: type[Table]
+    _child: type[Table]
+    _parent_key: Col[Any]
+    _child_fk: Col[Any]
+    _parent_cols: tuple[Col[Any], ...]
+    _json_fields: tuple[tuple[str, str], ...]
+    _alias: str
+    _filter: Expr | None = None
+    _order_by: tuple[OrderSpec, ...] = ()
+    _child_order_by: tuple[OrderSpec, ...] = ()
+    _limit: int | None = None
+    _tag: str | None = None
+    _hydrate_table: bool = False
+
+    def where(self, predicate: Expr) -> LateralJsonb:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    def order_by(self, *specs: OrderSpec) -> LateralJsonb:
+        return replace(self, _order_by=(*self._order_by, *specs))
+
+    def limit(self, n: int) -> LateralJsonb:
+        return replace(self, _limit=n)
+
+    def tag(self, op_name: str) -> LateralJsonb:
+        return replace(self, _tag=op_name)
+
+
+def lateral_jsonb(
+    parent: type[Table],
+    child: type[Table],
+    *,
+    on: tuple[Col[Any], Col[Any]],
+    fields: Sequence[Col[Any] | tuple[str, str]],
+    alias: str,
+    parent_cols: Sequence[Col[Any]] | None = None,
+    child_order_by: Sequence[OrderSpec] = (),
+) -> LateralJsonb:
+    """Build a 1-query `LEFT JOIN LATERAL` JSONB array load (auto-chunked at 50 fields)."""
+    parent_key, child_fk = on
+    pcols = (
+        tuple(parent_cols)
+        if parent_cols is not None
+        else tuple(parent.__pg_columns__[n] for n in parent.__pg_column_order__)
+    )
+    field_pairs: list[tuple[str, str]] = []
+    for item in fields:
+        match item:
+            case Col():
+                field_pairs.append((item.name, item.name))
+            case (str() as key, str() as col_name):
+                field_pairs.append((key, col_name))
+            case _:
+                raise TypeError(f"Invalid lateral_jsonb field spec: {item!r}")
+    return LateralJsonb(
+        _parent=parent,
+        _child=child,
+        _parent_key=parent_key,
+        _child_fk=child_fk,
+        _parent_cols=pcols,
+        _json_fields=tuple(field_pairs),
+        _alias=alias,
+        _child_order_by=tuple(child_order_by),
+    )

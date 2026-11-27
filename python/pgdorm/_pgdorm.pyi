@@ -163,6 +163,40 @@ class RustCompiledQuery:
         returning: Sequence[tuple[str, str]],
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_set_op(
+        op: str,
+        left: RustCompiledQuery,
+        right: RustCompiledQuery,
+        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        limit: int | None = None,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_with_ctes(
+        ctes: list[
+            tuple[
+                str,
+                list[str],
+                bool,
+                bool | None,
+                RustCompiledQuery,
+                tuple[bool, RustCompiledQuery] | None,
+                tuple[str, list[str], str] | None,
+                tuple[list[str], str, str] | None,
+            ]
+        ],
+        main: RustCompiledQuery,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def format_chunked_jsonb_object(table_alias: str, fields: list[tuple[str, str]]) -> str: ...
+
+class RustListener:
+    def recv(self, timeout_ms: int | None = None) -> Awaitable[tuple[int, str, str] | None]: ...
+    def listen(self, channel: str) -> Awaitable[None]: ...
+    def unlisten(self, channel: str) -> Awaitable[None]: ...
+    def close(self) -> Awaitable[None]: ...
 
 class ArrowStream:
     @property
@@ -238,6 +272,7 @@ class RustPool:
         buffers: bool = False,
     ) -> Awaitable[str]: ...
     def query_raw(self, sql: str) -> Awaitable[tuple[list[tuple[Any, ...]], int]]: ...
+    def listen(self, channels: list[str]) -> Awaitable[RustListener]: ...
     def begin(
         self,
         isolation: str | None = None,

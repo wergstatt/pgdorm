@@ -59,6 +59,20 @@ impl SqlWriter {
         self.sql.push_str(self.itoa_buf.format(self.params.len()));
     }
 
+    pub(crate) fn param_count(&self) -> usize {
+        self.params.len()
+    }
+
+    pub(crate) fn push_placeholder_num(&mut self, num: usize) {
+        self.sql.push('$');
+        self.sql.push_str(self.itoa_buf.format(num));
+    }
+
+    pub(crate) fn push_raw_param(&mut self, value: Value, pg_type: PgType) {
+        self.params.push(value);
+        self.param_types.push(pg_type);
+    }
+
     pub(crate) fn write_returning(&mut self, returning: &[ReturningItem]) {
         if returning.is_empty() {
             return;

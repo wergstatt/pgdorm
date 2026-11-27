@@ -1,0 +1,211 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.testing import (
+    PgContainerInfo,
+    SpecRecord,
+    TestDB,
+    render_scenario_readme,
+    write_or_check_readme,
+)
+from tests.sql.graph.schema import BudgetItem, OrgNode, Project
+
+
+async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    request: pytest.FixtureRequest,
+) -> None:
+    await pg_db.create_all(OrgNode, Project, BudgetItem)
+
+    root = await pg_db.one(pg.insert(OrgNode).values(OrgNode(name="HQ")).returning(OrgNode))
+    eng = await pg_db.one(
+        pg.insert(OrgNode)
+        .values(OrgNode(name="Engineering", parent_id=root.org_node_id))
+        .returning(OrgNode)
+    )
+    core = await pg_db.one(
+        pg.insert(OrgNode)
+        .values(OrgNode(name="CoreDB", parent_id=eng.org_node_id))
+        .returning(OrgNode)
+    )
+    sales = await pg_db.one(
+        pg.insert(OrgNode)
+        .values(OrgNode(name="Sales", parent_id=root.org_node_id))
+        .returning(OrgNode)
+    )
+
+    await pg_db.execute(
+        pg.insert_many(
+            Project,
+            [
+                Project(org_node_id=eng.org_node_id, title="PG18 Wire"),
+                Project(org_node_id=eng.org_node_id, title="Arrow Stream"),
+                Project(org_node_id=sales.org_node_id, title="Enterprise Launch"),
+            ],
+        )
+    )
+    await pg_db.execute(
+        pg.insert_many(
+            BudgetItem,
+            [
+                BudgetItem(org_node_id=eng.org_node_id, label="Servers", cents=50_000),
+                BudgetItem(org_node_id=sales.org_node_id, label="Events", cents=20_000),
+                BudgetItem(org_node_id=sales.org_node_id, label="Travel", cents=10_000),
+            ],
+        )
+    )
+
+    # 1. SELECT-only CTE enforcement: DML inside `pg.cte()` is forbidden!
+    bad_dml: Any = pg.delete(OrgNode).where(OrgNode.org_node_id == 1)
+    with pytest.raises(TypeError, match="only supports SELECT queries"):
+        pg.cte("bad", bad_dml)
+
+    # 2. WITH RECURSIVE + PG 14 SEARCH DEPTH FIRST + CYCLE protection!
+    org_tree = pg.recursive_cte(
+        "org_tree",
+        base=pg.select(OrgNode)
+        .columns(OrgNode.org_node_id, OrgNode.name, OrgNode.parent_id)
+        .where(OrgNode.parent_id.is_null()),
+        step=lambda self_ref: pg.sql(
+            t'SELECT n."org_node_id", n."name", n."parent_id" '
+            t"FROM {OrgNode} AS n "
+            t'INNER JOIN {pg.ident(self_ref.name)} AS t ON n."parent_id" = t."org_node_id"',
+            search_path=pg_db.schema,
+        ),
+        columns=("org_node_id", "name", "parent_id"),
+        search=("depth", ("org_node_id",), "order_col"),
+        cycle=(("org_node_id",), "is_cycle", "path"),
+    )
+    q_tree = pg.with_(
+        org_tree,
+        query=pg.sql(t'SELECT "name", "is_cycle" FROM "org_tree" ORDER BY "order_col"'),
+    ).tag("sql.org_tree_recursive")
+    tree_rows = await pg_db.all(q_tree)
+    assert tree_rows == [
+        ("HQ", False),
+        ("Engineering", False),
+        ("CoreDB", False),
+        ("Sales", False),
+    ]
+
+    # 3. Set operations (UNION ALL / INTERSECT / EXCEPT) with parameter renumbering!
+    q_union = (
+        pg.union_all(
+            pg.select(OrgNode).columns(OrgNode.name).where(OrgNode.org_node_id == root.org_node_id),
+            pg.select(OrgNode).columns(OrgNode.name).where(OrgNode.org_node_id == core.org_node_id),
+        )
+        .order_by(pg.col_ref("name").asc())
+        .tag("sql.union_orgs")
+    )
+    assert await pg_db.all(q_union) == [("CoreDB",), ("HQ",)]
+
+    # 4. LATERAL JSONB with 60 fields -> proves 50-field chunking (`||`) defeats PG's 100-arg cliff!
+    sixty_fields: list[tuple[str, str]] = [
+        ("title", "title"),
+        *((f"k{i}", "title") for i in range(59)),
+    ]
+    q_lat = (
+        pg.lateral_jsonb(
+            OrgNode,
+            Project,
+            on=(OrgNode.org_node_id, Project.org_node_id),
+            fields=sixty_fields,
+            alias="projects_json",
+            parent_cols=(OrgNode.name,),
+            child_order_by=(Project.project_id.asc(),),
+        )
+        .where(OrgNode.parent_id == root.org_node_id)
+        .order_by(OrgNode.org_node_id.asc())
+        .tag("sql.lateral_chunked_jsonb")
+    )
+    compiled_lat = pg_db.compile(q_lat)
+    assert compiled_lat.sql.count("jsonb_build_object(") == 2
+    assert " || " in compiled_lat.sql
+
+    lat_rows: list[tuple[Any, ...]] = await pg_db.all(q_lat)
+    assert len(lat_rows) == 2
+    eng_name, eng_projects = lat_rows[0]
+    assert eng_name == "Engineering"
+    assert len(eng_projects) == 2
+    assert eng_projects[0]["title"] == "PG18 Wire"
+    assert eng_projects[0]["k58"] == "PG18 Wire"
+
+    # 5. 1-RTT pipelined SplitQuery under REPEATABLE READ (2 RTTs for parent + 2 child tables!)
+    async with pg_db.trace() as tr_split:
+        split = await pg_db.split_load(
+            pg.select(OrgNode)
+            .where(OrgNode.parent_id == root.org_node_id)
+            .order_by(OrgNode.org_node_id.asc())
+            .tag("sql.split_parents"),
+            relations=(
+                pg.SplitRelation(
+                    name="projects",
+                    child_table=Project,
+                    child_fk=Project.org_node_id,
+                    parent_key=OrgNode.org_node_id,
+                    order_by=(Project.project_id.asc(),),
+                ),
+                pg.SplitRelation(
+                    name="budgets",
+                    child_table=BudgetItem,
+                    child_fk=BudgetItem.org_node_id,
+                    parent_key=OrgNode.org_node_id,
+                    order_by=(BudgetItem.budget_item_id.asc(),),
+                ),
+            ),
+            dedup=True,
+        )
+    # Wave 1: BEGIN REPEATABLE READ READ ONLY + parent SELECT (1 RTT)
+    # Wave 2: BOTH child `= ANY($1)` SELECTs + COMMIT fused in 1 RTT => 2 RTTs total!
+    assert tr_split.rtts == 2
+    assert [p.name for p in split.parents] == ["Engineering", "Sales"]
+    assert [pr.title for pr in split.for_parent("projects", eng.org_node_id)] == [
+        "PG18 Wire",
+        "Arrow Stream",
+    ]
+    assert [b.label for b in split.for_parent("budgets", sales.org_node_id)] == [
+        "Events",
+        "Travel",
+    ]
+
+    if pg_info.major_version == 18:
+        plan_tree = await pg_db.explain(q_tree, disable_seqscan=True)
+        plan_lat = await pg_db.explain(q_lat, disable_seqscan=True)
+        readme_md, schema_svg = render_scenario_readme(
+            title="CTEs (`WITH RECURSIVE`), Set Ops, Chunked `LATERAL` JSONB & `SplitQuery`",
+            overview=(
+                "Graph and multi-collection query primitives: SELECT-only `pg.cte()` / "
+                "`pg.recursive_cte()` with PG 14 `SEARCH` & `CYCLE`, set operations "
+                "(`union_all`, `intersect`, `except_`) with automatic parameter renumbering, "
+                "`LATERAL` JSONB aggregation chunked at 50 fields (`||`) to bypass PG's "
+                "100-argument `FUNC_MAX_ARGS` limit, and snapshot-consistent 2-RTT `SplitQuery` "
+                "under `REPEATABLE READ READ ONLY`."
+            ),
+            tables=[OrgNode, Project, BudgetItem],
+            records=[
+                SpecRecord(
+                    test_name="org_tree_recursive",
+                    sql=plan_tree.sql,
+                    rtts=1,
+                    plan_summary=plan_tree.summary(),
+                ),
+                SpecRecord(
+                    test_name="lateral_chunked_jsonb",
+                    sql=plan_lat.sql,
+                    rtts=1,
+                    plan_summary=plan_lat.summary(),
+                ),
+            ],
+            test_file="test_graph.py",
+        )
+        write_or_check_readme(
+            Path(__file__).with_name("README.md"),
+            readme_md,
+            svg_content=schema_svg,
+            update=bool(request.config.getoption("--update-readmes")),
+            check=bool(request.config.getoption("--check-readmes")),
+        )

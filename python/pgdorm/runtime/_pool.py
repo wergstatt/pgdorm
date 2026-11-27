@@ -19,12 +19,15 @@ from pgdorm.query import (
     Insert,
     InsertMany,
     InsertSubtype,
+    LateralJsonb,
     Merge,
     PoolMode,
     Select,
+    SetOp,
     Sql,
     Statement,
     Update,
+    WithQuery,
     compile_copy_from,
     compile_copy_to,
     compile_create_partition,
@@ -34,7 +37,14 @@ from pgdorm.query import (
     render_template,
 )
 from pgdorm.query import compile as compile_query
+from pgdorm.runtime._listen import Listener
 from pgdorm.runtime._pipeline import Pipeline
+from pgdorm.runtime._split import (
+    SplitRelation,
+    SplitResult,
+    build_child_queries,
+    group_split_children,
+)
 from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
 from pgdorm.schema import Col, Table
@@ -50,14 +60,21 @@ class _QueryExecutor:
     _rust: RustPool | RustTx
     _search_path: str | None
 
-    def _compile(self, stmt: Statement[Any]) -> RustCompiledQuery:
+    def _compile(
+        self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb
+    ) -> RustCompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
 
-    def compile(self, stmt: Statement[Any] | Template | Sql) -> CompiledQuery:
+    def compile(
+        self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | Template | Sql
+    ) -> CompiledQuery:
         return compile_query(stmt, search_path=self._search_path)
 
     @overload
     async def all[RetT](self, stmt: Select[RetT]) -> list[RetT]: ...
+
+    @overload
+    async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
 
     @overload
     async def all[RetT](
@@ -78,6 +95,15 @@ class _QueryExecutor:
         if getattr(stmt, "_hydrate_table", False):
             return [stmt._table._from_row(r) for r in raw_rows]
         return cast(list[Any], raw_rows)
+
+    async def notify(self, channel: str, payload: str = "") -> None:
+        compiled = RustCompiledQuery.compile_raw(
+            "SELECT pg_notify($1, $2)",
+            [channel, payload],
+            ["text", "text"],
+            cache_prepared=True,
+        )
+        await self._rust.execute_compiled(compiled)
 
     async def execute(self, stmt: Any) -> int:
         compiled = self._compile(stmt)
@@ -335,7 +361,7 @@ class Pool(_QueryExecutor):
 
     async def explain(
         self,
-        stmt: Statement[Any],
+        stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
         *,
         disable_seqscan: bool = True,
         analyze: bool = False,
@@ -349,6 +375,44 @@ class Pool(_QueryExecutor):
             buffers=buffers,
         )
         return ExplainPlan(compiled.sql, raw_json)
+
+    @asynccontextmanager
+    async def listen(self, *channels: str) -> AsyncGenerator[Listener]:
+        if not channels:
+            raise ValueError("listen() requires at least one channel name")
+        rust_listener = await self._rust.listen(list(channels))
+        listener = Listener(rust_listener)
+        try:
+            yield listener
+        finally:
+            await listener.close()
+
+    async def split_load[ParentT: Table](
+        self,
+        parent_stmt: Select[ParentT],
+        *,
+        relations: Sequence[SplitRelation],
+        dedup: bool = True,
+    ) -> SplitResult[ParentT]:
+        """Load parents + N child collections under REPEATABLE READ in 2 total RTTs."""
+        async with self.transaction(isolation="repeatable_read", read_only=True) as tx:
+            parents = await tx.all(parent_stmt)
+            if not parents or not relations:
+                return SplitResult(
+                    parents=tuple(parents),
+                    children={r.name: {} for r in relations},
+                )
+            child_specs = build_child_queries(parents, relations)
+            handles: list[tuple[SplitRelation, Any]] = []
+            async with tx.pipeline(commit=True) as pipe:
+                for rel, q in child_specs:
+                    handles.append((rel, pipe.add(q)))
+            grouped = group_split_children(
+                parents,
+                [(rel, h.all()) for rel, h in handles],
+                dedup=dedup,
+            )
+            return SplitResult(parents=tuple(parents), children=grouped)
 
     @asynccontextmanager
     async def trace(self) -> AsyncGenerator[Trace]:

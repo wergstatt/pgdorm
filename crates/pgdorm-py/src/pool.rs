@@ -15,6 +15,7 @@ use tokio::sync::Mutex as AsyncMutex;
 use crate::arrow::{extract_arrow_batches, PyArrowStream};
 use crate::convert::{parse_pg_type, value_to_py};
 use crate::errors::wire_err_to_py;
+use crate::listen::PyListener;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
 use crate::schema::parse_table_def;
 
@@ -268,6 +269,14 @@ impl PyPool {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let res = pool.query_raw(&sql).await.map_err(wire_err_to_py)?;
             hydrate_query_result(res)
+        })
+    }
+
+    fn listen<'py>(&self, py: Python<'py>, channels: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let listener = pool.listen(&channels).await.map_err(wire_err_to_py)?;
+            Ok(PyListener::new(listener))
         })
     }
 

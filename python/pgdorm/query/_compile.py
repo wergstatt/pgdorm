@@ -4,6 +4,7 @@ from string.templatelib import Template
 from typing import Any, Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import JoinLintError
 from pgdorm.query._sql import Sql, quote_ident, render_template
@@ -40,7 +41,7 @@ class CompiledQuery:
 
 
 def compile(
-    stmt: Statement[Any] | Template | Sql,
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | Template | Sql,
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -471,14 +472,157 @@ def _compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Ru
     )
 
 
+def _compile_set_op(stmt: SetOp, *, search_path: str | None) -> RustCompiledQuery:
+    left_q = _compile_subquery(stmt._left, search_path=search_path)
+    right_q = _compile_subquery(stmt._right, search_path=search_path)
+    order_spec = (
+        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
+        if stmt._order_by
+        else None
+    )
+    return RustCompiledQuery.compile_set_op(
+        stmt._op,
+        left_q,
+        right_q,
+        order_by=order_spec,
+        limit=stmt._limit,
+        tag=stmt._tag,
+    )
+
+
+def _compile_subquery(
+    q: Select[Any] | SetOp | Sql, *, search_path: str | None
+) -> RustCompiledQuery:
+    match q:
+        case Select():
+            return _compile_select(q, search_path=search_path)
+        case SetOp():
+            return _compile_set_op(q, search_path=search_path)
+        case Sql():
+            return q.compile()
+
+
+def _compile_with_query(stmt: WithQuery, *, search_path: str | None) -> RustCompiledQuery:
+    cte_specs: list[Any] = []
+    for c in stmt._ctes:
+        base_q = _compile_subquery(c.base, search_path=search_path)
+        rec_step = (
+            (c.recursive_step[0], _compile_subquery(c.recursive_step[1], search_path=search_path))
+            if c.recursive_step is not None
+            else None
+        )
+        search_spec = (
+            (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None
+        )
+        cycle_spec = (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None
+        cte_specs.append(
+            (
+                c.name,
+                list(c.columns),
+                c.recursive,
+                c.materialized,
+                base_q,
+                rec_step,
+                search_spec,
+                cycle_spec,
+            )
+        )
+    main_q = _compile_subquery(stmt._main, search_path=search_path)
+    return RustCompiledQuery.compile_with_ctes(cte_specs, main_q, tag=stmt._tag)
+
+
+def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
+    p_schema = _resolve_schema(stmt._parent, search_path)
+    c_schema = _resolve_schema(stmt._child, search_path)
+    p_rel = _qualify(p_schema, stmt._parent.__pg_table__)
+    c_rel = _qualify(c_schema, stmt._child.__pg_table__)
+    p_select_cols = ", ".join(f'"_p".{quote_ident(c.name)}' for c in stmt._parent_cols)
+    lat_alias = quote_ident(stmt._alias)
+    obj_sql = RustCompiledQuery.format_chunked_jsonb_object("_c", list(stmt._json_fields))
+    child_order_sql = ""
+    if stmt._child_order_by:
+        parts = [
+            f'"_c".{quote_ident(o.column)} {"DESC" if o.descending else "ASC"}'
+            + (" NULLS LAST" if o.nulls_last else "")
+            for o in stmt._child_order_by
+        ]
+        child_order_sql = f" ORDER BY {', '.join(parts)}"
+
+    order_sql = ""
+    if stmt._order_by:
+        parts = [
+            f'"_p".{quote_ident(o.column)} {"DESC" if o.descending else "ASC"}'
+            + (" NULLS LAST" if o.nulls_last else "")
+            for o in stmt._order_by
+        ]
+        order_sql = f"\nORDER BY {', '.join(parts)}"
+
+    params: list[Any] = []
+    param_types: list[str] = []
+    limit_sql = ""
+    if stmt._limit is not None:
+        params.append(stmt._limit)
+        param_types.append("int8")
+        limit_sql = f"\nLIMIT ${len(params)}"
+
+    agg_expr = f"COALESCE(jsonb_agg({obj_sql}{child_order_sql}), '[]'::jsonb)"
+    lateral_join_sql = (
+        "LEFT JOIN LATERAL (\n"
+        f"  SELECT {agg_expr} AS {lat_alias}\n"
+        f'  FROM {c_rel} AS "_c"\n'
+        f'  WHERE "_c".{quote_ident(stmt._child_fk.name)} = '
+        f'"_p".{quote_ident(stmt._parent_key.name)}\n'
+        ') AS "_lat" ON TRUE'
+    )
+
+    if stmt._filter is not None:
+        parent_cols_list: list[tuple[str | None, str]] = [
+            (stmt._parent.__pg_table__, c.name)
+            for c in dict.fromkeys((*stmt._parent_cols, stmt._parent_key))
+        ]
+        parent_cte_q = RustCompiledQuery.compile_select(
+            p_schema,
+            stmt._parent.__pg_table__,
+            parent_cols_list,
+            filter=stmt._filter._rust,
+        )
+        main_sql = (
+            f'SELECT {p_select_cols}, "_lat".{lat_alias}\n'
+            'FROM "_p"\n'
+            f"{lateral_join_sql}"
+            f"{order_sql}{limit_sql}"
+        )
+        main_q = RustCompiledQuery.compile_raw(main_sql, params, param_types, cache_prepared=True)
+        return RustCompiledQuery.compile_with_ctes(
+            [("_p", [], False, False, parent_cte_q, None, None, None)],
+            main_q,
+            tag=stmt._tag,
+        )
+
+    tag_sql = f"\n/* op:{stmt._tag.replace('*/', '')} */" if stmt._tag else ""
+    sql_text = (
+        f'SELECT {p_select_cols}, "_lat".{lat_alias}\n'
+        f'FROM {p_rel} AS "_p"\n'
+        f"{lateral_join_sql}"
+        f"{order_sql}{limit_sql}{tag_sql}"
+    )
+    return RustCompiledQuery.compile_raw(sql_text, params, param_types, cache_prepared=True)
+
+
 def compile_statement(
-    stmt: Statement[Any],
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
     match stmt:
         case Select():
             return _compile_select(stmt, search_path=search_path)
+        case SetOp():
+            return _compile_set_op(stmt, search_path=search_path)
+        case WithQuery():
+            return _compile_with_query(stmt, search_path=search_path)
+        case LateralJsonb():
+            return _compile_lateral_jsonb(stmt, search_path=search_path)
         case Insert():
             return _compile_insert(stmt, search_path=search_path)
         case InsertSubtype():
