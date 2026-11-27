@@ -39,7 +39,7 @@ from pgdorm.query._statements import (
     insert_many,
     quote_ident,
 )
-from pgdorm.schema import Col, Expr, Table
+from pgdorm.schema import Col, CtiSubtypeInfo, Expr, StiVariantInfo, Table
 
 PoolMode = Literal["direct", "transaction"]
 CopyOnError = Literal["stop", "ignore", "set_null"]
@@ -296,10 +296,9 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
         case TableSource(table=tbl, alias=table_alias):
             schema = _resolve_schema(tbl, search_path)
             table_name = tbl.__pg_table__
-            if tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
-                disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
-                assert disc_name is not None
-                disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
+            if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
+                sti_info = tbl.__pg_inheritance__
+                disc_pred = tbl.__pg_columns__[sti_info.discriminator_col] == sti_info.variant
                 eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
         case CteSource(name=cte_name):
             tbl = None
@@ -401,7 +400,7 @@ def _compile_merge_clause(
 
 def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
-    if tbl.__pg_cti_parent__ is not None:
+    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
         return compile_cti_insert(stmt, search_path=search_path)
     inst = stmt._instance
     if inst is None:
@@ -473,14 +472,14 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
             "full-table update is intended."
         )
     set_cols = [k for k, _ in stmt._sets]
-    if tbl.__pg_cti_parent__ is not None:
+    if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
+        parent_name = tbl.__pg_inheritance__.parent.__name__
         own = set(tbl.__pg_own_columns__)
         parent_cols = [k for k in set_cols if k not in own]
         if parent_cols:
             raise ValueError(
                 f"Columns {parent_cols!r} are owned by parent table "
-                f"{tbl.__pg_cti_parent__.__name__!r}; update them via "
-                f"pg.update({tbl.__pg_cti_parent__.__name__}) instead."
+                f"{parent_name!r}; update them via pg.update({parent_name}) instead."
             )
         bad_ret = [r.column for r in stmt._returning if r.column not in own]
         if bad_ret:

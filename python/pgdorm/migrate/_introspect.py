@@ -30,7 +30,7 @@ from pgdorm.migrate._models import (
 )
 from pgdorm.query import func, select
 from pgdorm.runtime import Pool, Transaction
-from pgdorm.schema import Table
+from pgdorm.schema import StiVariantInfo, Table
 
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
@@ -95,7 +95,7 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
     for tbl in tables:
         if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
             continue
-        if tbl.__pg_sti_root__ is not None and tbl.__pg_sti_root__ is not tbl:
+        if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
             continue
         spec = tbl._to_ir_spec()
         pk_cols = tuple(c.name for c in spec.columns if c.primary_key)

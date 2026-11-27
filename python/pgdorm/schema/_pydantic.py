@@ -3,7 +3,11 @@ from operator import attrgetter
 from typing import Any
 
 from pgdorm.schema._columns import Col
-from pgdorm.schema._types import _UNSET
+from pgdorm.schema._types import (
+    _UNSET,
+    DiscriminatedRootInfo,
+    fixed_variant,
+)
 
 
 def _col_schema(col: Col[Any], handler: Any) -> Any:
@@ -37,20 +41,17 @@ def build_table_core_schema(table_cls: Any, handler: Any) -> Any:
     """Lazy Pydantic v2 core schema for a slotted `pg.Table` (zero runtime dependency)."""
     from pydantic_core import core_schema
 
-    disc_col: str | None = (
-        table_cls.__pg_sti_root__.__pg_discriminator_col__
-        if table_cls.__pg_sti_root__ is not None
-        else table_cls.__pg_discriminator_col__
-    )
+    inh = table_cls.__pg_inheritance__
+    fv = fixed_variant(inh)
+    fixed_disc_col = fv[0] if fv is not None else None
     val_fields: dict[str, Any] = {}
     ser_fields: dict[str, Any] = {}
     for name in table_cls.__pg_column_order__:
         c: Col[Any] = table_cls.__pg_columns__[name]
         c_schema = _col_schema(c, handler)
-        is_disc = name == disc_col and table_cls.__pg_variant__ is not None
         val_fields[name] = core_schema.typed_dict_field(
             c_schema,
-            required=not _has_input_default(c, is_discriminator=is_disc),
+            required=not _has_input_default(c, is_discriminator=name == fixed_disc_col),
         )
         ser_fields[name] = core_schema.typed_dict_field(c_schema, required=True)
 
@@ -76,12 +77,16 @@ def build_table_core_schema(table_cls: Any, handler: Any) -> Any:
         for n in col_names
         if table_cls.__pg_columns__[n].generated is not None
     }
-    has_sti_variants = bool(table_cls.__pg_variants__)
+    sti_root_disc = (
+        inh.discriminator_col
+        if isinstance(inh, DiscriminatedRootInfo) and table_cls.__pg_variants__
+        else None
+    )
 
     def _from_dict(data: dict[str, Any]) -> Any:
         target_cls = table_cls
-        if has_sti_variants and table_cls.__pg_discriminator_col__ is not None:
-            disc_val = data.get(table_cls.__pg_discriminator_col__)
+        if sti_root_disc is not None:
+            disc_val = data.get(sti_root_disc)
             target_cls = table_cls.__pg_variants__.get(disc_val, table_cls)
             init_kwargs: dict[str, Any] = {}
             gen_vals: dict[str, Any] = {}
@@ -108,7 +113,7 @@ def build_table_core_schema(table_cls: Any, handler: Any) -> Any:
                 object.__setattr__(inst, slot_name, data[k])
         return inst
 
-    if has_sti_variants:
+    if sti_root_disc is not None:
         slot_pairs = tuple(zip(col_names, slot_names, strict=True))
 
         def _to_dict(inst: Any) -> dict[str, Any]:

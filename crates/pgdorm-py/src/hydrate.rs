@@ -59,71 +59,71 @@ impl TableHydrationPlan {
 
         let variants_obj = table_cls.getattr("__pg_variants__")?;
         let variants_dict = variants_obj.cast::<PyDict>()?;
-        let disc_col_opt: Option<String> =
-            table_cls.getattr("__pg_discriminator_col__")?.extract()?;
 
         if !variants_dict.is_empty() {
-            if let Some(disc_col_name) = disc_col_opt {
-                let mut col_enums = Vec::with_capacity(col_order.len());
-                let mut root_slots = Vec::with_capacity(col_order.len());
-                let mut disc_idx = None;
-                for (idx, col_name) in col_order.iter().enumerate() {
-                    if col_name == &disc_col_name {
-                        disc_idx = Some(idx);
-                    }
-                    let col_desc = cols_dict.get_item(col_name)?;
-                    let slot_str: String = col_desc.getattr("slot_name")?.extract()?;
-                    root_slots.push(PyString::intern(py, &slot_str).unbind());
-                    let enum_obj = col_desc.getattr("enum_type")?;
-                    col_enums.push(if enum_obj.is_none() {
-                        None
-                    } else {
-                        Some(enum_obj.unbind())
-                    });
+            let disc_col_name: String = table_cls
+                .getattr("__pg_inheritance__")?
+                .getattr("discriminator_col")?
+                .extract()?;
+            let mut col_enums = Vec::with_capacity(col_order.len());
+            let mut root_slots = Vec::with_capacity(col_order.len());
+            let mut disc_idx = None;
+            for (idx, col_name) in col_order.iter().enumerate() {
+                if col_name == &disc_col_name {
+                    disc_idx = Some(idx);
                 }
-                let disc_idx = disc_idx.ok_or_else(|| {
-                    PyValueError::new_err(format!(
-                        "Discriminator column {disc_col_name:?} not found in __pg_column_order__"
-                    ))
-                })?;
-
-                let mut variants = Vec::with_capacity(variants_dict.len());
-                for (v_key, v_cls) in variants_dict.iter() {
-                    let v_order: Vec<String> = v_cls.getattr("__pg_column_order__")?.extract()?;
-                    let v_cols = v_cls.getattr("__pg_columns__")?;
-                    let mut v_slots = Vec::with_capacity(v_order.len());
-                    for v_col_name in &v_order {
-                        let root_idx =
-                            col_order
-                                .iter()
-                                .position(|n| n == v_col_name)
-                                .ok_or_else(|| {
-                                    PyValueError::new_err(format!(
-                                        "Variant column {v_col_name:?} missing from STI root"
-                                    ))
-                                })?;
-                        let slot_str: String = v_cols
-                            .get_item(v_col_name)?
-                            .getattr("slot_name")?
-                            .extract()?;
-                        v_slots.push((PyString::intern(py, &slot_str).unbind(), root_idx));
-                    }
-                    variants.push(VariantTarget {
-                        key: v_key.unbind(),
-                        cls: v_cls.unbind(),
-                        slots: v_slots,
-                    });
-                }
-                return Ok(Self {
-                    table_cls: table_cls.clone().unbind(),
-                    kind: HydrateKind::PolymorphicSti {
-                        col_enums,
-                        disc_idx,
-                        root_slots,
-                        variants,
-                    },
+                let col_desc = cols_dict.get_item(col_name)?;
+                let slot_str: String = col_desc.getattr("slot_name")?.extract()?;
+                root_slots.push(PyString::intern(py, &slot_str).unbind());
+                let enum_obj = col_desc.getattr("enum_type")?;
+                col_enums.push(if enum_obj.is_none() {
+                    None
+                } else {
+                    Some(enum_obj.unbind())
                 });
             }
+            let disc_idx = disc_idx.ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "Discriminator column {disc_col_name:?} not found in __pg_column_order__"
+                ))
+            })?;
+
+            let mut variants = Vec::with_capacity(variants_dict.len());
+            for (v_key, v_cls) in variants_dict.iter() {
+                let v_order: Vec<String> = v_cls.getattr("__pg_column_order__")?.extract()?;
+                let v_cols = v_cls.getattr("__pg_columns__")?;
+                let mut v_slots = Vec::with_capacity(v_order.len());
+                for v_col_name in &v_order {
+                    let root_idx =
+                        col_order
+                            .iter()
+                            .position(|n| n == v_col_name)
+                            .ok_or_else(|| {
+                                PyValueError::new_err(format!(
+                                    "Variant column {v_col_name:?} missing from STI root"
+                                ))
+                            })?;
+                    let slot_str: String = v_cols
+                        .get_item(v_col_name)?
+                        .getattr("slot_name")?
+                        .extract()?;
+                    v_slots.push((PyString::intern(py, &slot_str).unbind(), root_idx));
+                }
+                variants.push(VariantTarget {
+                    key: v_key.unbind(),
+                    cls: v_cls.unbind(),
+                    slots: v_slots,
+                });
+            }
+            return Ok(Self {
+                table_cls: table_cls.clone().unbind(),
+                kind: HydrateKind::PolymorphicSti {
+                    col_enums,
+                    disc_idx,
+                    root_slots,
+                    variants,
+                },
+            });
         }
 
         let mut slots = Vec::with_capacity(col_order.len());

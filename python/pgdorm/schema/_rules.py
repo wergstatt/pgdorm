@@ -164,15 +164,9 @@ def resolve_discriminator_pg_type(
 def validate_variant_member(
     cls_name: str,
     variant: Any,
-    root_cls: Any,
+    disc_spec: DiscriminatorSpec,
     existing_variants: Mapping[Any, Any],
 ) -> Enum:
-    disc_spec: DiscriminatorSpec | None = root_cls.__pg_discriminator_spec__
-    if disc_spec is None:  # pragma: no cover - guarded upstream by Table._find_sti_root
-        raise SchemaLintError(
-            f"{cls_name}(variant={variant!r}) requires parent {root_cls.__name__!r} to declare "
-            "a TypeTable-backed `pg.discriminator(...)` column."
-        )
     expected_enum = disc_spec.enum_type
     if not isinstance(variant, expected_enum):
         raise SchemaLintError(

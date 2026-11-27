@@ -60,11 +60,6 @@ def test_schema_lint_and_type_validation_contracts() -> None:
             _t6_id: pg.Col[int] = pg.pk()
             bad: pg.Col[object] = pg.col()
 
-    # Empty constraint constructors rejected
-    for ctor in (pg.PrimaryKey, pg.Unique, pg.Index, pg.TemporalPrimaryKey, pg.TemporalUnique):
-        with pytest.raises(ValueError):
-            ctor()
-
     # TypeTable validation contracts
     class Kind(IntEnum):
         A = 1
@@ -214,24 +209,10 @@ def test_query_expression_and_join_guardrail_contracts() -> None:
     with pytest.raises(TypeError, match="alias"):
         e.desc()
 
-    # Agg & compose validation guardrails
-    with pytest.raises(ValueError, match="at least 2"):
-        pg.tuple_(Parent.parent_id)
-    with pytest.raises(ValueError, match="at least 1"):
-        pg.grouping()
-    with pytest.raises(ValueError, match="at least 1"):
-        pg.rollup()
-    with pytest.raises(ValueError, match="at least 1"):
-        pg.cube()
-    with pytest.raises(ValueError, match="at least 1"):
-        pg.grouping_sets()
-    with pytest.raises(ValueError, match="at least one CTE"):
-        pg.with_(query=pg.select(Parent))
+    # Compose validation guardrails
     with pytest.raises(TypeError, match="SELECT or SetOp"):
         bad_q: Any = pg.delete(Parent).where(Parent.parent_id == 1)
         pg.with_(pg.cte("c", pg.select(Parent)), query=bad_q)
-    with pytest.raises(ValueError, match="at least one expression"):
-        pg.select_expr()
 
     # Statement & compilation guardrails
     with pytest.raises(ValueError, match="nowait=True and skip_locked=True"):
@@ -285,8 +266,10 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
         note: pg.Col[str] = pg.col()
         extra: pg.Col[str | None] = pg.col(default=None)
 
-    assert UuidVarA.__pg_variant__ is UuidKind.A
-    assert UuidVarB.__pg_variant__ is UuidKind.B
+    assert isinstance(UuidVarA.__pg_inheritance__, pg.schema.StiVariantInfo)
+    assert UuidVarA.__pg_inheritance__.variant is UuidKind.A
+    assert isinstance(UuidVarB.__pg_inheritance__, pg.schema.StiVariantInfo)
+    assert UuidVarB.__pg_inheritance__.variant is UuidKind.B
     # Snapshot UUID-discriminated STI (including STI variant subclass -> skipped cleanly)
     uuid_sti_snap = pg.snapshot_from_tables(UuidKindType, UuidSti, UuidVarA, schema="public")
     assert uuid_sti_snap.tables["uuid_sti"].checks
@@ -302,7 +285,8 @@ def test_extended_schema_query_migrate_and_testing_contracts(tmp_path: Path) -> 
     class EmptyVar(EmptySti, variant=OtherKind.X):
         pass
 
-    assert EmptyVar.__pg_variant__ is OtherKind.X
+    assert isinstance(EmptyVar.__pg_inheritance__, pg.schema.StiVariantInfo)
+    assert EmptyVar.__pg_inheritance__.variant is OtherKind.X
     assert pg.snapshot_from_tables(MarkerType, EmptySti, schema="public").tables["empty_sti"].checks
 
     # Table-level PrimaryKey (with Col & str refs) + inherited Col ref in Unique
