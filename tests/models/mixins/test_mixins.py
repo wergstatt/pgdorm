@@ -50,10 +50,10 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     assert created.meta == {"region": "eu-central", "tags": ["pg18", "rust"], "views": 100}
     assert created == pg_snapshot(name="article_with_jsonb_and_mixins")
 
-    # Mixin columns work in typed WHERE and ORDER BY expressions
+    # Mixin columns work in typed WHERE, JSONB `@>` contains, and ORDER BY expressions
     by_tenant = await pg_db.all(
         pg.select(Article)
-        .where(Article.tenant_id == 42)
+        .where((Article.tenant_id == 42) & Article.meta.contains({"region": "eu-central"}))
         .order_by(Article.created_at.desc())
         .tag("mixins.articles_by_tenant")
     )

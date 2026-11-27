@@ -280,7 +280,7 @@ async def test_extended_aggregates_windows_expressions_and_row_locks(pg_db: Test
         )
     )
 
-    # Aggregates: count(col, distinct), avg, min, max, cast(col), cast(lit)
+    # Aggregates: count(col, distinct), avg, min, max, cast(col), cast(expr), cast(lit)
     agg_row = await pg_db.one(
         pg.select(Sale).columns(
             pg.count(Sale.bonus, distinct=True).alias("distinct_bonuses"),
@@ -297,6 +297,21 @@ async def test_extended_aggregates_windows_expressions_and_row_locks(pg_db: Test
     assert agg_row[3] == Decimal("300.00")
     assert agg_row[4] == "300.00"
     assert agg_row[5] == "42"
+
+    # Plain GROUP BY Col and Expr, plus pg.cast(Col, ...) and cube(Expr)
+    plain_grp = await pg_db.all(
+        pg.select(Sale)
+        .columns(Sale.region, pg.count().alias("n"))
+        .group_by(Sale.region, pg.cast(Sale.paid, "text"))
+    )
+    assert len(plain_grp) == 2
+
+    cube_expr_rows = await pg_db.all(
+        pg.select(Sale)
+        .columns(pg.cast(Sale.region, "text").alias("r"), pg.count().alias("n"))
+        .group_by(pg.cube(pg.cast(Sale.region, "text")))
+    )
+    assert len(cube_expr_rows) == 3
 
     # CUBE and GROUPING SETS
     cube_rows = await pg_db.all(
@@ -398,9 +413,23 @@ async def test_extended_aggregates_windows_expressions_and_row_locks(pg_db: Test
     )
     assert lit_row == (True, 7, 3.5, Decimal("9.99"), sample_uuid, sample_dt, b"\xde\xad")
 
+    # Column-to-column & column-to-expr comparisons, plus column-to-column UPDATE SET
+    same_col = await pg_db.all(
+        pg.select(Sale).where(
+            (Sale.amount == Sale.amount)
+            & (Sale.amount >= Sale.bonus.cast("numeric"))
+            & (Sale.amount.cast("numeric") == Sale.amount)
+            & (Sale.amount.cast("numeric") == Sale.amount.cast("numeric"))
+        )
+    )
+    assert len(same_col) == 2
+
     # Row-level locking modes: FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE
     async with pg_db.transaction() as tx:
         r1 = await tx.all(pg.select(Sale).for_no_key_update(skip_locked=True).limit(1))
         r2 = await tx.all(pg.select(Sale).for_share(nowait=True).limit(1))
         r3 = await tx.all(pg.select(Sale).for_key_share().limit(1))
         assert len(r1) == len(r2) == len(r3) == 1
+        await tx.execute(
+            pg.update(Sale).set(bonus=Sale.amount).where(Sale.sale_id == r1[0].sale_id)
+        )
