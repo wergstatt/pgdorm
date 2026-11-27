@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -239,3 +241,166 @@ async def test_aliases_keyset_rollup_windows_qualify_and_row_locks(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+async def test_extended_aggregates_windows_expressions_and_row_locks(pg_db: TestDB) -> None:
+    await pg_db.create_all(Employee, Sale)
+    alice = await pg_db.one(
+        pg.insert(Employee).values(Employee(name="Alice", department="eng")).returning(Employee)
+    )
+    await pg_db.execute(
+        pg.insert_many(
+            Sale,
+            [
+                Sale(
+                    employee_id=alice.employee_id,
+                    region="eu",
+                    channel="web",
+                    amount=Decimal("100.00"),
+                    bonus=Decimal("10.00"),
+                    paid=True,
+                ),
+                Sale(
+                    employee_id=alice.employee_id,
+                    region="eu",
+                    channel="api",
+                    amount=Decimal("200.00"),
+                    bonus=None,
+                    paid=True,
+                ),
+                Sale(
+                    employee_id=alice.employee_id,
+                    region="us",
+                    channel="web",
+                    amount=Decimal("300.00"),
+                    bonus=Decimal("30.00"),
+                    paid=False,
+                ),
+            ],
+        )
+    )
+
+    # Aggregates: count(col, distinct), avg, min, max, cast(col), cast(lit)
+    agg_row = await pg_db.one(
+        pg.select(Sale).columns(
+            pg.count(Sale.bonus, distinct=True).alias("distinct_bonuses"),
+            pg.avg(Sale.amount).alias("avg_amt"),
+            pg.min(Sale.amount).alias("min_amt"),
+            pg.max(Sale.amount).alias("max_amt"),
+            pg.cast(pg.max(Sale.amount), "text").alias("max_txt"),
+            pg.cast(42, "text").alias("lit_txt"),
+        )
+    )
+    assert agg_row[0] == 2
+    assert agg_row[1] == Decimal("200.0000000000000000")
+    assert agg_row[2] == Decimal("100.00")
+    assert agg_row[3] == Decimal("300.00")
+    assert agg_row[4] == "300.00"
+    assert agg_row[5] == "42"
+
+    # CUBE and GROUPING SETS
+    cube_rows = await pg_db.all(
+        pg.select(Sale)
+        .columns(Sale.region, Sale.channel, pg.count().alias("n"))
+        .group_by(pg.cube(Sale.region, Sale.channel))
+    )
+    assert len(cube_rows) == 8
+
+    gset_rows = await pg_db.all(
+        pg.select(Sale)
+        .columns(Sale.region, Sale.channel, pg.count().alias("n"))
+        .group_by(pg.grouping_sets((Sale.region,), (Sale.channel,), ()))
+    )
+    assert len(gset_rows) == 5
+
+    # Window functions: rank, dense_rank, lag(offset, default), lead(offset, default),
+    # first_value, last_value, plus Expr ordering (.desc())
+    part = [Sale.region]
+    ord_amt = [Sale.amount.asc()]
+    win_rows = await pg_db.all(
+        pg.select(Sale)
+        .columns(
+            Sale.amount,
+            pg.rank().over(partition_by=part, order_by=ord_amt).alias("rk"),
+            pg.dense_rank().over(partition_by=part, order_by=ord_amt).alias("drk"),
+            pg.lag(Sale.amount, offset=1, default=Decimal("0.00"))
+            .over(partition_by=part, order_by=ord_amt)
+            .alias("prev"),
+            pg.lead(Sale.amount, offset=1, default=Decimal("0.00"))
+            .over(partition_by=part, order_by=ord_amt)
+            .alias("nxt"),
+            pg.first_value(Sale.amount).over(partition_by=part, order_by=ord_amt).alias("fv"),
+            pg.last_value(Sale.amount).over(partition_by=part, order_by=ord_amt).alias("lv"),
+        )
+        .where(Sale.region == "eu")
+        .order_by(pg.col_ref("rk").desc())
+    )
+    assert [(r[0], r[1], r[2], r[3], r[4], r[5]) for r in win_rows] == [
+        (Decimal("200.00"), 2, 2, Decimal("100.00"), Decimal("0.00"), Decimal("100.00")),
+        (Decimal("100.00"), 1, 1, Decimal("0.00"), Decimal("200.00"), Decimal("100.00")),
+    ]
+
+    # Column & Expr operators: |, ~, !=, <, <=, is_null, is_not_null, is_distinct_from,
+    # is_not_distinct_from, ilike, like, not_like, cast
+    filtered = await pg_db.all(
+        pg.select(Sale)
+        .where(
+            ((Sale.amount <= Decimal("200.00")) & (Sale.region != "ap")) | (~(Sale.paid == True))  # noqa: E712
+        )
+        .where(Sale.region.ilike("EU") | Sale.channel.ilike("WEB"))
+        .order_by(Sale.amount.asc())
+    )
+    assert len(filtered) == 3
+
+    non_null_bonuses = await pg_db.all(
+        pg.select(Sale).where(Sale.bonus.is_not_null()).order_by(Sale.amount.asc())
+    )
+    assert len(non_null_bonuses) == 2
+
+    # Expr-level operators & scalar literals across all inferred PG types
+    amt_txt = Sale.amount.cast("text")
+    expr_rows = await pg_db.all(
+        pg.select(Sale)
+        .where(
+            amt_txt.like("%00%")
+            & amt_txt.not_like("999%")
+            & amt_txt.ilike("%00.00")
+            & (Sale.bonus.cast("numeric").is_distinct_from(Decimal("10.00")))
+            & (Sale.region.cast("text") != "ap")
+            & (Sale.amount.cast("numeric") <= Decimal("300.00"))
+            & (Sale.amount.cast("numeric") < Decimal("301.00"))
+            & (Sale.amount.cast("numeric").is_not_null())
+        )
+        .order_by(Sale.amount.asc())
+    )
+    assert len(expr_rows) == 2
+
+    null_check = await pg_db.all(
+        pg.select(Sale).where(
+            Sale.bonus.cast("numeric").is_null()
+            | Sale.bonus.cast("numeric").is_not_distinct_from(Decimal("30.00"))
+        )
+    )
+    assert len(null_check) == 2
+
+    sample_uuid = UUID("12345678-1234-5678-1234-567812345678")
+    sample_dt = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    lit_row = await pg_db.one(
+        pg.select_expr(
+            pg.lit(True),
+            pg.lit(7),
+            pg.lit(3.5),
+            pg.lit(Decimal("9.99")),
+            pg.lit(sample_uuid),
+            pg.lit(sample_dt),
+            pg.lit(b"\xde\xad"),
+        )
+    )
+    assert lit_row == (True, 7, 3.5, Decimal("9.99"), sample_uuid, sample_dt, b"\xde\xad")
+
+    # Row-level locking modes: FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE
+    async with pg_db.transaction() as tx:
+        r1 = await tx.all(pg.select(Sale).for_no_key_update(skip_locked=True).limit(1))
+        r2 = await tx.all(pg.select(Sale).for_share(nowait=True).limit(1))
+        r3 = await tx.all(pg.select(Sale).for_key_share().limit(1))
+        assert len(r1) == len(r2) == len(r3) == 1

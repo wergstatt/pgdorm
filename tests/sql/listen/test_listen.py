@@ -88,3 +88,29 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+async def test_listen_async_iterator_and_dynamic_channel_subscribe(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    if pg_info.pgbouncer:
+        return
+
+    with pytest.raises(ValueError, match="at least one channel"):
+        async with pg_db.listen():
+            pass
+
+    ch1 = f"stream_a_{pg_db.schema}"
+    ch2 = f"stream_b_{pg_db.schema}"
+    async with pg_db.listen(ch1) as listener:
+        await listener.listen(ch2)
+        await pg_db.notify(ch1, "msg-a")
+        await pg_db.notify(ch2, "msg-b")
+
+        received: list[tuple[str, str]] = []
+        async for note in listener:
+            received.append((note.channel, note.payload))
+            if len(received) == 2:
+                break
+        assert received == [(ch1, "msg-a"), (ch2, "msg-b")]
