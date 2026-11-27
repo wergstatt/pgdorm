@@ -22,6 +22,7 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `codecs` | [schema.py](./codecs/schema.py) | [test_codecs.py](./codecs/test_codecs.py) | — | [README.md](./codecs/README.md) |
 | `features/pg18` | [schema.py](./features/pg18/schema.py) | [test_pg18.py](./features/pg18/test_pg18.py) | — | [README.md](./features/pg18/README.md) |
 | `features/pg19` | [schema.py](./features/pg19/schema.py) | [test_pg19.py](./features/pg19/test_pg19.py) | — | — |
+| `migrations` | [schema.py](./migrations/schema.py) | [test_cli.py](./migrations/test_cli.py) | [typecheck.py](./migrations/typecheck.py) | [README.md](./migrations/README.md) |
 | `models/grid` | [schema.py](./models/grid/schema.py) | [test_grid.py](./models/grid/test_grid.py) | [typecheck.py](./models/grid/typecheck.py) | [README.md](./models/grid/README.md) |
 | `models/inheritance` | [schema.py](./models/inheritance/schema.py) | [test_inheritance.py](./models/inheritance/test_inheritance.py) | [typecheck.py](./models/inheritance/typecheck.py) | [README.md](./models/inheritance/README.md) |
 | `models/mixins` | [schema.py](./models/mixins/schema.py) | [test_mixins.py](./models/mixins/test_mixins.py) | [typecheck.py](./models/mixins/typecheck.py) | [README.md](./models/mixins/README.md) |
@@ -40,4 +41,4 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `web` | [schema.py](./web/schema.py) | [test_web.py](./web/test_web.py) | [typecheck.py](./web/typecheck.py) | [README.md](./web/README.md) |
 | `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
 
-> Verified automatically by `pytest --check-readmes` (60 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (64 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.

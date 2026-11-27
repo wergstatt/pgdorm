@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1438 552" width="1438" height="552" role="img" aria-label="PostgreSQL Schema ERD">
+  <defs>
+    <filter id="card-shadow" x="-6%" y="-6%" width="112%" height="116%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3.5" flood-color="#0f172a" flood-opacity="0.09"/>
+    </filter>
+    <style>
+      .bg { fill: #f8fafc; }
+      .card-fill { fill: #ffffff; }
+      .card-stroke { fill: none; stroke: #cbd5e1; stroke-width: 1.25; }
+      .header { fill: #1e293b; }
+      .title { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
+      .schema-tag { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
+      .row-alt { fill: #f8fafc; }
+      .col-name { font: 500 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0f172a; }
+      .col-type { font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #475569; }
+      .badge-text { font: 700 9.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .footer-bg { fill: #f1f5f9; }
+      .footer-text { font: 400 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #334155; }
+      .fk-line { fill: none; stroke: #0284c7; stroke-width: 1.75; }
+      .fk-dot { fill: #0284c7; }
+      .fk-pill { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
+      .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
+    </style>
+    <clipPath id="clip-card-0"><rect x="28" y="28" width="290" height="96" rx="10"/></clipPath>
+    <clipPath id="clip-card-1"><rect x="495" y="28" width="343" height="270" rx="10"/></clipPath>
+    <clipPath id="clip-card-2"><rect x="990" y="28" width="420" height="282" rx="10"/></clipPath>
+    <clipPath id="clip-card-3"><rect x="28" y="366" width="315" height="158" rx="10"/></clipPath>
+    <clipPath id="clip-card-4"><rect x="495" y="366" width="290" height="130" rx="10"/></clipPath>
+  </defs>
+  <rect class="bg" x="0" y="0" width="1438" height="552" rx="12"/>
+  <path class="fk-line" d="M 990 110 C 914 110, 914 82, 838 82"/>
+  <path class="fk-line" d="M 981 105 L 990 110 L 981 115"/>
+  <circle class="fk-dot" cx="838" cy="82" r="3.5"/>
+  <path class="fk-line" d="M 990 138 C 654 138, 654 82, 318 82"/>
+  <path class="fk-line" d="M 981 133 L 990 138 L 981 143"/>
+  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
+  <path class="fk-line" d="M 343 448 C 419 448, 419 82, 495 82"/>
+  <path class="fk-line" d="M 352 443 L 343 448 L 352 453"/>
+  <circle class="fk-dot" cx="495" cy="82" r="3.5"/>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="28" y="28" width="290" height="96" rx="10"/>
+    <g clip-path="url(#clip-card-0)">
+      <rect class="header" x="28" y="28" width="290" height="40"/>
+      <text class="title" x="42" y="48" dominant-baseline="central">order_status</text>
+      <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">order_status_id</text>
+      <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="28" y="96" width="290" height="28"/>
+      <rect x="40" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="54" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="76" y="110" dominant-baseline="central">code</text>
+      <text class="col-type" x="304" y="110" text-anchor="end" dominant-baseline="central">TEXT</text>
+    </g>
+    <rect class="card-stroke" x="28" y="28" width="290" height="96" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="495" y="28" width="343" height="270" rx="10"/>
+    <g clip-path="url(#clip-card-1)">
+      <rect class="header" x="495" y="28" width="343" height="40"/>
+      <text class="title" x="509" y="48" dominant-baseline="central">account</text>
+      <rect x="507" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="521" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="543" y="82" dominant-baseline="central">account_id</text>
+      <text class="col-type" x="824" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="495" y="96" width="343" height="28"/>
+      <rect x="507" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
+      <text class="badge-text" x="521" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
+      <text class="col-name" x="543" y="110" dominant-baseline="central">email</text>
+      <text class="col-type" x="824" y="110" text-anchor="end" dominant-baseline="central">VARCHAR(120)</text>
+      <text class="col-name" x="543" y="138" dominant-baseline="central">full_name</text>
+      <text class="col-type" x="824" y="138" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="row-alt" x="495" y="152" width="343" height="28"/>
+      <text class="col-name" x="543" y="166" dominant-baseline="central">active</text>
+      <text class="col-type" x="824" y="166" text-anchor="end" dominant-baseline="central">BOOLEAN</text>
+      <text class="col-name" x="543" y="194" dominant-baseline="central">created_at</text>
+      <text class="col-type" x="824" y="194" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
+      <rect class="row-alt" x="495" y="208" width="343" height="28"/>
+      <text class="col-name" x="543" y="222" dominant-baseline="central">nickname</text>
+      <text class="col-type" x="824" y="222" text-anchor="end" dominant-baseline="central">TEXT?</text>
+      <text class="col-name" x="543" y="250" dominant-baseline="central">updated_at</text>
+      <text class="col-type" x="824" y="250" text-anchor="end" dominant-baseline="central">TIMESTAMPTZ</text>
+      <rect class="footer-bg" x="495" y="264" width="343" height="34"/>
+      <line x1="495" y1="264" x2="838" y2="264" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="507" y="281" dominant-baseline="central">UQ uq_account_name_active (full_name, active)</text>
+    </g>
+    <rect class="card-stroke" x="495" y="28" width="343" height="270" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="990" y="28" width="420" height="282" rx="10"/>
+    <g clip-path="url(#clip-card-2)">
+      <rect class="header" x="990" y="28" width="420" height="40"/>
+      <text class="title" x="1004" y="48" dominant-baseline="central">customer_order</text>
+      <rect x="1002" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="1016" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="1038" y="82" dominant-baseline="central">customer_order_id</text>
+      <text class="col-type" x="1396" y="82" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="990" y="96" width="420" height="28"/>
+      <rect x="1002" y="102" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="1016" y="110" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="1038" y="110" dominant-baseline="central">account_id</text>
+      <text class="col-type" x="1396" y="110" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect x="1002" y="130" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="1016" y="138" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="1038" y="138" dominant-baseline="central">order_status_id</text>
+      <text class="col-type" x="1396" y="138" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="990" y="152" width="420" height="28"/>
+      <text class="col-name" x="1038" y="166" dominant-baseline="central">amount</text>
+      <text class="col-type" x="1396" y="166" text-anchor="end" dominant-baseline="central">NUMERIC(10, 2)</text>
+      <rect x="1002" y="186" width="28" height="16" rx="4" fill="#dcfce7"/>
+      <text class="badge-text" x="1016" y="194" text-anchor="middle" dominant-baseline="central" fill="#15803d">GEN</text>
+      <text class="col-name" x="1038" y="194" dominant-baseline="central">tax</text>
+      <text class="col-type" x="1396" y="194" text-anchor="end" dominant-baseline="central">NUMERIC(10, 2)</text>
+      <rect class="row-alt" x="990" y="208" width="420" height="28"/>
+      <text class="col-name" x="1038" y="222" dominant-baseline="central">note</text>
+      <text class="col-type" x="1396" y="222" text-anchor="end" dominant-baseline="central">TEXT?</text>
+      <rect class="footer-bg" x="990" y="236" width="420" height="74"/>
+      <line x1="990" y1="236" x2="1410" y2="236" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="1002" y="253" dominant-baseline="central">CHECK chk_order_amount_nonneg: amount &gt;= 0</text>
+      <text class="footer-text" x="1002" y="273" dominant-baseline="central">IDX idx_customer_order_account_id (account_id)</text>
+      <text class="footer-text" x="1002" y="293" dominant-baseline="central">IDX idx_customer_order_order_status_id (order_status_id)</text>
+    </g>
+    <rect class="card-stroke" x="990" y="28" width="420" height="282" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="28" y="366" width="315" height="158" rx="10"/>
+    <g clip-path="url(#clip-card-3)">
+      <rect class="header" x="28" y="366" width="315" height="40"/>
+      <text class="title" x="42" y="386" dominant-baseline="central">audit_log</text>
+      <rect x="40" y="412" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="54" y="420" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="76" y="420" dominant-baseline="central">audit_log_id</text>
+      <text class="col-type" x="329" y="420" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="28" y="434" width="315" height="28"/>
+      <rect x="40" y="440" width="28" height="16" rx="4" fill="#e0f2fe"/>
+      <text class="badge-text" x="54" y="448" text-anchor="middle" dominant-baseline="central" fill="#0369a1">FK</text>
+      <text class="col-name" x="76" y="448" dominant-baseline="central">account_id</text>
+      <text class="col-type" x="329" y="448" text-anchor="end" dominant-baseline="central">BIGINT?</text>
+      <text class="col-name" x="76" y="476" dominant-baseline="central">action</text>
+      <text class="col-type" x="329" y="476" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <rect class="footer-bg" x="28" y="490" width="315" height="34"/>
+      <line x1="28" y1="490" x2="343" y2="490" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="40" y="507" dominant-baseline="central">IDX idx_audit_log_account_id (account_id)</text>
+    </g>
+    <rect class="card-stroke" x="28" y="366" width="315" height="158" rx="10"/>
+  </g>
+  <g filter="url(#card-shadow)">
+    <rect class="card-fill" x="495" y="366" width="290" height="130" rx="10"/>
+    <g clip-path="url(#clip-card-4)">
+      <rect class="header" x="495" y="366" width="290" height="40"/>
+      <text class="title" x="509" y="386" dominant-baseline="central">room_booking</text>
+      <rect x="507" y="412" width="28" height="16" rx="4" fill="#fef3c7"/>
+      <text class="badge-text" x="521" y="420" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
+      <text class="col-name" x="543" y="420" dominant-baseline="central">room_id</text>
+      <text class="col-type" x="771" y="420" text-anchor="end" dominant-baseline="central">BIGINT</text>
+      <rect class="row-alt" x="495" y="434" width="290" height="28"/>
+      <rect x="507" y="440" width="28" height="16" rx="4" fill="#fce7f3"/>
+      <text class="badge-text" x="521" y="448" text-anchor="middle" dominant-baseline="central" fill="#be185d">TMP</text>
+      <text class="col-name" x="543" y="448" dominant-baseline="central">during</text>
+      <text class="col-type" x="771" y="448" text-anchor="end" dominant-baseline="central">TSTZRANGE</text>
+      <rect class="footer-bg" x="495" y="462" width="290" height="34"/>
+      <line x1="495" y1="462" x2="785" y2="462" stroke="#e2e8f0" stroke-width="1"/>
+      <text class="footer-text" x="507" y="479" dominant-baseline="central">PK (room_id, during WITHOUT OVERLAPS)</text>
+    </g>
+    <rect class="card-stroke" x="495" y="366" width="290" height="130" rx="10"/>
+  </g>
+  <rect class="fk-pill" x="863" y="87" width="102" height="18" rx="9"/>
+  <text class="fk-label" x="914" y="96" text-anchor="middle" dominant-baseline="central">1:N · cascade</text>
+  <rect class="fk-pill" x="600" y="101" width="108" height="18" rx="9"/>
+  <text class="fk-label" x="654" y="110" text-anchor="middle" dominant-baseline="central">1:N · restrict</text>
+  <rect class="fk-pill" x="365" y="256" width="108" height="18" rx="9"/>
+  <text class="fk-label" x="419" y="265" text-anchor="middle" dominant-baseline="central">1:N · set null</text>
+</svg>
