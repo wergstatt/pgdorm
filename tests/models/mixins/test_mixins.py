@@ -1,5 +1,6 @@
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, assert_type
 
 import pytest
 
@@ -38,11 +39,26 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
         .returning(Article)
         .tag("mixins.insert_article")
     )
-    assert not hasattr(created, "__dict__")
+    assert_type(Article.tenant_id, pg.Col[int])
+    assert_type(Article.created_at, pg.Col[datetime])
+    assert_type(created, Article)
+    assert_type(created.tenant_id, int)
+    assert_type(created.created_at, datetime)
     assert created.tenant_id == 42
+    assert isinstance(created.created_at, datetime)
     assert created.region == "eu-central"
     assert created.meta == {"region": "eu-central", "tags": ["pg18", "rust"], "views": 100}
     assert created == pg_snapshot(name="article_with_jsonb_and_mixins")
+
+    # Mixin columns work in typed WHERE and ORDER BY expressions
+    by_tenant = await pg_db.all(
+        pg.select(Article)
+        .where(Article.tenant_id == 42)
+        .order_by(Article.created_at.desc())
+        .tag("mixins.articles_by_tenant")
+    )
+    assert by_tenant == [created]
+    assert not hasattr(created, "__dict__")
 
     q_by_id = (
         pg.select(Article).where(Article.article_id == created.article_id).tag("mixins.get_article")

@@ -10,11 +10,27 @@ from tests.models.partitioning.schema import MetricEvent
 
 
 def verify_model_types() -> None:
+    # Mixin class-level Col[T] descriptors & instance fields (required + server-defaulted)
+    assert_type(Article.tenant_id, pg.Col[int])
+    assert_type(Article.created_at, pg.Col[datetime])
+    assert_type(Article.article_id, pg.Col[int])
+
     a = Article(tenant_id=1, title="Hi", meta={"k": "v"})
     assert_type(a.tenant_id, int)
     assert_type(a.created_at, datetime)
     assert_type(a.meta, dict[str, Any])
     assert_type(a.region, str | None)
+
+    # Explicit override of server-defaulted mixin column is accepted and typed
+    a_with_ts = Article(tenant_id=1, created_at=datetime.now(UTC), title="Hi", meta={"k": "v"})
+    assert_type(a_with_ts.created_at, datetime)
+
+    q_article = (
+        pg.select(Article)
+        .where((Article.tenant_id == 1) & (Article.created_at <= datetime.now(UTC)))
+        .order_by(Article.created_at.desc())
+    )
+    assert_type(q_article, pg.Select[Article])
 
     c = CardPayment(amount=Decimal("10.00"), card_last4="4242")
     assert_type(c.card_last4, str)
