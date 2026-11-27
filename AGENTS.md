@@ -23,6 +23,7 @@
   - Keep `pg.Table` models slot-backed (`__slots__`, zero `__dict__` bloat) and `ty`-clean with zero `# type: ignore` workarounds in user code.
 - **Minimal comments**: Skip boilerplate file-top or class docstrings. Write comments/docstrings only when explaining *why*, a non-obvious invariant, or a PostgreSQL protocol/planner quirk.
 - **Focused modules**: Keep source files compact (~150–350 LOC) with clear single responsibilities rather than accumulating monoliths.
+- **Layered subpackages (`python/pgdorm/`)**: Organize internals into strictly layered subpackages (`_pgdorm` ← `schema/` ← `query/` ← `runtime/` ← `pgdorm` ← `testing`) with `_`-prefixed private implementation files, facade-only cross-package imports (through each subpackage's `__init__.py`), and zero `if TYPE_CHECKING:` blocks (AST-enforced in `tests/test_architecture.py`).
 - **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional leading `/* op:<area>.<op> */\n` comment when `.tag(...)` is set.
 
 ## Testing & Executable Specs

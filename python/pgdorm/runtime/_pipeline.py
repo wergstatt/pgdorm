@@ -2,10 +2,19 @@ from collections.abc import Callable, Sequence
 from typing import Any, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
-from pgdorm.columns import Col
-from pgdorm.compile import PoolMode, compile_stage_batch, compile_statement
-from pgdorm.queries import Delete, Insert, InsertMany, InsertSubtype, Merge, Select, Update
-from pgdorm.table import Table
+from pgdorm.query import (
+    Delete,
+    Insert,
+    InsertMany,
+    InsertSubtype,
+    Merge,
+    PoolMode,
+    Select,
+    Update,
+    compile_stage_batch,
+    compile_statement,
+)
+from pgdorm.schema import Col, Table
 
 
 class PipeHandle[RetT]:

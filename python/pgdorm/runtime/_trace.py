@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from pgdorm._pgdorm import RustTraceRecorder
-from pgdorm.table import Table
+from pgdorm.schema import Table
 
 _EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
 _UUID_RE = re.compile(

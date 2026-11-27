@@ -1,10 +1,9 @@
 from typing import Any
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.expr import CurrvalRef
-from pgdorm.queries import Insert, InsertSubtype
-from pgdorm.sql import quote_ident
-from pgdorm.table import Table
+from pgdorm.query._sql import quote_ident
+from pgdorm.query._statements import CurrvalRef, Insert, InsertSubtype
+from pgdorm.schema import Table
 
 
 def cti_chain(cls: type[Table]) -> list[type[Table]]:

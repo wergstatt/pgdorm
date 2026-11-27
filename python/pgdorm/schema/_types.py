@@ -4,12 +4,18 @@ from datetime import datetime
 from decimal import Decimal
 from enum import Enum, IntEnum
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, get_args, get_origin
+from typing import Annotated, Any, Literal, Protocol, Union, get_args, get_origin
 from uuid import UUID
 
 _UNSET: Any = object()
 
 ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null"]
+
+
+class TableRef(Protocol):
+    __name__: str
+    __pg_table__: str
+    __pg_schema__: str | None
 
 
 class SchemaLintError(ValueError):
@@ -177,7 +183,7 @@ class ForeignKeySpec:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DiscriminatorSpec:
-    type_table: type[Any]
+    type_table: TableRef
     ref_column: str
     enum_type: type[Enum]
     pg_type: str

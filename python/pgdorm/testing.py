@@ -6,10 +6,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from pgdorm.compile import PoolMode
-from pgdorm.pool import Pool
-from pgdorm.table import Range, Table, to_svg_erd
-from pgdorm.trace import ExplainPlan, Trace
+from pgdorm import ExplainPlan, Pool, PoolMode, Range, Table, Trace, to_svg_erd
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
