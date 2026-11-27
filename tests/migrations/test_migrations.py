@@ -1218,3 +1218,32 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     assert any(s.migration_status_id is pg.MigrationStatusEnum.FAILED for s in steps)
     events = await pg.migration_events(pg_db)
     assert any(e.migration_event_type_id is pg.MigrationEventTypeEnum.STEP_FAIL for e in events)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="F9: create_all qualifies unqualified FK targets with referencing table's schema",
+)
+async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
+    pg_db: TestDB,
+) -> None:
+    other = f"{pg_db.schema}_x"
+    await pg_db.create_schema(other)
+    try:
+
+        class Owner(pg.Table, name="mig_fk_owner"):
+            mig_fk_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
+
+        class Pet(pg.Table, schema=other, name="mig_fk_pet"):
+            mig_fk_pet_id: pg.Col[int] = pg.pk(default=pg.identity())
+            mig_fk_owner_id: pg.Col[int] = pg.fk(Owner.mig_fk_owner_id)
+
+        await pg_db.create_all(Owner, Pet)
+        owner = await pg_db.one(pg.insert(Owner).values(Owner(label="o")).returning(Owner))
+        pet = await pg_db.one(
+            pg.insert(Pet).values(Pet(mig_fk_owner_id=owner.mig_fk_owner_id)).returning(Pet)
+        )
+        assert pet.mig_fk_owner_id == owner.mig_fk_owner_id
+    finally:
+        await pg_db.drop_schema(other, cascade=True)

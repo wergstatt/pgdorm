@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -301,3 +302,24 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+@pytest.mark.xfail(
+    strict=True, reason="F1: cancelling an in-flight query desynchronizes pooled connections"
+)
+async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
+    try:
+        slow = pg.select_expr(pg.func("pg_sleep", 0.5))
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(pool.all(slow), timeout=0.05)
+
+        rows = await pool.all(pg.select_expr(pg.lit(42).alias("answer")))
+        assert rows == [(42,)]
+    finally:
+        await pool.close()

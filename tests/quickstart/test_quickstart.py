@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -289,3 +290,26 @@ async def test_auto_fk_index_is_used_by_pg_planner(
             update=bool(request.config.getoption("--update-readmes")),
             check=bool(request.config.getoption("--check-readmes")),
         )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="F8: insert_many binds NULL instead of DEFAULT for rows omitting a defaulted column",
+)
+async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(
+    pg_db: TestDB,
+) -> None:
+    class Event(pg.Table, name="quickstart_event"):
+        quickstart_event_id: pg.Col[int] = pg.pk(default=pg.identity())
+        title: pg.Col[str] = pg.col()
+        created_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+    await pg_db.create_all(Event)
+    explicit = datetime(2020, 1, 1, tzinfo=UTC)
+    rows = await pg_db.all(
+        pg.insert_many(Event, [Event(title="a"), Event(title="b", created_at=explicit)]).returning(
+            Event
+        )
+    )
+    assert rows[0].created_at is not None
+    assert rows[1].created_at == explicit

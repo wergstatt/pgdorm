@@ -1,5 +1,8 @@
+import subprocess
+import sys
 from collections.abc import Callable
 from datetime import datetime
+from decimal import Decimal
 from enum import IntEnum
 from typing import Annotated, Any
 
@@ -470,3 +473,154 @@ def test_join_and_cte_guardrails(
 ) -> None:
     with pytest.raises(exc_cls, match=match):
         action()
+
+
+class _PayKind(IntEnum):
+    CARD = 1
+    WIRE = 2
+
+
+class _PayKindType(pg.TypeTable, name="unit_pay_kind", enum=_PayKind):
+    unit_pay_kind_id: pg.Col[_PayKind] = pg.pk()
+
+
+class _Payment(pg.Table, name="unit_payment"):
+    unit_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
+    unit_pay_kind_id: pg.Col[_PayKind] = pg.discriminator(_PayKindType.unit_pay_kind_id)
+    amount: pg.Col[int] = pg.col()
+
+
+class _CardPayment(_Payment, variant=_PayKind.CARD):
+    card_last4: pg.Col[str | None] = pg.col()
+
+
+class _WirePayment(_Payment, variant=_PayKind.WIRE):
+    iban: pg.Col[str | None] = pg.col()
+
+
+_CARD_SCOPE = '"unit_pay_kind_id" = $'
+
+
+def test_sti_variant_select_is_scoped_to_its_discriminator() -> None:
+    assert _CARD_SCOPE in pg.compile(pg.select(_CardPayment).where(_CardPayment.amount > 1)).sql
+
+
+@pytest.mark.xfail(strict=True, reason="F2: STI variant DELETE is not scoped to its discriminator")
+def test_sti_variant_delete_is_scoped_to_its_discriminator() -> None:
+    compiled = pg.compile(pg.delete(_CardPayment).where(_CardPayment.amount > 1))
+    assert _CARD_SCOPE in compiled.sql, compiled.sql
+
+
+@pytest.mark.xfail(strict=True, reason="F2: STI variant UPDATE is not scoped to its discriminator")
+def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
+    compiled = pg.compile(pg.update(_CardPayment).set(amount=5).where(_CardPayment.amount > 1))
+    assert _CARD_SCOPE in compiled.sql, compiled.sql
+
+
+class _IdxAuthor(pg.Table, name="unit_idx_author"):
+    unit_idx_author_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+
+class _IdxBook(pg.Table, name="unit_idx_book"):
+    unit_idx_book_id: pg.Col[int] = pg.pk(default=pg.identity())
+    unit_idx_author_id: pg.Col[int] = pg.fk(_IdxAuthor.unit_idx_author_id, auto_index=False)
+    __constraints__ = (pg.Index(unit_idx_author_id, name="idx_unit_book_by_author"),)
+
+
+@pytest.mark.xfail(strict=True, reason="F11: JoinLint ignores explicit pg.Index coverage")
+def test_join_lint_accepts_fk_covered_by_explicit_index() -> None:
+    compiled = pg.compile(pg.select(_IdxAuthor).join(_IdxBook))
+    assert 'USING ("unit_idx_author_id")' in compiled.sql
+
+
+class _AuthAccount(pg.Table, schema="unit_auth", name="account"):
+    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+
+class _BillingAccount(pg.Table, schema="unit_billing", name="account"):
+    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+
+class _AuthLogin(pg.Table, schema="unit_auth", name="login"):
+    login_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.fk(_AuthAccount.account_id)
+
+
+@pytest.mark.xfail(strict=True, reason="F12: FK join resolution ignores ref_schema")
+def test_join_resolution_respects_referenced_schema() -> None:
+    with pytest.raises(pg.JoinLintError):
+        pg.compile(pg.select(_AuthLogin).join(_BillingAccount))
+
+
+class _CtiAnimal(pg.Table, name="unit_cti_animal"):
+    unit_cti_animal_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col()
+
+
+class _CtiDog(_CtiAnimal, joined=True):
+    nickname: pg.Col[str | None] = pg.col()
+    good_boy: pg.Col[bool] = pg.col(default=True)
+
+
+@pytest.mark.xfail(
+    strict=True, reason="F17: insert_subtype rejects omitted nullable and Python-defaulted columns"
+)
+def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
+    compiled = pg.compile(pg.insert_subtype(_CtiDog, unit_cti_animal_id=1))
+    assert compiled.sql.startswith('INSERT INTO "_cti_dog"')
+
+
+@pytest.mark.xfail(strict=True, reason="F4: pg.func(name) writes raw string into SQL")
+def test_func_name_cannot_smuggle_raw_sql() -> None:
+    with pytest.raises(ValueError):
+        pg.func("now() --")
+
+
+class _Inventory(pg.Table, name="unit_inventory"):
+    unit_inventory_id: pg.Col[int] = pg.pk(default=pg.identity())
+    qty: pg.Col[pg.Int4] = pg.col()
+
+
+@pytest.mark.xfail(strict=True, reason="F18: pg.sum(int4) is typed as int4 instead of int8")
+def test_sum_of_int4_is_typed_as_int8() -> None:
+    compiled = pg.compile(
+        pg.select(_Inventory)
+        .columns(pg.sum(_Inventory.qty).alias("total"))
+        .having(pg.sum(_Inventory.qty) > 5_000_000_000)
+    )
+    assert compiled.param_types[-1] == "BIGINT"
+
+
+class _Ledger(pg.Table, name="unit_ledger"):
+    unit_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
+    amount: pg.Col[Decimal] = pg.col()
+
+
+@pytest.mark.xfail(strict=True, reason="F10: NUMERIC is capped at 28 digits by rust_decimal")
+def test_numeric_binds_values_beyond_28_significant_digits() -> None:
+    compiled = pg.compile(pg.select(_Ledger).where(_Ledger.amount == Decimal(10**30)))
+    assert compiled.param_types == ("NUMERIC",)
+
+
+_SHAPE_HASH_SNIPPET = """
+import pgdorm as pg
+
+class T(pg.Table, name="t"):
+    t_id: pg.Col[int] = pg.pk()
+
+print(pg.compile(pg.select(T).where(T.t_id == 1)).shape_hash)
+"""
+
+
+@pytest.mark.xfail(strict=True, reason="F19: shape_hash uses per-process random AHasher seed")
+def test_shape_hash_is_stable_across_processes() -> None:
+    hashes = {
+        subprocess.run(
+            [sys.executable, "-c", _SHAPE_HASH_SNIPPET],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        for _ in range(3)
+    }
+    assert len(hashes) == 1, hashes
