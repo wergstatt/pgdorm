@@ -141,11 +141,19 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
     )
     async with pg_db.transaction() as tx:
         await tx.stage(StageMetric, [], analyze=False)
-        n = await tx.copy_from_arrow(StageMetric, stage_df)
+        n = await tx.copy_from_arrow(
+            StageMetric, stage_df, columns=(StageMetric.service, StageMetric.amount)
+        )
         assert n == 2
         staged_stream = await tx.copy_to_arrow(StageMetric)
         staged_back = pl.DataFrame(staged_stream)
         assert staged_back["service"].to_list() == ["billing", "search"]
+
+        # Selected-column COPY TO STDOUT
+        proj_stream = await tx.copy_to_arrow(
+            pg.select(StageMetric).columns(StageMetric.service).order_by(StageMetric.service.asc())
+        )
+        assert pl.DataFrame(proj_stream)["service"].to_list() == ["billing", "search"]
 
     # PG 17/18 `on_error="ignore"` skips malformed text rows cleanly
     bad_rows: Any = pl.DataFrame(

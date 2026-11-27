@@ -284,6 +284,34 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     )
     assert len(await pg_db.all(lat_unfiltered)) == 1
 
+    # SplitQuery with filtered child `where=` and empty-parent short-circuit
+    filtered_split = await pg_db.split_load(
+        pg.select(OrgNode).where(OrgNode.org_node_id == eng.org_node_id),
+        relations=(
+            pg.SplitRelation(
+                name="alpha_only",
+                child_table=Project,
+                child_fk=Project.org_node_id,
+                parent_key=OrgNode.org_node_id,
+                where=Project.title == "Alpha",
+            ),
+        ),
+    )
+    assert [p.title for p in filtered_split.for_parent("alpha_only", eng.org_node_id)] == ["Alpha"]
+
+    # QueryTrace.format_report() + ExplainPlan inspection helpers
+    async with pg_db.trace() as tr_rep:
+        await pg_db.all(pg.select(OrgNode).order_by(OrgNode.org_node_id.desc()))
+    report_txt = tr_rep.format_report()
+    assert "pgdorm Trace" in report_txt and "Flush 1" in report_txt
+
+    plan_desc = await pg_db.explain(
+        pg.select(OrgNode).order_by(OrgNode.org_node_id.desc()), disable_seqscan=True
+    )
+    assert plan_desc.total_cost >= 0.0
+    assert len(plan_desc.node_types) >= 1
+    assert "Backward" in plan_desc.format_structure()
+
     # SplitQuery empty parents short-circuits cleanly (1 RTT, no child wave needed!)
     empty_split = await pg_db.split_load(
         pg.select(OrgNode).where(OrgNode.name == "NoSuchOrg"),

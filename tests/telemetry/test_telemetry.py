@@ -90,6 +90,7 @@ async def test_pool_stats_and_op_tag_counters(
         assert 0.0 < stats.prepared_hit_ratio < 1.0
         assert stats.connections_idle == 1
         assert stats.connections_in_use == 0
+        assert stats.connections_open == 1
     finally:
         await pool.close()
 
@@ -128,6 +129,30 @@ async def test_logging_and_otel_telemetry_adapters(
         ok_rec, err_rec = caplog.records
         assert ok_rec.levelno == logging.WARNING
         assert getattr(ok_rec, "pgdorm_ops", None) == ("telemetry.log_insert",)
+
+        # With high slow_query_ms and log_all=True, normal queries log at DEBUG
+        log_hook.slow_query_ms = 60_000.0
+        with caplog.at_level(logging.DEBUG, logger="pgdorm.test.telemetry"):
+            await pool.all(pg.select(ServiceEvent).tag("telemetry.debug_all"))
+        assert caplog.records[-1].levelno == logging.DEBUG
+
+        # OtelTelemetry default adapter (minimal attrs + non-SQLSTATE error path)
+        min_tracer = _FakeTracer()
+        min_otel = pg.OtelTelemetry(min_tracer)
+        min_otel.on_flush(
+            pg.WireFlushInfo(
+                wave_index=0,
+                sync_count=1,
+                bytes_sent=10,
+                bytes_recv=10,
+                wall_us=50,
+                pool_wait_us=0,
+                statements=(),
+                error_sqlstate=None,
+                error_message="connection closed",
+            )
+        )
+        assert min_tracer.spans[-1].attributes["error.type"] == "pgdorm.error"
         assert getattr(ok_rec, "pgdorm_rtts", None) == 1
         assert getattr(ok_rec, "pgdorm_sqlstate", None) is None
 

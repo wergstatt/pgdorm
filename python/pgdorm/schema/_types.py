@@ -133,56 +133,6 @@ class Range[T]:
     upper_inc: bool = False
     empty: bool = False
 
-    @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
-        from pydantic_core import core_schema
-
-        args = get_args(source_type)
-        elem_type: Any = args[0] if args else Any
-        elem_schema = handler.generate_schema(elem_type)
-        nullable_elem = core_schema.nullable_schema(elem_schema)
-        bool_s = core_schema.bool_schema()
-        fields_schema = core_schema.typed_dict_schema(
-            {
-                "lower": core_schema.typed_dict_field(nullable_elem, required=False),
-                "upper": core_schema.typed_dict_field(nullable_elem, required=False),
-                "lower_inc": core_schema.typed_dict_field(bool_s, required=False),
-                "upper_inc": core_schema.typed_dict_field(bool_s, required=False),
-                "empty": core_schema.typed_dict_field(bool_s, required=False),
-            },
-            extra_behavior="forbid",
-        )
-
-        def _from_dict(data: dict[str, Any]) -> Range[Any]:
-            return cls(
-                lower=data.get("lower"),
-                upper=data.get("upper"),
-                lower_inc=data.get("lower_inc", True),
-                upper_inc=data.get("upper_inc", False),
-                empty=data.get("empty", False),
-            )
-
-        def _to_dict(val: Range[Any]) -> dict[str, Any]:
-            return {
-                "lower": val.lower,
-                "upper": val.upper,
-                "lower_inc": val.lower_inc,
-                "upper_inc": val.upper_inc,
-                "empty": val.empty,
-            }
-
-        from_dict_schema = core_schema.no_info_after_validator_function(_from_dict, fields_schema)
-        return core_schema.json_or_python_schema(
-            json_schema=from_dict_schema,
-            python_schema=core_schema.union_schema(
-                [core_schema.is_instance_schema(cls), from_dict_schema]
-            ),
-            serialization=core_schema.plain_serializer_function_ser_schema(
-                _to_dict,
-                return_schema=fields_schema,
-            ),
-        )
-
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GeneratedSpec:
