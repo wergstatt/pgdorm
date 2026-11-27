@@ -17,6 +17,7 @@ pub struct CompiledQuery {
     pub is_safe_to_cache_prepared: bool,
     pub requires_pg19: bool,
     pub temp_init_key: Option<String>,
+    pub op_tag: Option<String>,
 }
 
 pub(crate) struct SqlWriter {
@@ -159,6 +160,7 @@ impl SqlWriter {
             is_safe_to_cache_prepared: self.cacheable,
             requires_pg19: self.requires_pg19,
             temp_init_key: None,
+            op_tag: self.tag,
         }
     }
 }

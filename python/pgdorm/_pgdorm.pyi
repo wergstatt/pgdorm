@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import UUID
 
@@ -54,6 +54,8 @@ class RustCompiledQuery:
     def cacheable(self) -> bool: ...
     @property
     def requires_pg19(self) -> bool: ...
+    @property
+    def op_tag(self) -> str | None: ...
     @staticmethod
     def compile_select(
         schema: str | None,
@@ -166,6 +168,10 @@ class RustPool:
     def set_observer(
         self, recorder: RustTraceRecorder | None = None
     ) -> RustTraceRecorder | None: ...
+    def set_telemetry_callback(
+        self, callback: Callable[[dict[str, Any]], None] | None = None
+    ) -> None: ...
+    def stats(self) -> dict[str, int]: ...
     def create_table(
         self,
         table_spec: Any,

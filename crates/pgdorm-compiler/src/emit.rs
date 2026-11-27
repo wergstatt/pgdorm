@@ -405,6 +405,7 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
         is_safe_to_cache_prepared: false,
         requires_pg19: query.requires_pg19,
         temp_init_key: None,
+        op_tag: query.op_tag.clone(),
     }
 }
 
@@ -427,6 +428,7 @@ pub fn compile_raw(
         is_safe_to_cache_prepared: cache_prepared,
         requires_pg19: false,
         temp_init_key: None,
+        op_tag: None,
     }
 }
 

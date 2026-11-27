@@ -11,7 +11,10 @@ pub mod tx;
 
 pub use config::{PgConfig, PoolMode};
 pub use error::WireError;
-pub use observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
+pub use observer::{
+    ExecutedStmt, FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder,
+    WireFlushEvent,
+};
 pub use pool::PgPool;
 pub use row::{ColumnMeta, PgRow, QueryResult};
 pub use tx::{IsolationLevel, PgTx, TxOptions};

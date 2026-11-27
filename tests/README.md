@@ -31,6 +31,7 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `relations/composite` | [schema.py](./relations/composite/schema.py) | [test_composite.py](./relations/composite/test_composite.py) | [typecheck.py](./relations/composite/typecheck.py) | [README.md](./relations/composite/README.md) |
 | `relations/links` | [schema.py](./relations/links/schema.py) | [test_links.py](./relations/links/test_links.py) | — | [README.md](./relations/links/README.md) |
 | `staging` | [schema.py](./staging/schema.py) | [test_staging.py](./staging/test_staging.py) | [typecheck.py](./staging/typecheck.py) | [README.md](./staging/README.md) |
+| `telemetry` | [schema.py](./telemetry/schema.py) | [test_telemetry.py](./telemetry/test_telemetry.py) | [typecheck.py](./telemetry/typecheck.py) | [README.md](./telemetry/README.md) |
 | `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
 
-> Verified automatically by `pytest --check-readmes` (40 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (43 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.

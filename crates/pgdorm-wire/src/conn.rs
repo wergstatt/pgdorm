@@ -20,7 +20,7 @@ use tokio::net::TcpStream;
 use crate::codec::encode_value;
 use crate::config::{PgConfig, PoolMode};
 use crate::error::{PgError, WireError};
-use crate::observer::{ExecutedStmt, TraceRecorder, WireFlushEvent};
+use crate::observer::{ExecutedStmt, FlushHooks, WireFlushEvent};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
 
 const STMT_CACHE_CAPACITY: usize = 256;
@@ -237,10 +237,10 @@ impl PgConn {
     pub async fn query_compiled(
         &mut self,
         query: &CompiledQuery,
-        observer: Option<&TraceRecorder>,
+        hooks: &FlushHooks,
     ) -> Result<QueryResult, WireError> {
         let mut results = self
-            .query_pipeline(std::slice::from_ref(query), observer)
+            .query_pipeline(std::slice::from_ref(query), hooks)
             .await?;
         Ok(results.remove(0))
     }
@@ -252,7 +252,7 @@ impl PgConn {
     pub async fn query_pipeline(
         &mut self,
         queries: &[CompiledQuery],
-        observer: Option<&TraceRecorder>,
+        hooks: &FlushHooks,
     ) -> Result<Vec<QueryResult>, WireError> {
         if queries.is_empty() {
             return Ok(Vec::new());
@@ -267,7 +267,7 @@ impl PgConn {
             }
         }
 
-        match self.exec_pipeline_once(queries, observer, false).await {
+        match self.exec_pipeline_once(queries, hooks, false).await {
             Ok(res) => Ok(res),
             Err(err) if err.is_stale_plan() => {
                 let is_deallocated_all = matches!(
@@ -304,9 +304,7 @@ impl PgConn {
                     // forces PostgreSQL to re-plan cleanly!
                     let force_unnamed =
                         self.pool_mode == PoolMode::Transaction && !is_deallocated_all;
-                    return self
-                        .exec_pipeline_once(queries, observer, force_unnamed)
-                        .await;
+                    return self.exec_pipeline_once(queries, hooks, force_unnamed).await;
                 }
                 Err(err)
             }
@@ -317,11 +315,12 @@ impl PgConn {
     async fn exec_pipeline_once(
         &mut self,
         queries: &[CompiledQuery],
-        observer: Option<&TraceRecorder>,
+        hooks: &FlushHooks,
         force_unnamed: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
         struct PendingStmt {
             sql: String,
+            op_tag: Option<String>,
             shape_hash: u64,
             cache_key: (u64, Vec<u32>),
             stmt_name: String,
@@ -420,6 +419,7 @@ impl PgConn {
 
             pending.push(PendingStmt {
                 sql: query.sql.clone(),
+                op_tag: query.op_tag.clone(),
                 shape_hash: query.shape_hash,
                 cache_key,
                 stmt_name,
@@ -511,7 +511,47 @@ impl PgConn {
         let wall_us = started.elapsed().as_micros() as u64;
         let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);
 
+        let hits = pending.iter().filter(|p| !p.need_parse).count() as u64;
+        let misses = (pending.len() as u64).saturating_sub(hits);
+        if let Some(counters) = &hooks.counters {
+            counters.record_flush(pending.len() as u64, hits, misses, pg_err.is_some());
+        }
+
         if let Some(err) = pg_err {
+            if hooks.wants_event() {
+                let (error_sqlstate, error_message) = match &err {
+                    WireError::Postgres(pg) => {
+                        (Some(pg.sqlstate.clone()), Some(pg.message.clone()))
+                    }
+                    other => (None, Some(other.to_string())),
+                };
+                let executed = pending
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let r = results.get(i);
+                        ExecutedStmt {
+                            sql: p.sql.clone(),
+                            op_tag: p.op_tag.clone(),
+                            shape_hash: p.shape_hash,
+                            prepared_hit: !p.need_parse,
+                            rows: r.map_or(0, |res| res.rows.len()),
+                            rows_affected: r.map_or(0, |res| res.rows_affected),
+                        }
+                    })
+                    .collect();
+                hooks.emit(WireFlushEvent {
+                    wave_index: 0,
+                    statements: executed,
+                    sync_count: 1,
+                    bytes_sent,
+                    bytes_recv,
+                    wall_us,
+                    pool_wait_us: hooks.pool_wait_us,
+                    error_sqlstate,
+                    error_message,
+                });
+            }
             return Err(err);
         }
 
@@ -528,25 +568,29 @@ impl PgConn {
             }
         }
 
-        if let Some(obs) = observer {
+        if hooks.wants_event() {
             let executed = pending
                 .iter()
                 .zip(results.iter())
                 .map(|(p, r)| ExecutedStmt {
                     sql: p.sql.clone(),
+                    op_tag: p.op_tag.clone(),
                     shape_hash: p.shape_hash,
                     prepared_hit: !p.need_parse,
                     rows: r.rows.len(),
                     rows_affected: r.rows_affected,
                 })
                 .collect();
-            obs.record(WireFlushEvent {
+            hooks.emit(WireFlushEvent {
                 wave_index: 0,
                 statements: executed,
                 sync_count: 1,
                 bytes_sent,
                 bytes_recv,
                 wall_us,
+                pool_wait_us: hooks.pool_wait_us,
+                error_sqlstate: None,
+                error_message: None,
             });
         }
 
@@ -570,7 +614,8 @@ impl PgConn {
         self.execute_simple(begin_sql).await?;
 
         let explain_q = compile_explain(query, analyze, buffers);
-        let res = self.query_compiled(&explain_q, None).await;
+        let no_hooks = FlushHooks::default();
+        let res = self.query_compiled(&explain_q, &no_hooks).await;
         // Always rollback so DML EXPLAIN ANALYZE never mutates state and SET LOCAL never leaks!
         let _ = self.execute_simple("ROLLBACK;").await;
 
