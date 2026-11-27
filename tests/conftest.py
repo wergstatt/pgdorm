@@ -240,15 +240,23 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
         yield TestDB(pool, schema_name)
     finally:
         await pool.close()
-        has_ledger = await admin.all(
+        ledger_rows = await admin.all(
             pg.select(pg.PgClass)
             .columns(pg.PgClass.relname)
             .join(pg.PgNamespace)
             .where(
-                (pg.PgNamespace.nspname == pg.PGDORM_SCHEMA) & (pg.PgClass.relname == "migration")
+                (pg.PgNamespace.nspname == pg.PGDORM_SCHEMA)
+                & pg.PgClass.relname.in_any(["migration", "cli_invocation"])
             )
         )
-        if has_ledger:
+        ledger_tables = {row[0] for row in ledger_rows}
+        if "cli_invocation" in ledger_tables:
+            await admin.execute(
+                pg.delete(pg.CliInvocationRecord).where(
+                    pg.CliInvocationRecord.target_schema == schema_name
+                )
+            )
+        if "migration" in ledger_tables:
             await admin.execute(
                 pg.delete(pg.MigrationRecord).where(pg.MigrationRecord.target_schema == schema_name)
             )

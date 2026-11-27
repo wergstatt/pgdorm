@@ -1,6 +1,8 @@
+import getpass
 import os
 import socket
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from pgdorm._pgdorm import UniqueViolationError
 from pgdorm.migrate._catalog import PgClass, PgNamespace
@@ -8,6 +10,8 @@ from pgdorm.migrate._diff import diff_snapshots
 from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
 from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
+    CliCommandEnum,
+    CliOutcomeEnum,
     HazardLevel,
     LockMode,
     MigrationEventTypeEnum,
@@ -23,6 +27,8 @@ from pgdorm.migrate._ops import op_to_dict
 from pgdorm.migrate._planner import compile_plan
 from pgdorm.migrate._schema import (
     PGDORM_LEDGER_TABLES,
+    CliInvocationMigration,
+    CliInvocationRecord,
     MigrationEventRecord,
     MigrationRecord,
     MigrationStepRecord,
@@ -30,22 +36,28 @@ from pgdorm.migrate._schema import (
 from pgdorm.query import insert, select, update
 from pgdorm.runtime import Pool
 
-_PGDORM_TYPE_TABLE_SPECS: tuple[tuple[str, str], ...] = tuple(
-    (t.__pg_table__, f"{t.__pg_table__}_id") for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__
-)
+_PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
 
 
 def _runner_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
 
 
-async def pgdorm_schema_exists(pool: Pool) -> bool:
-    """Check whether `_pgdorm.migration` exists using read-only `pg_catalog` ORM models."""
+def _actor_host() -> str:
+    try:
+        user = getpass.getuser()
+    except OSError:
+        user = "unknown"
+    return f"{user}@{socket.gethostname()}:{os.getpid()}"
+
+
+async def pgdorm_table_exists(pool: Pool, table_name: str = "migration") -> bool:
+    """Check whether `_pgdorm.<table_name>` exists using read-only `pg_catalog` ORM models."""
     rows = await pool.all(
         select(PgClass)
         .columns(PgClass.relname)
         .join(PgNamespace)
-        .where((PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == "migration"))
+        .where((PgNamespace.nspname == PGDORM_SCHEMA) & (PgClass.relname == table_name))
     )
     return bool(rows)
 
@@ -55,20 +67,16 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
     qmig = qualify_table(PGDORM_SCHEMA, "migration")
     desired = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
 
-    # Serialize bootstrap/self-migration across concurrent workers via transaction advisory lock.
+    # Serialize bootstrap/self-migration across concurrent workers via PgBouncer-safe advisory lock.
     async with pool.transaction() as tx:
-        await tx.execute_raw("SELECT pg_advisory_xact_lock(hashtext('pgdorm:_pgdorm_bootstrap'))")
+        await tx.advisory_xact_lock("pgdorm:_pgdorm_bootstrap")
         existing_ns = await tx.one_or_none(
             select(PgNamespace).where(PgNamespace.nspname == PGDORM_SCHEMA)
         )
         if existing_ns is None:
             await tx.execute_raw(f"CREATE SCHEMA IF NOT EXISTS {quote_ident(PGDORM_SCHEMA)}")
 
-        live = await introspect_schema(
-            tx,
-            PGDORM_SCHEMA,
-            type_tables=_PGDORM_TYPE_TABLE_SPECS,
-        )
+        live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
         ops = diff_snapshots(live, desired)
         if ops:
             plan = compile_plan(
@@ -110,7 +118,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
 async def latest_applied(
     pool: Pool, *, target_schema: str
 ) -> tuple[MigrationRecord, SchemaSnapshot] | None:
-    if not await pgdorm_schema_exists(pool):
+    if not await pgdorm_table_exists(pool):
         return None
     row = await pool.one_or_none(
         select(MigrationRecord)
@@ -127,7 +135,7 @@ async def latest_applied(
 
 
 async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecord]:
-    if not await pgdorm_schema_exists(pool):
+    if not await pgdorm_table_exists(pool):
         return []
     return await pool.all(
         select(MigrationRecord)
@@ -142,7 +150,7 @@ async def list_applied(pool: Pool, *, target_schema: str) -> list[MigrationRecor
 async def migration_history(pool: Pool, *, schema: str | None = None) -> list[MigrationRecord]:
     """Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s."""
     target_schema = schema or pool._search_path or "public"
-    if not await pgdorm_schema_exists(pool):
+    if not await pgdorm_table_exists(pool):
         return []
     return await pool.all(
         select(MigrationRecord)
@@ -158,7 +166,7 @@ async def migration_steps(
     migration_id: int | None = None,
 ) -> list[MigrationStepRecord]:
     """Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s."""
-    if not await pgdorm_schema_exists(pool):
+    if not await pgdorm_table_exists(pool):
         return []
     if migration_id is not None:
         return await pool.all(
@@ -182,7 +190,7 @@ async def migration_events(
     migration_id: int | None = None,
 ) -> list[MigrationEventRecord]:
     """Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s."""
-    if not await pgdorm_schema_exists(pool):
+    if not await pgdorm_table_exists(pool):
         return []
     if migration_id is not None:
         return await pool.all(
@@ -380,3 +388,82 @@ async def record_baseline(
         detail=f"Baselined schema {target_schema!r} at {version!r}",
     )
     return inserted
+
+
+async def start_cli_invocation(
+    pool: Pool,
+    *,
+    command: CliCommandEnum,
+    target_schema: str,
+    app_target: str,
+    argv: list[str],
+    flags: dict[str, Any],
+) -> CliInvocationRecord:
+    """Insert a RUNNING CLI audit row in `_pgdorm.cli_invocation`."""
+    await ensure_pgdorm_schema(pool)
+    row = CliInvocationRecord(
+        cli_command_id=command,
+        cli_outcome_id=CliOutcomeEnum.RUNNING,
+        target_schema=target_schema,
+        app_target=app_target,
+        argv_json=argv,
+        flags_json=flags,
+        actor_host=_actor_host(),
+        summary_json={},
+    )
+    return await pool.one(insert(CliInvocationRecord).values(row).returning(CliInvocationRecord))
+
+
+async def link_cli_migration(
+    pool: Pool,
+    *,
+    cli_invocation_id: int,
+    migration_id: int,
+) -> None:
+    """Link a CLI audit record to a `_pgdorm.migration` row it executed."""
+    await pool.execute(
+        insert(CliInvocationMigration).values(
+            CliInvocationMigration(
+                cli_invocation_id=cli_invocation_id,
+                migration_id=migration_id,
+            )
+        )
+    )
+
+
+async def finish_cli_invocation(
+    pool: Pool,
+    *,
+    cli_invocation_id: int,
+    outcome: CliOutcomeEnum,
+    exit_code: int,
+    duration_ms: int,
+    summary: dict[str, Any],
+    error_detail: str | None = None,
+) -> CliInvocationRecord:
+    """Finalize a CLI audit row with outcome, exit code, effect summary, and timing."""
+    return await pool.one(
+        update(CliInvocationRecord)
+        .set(
+            cli_outcome_id=outcome,
+            exit_code=exit_code,
+            summary_json=summary,
+            error_detail=error_detail,
+            finished_at=datetime.now(UTC),
+            duration_ms=duration_ms,
+        )
+        .where(CliInvocationRecord.cli_invocation_id == cli_invocation_id)
+        .returning(CliInvocationRecord)
+    )
+
+
+async def cli_audit_log(pool: Pool, *, schema: str | None = None) -> list[CliInvocationRecord]:
+    """Return all `_pgdorm.cli_invocation` audit records for `schema`."""
+    target_schema = schema or pool._search_path or "public"
+    if not await pgdorm_table_exists(pool, "cli_invocation"):
+        return []
+    return await pool.all(
+        select(CliInvocationRecord)
+        .where(CliInvocationRecord.target_schema == target_schema)
+        .order_by(CliInvocationRecord.cli_invocation_id.asc())
+    )

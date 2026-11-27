@@ -3,13 +3,15 @@ from typing import Any
 
 from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
+    CliCommandEnum,
+    CliOutcomeEnum,
     HazardLevel,
     LockMode,
     MigrationEventTypeEnum,
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.schema import Col, Jsonb, Table, TypeTable, col, fk, identity, now, pk
+from pgdorm.schema import Col, Jsonb, Table, TypeTable, Unique, col, fk, identity, now, pk
 
 
 class MigrationMode(
@@ -55,6 +57,24 @@ class LockModeType(
     enum=LockMode,
 ):
     lock_mode_id: Col[LockMode] = pk()
+
+
+class CliCommandType(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="cli_command",
+    enum=CliCommandEnum,
+):
+    cli_command_id: Col[CliCommandEnum] = pk()
+
+
+class CliOutcomeType(
+    TypeTable,
+    schema=PGDORM_SCHEMA,
+    name="cli_outcome",
+    enum=CliOutcomeEnum,
+):
+    cli_outcome_id: Col[CliOutcomeEnum] = pk()
 
 
 class MigrationRecord(Table, schema=PGDORM_SCHEMA, name="migration"):
@@ -110,13 +130,45 @@ class MigrationEventRecord(Table, schema=PGDORM_SCHEMA, name="migration_event"):
     created_at: Col[datetime] = col(default=now(), server_managed=True)
 
 
+class CliInvocationRecord(Table, schema=PGDORM_SCHEMA, name="cli_invocation"):
+    """Full audit record for every `pgdorm` CLI command that interacts with the database."""
+
+    cli_invocation_id: Col[int] = pk(default=identity())
+    cli_command_id: Col[CliCommandEnum] = fk(CliCommandType.cli_command_id)
+    cli_outcome_id: Col[CliOutcomeEnum] = fk(CliOutcomeType.cli_outcome_id)
+    target_schema: Col[str] = col()
+    app_target: Col[str] = col()
+    argv_json: Col[Jsonb[list[str]]] = col()
+    flags_json: Col[Jsonb[dict[str, Any]]] = col()
+    actor_host: Col[str] = col()
+    exit_code: Col[int | None] = col(default=None)
+    summary_json: Col[Jsonb[dict[str, Any]]] = col()
+    error_detail: Col[str | None] = col(default=None)
+    started_at: Col[datetime] = col(default=now(), server_managed=True)
+    finished_at: Col[datetime | None] = col(default=None)
+    duration_ms: Col[int | None] = col(default=None)
+
+
+class CliInvocationMigration(Table, schema=PGDORM_SCHEMA, name="cli_invocation_migration"):
+    """Link table tying a CLI invocation to every `_pgdorm.migration` it created or ran."""
+
+    cli_invocation_migration_id: Col[int] = pk(default=identity())
+    cli_invocation_id: Col[int] = fk(CliInvocationRecord.cli_invocation_id, on_delete="cascade")
+    migration_id: Col[int] = fk(MigrationRecord.migration_id, on_delete="cascade")
+    __constraints__ = (Unique(cli_invocation_id, migration_id),)
+
+
 PGDORM_LEDGER_TABLES: tuple[type[Table], ...] = (
     MigrationMode,
     MigrationStatus,
     MigrationEventType,
     HazardLevelType,
     LockModeType,
+    CliCommandType,
+    CliOutcomeType,
     MigrationRecord,
     MigrationStepRecord,
     MigrationEventRecord,
+    CliInvocationRecord,
+    CliInvocationMigration,
 )

@@ -48,9 +48,9 @@ def _resolve_schema(pool: Pool, schema: str | None) -> str:
     return schema or pool._search_path or "public"
 
 
-def _type_table_specs(tables: Sequence[type[Table]]) -> tuple[tuple[str, str], ...]:
+def _type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
     return tuple(
-        (t.__pg_table__, f"{t.__pg_table__}_id")
+        t
         for t in tables
         if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
     )
@@ -147,7 +147,6 @@ async def _run_tx_group(
 ) -> None:
     needs_retry = any(step.retry_on_lock_timeout for _, step in group)
     attempts = max(1, lock_retries) if needs_retry else 1
-    advisory_key = target_schema.replace("'", "")
 
     for attempt in range(1, attempts + 1):
         t0 = time.monotonic()
@@ -158,9 +157,7 @@ async def _run_tx_group(
                     "statement_timeout": statement_timeout,
                 }
             ) as tx:
-                await tx.execute_raw(
-                    f"SELECT pg_advisory_xact_lock(hashtext('pgdorm_ddl:{advisory_key}'))"
-                )
+                await tx.advisory_xact_lock(f"pgdorm_ddl:{target_schema}")
                 for _, step in group:
                     if step.python_fn is not None:
                         await step.python_fn(tx)
@@ -306,9 +303,7 @@ async def _execute_plan(
             else:
                 idx, step = group[0]
                 await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
-        live_after = await introspect_schema(
-            pool, target_schema, type_tables=_type_table_specs(tables)
-        )
+        live_after = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
         total_ms = int((time.monotonic() - started) * 1000)
         rec = await complete_migration(
             pool,
@@ -344,7 +339,7 @@ async def check_drift(
     """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
-    live = await introspect_schema(pool, target_schema, type_tables=_type_table_specs(tables))
+    live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
     latest = await latest_applied(pool, target_schema=target_schema)
     if latest is None:
         return DriftReport(
@@ -369,7 +364,7 @@ async def plan_migration(
     """Dry-run diff of `tables` against live `pg_catalog` and compile PG 18 online steps."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
-    live = await introspect_schema(pool, target_schema, type_tables=_type_table_specs(tables))
+    live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
     desired = snapshot_from_tables(*tables, schema=target_schema)
     ops = diff_snapshots(live, desired)
     ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
@@ -545,7 +540,7 @@ async def baseline_schema(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
             "migration(s)."
         )
-    live = await introspect_schema(pool, target_schema, type_tables=_type_table_specs(tables))
+    live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
     checksum = compute_checksum(version, name, ())
     return await record_baseline(
         pool,
