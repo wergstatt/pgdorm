@@ -17,9 +17,9 @@
   - Auto-emit `JOIN ... USING (...)` whenever FK and referenced columns share symmetric names; fall back to `ON` for role-named FKs; fail loudly via `JoinLintError` on ambiguous FKs, violated `require_using=True`, or unindexed FKs without `.allow_seq_scan(reason=...)`.
 
 ## Code Style & Module Hygiene
-- **Python 3.14 native**:
+- **Python 3.14 native & zero raw SQL**:
   - Do **not** add `from __future__ import annotations` (PEP 649 is native).
-  - Use PEP 750 `t"..."` template strings (`db.query_raw(t"...")`, `db.execute_raw(t"...")`) for raw SQL/DDL — automatic `textwrap.dedent(...).strip()`, safe identifier quoting for `Table`/`Col`/`pg.ident(...)`, and binary `$1..$N` parameter binding.
+  - **Zero raw SQL execution**: `pgdorm` intentionally forbids public raw SQL execution (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql` do not exist; AST-enforced in `tests/test_architecture.py`). Express all queries, catalog introspection, scalar expressions (`pg.select_expr`, `pg.func`, `pg.cast`, `pg.lit`), recursive CTEs, and migrations through typed Python ORM primitives.
   - Keep `pg.Table` models slot-backed (`__slots__`, zero `__dict__` bloat) and `ty`-clean with zero `# type: ignore` workarounds in user code.
 - **Minimal comments**: Skip boilerplate file-top or class docstrings. Write comments/docstrings only when explaining *why*, a non-obvious invariant, or a PostgreSQL protocol/planner quirk.
 - **Focused modules**: Keep source files compact (~150–350 LOC) with clear single responsibilities rather than accumulating monoliths.

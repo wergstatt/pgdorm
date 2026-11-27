@@ -1,9 +1,8 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.query._sql import Sql
 from pgdorm.query._statements import Select
 from pgdorm.schema import Col, Expr, OrderSpec, Table
 
@@ -14,29 +13,31 @@ SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except"
 class CteRef:
     """Typed column handle for referencing a CTE inside its recursive step or outer SELECT."""
 
+    __pg_is_cte__: ClassVar[bool] = True
     name: str
 
     def col(self, col_name: str) -> Expr:
-        return Expr(RustExpr.column(col_name, self.name), alias=col_name)
+        return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Cte:
+    __pg_is_cte__: ClassVar[bool] = True
     name: str
     columns: tuple[str, ...] = ()
     recursive: bool = False
     materialized: bool | None = None
-    base: Select[Any] | Sql
-    recursive_step: tuple[bool, Select[Any] | Sql] | None = None
+    base: Select[Any]
+    recursive_step: tuple[bool, Select[Any]] | None = None
     search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
 
     def col(self, col_name: str) -> Expr:
-        return Expr(RustExpr.column(col_name, self.name), alias=col_name)
+        return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
-def _ensure_select_only(query: Any, fn_name: str) -> Select[Any] | Sql:
-    if isinstance(query, (Select, Sql)):
+def _ensure_select_only(query: Any, fn_name: str) -> Select[Any]:
+    if isinstance(query, Select):
         return query
     raise TypeError(
         f"{fn_name} only supports SELECT queries (got {type(query).__name__}); "
@@ -47,7 +48,7 @@ def _ensure_select_only(query: Any, fn_name: str) -> Select[Any] | Sql:
 
 def cte(
     name: str,
-    query: Select[Any] | Sql,
+    query: Select[Any],
     *,
     materialized: bool | None = None,
     columns: Sequence[str] = (),
@@ -65,8 +66,8 @@ def cte(
 
 def recursive_cte(
     name: str,
-    base: Select[Any] | Sql,
-    step: Callable[[CteRef], Select[Any] | Sql],
+    base: Select[Any],
+    step: Callable[[CteRef], Select[Any]],
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
@@ -141,7 +142,7 @@ def except_(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WithQuery:
     _ctes: tuple[Cte, ...]
-    _main: Select[Any] | SetOp | Sql
+    _main: Select[Any] | SetOp
     _tag: str | None = None
     _hydrate_table: bool = False
 
@@ -149,12 +150,12 @@ class WithQuery:
         return replace(self, _tag=op_name)
 
 
-def with_(*ctes: Cte, query: Select[Any] | SetOp | Sql) -> WithQuery:
-    """Attach one or more SELECT-only CTEs to a main SELECT / SetOp / Sql query."""
+def with_(*ctes: Cte, query: Select[Any] | SetOp) -> WithQuery:
+    """Attach one or more SELECT-only CTEs to a main SELECT or SetOp query."""
     if not ctes:
         raise ValueError("pg.with_(...) requires at least one CTE")
-    if not isinstance(query, (Select, SetOp, Sql)):
-        raise TypeError("pg.with_(..., query=...) only accepts SELECT/SetOp/Sql queries")
+    if not isinstance(query, (Select, SetOp)):
+        raise TypeError("pg.with_(..., query=...) only accepts SELECT or SetOp queries")
     return WithQuery(_ctes=tuple(ctes), _main=query)
 
 

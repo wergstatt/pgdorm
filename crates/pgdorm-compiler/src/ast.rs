@@ -12,6 +12,9 @@ pub enum BinOp {
     Le,
     Gt,
     Ge,
+    Like,
+    NotLike,
+    ILike,
     And,
     Or,
     Overlaps,
@@ -29,6 +32,9 @@ impl BinOp {
             BinOp::Le => "<=",
             BinOp::Gt => ">",
             BinOp::Ge => ">=",
+            BinOp::Like => "LIKE",
+            BinOp::NotLike => "NOT LIKE",
+            BinOp::ILike => "ILIKE",
             BinOp::And => "AND",
             BinOp::Or => "OR",
             BinOp::Overlaps => "&&",
@@ -48,6 +54,9 @@ impl BinOp {
             | BinOp::Le
             | BinOp::Gt
             | BinOp::Ge
+            | BinOp::Like
+            | BinOp::NotLike
+            | BinOp::ILike
             | BinOp::Overlaps
             | BinOp::Contains => 3,
         }
@@ -106,6 +115,11 @@ pub enum Expr {
     Star,
     /// Row-value tuple `(a, b)` for index-backed keyset pagination `(a, b) > ($1, $2)`.
     Tuple(Vec<Expr>),
+    /// Explicit PostgreSQL type cast (`CAST(expr AS pg_type)`).
+    Cast {
+        expr: Box<Expr>,
+        pg_type: PgType,
+    },
     /// Aggregate, scalar, or window function call with optional `FILTER`, `IGNORE NULLS`, `OVER`.
     Func {
         name: String,
@@ -284,10 +298,16 @@ pub struct InsertManyStmt {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum UpdateValue {
+    Param(Value, PgType),
+    Expr(Expr),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct UpdateStmt {
     pub schema: Option<String>,
     pub table: String,
-    pub sets: Vec<(String, Value, PgType)>,
+    pub sets: Vec<(String, UpdateValue)>,
     pub filter: Option<Expr>,
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,

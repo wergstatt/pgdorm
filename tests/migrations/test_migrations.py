@@ -308,15 +308,22 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     await pg_db.execute(
         pg.insert_many(Tag, [Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
     )
-    with pytest.raises(pg.UniqueViolationError):
-        await pg_db.execute_raw(
-            f'CREATE UNIQUE INDEX CONCURRENTLY "idx_tag_slug_broken" '
-            f'ON "{pg_db.schema}"."tag" ("slug")'
-        )
-    await pg_db.execute_raw(
-        f'ALTER TABLE "{pg_db.schema}"."tag" '
-        'ADD CONSTRAINT "tag_label_not_null" NOT NULL "label" NOT VALID'
+    broken_idx_plan = pg.compile_plan(
+        [pg.create_index(Tag, Tag.slug, name="idx_tag_slug_broken", unique=True)],
+        schema=pg_db.schema,
+        online=True,
     )
+    assert broken_idx_plan.steps[0].sql is not None
+    with pytest.raises(pg.UniqueViolationError):
+        await pg_db._execute_ddl(broken_idx_plan.steps[0].sql)
+
+    nn_not_valid_plan = pg.compile_plan(
+        [pg.set_not_null(Tag.label, constraint_name="tag_label_not_null")],
+        schema=pg_db.schema,
+        online=True,
+    )
+    assert nn_not_valid_plan.steps[0].sql is not None
+    await pg_db._execute_ddl(nn_not_valid_plan.steps[0].sql)
 
     report = await pg.check_drift(pg_db, tables=(Tag,))
     assert not report.in_sync
@@ -563,7 +570,17 @@ async def test_three_way_drift_detection(pg_db: TestDB) -> None:
     await pg.sync_schema(pg_db, (Account,), version="0001")
     assert (await pg.check_drift(pg_db, tables=(Account,))).in_sync
 
-    await pg_db.execute_raw(f'ALTER TABLE "{pg_db.schema}"."account" ADD COLUMN rogue TEXT')
+    rogue_plan = pg.compile_plan(
+        [
+            pg.AddColumn(
+                table="account",
+                column=pg.ColumnSnapshot(name="rogue", pg_type="text", nullable=True),
+            )
+        ],
+        schema=pg_db.schema,
+    )
+    assert rogue_plan.steps[0].sql is not None
+    await pg_db._execute_ddl(rogue_plan.steps[0].sql)
     report = await pg.check_drift(pg_db, tables=(Account,))
     assert not report.in_sync
     assert any(item.table == "account" and item.kind == "add_column" for item in report.items)
@@ -683,6 +700,15 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
 
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
     await pg.sync_schema(pg_db, (Account,), version="0001")
+    await pg_db.execute(
+        pg.insert_many(
+            Account,
+            [
+                Account(email="dup1@example.com", full_name="Dup"),
+                Account(email="dup2@example.com", full_name="Dup"),
+            ],
+        )
+    )
 
     m_fail = pg.Migration(
         version="0002",
@@ -692,11 +718,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
                 table="account",
                 column=pg.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
             ),
-            pg.RunSql(
-                sql="SELECT 1 / 0",
-                description="intentional division by zero",
-                transactional=False,
-            ),
+            pg.create_index(Account, Account.full_name, name="idx_dup_fail", unique=True),
         ),
     )
 
@@ -717,12 +739,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     m_fixed = pg.Migration(
         version="0002",
         name="partial_fail",
-        ops=(
-            pg.RunSql(
-                sql=f'ANALYZE "{pg_db.schema}"."account"',
-                description="analyze after fix",
-            ),
-        ),
+        ops=(pg.analyze_table(Account),),
     )
     applied = await pg.upgrade_schema(pg_db, [m_fixed])
     assert len(applied) == 1 and applied[0].migration_status_id is pg.MigrationStatusEnum.APPLIED
@@ -743,9 +760,16 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     m0001 = ns["M0001_INIT"]
     assert isinstance(m0001, pg.Migration)
 
+    class AccountRenamed(pg.Table, name="account"):
+        account_id: pg.Col[int] = pg.pk(default=pg.identity())
+        email: pg.Col[str] = pg.col(unique=True)
+        display_name: pg.Col[str] = pg.col()
+
     async def _backfill_display(tx: pg.Transaction) -> None:
-        await tx.execute_raw(
-            f'UPDATE "{pg_db.schema}"."account" SET display_name = upper(display_name)'
+        await tx.execute(
+            pg.update(AccountRenamed)
+            .set(display_name=pg.func("upper", AccountRenamed.display_name))
+            .allow_full_table(reason="uppercase display_name during migration")
         )
 
     m0002 = pg.Migration(
@@ -766,7 +790,7 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     applied2 = await pg.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
     assert len(applied2) == 1 and applied2[0].version == "0002"
 
-    rows = await pg_db.query_raw(f'SELECT display_name FROM "{pg_db.schema}"."account"')
+    rows = await pg_db.all(pg.select(AccountRenamed).columns(AccountRenamed.display_name))
     assert rows == [("GRACE",)]
 
     m0002_tampered = pg.Migration(
@@ -793,10 +817,13 @@ async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
     assert (await pg.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
     assert (await pg.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
 
+    async def _must_not_run(_tx: pg.Transaction) -> None:
+        raise AssertionError("pre-baseline migration must be skipped")
+
     m_old = pg.Migration(
         version="0001",
         name="pre_baseline_ignored",
-        ops=(pg.RunSql(sql="SELECT 1 / 0", description="must be skipped"),),
+        ops=(pg.RunPython(name="must_be_skipped", fn=_must_not_run),),
     )
     m_next = pg.Migration(
         version="0003",

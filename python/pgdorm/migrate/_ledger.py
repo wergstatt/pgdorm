@@ -74,7 +74,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             select(PgNamespace).where(PgNamespace.nspname == PGDORM_SCHEMA)
         )
         if existing_ns is None:
-            await tx.execute_raw(f"CREATE SCHEMA IF NOT EXISTS {quote_ident(PGDORM_SCHEMA)}")
+            await tx._execute_ddl(f"CREATE SCHEMA IF NOT EXISTS {quote_ident(PGDORM_SCHEMA)}")
 
         live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
         ops = diff_snapshots(live, desired)
@@ -88,27 +88,27 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             )
             for step in plan.steps:
                 if step.sql is not None:
-                    await tx.execute_raw(step.sql)
+                    await tx._execute_ddl(step.sql)
 
         # Partial unique indexes enforcing PgBouncer-safe mutual exclusion & linear history.
-        await tx.execute_raw(
+        await tx._execute_ddl(
             f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_one_running "
             f"ON {qmig} (target_schema) "
             f"WHERE migration_status_id = {int(MigrationStatusEnum.RUNNING)}"
         )
-        await tx.execute_raw(
+        await tx._execute_ddl(
             f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_one_root "
             f"ON {qmig} (target_schema) "
             f"WHERE parent_version IS NULL "
             f"AND migration_status_id = {int(MigrationStatusEnum.APPLIED)}"
         )
-        await tx.execute_raw(
+        await tx._execute_ddl(
             f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_linear_parent "
             f"ON {qmig} (target_schema, parent_version) "
             f"WHERE parent_version IS NOT NULL "
             f"AND migration_status_id = {int(MigrationStatusEnum.APPLIED)}"
         )
-        await tx.execute_raw(
+        await tx._execute_ddl(
             f"CREATE UNIQUE INDEX IF NOT EXISTS _pgdorm_mig_unique_applied "
             f"ON {qmig} (target_schema, version) "
             f"WHERE migration_status_id = {int(MigrationStatusEnum.APPLIED)}"

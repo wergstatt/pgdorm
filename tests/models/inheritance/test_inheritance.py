@@ -113,14 +113,24 @@ async def test_type_table_pk_widths_and_code_formatting_options(pg_db: TestDB) -
 
     await pg_db.create_all(DeliveryDefault, DeliveryCompact, DeliveryBig, DeliveryUuid)
 
-    # Verify physical PostgreSQL PK data types in information_schema
-    col_types = await pg_db.query_raw(t"""
-        SELECT table_name, data_type
-        FROM information_schema.columns
-        WHERE table_schema = {pg_db.schema}
-          AND column_name LIKE '%_id'
-        ORDER BY table_name
-    """)
+    # Verify physical PostgreSQL PK data types via read-only pg_catalog ORM
+    col_types = await pg_db.all(
+        pg.select(pg.PgAttribute)
+        .columns(
+            pg.PgClass.relname,
+            pg.func("pg_catalog.format_type", pg.PgAttribute.atttypid, pg.PgAttribute.atttypmod),
+        )
+        .join(pg.PgClass)
+        .join(pg.PgNamespace)
+        .where(
+            (pg.PgNamespace.nspname == pg_db.schema)
+            & (pg.PgClass.relkind == "r")
+            & pg.PgAttribute.attname.like("%_id")
+            & (pg.PgAttribute.attnum > 0)
+            & (pg.PgAttribute.attisdropped == False)  # noqa: E712
+        )
+        .order_by(pg.PgClass.relname.asc())
+    )
     assert col_types == [
         ("delivery_big", "bigint"),
         ("delivery_compact", "smallint"),
@@ -218,29 +228,41 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     ]
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
+    class RawPayment(pg.Table, name="payment", strict_pk=False):
+        payment_type_id: Col[pg.Int4] = pg.col()
+        amount: Col[Decimal] = pg.col()
+        card_last4: Col[str | None] = pg.col(default=None)
+        iban: Col[str | None] = pg.col(default=None)
+
     with pytest.raises(pg.CheckViolationError) as chk_card:
-        await pg_db.execute_raw(t"""
-            INSERT INTO {Payment} ("payment_type_id", "amount", "card_last4")
-            VALUES (1, 10.00, NULL)
-        """)
+        await pg_db.execute(
+            pg.insert(RawPayment).values(
+                RawPayment(payment_type_id=1, amount=Decimal("10.00"), card_last4=None)
+            )
+        )
     assert chk_card.value.sqlstate == "23514"
     assert chk_card.value.constraint == "chk_payment_card"
 
     # Strict disjointness: a CARD row cannot also populate wire's exclusive `iban` column!
     with pytest.raises(pg.CheckViolationError) as chk_disjoint:
-        await pg_db.execute_raw(t"""
-            INSERT INTO {Payment} ("payment_type_id", "amount", "card_last4", "iban")
-            VALUES (1, 10.00, '4242', 'DE89370400440532013000')
-        """)
+        await pg_db.execute(
+            pg.insert(RawPayment).values(
+                RawPayment(
+                    payment_type_id=1,
+                    amount=Decimal("10.00"),
+                    card_last4="4242",
+                    iban="DE89370400440532013000",
+                )
+            )
+        )
     assert chk_disjoint.value.sqlstate == "23514"
     assert chk_disjoint.value.constraint == "chk_payment_card"
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
-        await pg_db.execute_raw(t"""
-            INSERT INTO {Payment} ("payment_type_id", "amount")
-            VALUES (99, 10.00)
-        """)
+        await pg_db.execute(
+            pg.insert(RawPayment).values(RawPayment(payment_type_id=99, amount=Decimal("10.00")))
+        )
 
     q_pk = (
         pg.select(Payment)

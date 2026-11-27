@@ -168,6 +168,13 @@ impl SqlWriter {
                 }
                 self.sql.push(')');
             }
+            Expr::Cast { expr, pg_type } => {
+                self.sql.push_str("CAST(");
+                self.write_expr(expr, 0, qualify_tables);
+                self.sql.push_str(" AS ");
+                self.sql.push_str(&pg_type.sql_name());
+                self.sql.push(')');
+            }
             Expr::Func {
                 name,
                 args,

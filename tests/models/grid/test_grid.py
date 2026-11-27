@@ -74,14 +74,21 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
 ) -> None:
     await pg_db.create_all(Vertex, Substation, Generator, EdgeType, Edge, PowerLine, Transformer)
 
-    # Verify physical DDL normalization: `substation` stores ONLY (vertex_id, bay_count)
-    sub_cols = await pg_db.query_raw(t"""
-        SELECT column_name
-        FROM information_schema.columns
-        WHERE table_schema = {pg_db.schema}
-          AND table_name = 'substation'
-        ORDER BY ordinal_position
-    """)
+    # Verify physical DDL normalization via read-only pg_catalog ORM:
+    # `substation` stores ONLY (vertex_id, bay_count)
+    sub_cols = await pg_db.all(
+        pg.select(pg.PgAttribute)
+        .columns(pg.PgAttribute.attname)
+        .join(pg.PgClass)
+        .join(pg.PgNamespace)
+        .where(
+            (pg.PgNamespace.nspname == pg_db.schema)
+            & (pg.PgClass.relname == "substation")
+            & (pg.PgAttribute.attnum > 0)
+            & (pg.PgAttribute.attisdropped == False)  # noqa: E712
+        )
+        .order_by(pg.PgAttribute.attnum.asc())
+    )
     assert [r[0] for r in sub_cols] == ["vertex_id", "bay_count"]
 
     # 1-RTT atomic multi-table CTI inserts (parent + subtype via writable CTE!)
@@ -172,30 +179,61 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     )
     assert edge_catalog == [("L-380-N1", "line"), ("T-380-110", "transformer")]
 
-    # DB-enforced strict disjointness on discriminated CTI (ZERO triggers!):
+    # DB-enforced strict disjointness on discriminated CTI (ZERO triggers, verified via
+    # unconstrained shadow pg.Table models bypassing Python's subtype guards):
+    class RawPowerLine(pg.Table, name="power_line", strict_pk=False):
+        edge_id: pg.Col[int] = pg.col()
+        edge_type_id: pg.Col[pg.Int4] = pg.col()
+        length_km: pg.Col[Decimal] = pg.col()
+        max_amps: pg.Col[int] = pg.col()
+
+    class RawEdge(pg.Table, name="edge", strict_pk=False):
+        edge_type_id: pg.Col[pg.Int4] = pg.col()
+        from_vertex_id: pg.Col[int] = pg.col()
+        to_vertex_id: pg.Col[int] = pg.col()
+        name: pg.Col[str] = pg.col()
+
     # 1. Cannot attach a `power_line` row to a `transformer` edge (composite FK rejects mismatch)
     with pytest.raises(pg.ForeignKeyViolationError) as fk_mismatch:
-        await pg_db.execute_raw(t"""
-            INSERT INTO {PowerLine} ("edge_id", "edge_type_id", "length_km", "max_amps")
-            VALUES ({xfmr.edge_id}, 1, 1.00, 100)
-        """)
+        await pg_db.execute(
+            pg.insert(RawPowerLine).values(
+                RawPowerLine(
+                    edge_id=xfmr.edge_id,
+                    edge_type_id=1,
+                    length_km=Decimal("1.00"),
+                    max_amps=100,
+                )
+            )
+        )
     assert fk_mismatch.value.sqlstate == "23503"
 
     # 2. Cannot spoof `edge_type_id=2` (TRANSFORMER) inside `power_line` (CHECK rejects mismatch)
     with pytest.raises(pg.CheckViolationError) as chk_kind:
-        await pg_db.execute_raw(t"""
-            INSERT INTO {PowerLine} ("edge_id", "edge_type_id", "length_km", "max_amps")
-            VALUES ({xfmr.edge_id}, 2, 1.00, 100)
-        """)
+        await pg_db.execute(
+            pg.insert(RawPowerLine).values(
+                RawPowerLine(
+                    edge_id=xfmr.edge_id,
+                    edge_type_id=2,
+                    length_km=Decimal("1.00"),
+                    max_amps=100,
+                )
+            )
+        )
     assert chk_kind.value.sqlstate == "23514"
     assert chk_kind.value.constraint == "chk_power_line_edge_type_id"
 
     # 3. Cannot insert unknown `edge_type_id=99` into `Edge`
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
-        await pg_db.execute_raw(t"""
-            INSERT INTO {Edge} ("edge_type_id", "from_vertex_id", "to_vertex_id", "name")
-            VALUES (99, {sub_north.vertex_id}, {gen_wind.vertex_id}, 'B-1')
-        """)
+        await pg_db.execute(
+            pg.insert(RawEdge).values(
+                RawEdge(
+                    edge_type_id=99,
+                    from_vertex_id=sub_north.vertex_id,
+                    to_vertex_id=gen_wind.vertex_id,
+                    name="B-1",
+                )
+            )
+        )
 
     # Auto-joined CTI SELECT filtering on BOTH inherited parent cols and child cols!
     q_hv_subs = (

@@ -18,8 +18,8 @@ SAMPLE_MIGRATION = pg.Migration(
         pg.add_unique(Account, Account.email),
         pg.add_check(Order, name="chk_amt", expr_sql="amount >= 0"),
         pg.sync_type_table(OrderStatusType),
+        pg.analyze_table(Account),
         pg.RunPython(name="backfill_nickname", fn=_backfill_nickname),
-        pg.RunSql(sql=t"ANALYZE {Account}", description="analyze account"),
     ),
 )
 

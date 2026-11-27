@@ -1,13 +1,11 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from string.templatelib import Template
 from typing import Any, Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import JoinLintError
-from pgdorm.query._sql import Sql, quote_ident, render_template
 from pgdorm.query._statements import (
     CurrvalRef,
     Delete,
@@ -20,8 +18,9 @@ from pgdorm.query._statements import (
     UnsafeDmlError,
     Update,
     insert_many,
+    quote_ident,
 )
-from pgdorm.schema import Col, Table
+from pgdorm.schema import Col, Expr, Table
 
 PoolMode = Literal["direct", "transaction"]
 CopyOnError = Literal["stop", "ignore", "set_null"]
@@ -38,18 +37,12 @@ class CompiledQuery:
 
 
 def compile(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | Template | Sql,
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
-    """Dry-run compile a statement or PEP 750 `t"..."` template without touching PostgreSQL."""
-    match stmt:
-        case Template():
-            q = render_template(stmt, search_path=search_path).compile()
-        case Sql():
-            q = stmt.compile()
-        case _:
-            q = compile_statement(stmt, search_path=search_path)
+    """Dry-run compile a typed pgdorm statement without touching PostgreSQL."""
+    q = compile_statement(stmt, search_path=search_path)
     return CompiledQuery(
         sql=q.sql,
         shape_hash=q.shape_hash,
@@ -131,6 +124,8 @@ def compile_copy_to(
                     "use db.arrow(stmt) for parameterized queries."
                 )
             tbl = source._table
+            if tbl is None:
+                raise ValueError("copy_to_arrow requires a Table-backed Select")
             if source._columns is not None:
                 col_specs = [
                     (col_name, tbl.__pg_columns__[col_name].pg_type)
@@ -255,13 +250,21 @@ def compile_stage_batch[T: Table](
 
 def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
-    schema = _resolve_schema(tbl, search_path)
+    if tbl is not None:
+        schema = _resolve_schema(tbl, search_path)
+        table_name = tbl.__pg_table__
+    elif stmt._cte_name is not None:
+        schema = None
+        table_name = stmt._cte_name
+    else:
+        schema = None
+        table_name = ""
     if stmt._allow_seq_scan_reason is None:
         for j in stmt._joins:
             if j.lint_warning is not None:
                 raise JoinLintError(j.lint_warning)
     eff_filter = stmt._filter
-    if tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
+    if tbl is not None and tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
         disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
         if disc_name is not None:
             disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
@@ -269,20 +272,24 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
     cols: list[tuple[str | None, str]] = (
         list(stmt._columns)
         if stmt._columns is not None
-        else [
-            (
-                stmt._table_alias or tbl.__pg_columns__[c].owner.__pg_table__,
-                c,
-            )
-            for c in tbl.__pg_column_order__
-        ]
+        else (
+            [
+                (
+                    stmt._table_alias or tbl.__pg_columns__[c].owner.__pg_table__,
+                    c,
+                )
+                for c in tbl.__pg_column_order__
+            ]
+            if tbl is not None
+            else []
+        )
     )
     joins_spec = (
         [
             (
                 j.kind,
-                _resolve_schema(j.target, search_path),
-                j.target.__pg_table__,
+                _resolve_schema(j.target, search_path) if j.target is not None else None,
+                j.target.__pg_table__ if j.target is not None else (j.cte_name or ""),
                 j.alias,
                 list(j.using_cols) if j.using_cols is not None else None,
                 list(j.on_pairs) if j.on_pairs is not None else None,
@@ -304,7 +311,7 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
     )
     return RustCompiledQuery.compile_select(
         schema,
-        tbl.__pg_table__,
+        table_name,
         cols,
         joins_spec,
         eff_filter._rust if eff_filter is not None else None,
@@ -415,8 +422,18 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
                 f"UPDATE {tbl.__name__} RETURNING cannot include parent columns {bad_ret!r}; "
                 "return subtype columns or re-select the subtype."
             )
-    set_vals = [v for _, v in stmt._sets]
-    set_types = [tbl.__pg_columns__[k].pg_type for k in set_cols]
+    set_vals: list[Any] = []
+    set_types: list[str] = []
+    for k, v in stmt._sets:
+        if isinstance(v, Expr):
+            set_vals.append(v._rust)
+            set_types.append("__expr__")
+        elif isinstance(v, Col):
+            set_vals.append(v._rust_col())
+            set_types.append("__expr__")
+        else:
+            set_vals.append(v)
+            set_types.append(tbl.__pg_columns__[k].pg_type)
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_update(
         _resolve_schema(tbl, search_path),
@@ -490,16 +507,12 @@ def _compile_set_op(stmt: SetOp, *, search_path: str | None) -> RustCompiledQuer
     )
 
 
-def _compile_subquery(
-    q: Select[Any] | SetOp | Sql, *, search_path: str | None
-) -> RustCompiledQuery:
+def _compile_subquery(q: Select[Any] | SetOp, *, search_path: str | None) -> RustCompiledQuery:
     match q:
         case Select():
             return _compile_select(q, search_path=search_path)
         case SetOp():
             return _compile_set_op(q, search_path=search_path)
-        case Sql():
-            return q.compile()
 
 
 def _compile_with_query(stmt: WithQuery, *, search_path: str | None) -> RustCompiledQuery:

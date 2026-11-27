@@ -99,14 +99,25 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         # 2. DEALLOCATE ALL triggers SQLSTATE 26000 on direct connections -> transparent recovery!
         #    (PgBouncer manages server prepared statements itself and drops client on DEALLOCATE.)
         if not pg_info.pgbouncer:
-            await pool.execute_raw(t"DEALLOCATE ALL")
+            await pool._execute_ddl("DEALLOCATE ALL")
             after_dealloc = await pool.one(q)
             assert after_dealloc.code == "S1" and after_dealloc.balance == 42
 
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
         #    change result type) -> transparent eviction & auto-retry (and stays healthy
         #    on subsequent calls even under PgBouncer's SQL-deduplicated PGBOUNCER_N cache)!
-        await pool.execute_raw(t'ALTER TABLE {Account} ALTER COLUMN "balance" TYPE int4')
+        alter_plan = pg.compile_plan(
+            [
+                pg.AlterColumnType(
+                    table="account", column="balance", old_type="bigint", new_type="integer"
+                )
+            ],
+            schema=pg_db.schema,
+            online=False,
+        )
+        for step in alter_plan.steps:
+            assert step.sql is not None
+            await pool._execute_ddl(step.sql)
         after_alter = await pool.one(q)
         assert after_alter.code == "S1" and after_alter.balance == 42
         after_alter_again = await pool.one(q)
@@ -130,8 +141,12 @@ async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
     assert fk_exc.value.constraint is not None
 
     # NotNullViolationError (23502) exposes table + column
+    class RawAccount(pg.Table, name="account", strict_pk=False):
+        code: pg.Col[str | None] = pg.col(default=None)
+        balance: pg.Col[int] = pg.col(default=0)
+
     with pytest.raises(pg.NotNullViolationError) as nn_exc:
-        await pg_db.execute_raw(t'INSERT INTO {Account} ("code", "balance") VALUES (NULL, 0)')
+        await pg_db.execute(pg.insert(RawAccount).values(RawAccount(code=None, balance=0)))
     assert nn_exc.value.sqlstate == "23502"
     assert nn_exc.value.table == "account"
     assert nn_exc.value.column == "code"
@@ -187,13 +202,13 @@ async def test_pool_discards_non_idle_connection(
         pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
     )
     try:
-        [(pid_before,)] = await pool.query_raw(t"SELECT pg_backend_pid()")
+        [(pid_before,)] = await pool.all(pg.select_expr(pg.func("pg_backend_pid")))
 
         # Leave connection inside an unclosed manual transaction (`ReadyForQuery` status = 'T')
-        await pool.execute_raw(t"BEGIN")
+        await pool._execute_ddl("BEGIN")
 
         # PooledConn::drop saw `tx_status != b'I'` and discarded it; next query opens a clean conn!
-        [(pid_after,)] = await pool.query_raw(t"SELECT pg_backend_pid()")
+        [(pid_after,)] = await pool.all(pg.select_expr(pg.func("pg_backend_pid")))
         assert isinstance(pid_after, int)
         if not pg_info.pgbouncer:
             assert pid_after != pid_before

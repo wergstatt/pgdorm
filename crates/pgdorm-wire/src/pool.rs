@@ -300,26 +300,4 @@ impl PgPool {
         let hooks = self.flush_hooks(guard.take_wait_us());
         Ok(PgTx::new(guard, hooks, options))
     }
-
-    /// Execute a raw parameterized-free query returning decoded rows (e.g. `pg_stat_statements`).
-    pub async fn query_raw(&self, sql: &str) -> Result<QueryResult, WireError> {
-        let q = CompiledQuery {
-            sql: sql.to_string(),
-            shape_hash: 0,
-            param_types: Vec::new(),
-            params: Vec::new(),
-            is_safe_to_cache_prepared: false,
-            requires_pg19: false,
-            temp_init_key: None,
-            op_tag: None,
-        };
-        let mut guard = self.acquire().await?;
-        let no_hooks = FlushHooks::default();
-        let conn = guard.conn.as_mut().unwrap();
-        let res = conn.query_compiled(&q, &no_hooks).await;
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
-        }
-        res
-    }
 }

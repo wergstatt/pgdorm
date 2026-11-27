@@ -3,10 +3,14 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast, overload
 
 from pgdorm.query._agg import GroupBySpec, RowLockWait
-from pgdorm.query._joins import JoinKind, JoinSpec, resolve_join
+from pgdorm.query._joins import CteTarget, JoinKind, JoinSpec, resolve_join
 from pgdorm.schema import UNSET, Col, Create, Expr, OrderSpec, Patch, Table, TableRef
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
+
+
+def quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -67,7 +71,8 @@ class RowLockSpec:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT]:
-    _table: type[Table]
+    _table: type[Table] | None = None
+    _cte_name: str | None = None
     _table_alias: str | None = None
     _columns: tuple[tuple[str | None, str], ...] | None = None
     _select_exprs: tuple[tuple[Any, str | None], ...] | None = None
@@ -85,17 +90,61 @@ class Select[RetT]:
 
     def join(
         self,
-        target: type[Table],
+        target: type[Table] | CteTarget,
         *,
         kind: JoinKind = "inner",
-        on: Col[Any] | tuple[Col[Any], ...] | None = None,
+        on: Col[Any] | tuple[Col[Any] | Expr, ...] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
+        if getattr(target, "__pg_is_cte__", False):
+            cte_target = cast(CteTarget, target)
+            if not (isinstance(on, tuple) and len(on) == 2):
+                raise TypeError(
+                    f"join({cte_target.name!r}) to a CTE requires explicit on=(left_col, right_col)"
+                )
+            left_item, right_item = on
+            if isinstance(left_item, Col):
+                left_qual, left_name = left_item.qualifier, left_item.name
+            elif isinstance(left_item, Expr) and left_item._col_ref is not None:
+                left_qual = left_item._col_ref[0] or (
+                    self._table_alias
+                    or (self._table.__pg_table__ if self._table is not None else self._cte_name)
+                    or ""
+                )
+                left_name = left_item._col_ref[1]
+            else:
+                raise TypeError(f"Unsupported left join column: {left_item!r}")
+            if isinstance(right_item, Expr) and right_item._col_ref is not None:
+                right_qual = right_item._col_ref[0] or cte_target.name
+                right_name = right_item._col_ref[1]
+            elif isinstance(right_item, Col):
+                right_qual, right_name = right_item.qualifier, right_item.name
+            else:
+                raise TypeError(f"Unsupported right join column: {right_item!r}")
+            spec = JoinSpec(
+                kind=kind,
+                target=None,
+                cte_name=cte_target.name,
+                on_pairs=((left_qual, left_name, right_qual, right_name),),
+            )
+            return replace(self, _joins=(*self._joins, spec))
+        if self._table is None:
+            raise TypeError("Cannot join a Table onto a table-less or CTE-rooted Select")
         existing = (
             self._table if self._table_alias is None else self._table.alias(self._table_alias),
-            *(j.target if j.alias is None else j.target.alias(j.alias) for j in self._joins),
+            *(
+                j.target if j.alias is None else j.target.alias(j.alias)
+                for j in self._joins
+                if j.target is not None
+            ),
         )
-        spec = resolve_join(existing, target, kind=kind, on=on, require_using=require_using)
+        spec = resolve_join(
+            existing,
+            cast(type[Table], target),
+            kind=kind,
+            on=cast(Col[Any] | tuple[Col[Any], ...] | None, on),
+            require_using=require_using,
+        )
         return replace(self, _joins=(*self._joins, spec))
 
     def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]:
@@ -443,9 +492,20 @@ type Statement[RetT] = (
 )
 
 
-def select[T: Table](table: type[T]) -> Select[T]:
+@overload
+def select[T: Table](table: type[T]) -> Select[T]: ...
+
+
+@overload
+def select(table: CteTarget) -> Select[tuple[Any, ...]]: ...
+
+
+def select(table: type[Table] | CteTarget) -> Select[Any]:
+    if getattr(table, "__pg_is_cte__", False):
+        cte_target = cast(CteTarget, table)
+        return Select(_table=None, _cte_name=cte_target.name, _hydrate_table=False)
     table_alias: str | None = getattr(table, "__pg_alias__", None)
-    base_table: type[T] = getattr(table, "__pg_alias_target__", table)
+    base_table: type[Table] = cast(type[Table], getattr(table, "__pg_alias_target__", table))
     joins: list[JoinSpec] = []
     cur: type[Table] = base_table
     while cur.__pg_cti_parent__ is not None:
@@ -455,6 +515,25 @@ def select[T: Table](table: type[T]) -> Select[T]:
         joins.append(JoinSpec(kind="inner", target=parent, using_cols=(pk_name,)))
         cur = parent
     return Select(_table=base_table, _table_alias=table_alias, _joins=tuple(joins))
+
+
+def select_expr(*items: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
+    """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
+    if not items:
+        raise ValueError("pg.select_expr(...) requires at least one expression")
+    expr_items: list[tuple[Any, str | None]] = []
+    for it in items:
+        match it:
+            case Col():
+                expr_items.append((it._rust_col(), None))
+            case Expr():
+                expr_items.append((it._rust, it._alias))
+    return Select(
+        _table=None,
+        _cte_name=None,
+        _select_exprs=tuple(expr_items),
+        _hydrate_table=False,
+    )
 
 
 class UnsafeDmlError(ValueError):

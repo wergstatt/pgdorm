@@ -228,8 +228,7 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
     """Per-test `TestDB` pinned to its own isolated PostgreSQL schema (parallel-safe!)."""
     schema_name = f"t_{uuid.uuid4().hex[:12]}"
     admin = await pg.Pool.connect(pg_info.dsn, max_size=1, pool_mode=pg_info.pool_mode)
-    schema_id = pg.ident(schema_name)
-    await admin.execute_raw(t"CREATE SCHEMA {schema_id}")
+    await admin.create_schema(schema_name, if_not_exists=False)
     pool = await pg.Pool.connect(
         pg_info.dsn,
         max_size=4,
@@ -260,7 +259,7 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
             await admin.execute(
                 pg.delete(pg.MigrationRecord).where(pg.MigrationRecord.target_schema == schema_name)
             )
-        await admin.execute_raw(t"DROP SCHEMA IF EXISTS {schema_id} CASCADE")
+        await admin.drop_schema(schema_name, if_exists=True, cascade=True)
         await admin.close()
 
 

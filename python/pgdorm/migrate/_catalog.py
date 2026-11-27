@@ -76,3 +76,20 @@ class PgPartitionedTable(Table, schema="pg_catalog", name="pg_partitioned_table"
     partrelid: Col[int] = pk()
     partstrat: Col[str] = col()
     partattrs: Col[list[Int2]] = col()
+
+
+class PgIndexes(Table, schema="pg_catalog", name="pg_indexes", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_indexes`."""
+
+    schemaname: Col[str] = col()
+    tablename: Col[str] = col()
+    indexname: Col[str] = col()
+    indexdef: Col[str] = col()
+
+
+class PgTables(Table, schema="pg_catalog", name="pg_tables", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_tables`."""
+
+    schemaname: Col[str] = col()
+    tablename: Col[str] = col()
+    tableowner: Col[str] = col()

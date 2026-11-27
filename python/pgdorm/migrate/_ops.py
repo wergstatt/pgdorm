@@ -2,7 +2,6 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from string.templatelib import Template
 from typing import Any
 
 from pgdorm.migrate._models import (
@@ -10,7 +9,6 @@ from pgdorm.migrate._models import (
     ColumnSnapshot,
     FkSnapshot,
     IndexSnapshot,
-    LockMode,
     TableSnapshot,
     UniqueSnapshot,
     clamp_pg_ident,
@@ -298,16 +296,16 @@ class SyncTypeTable:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class RunSql:
-    sql: str | Template
-    description: str = "custom SQL"
-    transactional: bool = True
-    lock_mode: LockMode = LockMode.ACCESS_EXCLUSIVE
-    target_table: str | None = None
+class AnalyzeTable:
+    table: str
 
     @property
     def op_kind(self) -> str:
-        return "run_sql"
+        return "analyze_table"
+
+    @property
+    def target_table(self) -> str:
+        return self.table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -341,7 +339,7 @@ type MigrationOp = (
     | CreateIndex
     | DropIndex
     | SyncTypeTable
-    | RunSql
+    | AnalyzeTable
     | RunPython
 )
 
@@ -471,6 +469,10 @@ def add_check(table: type[Table] | str, *, name: str, expr_sql: str) -> AddCheck
     )
 
 
+def analyze_table(table: type[Table] | str) -> AnalyzeTable:
+    return AnalyzeTable(table=_table_name(table))
+
+
 def sync_type_table(table: type[Table]) -> SyncTypeTable:
     if not table.__pg_is_type_table__:
         raise ValueError(f"{table.__name__} is not a pg.TypeTable subclass")
@@ -567,16 +569,8 @@ def op_to_dict(op: MigrationOp) -> dict[str, Any]:
                 "pk_pg_type": op.pk_pg_type,
                 "seeds": [[k, v] for k, v in op.seeds],
             }
-        case RunSql():
-            sql_repr = str(op.sql) if isinstance(op.sql, str) else "".join(op.sql.strings)
-            return {
-                "op": op.op_kind,
-                "sql": sql_repr,
-                "description": op.description,
-                "transactional": op.transactional,
-                "lock_mode": op.lock_mode.label,
-                "target_table": op.target_table,
-            }
+        case AnalyzeTable():
+            return {"op": op.op_kind, "table": op.table}
         case RunPython():
             fn_mod = getattr(op.fn, "__module__", "")
             fn_qual = getattr(op.fn, "__qualname__", repr(op.fn))

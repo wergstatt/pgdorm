@@ -169,7 +169,16 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
             await pg_db.copy_from_arrow(Metric, bad_rows, on_error="set_null")
     else:
         assert pg_info.major_version >= 19
-        # Make `code` nullable temporarily to verify PG 19 ON_ERROR SET_NULL sets bad cell to NULL
-        await pg_db.execute_raw(t'ALTER TABLE {Metric} ALTER COLUMN "code" DROP NOT NULL')
+        # Make `code` nullable via typed migration op to verify PG 19 ON_ERROR SET_NULL
+        await pg.upgrade_schema(
+            pg_db,
+            [
+                pg.Migration(
+                    version="0001_drop_code_nn",
+                    name="drop_code_nn",
+                    ops=(pg.drop_not_null(Metric.code),),
+                )
+            ],
+        )
         loaded_19 = await pg_db.copy_from_arrow(Metric, bad_rows, on_error="set_null")
         assert loaded_19 == 2

@@ -26,13 +26,15 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     # Own PK `project_membership_id` + `UNIQUE (tenant_id, member_id, project_id, role_id)`
     # covers `(tenant_id, member_id)` so NO redundant index is created, while
     # `(tenant_id, project_id)` and `(tenant_id, role_id)` ARE auto-indexed!
-    idx_rows = await pg_db.query_raw(t"""
-        SELECT indexname
-        FROM pg_indexes
-        WHERE schemaname = {pg_db.schema}
-          AND tablename = 'project_membership'
-        ORDER BY indexname
-    """)
+    idx_rows = await pg_db.all(
+        pg.select(pg.PgIndexes)
+        .columns(pg.PgIndexes.indexname)
+        .where(
+            (pg.PgIndexes.schemaname == pg_db.schema)
+            & (pg.PgIndexes.tablename == "project_membership")
+        )
+        .order_by(pg.PgIndexes.indexname.asc())
+    )
     idx_names = [r[0] for r in idx_rows]
     assert idx_names == [
         "idx_project_membership_tenant_id_project_id",

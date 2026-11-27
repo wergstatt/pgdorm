@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.schema import Col, Expr, make_func_expr
+from pgdorm.schema import Col, Expr, make_func_expr, make_lit_expr
 
 GroupByKind = Literal["expr", "rollup", "cube", "grouping_sets"]
 RowLockWait = Literal["wait", "nowait", "skip_locked"]
@@ -26,6 +26,22 @@ def _col_or_expr_to_rust(item: Col[Any] | Expr) -> RustExpr:
 def func(name: str, *args: Any, pg_type: str | None = None) -> Expr:
     """Call any PostgreSQL function with typed `Col`/`Expr`/parameter arguments."""
     return make_func_expr(name, args, pg_type=pg_type)
+
+
+def lit(value: Any, pg_type: str | None = None) -> Expr:
+    """Bind a typed scalar literal parameter into an expression or `select_expr(...)`."""
+    return make_lit_expr(value, pg_type=pg_type)
+
+
+def cast(value: Col[Any] | Expr | Any, pg_type: str) -> Expr:
+    """Emit a typed PostgreSQL `CAST(expr AS pg_type)` expression."""
+    match value:
+        case Col():
+            return value.cast(pg_type)
+        case Expr():
+            return value.cast(pg_type)
+        case _:
+            return make_lit_expr(value).cast(pg_type)
 
 
 def tuple_(*cols: Col[Any]) -> Expr:

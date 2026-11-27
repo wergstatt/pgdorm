@@ -5,7 +5,7 @@ use pgdorm_ir::{PgType, Value};
 use crate::ast::{
     DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, MergeAction,
     MergeReturningItem, MergeStmt, OnConflictAction, RowLockWait, SelectColumn, SelectItem,
-    SelectStmt, UpdateStmt,
+    SelectStmt, UpdateStmt, UpdateValue,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, SqlWriter};
@@ -53,11 +53,13 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
             write_select_item(w, item, qualify);
         }
     }
-    w.push_str("\nFROM ");
-    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    if let Some(alias) = &stmt.table_alias {
-        w.push_str(" AS ");
-        w.push_str(&quote_ident(alias));
+    if !stmt.table.is_empty() {
+        w.push_str("\nFROM ");
+        w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+        if let Some(alias) = &stmt.table_alias {
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(alias));
+        }
     }
 
     for j in &stmt.joins {
@@ -359,21 +361,27 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
     w.push_str("UPDATE ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if stmt.sets.len() == 1 {
-        let (col, val, ty) = &stmt.sets[0];
+        let (col, val) = &stmt.sets[0];
         w.push_str("\nSET ");
         w.push_str(&quote_ident(col));
         w.push_str(" = ");
-        w.push_param(val.clone(), ty.clone());
+        match val {
+            UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
+            UpdateValue::Expr(expr) => w.write_expr(expr, 0, false),
+        }
     } else {
         w.push_str("\nSET\n");
-        for (i, (col, val, ty)) in stmt.sets.iter().enumerate() {
+        for (i, (col, val)) in stmt.sets.iter().enumerate() {
             if i > 0 {
                 w.push_str(",\n");
             }
             w.push_str("  ");
             w.push_str(&quote_ident(col));
             w.push_str(" = ");
-            w.push_param(val.clone(), ty.clone());
+            match val {
+                UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
+                UpdateValue::Expr(expr) => w.write_expr(expr, 0, false),
+            }
         }
     }
     if let Some(filter) = &stmt.filter {

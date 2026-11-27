@@ -282,10 +282,11 @@ impl PgTx {
             .await
     }
 
-    /// Execute a raw query returning decoded rows (used for diagnostics / `pg_stat_statements`).
-    pub async fn query_raw(&mut self, sql: &str) -> Result<QueryResult, WireError> {
+    /// Execute compiler-emitted DDL inside this transaction (never returns rows).
+    pub async fn execute_ddl(&mut self, sql: &str) -> Result<(), WireError> {
         let q = control_query(sql.to_string());
-        self.query_compiled(&q).await
+        self.query_compiled(&q).await?;
+        Ok(())
     }
 
     /// Create a deterministic `SAVEPOINT sp_N`, enforcing the 64-SubXact guardrail.
