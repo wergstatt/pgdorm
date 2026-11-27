@@ -302,22 +302,19 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     await pg_db.execute(
         pg.insert_many(Tag, [Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
     )
-    broken_idx_plan = pg.compile_plan(
-        [pg.create_index(Tag, Tag.slug, name="idx_tag_slug_broken", unique=True)],
-        schema=pg_db.schema,
-        online=True,
-    )
-    assert broken_idx_plan.steps[0].sql is not None
     with pytest.raises(pg.UniqueViolationError):
-        await pg_db._execute_ddl(broken_idx_plan.steps[0].sql)
+        await pg.apply_ddl(
+            pg_db,
+            pg.create_index(Tag, Tag.slug, name="idx_tag_slug_broken", unique=True),
+            online=True,
+        )
 
     nn_not_valid_plan = pg.compile_plan(
         [pg.set_not_null(Tag.label, constraint_name="tag_label_not_null")],
         schema=pg_db.schema,
         online=True,
     )
-    assert nn_not_valid_plan.steps[0].sql is not None
-    await pg_db._execute_ddl(nn_not_valid_plan.steps[0].sql)
+    await pg.execute_step(pg_db, nn_not_valid_plan.steps[0])
 
     report = await pg.check_drift(pg_db, tables=(Tag,))
     assert not report.in_sync
@@ -564,17 +561,13 @@ async def test_three_way_drift_detection(pg_db: TestDB) -> None:
     await pg.sync_schema(pg_db, (Account,), version="0001")
     assert (await pg.check_drift(pg_db, tables=(Account,))).in_sync
 
-    rogue_plan = pg.compile_plan(
-        [
-            pg.AddColumn(
-                table="account",
-                column=pg.ColumnSnapshot(name="rogue", pg_type="text", nullable=True),
-            )
-        ],
-        schema=pg_db.schema,
+    await pg.apply_ddl(
+        pg_db,
+        pg.AddColumn(
+            table="account",
+            column=pg.ColumnSnapshot(name="rogue", pg_type="text", nullable=True),
+        ),
     )
-    assert rogue_plan.steps[0].sql is not None
-    await pg_db._execute_ddl(rogue_plan.steps[0].sql)
     report = await pg.check_drift(pg_db, tables=(Account,))
     assert not report.in_sync
     assert any(item.table == "account" and item.kind == "add_column" for item in report.items)

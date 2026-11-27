@@ -696,6 +696,43 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
         + "\n  ".join(migrate_hits)
     )
 
+    # Verify sealed FFI: `RustCompiledDdl` cannot be constructed directly from a raw string!
+    from typing import Any
+
+    ddl_cls: Any = rust_mod.RustCompiledDdl
+    with pytest.raises(TypeError):
+        ddl_cls("SELECT 1")
+
+    # Verify ZERO DDL SQL string building in `python/pgdorm/migrate/` or `python/pgdorm/runtime/`!
+    ddl_prefixes = ("CREATE ", "ALTER ", "DROP ", "GRANT ", "ANALYZE ")
+    ddl_str_hits: list[str] = []
+    for subpkg in ("migrate", "runtime"):
+        for p in sorted((PKG_ROOT / subpkg).rglob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    val = node.value.lstrip()
+                    if any(val.startswith(pref) for pref in ddl_prefixes):
+                        ddl_str_hits.append(
+                            f"{p.relative_to(PKG_ROOT)}:{node.lineno} ({val[:32]!r})"
+                        )
+    assert not ddl_str_hits, (
+        "All DDL SQL emission must live in Rust (`crates/pgdorm-compiler/src/ddl_ops.rs`), "
+        "not Python strings:\n  " + "\n  ".join(ddl_str_hits)
+    )
+
+    # Verify ZERO tests call private `_execute_ddl(...)` directly!
+    test_ddl_hits: list[str] = []
+    for p in sorted(TESTS_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr == "_execute_ddl":
+                test_ddl_hits.append(f"{p.relative_to(TESTS_ROOT)}:{node.lineno}")
+    assert not test_ddl_hits, (
+        "Tests must use typed `pg.apply_ddl(...)` / `pg.execute_step(...)` "
+        "(zero `_execute_ddl` calls):\n  " + "\n  ".join(test_ddl_hits)
+    )
+
 
 def test_architecture_readme_and_svg_up_to_date(request: pytest.FixtureRequest) -> None:
     pkg_dag = _collect_pkg_dag()

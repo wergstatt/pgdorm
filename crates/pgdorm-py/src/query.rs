@@ -1,13 +1,13 @@
 //! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
 
 use pgdorm_compiler::{
-    compile_create_table, compile_delete, compile_insert, compile_insert_many, compile_merge,
-    compile_raw, compile_select, compile_set_op, compile_update, compile_with_ctes,
+    compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
+    compile_merge, compile_raw, compile_select, compile_set_op, compile_update, compile_with_ctes,
     format_chunked_jsonb_object, CompiledQuery, CteCycle, CteDef, CteMaterialized, CteSearch,
-    DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
-    JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt, OnConflict,
-    OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SearchOrder, SelectColumn,
-    SelectItem, SelectStmt, SetOpKind, UpdateStmt, UpdateValue,
+    DdlStmt, DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause,
+    JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt,
+    OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SearchOrder,
+    SelectColumn, SelectItem, SelectStmt, SetOpKind, UpdateStmt, UpdateValue,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
@@ -456,6 +456,77 @@ impl PyCompiledQuery {
         let mut inner = compile_raw(sql, params, param_types, cache_prepared);
         inner.temp_init_key = temp_init_key;
         Ok(Self { inner })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, pk_column, pk_pg_type, seeds))]
+    fn compile_type_table_seed(
+        schema: Option<String>,
+        table: String,
+        pk_column: String,
+        pk_pg_type: String,
+        seeds: &Bound<'_, PyList>,
+    ) -> PyResult<Self> {
+        let pk_ty = parse_pg_type(&pk_pg_type)?;
+        let mut vals = Vec::with_capacity(seeds.len() * 2);
+        let mut types = Vec::with_capacity(seeds.len() * 2);
+        let mut placeholders = Vec::with_capacity(seeds.len());
+        for item in seeds.iter() {
+            let (pk_any, code_str): (Bound<'_, PyAny>, String) = item.extract()?;
+            let pk_val = py_to_value(&pk_any, &pk_ty)?;
+            vals.push(pk_val);
+            types.push(pk_ty.clone());
+            vals.push(Value::Text(code_str));
+            types.push(pgdorm_ir::PgType::Text);
+            let n = vals.len();
+            placeholders.push(format!("(${}, ${n})", n - 1));
+        }
+        let q_ident = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+        let q_table = match &schema {
+            Some(s) => format!("{}.{}", q_ident(s), q_ident(&table)),
+            None => q_ident(&table),
+        };
+        let q_pk = q_ident(&pk_column);
+        let sql = format!(
+            "INSERT INTO {q_table} ({q_pk}, \"code\")\nVALUES {}\nON CONFLICT ({q_pk}) DO UPDATE SET \"code\" = EXCLUDED.\"code\"",
+            placeholders.join(", ")
+        );
+        Ok(Self {
+            inner: compile_raw(sql, vals, types, false),
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (table, name, columns, temp_init_key=None))]
+    fn compile_temp_index(
+        table: String,
+        name: String,
+        columns: Vec<String>,
+        temp_init_key: Option<String>,
+    ) -> Self {
+        let sql = compile_ddl(&DdlStmt::CreateIndex {
+            schema: "pg_temp".to_string(),
+            table,
+            name,
+            columns,
+            unique: false,
+            concurrently: false,
+            where_sql: None,
+        });
+        let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
+        inner.temp_init_key = temp_init_key;
+        Self { inner }
+    }
+
+    #[staticmethod]
+    fn compile_temp_analyze(table: String) -> Self {
+        let sql = compile_ddl(&DdlStmt::AnalyzeTable {
+            schema: "pg_temp".to_string(),
+            table,
+        });
+        Self {
+            inner: compile_raw(sql, Vec::new(), Vec::new(), false),
+        }
     }
 
     #[staticmethod]

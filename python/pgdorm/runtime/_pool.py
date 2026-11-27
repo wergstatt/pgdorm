@@ -5,6 +5,7 @@ from typing import Any, Literal, Self, overload
 from pgdorm._pgdorm import (
     ArrowStream,
     RetryablePgError,
+    RustCompiledDdl,
     RustCompiledQuery,
     RustPool,
     RustTraceRecorder,
@@ -32,7 +33,6 @@ from pgdorm.query import (
     compile_statement,
     compile_type_table_seed,
     hydration_target,
-    quote_ident,
 )
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._listen import Listener
@@ -242,8 +242,11 @@ class _WriteExecutor(_ReadExecutor):
             requires_pg19=requires_pg19,
         )
 
-    async def _execute_ddl(self, sql: str) -> None:
-        await self._rust.execute_ddl(sql)
+    async def _execute_ddl(self, ddl: RustCompiledDdl) -> None:
+        await self._rust.execute_ddl(ddl)
+
+    async def _execute_compiled(self, query: RustCompiledQuery) -> None:
+        await self._rust.execute_compiled(query)
 
 
 class ReadTransaction(_ReadExecutor):
@@ -527,17 +530,22 @@ class Pool(_WriteExecutor, ReadPool):
         )
 
     async def create_schema(self, name: str, *, if_not_exists: bool = True) -> None:
-        clause = "IF NOT EXISTS " if if_not_exists else ""
-        await self._rust.execute_ddl(f"CREATE SCHEMA {clause}{quote_ident(name)}")
+        await self._rust.execute_ddl(
+            RustCompiledDdl.create_schema(name, if_not_exists=if_not_exists)
+        )
 
     async def drop_schema(
         self, name: str, *, if_exists: bool = True, cascade: bool = False
     ) -> None:
-        exists_clause = "IF EXISTS " if if_exists else ""
-        cascade_clause = " CASCADE" if cascade else ""
         await self._rust.execute_ddl(
-            f"DROP SCHEMA {exists_clause}{quote_ident(name)}{cascade_clause}"
+            RustCompiledDdl.drop_schema(name, if_exists=if_exists, cascade=cascade)
         )
+
+    async def _deallocate_all(self) -> None:
+        await self._rust.execute_ddl(RustCompiledDdl.deallocate_all())
+
+    async def _debug_leave_conn_in_tx(self) -> None:
+        await self._rust._debug_leave_conn_in_tx()
 
     async def create_all(self, *tables: type[Table]) -> list[str]:
         executed: list[str] = []
@@ -561,15 +569,15 @@ class Pool(_WriteExecutor, ReadPool):
         for_values: str | None = None,
         default: bool = False,
     ) -> str:
-        sql = compile_create_partition(
+        ddl = compile_create_partition(
             parent,
             name=name,
             for_values=for_values,
             default=default,
             search_path=self._search_path,
         )
-        await self._rust.execute_ddl(sql)
-        return sql
+        await self._rust.execute_ddl(ddl)
+        return ddl.sql
 
     @asynccontextmanager
     async def listen(self, *channels: str) -> AsyncGenerator[Listener]:

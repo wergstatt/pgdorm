@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, assert_never
 
-from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import (
@@ -84,21 +84,14 @@ def compile_type_table_seed(
     pk_name = f"{tbl.__pg_table__}_id"
     pk_col = tbl.__pg_columns__[pk_name]
     schema = tbl.__pg_schema__ or search_path
-    q_table = _qualify(schema, tbl.__pg_table__)
-    vals: list[Any] = []
-    types: list[str] = []
-    row_placeholders: list[str] = []
-    for member, code_str in tbl.__pg_type_seeds__:
-        vals.extend((member, code_str))
-        types.extend((pk_col.pg_type, "text"))
-        row_placeholders.append(f"(${len(vals) - 1}, ${len(vals)})")
-    q_pk = quote_ident(pk_name)
-    sql = (
-        f'INSERT INTO {q_table} ({q_pk}, "code")\n'
-        f"VALUES {', '.join(row_placeholders)}\n"
-        f'ON CONFLICT ({q_pk}) DO UPDATE SET "code" = EXCLUDED."code"'
+    compiled = RustCompiledQuery.compile_type_table_seed(
+        schema,
+        tbl.__pg_table__,
+        pk_name,
+        pk_col.pg_type,
+        list(tbl.__pg_type_seeds__),
     )
-    return sql, RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=False)
+    return compiled.sql, compiled
 
 
 def compile_create_partition(
@@ -108,17 +101,15 @@ def compile_create_partition(
     for_values: str | None = None,
     default: bool = False,
     search_path: str | None = None,
-) -> str:
+) -> RustCompiledDdl:
     schema = parent.__pg_schema__ or search_path
-    parent_ref = _qualify(schema, parent.__pg_table__)
-    part_ref = _qualify(schema, name)
-    if default:
-        clause = "DEFAULT"
-    elif for_values is not None:
-        clause = f"FOR VALUES {for_values}"
-    else:
-        raise ValueError("create_partition requires either `for_values=...` or `default=True`")
-    return f"CREATE TABLE IF NOT EXISTS {part_ref} PARTITION OF {parent_ref} {clause}"
+    return RustCompiledDdl.create_partition(
+        schema,
+        parent.__pg_table__,
+        name,
+        for_values=for_values,
+        is_default=default,
+    )
 
 
 def compile_copy_to(
@@ -239,30 +230,18 @@ def compile_stage_batch[T: Table](
     if index_on:
         col_names = [c.name for c in index_on]
         idx_name = f"idx_{table.__pg_table__}_{'_'.join(col_names)}"
-        cols_sql = ", ".join(quote_ident(n) for n in col_names)
-        idx_sql = (
-            f"CREATE INDEX IF NOT EXISTS {quote_ident(idx_name)} "
-            f'ON "pg_temp".{quote_ident(table.__pg_table__)} ({cols_sql})'
-        )
         idx_key = (
             f"temp_idx:{table.__pg_table__}:{idx_name}"
             if table.__pg_temp_mode__ == "delete_rows"
             else None
         )
         batch.append(
-            RustCompiledQuery.compile_raw(
-                idx_sql, [], [], cache_prepared=False, temp_init_key=idx_key
+            RustCompiledQuery.compile_temp_index(
+                table.__pg_table__, idx_name, col_names, temp_init_key=idx_key
             )
         )
     if analyze:
-        batch.append(
-            RustCompiledQuery.compile_raw(
-                f'ANALYZE "pg_temp".{quote_ident(table.__pg_table__)}',
-                [],
-                [],
-                cache_prepared=False,
-            )
-        )
+        batch.append(RustCompiledQuery.compile_temp_analyze(table.__pg_table__))
     return batch
 
 

@@ -14,6 +14,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use crate::arrow::{extract_arrow_batches, PyArrowStream};
 use crate::convert::parse_pg_type;
+use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
 use crate::listen::PyListener;
@@ -142,10 +143,22 @@ impl PyPool {
         })
     }
 
-    fn execute_ddl<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
+    fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
         let pool = self.inner.clone();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            pool.execute_simple(&sql).await.map_err(wire_err_to_py)?;
+            pool.execute_simple(&ddl.sql)
+                .await
+                .map_err(wire_err_to_py)?;
+            Ok(())
+        })
+    }
+
+    /// Whitebox test helper: leave a checked-out connection inside an unclosed tx (`tx_status='T'`)
+    /// so `PooledConn::drop` hygiene can be verified without exposing raw SQL execution.
+    fn _debug_leave_conn_in_tx<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            pool.execute_simple("BEGIN").await.map_err(wire_err_to_py)?;
             Ok(())
         })
     }
@@ -466,11 +479,11 @@ impl PyTx {
         })
     }
 
-    fn execute_ddl<'py>(&self, py: Python<'py>, sql: String) -> PyResult<Bound<'py, PyAny>> {
+    fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let mut guard = tx.lock().await;
-            guard.execute_ddl(&sql).await.map_err(wire_err_to_py)
+            guard.execute_ddl(&ddl.sql).await.map_err(wire_err_to_py)
         })
     }
 

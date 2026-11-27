@@ -73,17 +73,13 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert res_drift_ok.returncode == 0
 
     # 5. Out-of-band DDL -> `drift` exits with code 2 (outcome=DRIFTED), `sync` blocked (BLOCKED)!
-    rogue_plan = pg.compile_plan(
-        [
-            pg.AddColumn(
-                table="account",
-                column=pg.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
-            )
-        ],
-        schema=pg_db.schema,
+    await pg.apply_ddl(
+        pg_db,
+        pg.AddColumn(
+            table="account",
+            column=pg.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
+        ),
     )
-    assert rogue_plan.steps[0].sql is not None
-    await pg_db._execute_ddl(rogue_plan.steps[0].sql)
     res_drift_bad = _run_cli(*common, "--json", "drift")
     assert res_drift_bad.returncode == 2
     assert json.loads(res_drift_bad.stdout)["in_sync"] is False

@@ -6,6 +6,8 @@ from enum import IntEnum
 from types import MappingProxyType
 from typing import Any
 
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+
 
 def to_json_data(obj: Any) -> Any:
     """Recursively convert frozen dataclasses, tuples, and mappings into JSON-ready values."""
@@ -477,7 +479,8 @@ class MigrationHazard:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationStep:
-    sql: str | None = None
+    ddl: RustCompiledDdl | None = None
+    compiled_query: RustCompiledQuery | None = None
     description: str
     op_kind: str
     target_table: str | None = None
@@ -488,6 +491,14 @@ class MigrationStep:
     retry_on_lock_timeout: bool = False
     python_fn_name: str | None = None
     python_fn: Any = None
+
+    @property
+    def sql(self) -> str | None:
+        if self.ddl is not None:
+            return self.ddl.sql
+        if self.compiled_query is not None:
+            return self.compiled_query.sql
+        return None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

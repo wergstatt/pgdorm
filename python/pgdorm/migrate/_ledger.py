@@ -4,7 +4,7 @@ import socket
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pgdorm._pgdorm import UniqueViolationError
+from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import PgClass, PgNamespace
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import diff_snapshots
@@ -21,7 +21,6 @@ from pgdorm.migrate._models import (
     MigrationPlan,
     MigrationStatusEnum,
     SchemaSnapshot,
-    quote_ident,
 )
 from pgdorm.migrate._ops import op_to_dict
 from pgdorm.migrate._schema import (
@@ -72,7 +71,7 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             select(PgNamespace).where(PgNamespace.nspname == PGDORM_SCHEMA)
         )
         if existing_ns is None:
-            await tx._execute_ddl(f"CREATE SCHEMA IF NOT EXISTS {quote_ident(PGDORM_SCHEMA)}")
+            await tx._execute_ddl(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
 
         live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
         ops = diff_snapshots(live, desired)
@@ -85,8 +84,10 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
                 online=False,
             )
             for step in plan.steps:
-                if step.sql is not None:
-                    await tx._execute_ddl(step.sql)
+                if step.ddl is not None:
+                    await tx._execute_ddl(step.ddl)
+                elif step.compiled_query is not None:
+                    await tx._execute_compiled(step.compiled_query)
 
 
 async def latest_applied(

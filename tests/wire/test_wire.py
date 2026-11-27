@@ -99,25 +99,20 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         # 2. DEALLOCATE ALL triggers SQLSTATE 26000 on direct connections -> transparent recovery!
         #    (PgBouncer manages server prepared statements itself and drops client on DEALLOCATE.)
         if not pg_info.pgbouncer:
-            await pool._execute_ddl("DEALLOCATE ALL")
+            await pool._deallocate_all()
             after_dealloc = await pool.one(q)
             assert after_dealloc.code == "S1" and after_dealloc.balance == 42
 
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
         #    change result type) -> transparent eviction & auto-retry (and stays healthy
         #    on subsequent calls even under PgBouncer's SQL-deduplicated PGBOUNCER_N cache)!
-        alter_plan = pg.compile_plan(
-            [
-                pg.AlterColumnType(
-                    table="account", column="balance", old_type="bigint", new_type="integer"
-                )
-            ],
-            schema=pg_db.schema,
+        await pg.apply_ddl(
+            pool,
+            pg.AlterColumnType(
+                table="account", column="balance", old_type="bigint", new_type="integer"
+            ),
             online=False,
         )
-        for step in alter_plan.steps:
-            assert step.sql is not None
-            await pool._execute_ddl(step.sql)
         after_alter = await pool.one(q)
         assert after_alter.code == "S1" and after_alter.balance == 42
         after_alter_again = await pool.one(q)
@@ -205,7 +200,7 @@ async def test_pool_discards_non_idle_connection(
         [(pid_before,)] = await pool.all(pg.select_expr(pg.func("pg_backend_pid")))
 
         # Leave connection inside an unclosed manual transaction (`ReadyForQuery` status = 'T')
-        await pool._execute_ddl("BEGIN")
+        await pool._debug_leave_conn_in_tx()
 
         # PooledConn::drop saw `tx_status != b'I'` and discarded it; next query opens a clean conn!
         [(pid_after,)] = await pool.all(pg.select_expr(pg.func("pg_backend_pid")))

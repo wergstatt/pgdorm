@@ -31,12 +31,40 @@ from pgdorm.migrate._models import (
     MigrationStep,
     UnsafeMigrationError,
 )
-from pgdorm.migrate._ops import Migration, compute_checksum
+from pgdorm.migrate._ops import Migration, MigrationOp, compute_checksum
 from pgdorm.migrate._schema import MigrationRecord
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, Transaction
 from pgdorm.schema import Table
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
+
+
+async def execute_step(conn: Pool | Transaction, step: MigrationStep) -> None:
+    """Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or Python)."""
+    if step.python_fn is not None:
+        if isinstance(conn, Transaction):
+            await step.python_fn(conn)
+        else:
+            async with conn.transaction() as tx:
+                await step.python_fn(tx)
+    elif step.ddl is not None:
+        await conn._execute_ddl(step.ddl)
+    elif step.compiled_query is not None:
+        await conn._execute_compiled(step.compiled_query)
+
+
+async def apply_ddl(
+    conn: Pool | Transaction,
+    *ops: MigrationOp,
+    schema: str | None = None,
+    online: bool = True,
+) -> MigrationPlan:
+    """Compile and execute typed `MigrationOp`s directly without writing to the ledger."""
+    target_schema = schema or conn._search_path or "public"
+    plan = compile_plan(ops, schema=target_schema, online=online)
+    for step in plan.steps:
+        await execute_step(conn, step)
+    return plan
 
 
 def _require_write_pool(pool: Pool) -> None:
@@ -159,10 +187,7 @@ async def _run_tx_group(
             ) as tx:
                 await tx.advisory_xact_lock(f"pgdorm_ddl:{target_schema}")
                 for _, step in group:
-                    if step.python_fn is not None:
-                        await step.python_fn(tx)
-                    elif step.sql is not None:
-                        await tx._execute_ddl(step.sql)
+                    await execute_step(tx, step)
             elapsed_ms = int((time.monotonic() - t0) * 1000)
             for idx, step in group:
                 await record_step(
@@ -225,8 +250,7 @@ async def _run_non_tx_step(
 ) -> None:
     t0 = time.monotonic()
     try:
-        assert step.sql is not None
-        await pool._execute_ddl(step.sql)
+        await execute_step(pool, step)
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         await record_step(
             pool,
