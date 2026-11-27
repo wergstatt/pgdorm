@@ -1,10 +1,17 @@
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from pgdorm._pgdorm import RustTraceRecorder
 from pgdorm.table import Table
+
+_EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
+_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,3 +160,51 @@ class ExplainPlan:
                 f"Expected index {index_name!r} to be used, got {self.index_names!r}\n"
                 f"SQL: {self.sql}\nPlan: {self.summary()}"
             )
+
+    def format_structure(self) -> str:
+        """Render a deterministic, cost-free structural plan tree for snapshot testing."""
+
+        def _norm(text: str) -> str:
+            text = _EPHEMERAL_SCHEMA_RE.sub("", text)
+            return _UUID_RE.sub("<UUID>", text)
+
+        def _render(node: dict[str, Any], depth: int) -> list[str]:
+            pad = "  " * depth
+            prefix = "-> " if depth > 0 else ""
+            header = str(node["Node Type"])
+            if "Operation" in node:
+                header += f" ({node['Operation']})"
+            elif "Join Type" in node:
+                header += f" ({node['Join Type']})"
+            if "Index Name" in node:
+                header += f" using {node['Index Name']}"
+            if "Relation Name" in node:
+                header += f" on {node['Relation Name']}"
+            scan_dir = node.get("Scan Direction")
+            if scan_dir and scan_dir != "Forward":
+                header += f" [{scan_dir}]"
+            parent_rel = node.get("Parent Relationship")
+            if parent_rel and depth > 0:
+                header = f"[{parent_rel}] {header}"
+
+            lines = [f"{pad}{prefix}{header}"]
+            detail_pad = "  " * (depth + 1) + ("   " if depth > 0 else "")
+            if "Sort Key" in node:
+                keys = ", ".join(_norm(str(k)) for k in node["Sort Key"])
+                lines.append(f"{detail_pad}sort_key: [{keys}]")
+            for field, label in (
+                ("Index Cond", "index_cond"),
+                ("Recheck Cond", "recheck_cond"),
+                ("Hash Cond", "hash_cond"),
+                ("Merge Cond", "merge_cond"),
+                ("Join Filter", "join_filter"),
+                ("Filter", "filter"),
+            ):
+                if field in node:
+                    lines.append(f"{detail_pad}{label}: {_norm(str(node[field]))}")
+
+            for child in node.get("Plans", ()):
+                lines.extend(_render(child, depth + 1))
+            return lines
+
+        return "\n".join(_render(self.root, 0))

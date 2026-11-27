@@ -69,6 +69,7 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
     assert "metric_event_2026_02" not in plan_jan.raw_json
 
     if pg_info.major_version == 18:
+        assert plan_jan == pg_snapshot(name="plan_jan_metrics")
         readme_md, schema_svg = render_scenario_readme(
             title="Declarative PostgreSQL Partitioning (`PARTITION BY RANGE`) & Pruning",
             overview=(

@@ -8,7 +8,7 @@ from uuid import UUID
 from pgdorm.compile import PoolMode
 from pgdorm.pool import Pool
 from pgdorm.table import Range, Table, to_svg_erd
-from pgdorm.trace import Trace
+from pgdorm.trace import ExplainPlan, Trace
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +100,11 @@ def _format_value(val: Any, indent: int = 0) -> str:
             return "<datetime(naive)>"
         tz = "UTC" if val.tzinfo == UTC else str(val.tzinfo)
         return f"<datetime({tz})>"
+    if isinstance(val, ExplainPlan):
+        norm_sql = normalize_sql_for_docs(val.sql)
+        sql_lines = "\n".join(f"{inner_pad}  {ln}" if ln else "" for ln in norm_sql.splitlines())
+        tree_lines = "\n".join(f"{inner_pad}  {ln}" for ln in val.format_structure().splitlines())
+        return f"ExplainPlan(\n{inner_pad}sql:\n{sql_lines}\n{inner_pad}plan:\n{tree_lines}\n{pad})"
     if isinstance(val, Trace):
         lines = [f"Trace(rtts={val.rtts}, statements={val.statement_count}, flushes=["]
         for ev in val.events:
@@ -144,8 +149,10 @@ def make_syrupy_extension() -> type[Any]:
             return base
 
         def serialize(self, data: Any, **kwargs: Any) -> str:
-            if isinstance(data, (Table, Trace, Range, UUID, datetime, tuple)) or (
-                isinstance(data, list) and bool(data) and isinstance(data[0], (Table, Range, tuple))
+            if isinstance(data, (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)) or (
+                isinstance(data, list)
+                and bool(data)
+                and isinstance(data[0], (Table, ExplainPlan, Range, tuple))
             ):
                 return _format_value(data)
             return super().serialize(data, **kwargs)

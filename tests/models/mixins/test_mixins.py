@@ -52,6 +52,7 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     plan.assert_uses_index("article_pkey")
 
     if pg_info.major_version == 18:
+        assert plan == pg_snapshot(name="plan_get_article")
         readme_md, schema_svg = render_scenario_readme(
             title="Abstract Mixins, Typed `Jsonb[T]` & PG 18 Virtual Projections",
             overview=(
