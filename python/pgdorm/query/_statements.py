@@ -3,7 +3,18 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast, overload
 
 from pgdorm.query._agg import GroupBySpec, RowLockWait
-from pgdorm.query._joins import CteTarget, JoinKind, JoinSpec, resolve_join
+from pgdorm.query._joins import (
+    CteSource,
+    CteTarget,
+    FromSource,
+    JoinKind,
+    JoinSpec,
+    OnJoin,
+    ScalarSource,
+    TableSource,
+    UsingJoin,
+    resolve_join,
+)
 from pgdorm.schema import UNSET, Col, Create, Expr, OrderSpec, Patch, Table, TableRef
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
@@ -70,13 +81,30 @@ class RowLockSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class AllTableCols:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SelectedCols:
+    cols: tuple[tuple[str | None, str], ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SelectedExprs:
+    exprs: tuple[tuple[Any, str | None], ...]
+
+
+type Projection = AllTableCols | SelectedCols | SelectedExprs
+
+_ALL_TABLE_COLS = AllTableCols()
+_SCALAR_SOURCE = ScalarSource()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Select[RetT]:
-    _table: type[Table] | None = None
-    _cte_name: str | None = None
-    _table_alias: str | None = None
-    _columns: tuple[tuple[str | None, str], ...] | None = None
-    _select_exprs: tuple[tuple[Any, str | None], ...] | None = None
-    _hydrate_table: bool = True
+    _source: FromSource
+    _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
     _filter: Expr | None = None
     _group_by: tuple[GroupBySpec, ...] = ()
@@ -87,6 +115,15 @@ class Select[RetT]:
     _for_lock: RowLockSpec | None = None
     _tag: str | None = None
     _allow_seq_scan_reason: str | None = None
+
+    def _source_qualifier(self) -> str:
+        match self._source:
+            case TableSource(table=tbl, alias=alias):
+                return alias or tbl.__pg_table__
+            case CteSource(name=name):
+                return name
+            case ScalarSource():
+                return ""
 
     def join(
         self,
@@ -106,11 +143,7 @@ class Select[RetT]:
             if isinstance(left_item, Col):
                 left_qual, left_name = left_item.qualifier, left_item.name
             elif isinstance(left_item, Expr) and left_item._col_ref is not None:
-                left_qual = left_item._col_ref[0] or (
-                    self._table_alias
-                    or (self._table.__pg_table__ if self._table is not None else self._cte_name)
-                    or ""
-                )
+                left_qual = left_item._col_ref[0] or self._source_qualifier()
                 left_name = left_item._col_ref[1]
             else:
                 raise TypeError(f"Unsupported left join column: {left_item!r}")
@@ -123,19 +156,23 @@ class Select[RetT]:
                 raise TypeError(f"Unsupported right join column: {right_item!r}")
             spec = JoinSpec(
                 kind=kind,
-                target=None,
-                cte_name=cte_target.name,
-                on_pairs=((left_qual, left_name, right_qual, right_name),),
+                target=CteSource(name=cte_target.name),
+                predicate=OnJoin(pairs=((left_qual, left_name, right_qual, right_name),)),
             )
             return replace(self, _joins=(*self._joins, spec))
-        if self._table is None:
+        if not isinstance(self._source, TableSource):
             raise TypeError("Cannot join a Table onto a table-less or CTE-rooted Select")
+        root_tbl = (
+            self._source.table
+            if self._source.alias is None
+            else self._source.table.alias(self._source.alias)
+        )
         existing = (
-            self._table if self._table_alias is None else self._table.alias(self._table_alias),
+            root_tbl,
             *(
-                j.target if j.alias is None else j.target.alias(j.alias)
+                j.target.table if j.target.alias is None else j.target.table.alias(j.target.alias)
                 for j in self._joins
-                if j.target is not None
+                if isinstance(j.target, TableSource)
             ),
         )
         spec = resolve_join(
@@ -152,7 +189,7 @@ class Select[RetT]:
             projected = tuple((c.qualifier, c.name) for c in cast(tuple[Col[Any], ...], items))
             return cast(
                 Select[tuple[Any, ...]],
-                replace(self, _columns=projected, _select_exprs=None, _hydrate_table=False),
+                replace(self, _projection=SelectedCols(cols=projected)),
             )
         expr_items: list[tuple[Any, str | None]] = []
         for it in items:
@@ -163,7 +200,7 @@ class Select[RetT]:
                     expr_items.append((it._rust, it._alias))
         return cast(
             Select[tuple[Any, ...]],
-            replace(self, _columns=None, _select_exprs=tuple(expr_items), _hydrate_table=False),
+            replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
         )
 
     def group_by(self, *items: Col[Any] | Expr | GroupBySpec) -> Select[RetT]:
@@ -503,7 +540,7 @@ def select(table: CteTarget) -> Select[tuple[Any, ...]]: ...
 def select(table: type[Table] | CteTarget) -> Select[Any]:
     if getattr(table, "__pg_is_cte__", False):
         cte_target = cast(CteTarget, table)
-        return Select(_table=None, _cte_name=cte_target.name, _hydrate_table=False)
+        return Select(_source=CteSource(name=cte_target.name))
     table_alias: str | None = getattr(table, "__pg_alias__", None)
     base_table: type[Table] = cast(type[Table], getattr(table, "__pg_alias_target__", table))
     joins: list[JoinSpec] = []
@@ -512,9 +549,19 @@ def select(table: type[Table] | CteTarget) -> Select[Any]:
         parent = cur.__pg_cti_parent__
         pk_name = cur.__pg_cti_pk__
         assert pk_name is not None
-        joins.append(JoinSpec(kind="inner", target=parent, using_cols=(pk_name,)))
+        joins.append(
+            JoinSpec(
+                kind="inner",
+                target=TableSource(table=parent),
+                predicate=UsingJoin(cols=(pk_name,)),
+            )
+        )
         cur = parent
-    return Select(_table=base_table, _table_alias=table_alias, _joins=tuple(joins))
+    return Select(
+        _source=TableSource(table=base_table, alias=table_alias),
+        _projection=_ALL_TABLE_COLS,
+        _joins=tuple(joins),
+    )
 
 
 def select_expr(*items: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
@@ -529,10 +576,8 @@ def select_expr(*items: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
             case Expr():
                 expr_items.append((it._rust, it._alias))
     return Select(
-        _table=None,
-        _cte_name=None,
-        _select_exprs=tuple(expr_items),
-        _hydrate_table=False,
+        _source=_SCALAR_SOURCE,
+        _projection=SelectedExprs(exprs=tuple(expr_items)),
     )
 
 

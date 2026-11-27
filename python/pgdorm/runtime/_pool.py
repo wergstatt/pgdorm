@@ -31,6 +31,7 @@ from pgdorm.query import (
     compile_stage_batch,
     compile_statement,
     compile_type_table_seed,
+    hydration_target,
     quote_ident,
 )
 from pgdorm.query import compile as compile_query
@@ -89,8 +90,7 @@ class _ReadExecutor:
 
     async def all(self, stmt: Any) -> list[Any]:
         compiled = self._compile(stmt)
-        hydrate_cls = stmt._table if getattr(stmt, "_hydrate_table", False) else None
-        return await self._run_read_compiled(compiled, hydrate_cls=hydrate_cls)
+        return await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
 
     @overload
     async def one[RetT](self, stmt: Select[RetT]) -> RetT: ...
@@ -160,8 +160,7 @@ class _WriteExecutor(_ReadExecutor):
 
     async def all(self, stmt: Any) -> list[Any]:
         compiled = self._compile(stmt)
-        hydrate_cls = stmt._table if getattr(stmt, "_hydrate_table", False) else None
-        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
+        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
         return rows
 
     @overload

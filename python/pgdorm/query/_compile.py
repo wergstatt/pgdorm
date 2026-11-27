@@ -5,8 +5,17 @@ from typing import Any, Literal, assert_never
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
-from pgdorm.query._joins import JoinLintError
+from pgdorm.query._joins import (
+    CteSource,
+    JoinLintError,
+    JoinSpec,
+    OnJoin,
+    ScalarSource,
+    TableSource,
+    UsingJoin,
+)
 from pgdorm.query._statements import (
+    AllTableCols,
     CurrvalRef,
     Delete,
     Insert,
@@ -14,6 +23,8 @@ from pgdorm.query._statements import (
     InsertSubtype,
     Merge,
     Select,
+    SelectedCols,
+    SelectedExprs,
     Statement,
     UnsafeDmlError,
     Update,
@@ -123,18 +134,25 @@ def compile_copy_to(
                     "copy_to_arrow requires a Table or parameter-free Select; "
                     "use db.arrow(stmt) for parameterized queries."
                 )
-            tbl = source._table
-            if tbl is None:
+            if not isinstance(source._source, TableSource):
                 raise ValueError("copy_to_arrow requires a Table-backed Select")
-            if source._columns is not None:
-                col_specs = [
-                    (col_name, tbl.__pg_columns__[col_name].pg_type)
-                    for _, col_name in source._columns
-                ]
-            else:
-                col_specs = [
-                    (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
-                ]
+            tbl = source._source.table
+            match source._projection:
+                case SelectedCols(cols=cols):
+                    col_specs = [
+                        (col_name, tbl.__pg_columns__[col_name].pg_type) for _, col_name in cols
+                    ]
+                case AllTableCols():
+                    col_specs = [
+                        (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+                    ]
+                case SelectedExprs():
+                    raise ValueError(
+                        "copy_to_arrow requires column projections; "
+                        "use db.arrow(stmt) for expressions."
+                    )
+                case _:
+                    assert_never(source._projection)
             sql_body = compiled.sql
             return f"COPY ({sql_body}) TO STDOUT (FORMAT binary)", col_specs
         case _:
@@ -248,54 +266,89 @@ def compile_stage_batch[T: Table](
     return batch
 
 
+def _compile_join_spec(
+    j: JoinSpec, *, search_path: str | None
+) -> tuple[
+    str,
+    str | None,
+    str,
+    str | None,
+    list[str] | None,
+    list[tuple[str, str, str, str]] | None,
+]:
+    match j.target:
+        case TableSource(table=j_tbl, alias=j_alias):
+            j_schema = _resolve_schema(j_tbl, search_path)
+            j_name = j_tbl.__pg_table__
+        case CteSource(name=cte_name):
+            j_schema = None
+            j_name = cte_name
+            j_alias = None
+        case _:
+            assert_never(j.target)
+    match j.predicate:
+        case UsingJoin(cols=ucols):
+            using_cols: list[str] | None = list(ucols)
+            on_pairs: list[tuple[str, str, str, str]] | None = None
+        case OnJoin(pairs=opairs):
+            using_cols = None
+            on_pairs = list(opairs)
+        case _:
+            assert_never(j.predicate)
+    return (j.kind, j_schema, j_name, j_alias, using_cols, on_pairs)
+
+
 def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompiledQuery:
-    tbl = stmt._table
-    if tbl is not None:
-        schema = _resolve_schema(tbl, search_path)
-        table_name = tbl.__pg_table__
-    elif stmt._cte_name is not None:
-        schema = None
-        table_name = stmt._cte_name
-    else:
-        schema = None
-        table_name = ""
     if stmt._allow_seq_scan_reason is None:
         for j in stmt._joins:
             if j.lint_warning is not None:
                 raise JoinLintError(j.lint_warning)
+
     eff_filter = stmt._filter
-    if tbl is not None and tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
-        disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
-        if disc_name is not None:
-            disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
-            eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
-    cols: list[tuple[str | None, str]] = (
-        list(stmt._columns)
-        if stmt._columns is not None
-        else (
-            [
-                (
-                    stmt._table_alias or tbl.__pg_columns__[c].owner.__pg_table__,
-                    c,
-                )
-                for c in tbl.__pg_column_order__
-            ]
-            if tbl is not None
-            else []
-        )
-    )
-    joins_spec = (
-        [
-            (
-                j.kind,
-                _resolve_schema(j.target, search_path) if j.target is not None else None,
-                j.target.__pg_table__ if j.target is not None else (j.cte_name or ""),
-                j.alias,
-                list(j.using_cols) if j.using_cols is not None else None,
-                list(j.on_pairs) if j.on_pairs is not None else None,
+    match stmt._source:
+        case TableSource(table=tbl, alias=table_alias):
+            schema = _resolve_schema(tbl, search_path)
+            table_name = tbl.__pg_table__
+            if tbl.__pg_variant__ is not None and tbl.__pg_sti_root__ is not None:
+                disc_name = tbl.__pg_sti_root__.__pg_discriminator_col__
+                if disc_name is not None:
+                    disc_pred = tbl.__pg_columns__[disc_name] == tbl.__pg_variant__
+                    eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
+        case CteSource(name=cte_name):
+            tbl = None
+            schema = None
+            table_name = cte_name
+            table_alias = None
+        case ScalarSource():
+            tbl = None
+            schema = None
+            table_name = ""
+            table_alias = None
+        case _:
+            assert_never(stmt._source)
+
+    match stmt._projection:
+        case AllTableCols():
+            cols: list[tuple[str | None, str]] = (
+                [
+                    (table_alias or tbl.__pg_columns__[c].owner.__pg_table__, c)
+                    for c in tbl.__pg_column_order__
+                ]
+                if tbl is not None
+                else []
             )
-            for j in stmt._joins
-        ]
+            select_exprs: list[tuple[Any, str | None]] | None = None
+        case SelectedCols(cols=proj_cols):
+            cols = list(proj_cols)
+            select_exprs = None
+        case SelectedExprs(exprs=proj_exprs):
+            cols = []
+            select_exprs = list(proj_exprs)
+        case _:
+            assert_never(stmt._projection)
+
+    joins_spec = (
+        [_compile_join_spec(j, search_path=search_path) for j in stmt._joins]
         if stmt._joins
         else None
     )
@@ -320,8 +373,8 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
         else None,
         stmt._limit,
         stmt._tag,
-        table_alias=stmt._table_alias,
-        select_exprs=list(stmt._select_exprs) if stmt._select_exprs is not None else None,
+        table_alias=table_alias,
+        select_exprs=select_exprs,
         group_by=group_by_spec,
         having=stmt._having._rust if stmt._having is not None else None,
         qualify=stmt._qualify._rust if stmt._qualify is not None else None,
@@ -620,6 +673,21 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
         f"{order_sql}{limit_sql}{tag_sql}"
     )
     return RustCompiledQuery.compile_raw(sql_text, params, param_types, cache_prepared=True)
+
+
+def hydration_target(
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+) -> type[Table] | None:
+    """Pure function returning the `Table` class to hydrate rows into, or `None` for tuple rows."""
+    match stmt:
+        case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
+            return tbl
+        case Select() | SetOp() | WithQuery() | LateralJsonb():
+            return None
+        case Insert() | InsertMany() | InsertSubtype() | Update() | Delete() | Merge():
+            return stmt._table if stmt._hydrate_table else None
+        case _:
+            assert_never(stmt)
 
 
 def compile_statement(
