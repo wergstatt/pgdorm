@@ -8,16 +8,13 @@ from tests.quickstart.schema import Post, User
 
 
 def verify_col_and_instance_types() -> None:
-    # Class attributes are typed `Col[T]` SQL expression handles
     assert_type(User.email, pg.Col[str])
     assert_type(User.balance, pg.Col[Decimal])
     assert_type(Post.author_id, pg.Col[int])
 
-    # Comparisons and `in_any` produce `Expr`, NOT `bool`!
     pred = (User.email == "alice@example.com") & User.bio.is_null() & Post.post_id.in_any([1, 2])
     assert_type(pred, pg.Expr)
 
-    # Instances expose plain Python field types
     u = User(external_id=uuid4(), email="alice@example.com", display_name="Alice")
     assert_type(u.user_id, int)
     assert_type(u.external_id, UUID)
@@ -27,7 +24,6 @@ def verify_col_and_instance_types() -> None:
     assert_type(u.bio, str | None)
     assert_type(u.created_at, datetime)
 
-    # Queries preserve target table type
     q_sel = pg.select(User).where(pred).order_by(User.user_id.asc()).limit(5).tag("quickstart.sel")
     assert_type(q_sel, pg.Select[User])
 

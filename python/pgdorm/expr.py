@@ -47,26 +47,6 @@ def currval(col: Col[int]) -> int:
     return cast(int, CurrvalRef(col.owner, col.name))
 
 
-def _normalize_returning(
-    table: type[Table],
-    targets: tuple[Any, ...],
-) -> tuple[bool, tuple[ReturningRef, ...]]:
-    from pgdorm.columns import Col as ColCls
-
-    if len(targets) == 1 and targets[0] is table:
-        return True, tuple(ReturningRef("col", name) for name in table.__pg_column_order__)
-
-    refs: list[ReturningRef] = []
-    for item in targets:
-        if isinstance(item, ReturningRef):
-            refs.append(item)
-        elif isinstance(item, ColCls):
-            refs.append(ReturningRef("col", item.name))
-        else:
-            raise TypeError(f"Invalid RETURNING target: {item!r}")
-    return False, tuple(refs)
-
-
 class Expr:
     __slots__ = ("_rust",)
 
@@ -81,13 +61,3 @@ class Expr:
 
     def __invert__(self) -> Expr:
         return Expr(RustExpr.not_(self._rust))
-
-
-def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
-    from pgdorm.columns import Col as ColCls
-
-    if isinstance(other, ColCls):
-        return RustExpr.column(other.name, other.owner.__pg_table__)
-    if isinstance(other, Expr):
-        return other._rust
-    return RustExpr.param(other, col.pg_type)

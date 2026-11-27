@@ -4,7 +4,7 @@ import pytest
 
 import pgdorm as pg
 from pgdorm.testing import TestDB
-from tests.pg19.schema import Tag
+from tests.features.pg19.schema import Tag
 
 
 async def test_on_conflict_do_select_or_pg18_capability_guard(

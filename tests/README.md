@@ -1,0 +1,34 @@
+# `pgdorm` Test Suite & Import Architecture
+
+Every test folder under `tests/` is a self-contained **executable specification** (schema + live PostgreSQL 18 integration tests + `syrupy` snapshots + auto-generated `README.md` & pure-Rust `schema.svg`).
+
+## Import Hierarchy
+
+![Import Architecture](./imports.svg)
+
+### Enforced AST Invariants ([test_architecture.py](./test_architecture.py))
+
+1. **Acyclic runtime core (`python/pgdorm/`)**: Runtime imports (excluding `if TYPE_CHECKING:`) form a strict DAG with zero circular dependencies.
+2. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — never private `pgdorm.*` internals.
+3. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import siblings in its own directory or strict ancestor helpers (e.g. `tests/conftest.py`) — never sideways across unrelated test branches.
+
+## Executable Scenarios
+
+| Scenario | Schema | Spec | Typing | Docs |
+| :--- | :--- | :--- | :--- | :--- |
+| `codecs` | [schema.py](./codecs/schema.py) | [test_codecs.py](./codecs/test_codecs.py) | — | [README.md](./codecs/README.md) |
+| `features/pg18` | [schema.py](./features/pg18/schema.py) | [test_pg18.py](./features/pg18/test_pg18.py) | — | [README.md](./features/pg18/README.md) |
+| `features/pg19` | [schema.py](./features/pg19/schema.py) | [test_pg19.py](./features/pg19/test_pg19.py) | — | — |
+| `models/grid` | [schema.py](./models/grid/schema.py) | [test_grid.py](./models/grid/test_grid.py) | [typecheck.py](./models/grid/typecheck.py) | [README.md](./models/grid/README.md) |
+| `models/inheritance` | [schema.py](./models/inheritance/schema.py) | [test_inheritance.py](./models/inheritance/test_inheritance.py) | [typecheck.py](./models/inheritance/typecheck.py) | [README.md](./models/inheritance/README.md) |
+| `models/mixins` | [schema.py](./models/mixins/schema.py) | [test_mixins.py](./models/mixins/test_mixins.py) | [typecheck.py](./models/mixins/typecheck.py) | [README.md](./models/mixins/README.md) |
+| `models/partitioning` | [schema.py](./models/partitioning/schema.py) | [test_partitioning.py](./models/partitioning/test_partitioning.py) | [typecheck.py](./models/partitioning/typecheck.py) | [README.md](./models/partitioning/README.md) |
+| `pgbouncer` | [schema.py](./pgbouncer/schema.py) | [test_pgbouncer.py](./pgbouncer/test_pgbouncer.py) | — | [README.md](./pgbouncer/README.md) |
+| `pipelining` | [schema.py](./pipelining/schema.py) | [test_pipelining.py](./pipelining/test_pipelining.py) | [typecheck.py](./pipelining/typecheck.py) | [README.md](./pipelining/README.md) |
+| `quickstart` | [schema.py](./quickstart/schema.py) | [test_quickstart.py](./quickstart/test_quickstart.py) | [typecheck.py](./quickstart/typecheck.py) | [README.md](./quickstart/README.md) |
+| `relations/composite` | [schema.py](./relations/composite/schema.py) | [test_composite.py](./relations/composite/test_composite.py) | [typecheck.py](./relations/composite/typecheck.py) | [README.md](./relations/composite/README.md) |
+| `relations/links` | [schema.py](./relations/links/schema.py) | [test_links.py](./relations/links/test_links.py) | — | [README.md](./relations/links/README.md) |
+| `staging` | [schema.py](./staging/schema.py) | [test_staging.py](./staging/test_staging.py) | [typecheck.py](./staging/typecheck.py) | [README.md](./staging/README.md) |
+| `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
+
+> Verified automatically by `pytest --check-readmes` (40 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
