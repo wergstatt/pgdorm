@@ -1,6 +1,6 @@
-# PostgreSQL 18+ DB-Encoded Migrations
+# PostgreSQL 18+ Self-Hosted `_pgdorm` Migrations
 
-Pure-Python, DB-encoded migration engine dogfooding normalized `pg.Table` ledger models, 1-RTT PG 18 `pg_catalog` introspection, 3-way drift detection, PG 18 online `NOT NULL NOT VALID` / `CONCURRENTLY` DDL, and a zero-dependency stdlib CLI.
+Pure-Python, functional data-oriented migration engine self-hosted in `_pgdorm` using top-level `pg.Table`/`pg.TypeTable` models, read-only `pg_catalog` ORM models, 1-RTT PG 18 catalog introspection, 3-way drift detection, PG 18 online `NOT NULL NOT VALID` / `CONCURRENTLY` DDL, and a zero-dependency stdlib CLI.
 
 > Source: [schema.py](./schema.py) · [test_migrations.py](./test_migrations.py)
 

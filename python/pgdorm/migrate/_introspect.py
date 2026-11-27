@@ -4,7 +4,6 @@ from collections.abc import Sequence
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.migrate._models import (
-    LEDGER_TABLE_NAMES,
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
@@ -19,7 +18,7 @@ from pgdorm.migrate._models import (
     normalize_sql_expr,
     quote_ident,
 )
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, Transaction
 from pgdorm.schema import Table
 
 _INTROSPECT_SQL = """
@@ -268,7 +267,7 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
     """Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection."""
     table_snaps: dict[str, TableSnapshot] = {}
     for tbl in tables:
-        if tbl.__pg_abstract__ or tbl.__pg_temp_mode__ is not None:
+        if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:
             continue
         if tbl.__pg_sti_root__ is not None and tbl.__pg_sti_root__ is not tbl:
             continue
@@ -414,10 +413,10 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
 
 
 async def introspect_schema(
-    pool: Pool,
+    conn: Pool | Transaction,
     schema: str,
     *,
-    ignore_tables: frozenset[str] = LEDGER_TABLE_NAMES,
+    ignore_tables: frozenset[str] = frozenset(),
     type_tables: Sequence[tuple[str, str]] = (),
 ) -> SchemaSnapshot:
     """Introspect live PostgreSQL 18+ `pg_catalog` state for `schema` in 1 RTT."""
@@ -427,14 +426,14 @@ async def introspect_schema(
         ["text", "text[]"],
         cache_prepared=True,
     )
-    rows, _ = await pool._rust.execute_compiled(compiled)
+    rows, _ = await conn._rust.execute_compiled(compiled)
     raw_json = rows[0][0] if rows else "{}"
     raw_tables: dict[str, dict[str, object]] = json.loads(raw_json) if raw_json else {}
 
     live_seeds: dict[str, tuple[tuple[str, str], ...]] = {}
     for tname, pk_col in type_tables:
         if tname in raw_tables:
-            seed_rows = await pool.query_raw(
+            seed_rows = await conn.query_raw(
                 f"SELECT {quote_ident(pk_col)}::text, code "
                 f"FROM {quote_ident(schema)}.{quote_ident(tname)} "
                 f"ORDER BY {quote_ident(pk_col)}"

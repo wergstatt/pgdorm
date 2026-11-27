@@ -457,11 +457,24 @@ def select[T: Table](table: type[T]) -> Select[T]:
     return Select(_table=base_table, _table_alias=table_alias, _joins=tuple(joins))
 
 
+class UnsafeDmlError(ValueError):
+    """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a `read_only=True` table."""
+
+
+def _ensure_writable(table: type[Table], op: str) -> None:
+    if table.__pg_read_only__:
+        raise UnsafeDmlError(
+            f"Cannot {op} read_only=True table {table.__name__!r} ({table.__pg_table__!r})"
+        )
+
+
 def insert[T: Table](table: type[T]) -> Insert[T, T]:
+    _ensure_writable(table, "INSERT into")
     return Insert(_table=table)
 
 
 def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, T]:
+    _ensure_writable(table, "INSERT into")
     if table.__pg_cti_parent__ is None:
         raise ValueError(f"{table.__name__} is not a joined=True CTI subtype")
     allowed = set(table.__pg_own_columns__)
@@ -475,16 +488,20 @@ def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, 
 
 
 def insert_many[T: Table](table: type[T], instances: Sequence[T]) -> InsertMany[T, T]:
+    _ensure_writable(table, "INSERT into")
     return InsertMany(_table=table, _instances=tuple(instances))
 
 
 def update[T: Table](table: type[T]) -> Update[T, T]:
+    _ensure_writable(table, "UPDATE")
     return Update(_table=table)
 
 
 def delete[T: Table](table: type[T]) -> Delete[T, T]:
+    _ensure_writable(table, "DELETE from")
     return Delete(_table=table)
 
 
 def merge[T: Table](target: type[T]) -> Merge[T, Any, T]:
+    _ensure_writable(target, "MERGE into")
     return Merge(_table=target)

@@ -17,6 +17,7 @@ from pgdorm.query._statements import (
     Merge,
     Select,
     Statement,
+    UnsafeDmlError,
     Update,
     insert_many,
 )
@@ -24,10 +25,6 @@ from pgdorm.schema import Col, Table
 
 PoolMode = Literal["direct", "transaction"]
 CopyOnError = Literal["stop", "ignore", "set_null"]
-
-
-class UnsafeDmlError(ValueError):
-    """Raised on `WHERE`-less `UPDATE` / `DELETE` without `.allow_full_table(reason=...)`."""
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -107,6 +107,7 @@ class Table(metaclass=TableMeta):
     __pg_table__: ClassVar[str] = ""
     __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
     __pg_abstract__: ClassVar[bool] = False
+    __pg_read_only__: ClassVar[bool] = False
     __pg_is_type_table__: ClassVar[bool] = False
     __pg_type_enum__: ClassVar[type[Enum] | None] = None
     __pg_type_seeds__: ClassVar[tuple[tuple[Enum, str], ...]] = ()
@@ -140,6 +141,7 @@ class Table(metaclass=TableMeta):
         temp: bool = False,
         on_commit: Literal["delete_rows", "drop"] = "delete_rows",
         abstract: bool = False,
+        read_only: bool = False,
         variant: Any = None,
         joined: bool = False,
         partition_by: PartitionBy | None = None,
@@ -151,6 +153,7 @@ class Table(metaclass=TableMeta):
     ) -> None:
         super().__init_subclass__(**kwargs)
         cls.__pg_abstract__ = abstract
+        cls.__pg_read_only__ = read_only
         cls.__pg_is_type_table__ = False
         cls.__pg_type_enum__ = None
         cls.__pg_type_seeds__ = ()
@@ -320,7 +323,7 @@ class Table(metaclass=TableMeta):
             )
 
         resolve_constraints(cls, columns, order, spec_id_to_name)
-        if strict_pk and sti_root is None and cls.__pg_temp_mode__ is None:
+        if strict_pk and not read_only and sti_root is None and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
 
         if is_type_table and enum is not None:
@@ -455,6 +458,10 @@ class Table(metaclass=TableMeta):
     def _to_ir_spec(cls) -> TableIrSpec:
         if cls.__pg_abstract__:
             raise TypeError(f"Cannot create database table for abstract mixin {cls.__name__!r}")
+        if cls.__pg_read_only__:
+            raise SchemaLintError(
+                f"Cannot emit DDL for read_only=True table {cls.__name__!r} ({cls.__pg_table__!r})"
+            )
         cols_spec = tuple(
             ColumnIrSpec(
                 name=c.name,

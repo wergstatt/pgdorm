@@ -97,6 +97,22 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
                 .map_err(|_| WireError::Codec("invalid int4 length".into()))?;
             Ok(Value::Int4(i32::from_be_bytes(arr)))
         }
+        26 /* OID */ => {
+            let arr: [u8; 4] = bytes
+                .try_into()
+                .map_err(|_| WireError::Codec("invalid oid length".into()))?;
+            Ok(Value::Int8(i64::from(u32::from_be_bytes(arr))))
+        }
+        18 /* "char" (internal 1-byte pg_catalog enum tag) */ => {
+            if bytes.len() != 1 {
+                return Err(WireError::Codec("invalid pg_catalog char length".into()));
+            }
+            if bytes[0] == 0 {
+                Ok(Value::Text(String::new()))
+            } else {
+                Ok(Value::Text(String::from(bytes[0] as char)))
+            }
+        }
         oid::INT8 => {
             let arr: [u8; 8] = bytes
                 .try_into()
