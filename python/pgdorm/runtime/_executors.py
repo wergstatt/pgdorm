@@ -6,6 +6,7 @@ from pgdorm._pgdorm import (
     ArrowStream,
     RustCompiledDdl,
     RustCompiledQuery,
+    RustExpr,
     RustPool,
     RustRowStream,
     RustSession,
@@ -14,6 +15,7 @@ from pgdorm._pgdorm import (
 from pgdorm.model import (
     ColBase,
     Create,
+    Expr,
     MultipleResultsError,
     NoResultError,
     OptimisticLockError,
@@ -394,3 +396,19 @@ class Connection:
         compiled = compile_statement(stmt, search_path=self._search_path)
         _, affected = await self._rust.execute_compiled(compiled)
         return affected
+
+    async def set_config(self, setting: str, value: str) -> None:
+        """Apply a session-scoped GUC setting once when a physical connection opens."""
+        stmt = select_expr(
+            Expr(
+                RustExpr.func(
+                    "set_config",
+                    [
+                        RustExpr.param(setting, "text"),
+                        RustExpr.param(value, "text"),
+                        RustExpr.param(False, "bool"),
+                    ],
+                )
+            )
+        )
+        await self.execute(stmt)

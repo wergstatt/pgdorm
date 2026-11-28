@@ -79,10 +79,13 @@ async def test_arrow_query_and_copy_roundtrip_with_polars(
         pl.DataFrame(stream)
 
     # 3. Streaming COPY TO STDOUT (FORMAT BINARY) with batching (batch_size=2 -> 2 batches)
-    copy_stream = await pg_db.copy_to_arrow(
-        pg.select(Metric).order_by(Metric.metric_id.asc()),
-        batch_size=2,
-    )
+    # Pool.copy_to_arrow() executes directly without a BEGIN READ ONLY/COMMIT wrapper.
+    async with pg_db.trace() as copy_tr:
+        copy_stream = await pg_db.copy_to_arrow(
+            pg.select(Metric).order_by(Metric.metric_id.asc()),
+            batch_size=2,
+        )
+    assert copy_tr.statement_count == 0
     assert copy_stream.num_rows == 3
     assert copy_stream.num_batches == 2
     full_df = pl.DataFrame(copy_stream)

@@ -162,7 +162,7 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
 
 <!-- dorm:wire arrow_duckdb_lakehouse -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 8 statements in 7 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL 18)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 21 statements omitted · full transcript in examples/__wire__/arrow_duckdb_lakehouse.sql
@@ -204,12 +204,6 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 COMMIT;
 
 -- ── round trip 5 ──
-BEGIN READ ONLY;
-
--- ── round trip 6 ──
-COMMIT;
-
--- ── round trip 7 ──
 SELECT COUNT(*)
 FROM "door_event";
 -- → 1 row

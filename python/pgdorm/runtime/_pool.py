@@ -7,6 +7,7 @@ from typing import Literal, Self, cast, overload
 
 from pgdorm._pgdorm import (
     ArrowStream,
+    PostgresError,
     RetryablePgError,
     RustCompiledDdl,
     RustCompiledQuery,
@@ -16,7 +17,7 @@ from pgdorm._pgdorm import (
     RustTraceRecorder,
     RustTx,
 )
-from pgdorm.model import Table, validate_schema_set
+from pgdorm.model import SchemaLintError, Table, validate_schema_set
 from pgdorm.query import (
     Executable,
     HydrationTarget,
@@ -324,6 +325,11 @@ class Pool(_WriteExecutor, ReadPool):
             self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
         )
 
+    async def _run_copy_to_arrow(
+        self, copy_sql: str, col_specs: list[tuple[str, str]], *, batch_size: int
+    ) -> ArrowStream:
+        return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing this pool without closing it on exit."""
         return ReadPool(
@@ -361,7 +367,17 @@ class Pool(_WriteExecutor, ReadPool):
                     default_schema=self._search_path,
                 )
                 for ddl in ddls:
-                    await tx._execute_ddl(ddl)
+                    try:
+                        await tx._execute_ddl(ddl)
+                    except PostgresError as err:
+                        if err.sqlstate == "42704" and 'access method "gist"' in err.message:
+                            raise SchemaLintError(
+                                f"Table {tbl.__name__!r} uses a GiST/WITHOUT OVERLAPS constraint "
+                                "that requires the `btree_gist` extension (or a GiST operator "
+                                "class for the key column). Run "
+                                "`CREATE EXTENSION IF NOT EXISTS btree_gist;` as a privileged role."
+                            ) from err
+                        raise
                     executed.append(ddl.sql)
                 if tbl.__pg_is_type_table__ and tbl.__pg_type_seeds__:
                     target_schema = tbl.__pg_schema__ or self._search_path

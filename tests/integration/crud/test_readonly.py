@@ -36,6 +36,8 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert json.loads(raw_one)["first_name"] == "Jumbo"
     arrow_stream = await ro.arrow(stmt)
     assert hasattr(arrow_stream, "__arrow_c_stream__")
+    ro_copy = await ro.copy_to_arrow(stmt)
+    assert ro_copy.num_rows == 4
     assert await ro.one_or_none(pg.select(Guest).where(Guest.email == "nobody@dorm.io")) is None
     assert (await ro.one_or_none(one_stmt)) is not None
     with pytest.raises(LookupError, match="at most 1"):

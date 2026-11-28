@@ -9,9 +9,42 @@ from typing import Literal, Protocol, Self, cast, disjoint_base, overload, runti
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model._types import UNSET, JsonValue, PgValue, UnsetType, is_plain_int
+from pgdorm.model._types import UNSET, JsonValue, PgValue, QueryBuildError, UnsetType, is_plain_int
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
+
+# Pooled connections skip per-checkout RESET ALL / DISCARD ALL by design, so pg.func()
+# forbids session-mutating functions that would leak state to the next borrower.
+_SESSION_MUTATING_FUNCS = frozenset(
+    {
+        "pg_advisory_lock",
+        "pg_advisory_lock_shared",
+        "pg_try_advisory_lock",
+        "pg_try_advisory_lock_shared",
+        "pg_advisory_unlock",
+        "pg_advisory_unlock_shared",
+        "pg_advisory_unlock_all",
+        "dblink_connect",
+        "dblink_connect_u",
+        "dblink_disconnect",
+    }
+)
+
+
+def _check_session_safe_func(name: str, args: Sequence[ExprArg]) -> None:
+    fn = name.rsplit(".", 1)[-1].lower()
+    if fn in _SESSION_MUTATING_FUNCS or fn.startswith("lo_"):
+        raise QueryBuildError(
+            f"pg.func({name!r}, ...) is forbidden because it mutates session state across pooled "
+            "connections; use transaction-scoped alternatives (e.g. tx.advisory_xact_lock())."
+        )
+    if fn == "set_config" and (len(args) < 3 or args[2] is not True):
+        raise QueryBuildError(
+            "pg.func('set_config', ...) requires literal True for is_local so settings stay "
+            "transaction-scoped; use pool.transaction(local_settings=...) or Connection.set_config "
+            "inside an after_connect hook."
+        )
+
 
 FrameUnits = Literal["rows", "range", "groups"]
 FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
@@ -209,6 +242,7 @@ def make_func_expr[R = PgValue](
         raise ValueError(
             f"Invalid SQL function name {name!r}: must be a simple or schema-qualified identifier"
         )
+    _check_session_safe_func(name, args)
     spec = _FuncCallSpec(
         name=name,
         args=tuple(_to_rust_arg(a) for a in args),

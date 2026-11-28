@@ -145,11 +145,3 @@ FROM "door_event"
 WHERE "dormitory_id" = $1 AND "scanned_at" >= $2 AND "granted" IS TRUE
 ORDER BY "scanned_at" ASC
 /* op:examples.arrow_june_scans */
-
--- flush 26 · 1 RTT
--- [1]
-BEGIN READ ONLY
-
--- flush 27 · 1 RTT
--- [1]
-COMMIT

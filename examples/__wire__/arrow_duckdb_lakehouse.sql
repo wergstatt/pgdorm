@@ -129,14 +129,6 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 COMMIT
 
 -- flush 25 · 1 RTT
--- [1]
-BEGIN READ ONLY
-
--- flush 26 · 1 RTT
--- [1]
-COMMIT
-
--- flush 27 · 1 RTT
 -- [1] → 1 row
 SELECT COUNT(*)
 FROM "door_event"
