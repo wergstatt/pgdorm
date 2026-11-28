@@ -209,6 +209,8 @@ class Guest(pg.Table):
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
+    __constraints__ = (pg.Index(last_name, guest_id, name="idx_guest_directory"),)
+
 
 # ── Act II — Bookings, Temporal Guards, Payments (STI) & Tasks (CTI) ───────────────────────
 
