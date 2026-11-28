@@ -37,7 +37,7 @@ uv add pgdorm
 pip install pgdorm
 ```
 
-Optional extras: `pgdorm[arrow]`, `pgdorm[otel]`, `pgdorm[testing]`.
+Optional extras: `pgdorm[arrow]`, `pgdorm[testing]`.
 
 ### Path B — Clone this repository to run the book's examples
 
