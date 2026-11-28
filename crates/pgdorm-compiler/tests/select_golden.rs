@@ -1,10 +1,9 @@
 use pgdorm_compiler::{
-    compile_explain, compile_lateral_jsonb, compile_nested_records, compile_select, compile_set_op,
-    compile_with_ctes, validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch,
-    Expr, FrameBound, FrameExclude, FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind,
-    LateralJsonbStmt, LockMode, NestedRecordsStmt, NullTreatment, OrderBy, QueryAst, RowLock,
-    RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt,
-    WindowFrame, WindowSpec, WithStmt,
+    compile_explain, compile_lateral_jsonb, compile_select, compile_set_op, compile_with_ctes,
+    validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, Expr, FrameBound,
+    FrameExclude, FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind, LateralJsonbStmt,
+    LockMode, NullTreatment, OrderBy, QueryAst, RowLock, RowLockWait, SearchOrder, SelectColumn,
+    SelectItem, SelectStmt, SetOpKind, SetOpStmt, WindowFrame, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -323,26 +322,6 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
     let c_lat = compile_lateral_jsonb(&lat);
     assert!(c_lat.sql.contains("LEFT JOIN LATERAL"));
     assert!(c_lat.sql.contains("jsonb_agg("));
-
-    let nr = NestedRecordsStmt {
-        parent_schema: Some("dorm".into()),
-        parent_table: "dormitory".into(),
-        parent_cols: vec!["dormitory_id".into(), "code".into()],
-        parent_key: "dormitory_id".into(),
-        child_schema: Some("dorm".into()),
-        child_table: "room".into(),
-        child_cols: vec!["room_id".into(), "number".into()],
-        child_fk: "dormitory_id".into(),
-        child_order_by: vec![],
-        alias: "rooms".into(),
-        parent_filter: None,
-        child_filter: None,
-        order_by: vec![],
-        limit: None,
-        tag: None,
-    };
-    let c_nr = compile_nested_records(&nr);
-    assert!(c_nr.sql.contains("ARRAY("));
 
     let explained = compile_explain(&c_set, true, true);
     assert!(explained

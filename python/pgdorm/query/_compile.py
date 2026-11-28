@@ -18,7 +18,7 @@ from pgdorm.query._compile_select import (
     relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compose import LateralJsonb, NestedRecords, SetOp, SetOpBase, WithQuery
+from pgdorm.query._compose import LateralJsonb, SetOp, SetOpBase, WithQuery
 from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
@@ -39,7 +39,7 @@ from pgdorm.query._select import (
     _TaggableMixin,
 )
 
-type HydrationTarget = type[object] | tuple[type[Table], type[Table]] | None
+type HydrationTarget = type[object] | None
 type _CteWireSpec = tuple[
     str,
     list[str],
@@ -226,56 +226,8 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
     )
 
 
-def _compile_nested_records[ParentT: Table, ChildT: Table](
-    stmt: NestedRecords[ParentT, ChildT], *, search_path: str | None
-) -> RustCompiledQuery:
-    p_schema = resolve_schema(stmt._parent, search_path)
-    c_schema = resolve_schema(stmt._child, search_path)
-    parent_cols = list(stmt._parent.__pg_column_order__)
-    if stmt._parent.__pg_optimistic_lock__:
-        parent_cols.append("xmin")
-    child_cols = list(stmt._child.__pg_column_order__)
-    if stmt._child.__pg_optimistic_lock__:
-        child_cols.append("xmin")
-    child_order = (
-        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._child_order_by]
-        if stmt._child_order_by
-        else None
-    )
-    order_by = (
-        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
-        if stmt._order_by
-        else None
-    )
-    use_user_filters = stmt._unfiltered_reason is None
-    eff_parent_filter = and_filter(
-        relation_filter(stmt._parent, include_user_filters=use_user_filters),
-        stmt._filter,
-    )
-    eff_child_filter = relation_filter(
-        stmt._child, qualifier="_c", include_user_filters=use_user_filters
-    )
-    return RustCompiledQuery.compile_nested_records(
-        p_schema,
-        stmt._parent.__pg_table__,
-        parent_cols,
-        stmt._parent_key.name,
-        c_schema,
-        stmt._child.__pg_table__,
-        child_cols,
-        stmt._child_fk.name,
-        stmt._alias,
-        child_order_by=child_order,
-        parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
-        child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
-        order_by=order_by,
-        limit=stmt._limit,
-        tag=stmt._tag,
-    )
-
-
 def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
-    """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
+    """Pure function returning the hydration target class or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
     if isinstance(stmt, Returning) and stmt._into is not None:
@@ -284,8 +236,6 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
         stmt._stmt if isinstance(stmt, Returning) else stmt
     )
     match target:
-        case NestedRecords():
-            return (target._parent, target._child)
         case Select() if target._into is not None:
             return target._into
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
@@ -368,8 +318,6 @@ def compile_statement(
             compiled = _compile_with_query(inner, search_path=search_path)
         case LateralJsonb():
             compiled = _compile_lateral_jsonb(inner, search_path=search_path)
-        case NestedRecords():
-            compiled = _compile_nested_records(inner, search_path=search_path)
         case Insert():
             compiled = compile_insert(inner, search_path=search_path)
         case InsertSubtype():
