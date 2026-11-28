@@ -315,7 +315,7 @@ LEFT JOIN LATERAL (
 > Change the `order_by` on `page2_q` to `Guest.first_name.asc(), Guest.guest_id.asc()` and run the script. Watch `plan.assert_uses_index("idx_guest_directory")` catch the mismatch immediately.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/sql/analytics/test_analytics.py`](../../tests/sql/analytics/test_analytics.py) · [`tests/sql/graph/test_graph.py`](../../tests/sql/graph/test_graph.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/analytics/test_keyset_and_locks.py`](../../tests/integration/analytics/test_keyset_and_locks.py) · [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

@@ -1,0 +1,266 @@
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+from pgdorm.testing import (
+    TestDB,
+    normalize_sql_for_docs,
+)
+from tests.integration.migrations.schema import (
+    Account,
+    AccountV2,
+    AuditLog,
+    Order,
+    OrderStatus,
+    OrderStatusType,
+    OrderStatusTypeV2,
+    OrderV2,
+    RoomBooking,
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
+    pg_db: TestDB,
+    pg_snapshot: Any,
+    request: pytest.FixtureRequest,
+) -> None:
+    v1_tables = (OrderStatusType, Account, Order, RoomBooking)
+
+    plan_v1 = await pgm.plan_migration(pg_db, v1_tables, name="initial", version="0001_initial")
+    assert not plan_v1.is_empty
+    assert not plan_v1.hazards
+
+    rec1 = await pgm.sync_schema(pg_db, v1_tables, name="initial", version="0001_initial")
+    assert isinstance(rec1, pgm.MigrationRecord)
+    assert rec1.migration_status_id is pgm.MigrationStatusEnum.APPLIED
+    assert rec1.migration_mode_id is pgm.MigrationModeEnum.SYNC
+
+    # Golden rule of diffing: immediate re-plan after sync must yield 0 ops!
+    replan = await pgm.plan_migration(pg_db, v1_tables)
+    assert replan.ops == ()
+    assert await pgm.sync_schema(pg_db, v1_tables) is None
+    assert (await pgm.check_drift(pg_db, tables=v1_tables)).in_sync
+
+    # Verify normalized `_pgdorm` ORM models return real slotted pg.Table rows directly!
+    steps_v1 = await pgm.migration_steps(pg_db, migration_id=rec1.migration_id)
+    events_v1 = await pgm.migration_events(pg_db, migration_id=rec1.migration_id)
+    assert len(steps_v1) == len(plan_v1.steps)
+    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps_v1)
+    assert all(s.migration_status_id is pgm.MigrationStatusEnum.APPLIED for s in steps_v1)
+    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events_v1)
+    assert events_v1[0].migration_event_type_id is pgm.MigrationEventTypeEnum.START
+    assert events_v1[-1].migration_event_type_id is pgm.MigrationEventTypeEnum.COMPLETE
+
+    # Direct ORM JOIN across `_pgdorm` tables works out of the box!
+    joined = await pg_db.all(
+        pg.select(pgm.MigrationStepRecord)
+        .columns(pgm.MigrationStepRecord.op_kind, pgm.LockModeType.code, pgm.HazardLevelType.code)
+        .join(pgm.LockModeType)
+        .join(pgm.HazardLevelType)
+        .where(pgm.MigrationStepRecord.migration_id == rec1.migration_id)
+    )
+    assert len(joined) == len(plan_v1.steps)
+
+    # Self-hosted `_pgdorm` schema is itself 0-op idempotent & introspects in 2 pipelined RTTs!
+    await pgm.ensure_pgdorm_schema(pg_db)
+    async with pg_db.trace() as tr_introspect:
+        pgdorm_live = await pgm.introspect_schema(
+            pg_db,
+            pgm.PGDORM_SCHEMA,
+            type_tables=tuple(t for t in pgm.PGDORM_LEDGER_TABLES if t.__pg_is_type_table__),
+        )
+    assert tr_introspect.rtts == 2
+    pgdorm_desired = pgm.snapshot_from_tables(*pgm.PGDORM_LEDGER_TABLES, schema=pgm.PGDORM_SCHEMA)
+    assert pgm.diff_snapshots(pgdorm_live, pgdorm_desired) == ()
+
+    # Seed v1 rows to prove additive online evolution preserves data.
+    acc = await pg_db.one(
+        pg.insert(Account)
+        .values(Account(email="ada@example.com", full_name="Ada"))
+        .returning(Account)
+    )
+    await pg_db.execute(
+        pg.insert(Order).values(
+            Order(
+                account_id=acc.account_id,
+                order_status_id=OrderStatus.OPEN,
+                amount=Decimal("50.00"),
+            )
+        )
+    )
+
+    # Evolve v1 -> v2 online!
+    v2_tables = (OrderStatusTypeV2, AccountV2, OrderV2, AuditLog, RoomBooking)
+    plan_v2 = await pgm.plan_migration(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
+    assert not plan_v2.has_destructive
+    assert not plan_v2.has_breaking
+
+    v2_sqls = [normalize_sql_for_docs(s.sql) for s in plan_v2.steps if s.sql]
+    assert v2_sqls == pg_snapshot(name="v2_online_sql")
+
+    uniq_idx = [s for s in plan_v2.steps if s.sql and "CREATE UNIQUE INDEX CONCURRENTLY" in s.sql]
+    uniq_attach = [s for s in plan_v2.steps if s.sql and "UNIQUE USING INDEX" in s.sql]
+    assert len(uniq_idx) == 1 and not uniq_idx[0].transactional
+    assert len(uniq_attach) == 1 and uniq_attach[0].transactional
+
+    chk_add = [
+        i
+        for i, s in enumerate(plan_v2.steps)
+        if s.sql and "CHECK (" in s.sql and "NOT VALID" in s.sql
+    ]
+    chk_val = [
+        i
+        for i, s in enumerate(plan_v2.steps)
+        if s.sql and "VALIDATE CONSTRAINT" in s.sql and "chk_order_amount_nonneg" in s.sql
+    ]
+    assert len(chk_add) == 1 and len(chk_val) == 1
+    assert chk_val[0] > chk_add[0]
+    assert plan_v2.steps[chk_val[0]].separate_tx is True
+
+    rec2 = await pgm.sync_schema(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
+    assert rec2 is not None
+    assert rec2.parent_version == "0001_initial"
+    assert (await pgm.plan_migration(pg_db, v2_tables)).ops == ()
+    assert (await pgm.check_drift(pg_db, tables=v2_tables)).in_sync
+
+    statuses = await pg_db.all(
+        pg.select(OrderStatusTypeV2).order_by(OrderStatusTypeV2.order_status_type_id.asc())
+    )
+    assert [s.code for s in statuses] == ["draft", "open", "shipped"]
+
+    acc_v2 = await pg_db.one(pg.select(AccountV2).where(AccountV2.account_id == acc.account_id))
+    assert acc_v2.updated_at is not None
+    assert acc_v2.nickname is None
+
+    stmt = pg.select(OrderV2).join(AccountV2).order_by(OrderV2.customer_order_id.asc())
+    async with pg_db.trace() as tr:
+        await pg_db.all(stmt)
+    assert tr.rtts == 1
+    assert await pg_db.explain(stmt, disable_seqscan=True) is not None
+
+
+# ---------------------------------------------------------------------------
+# Read-only `pg_catalog` ORM models (System tables as first-class pg.Table)
+# ---------------------------------------------------------------------------
+
+
+async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) -> None:
+    await pgm.sync_schema(pg_db, (OrderStatusType, Account, Order), version="0001")
+
+    # Query `pg_catalog.pg_namespace` directly via ReadPool -> hydrated slotted PgNamespace!
+    ro = pg_db.read_only()
+    ns = await ro.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
+    assert isinstance(ns, pgm.PgNamespace)
+    assert ns.nspname == pg_db.schema
+    assert ns.oid > 0
+
+    # ORM JOIN across `pg_class` -> `pg_namespace` (using declared FK, zero raw SQL!).
+    rel_rows = await ro.all(
+        pg.select(pgm.PgClass)
+        .join(pgm.PgNamespace)
+        .where((pgm.PgNamespace.nspname == pg_db.schema) & (pgm.PgClass.relkind == "r"))
+        .order_by(pgm.PgClass.relname.asc())
+    )
+    assert [r.relname for r in rel_rows] == ["account", "customer_order", "order_status_type"]
+
+    # Query PG 18 `pg_constraint` (`contype = 'n'` NOT NULL) & `pg_index` directly!
+    nn_rows = await ro.all(
+        pg.select(pgm.PgConstraint)
+        .join(pgm.PgClass)
+        .where(
+            (pgm.PgClass.relnamespace == ns.oid)
+            & (pgm.PgClass.relname == "account")
+            & (pgm.PgConstraint.contype == "n")
+        )
+    )
+    assert len(nn_rows) >= 4
+    assert all(c.convalidated for c in nn_rows)
+
+    # `read_only=True` tables reject both DML mutations AND DDL generation loudly!
+    with pytest.raises(pg.UnsafeDmlError):
+        pg.insert(pgm.PgClass)
+    with pytest.raises(pg.UnsafeDmlError):
+        pg.update(pgm.PgNamespace)
+    with pytest.raises(pg.UnsafeDmlError):
+        pg.delete(pgm.PgConstraint)
+    with pytest.raises(pg.SchemaLintError):
+        await pg_db.create_all(pgm.PgNamespace)
+
+    # Passing read_only=True tables to snapshot_from_tables safely ignores them.
+    snap = pgm.snapshot_from_tables(Account, pgm.PgClass, pgm.PgNamespace, schema=pg_db.schema)
+    assert list(snap.tables) == ["account"]
+
+
+# ---------------------------------------------------------------------------
+# Scenarios 3 & 4: PG 18 Online NOT NULL (contype='n') + separate-tx boundary
+# ---------------------------------------------------------------------------
+
+
+async def test_three_way_drift_detection(pg_db: TestDB) -> None:
+    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
+
+    await pgm.apply_ddl(
+        pg_db,
+        pgm.AddColumn(
+            table="account",
+            column=pgm.ColumnSnapshot(name="rogue", pg_type="text", nullable=True),
+        ),
+    )
+    report = await pgm.check_drift(pg_db, tables=(Account,))
+    assert not report.in_sync
+    assert any(item.table == "account" and item.kind == "add_column" for item in report.items)
+
+    with pytest.raises(pgm.DriftError):
+        await pgm.sync_schema(pg_db, (Account,), version="0002")
+
+    await pgm.sync_schema(
+        pg_db, (Account,), version="0002", allow_drift=True, allow_destructive=True
+    )
+    assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
+
+
+async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
+    pg_db: TestDB,
+) -> None:
+    other = f"{pg_db.schema}_x"
+    await pg_db.create_schema(other)
+    try:
+
+        class MigFkOwner(pg.Table):
+            mig_fk_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
+
+        class MigFkPet(pg.Table, schema=other):
+            mig_fk_pet_id: pg.Col[int] = pg.pk(default=pg.identity())
+            mig_fk_owner_id: pg.Col[int] = pg.fk(MigFkOwner.mig_fk_owner_id)
+
+        Owner = MigFkOwner
+        Pet = MigFkPet
+        await pg_db.create_all(Owner, Pet)
+        owner = await pg_db.one(pg.insert(Owner).values(Owner(label="o")).returning(Owner))
+        pet = await pg_db.one(
+            pg.insert(Pet).values(Pet(mig_fk_owner_id=owner.mig_fk_owner_id)).returning(Pet)
+        )
+        assert pet.mig_fk_owner_id == owner.mig_fk_owner_id
+
+        # O9: transactional create_all rolls back earlier tables if a later table fails DDL
+        class MigAtomicGood(pg.Table):
+            mig_atomic_good_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+        class MigAtomicBad(pg.Table):
+            mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
+            __constraints__ = (pg.Check(expr_sql="nonexistent_col > 0", name="chk_bad_col"),)
+
+        with pytest.raises(pg.PostgresError):
+            await pg_db.create_all(MigAtomicGood, MigAtomicBad)
+        live = await pgm.introspect_schema(pg_db, pg_db.schema)
+        assert "mig_atomic_good" not in live.tables
+    finally:
+        await pg_db.drop_schema(other, cascade=True)

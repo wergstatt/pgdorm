@@ -283,7 +283,7 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 > Double the herd: copy the three `Guest(...)` entries in `import_and_sync_herd` with new emails and run the script again. Compare the SQL in the wire transcript before and after. What changed?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/quickstart/test_quickstart.py`](../../tests/quickstart/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

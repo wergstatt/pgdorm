@@ -249,7 +249,7 @@ VALUES ($1, $2, $3);
 > Look at `round trip 1` in the wire transcript above. Notice how `BEGIN`, the `set_config` calls, the `INSERT`, and `COMMIT` all travel in one flush. What would happen if a developer forgot `local_settings={"app.dorm_code": ...}` completely? (Hint: `current_setting('app.dorm_code', true)` returns `NULL`, and `dorm_code = NULL` is never true — fail-closed!)
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/pipelining/test_pipelining.py`](../../tests/pipelining/test_pipelining.py) · [`tests/pgbouncer/test_pgbouncer.py`](../../tests/pgbouncer/test_pgbouncer.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/runtime/pgbouncer/test_pgbouncer.py`](../../tests/integration/runtime/pgbouncer/test_pgbouncer.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

@@ -215,7 +215,7 @@ ORDER BY "last_name" ASC, "guest_id" ASC
 > Every single chapter from 1 to 20 executes, verifies its `# =>` outputs, and compares every wire SQL statement against `examples/__wire__/`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/README.md`](../../tests/README.md) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) · [`tests/README.md`](../../tests/README.md) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

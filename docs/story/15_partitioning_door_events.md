@@ -255,7 +255,7 @@ ORDER BY "scanned_at" ASC
 > Add a query for May (`2026-05-01` to `2026-06-01`) in `verify_partition_pruning` and assert that `door_event_2026_06` is pruned while `door_event_2026_05` is scanned.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/models/partitioning/test_partitioning.py`](../../tests/models/partitioning/test_partitioning.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/models/partitioning/test_partitioning.py`](../../tests/integration/models/partitioning/test_partitioning.py) · [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

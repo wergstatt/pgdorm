@@ -214,7 +214,7 @@ ORDER BY "guest_id" ASC
 > Send a second `PATCH` in `exercise_desk_api` with `json={"phone": None}` and inspect `dirty_fields` and the updated row. Notice `pg.Patch[Guest]` distinguishes an explicit `null` from an omitted key cleanly!
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/web/test_web.py`](../../tests/web/test_web.py) · [`tests/telemetry/test_telemetry.py`](../../tests/telemetry/test_telemetry.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/web/test_web.py`](../../tests/integration/runtime/web/test_web.py) · [`tests/integration/runtime/telemetry/test_telemetry.py`](../../tests/integration/runtime/telemetry/test_telemetry.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
