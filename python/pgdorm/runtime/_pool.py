@@ -3,7 +3,7 @@ import random
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from types import TracebackType
-from typing import Literal, Self, cast, overload
+from typing import ClassVar, Literal, Self, cast, overload
 
 from pgdorm._pgdorm import (
     ArrowStream,
@@ -54,58 +54,8 @@ lazy from pgdorm.runtime._listen import Listener
 lazy from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 
 
-class _ReadTxContext(AbstractAsyncContextManager[ReadTransaction]):
-    __slots__ = (
-        "_deferrable",
-        "_isolation",
-        "_local_settings",
-        "_pool",
-        "_rust_tx",
-    )
-
-    def __init__(
-        self,
-        pool: ReadPool,
-        *,
-        isolation: IsolationLevel | None,
-        deferrable: bool,
-        local_settings: Mapping[str, str] | None,
-    ) -> None:
-        self._pool = pool
-        self._isolation = isolation
-        self._deferrable = deferrable
-        self._local_settings = local_settings
-        self._rust_tx: RustTx | None = None
-
-    async def __aenter__(self) -> ReadTransaction:
-        settings = list(self._local_settings.items()) if self._local_settings else None
-        rust_tx = await self._pool._rust.begin(
-            isolation=self._isolation,
-            read_only=True,
-            deferrable=self._deferrable,
-            local_settings=settings,
-        )
-        self._rust_tx = rust_tx
-        return ReadTransaction(
-            rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode
-        )
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        rust_tx = self._rust_tx
-        assert rust_tx is not None
-        if exc_type is not None:
-            await rust_tx.rollback()
-        else:
-            await rust_tx.commit()
-
-
 class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
-    """Slotted tx CM skipping redundant Tokio commit hop after `pipeline(commit=True)`."""
+    """Slotted tx CM shared by `ReadPool` and `Pool`; skips commit after `pipeline(commit=True)`."""
 
     __slots__ = (
         "_deferrable",
@@ -120,13 +70,13 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
 
     def __init__(
         self,
-        pool: Pool,
+        pool: ReadPool,
         *,
         isolation: IsolationLevel | None,
         read_only: bool,
         deferrable: bool,
         local_settings: Mapping[str, str] | None,
-        max_savepoints: int,
+        max_savepoints: int = 64,
     ) -> None:
         self._pool = pool
         self._isolation = isolation
@@ -147,15 +97,8 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
             max_savepoints=self._max_savepoints,
         )
         self._rust_tx = rust_tx
-        tx: ReadTransaction = (
-            ReadTransaction(
-                rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode
-            )
-            if self._read_only
-            else Transaction(
-                rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode
-            )
-        )
+        tx_cls: type[ReadTransaction] = ReadTransaction if self._read_only else Transaction
+        tx = tx_cls(rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode)
         self._tx = tx
         return tx
 
@@ -183,6 +126,7 @@ class ReadPool(_ReadExecutor):
     """Read-only pool enforcing `BEGIN READ ONLY` at runtime and rejecting writes in `ty`."""
 
     __slots__ = ("_owns_pool", "_pool_mode", "_rust", "_search_path")
+    _read_only_wrap: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -259,6 +203,8 @@ class ReadPool(_ReadExecutor):
     async def _run_read_compiled(
         self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
     ) -> Sequence[object]:
+        if not self._read_only_wrap:
+            return await _ReadExecutor._run_read_compiled(self, compiled, hydrate_cls=hydrate_cls)
         # Fuses `BEGIN READ ONLY` + query + `COMMIT` into 1 single wire RTT.
         rust_tx = await self._rust.begin(read_only=True)
         try:
@@ -274,16 +220,24 @@ class ReadPool(_ReadExecutor):
         return rows
 
     async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
+        if not self._read_only_wrap:
+            return await _ReadExecutor._run_read_json(self, compiled, single_object=single_object)
         async with self.read_transaction() as tx:
             return await tx._rust.execute_json(compiled, single_object=single_object)
 
     async def _run_read_arrow(self, compiled: RustCompiledQuery) -> ArrowStream:
+        if not self._read_only_wrap:
+            return await _ReadExecutor._run_read_arrow(self, compiled)
         async with self.read_transaction() as tx:
             return await tx._rust.execute_arrow(compiled)
 
     async def _run_copy_to_arrow(
         self, copy_sql: str, col_specs: list[tuple[str, str]], *, batch_size: int
     ) -> ArrowStream:
+        if not self._read_only_wrap:
+            return await _ReadExecutor._run_copy_to_arrow(
+                self, copy_sql, col_specs, batch_size=batch_size
+            )
         async with self.read_transaction() as tx:
             return await tx._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
@@ -294,6 +248,10 @@ class ReadPool(_ReadExecutor):
         batch_size: int,
         hydrate_cls: HydrationTarget,
     ) -> RowStream[RetT]:
+        if not self._read_only_wrap:
+            return _ReadExecutor._stream_compiled(
+                self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
+            )
         tx_box: list[RustTx] = []
 
         async def _open() -> RustRowStream:
@@ -389,9 +347,10 @@ class ReadPool(_ReadExecutor):
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
     ) -> AbstractAsyncContextManager[ReadTransaction]:
-        return _ReadTxContext(
+        return _TxContext(
             self,
             isolation=isolation,
+            read_only=True,
             deferrable=deferrable,
             local_settings=local_settings,
         )
@@ -406,7 +365,7 @@ class ReadPool(_ReadExecutor):
         """Load parents + N child collections under REPEATABLE READ in 2 total RTTs."""
         rust_tx = await self._rust.begin(isolation="repeatable_read", read_only=True)
         try:
-            tx = Transaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
+            tx = ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
             parents = await tx.all(parent_stmt)
             if not parents or not relations:
                 await rust_tx.commit()
@@ -416,7 +375,14 @@ class ReadPool(_ReadExecutor):
                 )
             child_specs = build_child_queries(parents, relations)
             handles: list[tuple[SplitRelationProto, PipeHandle[Table]]] = []
-            async with tx.pipeline(commit=True) as pipe:
+            async with _PipelineContext(
+                Pipeline(
+                    rust_tx,
+                    search_path=self._search_path,
+                    pool_mode=self._pool_mode,
+                    commit=True,
+                )
+            ) as pipe:
                 for rel, q in child_specs:
                     handles.append((rel, pipe.add(q)))
             grouped = group_split_children(
@@ -445,22 +411,7 @@ class Pool(_WriteExecutor, ReadPool):
     """Read-write connection pool; call `pool.read_only()` to obtain a narrowed `ReadPool` view."""
 
     __slots__ = ()
-
-    def _stream_compiled[RetT](
-        self,
-        compiled: RustCompiledQuery,
-        *,
-        batch_size: int,
-        hydrate_cls: HydrationTarget,
-    ) -> RowStream[RetT]:
-        return _ReadExecutor._stream_compiled(
-            self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
-        )
-
-    async def _run_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, str]], *, batch_size: int
-    ) -> ArrowStream:
-        return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
+    _read_only_wrap: ClassVar[bool] = False
 
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing this pool without closing it on exit."""

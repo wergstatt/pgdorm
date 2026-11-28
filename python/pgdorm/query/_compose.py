@@ -4,15 +4,21 @@ from typing import ClassVar, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
-from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
+from pgdorm.query._select import (
+    ReadQuery,
+    ResultRow,
+    Select,
+    _OrderLimitMixin,
+    _TaggableMixin,
+    _WhereOrderLimitMixin,
+    row_model_fields,
+)
 
 type SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CteRef:
-    """Typed column handle for referencing a CTE inside its recursive step or outer SELECT."""
-
+class _CteColMixin:
+    __slots__ = ()
     __pg_is_cte__: ClassVar[bool] = True
     name: str
 
@@ -30,8 +36,14 @@ class CteRef:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Cte:
-    __pg_is_cte__: ClassVar[bool] = True
+class CteRef(_CteColMixin):
+    """Typed column handle for referencing a CTE inside its recursive step or outer SELECT."""
+
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Cte(_CteColMixin):
     name: str
     columns: tuple[str, ...] = ()
     recursive: bool = False
@@ -40,18 +52,6 @@ class Cte:
     recursive_step: tuple[bool, Select[object]] | None = None
     search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
-
-    @overload
-    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> Expr[R]: ...
-
-    @overload
-    def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
-
-    def col[R: PgValue](
-        self, col_name: str, py_type: type[R] | None = None
-    ) -> Expr[R] | Expr[PgValue]:
-        _ = py_type
-        return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
 def _ensure_select_only[RetT](query: Select[RetT], fn_name: str) -> Select[RetT]:
@@ -110,13 +110,10 @@ def recursive_cte(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOpBase:
+class SetOpBase(_OrderLimitMixin):
     _op: SetOpKind
     _left: Select[object] | SetOpBase
     _right: Select[object] | SetOpBase
-    _order_by: tuple[OrderSpec, ...] = ()
-    _limit: int | None = None
-    _tag: str | None = None
     _into: type[object] | None = None
 
 
@@ -126,15 +123,6 @@ class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
         row_model_fields(model)
         # typing-boundary: dataclasses.replace preserves SetOp[RetT]; retype phantom RetT -> M
         return cast(SetOp[M], replace(self, _into=model))
-
-    def order_by(self, *specs: OrderSpec) -> SetOp[RetT]:
-        return replace(self, _order_by=(*self._order_by, *specs))
-
-    def limit(self, n: int) -> SetOp[RetT]:
-        return replace(self, _limit=n)
-
-    def tag(self, op_name: str) -> SetOp[RetT]:
-        return replace(self, _tag=op_name)
 
     def union(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
         return SetOp(_op="union", _left=self, _right=other)
@@ -172,19 +160,15 @@ def except_[RetT](
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery[RetT = ResultRow](ReadQuery[RetT]):
+class WithQuery[RetT = ResultRow](_TaggableMixin, ReadQuery[RetT]):
     _ctes: tuple[Cte, ...]
     _main: Select[object] | SetOpBase
-    _tag: str | None = None
     _into: type[object] | None = None
 
     def into[M](self, model: type[M]) -> WithQuery[M]:
         row_model_fields(model)
         # typing-boundary: dataclasses.replace preserves WithQuery[RetT]; retype phantom RetT -> M
         return cast(WithQuery[M], replace(self, _into=model))
-
-    def tag(self, op_name: str) -> WithQuery[RetT]:
-        return replace(self, _tag=op_name)
 
 
 def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> WithQuery[RetT]:
@@ -195,7 +179,7 @@ def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> Wi
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class LateralJsonb(ReadQuery[ResultRow]):
+class LateralJsonb(_WhereOrderLimitMixin, ReadQuery[ResultRow]):
     """1-query `LEFT JOIN LATERAL` JSONB aggregation with 50-field chunking (`||`)."""
 
     _parent: type[Table]
@@ -205,30 +189,7 @@ class LateralJsonb(ReadQuery[ResultRow]):
     _parent_cols: tuple[ColBase, ...]
     _json_fields: tuple[tuple[str, str], ...]
     _alias: str
-    _filter: Expr[bool] | None = None
-    _order_by: tuple[OrderSpec, ...] = ()
     _child_order_by: tuple[OrderSpec, ...] = ()
-    _limit: int | None = None
-    _tag: str | None = None
-    _unfiltered_reason: str | None = None
-
-    def unfiltered(self, *, reason: str) -> LateralJsonb:
-        if not reason.strip():
-            raise ValueError("unfiltered requires a non-empty reason")
-        return replace(self, _unfiltered_reason=reason)
-
-    def where(self, predicate: Expr[bool]) -> LateralJsonb:
-        combined = predicate if self._filter is None else (self._filter & predicate)
-        return replace(self, _filter=combined)
-
-    def order_by(self, *specs: OrderSpec) -> LateralJsonb:
-        return replace(self, _order_by=(*self._order_by, *specs))
-
-    def limit(self, n: int) -> LateralJsonb:
-        return replace(self, _limit=n)
-
-    def tag(self, op_name: str) -> LateralJsonb:
-        return replace(self, _tag=op_name)
 
 
 def lateral_jsonb(

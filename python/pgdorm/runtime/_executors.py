@@ -204,18 +204,30 @@ class _ReadExecutor:
         # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], rows)
 
-    async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
+    async def _exec_all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled = self._compile(stmt)
         return await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
 
-    async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT:
-        return _pick_one(await self.all(stmt))
-
-    async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None:
-        rows = await self.all(stmt)
+    async def _exec_one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
+        rows = await self._exec_all(stmt)
         if len(rows) > 1:
             raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
+
+    async def _exec_json(self, stmt: Executable[object], *, single_object: bool) -> bytes:
+        return await self._run_read_json(self._compile(stmt), single_object=single_object)
+
+    async def _exec_arrow(self, stmt: Executable[object]) -> ArrowStream:
+        return await self._run_read_arrow(self._compile(stmt))
+
+    async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
+        return await self._exec_all(stmt)
+
+    async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT:
+        return _pick_one(await self._exec_all(stmt))
+
+    async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None:
+        return await self._exec_one_or_none(stmt)
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
         """Fetch a single row by its single-column primary key in 1 RTT (ER3)."""
@@ -244,17 +256,14 @@ class _ReadExecutor:
 
     async def json(self, stmt: ReadQuery[object]) -> bytes:
         """Encode query results directly from PG binary wire to UTF-8 JSON bytes in Rust."""
-        compiled = self._compile(stmt)
-        return await self._run_read_json(compiled, single_object=False)
+        return await self._exec_json(stmt, single_object=False)
 
     async def json_one(self, stmt: ReadQuery[object]) -> bytes:
         """Encode a single-row query result directly from PG binary wire to UTF-8 JSON bytes."""
-        compiled = self._compile(stmt)
-        return await self._run_read_json(compiled, single_object=True)
+        return await self._exec_json(stmt, single_object=True)
 
     async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream:
-        compiled = self._compile(stmt)
-        return await self._run_read_arrow(compiled)
+        return await self._exec_arrow(stmt)
 
     async def copy_to_arrow(
         self,
@@ -271,36 +280,23 @@ class _WriteExecutor(_ReadExecutor):
 
     __slots__ = ()
 
-    async def _run_read_compiled(
-        self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
-    ) -> Sequence[object]:
-        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
-        return rows
-
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
-        compiled = self._compile(stmt)
-        return await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        return await self._exec_all(stmt)
 
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
-        return _pick_one(await self.all(stmt))
+        return _pick_one(await self._exec_all(stmt))
 
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
-        rows = await self.all(stmt)
-        if len(rows) > 1:
-            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
-        return rows[0] if rows else None
+        return await self._exec_one_or_none(stmt)
 
     async def json(self, stmt: Executable[object]) -> bytes:
-        compiled = self._compile(stmt)
-        return await self._rust.execute_json(compiled, single_object=False)
+        return await self._exec_json(stmt, single_object=False)
 
     async def json_one(self, stmt: Executable[object]) -> bytes:
-        compiled = self._compile(stmt)
-        return await self._rust.execute_json(compiled, single_object=True)
+        return await self._exec_json(stmt, single_object=True)
 
     async def arrow(self, stmt: Executable[object]) -> ArrowStream:
-        compiled = self._compile(stmt)
-        return await self._rust.execute_arrow(compiled)
+        return await self._exec_arrow(stmt)
 
     async def notify(self, channel: str, payload: str = "") -> None:
         compiled = self._compile(select_expr(func("pg_notify", channel, payload)))
