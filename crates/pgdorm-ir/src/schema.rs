@@ -9,6 +9,7 @@ pub enum ReferentialAction {
     NoAction,
     Restrict,
     Cascade,
+    SetDefault,
     /// Empty `Vec` => `SET NULL`; non-empty => PostgreSQL 15+ `SET NULL ("col1", ...)`.
     SetNull(Vec<String>),
 }
@@ -19,6 +20,7 @@ impl ReferentialAction {
             ReferentialAction::NoAction => "NO ACTION".to_string(),
             ReferentialAction::Restrict => "RESTRICT".to_string(),
             ReferentialAction::Cascade => "CASCADE".to_string(),
+            ReferentialAction::SetDefault => "SET DEFAULT".to_string(),
             ReferentialAction::SetNull(cols) if cols.is_empty() => "SET NULL".to_string(),
             ReferentialAction::SetNull(cols) => {
                 let quoted: Vec<String> = cols
@@ -35,6 +37,7 @@ impl ReferentialAction {
             ReferentialAction::NoAction => "no action".to_string(),
             ReferentialAction::Restrict => "restrict".to_string(),
             ReferentialAction::Cascade => "cascade".to_string(),
+            ReferentialAction::SetDefault => "set default".to_string(),
             ReferentialAction::SetNull(cols) if cols.is_empty() => "set null".to_string(),
             ReferentialAction::SetNull(cols) => format!("set null({})", cols.join(",")),
         }
@@ -147,6 +150,7 @@ pub struct TableDef {
     pub schema: Option<String>,
     pub name: String,
     pub columns: Vec<ColumnDef>,
+    pub pk_order: Vec<String>,
     pub foreign_keys: Vec<ForeignKeyDef>,
     pub unique_constraints: Vec<UniqueConstraint>,
     pub indexes: Vec<IndexDef>,
@@ -157,8 +161,11 @@ pub struct TableDef {
 }
 
 impl TableDef {
-    /// Ordered list of primary key column names.
+    /// Ordered list of primary key column names (preserving explicit composite PK key order).
     pub fn primary_key_columns(&self) -> Vec<&str> {
+        if !self.pk_order.is_empty() {
+            return self.pk_order.iter().map(String::as_str).collect();
+        }
         self.columns
             .iter()
             .filter(|c| c.primary_key)
@@ -294,6 +301,7 @@ mod tests {
                     generated: None,
                 },
             ],
+            pk_order: vec![],
             foreign_keys: vec![
                 ForeignKeyDef {
                     name: None,
@@ -416,6 +424,7 @@ mod tests {
                 name: None,
                 columns: vec!["tenant_id".into(), "member_id".into(), "project_id".into()],
             }],
+            pk_order: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
             checks: vec![],

@@ -152,6 +152,7 @@ async def introspect_schema(
             )
             .where(
                 PgConstraint.conrelid.in_any(table_oids)
+                & (PgConstraint.conparentid == 0)
                 & PgConstraint.contype.in_any(["p", "f", "u", "c", "n"])
             )
             .order_by(PgConstraint.conname.asc())
@@ -240,6 +241,8 @@ async def introspect_schema(
             attname_by_rel[ext_relid][ext_attnum] = ext_attname
 
     pk_attnums: dict[int, set[int]] = defaultdict(set)
+    pk_attnum_order: dict[int, tuple[int, ...]] = {}
+    pk_name_by_rel: dict[int, str] = {}
     nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
     cons_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
     constraint_index_oids: set[int] = set()
@@ -255,6 +258,8 @@ async def introspect_schema(
             constraint_index_oids.add(conindid)
         if contype == "p":
             pk_attnums[relid].update(conkey)
+            pk_attnum_order[relid] = tuple(conkey)
+            pk_name_by_rel[relid] = conname
         elif contype == "n" and len(conkey) == 1:
             nn_by_col[(relid, conkey[0])] = (conname, convalidated)
         cons_by_rel[relid].append(row)
@@ -442,9 +447,12 @@ async def introspect_schema(
                 columns=pcols,
             )
 
+        ordered_pk_cols = tuple(col_map[n] for n in pk_attnum_order.get(relid, ()) if n in col_map)
         tables[rel.relname] = TableSnapshot(
             name=rel.relname,
             columns=tuple(cols),
+            primary_key_columns=ordered_pk_cols,
+            primary_key_name=pk_name_by_rel.get(relid),
             foreign_keys=tuple(sorted(fks, key=lambda f: f.name)),
             unique_constraints=tuple(sorted(uniques, key=lambda u: u.name)),
             checks=tuple(sorted(checks, key=lambda c: c.name)),

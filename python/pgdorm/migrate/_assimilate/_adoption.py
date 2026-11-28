@@ -14,7 +14,9 @@ from pgdorm.migrate._catalog import (
     dataclass_to_json_dict,
 )
 from pgdorm.migrate._plan import (
+    AddForeignKey,
     AddPrimaryKey,
+    AddUnique,
     DropConstraint,
     MigrationOp,
     MigrationPlan,
@@ -29,6 +31,7 @@ from pgdorm.model import JsonObject
 
 type PkStrategy = Literal["rename", "add_surrogate", "keep"]
 type SurrogatePkType = Literal["bigint", "uuidv7"]
+type ScaffoldMode = Literal["assimilate", "bind"]
 
 _SURROGATE_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
 _LEGACY_UUID_FN_PREFIXES: tuple[str, ...] = (
@@ -82,16 +85,29 @@ def _to_snake_ident(raw: str) -> str:
     return s
 
 
+_IES_DROP_S_ONLY: frozenset[str] = frozenset(
+    {"movies", "cookies", "zombies", "calories", "brownies", "goalies", "aunties"}
+)
+_SES_TO_SIS_STEMS: frozenset[str] = frozenset(
+    {"analy", "ba", "cri", "diagno", "hypothe", "synthe", "the"}
+)
+
+
 def singularize_ident(snake: str) -> str:
     """Deterministically singularize the trailing token of a snake_case identifier."""
     if not is_likely_plural(snake):
         return snake
     prefix, sep, tail = snake.rpartition("_")
-    if tail.endswith("ies") and len(tail) > 4:
+    if tail in _IES_DROP_S_ONLY:
+        sing = tail[:-1]
+    elif tail.endswith("ies") and len(tail) > 4:
         sing = tail[:-3] + "y"
-    elif (tail.endswith(("sses", "xes", "ches", "shes", "zes")) and len(tail) > 4) or tail.endswith(
-        "statuses"
-    ):
+    elif tail.endswith("ses") and tail[:-3] in _SES_TO_SIS_STEMS:
+        sing = tail[:-2] + "is"
+    elif (
+        tail.endswith(("sses", "xes", "ches", "shes", "zes", "aliases", "atlases"))
+        and len(tail) > 4
+    ) or tail.endswith("statuses"):
         sing = tail[:-2]
     else:
         sing = tail[:-1]
@@ -234,12 +250,26 @@ def suggest_adoption_map(
     ignore_tables: frozenset[str] = frozenset(),
     modernize: bool = False,
     surrogate_pk: SurrogatePkType = "bigint",
+    mode: ScaffoldMode = "assimilate",
 ) -> AdoptionMap:
-    """Propose a full-assimilation `AdoptionMap` for review by a user or AI agent."""
+    """Propose an `AdoptionMap` (`assimilate` normalizes names/PKs; `bind` keeps live schema)."""
     auto_ignore = set(ignore_tables)
     for tname in snapshot.tables:
         if tname in LEGACY_MIGRATION_TABLES:
             auto_ignore.add(tname)
+
+    if mode == "bind":
+        bind_mappings: dict[str, TableMapping] = {}
+        for src in sorted(snapshot.tables):
+            if src in auto_ignore:
+                continue
+            if src in type_tables:
+                bind_mappings[src] = TableMapping(
+                    target=src,
+                    as_type_table=True,
+                    pk_strategy="keep",
+                )
+        return AdoptionMap(tables=bind_mappings, ignore_tables=frozenset(auto_ignore))
 
     cand_by_table = {c.table: c for c in candidates}
     used_targets: set[str] = set()
@@ -583,19 +613,24 @@ def build_adoption_ops(
 
     # Plan PK changes (demote composite/natural PK or add surrogate PK) before standard diff.
     pk_ops: list[MigrationOp] = []
+    demoted_pk_targets: dict[str, tuple[str, ...]] = {}
     proj_tables = dict(projected.tables)
     for src, tm in sorted(adoption.tables.items()):
         if tm.pk_strategy != "add_surrogate":
             continue
         cur_t = proj_tables[tm.target]
         des_t = desired.tables[tm.target]
-        cur_pk_cols = tuple(c.name for c in cur_t.columns if c.primary_key)
-        des_pk_cols = tuple(c.name for c in des_t.columns if c.primary_key)
+        cur_pk_cols = cur_t.pk_columns()
+        des_pk_cols = des_t.pk_columns()
         if cur_pk_cols != des_pk_cols:
             if cur_pk_cols:
-                pk_ops.append(DropConstraint(table=tm.target, name=clamp_pg_ident(f"{src}_pkey")))
+                pk_name = cur_t.primary_key_name or clamp_pg_ident(f"{src}_pkey")
+                pk_ops.append(DropConstraint(table=tm.target, name=pk_name, constraint_kind="pk"))
+                demoted_pk_targets[tm.target] = cur_pk_cols
                 cur_t = replace(
                     cur_t,
+                    primary_key_columns=(),
+                    primary_key_name=None,
                     columns=tuple(replace(c, primary_key=False) for c in cur_t.columns),
                 )
             if des_pk_cols:  # pragma: no branch - assimilated targets always declare a PK
@@ -608,11 +643,54 @@ def build_adoption_ops(
                 )
                 proj_tables[tm.target] = cur_t
 
+    # Re-bind FKs referencing a demoted PK so PostgreSQL accepts DROP CONSTRAINT <old_pkey> (V3).
+    fk_rebind_drops: list[MigrationOp] = []
+    fk_rebind_adds: list[MigrationOp] = []
+    transactional_uq_targets: set[tuple[str, tuple[str, ...]]] = set()
+    if demoted_pk_targets:
+        for child_name, child_tbl in sorted(proj_tables.items()):
+            remaining_fks = []
+            for fk in child_tbl.foreign_keys:
+                ref_schema = fk.ref_schema or desired.schema
+                demoted_cols = (
+                    demoted_pk_targets.get(fk.ref_table) if ref_schema == desired.schema else None
+                )
+                if demoted_cols is not None and set(fk.ref_columns) == set(demoted_cols):
+                    fk_rebind_drops.append(
+                        DropConstraint(table=child_name, name=fk.name, constraint_kind="fk")
+                    )
+                    fk_rebind_adds.append(AddForeignKey(table=child_name, fk=fk))
+                    transactional_uq_targets.add((fk.ref_table, demoted_cols))
+                else:
+                    remaining_fks.append(fk)
+            if len(remaining_fks) != len(child_tbl.foreign_keys):
+                proj_tables[child_name] = replace(child_tbl, foreign_keys=tuple(remaining_fks))
+
     projected_for_diff = SchemaSnapshot(schema=projected.schema, tables=proj_tables)
-    diff_ops = list(
+    raw_diff_ops = list(
         diff_snapshots(projected_for_diff, desired, canonical_desired=canonical_desired)
     )
+    diff_ops: list[MigrationOp] = []
+    for op in raw_diff_ops:
+        if isinstance(op, AddUnique) and (op.table, op.unique.columns) in transactional_uq_targets:
+            diff_ops.append(replace(op, transactional_only=True))
+        else:
+            diff_ops.append(op)
+    # Remove any duplicate AddForeignKey already emitted by diff_snapshots for re-bound FKs.
+    diff_add_fk_keys = {
+        (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns)
+        for op in diff_ops
+        if isinstance(op, AddForeignKey)
+    }
+    extra_rebind_adds = [
+        op
+        for op in fk_rebind_adds
+        if isinstance(op, AddForeignKey)
+        and (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns) not in diff_add_fk_keys
+    ]
     post_rename = order_ops_by_dependencies(
-        [*diff_ops, *pk_ops], schema=desired.schema, current=projected
+        [*fk_rebind_drops, *diff_ops, *pk_ops, *extra_rebind_adds],
+        schema=desired.schema,
+        current=projected,
     )
     return tuple([*rename_ops, *post_rename])

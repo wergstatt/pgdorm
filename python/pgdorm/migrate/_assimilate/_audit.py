@@ -34,9 +34,13 @@ _BUILTIN_PG_TYPES: frozenset[str] = frozenset(
         "uuid",
         "date",
         "time without time zone",
+        "time with time zone",
         "time",
+        "timetz",
         "timestamp with time zone",
         "timestamp without time zone",
+        "character",
+        "character varying",
         "interval",
         "numeric",
         "json",
@@ -71,6 +75,14 @@ _PLURAL_EXCEPTIONS: frozenset[str] = frozenset(
         "focus",
         "radius",
         "census",
+        "atlas",
+        "physics",
+        "mathematics",
+        "statistics",
+        "economics",
+        "optics",
+        "ethics",
+        "bias",
     }
 )
 
@@ -89,7 +101,7 @@ def _is_builtin_pg_type(pg_type: str) -> bool:
     base = pg_type.removesuffix("[]")
     if base in _BUILTIN_PG_TYPES:
         return True
-    return base.startswith(("character varying(", "numeric("))
+    return base.startswith(("character varying(", "character(", "numeric(", "timestamp(", "time("))
 
 
 def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
@@ -97,7 +109,7 @@ def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> b
 
 
 def _is_fk_covered_in_snapshot(tbl: TableSnapshot, fk_cols: tuple[str, ...]) -> bool:
-    pk_cols = tuple(c.name for c in tbl.columns if c.primary_key)
+    pk_cols = tbl.pk_columns()
     if pk_cols and _is_leftmost_prefix(fk_cols, pk_cols):
         return True
     for uq in tbl.unique_constraints:

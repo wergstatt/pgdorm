@@ -267,7 +267,7 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     )
     assert set(snap.tables) == {"plain_base", "no_act", "rich_norm"}
     assert snap.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
-    assert snap.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12)"
+    assert snap.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12,0)"
     assert snap.tables["rich_norm"].indexes[0].where_sql == "true"
     assert pgm.create_index("t", "c", where_sql="(('a)b'))::text").index.where_sql == "'a)b'"
     assert pgm.add_column(PlainBase.label).column.pg_type == "text"

@@ -30,7 +30,7 @@ def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | Non
         return "CASCADE"
     if norm == "restrict":
         return "RESTRICT"
-    if norm == "set_default":  # pragma: no cover - pg.fk restricts on_delete to ReferentialAction
+    if norm == "set_default":
         return "SET DEFAULT"
     if norm == "set_null":
         if cols:
@@ -50,7 +50,7 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
         if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
             continue
         spec = tbl._to_ir_spec()
-        pk_cols = tuple(c.name for c in spec.columns if c.primary_key)
+        pk_cols = spec.pk_order or tuple(c.name for c in spec.columns if c.primary_key)
 
         cols: list[ColumnSnapshot] = []
         uniques: list[UniqueSnapshot] = []
@@ -191,11 +191,14 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
         table_snaps[spec.name] = TableSnapshot(
             name=spec.name,
             columns=tuple(cols),
+            primary_key_columns=pk_cols,
+            primary_key_name=clamp_pg_ident(f"{spec.name}_pkey") if pk_cols else None,
             foreign_keys=tuple(sorted(fks, key=lambda f: f.name)),
             unique_constraints=tuple(sorted(uniques, key=lambda u: u.name)),
             checks=tuple(sorted(checks, key=lambda c: c.name)),
             temporal_constraints=tuple(sorted(temporals, key=lambda t: t.name)),
             indexes=tuple(sorted(indexes, key=lambda i: i.name)),
+            preserved_constraints=spec.preserved_constraints,
             partition_by=part,
             type_seeds=seeds,
         )

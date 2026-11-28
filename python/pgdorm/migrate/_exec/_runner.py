@@ -101,26 +101,31 @@ def _type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
 def _group_steps(
     steps: tuple[MigrationStep, ...],
 ) -> list[tuple[bool, list[tuple[int, MigrationStep]]]]:
-    """Batch contiguous tx steps while respecting `separate_tx` and `transactional=False`."""
+    """Run all transactional DDL in one atomic tx per RunPython segment; defer CIC/VALIDATE."""
     groups: list[tuple[bool, list[tuple[int, MigrationStep]]]] = []
-    cur_tx: list[tuple[int, MigrationStep]] = []
+    seg_tx: list[tuple[int, MigrationStep]] = []
+    seg_post: list[tuple[bool, list[tuple[int, MigrationStep]]]] = []
 
-    def _flush() -> None:
-        nonlocal cur_tx
-        if cur_tx:
-            groups.append((True, cur_tx))
-            cur_tx = []
+    def _flush_segment() -> None:
+        nonlocal seg_tx, seg_post
+        if seg_tx:
+            groups.append((True, seg_tx))
+            seg_tx = []
+        if seg_post:
+            groups.extend(seg_post)
+            seg_post = []
 
     for idx, step in enumerate(steps):
-        if not step.transactional:
-            _flush()
-            groups.append((False, [(idx, step)]))
-        elif step.separate_tx:
-            _flush()
+        if isinstance(step.action, PythonAction):
+            _flush_segment()
             groups.append((True, [(idx, step)]))
+        elif not step.transactional:
+            seg_post.append((False, [(idx, step)]))
+        elif step.separate_tx:
+            seg_post.append((True, [(idx, step)]))
         else:
-            cur_tx.append((idx, step))
-    _flush()
+            seg_tx.append((idx, step))
+    _flush_segment()
     return groups
 
 

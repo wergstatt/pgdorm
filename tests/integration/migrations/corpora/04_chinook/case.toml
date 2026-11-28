@@ -1,0 +1,17 @@
+title = "Chinook (Digital Media Store)"
+licence = "MIT License"
+expect_migratable = true
+expect_tables = [
+    "album",
+    "artist",
+    "customer",
+    "employee",
+    "genre",
+    "invoice",
+    "invoice_line",
+    "media_type",
+    "playlist",
+    "playlist_track",
+    "track",
+]
+test_assimilate = true

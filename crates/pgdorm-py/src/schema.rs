@@ -58,6 +58,7 @@ pub fn parse_table_def(spec: &Bound<'_, PyAny>) -> PyResult<TableDef> {
             Some("no_action") => Some(ReferentialAction::NoAction),
             Some("restrict") => Some(ReferentialAction::Restrict),
             Some("cascade") => Some(ReferentialAction::Cascade),
+            Some("set_default") => Some(ReferentialAction::SetDefault),
             Some("set_null") => Some(ReferentialAction::SetNull(on_delete_cols)),
             Some(other) => {
                 return Err(PyValueError::new_err(format!("unknown on_delete: {other}")));
@@ -143,10 +144,16 @@ pub fn parse_table_def(spec: &Bound<'_, PyAny>) -> PyResult<TableDef> {
         }
     };
 
+    let pk_order: Vec<String> = match spec.getattr("pk_order") {
+        Ok(attr) => attr.extract()?,
+        Err(_) => Vec::new(),
+    };
+
     Ok(TableDef {
         schema,
         name,
         columns,
+        pk_order,
         foreign_keys,
         unique_constraints,
         indexes,

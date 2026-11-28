@@ -266,11 +266,13 @@ def _diff_table_constraints(
     canon_des: TableSnapshot | None = None,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
+    preserved = frozenset(des.preserved_constraints)
     cur_fk_by_sig = {_fk_sig(f, schema): f for f in cur.foreign_keys}
     des_fk_by_sig = {_fk_sig(f, schema): f for f in des.foreign_keys}
     for fk_sig, fk in cur_fk_by_sig.items():
         if fk_sig not in des_fk_by_sig:
-            ops.append(DropConstraint(table=tname, name=fk.name))
+            if fk.name not in preserved:
+                ops.append(DropConstraint(table=tname, name=fk.name, constraint_kind="fk"))
         elif not fk.validated:
             ops.append(ValidateConstraint(table=tname, name=fk.name))
     for fk_sig, fk in des_fk_by_sig.items():
@@ -280,8 +282,8 @@ def _diff_table_constraints(
     cur_uq_by_sig = {_unique_sig(u): u for u in cur.unique_constraints}
     des_uq_by_sig = {_unique_sig(u): u for u in des.unique_constraints}
     for uq_sig, uq in cur_uq_by_sig.items():
-        if uq_sig not in des_uq_by_sig:
-            ops.append(DropConstraint(table=tname, name=uq.name))
+        if uq_sig not in des_uq_by_sig and uq.name not in preserved:
+            ops.append(DropConstraint(table=tname, name=uq.name, constraint_kind="unique"))
     for uq_sig, uq in des_uq_by_sig.items():
         if uq_sig not in cur_uq_by_sig:
             ops.append(AddUnique(table=tname, unique=uq))
@@ -302,7 +304,7 @@ def _diff_table_constraints(
             matched_cur.add(name)
             matched_des.add(name)
             if _check_sig(cur_chk) != _check_sig(cmp_chk):
-                ops.append(DropConstraint(table=tname, name=name))
+                ops.append(DropConstraint(table=tname, name=name, constraint_kind="check"))
                 ops.append(AddCheck(table=tname, check=des_chk))
             elif not cur_chk.validated:
                 ops.append(ValidateConstraint(table=tname, name=name))
@@ -312,7 +314,8 @@ def _diff_table_constraints(
     rem_cur_sigs = {_check_sig(c) for c in rem_cur}
     for chk in rem_cur:
         if _check_sig(chk) not in rem_des_sigs:
-            ops.append(DropConstraint(table=tname, name=chk.name))
+            if chk.name not in preserved:
+                ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind="check"))
         elif not chk.validated:
             ops.append(ValidateConstraint(table=tname, name=chk.name))
     for chk in rem_des:
@@ -323,8 +326,8 @@ def _diff_table_constraints(
     cur_tc_by_sig = {_temporal_sig(t): t for t in cur.temporal_constraints}
     des_tc_by_sig = {_temporal_sig(t): t for t in des.temporal_constraints}
     for tc_sig, tc in cur_tc_by_sig.items():
-        if tc_sig not in des_tc_by_sig:
-            ops.append(DropConstraint(table=tname, name=tc.name))
+        if tc_sig not in des_tc_by_sig and tc.name not in preserved:
+            ops.append(DropConstraint(table=tname, name=tc.name, constraint_kind="temporal"))
     for tc_sig, tc in des_tc_by_sig.items():
         if tc_sig not in cur_tc_by_sig:
             ops.append(AddTemporalConstraint(table=tname, temporal=tc))

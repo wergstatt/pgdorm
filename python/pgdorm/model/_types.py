@@ -119,7 +119,7 @@ class UnsetType:
 
 UNSET = UnsetType()
 
-ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null"]
+ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null", "set_default"]
 
 
 class TableRef(Protocol):
@@ -526,11 +526,13 @@ class TableIrSpec:
     schema: str | None
     name: str
     columns: tuple[ColumnIrSpec, ...]
+    pk_order: tuple[str, ...] = ()
     foreign_keys: tuple[ResolvedForeignKey, ...] = ()
     unique_constraints: tuple[ResolvedUnique, ...] = ()
     indexes: tuple[ResolvedIndex, ...] = ()
     temporal_constraints: tuple[ResolvedTemporal, ...] = ()
     checks: tuple[ResolvedCheck, ...] = ()
+    preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionBy | None = None
     temp_mode: Literal["delete_rows", "drop"] | None = None
 

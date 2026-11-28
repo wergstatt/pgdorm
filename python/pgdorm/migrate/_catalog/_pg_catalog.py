@@ -58,6 +58,7 @@ class PgConstraint(Table, schema="pg_catalog", read_only=True):
     conname: Col[str] = col()
     conrelid: Col[int] = fk(PgClass.oid)
     confrelid: Col[int] = col()
+    conparentid: Col[int] = col()
     contype: Col[str] = col()
     convalidated: Col[bool] = col()
     conindid: Col[int] = col()
