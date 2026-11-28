@@ -186,3 +186,132 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
         "Tests must use typed `pg.apply_ddl(...)` / `pg.execute_step(...)` "
         "(zero `_execute_ddl` calls):\n  " + "\n  ".join(test_ddl_hits)
     )
+
+
+def test_no_untyped_getattr_in_migrate_cli() -> None:
+    """Forbid dynamic `getattr(...)` on CLI options in `migrate/_cli/` (keep typed dataclasses)."""
+    cli_dir = PKG_ROOT / "migrate" / "_cli"
+    hits: list[str] = []
+    for p in sorted(cli_dir.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+            ):
+                continue
+            # Allow dynamic `module:attr` loading via `getattr(importlib.import_module(...), ...)`.
+            first = node.args[0] if node.args else None
+            is_module_loader = (
+                isinstance(first, ast.Call)
+                and isinstance(first.func, ast.Attribute)
+                and first.func.attr == "import_module"
+            )
+            if not is_module_loader:
+                hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} ({ast.unparse(node)})")
+    assert not hits, (
+        "CLI options in python/pgdorm/migrate/_cli/ must use typed dataclasses (no getattr):\n  "
+        + "\n  ".join(hits)
+    )
+
+
+_MAX_FFI_ARITY = 8
+
+
+def test_ffi_call_arity_cap() -> None:
+    """Cap `_pgdorm` / `Rust*` / `_rust.*` FFI call arity at <= 8 args+kwargs."""
+    violations: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        ffi_names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "pgdorm._pgdorm":
+                for alias in node.names:
+                    ffi_names.add(alias.asname or alias.name)
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            arity = len(node.args) + len(node.keywords)
+            if arity <= _MAX_FFI_ARITY:
+                continue
+            func_src = ast.unparse(node.func)
+            root_name = func_src.split(".", 1)[0]
+            if (
+                root_name in ffi_names
+                or "Rust" in func_src
+                or "_pgdorm" in func_src
+                or "._rust." in func_src
+            ):
+                violations.append(
+                    f"{p.relative_to(PKG_ROOT)}:{node.lineno} {func_src} has {arity} args+kwargs"
+                )
+    assert not violations, (
+        f"FFI calls into `_pgdorm` must stay <= {_MAX_FFI_ARITY} args+kwargs "
+        "(pass a typed spec dict instead):\n  " + "\n  ".join(violations)
+    )
+
+
+def test_read_write_executor_boundaries() -> None:
+    """Enforce read-only pool/tx isolation and prevent redundant `_WriteExecutor` method copies."""
+    tx_hits: list[str] = []
+    for fname in ("_pool.py", "_executors.py"):
+        path = PKG_ROOT / "runtime" / fname
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for cls in tree.body:
+            if not isinstance(cls, ast.ClassDef) or cls.name not in ("ReadPool", "ReadTransaction"):
+                continue
+            for node in ast.walk(cls):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "Transaction"
+                ):
+                    tx_hits.append(f"runtime/{fname}:{node.lineno} ({cls.name})")
+    assert not tx_hits, (
+        "ReadPool and ReadTransaction must never instantiate writable Transaction(...):\n  "
+        + "\n  ".join(tx_hits)
+    )
+
+    exec_path = PKG_ROOT / "runtime" / "_executors.py"
+    exec_tree = ast.parse(exec_path.read_text(encoding="utf-8"), filename=str(exec_path))
+    classes = {n.name: n for n in exec_tree.body if isinstance(n, ast.ClassDef)}
+    read_defs = {
+        n.name: n
+        for n in classes["_ReadExecutor"].body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    write_defs = {
+        n.name: n
+        for n in classes["_WriteExecutor"].body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+
+    dup_violations: list[str] = []
+    for name, w_fn in sorted(write_defs.items()):
+        r_fn = read_defs.get(name)
+        if r_fn is None:
+            continue
+        w_body = [s for s in w_fn.body if not _is_docstring_stmt(s)]
+        r_body = [s for s in r_fn.body if not _is_docstring_stmt(s)]
+        same_body = ast.dump(ast.Module(body=w_body, type_ignores=[])) == ast.dump(
+            ast.Module(body=r_body, type_ignores=[])
+        )
+        same_sig = ast.unparse(w_fn.args) == ast.unparse(r_fn.args)
+        if same_body and (same_sig or len(w_body) > 1):
+            dup_violations.append(
+                f"_WriteExecutor.{name} (line {w_fn.lineno}) duplicates _ReadExecutor.{name}"
+            )
+    assert not dup_violations, (
+        "_WriteExecutor overrides of _ReadExecutor methods must only be 1-line type-widening "
+        "delegations (ReadQuery -> Executable), never identical or multi-line duplicates:\n  "
+        + "\n  ".join(dup_violations)
+    )
+
+
+def _is_docstring_stmt(stmt: ast.stmt) -> bool:
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Constant)
+        and isinstance(stmt.value.value, str)
+    )
