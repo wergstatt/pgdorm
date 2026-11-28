@@ -1,7 +1,10 @@
 {
-  "schema_version": 1,
-  "spec": "clean-room A-K x 3-model (inspired by tortoise/orm-benchmarks, zero copied code)",
-  "generated_at": "2026-11-28T20:01:43+00:00",
+  "schema_version": 2,
+  "metric": "rows_per_sec",
+  "higher_is_better": true,
+  "upstream_repo": "https://github.com/tortoise/orm-benchmarks",
+  "upstream_commit": "6a5b4eb",
+  "generated_at": "2026-11-28T20:25:24+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
@@ -10,363 +13,103 @@
     "ram_gb": 32,
     "python": "3.15.2",
     "postgresql": "18.7",
-    "hw_counters": true,
-    "vcs_revision": "pnwpzomktkkm/febc7b770867"
+    "vcs_revision": "rlktosxmqxpz/282ea16a1350"
   },
   "config": {
-    "seed_rows": 2000,
-    "batch_size": 50,
-    "bulk_size": 500,
-    "quick": false
+    "iterations": 1000,
+    "concurrents": 10
   },
-  "model_order": [
-    "simple",
-    "relations",
-    "wide"
+  "test_order": [
+    "test_1",
+    "test_2",
+    "test_3"
   ],
   "op_order": [
-    "A_insert_single",
-    "B_insert_batch",
-    "C_insert_bulk",
-    "D_filter_large",
-    "E_filter_small",
-    "F_get_pk",
-    "G_filter_dicts",
-    "H_filter_tuples",
-    "I_update_whole",
-    "J_update_partial",
-    "K_delete"
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K"
   ],
   "contender_order": [
     "pgdorm",
     "pgdorm_prepared",
-    "sqlalchemy",
-    "sqlmodel",
-    "django",
     "tortoise",
     "piccolo",
+    "django",
     "peewee",
-    "asyncpg"
+    "sqlalchemy_async",
+    "sqlmodel"
   ],
   "contenders": {
     "pgdorm": {
       "name": "pgdorm",
-      "label": "pgdorm (ad-hoc)",
+      "label": "pgdorm",
       "driver": "pgdorm-wire (Rust)",
-      "version": "0.1.0",
-      "overall_geomean_ops_per_sec": 2560.5,
-      "models": {
-        "simple": {
+      "is_async": true,
+      "source": "pgdorm",
+      "version": "0.2.0",
+      "overall_geomean_rows_per_sec": 45008.4,
+      "family_geomean_rows_per_sec": {
+        "writes": 18356.5,
+        "reads": 88921.5,
+        "projections": 610384.2,
+        "mutations": 9822.3
+      },
+      "tests": {
+        "test_1": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2150.8,
-              "us_per_op": 464.95,
-              "cpu_us_per_op": 136.44,
-              "instr_per_op": 630129,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0933
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3073.0,
-              "us_per_op": 325.41,
-              "cpu_us_per_op": 124.89,
-              "instr_per_op": 509816,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0996
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 103369.4,
-              "us_per_op": 9.67,
-              "cpu_us_per_op": 4.46,
-              "instr_per_op": 61300,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0295
-            },
-            "D_filter_large": {
-              "ops_per_sec": 1767.0,
-              "us_per_op": 565.92,
-              "cpu_us_per_op": 295.12,
-              "instr_per_op": 2238183,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0142
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1922.4,
-              "us_per_op": 520.19,
-              "cpu_us_per_op": 211.69,
-              "instr_per_op": 978271,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0405
-            },
-            "F_get_pk": {
-              "ops_per_sec": 3126.3,
-              "us_per_op": 319.87,
-              "cpu_us_per_op": 112.49,
-              "instr_per_op": 365017,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0988
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1529.8,
-              "us_per_op": 653.68,
-              "cpu_us_per_op": 366.75,
-              "instr_per_op": 3157459,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0163
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1768.0,
-              "us_per_op": 565.62,
-              "cpu_us_per_op": 269.25,
-              "instr_per_op": 1902777,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0134
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2022.6,
-              "us_per_op": 494.4,
-              "cpu_us_per_op": 141.68,
-              "instr_per_op": 620934,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0896
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1989.8,
-              "us_per_op": 502.57,
-              "cpu_us_per_op": 128.82,
-              "instr_per_op": 581288,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.089
-            },
-            "K_delete": {
-              "ops_per_sec": 2173.5,
-              "us_per_op": 460.09,
-              "cpu_us_per_op": 113.23,
-              "instr_per_op": 512955,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0848
-            }
+            "A": 7398.91,
+            "B": 9717.5,
+            "C": 151836.27,
+            "D": 1318761.03,
+            "E": 129856.29,
+            "F": 11390.86,
+            "G": 1007114.11,
+            "H": 1571630.37,
+            "I": 9435.19,
+            "J": 9862.3,
+            "K": 10702.03
           },
-          "geomean_ops_per_sec": 2991.4
+          "geomean_rows_per_sec": 59577.5
         },
-        "relations": {
+        "test_2": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1999.6,
-              "us_per_op": 500.1,
-              "cpu_us_per_op": 135.05,
-              "instr_per_op": 640266,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1021
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2985.5,
-              "us_per_op": 334.95,
-              "cpu_us_per_op": 121.9,
-              "instr_per_op": 516328,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1009
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 94548.1,
-              "us_per_op": 10.58,
-              "cpu_us_per_op": 4.88,
-              "instr_per_op": 68206,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.032
-            },
-            "D_filter_large": {
-              "ops_per_sec": 1563.5,
-              "us_per_op": 639.57,
-              "cpu_us_per_op": 309.0,
-              "instr_per_op": 2346678,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0162
-            },
-            "E_filter_small": {
-              "ops_per_sec": 2034.9,
-              "us_per_op": 491.42,
-              "cpu_us_per_op": 182.88,
-              "instr_per_op": 988458,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0389
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2990.6,
-              "us_per_op": 334.38,
-              "cpu_us_per_op": 107.64,
-              "instr_per_op": 354347,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1049
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1383.9,
-              "us_per_op": 722.59,
-              "cpu_us_per_op": 356.0,
-              "instr_per_op": 3316832,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0173
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1643.7,
-              "us_per_op": 608.4,
-              "cpu_us_per_op": 263.25,
-              "instr_per_op": 1945406,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0154
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2017.9,
-              "us_per_op": 495.57,
-              "cpu_us_per_op": 134.07,
-              "instr_per_op": 632253,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0916
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2033.6,
-              "us_per_op": 491.73,
-              "cpu_us_per_op": 126.18,
-              "instr_per_op": 581419,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0897
-            },
-            "K_delete": {
-              "ops_per_sec": 1992.0,
-              "us_per_op": 502.0,
-              "cpu_us_per_op": 122.75,
-              "instr_per_op": 515479,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0907
-            }
+            "A": 7648.46,
+            "B": 10466.19,
+            "C": 176781.24,
+            "D": 1153546.68,
+            "E": 136250.07,
+            "F": 11258.77,
+            "G": 939179.04,
+            "H": 1632575.28,
+            "I": 9611.21,
+            "J": 9661.55,
+            "K": 9908.81
           },
-          "geomean_ops_per_sec": 2847.7
+          "geomean_rows_per_sec": 59855.3
         },
-        "wide": {
+        "test_3": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1898.9,
-              "us_per_op": 526.62,
-              "cpu_us_per_op": 179.95,
-              "instr_per_op": 1079834,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1082
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2396.6,
-              "us_per_op": 417.26,
-              "cpu_us_per_op": 169.84,
-              "instr_per_op": 960821,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1231
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 29468.8,
-              "us_per_op": 33.93,
-              "cpu_us_per_op": 23.88,
-              "instr_per_op": 374830,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.1013
-            },
-            "D_filter_large": {
-              "ops_per_sec": 701.0,
-              "us_per_op": 1426.59,
-              "cpu_us_per_op": 861.88,
-              "instr_per_op": 9416578,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0342
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1726.8,
-              "us_per_op": 579.1,
-              "cpu_us_per_op": 242.38,
-              "instr_per_op": 1792441,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0469
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2501.0,
-              "us_per_op": 399.84,
-              "cpu_us_per_op": 117.67,
-              "instr_per_op": 416928,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1213
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 671.1,
-              "us_per_op": 1490.03,
-              "cpu_us_per_op": 957.38,
-              "instr_per_op": 11908311,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0353
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 861.6,
-              "us_per_op": 1160.69,
-              "cpu_us_per_op": 658.12,
-              "instr_per_op": 6945559,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0277
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1744.0,
-              "us_per_op": 573.4,
-              "cpu_us_per_op": 180.08,
-              "instr_per_op": 1051809,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1045
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2016.7,
-              "us_per_op": 495.85,
-              "cpu_us_per_op": 129.18,
-              "instr_per_op": 592863,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0895
-            },
-            "K_delete": {
-              "ops_per_sec": 2108.9,
-              "us_per_op": 474.18,
-              "cpu_us_per_op": 121.18,
-              "instr_per_op": 514160,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.085
-            }
+            "A": 5986.62,
+            "B": 7308.17,
+            "C": 35012.47,
+            "D": 156785.96,
+            "E": 68326.82,
+            "F": 9399.71,
+            "G": 120468.0,
+            "H": 176887.62,
+            "I": 9025.84,
+            "J": 9591.31,
+            "K": 10727.45
           },
-          "geomean_ops_per_sec": 1970.7
+          "geomean_rows_per_sec": 25568.0
         }
       }
     },
@@ -374,1283 +117,64 @@
       "name": "pgdorm_prepared",
       "label": "pgdorm (prepared + pipe)",
       "driver": "pgdorm-wire (Rust)",
-      "version": "0.1.0",
-      "overall_geomean_ops_per_sec": 3295.0,
-      "models": {
-        "simple": {
+      "is_async": true,
+      "source": "pgdorm",
+      "version": "0.2.0",
+      "overall_geomean_rows_per_sec": 121293.0,
+      "family_geomean_rows_per_sec": {
+        "writes": 45087.8,
+        "reads": 96338.2,
+        "projections": 633579.8,
+        "mutations": 136459.9
+      },
+      "tests": {
+        "test_1": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2317.6,
-              "us_per_op": 431.47,
-              "cpu_us_per_op": 99.26,
-              "instr_per_op": 396862,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0851
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 33082.0,
-              "us_per_op": 30.23,
-              "cpu_us_per_op": 11.79,
-              "instr_per_op": 93063,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0096
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 110627.1,
-              "us_per_op": 9.04,
-              "cpu_us_per_op": 4.3,
-              "instr_per_op": 61112,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0271
-            },
-            "D_filter_large": {
-              "ops_per_sec": 1749.2,
-              "us_per_op": 571.7,
-              "cpu_us_per_op": 228.38,
-              "instr_per_op": 1883990,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0148
-            },
-            "E_filter_small": {
-              "ops_per_sec": 2317.5,
-              "us_per_op": 431.49,
-              "cpu_us_per_op": 125.5,
-              "instr_per_op": 519400,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0344
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2992.4,
-              "us_per_op": 334.18,
-              "cpu_us_per_op": 103.04,
-              "instr_per_op": 360081,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1024
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1691.2,
-              "us_per_op": 591.3,
-              "cpu_us_per_op": 299.75,
-              "instr_per_op": 2741062,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0147
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1861.2,
-              "us_per_op": 537.3,
-              "cpu_us_per_op": 218.12,
-              "instr_per_op": 1493170,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0138
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2133.8,
-              "us_per_op": 468.66,
-              "cpu_us_per_op": 106.9,
-              "instr_per_op": 383663,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0853
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2086.2,
-              "us_per_op": 479.35,
-              "cpu_us_per_op": 105.37,
-              "instr_per_op": 356035,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0858
-            },
-            "K_delete": {
-              "ops_per_sec": 2545.5,
-              "us_per_op": 392.85,
-              "cpu_us_per_op": 92.45,
-              "instr_per_op": 350966,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0715
-            }
+            "A": 7762.57,
+            "B": 118945.55,
+            "C": 195042.64,
+            "D": 1417035.49,
+            "E": 182221.0,
+            "F": 9353.41,
+            "G": 991771.08,
+            "H": 1634769.77,
+            "I": 135437.37,
+            "J": 123643.99,
+            "K": 182726.54
           },
-          "geomean_ops_per_sec": 3951.7
+          "geomean_rows_per_sec": 162998.3
         },
-        "relations": {
+        "test_2": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2147.4,
-              "us_per_op": 465.67,
-              "cpu_us_per_op": 111.88,
-              "instr_per_op": 397270,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0939
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 29754.9,
-              "us_per_op": 33.61,
-              "cpu_us_per_op": 12.07,
-              "instr_per_op": 97371,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0101
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 101175.7,
-              "us_per_op": 9.88,
-              "cpu_us_per_op": 4.7,
-              "instr_per_op": 68141,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0295
-            },
-            "D_filter_large": {
-              "ops_per_sec": 1776.3,
-              "us_per_op": 562.95,
-              "cpu_us_per_op": 257.5,
-              "instr_per_op": 1997800,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0138
-            },
-            "E_filter_small": {
-              "ops_per_sec": 2448.2,
-              "us_per_op": 408.47,
-              "cpu_us_per_op": 122.62,
-              "instr_per_op": 525829,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0318
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2926.7,
-              "us_per_op": 341.69,
-              "cpu_us_per_op": 104.56,
-              "instr_per_op": 355531,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1011
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1551.0,
-              "us_per_op": 644.73,
-              "cpu_us_per_op": 298.38,
-              "instr_per_op": 2894428,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0157
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1799.7,
-              "us_per_op": 555.64,
-              "cpu_us_per_op": 221.25,
-              "instr_per_op": 1537438,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0131
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2390.5,
-              "us_per_op": 418.32,
-              "cpu_us_per_op": 97.98,
-              "instr_per_op": 391402,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0805
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2172.5,
-              "us_per_op": 460.3,
-              "cpu_us_per_op": 99.42,
-              "instr_per_op": 355575,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.083
-            },
-            "K_delete": {
-              "ops_per_sec": 2102.2,
-              "us_per_op": 475.69,
-              "cpu_us_per_op": 97.63,
-              "instr_per_op": 344624,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0863
-            }
+            "A": 7191.19,
+            "B": 127922.91,
+            "C": 199541.06,
+            "D": 1286872.44,
+            "E": 165525.92,
+            "F": 10783.46,
+            "G": 994839.26,
+            "H": 1857316.83,
+            "I": 148608.04,
+            "J": 128316.08,
+            "K": 93645.15
           },
-          "geomean_ops_per_sec": 3817.2
+          "geomean_rows_per_sec": 156622.3
         },
-        "wide": {
+        "test_3": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1837.0,
-              "us_per_op": 544.37,
-              "cpu_us_per_op": 176.64,
-              "instr_per_op": 1076836,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1068
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 10508.9,
-              "us_per_op": 95.16,
-              "cpu_us_per_op": 60.98,
-              "instr_per_op": 749964,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0286
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 30142.8,
-              "us_per_op": 33.18,
-              "cpu_us_per_op": 23.38,
-              "instr_per_op": 372530,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0996
-            },
-            "D_filter_large": {
-              "ops_per_sec": 762.0,
-              "us_per_op": 1312.27,
-              "cpu_us_per_op": 787.38,
-              "instr_per_op": 8839098,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0314
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1799.7,
-              "us_per_op": 555.65,
-              "cpu_us_per_op": 181.58,
-              "instr_per_op": 1192735,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0441
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2613.8,
-              "us_per_op": 382.59,
-              "cpu_us_per_op": 110.93,
-              "instr_per_op": 411534,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1163
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 704.9,
-              "us_per_op": 1418.58,
-              "cpu_us_per_op": 882.62,
-              "instr_per_op": 11103446,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0341
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 925.4,
-              "us_per_op": 1080.58,
-              "cpu_us_per_op": 599.75,
-              "instr_per_op": 6307036,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0272
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1788.2,
-              "us_per_op": 559.22,
-              "cpu_us_per_op": 177.37,
-              "instr_per_op": 1048216,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1022
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2243.3,
-              "us_per_op": 445.78,
-              "cpu_us_per_op": 95.78,
-              "instr_per_op": 354783,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0795
-            },
-            "K_delete": {
-              "ops_per_sec": 2446.2,
-              "us_per_op": 408.8,
-              "cpu_us_per_op": 94.9,
-              "instr_per_op": 346945,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0743
-            }
+            "A": 7649.96,
+            "B": 83472.45,
+            "C": 36480.82,
+            "D": 160798.17,
+            "E": 86840.07,
+            "F": 9227.38,
+            "G": 122084.8,
+            "H": 176863.94,
+            "I": 115325.09,
+            "J": 133173.73,
+            "K": 195515.89
           },
-          "geomean_ops_per_sec": 2371.6
-        }
-      }
-    },
-    "sqlalchemy": {
-      "name": "sqlalchemy",
-      "label": "SQLAlchemy 2",
-      "driver": "asyncpg",
-      "version": "2.1.9",
-      "overall_geomean_ops_per_sec": 1100.1,
-      "models": {
-        "simple": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 826.3,
-              "us_per_op": 1210.24,
-              "cpu_us_per_op": 414.56,
-              "instr_per_op": 1799111,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2498
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 14295.4,
-              "us_per_op": 69.95,
-              "cpu_us_per_op": 35.52,
-              "instr_per_op": 301944,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0293
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 53177.8,
-              "us_per_op": 18.8,
-              "cpu_us_per_op": 6.37,
-              "instr_per_op": 70793,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0574
-            },
-            "D_filter_large": {
-              "ops_per_sec": 498.0,
-              "us_per_op": 2008.21,
-              "cpu_us_per_op": 1043.0,
-              "instr_per_op": 9375130,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0491
-            },
-            "E_filter_small": {
-              "ops_per_sec": 619.2,
-              "us_per_op": 1615.02,
-              "cpu_us_per_op": 559.08,
-              "instr_per_op": 2446969,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1333
-            },
-            "F_get_pk": {
-              "ops_per_sec": 942.2,
-              "us_per_op": 1061.32,
-              "cpu_us_per_op": 399.65,
-              "instr_per_op": 1497945,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3212
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 488.9,
-              "us_per_op": 2045.44,
-              "cpu_us_per_op": 1042.12,
-              "instr_per_op": 8863145,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0507
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 525.4,
-              "us_per_op": 1903.48,
-              "cpu_us_per_op": 865.88,
-              "instr_per_op": 4747629,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0452
-            },
-            "I_update_whole": {
-              "ops_per_sec": 677.4,
-              "us_per_op": 1476.28,
-              "cpu_us_per_op": 584.13,
-              "instr_per_op": 2538151,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2751
-            },
-            "J_update_partial": {
-              "ops_per_sec": 719.5,
-              "us_per_op": 1389.81,
-              "cpu_us_per_op": 494.57,
-              "instr_per_op": 2029678,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2526
-            },
-            "K_delete": {
-              "ops_per_sec": 826.6,
-              "us_per_op": 1209.85,
-              "cpu_us_per_op": 420.02,
-              "instr_per_op": 1712417,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2211
-            }
-          },
-          "geomean_ops_per_sec": 1306.2
-        },
-        "relations": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 807.8,
-              "us_per_op": 1237.99,
-              "cpu_us_per_op": 427.82,
-              "instr_per_op": 1824816,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2472
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 13952.7,
-              "us_per_op": 71.67,
-              "cpu_us_per_op": 37.44,
-              "instr_per_op": 321993,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0217
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 58732.8,
-              "us_per_op": 17.03,
-              "cpu_us_per_op": 6.5,
-              "instr_per_op": 72826,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0518
-            },
-            "D_filter_large": {
-              "ops_per_sec": 476.5,
-              "us_per_op": 2098.45,
-              "cpu_us_per_op": 1116.75,
-              "instr_per_op": 9531131,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0501
-            },
-            "E_filter_small": {
-              "ops_per_sec": 673.6,
-              "us_per_op": 1484.58,
-              "cpu_us_per_op": 539.5,
-              "instr_per_op": 2461468,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1142
-            },
-            "F_get_pk": {
-              "ops_per_sec": 856.5,
-              "us_per_op": 1167.57,
-              "cpu_us_per_op": 406.31,
-              "instr_per_op": 1499480,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3391
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 545.7,
-              "us_per_op": 1832.51,
-              "cpu_us_per_op": 1011.0,
-              "instr_per_op": 9309207,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0451
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 599.8,
-              "us_per_op": 1667.29,
-              "cpu_us_per_op": 728.62,
-              "instr_per_op": 4963246,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0411
-            },
-            "I_update_whole": {
-              "ops_per_sec": 661.5,
-              "us_per_op": 1511.67,
-              "cpu_us_per_op": 585.3,
-              "instr_per_op": 2773961,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.273
-            },
-            "J_update_partial": {
-              "ops_per_sec": 741.3,
-              "us_per_op": 1349.04,
-              "cpu_us_per_op": 477.18,
-              "instr_per_op": 2027349,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.244
-            },
-            "K_delete": {
-              "ops_per_sec": 775.2,
-              "us_per_op": 1289.98,
-              "cpu_us_per_op": 432.1,
-              "instr_per_op": 1709278,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2492
-            }
-          },
-          "geomean_ops_per_sec": 1327.9
-        },
-        "wide": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 700.9,
-              "us_per_op": 1426.7,
-              "cpu_us_per_op": 539.62,
-              "instr_per_op": 2507801,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2791
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 6590.3,
-              "us_per_op": 151.74,
-              "cpu_us_per_op": 88.06,
-              "instr_per_op": 1064191,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0446
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 2595.9,
-              "us_per_op": 385.23,
-              "cpu_us_per_op": 131.84,
-              "instr_per_op": 671105,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 1.1791
-            },
-            "D_filter_large": {
-              "ops_per_sec": 317.0,
-              "us_per_op": 3154.33,
-              "cpu_us_per_op": 2062.0,
-              "instr_per_op": 22082242,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0749
-            },
-            "E_filter_small": {
-              "ops_per_sec": 643.7,
-              "us_per_op": 1553.47,
-              "cpu_us_per_op": 594.46,
-              "instr_per_op": 3598361,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1219
-            },
-            "F_get_pk": {
-              "ops_per_sec": 905.4,
-              "us_per_op": 1104.45,
-              "cpu_us_per_op": 406.65,
-              "instr_per_op": 1601870,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3532
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 316.9,
-              "us_per_op": 3155.13,
-              "cpu_us_per_op": 2186.12,
-              "instr_per_op": 26314279,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1331
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 387.9,
-              "us_per_op": 2578.02,
-              "cpu_us_per_op": 1579.25,
-              "instr_per_op": 15892448,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0637
-            },
-            "I_update_whole": {
-              "ops_per_sec": 341.3,
-              "us_per_op": 2929.89,
-              "cpu_us_per_op": 1307.37,
-              "instr_per_op": 10306590,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.549
-            },
-            "J_update_partial": {
-              "ops_per_sec": 687.1,
-              "us_per_op": 1455.47,
-              "cpu_us_per_op": 474.7,
-              "instr_per_op": 2024291,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2561
-            },
-            "K_delete": {
-              "ops_per_sec": 853.4,
-              "us_per_op": 1171.8,
-              "cpu_us_per_op": 379.32,
-              "instr_per_op": 1702020,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2143
-            }
-          },
-          "geomean_ops_per_sec": 767.6
-        }
-      }
-    },
-    "sqlmodel": {
-      "name": "sqlmodel",
-      "label": "SQLModel",
-      "driver": "asyncpg",
-      "version": "0.0.50",
-      "overall_geomean_ops_per_sec": 964.0,
-      "models": {
-        "simple": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 519.2,
-              "us_per_op": 1926.17,
-              "cpu_us_per_op": 687.59,
-              "instr_per_op": 1994781,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3918
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 7565.7,
-              "us_per_op": 132.17,
-              "cpu_us_per_op": 51.62,
-              "instr_per_op": 417872,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0371
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 48339.6,
-              "us_per_op": 20.69,
-              "cpu_us_per_op": 6.9,
-              "instr_per_op": 71830,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.065
-            },
-            "D_filter_large": {
-              "ops_per_sec": 344.9,
-              "us_per_op": 2899.08,
-              "cpu_us_per_op": 1518.62,
-              "instr_per_op": 11283220,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0743
-            },
-            "E_filter_small": {
-              "ops_per_sec": 400.8,
-              "us_per_op": 2495.12,
-              "cpu_us_per_op": 803.77,
-              "instr_per_op": 2753623,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1973
-            },
-            "F_get_pk": {
-              "ops_per_sec": 635.8,
-              "us_per_op": 1572.78,
-              "cpu_us_per_op": 572.87,
-              "instr_per_op": 1565889,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.4763
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 349.9,
-              "us_per_op": 2858.08,
-              "cpu_us_per_op": 1376.62,
-              "instr_per_op": 9020003,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0655
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 357.5,
-              "us_per_op": 2797.46,
-              "cpu_us_per_op": 979.75,
-              "instr_per_op": 4846152,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0648
-            },
-            "I_update_whole": {
-              "ops_per_sec": 611.4,
-              "us_per_op": 1635.61,
-              "cpu_us_per_op": 630.38,
-              "instr_per_op": 2534808,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3068
-            },
-            "J_update_partial": {
-              "ops_per_sec": 622.9,
-              "us_per_op": 1605.32,
-              "cpu_us_per_op": 532.4,
-              "instr_per_op": 2043326,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2943
-            },
-            "K_delete": {
-              "ops_per_sec": 791.9,
-              "us_per_op": 1262.75,
-              "cpu_us_per_op": 432.63,
-              "instr_per_op": 1711904,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2336
-            }
-          },
-          "geomean_ops_per_sec": 958.8
-        },
-        "relations": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 829.5,
-              "us_per_op": 1205.47,
-              "cpu_us_per_op": 428.3,
-              "instr_per_op": 1967469,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2416
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 12603.7,
-              "us_per_op": 79.34,
-              "cpu_us_per_op": 45.37,
-              "instr_per_op": 445677,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0238
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 57100.8,
-              "us_per_op": 17.51,
-              "cpu_us_per_op": 6.12,
-              "instr_per_op": 73088,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0541
-            },
-            "D_filter_large": {
-              "ops_per_sec": 457.9,
-              "us_per_op": 2183.92,
-              "cpu_us_per_op": 1270.5,
-              "instr_per_op": 11275049,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0526
-            },
-            "E_filter_small": {
-              "ops_per_sec": 658.8,
-              "us_per_op": 1518.01,
-              "cpu_us_per_op": 587.5,
-              "instr_per_op": 2680048,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1202
-            },
-            "F_get_pk": {
-              "ops_per_sec": 939.2,
-              "us_per_op": 1064.72,
-              "cpu_us_per_op": 416.29,
-              "instr_per_op": 1512982,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3231
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 509.6,
-              "us_per_op": 1962.25,
-              "cpu_us_per_op": 1042.0,
-              "instr_per_op": 9298748,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0462
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 603.5,
-              "us_per_op": 1657.09,
-              "cpu_us_per_op": 730.0,
-              "instr_per_op": 4939823,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0398
-            },
-            "I_update_whole": {
-              "ops_per_sec": 697.5,
-              "us_per_op": 1433.66,
-              "cpu_us_per_op": 555.32,
-              "instr_per_op": 2742091,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2577
-            },
-            "J_update_partial": {
-              "ops_per_sec": 692.5,
-              "us_per_op": 1443.98,
-              "cpu_us_per_op": 497.73,
-              "instr_per_op": 2038431,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2679
-            },
-            "K_delete": {
-              "ops_per_sec": 826.3,
-              "us_per_op": 1210.18,
-              "cpu_us_per_op": 419.25,
-              "instr_per_op": 1708837,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2204
-            }
-          },
-          "geomean_ops_per_sec": 1317.5
-        },
-        "wide": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 739.4,
-              "us_per_op": 1352.39,
-              "cpu_us_per_op": 562.95,
-              "instr_per_op": 2999534,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2746
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3318.0,
-              "us_per_op": 301.38,
-              "cpu_us_per_op": 126.41,
-              "instr_per_op": 1547550,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0876
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 2557.6,
-              "us_per_op": 390.99,
-              "cpu_us_per_op": 124.83,
-              "instr_per_op": 661582,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 1.122
-            },
-            "D_filter_large": {
-              "ops_per_sec": 306.4,
-              "us_per_op": 3264.02,
-              "cpu_us_per_op": 2220.75,
-              "instr_per_op": 23705363,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0785
-            },
-            "E_filter_small": {
-              "ops_per_sec": 621.3,
-              "us_per_op": 1609.6,
-              "cpu_us_per_op": 642.46,
-              "instr_per_op": 3805969,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1278
-            },
-            "F_get_pk": {
-              "ops_per_sec": 821.6,
-              "us_per_op": 1217.2,
-              "cpu_us_per_op": 431.05,
-              "instr_per_op": 1612588,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3597
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 320.1,
-              "us_per_op": 3123.62,
-              "cpu_us_per_op": 2200.5,
-              "instr_per_op": 26251693,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0756
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 389.1,
-              "us_per_op": 2570.12,
-              "cpu_us_per_op": 1606.25,
-              "instr_per_op": 15941891,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0616
-            },
-            "I_update_whole": {
-              "ops_per_sec": 399.3,
-              "us_per_op": 2504.41,
-              "cpu_us_per_op": 1123.23,
-              "instr_per_op": 9878428,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.4685
-            },
-            "J_update_partial": {
-              "ops_per_sec": 574.3,
-              "us_per_op": 1741.35,
-              "cpu_us_per_op": 581.43,
-              "instr_per_op": 2034815,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3005
-            },
-            "K_delete": {
-              "ops_per_sec": 814.1,
-              "us_per_op": 1228.33,
-              "cpu_us_per_op": 402.47,
-              "instr_per_op": 1705854,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2318
-            }
-          },
-          "geomean_ops_per_sec": 709.2
-        }
-      }
-    },
-    "django": {
-      "name": "django",
-      "label": "Django ORM",
-      "driver": "psycopg3",
-      "version": "6.1.3",
-      "overall_geomean_ops_per_sec": 1723.1,
-      "models": {
-        "simple": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1643.8,
-              "us_per_op": 608.33,
-              "cpu_us_per_op": 152.21,
-              "instr_per_op": 638381,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1141
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2481.7,
-              "us_per_op": 402.95,
-              "cpu_us_per_op": 126.12,
-              "instr_per_op": 638774,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1209
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 53596.4,
-              "us_per_op": 18.66,
-              "cpu_us_per_op": 12.11,
-              "instr_per_op": 183487,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0561
-            },
-            "D_filter_large": {
-              "ops_per_sec": 925.0,
-              "us_per_op": 1081.05,
-              "cpu_us_per_op": 667.38,
-              "instr_per_op": 7911554,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0261
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1514.5,
-              "us_per_op": 660.26,
-              "cpu_us_per_op": 275.0,
-              "instr_per_op": 1791340,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.051
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2210.0,
-              "us_per_op": 452.48,
-              "cpu_us_per_op": 169.75,
-              "instr_per_op": 893811,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.136
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1339.0,
-              "us_per_op": 746.84,
-              "cpu_us_per_op": 363.88,
-              "instr_per_op": 3058480,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0178
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1376.8,
-              "us_per_op": 726.3,
-              "cpu_us_per_op": 332.0,
-              "instr_per_op": 2506751,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0176
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1905.0,
-              "us_per_op": 524.94,
-              "cpu_us_per_op": 137.12,
-              "instr_per_op": 709890,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0942
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1855.2,
-              "us_per_op": 539.03,
-              "cpu_us_per_op": 130.7,
-              "instr_per_op": 604174,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0968
-            },
-            "K_delete": {
-              "ops_per_sec": 1056.3,
-              "us_per_op": 946.72,
-              "cpu_us_per_op": 223.32,
-              "instr_per_op": 884704,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1725
-            }
-          },
-          "geomean_ops_per_sec": 2155.2
-        },
-        "relations": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2001.0,
-              "us_per_op": 499.75,
-              "cpu_us_per_op": 131.95,
-              "instr_per_op": 679669,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0958
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2639.3,
-              "us_per_op": 378.88,
-              "cpu_us_per_op": 129.37,
-              "instr_per_op": 684764,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1113
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 47874.5,
-              "us_per_op": 20.89,
-              "cpu_us_per_op": 13.62,
-              "instr_per_op": 205747,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0628
-            },
-            "D_filter_large": {
-              "ops_per_sec": 779.6,
-              "us_per_op": 1282.72,
-              "cpu_us_per_op": 871.38,
-              "instr_per_op": 9526340,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0316
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1463.2,
-              "us_per_op": 683.42,
-              "cpu_us_per_op": 317.77,
-              "instr_per_op": 2058205,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0535
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2099.1,
-              "us_per_op": 476.39,
-              "cpu_us_per_op": 179.99,
-              "instr_per_op": 947686,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1477
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1159.1,
-              "us_per_op": 862.73,
-              "cpu_us_per_op": 427.75,
-              "instr_per_op": 3357454,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0208
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1309.1,
-              "us_per_op": 763.88,
-              "cpu_us_per_op": 367.62,
-              "instr_per_op": 2709602,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0184
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1578.2,
-              "us_per_op": 633.62,
-              "cpu_us_per_op": 176.0,
-              "instr_per_op": 728467,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1112
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1927.0,
-              "us_per_op": 518.95,
-              "cpu_us_per_op": 127.23,
-              "instr_per_op": 604327,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0958
-            },
-            "K_delete": {
-              "ops_per_sec": 1048.7,
-              "us_per_op": 953.57,
-              "cpu_us_per_op": 221.37,
-              "instr_per_op": 888033,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1731
-            }
-          },
-          "geomean_ops_per_sec": 2066.2
-        },
-        "wide": {
-          "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1313.3,
-              "us_per_op": 761.43,
-              "cpu_us_per_op": 282.62,
-              "instr_per_op": 2279747,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1468
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 1629.4,
-              "us_per_op": 613.71,
-              "cpu_us_per_op": 270.59,
-              "instr_per_op": 2283901,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1917
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 12029.7,
-              "us_per_op": 83.13,
-              "cpu_us_per_op": 67.23,
-              "instr_per_op": 1076540,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.2501
-            },
-            "D_filter_large": {
-              "ops_per_sec": 396.4,
-              "us_per_op": 2523.02,
-              "cpu_us_per_op": 1826.38,
-              "instr_per_op": 23279910,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0631
-            },
-            "E_filter_small": {
-              "ops_per_sec": 784.2,
-              "us_per_op": 1275.17,
-              "cpu_us_per_op": 523.19,
-              "instr_per_op": 4502909,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0971
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1651.8,
-              "us_per_op": 605.39,
-              "cpu_us_per_op": 270.2,
-              "instr_per_op": 2018030,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1828
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 382.4,
-              "us_per_op": 2614.97,
-              "cpu_us_per_op": 1172.0,
-              "instr_per_op": 13465594,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0624
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 397.3,
-              "us_per_op": 2517.09,
-              "cpu_us_per_op": 936.12,
-              "instr_per_op": 9272444,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0608
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1164.3,
-              "us_per_op": 858.86,
-              "cpu_us_per_op": 274.47,
-              "instr_per_op": 1686341,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1573
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1693.6,
-              "us_per_op": 590.45,
-              "cpu_us_per_op": 136.37,
-              "instr_per_op": 604430,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1054
-            },
-            "K_delete": {
-              "ops_per_sec": 1162.8,
-              "us_per_op": 860.02,
-              "cpu_us_per_op": 207.95,
-              "instr_per_op": 901702,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1616
-            }
-          },
-          "geomean_ops_per_sec": 1148.9
+          "geomean_rows_per_sec": 69898.9
         }
       }
     },
@@ -1658,320 +182,64 @@
       "name": "tortoise",
       "label": "Tortoise ORM",
       "driver": "asyncpg",
+      "is_async": true,
+      "source": "upstream",
       "version": "1.1.9",
-      "overall_geomean_ops_per_sec": 1391.5,
-      "models": {
-        "simple": {
+      "overall_geomean_rows_per_sec": 28900.7,
+      "family_geomean_rows_per_sec": {
+        "writes": 12770.9,
+        "reads": 29260.7,
+        "projections": 276772.4,
+        "mutations": 14324.4
+      },
+      "tests": {
+        "test_1": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1233.0,
-              "us_per_op": 811.04,
-              "cpu_us_per_op": 163.61,
-              "instr_per_op": 688406,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1585
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3126.9,
-              "us_per_op": 319.81,
-              "cpu_us_per_op": 80.03,
-              "instr_per_op": 379381,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0938
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 49174.7,
-              "us_per_op": 20.34,
-              "cpu_us_per_op": 9.5,
-              "instr_per_op": 120403,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0611
-            },
-            "D_filter_large": {
-              "ops_per_sec": 558.6,
-              "us_per_op": 1790.09,
-              "cpu_us_per_op": 1058.25,
-              "instr_per_op": 12982999,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0429
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1063.1,
-              "us_per_op": 940.6,
-              "cpu_us_per_op": 320.88,
-              "instr_per_op": 2403994,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0753
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1415.2,
-              "us_per_op": 706.59,
-              "cpu_us_per_op": 227.68,
-              "instr_per_op": 1169632,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2201
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 926.2,
-              "us_per_op": 1079.67,
-              "cpu_us_per_op": 532.88,
-              "instr_per_op": 5890390,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0267
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 730.5,
-              "us_per_op": 1368.94,
-              "cpu_us_per_op": 642.5,
-              "instr_per_op": 6179404,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.034
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1041.6,
-              "us_per_op": 960.1,
-              "cpu_us_per_op": 248.32,
-              "instr_per_op": 1287972,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.174
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1177.8,
-              "us_per_op": 849.07,
-              "cpu_us_per_op": 206.88,
-              "instr_per_op": 1078805,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1542
-            },
-            "K_delete": {
-              "ops_per_sec": 1217.9,
-              "us_per_op": 821.09,
-              "cpu_us_per_op": 191.62,
-              "instr_per_op": 944870,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1481
-            }
+            "A": 5835.73,
+            "B": 15766.4,
+            "C": 65066.3,
+            "D": 225277.36,
+            "E": 43553.02,
+            "F": 5657.03,
+            "G": 526252.68,
+            "H": 477631.38,
+            "I": 15289.74,
+            "J": 16436.89,
+            "K": 17051.24
           },
-          "geomean_ops_per_sec": 1587.2
+          "geomean_rows_per_sec": 39427.3
         },
-        "relations": {
+        "test_2": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1336.6,
-              "us_per_op": 748.17,
-              "cpu_us_per_op": 154.55,
-              "instr_per_op": 704066,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1511
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3002.1,
-              "us_per_op": 333.1,
-              "cpu_us_per_op": 84.68,
-              "instr_per_op": 393900,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1018
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 45070.7,
-              "us_per_op": 22.19,
-              "cpu_us_per_op": 9.93,
-              "instr_per_op": 131785,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0666
-            },
-            "D_filter_large": {
-              "ops_per_sec": 548.3,
-              "us_per_op": 1823.76,
-              "cpu_us_per_op": 1126.62,
-              "instr_per_op": 13766197,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0445
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1027.6,
-              "us_per_op": 973.1,
-              "cpu_us_per_op": 324.5,
-              "instr_per_op": 2481783,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.078
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1413.9,
-              "us_per_op": 707.28,
-              "cpu_us_per_op": 214.43,
-              "instr_per_op": 1179182,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2106
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 765.4,
-              "us_per_op": 1306.43,
-              "cpu_us_per_op": 643.75,
-              "instr_per_op": 6179990,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.032
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 672.8,
-              "us_per_op": 1486.35,
-              "cpu_us_per_op": 664.25,
-              "instr_per_op": 6561586,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0341
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1229.1,
-              "us_per_op": 813.6,
-              "cpu_us_per_op": 212.18,
-              "instr_per_op": 1362088,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1461
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1190.3,
-              "us_per_op": 840.11,
-              "cpu_us_per_op": 198.12,
-              "instr_per_op": 1078321,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1512
-            },
-            "K_delete": {
-              "ops_per_sec": 1210.3,
-              "us_per_op": 826.27,
-              "cpu_us_per_op": 181.5,
-              "instr_per_op": 945282,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1579
-            }
+            "A": 5718.8,
+            "B": 14880.7,
+            "C": 55670.2,
+            "D": 218351.74,
+            "E": 45742.48,
+            "F": 5518.75,
+            "G": 502715.23,
+            "H": 438067.24,
+            "I": 14672.55,
+            "J": 15694.4,
+            "K": 10742.73
           },
-          "geomean_ops_per_sec": 1558.1
+          "geomean_rows_per_sec": 36255.4
         },
-        "wide": {
+        "test_3": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1170.0,
-              "us_per_op": 854.71,
-              "cpu_us_per_op": 215.02,
-              "instr_per_op": 1218976,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1692
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2581.4,
-              "us_per_op": 387.39,
-              "cpu_us_per_op": 129.83,
-              "instr_per_op": 909814,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1152
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 16574.2,
-              "us_per_op": 60.33,
-              "cpu_us_per_op": 41.95,
-              "instr_per_op": 607115,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.1811
-            },
-            "D_filter_large": {
-              "ops_per_sec": 238.9,
-              "us_per_op": 4185.69,
-              "cpu_us_per_op": 3374.12,
-              "instr_per_op": 47599120,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1002
-            },
-            "E_filter_small": {
-              "ops_per_sec": 741.0,
-              "us_per_op": 1349.53,
-              "cpu_us_per_op": 566.81,
-              "instr_per_op": 6093814,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1054
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1252.2,
-              "us_per_op": 798.58,
-              "cpu_us_per_op": 253.64,
-              "instr_per_op": 1603941,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2556
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 425.0,
-              "us_per_op": 2352.94,
-              "cpu_us_per_op": 1686.12,
-              "instr_per_op": 23008405,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0572
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 372.6,
-              "us_per_op": 2683.92,
-              "cpu_us_per_op": 1955.75,
-              "instr_per_op": 24615941,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.064
-            },
-            "I_update_whole": {
-              "ops_per_sec": 896.5,
-              "us_per_op": 1115.51,
-              "cpu_us_per_op": 423.32,
-              "instr_per_op": 4129765,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1986
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1302.7,
-              "us_per_op": 767.61,
-              "cpu_us_per_op": 188.02,
-              "instr_per_op": 1077359,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1411
-            },
-            "K_delete": {
-              "ops_per_sec": 1252.3,
-              "us_per_op": 798.52,
-              "cpu_us_per_op": 183.18,
-              "instr_per_op": 945460,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1425
-            }
+            "A": 4086.0,
+            "B": 5644.58,
+            "C": 13814.23,
+            "D": 50942.01,
+            "E": 26296.99,
+            "F": 3836.52,
+            "G": 93586.93,
+            "H": 86770.39,
+            "I": 11383.15,
+            "J": 13599.32,
+            "K": 15472.84
           },
-          "geomean_ops_per_sec": 1089.6
+          "geomean_rows_per_sec": 16887.1
         }
       }
     },
@@ -1979,320 +247,129 @@
       "name": "piccolo",
       "label": "Piccolo ORM",
       "driver": "asyncpg",
+      "is_async": true,
+      "source": "upstream",
       "version": "1.39.0",
-      "overall_geomean_ops_per_sec": 1155.8,
-      "models": {
-        "simple": {
+      "overall_geomean_rows_per_sec": 26609.9,
+      "family_geomean_rows_per_sec": {
+        "writes": 9778.7,
+        "reads": 26170.3,
+        "projections": 446423.7,
+        "mutations": 11234.9
+      },
+      "tests": {
+        "test_1": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1285.3,
-              "us_per_op": 778.05,
-              "cpu_us_per_op": 178.65,
-              "instr_per_op": 894187,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1543
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2797.5,
-              "us_per_op": 357.47,
-              "cpu_us_per_op": 99.5,
-              "instr_per_op": 575747,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1031
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 39304.7,
-              "us_per_op": 25.44,
-              "cpu_us_per_op": 16.69,
-              "instr_per_op": 258403,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0757
-            },
-            "D_filter_large": {
-              "ops_per_sec": 598.5,
-              "us_per_op": 1670.73,
-              "cpu_us_per_op": 908.5,
-              "instr_per_op": 11660381,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0397
-            },
-            "E_filter_small": {
-              "ops_per_sec": 752.8,
-              "us_per_op": 1328.29,
-              "cpu_us_per_op": 440.38,
-              "instr_per_op": 2210199,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1059
-            },
-            "F_get_pk": {
-              "ops_per_sec": 973.1,
-              "us_per_op": 1027.59,
-              "cpu_us_per_op": 333.72,
-              "instr_per_op": 1154388,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.3144
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 716.8,
-              "us_per_op": 1395.15,
-              "cpu_us_per_op": 584.0,
-              "instr_per_op": 4046877,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0336
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 659.7,
-              "us_per_op": 1515.94,
-              "cpu_us_per_op": 605.62,
-              "instr_per_op": 4366690,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0366
-            },
-            "I_update_whole": {
-              "ops_per_sec": 912.7,
-              "us_per_op": 1095.69,
-              "cpu_us_per_op": 288.32,
-              "instr_per_op": 884350,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1968
-            },
-            "J_update_partial": {
-              "ops_per_sec": 923.9,
-              "us_per_op": 1082.36,
-              "cpu_us_per_op": 255.12,
-              "instr_per_op": 760838,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1942
-            },
-            "K_delete": {
-              "ops_per_sec": 973.1,
-              "us_per_op": 1027.68,
-              "cpu_us_per_op": 243.83,
-              "instr_per_op": 706118,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1913
-            }
+            "A": 5351.32,
+            "B": 14170.33,
+            "C": 42986.32,
+            "D": 272171.24,
+            "E": 35970.35,
+            "F": 5503.14,
+            "G": 753996.03,
+            "H": 677123.16,
+            "I": 13266.54,
+            "J": 13605.63,
+            "K": 15192.75
           },
-          "geomean_ops_per_sec": 1335.2
+          "geomean_rows_per_sec": 38104.3
         },
-        "relations": {
+        "test_2": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 935.5,
-              "us_per_op": 1068.93,
-              "cpu_us_per_op": 288.79,
-              "instr_per_op": 990761,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2154
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 2152.7,
-              "us_per_op": 464.54,
-              "cpu_us_per_op": 149.13,
-              "instr_per_op": 656075,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1395
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 21057.9,
-              "us_per_op": 47.49,
-              "cpu_us_per_op": 23.36,
-              "instr_per_op": 344243,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.1406
-            },
-            "D_filter_large": {
-              "ops_per_sec": 407.8,
-              "us_per_op": 2452.22,
-              "cpu_us_per_op": 1408.12,
-              "instr_per_op": 15610490,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0626
-            },
-            "E_filter_small": {
-              "ops_per_sec": 766.9,
-              "us_per_op": 1303.9,
-              "cpu_us_per_op": 474.65,
-              "instr_per_op": 2769585,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1044
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1344.8,
-              "us_per_op": 743.6,
-              "cpu_us_per_op": 251.81,
-              "instr_per_op": 1340510,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2198
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 968.4,
-              "us_per_op": 1032.66,
-              "cpu_us_per_op": 479.88,
-              "instr_per_op": 4376325,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0257
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 908.1,
-              "us_per_op": 1101.21,
-              "cpu_us_per_op": 513.25,
-              "instr_per_op": 4715905,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0259
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1518.6,
-              "us_per_op": 658.51,
-              "cpu_us_per_op": 173.13,
-              "instr_per_op": 917302,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1187
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1124.1,
-              "us_per_op": 889.58,
-              "cpu_us_per_op": 200.05,
-              "instr_per_op": 742643,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1521
-            },
-            "K_delete": {
-              "ops_per_sec": 1180.8,
-              "us_per_op": 846.86,
-              "cpu_us_per_op": 167.23,
-              "instr_per_op": 680137,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.149
-            }
+            "A": 5075.67,
+            "B": 11546.67,
+            "C": 22243.4,
+            "D": 209530.81,
+            "E": 36555.98,
+            "F": 5196.73,
+            "G": 704108.51,
+            "H": 652742.23,
+            "I": 12619.51,
+            "J": 12959.01,
+            "K": 10443.29
           },
-          "geomean_ops_per_sec": 1368.8
+          "geomean_rows_per_sec": 32358.8
         },
-        "wide": {
+        "test_3": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1046.0,
-              "us_per_op": 956.06,
-              "cpu_us_per_op": 296.36,
-              "instr_per_op": 2376231,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1915
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 1981.0,
-              "us_per_op": 504.8,
-              "cpu_us_per_op": 204.11,
-              "instr_per_op": 2055944,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1517
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 5623.5,
-              "us_per_op": 177.82,
-              "cpu_us_per_op": 117.88,
-              "instr_per_op": 1905687,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.5337
-            },
-            "D_filter_large": {
-              "ops_per_sec": 167.3,
-              "us_per_op": 5976.45,
-              "cpu_us_per_op": 4996.25,
-              "instr_per_op": 76813554,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1428
-            },
-            "E_filter_small": {
-              "ops_per_sec": 524.6,
-              "us_per_op": 1906.08,
-              "cpu_us_per_op": 789.5,
-              "instr_per_op": 9744190,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1406
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1116.6,
-              "us_per_op": 895.59,
-              "cpu_us_per_op": 333.26,
-              "instr_per_op": 2655746,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2686
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 319.2,
-              "us_per_op": 3132.7,
-              "cpu_us_per_op": 1347.75,
-              "instr_per_op": 16564832,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0743
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 277.8,
-              "us_per_op": 3599.14,
-              "cpu_us_per_op": 1458.25,
-              "instr_per_op": 17558067,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0827
-            },
-            "I_update_whole": {
-              "ops_per_sec": 860.3,
-              "us_per_op": 1162.37,
-              "cpu_us_per_op": 345.85,
-              "instr_per_op": 2889467,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.2279
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1316.1,
-              "us_per_op": 759.8,
-              "cpu_us_per_op": 154.12,
-              "instr_per_op": 732211,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1366
-            },
-            "K_delete": {
-              "ops_per_sec": 1364.2,
-              "us_per_op": 733.02,
-              "cpu_us_per_op": 146.02,
-              "instr_per_op": 676310,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1338
-            }
+            "A": 3893.9,
+            "B": 6117.18,
+            "C": 8077.15,
+            "D": 42555.24,
+            "E": 17901.73,
+            "F": 3524.55,
+            "G": 189523.09,
+            "H": 177993.24,
+            "I": 6013.39,
+            "J": 6424.99,
+            "K": 15760.95
           },
-          "geomean_ops_per_sec": 844.8
+          "geomean_rows_per_sec": 15281.4
+        }
+      }
+    },
+    "django": {
+      "name": "django",
+      "label": "Django ORM",
+      "driver": "psycopg3",
+      "is_async": false,
+      "source": "upstream",
+      "version": "6.1.3",
+      "overall_geomean_rows_per_sec": 9462.9,
+      "family_geomean_rows_per_sec": {
+        "writes": 3831.2,
+        "reads": 14541.6,
+        "projections": 195944.4,
+        "mutations": 2017.1
+      },
+      "tests": {
+        "test_1": {
+          "ops": {
+            "A": 1906.58,
+            "B": 2524.78,
+            "C": 25081.65,
+            "D": 159249.95,
+            "E": 18642.65,
+            "F": 2240.49,
+            "G": 310758.24,
+            "H": 309463.56,
+            "I": 2490.04,
+            "J": 2463.5,
+            "K": 2734.47
+          },
+          "geomean_rows_per_sec": 12622.1
+        },
+        "test_2": {
+          "ops": {
+            "A": 1990.76,
+            "B": 2572.1,
+            "C": 20078.72,
+            "D": 142134.35,
+            "E": 20152.89,
+            "F": 2030.07,
+            "G": 273309.25,
+            "H": 356193.07,
+            "I": 2237.81,
+            "J": 2506.7,
+            "K": 689.56
+          },
+          "geomean_rows_per_sec": 10765.6
+        },
+        "test_3": {
+          "ops": {
+            "A": 1037.03,
+            "B": 1550.58,
+            "C": 8909.8,
+            "D": 52308.36,
+            "E": 10668.51,
+            "F": 1347.01,
+            "G": 69999.72,
+            "H": 86363.27,
+            "I": 1318.57,
+            "J": 2228.5,
+            "K": 2899.16
+          },
+          "geomean_rows_per_sec": 6236.1
         }
       }
     },
@@ -2300,641 +377,194 @@
       "name": "peewee",
       "label": "Peewee",
       "driver": "psycopg3",
+      "is_async": false,
+      "source": "upstream",
       "version": "4.5.3",
-      "overall_geomean_ops_per_sec": 1912.6,
-      "models": {
-        "simple": {
+      "overall_geomean_rows_per_sec": 13316.9,
+      "family_geomean_rows_per_sec": {
+        "writes": 5708.1,
+        "reads": 18352.0,
+        "projections": 240763.7,
+        "mutations": 3272.8
+      },
+      "tests": {
+        "test_1": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2191.7,
-              "us_per_op": 456.26,
-              "cpu_us_per_op": 112.85,
-              "instr_per_op": 650092,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0938
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3171.7,
-              "us_per_op": 315.29,
-              "cpu_us_per_op": 113.5,
-              "instr_per_op": 655103,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0938
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 53262.4,
-              "us_per_op": 18.77,
-              "cpu_us_per_op": 10.69,
-              "instr_per_op": 158660,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0562
-            },
-            "D_filter_large": {
-              "ops_per_sec": 910.1,
-              "us_per_op": 1098.82,
-              "cpu_us_per_op": 709.62,
-              "instr_per_op": 8747265,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0264
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1994.0,
-              "us_per_op": 501.51,
-              "cpu_us_per_op": 207.12,
-              "instr_per_op": 1703952,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0418
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2365.8,
-              "us_per_op": 422.69,
-              "cpu_us_per_op": 135.01,
-              "instr_per_op": 881983,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1268
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1235.1,
-              "us_per_op": 809.66,
-              "cpu_us_per_op": 436.75,
-              "instr_per_op": 4602838,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0195
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1289.2,
-              "us_per_op": 775.7,
-              "cpu_us_per_op": 429.38,
-              "instr_per_op": 4556532,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0187
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2196.3,
-              "us_per_op": 455.32,
-              "cpu_us_per_op": 96.83,
-              "instr_per_op": 575662,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0819
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2406.6,
-              "us_per_op": 415.53,
-              "cpu_us_per_op": 78.28,
-              "instr_per_op": 439010,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0757
-            },
-            "K_delete": {
-              "ops_per_sec": 2093.9,
-              "us_per_op": 477.57,
-              "cpu_us_per_op": 85.05,
-              "instr_per_op": 356006,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0828
-            }
+            "A": 2214.2,
+            "B": 3402.11,
+            "C": 50463.86,
+            "D": 278817.89,
+            "E": 33419.82,
+            "F": 3028.5,
+            "G": 450553.11,
+            "H": 450045.49,
+            "I": 3138.64,
+            "J": 3460.94,
+            "K": 3685.03
           },
-          "geomean_ops_per_sec": 2536.9
+          "geomean_rows_per_sec": 18503.8
         },
-        "relations": {
+        "test_2": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2233.3,
-              "us_per_op": 447.78,
-              "cpu_us_per_op": 123.68,
-              "instr_per_op": 724832,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0898
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3118.0,
-              "us_per_op": 320.71,
-              "cpu_us_per_op": 118.72,
-              "instr_per_op": 726322,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0965
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 44033.1,
-              "us_per_op": 22.71,
-              "cpu_us_per_op": 13.16,
-              "instr_per_op": 200271,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0681
-            },
-            "D_filter_large": {
-              "ops_per_sec": 807.9,
-              "us_per_op": 1237.76,
-              "cpu_us_per_op": 899.12,
-              "instr_per_op": 10714021,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.03
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1856.6,
-              "us_per_op": 538.62,
-              "cpu_us_per_op": 234.96,
-              "instr_per_op": 1959517,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0429
-            },
-            "F_get_pk": {
-              "ops_per_sec": 2458.2,
-              "us_per_op": 406.81,
-              "cpu_us_per_op": 141.72,
-              "instr_per_op": 965666,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1193
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1166.0,
-              "us_per_op": 857.61,
-              "cpu_us_per_op": 493.62,
-              "instr_per_op": 5346086,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0202
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1179.4,
-              "us_per_op": 847.87,
-              "cpu_us_per_op": 487.88,
-              "instr_per_op": 5304108,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0205
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2409.5,
-              "us_per_op": 415.02,
-              "cpu_us_per_op": 97.65,
-              "instr_per_op": 637285,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.076
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2134.1,
-              "us_per_op": 468.58,
-              "cpu_us_per_op": 88.77,
-              "instr_per_op": 438432,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0862
-            },
-            "K_delete": {
-              "ops_per_sec": 2238.2,
-              "us_per_op": 446.78,
-              "cpu_us_per_op": 71.93,
-              "instr_per_op": 353864,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.08
-            }
+            "A": 2225.4,
+            "B": 3358.92,
+            "C": 44214.33,
+            "D": 223608.76,
+            "E": 30133.36,
+            "F": 2974.01,
+            "G": 424155.49,
+            "H": 429694.37,
+            "I": 3382.02,
+            "J": 3435.14,
+            "K": 3670.23
           },
-          "geomean_ops_per_sec": 2435.6
+          "geomean_rows_per_sec": 17640.2
         },
-        "wide": {
+        "test_3": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 1584.6,
-              "us_per_op": 631.07,
-              "cpu_us_per_op": 259.52,
-              "instr_per_op": 2485460,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1292
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 1962.5,
-              "us_per_op": 509.56,
-              "cpu_us_per_op": 254.64,
-              "instr_per_op": 2484865,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.1538
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 6877.9,
-              "us_per_op": 145.39,
-              "cpu_us_per_op": 97.05,
-              "instr_per_op": 1510870,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.4383
-            },
-            "D_filter_large": {
-              "ops_per_sec": 259.8,
-              "us_per_op": 3849.43,
-              "cpu_us_per_op": 3148.62,
-              "instr_per_op": 44715418,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0943
-            },
-            "E_filter_small": {
-              "ops_per_sec": 1048.3,
-              "us_per_op": 953.96,
-              "cpu_us_per_op": 583.73,
-              "instr_per_op": 7237957,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0745
-            },
-            "F_get_pk": {
-              "ops_per_sec": 1669.6,
-              "us_per_op": 598.96,
-              "cpu_us_per_op": 300.6,
-              "instr_per_op": 3248931,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1837
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 285.5,
-              "us_per_op": 3502.65,
-              "cpu_us_per_op": 1579.38,
-              "instr_per_op": 19565932,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.081
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 272.0,
-              "us_per_op": 3676.85,
-              "cpu_us_per_op": 1465.62,
-              "instr_per_op": 17771750,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0884
-            },
-            "I_update_whole": {
-              "ops_per_sec": 1196.6,
-              "us_per_op": 835.68,
-              "cpu_us_per_op": 274.25,
-              "instr_per_op": 2463775,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1536
-            },
-            "J_update_partial": {
-              "ops_per_sec": 1800.5,
-              "us_per_op": 555.41,
-              "cpu_us_per_op": 102.93,
-              "instr_per_op": 440594,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.1002
-            },
-            "K_delete": {
-              "ops_per_sec": 2409.8,
-              "us_per_op": 414.97,
-              "cpu_us_per_op": 72.08,
-              "instr_per_op": 355858,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0747
-            }
+            "A": 1753.25,
+            "B": 2553.03,
+            "C": 11439.0,
+            "D": 43168.26,
+            "E": 9516.63,
+            "F": 1016.4,
+            "G": 71915.55,
+            "H": 73288.51,
+            "I": 1854.15,
+            "J": 3301.78,
+            "K": 4122.35
           },
-          "geomean_ops_per_sec": 1132.3
+          "geomean_rows_per_sec": 7235.1
         }
       }
     },
-    "asyncpg": {
-      "name": "asyncpg",
-      "label": "asyncpg (raw floor)",
+    "sqlalchemy_async": {
+      "name": "sqlalchemy_async",
+      "label": "SQLAlchemy 2 (async)",
       "driver": "asyncpg",
-      "version": "0.32.0",
-      "overall_geomean_ops_per_sec": 2975.8,
-      "models": {
-        "simple": {
+      "is_async": true,
+      "source": "upstream",
+      "version": "2.1.9",
+      "overall_geomean_rows_per_sec": 17991.8,
+      "family_geomean_rows_per_sec": {
+        "writes": 10249.5,
+        "reads": 34999.9,
+        "projections": 225195.7,
+        "mutations": 3011.6
+      },
+      "tests": {
+        "test_1": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2522.5,
-              "us_per_op": 396.44,
-              "cpu_us_per_op": 53.42,
-              "instr_per_op": 188732,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0783
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 4404.3,
-              "us_per_op": 227.05,
-              "cpu_us_per_op": 49.35,
-              "instr_per_op": 195646,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0699
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 89845.9,
-              "us_per_op": 11.13,
-              "cpu_us_per_op": 3.01,
-              "instr_per_op": 35407,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.034
-            },
-            "D_filter_large": {
-              "ops_per_sec": 1819.1,
-              "us_per_op": 549.71,
-              "cpu_us_per_op": 209.62,
-              "instr_per_op": 2080428,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0137
-            },
-            "E_filter_small": {
-              "ops_per_sec": 2848.9,
-              "us_per_op": 351.02,
-              "cpu_us_per_op": 69.62,
-              "instr_per_op": 356346,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0278
-            },
-            "F_get_pk": {
-              "ops_per_sec": 3973.9,
-              "us_per_op": 251.64,
-              "cpu_us_per_op": 47.35,
-              "instr_per_op": 178475,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0752
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1863.3,
-              "us_per_op": 536.68,
-              "cpu_us_per_op": 255.5,
-              "instr_per_op": 3217342,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.013
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1974.9,
-              "us_per_op": 506.35,
-              "cpu_us_per_op": 219.25,
-              "instr_per_op": 2309035,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0127
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2475.5,
-              "us_per_op": 403.96,
-              "cpu_us_per_op": 49.4,
-              "instr_per_op": 186118,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0724
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2455.0,
-              "us_per_op": 407.33,
-              "cpu_us_per_op": 45.87,
-              "instr_per_op": 166712,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0728
-            },
-            "K_delete": {
-              "ops_per_sec": 2750.4,
-              "us_per_op": 363.59,
-              "cpu_us_per_op": 41.67,
-              "instr_per_op": 162370,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0667
-            }
+            "A": 3201.01,
+            "B": 24322.14,
+            "C": 28663.13,
+            "D": 197616.77,
+            "E": 46279.61,
+            "F": 7357.18,
+            "G": 209519.3,
+            "H": 608072.84,
+            "I": 3556.95,
+            "J": 3787.06,
+            "K": 3838.62
           },
-          "geomean_ops_per_sec": 3586.9
+          "geomean_rows_per_sec": 23078.4
         },
-        "relations": {
+        "test_2": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2541.3,
-              "us_per_op": 393.5,
-              "cpu_us_per_op": 50.12,
-              "instr_per_op": 188118,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0789
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3973.6,
-              "us_per_op": 251.66,
-              "cpu_us_per_op": 52.73,
-              "instr_per_op": 197601,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0776
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 73591.6,
-              "us_per_op": 13.59,
-              "cpu_us_per_op": 3.19,
-              "instr_per_op": 35724,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.0412
-            },
-            "D_filter_large": {
-              "ops_per_sec": 2005.6,
-              "us_per_op": 498.61,
-              "cpu_us_per_op": 211.5,
-              "instr_per_op": 2142447,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0121
-            },
-            "E_filter_small": {
-              "ops_per_sec": 3166.4,
-              "us_per_op": 315.81,
-              "cpu_us_per_op": 67.73,
-              "instr_per_op": 359382,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0279
-            },
-            "F_get_pk": {
-              "ops_per_sec": 3464.5,
-              "us_per_op": 288.64,
-              "cpu_us_per_op": 49.77,
-              "instr_per_op": 175984,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0866
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 1657.2,
-              "us_per_op": 603.43,
-              "cpu_us_per_op": 263.5,
-              "instr_per_op": 3402270,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0146
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 1744.8,
-              "us_per_op": 573.12,
-              "cpu_us_per_op": 225.75,
-              "instr_per_op": 2353772,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0137
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2327.4,
-              "us_per_op": 429.66,
-              "cpu_us_per_op": 54.95,
-              "instr_per_op": 186052,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0745
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2772.8,
-              "us_per_op": 360.65,
-              "cpu_us_per_op": 44.57,
-              "instr_per_op": 166533,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0647
-            },
-            "K_delete": {
-              "ops_per_sec": 2642.2,
-              "us_per_op": 378.47,
-              "cpu_us_per_op": 45.58,
-              "instr_per_op": 162795,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0688
-            }
+            "A": 2834.35,
+            "B": 19622.02,
+            "C": 20778.69,
+            "D": 198461.13,
+            "E": 47562.9,
+            "F": 6795.28,
+            "G": 205518.85,
+            "H": 629999.25,
+            "I": 3037.63,
+            "J": 3288.76,
+            "K": 1250.52
           },
-          "geomean_ops_per_sec": 3443.1
+          "geomean_rows_per_sec": 19049.9
         },
-        "wide": {
+        "test_3": {
           "ops": {
-            "A_insert_single": {
-              "ops_per_sec": 2386.5,
-              "us_per_op": 419.02,
-              "cpu_us_per_op": 69.5,
-              "instr_per_op": 384424,
-              "iters": 198,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0831
-            },
-            "B_insert_batch": {
-              "ops_per_sec": 3152.4,
-              "us_per_op": 317.22,
-              "cpu_us_per_op": 70.63,
-              "instr_per_op": 392300,
-              "iters": 6,
-              "rows_per_iter": 50,
-              "elapsed_s": 0.0947
-            },
-            "C_insert_bulk": {
-              "ops_per_sec": 7116.3,
-              "us_per_op": 140.52,
-              "cpu_us_per_op": 118.39,
-              "instr_per_op": 2038137,
-              "iters": 6,
-              "rows_per_iter": 500,
-              "elapsed_s": 0.4309
-            },
-            "D_filter_large": {
-              "ops_per_sec": 916.9,
-              "us_per_op": 1090.59,
-              "cpu_us_per_op": 683.38,
-              "instr_per_op": 8313681,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0257
-            },
-            "E_filter_small": {
-              "ops_per_sec": 2120.7,
-              "us_per_op": 471.53,
-              "cpu_us_per_op": 116.54,
-              "instr_per_op": 954950,
-              "iters": 78,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0364
-            },
-            "F_get_pk": {
-              "ops_per_sec": 3589.6,
-              "us_per_op": 278.58,
-              "cpu_us_per_op": 55.31,
-              "instr_per_op": 217347,
-              "iters": 300,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0813
-            },
-            "G_filter_dicts": {
-              "ops_per_sec": 733.0,
-              "us_per_op": 1364.31,
-              "cpu_us_per_op": 1032.5,
-              "instr_per_op": 14425587,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0323
-            },
-            "H_filter_tuples": {
-              "ops_per_sec": 909.1,
-              "us_per_op": 1099.94,
-              "cpu_us_per_op": 715.5,
-              "instr_per_op": 9009071,
-              "iters": 24,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0267
-            },
-            "I_update_whole": {
-              "ops_per_sec": 2424.8,
-              "us_per_op": 412.4,
-              "cpu_us_per_op": 69.9,
-              "instr_per_op": 385029,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0824
-            },
-            "J_update_partial": {
-              "ops_per_sec": 2763.1,
-              "us_per_op": 361.92,
-              "cpu_us_per_op": 43.87,
-              "instr_per_op": 166727,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0658
-            },
-            "K_delete": {
-              "ops_per_sec": 2501.5,
-              "us_per_op": 399.77,
-              "cpu_us_per_op": 44.65,
-              "instr_per_op": 162692,
-              "iters": 180,
-              "rows_per_iter": 1,
-              "elapsed_s": 0.0751
-            }
+            "A": 2896.43,
+            "B": 11486.62,
+            "C": 14548.65,
+            "D": 72464.26,
+            "E": 35662.68,
+            "F": 7066.19,
+            "G": 64180.55,
+            "H": 123192.79,
+            "I": 2995.42,
+            "J": 3289.03,
+            "K": 3202.17
           },
-          "geomean_ops_per_sec": 2133.7
+          "geomean_rows_per_sec": 13247.2
+        }
+      }
+    },
+    "sqlmodel": {
+      "name": "sqlmodel",
+      "label": "SQLModel",
+      "driver": "asyncpg",
+      "is_async": true,
+      "source": "upstream",
+      "version": "0.0.50",
+      "overall_geomean_rows_per_sec": 14650.7,
+      "family_geomean_rows_per_sec": {
+        "writes": 5305.9,
+        "reads": 32059.9,
+        "projections": 181911.9,
+        "mutations": 3447.7
+      },
+      "tests": {
+        "test_1": {
+          "ops": {
+            "A": 2217.18,
+            "B": 10585.93,
+            "C": 11182.93,
+            "D": 171699.5,
+            "E": 43910.03,
+            "F": 7899.27,
+            "G": 152593.95,
+            "H": 634583.98,
+            "I": 3476.65,
+            "J": 3834.27,
+            "K": 3827.06
+          },
+          "geomean_rows_per_sec": 18303.0
+        },
+        "test_2": {
+          "ops": {
+            "A": 2306.44,
+            "B": 9900.89,
+            "C": 10538.64,
+            "D": 172751.55,
+            "E": 42857.07,
+            "F": 7285.52,
+            "G": 144164.71,
+            "H": 584064.58,
+            "I": 3471.74,
+            "J": 3954.47,
+            "K": 3270.23
+          },
+          "geomean_rows_per_sec": 17563.9
+        },
+        "test_3": {
+          "ops": {
+            "A": 2012.44,
+            "B": 4892.08,
+            "C": 5359.52,
+            "D": 61168.83,
+            "E": 29141.92,
+            "F": 6248.63,
+            "G": 44468.29,
+            "H": 99947.04,
+            "I": 2920.65,
+            "J": 3127.15,
+            "K": 3289.78
+          },
+          "geomean_rows_per_sec": 9782.2
         }
       }
     }
