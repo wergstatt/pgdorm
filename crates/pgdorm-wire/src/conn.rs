@@ -44,13 +44,20 @@ pub struct PgConn {
     initialized_temp_tables: HashSet<String>,
     /// Last PostgreSQL `ReadyForQuery` transaction status byte: `b'I'` idle, `b'T'` in tx, `b'E'` failed tx.
     pub(crate) tx_status: u8,
+    /// True from the moment bytes are flushed to PostgreSQL until the terminal `ReadyForQuery` arrives.
+    /// Guards against returning a desynchronized socket to the pool when an async task is cancelled.
+    pub(crate) in_flight: bool,
+    /// `(process_id, secret_key)` from `BackendKeyData` for out-of-band `CancelRequest`.
+    backend_key: Option<(i32, i32)>,
+    cancel_addr: String,
     pool_mode: PoolMode,
     prepared_statements: bool,
 }
 
 impl PgConn {
     pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
-        let stream = TcpStream::connect(config.addr()).await?;
+        let addr = config.addr();
+        let stream = TcpStream::connect(&addr).await?;
         stream.set_nodelay(true)?;
 
         let mut conn = Self {
@@ -64,6 +71,9 @@ impl PgConn {
             bytes_read_counter: 0,
             initialized_temp_tables: HashSet::new(),
             tx_status: b'I',
+            in_flight: false,
+            backend_key: None,
+            cancel_addr: addr,
             pool_mode: config.pool_mode,
             prepared_statements: config.prepared_statements,
         };
@@ -87,8 +97,22 @@ impl PgConn {
         self.tx_status
     }
 
-    pub const fn is_idle(&self) -> bool {
-        self.tx_status == b'I'
+    pub const fn is_in_flight(&self) -> bool {
+        self.in_flight
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.tx_status == b'I' && !self.in_flight && self.read_buf.is_empty()
+    }
+
+    pub(crate) fn mark_ready(&mut self, status: u8) {
+        self.tx_status = status;
+        self.in_flight = false;
+    }
+
+    pub(crate) fn cancel_info(&self) -> Option<(String, i32, i32)> {
+        self.backend_key
+            .map(|(pid, key)| (self.cancel_addr.clone(), pid, key))
     }
 
     pub fn is_temp_initialized(&self, key: &str) -> bool {
@@ -110,7 +134,7 @@ impl PgConn {
         // pgdorm relies on explicit schema qualification in compiled SQL instead.
         if self.pool_mode == PoolMode::Direct {
             if let Some(sp) = &config.search_path {
-                params.push(("options", format!("-c search_path=\"{sp}\",public")));
+                params.push(("options", format_search_path_option(sp)));
             }
         }
 
@@ -192,9 +216,12 @@ impl PgConn {
                         }
                     }
                 }
-                Message::BackendKeyData(_) | Message::NoticeResponse(_) => {}
+                Message::BackendKeyData(body) => {
+                    self.backend_key = Some((body.process_id(), body.secret_key()));
+                }
+                Message::NoticeResponse(_) => {}
                 Message::ReadyForQuery(rfq) => {
-                    self.tx_status = rfq.status();
+                    self.mark_ready(rfq.status());
                     break;
                 }
                 Message::ErrorResponse(err) => return Err(parse_pg_error(&err)),
@@ -218,7 +245,7 @@ impl PgConn {
         loop {
             match self.read_message().await? {
                 Message::ReadyForQuery(rfq) => {
-                    self.tx_status = rfq.status();
+                    self.mark_ready(rfq.status());
                     break;
                 }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
@@ -334,6 +361,9 @@ impl PgConn {
         // Track statements newly parsed earlier inside this same pipeline batch so duplicate
         // shapes in one pipeline reuse the same statement name cleanly without re-parsing!
         let mut batch_parsed: Vec<((u64, Vec<u32>), String)> = Vec::new();
+        // Queue all LRU eviction Close(S) messages at the front of the pipeline so a mid-pipeline
+        // error in user statements can never cause PostgreSQL to skip statement deallocation.
+        let mut stmt_buf = BytesMut::with_capacity(2048);
 
         for query in queries {
             let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
@@ -380,9 +410,9 @@ impl PgConn {
                     &stmt_name,
                     &query.sql,
                     param_oids.iter().copied(),
-                    &mut self.write_buf,
+                    &mut stmt_buf,
                 )?;
-                frontend::describe(b'S', &stmt_name, &mut self.write_buf)?;
+                frontend::describe(b'S', &stmt_name, &mut stmt_buf)?;
             }
 
             let param_formats = std::iter::repeat_n(1i16, query.params.len());
@@ -397,7 +427,7 @@ impl PgConn {
                         .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
                 },
                 result_formats,
-                &mut self.write_buf,
+                &mut stmt_buf,
             )
             .map_err(|e| match e {
                 frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
@@ -409,13 +439,13 @@ impl PgConn {
             // Sending Describe(Portal) in the same pipeline costs 0 RTTs and keeps RowDescription
             // OIDs exact for binary decoding.
             if !need_parse && self.pool_mode == PoolMode::Transaction {
-                frontend::describe(b'P', "", &mut self.write_buf)?;
+                frontend::describe(b'P', "", &mut stmt_buf)?;
             }
 
             // Always `max_rows = 0` so PG never disables parallel query workers!
-            frontend::execute("", 0, &mut self.write_buf)?;
+            frontend::execute("", 0, &mut stmt_buf)?;
             // Eagerly release portal memory
-            frontend::close(b'P', "", &mut self.write_buf)?;
+            frontend::close(b'P', "", &mut stmt_buf)?;
 
             pending.push(PendingStmt {
                 sql: query.sql.clone(),
@@ -429,6 +459,7 @@ impl PgConn {
             });
         }
 
+        self.write_buf.extend_from_slice(&stmt_buf);
         // Single Sync for the ENTIRE pipeline batch => 1 network round-trip!
         frontend::sync(&mut self.write_buf);
 
@@ -501,10 +532,26 @@ impl PgConn {
                     pg_err = Some(parse_pg_error(&err));
                 }
                 Message::ReadyForQuery(rfq) => {
-                    self.tx_status = rfq.status();
+                    self.mark_ready(rfq.status());
                     break;
                 }
                 _ => {}
+            }
+        }
+
+        // Commit statements that actually completed Parse+Describe on the backend before any error
+        // (prepared statements survive transaction rollback, so skipping them would leak past cap).
+        for p in &pending {
+            if p.need_parse && p.cacheable {
+                if let Some((_, cols)) = newly_described.iter().find(|(n, _)| n == &p.stmt_name) {
+                    self.stmt_cache.put(
+                        p.cache_key.clone(),
+                        PreparedEntry {
+                            name: p.stmt_name.clone(),
+                            columns: Arc::clone(cols),
+                        },
+                    );
+                }
             }
         }
 
@@ -553,19 +600,6 @@ impl PgConn {
                 });
             }
             return Err(err);
-        }
-
-        // Commit newly prepared statements into the LRU cache
-        for (p, res) in pending.iter().zip(results.iter()) {
-            if p.need_parse && p.cacheable {
-                self.stmt_cache.put(
-                    p.cache_key.clone(),
-                    PreparedEntry {
-                        name: p.stmt_name.clone(),
-                        columns: Arc::clone(&res.columns),
-                    },
-                );
-            }
         }
 
         if hooks.wants_event() {
@@ -639,7 +673,7 @@ impl PgConn {
         self.flush_write().await?;
         loop {
             if let Message::ReadyForQuery(rfq) = self.read_message().await? {
-                self.tx_status = rfq.status();
+                self.mark_ready(rfq.status());
                 break;
             }
         }
@@ -647,6 +681,7 @@ impl PgConn {
     }
 
     pub(crate) async fn flush_write(&mut self) -> Result<(), WireError> {
+        self.in_flight = true;
         self.stream.write_all(&self.write_buf).await?;
         Ok(())
     }
@@ -722,12 +757,43 @@ pub(crate) fn parse_command_tag_rows(tag: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// Parse PostgreSQL `ParameterStatus("server_version")` (e.g. `"18.3"`, `"19.0 (Alpine)"`)
-/// into PostgreSQL's `server_version_num` integer (e.g. `180_003`, `190_000`).
+/// Fire a best-effort out-of-band PostgreSQL `CancelRequest` on a short-lived socket so a
+/// cancelled query does not keep consuming server resources after the client drops its future.
+pub(crate) fn spawn_cancel_request(addr: String, process_id: i32, secret_key: i32) {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                if let Ok(mut stream) = TcpStream::connect(&addr).await {
+                    let mut buf = BytesMut::with_capacity(16);
+                    frontend::cancel_request(process_id, secret_key, &mut buf);
+                    let _ = stream.write_all(&buf).await;
+                    let _ = stream.shutdown().await;
+                }
+            })
+            .await;
+        });
+    }
+}
+
+fn format_search_path_option(search_path: &str) -> String {
+    let escaped = search_path.replace('\\', "\\\\").replace('"', "\"\"");
+    format!("-c search_path=\"{escaped}\",public")
+}
+
+/// Parse PostgreSQL `ParameterStatus("server_version")` (e.g. `"18.3"`, `"19.0 (Alpine)"`,
+/// `"19devel"`, `"19beta1"`, `"18rc1"`) into PostgreSQL's `server_version_num` integer.
 fn parse_server_version_num(raw: &str) -> Option<u32> {
     let token = raw.split_whitespace().next()?;
     let mut parts = token.split('.');
-    let major: u32 = parts.next()?.parse().ok()?;
+    let major_digits: String = parts
+        .next()?
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    if major_digits.is_empty() {
+        return None;
+    }
+    let major: u32 = major_digits.parse().ok()?;
     let minor: u32 = parts
         .next()
         .and_then(|p| {
@@ -740,7 +806,7 @@ fn parse_server_version_num(raw: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_server_version_num;
+    use super::{format_search_path_option, parse_server_version_num};
 
     #[test]
     fn parses_release_versions() {
@@ -749,10 +815,17 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "F21: pre-release server_version tokens not yet parsed"]
     fn parses_pre_release_versions() {
         assert_eq!(parse_server_version_num("19devel"), Some(190_000));
         assert_eq!(parse_server_version_num("19beta1"), Some(190_000));
         assert_eq!(parse_server_version_num("18rc1"), Some(180_000));
+    }
+
+    #[test]
+    fn escapes_search_path_quotes_and_backslashes() {
+        assert_eq!(
+            format_search_path_option(r#"my "weird"\schema"#),
+            r#"-c search_path="my ""weird""\\schema",public"#
+        );
     }
 }

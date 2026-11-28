@@ -304,9 +304,6 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
         )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F1: cancelling an in-flight query desynchronizes pooled connections"
-)
 async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
@@ -321,5 +318,32 @@ async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(
 
         rows = await pool.all(pg.select_expr(pg.lit(42).alias("answer")))
         assert rows == [(42,)]
+
+        # Same safety guarantee when cancellation happens inside an open transaction
+        with pytest.raises(TimeoutError):
+            async with pool.transaction() as tx:
+                await asyncio.wait_for(tx.all(slow), timeout=0.05)
+
+        rows_after_tx = await pool.all(pg.select_expr(pg.lit(99).alias("after_tx")))
+        assert rows_after_tx == [(99,)]
+    finally:
+        await pool.close()
+
+
+async def test_pool_acquire_timeout_prevents_nested_checkout_deadlock(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    pool = await pg.Pool.connect(
+        pg_info.dsn,
+        max_size=1,
+        search_path=pg_db.schema,
+        pool_mode=pg_info.pool_mode,
+        acquire_timeout=0.05,
+    )
+    try:
+        async with pool.transaction() as _tx:
+            with pytest.raises(TimeoutError):
+                await pool.all(pg.select_expr(pg.lit(1)))
     finally:
         await pool.close()

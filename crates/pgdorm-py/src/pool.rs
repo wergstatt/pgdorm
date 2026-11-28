@@ -1,6 +1,7 @@
 //! PyO3 async connection pool (`RustPool`), pinned transaction (`RustTx`), and row hydration.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
 use pgdorm_wire::{
@@ -29,7 +30,7 @@ pub struct PyPool {
 #[pymethods]
 impl PyPool {
     #[staticmethod]
-    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true))]
+    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true, acquire_timeout=Some(30.0)))]
     fn connect<'py>(
         py: Python<'py>,
         dsn: String,
@@ -37,6 +38,7 @@ impl PyPool {
         search_path: Option<String>,
         pool_mode: &str,
         prepared_statements: bool,
+        acquire_timeout: Option<f64>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let mode = match pool_mode {
             "direct" => PoolMode::Direct,
@@ -47,11 +49,21 @@ impl PyPool {
                 )));
             }
         };
+        let timeout_dur = match acquire_timeout {
+            None => None,
+            Some(secs) if secs.is_finite() && secs > 0.0 => Some(Duration::from_secs_f64(secs)),
+            Some(bad) => {
+                return Err(PyValueError::new_err(format!(
+                    "acquire_timeout must be a positive finite number or None, got {bad}"
+                )));
+            }
+        };
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let cfg = PgConfig::from_dsn(&dsn, search_path)
                 .map_err(wire_err_to_py)?
                 .with_pool_mode(mode)
-                .with_prepared_statements(prepared_statements);
+                .with_prepared_statements(prepared_statements)
+                .with_acquire_timeout(timeout_dur);
             let pool = PgPool::connect(cfg, max_size)
                 .await
                 .map_err(wire_err_to_py)?;

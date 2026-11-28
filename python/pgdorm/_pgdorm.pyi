@@ -358,6 +358,7 @@ class RustPool:
         search_path: str | None = None,
         pool_mode: str = "direct",
         prepared_statements: bool = True,
+        acquire_timeout: float | None = 30.0,
     ) -> Awaitable[RustPool]: ...
     @property
     def server_version_num(self) -> int: ...

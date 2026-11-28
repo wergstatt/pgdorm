@@ -351,7 +351,16 @@ impl PgTx {
         self.finished = true;
         self.pending_temp_inits.clear();
         if self.started {
-            if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
+            let is_in_flight = self
+                .conn
+                .as_mut()
+                .and_then(|g| g.conn_mut())
+                .is_some_and(|c| c.is_in_flight());
+            if is_in_flight {
+                if let Some(g) = self.conn.as_mut() {
+                    g.discard();
+                }
+            } else if let Some(c) = self.conn.as_mut().and_then(|g| g.conn_mut()) {
                 let res = c.execute_simple("ROLLBACK").await;
                 if res.is_err() {
                     if let Some(g) = self.conn.as_mut() {

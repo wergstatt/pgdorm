@@ -349,6 +349,7 @@ class ReadPool(_ReadExecutor):
         search_path: str | None = None,
         pool_mode: PoolMode = "direct",
         prepared_statements: bool = True,
+        acquire_timeout: float | None = 30.0,
         telemetry: TelemetryHook | None = None,
     ) -> Self:
         rust_pool = await RustPool.connect(
@@ -357,6 +358,7 @@ class ReadPool(_ReadExecutor):
             search_path=search_path,
             pool_mode=pool_mode,
             prepared_statements=prepared_statements,
+            acquire_timeout=acquire_timeout,
         )
         pool = cls(rust_pool, search_path=search_path, pool_mode=pool_mode, owns_pool=True)
         if telemetry is not None:
