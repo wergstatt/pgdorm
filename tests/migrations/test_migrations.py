@@ -3,7 +3,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, IntEnum
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -1256,3 +1256,71 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
         assert "mig_atomic_good" not in live.tables
     finally:
         await pg_db.drop_schema(other, cascade=True)
+
+
+async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_fk(
+    pg_db: TestDB,
+) -> None:
+    class ShapeKind(IntEnum):
+        CIRCLE = 1
+        SQUARE = 2
+
+    class ShapeKindType(pg.TypeTable, name="ev_shape_kind", enum=ShapeKind):
+        ev_shape_kind_id: pg.Col[ShapeKind] = pg.pk()
+
+    class FigV1(pg.Table, name="ev_fig"):
+        ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
+        ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(ShapeKindType.ev_shape_kind_id)
+        net: pg.Col[int] = pg.col()
+        gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
+        __constraints__ = (pg.Check(expr_sql="net > 0", name="chk_ev_fig_net"),)
+
+    class CircleV1(FigV1, variant=ShapeKind.CIRCLE):
+        radius: pg.Col[int] = pg.col()
+
+    class CountryV1(pg.Table, name="ev_country"):
+        ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str] = pg.col()
+
+    assert CircleV1 is not None
+    await pg.sync_schema(pg_db, (ShapeKindType, FigV1, CountryV1), online=False)
+
+    # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
+    class FigV2(pg.Table, name="ev_fig"):
+        ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
+        ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(ShapeKindType.ev_shape_kind_id)
+        net: pg.Col[int] = pg.col()
+        gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
+        __constraints__ = (pg.Check(expr_sql="net > 5", name="chk_ev_fig_net"),)
+
+    class CircleV2(FigV2, variant=ShapeKind.CIRCLE):
+        radius: pg.Col[int] = pg.col()
+
+    class SquareV2(FigV2, variant=ShapeKind.SQUARE):
+        side: pg.Col[int] = pg.col()
+
+    class CountryV2(pg.Table, name="ev_country"):
+        ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str] = pg.col()
+        iso: pg.Col[str] = pg.col(unique=True)
+
+    class CityV2(pg.Table, name="ev_city"):
+        ev_city_id: pg.Col[int] = pg.pk(default=pg.identity())
+        country_iso: pg.Col[str] = pg.fk(CountryV2.iso)
+
+    assert CircleV2 is not None
+    await pg.sync_schema(
+        pg_db,
+        (ShapeKindType, FigV2, CountryV2, CityV2),
+        online=False,
+        allow_breaking=True,
+    )
+
+    # Verify newly widened STI variant inserts cleanly and generated column computes `net * 3`!
+    sq = await pg_db.one(pg.insert(SquareV2).values(SquareV2(net=10, side=4)).returning(SquareV2))
+    assert sq.gross == 30 and sq.side == 4
+
+    # Convergence invariant: planning again on live PG 18 yields ZERO ops (PG canonicalization)!
+    plan_after = await pg.plan_migration(pg_db, (ShapeKindType, FigV2, CountryV2, CityV2))
+    assert plan_after.ops == (), plan_after.ops
+    assert (await pg.check_drift(pg_db, tables=(ShapeKindType, FigV2, CountryV2, CityV2))).in_sync

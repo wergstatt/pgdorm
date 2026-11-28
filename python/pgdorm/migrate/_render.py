@@ -5,8 +5,11 @@ from pgdorm.migrate._models import MigrationPlan
 from pgdorm.migrate._ops import (
     AddCheck,
     AddColumn,
+    AddColumnIdentity,
     AddForeignKey,
+    AddTemporalConstraint,
     AddUnique,
+    AlterColumnExpression,
     AlterColumnType,
     AnalyzeTable,
     CreateIndex,
@@ -15,6 +18,7 @@ from pgdorm.migrate._ops import (
     CreateTable,
     DropColumn,
     DropColumnDefault,
+    DropColumnIdentity,
     DropConstraint,
     DropIndex,
     DropNotNull,
@@ -86,6 +90,20 @@ def _render_op_expr(op: MigrationOp) -> str:
             return (
                 f"pg.AlterColumnType(table={op.table!r}, column={op.column!r}, "
                 f"old_type={op.old_type!r}, new_type={op.new_type!r}, using_sql={op.using_sql!r})"
+            )
+        case AlterColumnExpression():
+            return (
+                f"pg.AlterColumnExpression(table={op.table!r}, column={op.column!r}, "
+                f"old_expr={op.old_expr!r}, new_expr={op.new_expr!r}, stored={op.stored!r})"
+            )
+        case AddColumnIdentity():
+            return f"pg.AddColumnIdentity(table={op.table!r}, column={op.column!r})"
+        case DropColumnIdentity():
+            return f"pg.DropColumnIdentity(table={op.table!r}, column={op.column!r})"
+        case AddTemporalConstraint():
+            return (
+                f"pg.AddTemporalConstraint(table={op.table!r}, "
+                f"temporal=pg.TemporalSnapshot.from_dict({op.temporal.to_dict()!r}))"
             )
         case SetColumnDefault():
             return (

@@ -85,6 +85,71 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn create_temp_scratch(
+        name: String,
+        columns: Vec<PyDdlColSpec>,
+        checks: Vec<(String, String)>,
+    ) -> Self {
+        Self::from_stmt(&DdlStmt::CreateTempScratch {
+            name,
+            columns: columns.into_iter().map(parse_col).collect(),
+            checks,
+        })
+    }
+
+    #[staticmethod]
+    fn alter_column_expression(
+        schema: String,
+        table: String,
+        column: String,
+        expr_sql: String,
+    ) -> Self {
+        Self::from_stmt(&DdlStmt::AlterColumnExpression {
+            schema,
+            table,
+            column,
+            expr_sql,
+        })
+    }
+
+    #[staticmethod]
+    fn add_column_identity(schema: String, table: String, column: String) -> Self {
+        Self::from_stmt(&DdlStmt::AddColumnIdentity {
+            schema,
+            table,
+            column,
+        })
+    }
+
+    #[staticmethod]
+    fn drop_column_identity(schema: String, table: String, column: String) -> Self {
+        Self::from_stmt(&DdlStmt::DropColumnIdentity {
+            schema,
+            table,
+            column,
+        })
+    }
+
+    #[staticmethod]
+    fn add_temporal_constraint(
+        schema: String,
+        table: String,
+        name: String,
+        columns: Vec<String>,
+        range_column: String,
+        is_primary_key: bool,
+    ) -> Self {
+        Self::from_stmt(&DdlStmt::AddTemporalConstraint {
+            schema,
+            table,
+            name,
+            columns,
+            range_column,
+            is_primary_key,
+        })
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (schema, if_not_exists=true))]
     fn create_schema(schema: String, if_not_exists: bool) -> Self {
         Self::from_stmt(&DdlStmt::CreateSchema {

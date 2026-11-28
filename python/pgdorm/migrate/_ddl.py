@@ -22,8 +22,11 @@ from pgdorm.migrate._models import (
 from pgdorm.migrate._ops import (
     AddCheck,
     AddColumn,
+    AddColumnIdentity,
     AddForeignKey,
+    AddTemporalConstraint,
     AddUnique,
+    AlterColumnExpression,
     AlterColumnType,
     AnalyzeTable,
     CreateIndex,
@@ -32,6 +35,7 @@ from pgdorm.migrate._ops import (
     CreateTable,
     DropColumn,
     DropColumnDefault,
+    DropColumnIdentity,
     DropConstraint,
     DropIndex,
     DropNotNull,
@@ -297,6 +301,65 @@ def compile_op_steps(
                     target_table=op.table,
                     lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     hazard_level=level,
+                    retry_on_lock_timeout=True,
+                ),
+            )
+
+        case AlterColumnExpression():
+            return (
+                _ddl_step(
+                    RustCompiledDdl.alter_column_expression(
+                        schema, op.table, op.column, op.new_expr
+                    ),
+                    description=f"Alter generated expression on {op.table}.{op.column}",
+                    op_kind=op.op_kind,
+                    target_table=op.table,
+                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                    hazard_level=HazardLevel.BREAKING if op.stored else HazardLevel.SAFE,
+                    retry_on_lock_timeout=True,
+                ),
+            )
+
+        case AddColumnIdentity():
+            return (
+                _ddl_step(
+                    RustCompiledDdl.add_column_identity(schema, op.table, op.column),
+                    description=f"Add identity on {op.table}.{op.column}",
+                    op_kind=op.op_kind,
+                    target_table=op.table,
+                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                    retry_on_lock_timeout=True,
+                ),
+            )
+
+        case DropColumnIdentity():
+            return (
+                _ddl_step(
+                    RustCompiledDdl.drop_column_identity(schema, op.table, op.column),
+                    description=f"Drop identity on {op.table}.{op.column}",
+                    op_kind=op.op_kind,
+                    target_table=op.table,
+                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                    retry_on_lock_timeout=True,
+                ),
+            )
+
+        case AddTemporalConstraint():
+            tc = op.temporal
+            return (
+                _ddl_step(
+                    RustCompiledDdl.add_temporal_constraint(
+                        schema,
+                        op.table,
+                        tc.name,
+                        list(tc.columns),
+                        tc.range_column,
+                        tc.is_primary_key,
+                    ),
+                    description=f"Add temporal constraint {tc.name} on {op.table}",
+                    op_kind=op.op_kind,
+                    target_table=op.table,
+                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
                     retry_on_lock_timeout=True,
                 ),
             )

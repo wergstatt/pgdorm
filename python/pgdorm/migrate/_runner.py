@@ -7,7 +7,11 @@ from typing import assert_never
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
-from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
+from pgdorm.migrate._introspect import (
+    canonicalize_snapshot_with_pg,
+    introspect_schema,
+    snapshot_from_tables,
+)
 from pgdorm.migrate._ledger import (
     acquire_running,
     complete_migration,
@@ -398,8 +402,9 @@ async def plan_migration(
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
-    desired = snapshot_from_tables(*tables, schema=target_schema)
-    ops = diff_snapshots(live, desired)
+    raw_desired = snapshot_from_tables(*tables, schema=target_schema)
+    canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
+    ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
     ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
     return compile_plan(
         ops,
@@ -407,7 +412,7 @@ async def plan_migration(
         version=ver,
         name=name,
         online=online,
-        target_snapshot=desired,
+        target_snapshot=canon_desired,
     )
 
 

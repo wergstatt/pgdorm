@@ -118,6 +118,29 @@ class RustCompiledDdl:
         using_sql: str | None = None,
     ) -> RustCompiledDdl: ...
     @staticmethod
+    def create_temp_scratch(
+        name: str,
+        columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]],
+        checks: list[tuple[str, str]],
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def alter_column_expression(
+        schema: str, table: str, column: str, expr_sql: str
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_column_identity(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def drop_column_identity(schema: str, table: str, column: str) -> RustCompiledDdl: ...
+    @staticmethod
+    def add_temporal_constraint(
+        schema: str,
+        table: str,
+        name: str,
+        columns: list[str],
+        range_column: str,
+        is_primary_key: bool,
+    ) -> RustCompiledDdl: ...
+    @staticmethod
     def set_column_default(
         schema: str, table: str, column: str, default_sql: str
     ) -> RustCompiledDdl: ...
