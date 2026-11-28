@@ -12,10 +12,12 @@
 # `main` & `release/*` (One-Click Manual Release):
 #   - Automatic: Fast lint/typecheck/docs verification (~35s).
 #   - Manual `release` button: Clicking Play triggers `verify-release` (blocks duplicate versions
-#     against BOTH Git tags and PyPI before building anything), then runs the FULL test suite +
-#     release wheels (sdist + Linux x86_64/aarch64 abi3t-py315) + GitLab Pages. Iff EVERY job
-#     succeeds, `publish-pypi` (OIDC Trusted Publishing + PEP 740) and `gitlab-release` (auto-creates
-#     the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute automatically.
+#     against BOTH Git tags and PyPI before building anything), then runs the FULL test suite
+#     (Rust, unit, smoke, PG 18/19, PgBouncer, docs-examples, bench-regression). Iff EVERY
+#     verification job succeeds, release artifacts (`package` stage: sdist + Linux x86_64/aarch64
+#     abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then GitLab Pages (`docs`),
+#     `publish-pypi` (OIDC Trusted Publishing + PEP 740), and `gitlab-release` (auto-creates the
+#     protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute automatically.
 
 workflow:
   auto_cancel:
@@ -36,6 +38,8 @@ stages:
   - gate
   - build
   - test
+  - package
+  - verify
   - docs
   - publish
 
@@ -303,13 +307,32 @@ build-dev-wheel:
     - *is-default-or-release-branch
     - *is-web-or-schedule
 
-# --- Multi-Platform abi3t-py315 Release Builds (triggered ONLY by `release` button) ---
+# --- Multi-Platform abi3t-py315 Release Builds (ONLY after EVERY verification job passes) ---
 
 .maturin-release-base:
   image: "${RUST_IMAGE}"
-  stage: build
+  stage: package
   interruptible: false
   extends: .rust-cache
+  needs:
+    - job: verify-release
+      artifacts: true
+    - job: rust-checks
+      artifacts: false
+    - job: unit-and-architecture
+      artifacts: false
+    - job: wheel-smoke-test
+      artifacts: false
+    - job: integration-pg18
+      artifacts: false
+    - job: docs-examples
+      artifacts: false
+    - job: integration-pg19
+      artifacts: false
+    - job: integration-pgbouncer
+      artifacts: false
+    - job: bench-regression
+      artifacts: false
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -322,9 +345,6 @@ build-dev-wheel:
 
 build-sdist:
   extends: .maturin-release-base
-  needs:
-    - job: verify-release
-      artifacts: true
   script:
     - /tmp/maturin-venv/bin/maturin sdist --out dist
     - ls -lh dist/
@@ -338,9 +358,6 @@ build-sdist:
 
 build-wheel-linux-x86_64:
   extends: .maturin-release-base
-  needs:
-    - job: verify-release
-      artifacts: true
   script:
     - PY315="/tmp/maturin-venv/bin/python"
     - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --release --strip --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
@@ -355,9 +372,6 @@ build-wheel-linux-x86_64:
 
 build-wheel-linux-aarch64:
   extends: .maturin-release-base
-  needs:
-    - job: verify-release
-      artifacts: true
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - rustup target add aarch64-unknown-linux-gnu
@@ -454,7 +468,7 @@ wheel-smoke-test:
 
 release-smoke-test:
   image: "${UV_IMAGE}"
-  stage: test
+  stage: verify
   interruptible: false
   needs:
     - job: verify-release
@@ -589,7 +603,11 @@ pages:
   extends: .uv-cache
   needs:
     - job: verify-release
+      artifacts: false
     - job: docs-check
+      artifacts: false
+    - job: release-smoke-test
+      artifacts: false
   script:
     - uv sync --no-install-project --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check
