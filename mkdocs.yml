@@ -167,6 +167,11 @@ nav:
           - "Enums, Timestamps & Defaults": assimilation/patterns/types-and-defaults.md
           - "Composite & Natural PKs": assimilation/patterns/composite-and-natural-pks.md
       - "Deal Breakers & Matrix": assimilation/deal-breakers.md
+      - "Real-World Benchmark Schemas":
+          - "pgbench (TPC-B-Like)": assimilation/corpora/pgbench.md
+          - "Derived from TPC-C": assimilation/corpora/tpcc-derived.md
+          - "Pagila (DVD Rental)": assimilation/corpora/pagila.md
+          - "Chinook (Media Store)": assimilation/corpora/chinook.md
   - "Reference":
       - "Cast": story/cast.md
       - "Schema Reference": story/schema_reference.md

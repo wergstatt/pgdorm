@@ -301,5 +301,5 @@ Every case automatically seeds an isolated PostgreSQL schema via `psql`, runs `a
 
 | Previous | Next |
 | :--- | ---: |
-| [← Composite & Natural PKs](patterns/composite-and-natural-pks.md) | [Cast →](../story/cast.md) |
+| [← Composite & Natural PKs](patterns/composite-and-natural-pks.md) | [pgbench (TPC-B-Like) →](corpora/pgbench.md) |
 <!-- /dorm:nav -->
