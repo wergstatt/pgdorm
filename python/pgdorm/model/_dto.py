@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Self, cast, get_args, overload
 
 from pgdorm.model._columns import Col, ColBase
@@ -52,9 +53,7 @@ def _compute_patch_fields(target: type[Table]) -> tuple[str, ...]:
     fields: list[str] = []
     for name in target.__pg_column_order__:
         c = target.__pg_columns__[name]
-        if c.primary_key or c.generated is not None or c.server_managed:
-            continue
-        if name == disc_col:
+        if c.primary_key or c.generated is not None or c.server_managed or name == disc_col:
             continue
         fields.append(name)
     return tuple(fields)
@@ -88,18 +87,44 @@ def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int
     return meta
 
 
-class Create[T: Table = Table]:
-    """Derived creation DTO excluding identity/defaulted PKs, generated, and server_managed cols."""
-
+class _DtoBase[T: Table = Table]:
     __slots__ = ("_fields", "_target", "_values")
     _target: type[T]
     _fields: tuple[str, ...]
     _values: dict[str, PgValue]
 
+    @classmethod
+    def _extract_target(cls, source_type: TypeFormLike, kind: str) -> type[Table]:
+        args = get_args(source_type)
+        if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
+            raise TypeError(f"{kind} must be parameterized with a pg.Table subclass: {kind}[T]")
+        return args[0]
+
+    @property
+    def target(self) -> type[T]:
+        return self._target
+
+    def __getattr__(self, item: str) -> PgValue | UnsetType:
+        if item in self._fields:
+            return self._values.get(item, UNSET)
+        raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
+
+    def _format_repr(self, kind: str, values: Mapping[str, PgValue]) -> str:
+        cols = self._target.__pg_columns__
+        inner = ", ".join(
+            f"{k}='<redacted>'" if cols[k].secret else f"{k}={v!r}" for k, v in values.items()
+        )
+        return f"{kind}[{self._target.__name__}]({inner})"
+
+
+class Create[T: Table = Table](_DtoBase[T]):
+    """Derived creation DTO excluding identity/defaulted PKs, generated, and server_managed cols."""
+
+    __slots__ = ()
+
     def __init__(self, target: type[T], **values: PgValue) -> None:
         fields = _create_fields_for(target)
-        allowed = set(fields)
-        unknown = set(values) - allowed
+        unknown = set(values) - set(fields)
         if unknown:
             raise AttributeError(
                 f"Invalid or server-managed columns for Create[{target.__name__}]: "
@@ -109,8 +134,7 @@ class Create[T: Table = Table]:
         for name in fields:
             if name in values:
                 val = values[name]
-                c = target.__pg_columns__[name]
-                if val is None and not c.nullable:
+                if val is None and not target.__pg_columns__[name].nullable:
                     raise TypeError(
                         f"Create[{target.__name__}]: column {name!r} is NOT NULL and cannot be None"
                     )
@@ -121,9 +145,7 @@ class Create[T: Table = Table]:
 
     @staticmethod
     def _from_validated(
-        target: type[Table],
-        fields: tuple[str, ...],
-        values: dict[str, PgValue],
+        target: type[Table], fields: tuple[str, ...], values: dict[str, PgValue]
     ) -> Create[Table]:
         inst: Create[Table] = object.__new__(Create)
         object.__setattr__(inst, "_target", target)
@@ -135,10 +157,7 @@ class Create[T: Table = Table]:
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
-        args = get_args(source_type)
-        if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
-            raise TypeError("Create must be parameterized with a pg.Table subclass: Create[T]")
-        target: type[Table] = args[0]
+        target = cls._extract_target(source_type, "Create")
         fields = _create_fields_for(target)
         return build_create_core_schema(
             cls,
@@ -148,10 +167,6 @@ class Create[T: Table = Table]:
             from_validated=lambda data: cls._from_validated(target, fields, data),
         )
 
-    @property
-    def target(self) -> type[T]:
-        return self._target
-
     def to_dict(self) -> dict[str, PgValue]:
         return dict(self._values)
 
@@ -159,17 +174,8 @@ class Create[T: Table = Table]:
         merged: dict[str, PgValue | UnsetType] = {**self._values, **overrides}
         return self._target(**merged)
 
-    def __getattr__(self, item: str) -> PgValue | UnsetType:
-        if item in self._fields:
-            return self._values.get(item, UNSET)
-        raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
-
     def __repr__(self) -> str:
-        cols = self._target.__pg_columns__
-        inner = ", ".join(
-            f"{k}='<redacted>'" if cols[k].secret else f"{k}={v!r}" for k, v in self._values.items()
-        )
-        return f"Create[{self._target.__name__}]({inner})"
+        return self._format_repr("Create", self._values)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Create):
@@ -177,20 +183,16 @@ class Create[T: Table = Table]:
         return self._target is other._target and self._values == other._values
 
 
-class Patch[T: Table = Table]:
+class Patch[T: Table = Table](_DtoBase[T]):
     """3-state partial-update DTO (`UNSET` vs `None` vs falsy value) backed by a dirty bitmask."""
 
-    __slots__ = ("_dirty_mask", "_fields", "_ordinals", "_target", "_values")
-    _target: type[T]
-    _fields: tuple[str, ...]
+    __slots__ = ("_dirty_mask", "_ordinals")
     _ordinals: dict[str, int]
-    _values: dict[str, PgValue]
     _dirty_mask: int
 
     def __init__(self, target: type[T], **values: PgValue | UnsetType) -> None:
         fields, ordinals = _patch_meta_for(target)
-        allowed = set(fields)
-        unknown = set(values) - allowed
+        unknown = set(values) - set(fields)
         if unknown:
             raise AttributeError(
                 f"Invalid or read-only columns for Patch[{target.__name__}]: {sorted(unknown)}"
@@ -198,13 +200,9 @@ class Patch[T: Table = Table]:
         cleaned: dict[str, PgValue] = {}
         mask = 0
         for name in fields:
-            if name not in values:
+            if name not in values or isinstance((val := values[name]), UnsetType):
                 continue
-            val = values[name]
-            if isinstance(val, UnsetType):
-                continue
-            c = target.__pg_columns__[name]
-            if val is None and not c.nullable:
+            if val is None and not target.__pg_columns__[name].nullable:
                 raise TypeError(
                     f"Patch[{target.__name__}]: column {name!r} is NOT NULL and cannot be set to "
                     "None"
@@ -239,10 +237,7 @@ class Patch[T: Table = Table]:
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
-        args = get_args(source_type)
-        if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
-            raise TypeError("Patch must be parameterized with a pg.Table subclass: Patch[T]")
-        target: type[Table] = args[0]
+        target = cls._extract_target(source_type, "Patch")
         fields, ordinals = _patch_meta_for(target)
         return build_patch_core_schema(
             cls,
@@ -251,10 +246,6 @@ class Patch[T: Table = Table]:
             handler,
             from_validated=lambda data: cls._from_validated(target, fields, ordinals, data),
         )
-
-    @property
-    def target(self) -> type[T]:
-        return self._target
 
     @property
     def dirty_mask(self) -> int:
@@ -285,13 +276,14 @@ class Patch[T: Table = Table]:
             )
         next_vals = dict(self._values)
         next_vals[column.name] = value
-        next_mask = self._dirty_mask | (1 << self._ordinals[column.name])
         inst = object.__new__(type(self))
         object.__setattr__(inst, "_target", self._target)
         object.__setattr__(inst, "_fields", self._fields)
         object.__setattr__(inst, "_ordinals", self._ordinals)
         object.__setattr__(inst, "_values", next_vals)
-        object.__setattr__(inst, "_dirty_mask", next_mask)
+        object.__setattr__(
+            inst, "_dirty_mask", self._dirty_mask | (1 << self._ordinals[column.name])
+        )
         return inst
 
     def get[V: PgValue](self, column: Col[V]) -> V | UnsetType:
@@ -318,18 +310,8 @@ class Patch[T: Table = Table]:
     def __bool__(self) -> bool:
         return self._dirty_mask != 0
 
-    def __getattr__(self, item: str) -> PgValue | UnsetType:
-        if item in self._fields:
-            return self._values.get(item, UNSET)
-        raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
-
     def __repr__(self) -> str:
-        cols = self._target.__pg_columns__
-        inner = ", ".join(
-            f"{k}='<redacted>'" if cols[k].secret else f"{k}={v!r}"
-            for k, v in self.to_values().items()
-        )
-        return f"Patch[{self._target.__name__}]({inner})"
+        return self._format_repr("Patch", self.to_values())
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Patch):
