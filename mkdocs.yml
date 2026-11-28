@@ -52,6 +52,11 @@ nav:
       - "Act I · Ch. 2: PATCH, RETURNING OLD/NEW & Guardrails": story/02_patch_and_returning.md
       - "Act I · Ch. 3: Outfitting 20 Rooms & Herd Upserts": story/03_bulk_insert_and_upsert.md
       - "Act I · Ch. 4: Species, UUIDv7, Virtual Columns & JSONB": story/04_column_types_and_ddl.md
-      - "Act IV · Ch. 16: Trunk-Keycard Streams (Arrow & Polars)": story/16_arrow_polars_analytics.md
+      - "Act II · Ch. 5: Herd Bookings, Links & 2-RTT Folios": story/05_joins_and_folios.md
+      - "Act II · Ch. 6: No Double Bookings (WITHOUT OVERLAPS)": story/06_temporal_bookings.md
+      - "Act II · Ch. 7: Payments (STI) & Staff Tasks (CTI)": story/07_inheritance_payments_tasks.md
+      - "Act II · Ch. 8: Savepoints, SKIP LOCKED & LISTEN/NOTIFY": story/08_transactions_locks_queue.md
+      - "Act IV · Ch. 16: Polar Bears Meet the Elephants (Polars)": story/16_arrow_polars_analytics.md
+      - "Act IV · Ch. 17: When Ducks & Polar Bears Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
   - Reference:
       - Full Elephant Dormitory Schema: story/schema_reference.md
