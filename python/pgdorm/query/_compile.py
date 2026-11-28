@@ -30,7 +30,15 @@ from pgdorm.query._dml import (
 )
 from pgdorm.query._joins import TableSource
 from pgdorm.query._merge import Merge
-from pgdorm.query._select import AllTableCols, Executable, QueryRow, Select, SelectedCols
+from pgdorm.query._select import (
+    AllTableCols,
+    Executable,
+    QueryRow,
+    Returning,
+    Select,
+    SelectedCols,
+    _TaggableMixin,
+)
 
 type HydrationTarget = type[Table] | tuple[type[Table], type[Table]] | None
 type _CteWireSpec = tuple[
@@ -267,20 +275,23 @@ def hydration_target(stmt: Executable[object]) -> HydrationTarget:
     """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
-    match stmt:
+    target: Executable[object] | _TaggableMixin = (
+        stmt._stmt if isinstance(stmt, Returning) else stmt
+    )
+    match target:
         case NestedRecords():
-            return (stmt._parent, stmt._child)
+            return (target._parent, target._child)
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             return tbl
         case Select() | SetOp() | WithQuery() | LateralJsonb():
             return None
         case Insert() | InsertMany() | InsertSubtype() | Update() | Delete() | Merge():
-            return stmt._table if stmt._hydrate_table else None
+            return target._table if target._hydrate_table else None
         case _:
-            raise TypeError(f"Unsupported statement type: {type(stmt).__name__}")
+            raise TypeError(f"Unsupported statement type: {type(target).__name__}")
 
 
-def _result_formats_for_stmt(stmt: Executable[object]) -> list[int] | None:
+def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[int] | None:
     cols: list[ColBase | None] | None = None
     match stmt:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
@@ -313,7 +324,7 @@ def _result_formats_for_stmt(stmt: Executable[object]) -> list[int] | None:
 
 
 def _attach_custom_result_formats(
-    stmt: Executable[object],
+    stmt: Executable[object] | _TaggableMixin,
     compiled: RustCompiledQuery,
 ) -> RustCompiledQuery:
     formats = _result_formats_for_stmt(stmt)
@@ -329,33 +340,34 @@ def compile_statement(
 ) -> RustCompiledQuery:
     if isinstance(stmt, _BoundQueryProto):
         return stmt._compile_bound(search_path=search_path)
-    match stmt:
-        case Select():
-            compiled = compile_select(stmt, search_path=search_path)
-        case SetOp():
-            compiled = _compile_set_op(stmt, search_path=search_path)
-        case WithQuery():
-            compiled = _compile_with_query(stmt, search_path=search_path)
-        case LateralJsonb():
-            compiled = _compile_lateral_jsonb(stmt, search_path=search_path)
-        case NestedRecords():
-            compiled = _compile_nested_records(stmt, search_path=search_path)
-        case Insert():
-            compiled = compile_insert(stmt, search_path=search_path)
-        case InsertSubtype():
-            compiled = compile_insert_subtype(stmt, search_path=search_path)
-        case InsertMany():
-            compiled = compile_insert_many(stmt, search_path=search_path)
-        case Update():
-            compiled = compile_update(stmt, search_path=search_path)
-        case Delete():
-            compiled = compile_delete(stmt, search_path=search_path)
-        case Merge():
-            compiled = compile_merge(stmt, search_path=search_path)
-        case _:
-            raise TypeError(f"Unsupported statement type: {type(stmt).__name__}")
-    compiled = _attach_custom_result_formats(stmt, compiled)
     timeout_ms: int | None = getattr(stmt, "_timeout_ms", None)
+    inner: Executable[object] | _TaggableMixin = stmt._stmt if isinstance(stmt, Returning) else stmt
+    match inner:
+        case Select():
+            compiled = compile_select(inner, search_path=search_path)
+        case SetOp():
+            compiled = _compile_set_op(inner, search_path=search_path)
+        case WithQuery():
+            compiled = _compile_with_query(inner, search_path=search_path)
+        case LateralJsonb():
+            compiled = _compile_lateral_jsonb(inner, search_path=search_path)
+        case NestedRecords():
+            compiled = _compile_nested_records(inner, search_path=search_path)
+        case Insert():
+            compiled = compile_insert(inner, search_path=search_path)
+        case InsertSubtype():
+            compiled = compile_insert_subtype(inner, search_path=search_path)
+        case InsertMany():
+            compiled = compile_insert_many(inner, search_path=search_path)
+        case Update():
+            compiled = compile_update(inner, search_path=search_path)
+        case Delete():
+            compiled = compile_delete(inner, search_path=search_path)
+        case Merge():
+            compiled = compile_merge(inner, search_path=search_path)
+        case _:
+            raise TypeError(f"Unsupported statement type: {type(inner).__name__}")
+    compiled = _attach_custom_result_formats(inner, compiled)
     if timeout_ms is not None:
         compiled = compiled.with_statement_timeout(timeout_ms)
     return compiled

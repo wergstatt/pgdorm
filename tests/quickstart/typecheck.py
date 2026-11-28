@@ -27,11 +27,17 @@ def verify_col_and_instance_types() -> None:
     q_sel = pg.select(User).where(pred).order_by(User.user_id.asc()).limit(5).tag("quickstart.sel")
     assert_type(q_sel, pg.Select[User])
 
-    q_ins = pg.insert_many(Post, [Post(author_id=1, title="Hi")]).returning(Post)
-    assert_type(q_ins, pg.InsertMany[Post, Post])
+    q_ins_raw = pg.insert_many(Post, [Post(author_id=1, title="Hi")])
+    assert_type(q_ins_raw, pg.InsertMany[Post])
+    q_ins = q_ins_raw.returning(Post)
+    assert_type(q_ins, pg.Returning[Post])
 
-    q_upd = pg.update(Post).set(published=True).where(Post.post_id == 1).returning(Post)
-    assert_type(q_upd, pg.Update[Post, Post])
+    q_upd_raw = pg.update(Post).set(published=True).where(Post.post_id == 1)
+    assert_type(q_upd_raw, pg.Update[Post])
+    q_upd = q_upd_raw.returning(Post)
+    assert_type(q_upd, pg.Returning[Post])
 
-    q_del = pg.delete(Post).where(Post.post_id == 1).returning(Post)
-    assert_type(q_del, pg.Delete[Post, Post])
+    q_del_raw = pg.delete(Post).where(Post.post_id == 1)
+    assert_type(q_del_raw, pg.Delete[Post])
+    q_del = q_del_raw.returning(Post)
+    assert_type(q_del, pg.Returning[Post])

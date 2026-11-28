@@ -119,9 +119,7 @@ def _is_col_omitted(inst: Table, col_idx: int, c: ColBase, val: PgValue) -> bool
     )
 
 
-def compile_insert[T: Table, RetT](
-    stmt: Insert[T, RetT], *, search_path: str | None
-) -> RustCompiledQuery:
+def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
         return compile_cti_insert(stmt, search_path=search_path)
@@ -155,8 +153,8 @@ def compile_insert[T: Table, RetT](
     )
 
 
-def compile_insert_many[T: Table, RetT](
-    stmt: InsertMany[T, RetT], *, search_path: str | None
+def compile_insert_many[T: Table](
+    stmt: InsertMany[T], *, search_path: str | None
 ) -> RustCompiledQuery:
     if not stmt._instances:
         raise ValueError("insert_many requires at least 1 row")
@@ -202,9 +200,7 @@ def compile_insert_many[T: Table, RetT](
     )
 
 
-def compile_update[T: Table, RetT](
-    stmt: Update[T, RetT], *, search_path: str | None
-) -> RustCompiledQuery:
+def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if not stmt._sets:
         raise ValueError("Update statement requires at least one .set(...) field")
@@ -247,9 +243,7 @@ def compile_update[T: Table, RetT](
     )
 
 
-def compile_delete[T: Table, RetT](
-    stmt: Delete[T, RetT], *, search_path: str | None
-) -> RustCompiledQuery:
+def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if stmt._filter is None and stmt._allow_full_table_reason is None:
         raise UnsafeDmlError(
@@ -270,8 +264,8 @@ def compile_delete[T: Table, RetT](
     )
 
 
-def compile_merge[TargetT: Table, SourceT: Table, RetT](
-    stmt: Merge[TargetT, SourceT, RetT], *, search_path: str | None
+def compile_merge[TargetT: Table, SourceT: Table](
+    stmt: Merge[TargetT, SourceT], *, search_path: str | None
 ) -> RustCompiledQuery:
     if stmt._source is None:
         raise ValueError("Merge statement requires .using(SourceTable)")

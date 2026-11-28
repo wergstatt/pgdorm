@@ -18,7 +18,7 @@ async def verify_staging_and_merge_types(pool: pg.Pool) -> None:
         )
         .returning(pg.merge_action(), Product.sku, pg.old(Product.price), pg.new(Product.price))
     )
-    assert_type(stmt, pg.Merge[Product, ProductStage, tuple[str, str, Decimal, Decimal]])
+    assert_type(stmt, pg.Returning[tuple[str, str, Decimal, Decimal]])
 
     async with pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
