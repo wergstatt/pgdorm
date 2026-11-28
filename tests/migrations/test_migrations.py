@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
     SpecRecord,
@@ -46,52 +47,52 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 ) -> None:
     v1_tables = (OrderStatusType, Account, Order, RoomBooking)
 
-    plan_v1 = await pg.plan_migration(pg_db, v1_tables, name="initial", version="0001_initial")
+    plan_v1 = await pgm.plan_migration(pg_db, v1_tables, name="initial", version="0001_initial")
     assert not plan_v1.is_empty
     assert not plan_v1.hazards
 
-    rec1 = await pg.sync_schema(pg_db, v1_tables, name="initial", version="0001_initial")
-    assert isinstance(rec1, pg.MigrationRecord)
-    assert rec1.migration_status_id is pg.MigrationStatusEnum.APPLIED
-    assert rec1.migration_mode_id is pg.MigrationModeEnum.SYNC
+    rec1 = await pgm.sync_schema(pg_db, v1_tables, name="initial", version="0001_initial")
+    assert isinstance(rec1, pgm.MigrationRecord)
+    assert rec1.migration_status_id is pgm.MigrationStatusEnum.APPLIED
+    assert rec1.migration_mode_id is pgm.MigrationModeEnum.SYNC
 
     # Golden rule of diffing: immediate re-plan after sync must yield 0 ops!
-    replan = await pg.plan_migration(pg_db, v1_tables)
+    replan = await pgm.plan_migration(pg_db, v1_tables)
     assert replan.ops == ()
-    assert await pg.sync_schema(pg_db, v1_tables) is None
-    assert (await pg.check_drift(pg_db, tables=v1_tables)).in_sync
+    assert await pgm.sync_schema(pg_db, v1_tables) is None
+    assert (await pgm.check_drift(pg_db, tables=v1_tables)).in_sync
 
     # Verify normalized `_pgdorm` ORM models return real slotted pg.Table rows directly!
-    steps_v1 = await pg.migration_steps(pg_db, migration_id=rec1.migration_id)
-    events_v1 = await pg.migration_events(pg_db, migration_id=rec1.migration_id)
+    steps_v1 = await pgm.migration_steps(pg_db, migration_id=rec1.migration_id)
+    events_v1 = await pgm.migration_events(pg_db, migration_id=rec1.migration_id)
     assert len(steps_v1) == len(plan_v1.steps)
-    assert all(isinstance(s, pg.MigrationStepRecord) for s in steps_v1)
-    assert all(s.migration_status_id is pg.MigrationStatusEnum.APPLIED for s in steps_v1)
-    assert all(isinstance(e, pg.MigrationEventRecord) for e in events_v1)
-    assert events_v1[0].migration_event_type_id is pg.MigrationEventTypeEnum.START
-    assert events_v1[-1].migration_event_type_id is pg.MigrationEventTypeEnum.COMPLETE
+    assert all(isinstance(s, pgm.MigrationStepRecord) for s in steps_v1)
+    assert all(s.migration_status_id is pgm.MigrationStatusEnum.APPLIED for s in steps_v1)
+    assert all(isinstance(e, pgm.MigrationEventRecord) for e in events_v1)
+    assert events_v1[0].migration_event_type_id is pgm.MigrationEventTypeEnum.START
+    assert events_v1[-1].migration_event_type_id is pgm.MigrationEventTypeEnum.COMPLETE
 
     # Direct ORM JOIN across `_pgdorm` tables works out of the box!
     joined = await pg_db.all(
-        pg.select(pg.MigrationStepRecord)
-        .columns(pg.MigrationStepRecord.op_kind, pg.LockModeType.code, pg.HazardLevelType.code)
-        .join(pg.LockModeType)
-        .join(pg.HazardLevelType)
-        .where(pg.MigrationStepRecord.migration_id == rec1.migration_id)
+        pg.select(pgm.MigrationStepRecord)
+        .columns(pgm.MigrationStepRecord.op_kind, pgm.LockModeType.code, pgm.HazardLevelType.code)
+        .join(pgm.LockModeType)
+        .join(pgm.HazardLevelType)
+        .where(pgm.MigrationStepRecord.migration_id == rec1.migration_id)
     )
     assert len(joined) == len(plan_v1.steps)
 
     # Self-hosted `_pgdorm` schema is itself 0-op idempotent & introspects in 2 pipelined RTTs!
-    await pg.ensure_pgdorm_schema(pg_db)
+    await pgm.ensure_pgdorm_schema(pg_db)
     async with pg_db.trace() as tr_introspect:
-        pgdorm_live = await pg.introspect_schema(
+        pgdorm_live = await pgm.introspect_schema(
             pg_db,
-            pg.PGDORM_SCHEMA,
-            type_tables=tuple(t for t in pg.PGDORM_LEDGER_TABLES if t.__pg_is_type_table__),
+            pgm.PGDORM_SCHEMA,
+            type_tables=tuple(t for t in pgm.PGDORM_LEDGER_TABLES if t.__pg_is_type_table__),
         )
     assert tr_introspect.rtts == 2
-    pgdorm_desired = pg.snapshot_from_tables(*pg.PGDORM_LEDGER_TABLES, schema=pg.PGDORM_SCHEMA)
-    assert pg.diff_snapshots(pgdorm_live, pgdorm_desired) == ()
+    pgdorm_desired = pgm.snapshot_from_tables(*pgm.PGDORM_LEDGER_TABLES, schema=pgm.PGDORM_SCHEMA)
+    assert pgm.diff_snapshots(pgdorm_live, pgdorm_desired) == ()
 
     # Seed v1 rows to prove additive online evolution preserves data.
     acc = await pg_db.one(
@@ -111,7 +112,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
     # Evolve v1 -> v2 online!
     v2_tables = (OrderStatusTypeV2, AccountV2, OrderV2, AuditLog, RoomBooking)
-    plan_v2 = await pg.plan_migration(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
+    plan_v2 = await pgm.plan_migration(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
     assert not plan_v2.has_destructive
     assert not plan_v2.has_breaking
 
@@ -137,11 +138,11 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert chk_val[0] > chk_add[0]
     assert plan_v2.steps[chk_val[0]].separate_tx is True
 
-    rec2 = await pg.sync_schema(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
+    rec2 = await pgm.sync_schema(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
     assert rec2 is not None
     assert rec2.parent_version == "0001_initial"
-    assert (await pg.plan_migration(pg_db, v2_tables)).ops == ()
-    assert (await pg.check_drift(pg_db, tables=v2_tables)).in_sync
+    assert (await pgm.plan_migration(pg_db, v2_tables)).ops == ()
+    assert (await pgm.check_drift(pg_db, tables=v2_tables)).in_sync
 
     statuses = await pg_db.all(
         pg.select(OrderStatusTypeV2).order_by(OrderStatusTypeV2.order_status_id.asc())
@@ -190,32 +191,32 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
 
 async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) -> None:
-    await pg.sync_schema(pg_db, (OrderStatusType, Account, Order), version="0001")
+    await pgm.sync_schema(pg_db, (OrderStatusType, Account, Order), version="0001")
 
     # Query `pg_catalog.pg_namespace` directly via ReadPool -> hydrated slotted PgNamespace!
     ro = pg_db.read_only()
-    ns = await ro.one(pg.select(pg.PgNamespace).where(pg.PgNamespace.nspname == pg_db.schema))
-    assert isinstance(ns, pg.PgNamespace)
+    ns = await ro.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
+    assert isinstance(ns, pgm.PgNamespace)
     assert ns.nspname == pg_db.schema
     assert ns.oid > 0
 
     # ORM JOIN across `pg_class` -> `pg_namespace` (using declared FK, zero raw SQL!).
     rel_rows = await ro.all(
-        pg.select(pg.PgClass)
-        .join(pg.PgNamespace)
-        .where((pg.PgNamespace.nspname == pg_db.schema) & (pg.PgClass.relkind == "r"))
-        .order_by(pg.PgClass.relname.asc())
+        pg.select(pgm.PgClass)
+        .join(pgm.PgNamespace)
+        .where((pgm.PgNamespace.nspname == pg_db.schema) & (pgm.PgClass.relkind == "r"))
+        .order_by(pgm.PgClass.relname.asc())
     )
     assert [r.relname for r in rel_rows] == ["account", "customer_order", "order_status"]
 
     # Query PG 18 `pg_constraint` (`contype = 'n'` NOT NULL) & `pg_index` directly!
     nn_rows = await ro.all(
-        pg.select(pg.PgConstraint)
-        .join(pg.PgClass)
+        pg.select(pgm.PgConstraint)
+        .join(pgm.PgClass)
         .where(
-            (pg.PgClass.relnamespace == ns.oid)
-            & (pg.PgClass.relname == "account")
-            & (pg.PgConstraint.contype == "n")
+            (pgm.PgClass.relnamespace == ns.oid)
+            & (pgm.PgClass.relname == "account")
+            & (pgm.PgConstraint.contype == "n")
         )
     )
     assert len(nn_rows) >= 4
@@ -223,16 +224,16 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
 
     # `read_only=True` tables reject both DML mutations AND DDL generation loudly!
     with pytest.raises(pg.UnsafeDmlError):
-        pg.insert(pg.PgClass)
+        pg.insert(pgm.PgClass)
     with pytest.raises(pg.UnsafeDmlError):
-        pg.update(pg.PgNamespace)
+        pg.update(pgm.PgNamespace)
     with pytest.raises(pg.UnsafeDmlError):
-        pg.delete(pg.PgConstraint)
+        pg.delete(pgm.PgConstraint)
     with pytest.raises(pg.SchemaLintError):
-        await pg_db.create_all(pg.PgNamespace)
+        await pg_db.create_all(pgm.PgNamespace)
 
     # Passing read_only=True tables to snapshot_from_tables safely ignores them.
-    snap = pg.snapshot_from_tables(Account, pg.PgClass, pg.PgNamespace, schema=pg_db.schema)
+    snap = pgm.snapshot_from_tables(Account, pgm.PgClass, pgm.PgNamespace, schema=pg_db.schema)
     assert list(snap.tables) == ["account"]
 
 
@@ -252,38 +253,38 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
         profile_id: pg.Col[int] = pg.pk(default=pg.identity())
         bio: pg.Col[str]
 
-    await pg.sync_schema(pg_db, (ProfileV1,), version="0001")
+    await pgm.sync_schema(pg_db, (ProfileV1,), version="0001")
     await pg_db.execute(pg.insert(ProfileV1).values(ProfileV1(bio="hello")))
 
-    plan = await pg.plan_migration(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
+    plan = await pgm.plan_migration(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
     assert len(plan.steps) == 2
     assert "ADD CONSTRAINT" in (plan.steps[0].sql or "")
     assert "NOT NULL" in (plan.steps[0].sql or "")
     assert "NOT VALID" in (plan.steps[0].sql or "")
-    assert plan.steps[0].lock_mode is pg.LockMode.ACCESS_EXCLUSIVE
+    assert plan.steps[0].lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
     assert "VALIDATE CONSTRAINT" in (plan.steps[1].sql or "")
     assert plan.steps[1].separate_tx is True
-    assert plan.steps[1].lock_mode is pg.LockMode.SHARE_UPDATE_EXCLUSIVE
+    assert plan.steps[1].lock_mode is pgm.LockMode.SHARE_UPDATE_EXCLUSIVE
     assert [normalize_sql_for_docs(s.sql or "") for s in plan.steps] == pg_snapshot(
         name="pg18_online_not_null"
     )
 
-    await pg.sync_schema(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
+    await pgm.sync_schema(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
 
     # Verify PG 18 catalog via our read-only `PgConstraint` ORM model!
-    ns = await pg_db.one(pg.select(pg.PgNamespace).where(pg.PgNamespace.nspname == pg_db.schema))
+    ns = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
     nn = await pg_db.one(
-        pg.select(pg.PgConstraint)
-        .join(pg.PgClass)
+        pg.select(pgm.PgConstraint)
+        .join(pgm.PgClass)
         .where(
-            (pg.PgClass.relnamespace == ns.oid)
-            & (pg.PgClass.relname == "profile")
-            & (pg.PgConstraint.contype == "n")
-            & (pg.PgConstraint.conname == "profile_bio_not_null")
+            (pgm.PgClass.relnamespace == ns.oid)
+            & (pgm.PgClass.relname == "profile")
+            & (pgm.PgConstraint.contype == "n")
+            & (pgm.PgConstraint.conname == "profile_bio_not_null")
         )
     )
     assert nn.convalidated is True
-    assert (await pg.plan_migration(pg_db, (ProfileV2,))).ops == ()
+    assert (await pgm.plan_migration(pg_db, (ProfileV2,))).ops == ()
 
 
 # ---------------------------------------------------------------------------
@@ -299,25 +300,25 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
         slug: pg.Col[str]
         label: pg.Col[str | None] = pg.col(default=None)
 
-    await pg.sync_schema(pg_db, (Tag,), version="0001")
+    await pgm.sync_schema(pg_db, (Tag,), version="0001")
     await pg_db.execute(
         pg.insert_many(Tag, [Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
     )
     with pytest.raises(pg.UniqueViolationError):
-        await pg.apply_ddl(
+        await pgm.apply_ddl(
             pg_db,
-            pg.create_index(Tag, Tag.slug, name="idx_tag_slug_broken", unique=True),
+            pgm.create_index(Tag, Tag.slug, name="idx_tag_slug_broken", unique=True),
             online=True,
         )
 
-    nn_not_valid_plan = pg.compile_plan(
-        [pg.set_not_null(Tag.label, constraint_name="tag_label_not_null")],
+    nn_not_valid_plan = pgm.compile_plan(
+        [pgm.set_not_null(Tag.label, constraint_name="tag_label_not_null")],
         schema=pg_db.schema,
         online=True,
     )
-    await pg.execute_step(pg_db, nn_not_valid_plan.steps[0])
+    await pgm.execute_step(pg_db, nn_not_valid_plan.steps[0])
 
-    report = await pg.check_drift(pg_db, tables=(Tag,))
+    report = await pgm.check_drift(pg_db, tables=(Tag,))
     assert not report.in_sync
     assert ("tag", "idx_tag_slug_broken") in report.invalid_indexes
     assert ("tag", "tag_label_not_null") in report.unvalidated_constraints
@@ -329,13 +330,13 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
         slug: pg.Col[str]
         label: pg.Col[str]
 
-    plan = await pg.plan_migration(pg_db, (TagV2,), version="0002", name="recover")
+    plan = await pgm.plan_migration(pg_db, (TagV2,), version="0002", name="recover")
     op_kinds = [op.op_kind for op in plan.ops]
     assert "drop_index" in op_kinds
     assert "validate_constraint" in op_kinds
 
-    await pg.sync_schema(pg_db, (TagV2,), version="0002", name="recover", allow_drift=True)
-    final_drift = await pg.check_drift(pg_db, tables=(TagV2,))
+    await pgm.sync_schema(pg_db, (TagV2,), version="0002", name="recover", allow_drift=True)
+    final_drift = await pgm.check_drift(pg_db, tables=(TagV2,))
     assert final_drift.in_sync
     assert final_drift.invalid_indexes == ()
     assert final_drift.unvalidated_constraints == ()
@@ -357,7 +358,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
         rank: pg.Col[pg.Int4] = pg.col(default=0)
         legacy: pg.Col[str | None] = pg.col(default=None)
 
-    await pg.sync_schema(pg_db, (ItemV1,), version="0001")
+    await pgm.sync_schema(pg_db, (ItemV1,), version="0001")
 
     class ItemVolatile(pg.Table, name="item"):
         item_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -374,12 +375,12 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             "price * qty", mode="virtual"
         )
 
-    p_vol = await pg.plan_migration(pg_db, (ItemVolatile,))
+    p_vol = await pgm.plan_migration(pg_db, (ItemVolatile,))
     hazard_codes = {h.code for h in p_vol.hazards}
     assert "volatile_column_default_rewrite" in hazard_codes
     assert "stored_generated_column_rewrite" in hazard_codes
-    with pytest.raises(pg.UnsafeMigrationError):
-        await pg.sync_schema(pg_db, (ItemVolatile,))
+    with pytest.raises(pgm.UnsafeMigrationError):
+        await pgm.sync_schema(pg_db, (ItemVolatile,))
 
     class ItemWidened(pg.Table, name="item"):
         item_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -392,11 +393,11 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             "price * qty", mode="virtual"
         )
 
-    p_wide = await pg.plan_migration(pg_db, (ItemWidened,), version="0002", name="safe_widen")
+    p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), version="0002", name="safe_widen")
     assert not p_wide.has_destructive
     assert not p_wide.has_breaking
-    await pg.sync_schema(pg_db, (ItemWidened,), version="0002", name="safe_widen")
-    assert (await pg.plan_migration(pg_db, (ItemWidened,))).ops == ()
+    await pgm.sync_schema(pg_db, (ItemWidened,), version="0002", name="safe_widen")
+    assert (await pgm.plan_migration(pg_db, (ItemWidened,))).ops == ()
 
     class ItemDestructive(pg.Table, name="item"):
         item_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -408,19 +409,19 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             "price * qty", mode="virtual"
         )
 
-    with pytest.raises(pg.UnsafeMigrationError) as exc_info:
-        await pg.sync_schema(pg_db, (ItemDestructive,), version="0003")
+    with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
+        await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003")
     codes = {h.code for h in exc_info.value.hazards}
     assert "drop_column" in codes
     assert "alter_column_type_rewrite" in codes
 
-    await pg.sync_schema(pg_db, (ItemDestructive,), version="0003", allow_destructive=True)
-    assert (await pg.plan_migration(pg_db, (ItemDestructive,))).ops == ()
+    await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003", allow_destructive=True)
+    assert (await pgm.plan_migration(pg_db, (ItemDestructive,))).ops == ()
 
-    with pytest.raises(pg.UnsafeMigrationError):
-        await pg.sync_schema(pg_db, (), version="0004")
-    await pg.sync_schema(pg_db, (), version="0004", allow_destructive=True)
-    assert (await pg.introspect_schema(pg_db, pg_db.schema)).tables == {}
+    with pytest.raises(pgm.UnsafeMigrationError):
+        await pgm.sync_schema(pg_db, (), version="0004")
+    await pgm.sync_schema(pg_db, (), version="0004", allow_destructive=True)
+    assert (await pgm.introspect_schema(pg_db, pg_db.schema)).tables == {}
 
 
 # ---------------------------------------------------------------------------
@@ -457,21 +458,21 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         value: pg.Col[int]
 
     all_tbls = (ReservedOrder, Employee, VeryLongChildTable, MetricEvent)
-    desired = pg.snapshot_from_tables(*all_tbls, schema=pg_db.schema)
+    desired = pgm.snapshot_from_tables(*all_tbls, schema=pg_db.schema)
     for tsnap in desired.tables.values():
         for idx in tsnap.indexes:
             assert len(idx.name.encode("utf-8")) <= 63
-    await pg.sync_schema(pg_db, all_tbls, version="0001", name="edge_cases")
-    assert (await pg.plan_migration(pg_db, all_tbls)).ops == ()
+    await pgm.sync_schema(pg_db, all_tbls, version="0001", name="edge_cases")
+    assert (await pgm.plan_migration(pg_db, all_tbls)).ops == ()
 
-    team_snap = pg.TableSnapshot(
+    team_snap = pgm.TableSnapshot(
         name="team",
         columns=(
-            pg.ColumnSnapshot(name="team_id", pg_type="bigint", primary_key=True, identity=True),
-            pg.ColumnSnapshot(name="lead_member_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="team_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="lead_member_id", pg_type="bigint", nullable=True),
         ),
         foreign_keys=(
-            pg.FkSnapshot(
+            pgm.FkSnapshot(
                 name="team_lead_member_id_fkey",
                 columns=("lead_member_id",),
                 ref_schema=pg_db.schema,
@@ -480,14 +481,14 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             ),
         ),
     )
-    member_snap = pg.TableSnapshot(
+    member_snap = pgm.TableSnapshot(
         name="member",
         columns=(
-            pg.ColumnSnapshot(name="member_id", pg_type="bigint", primary_key=True, identity=True),
-            pg.ColumnSnapshot(name="team_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="member_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="team_id", pg_type="bigint", nullable=True),
         ),
         foreign_keys=(
-            pg.FkSnapshot(
+            pgm.FkSnapshot(
                 name="member_team_id_fkey",
                 columns=("team_id",),
                 ref_schema=pg_db.schema,
@@ -496,30 +497,30 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
             ),
         ),
     )
-    emp_self_fk = pg.FkSnapshot(
+    emp_self_fk = pgm.FkSnapshot(
         name="employee_manager_id_fkey",
         columns=("manager_id",),
         ref_schema=pg_db.schema,
         ref_table="employee",
         ref_columns=("employee_id",),
     )
-    cyc_ops = pg.diff_snapshots(
-        pg.SchemaSnapshot(schema=pg_db.schema, tables={}),
-        pg.SchemaSnapshot(schema=pg_db.schema, tables={"team": team_snap, "member": member_snap}),
+    cyc_ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema=pg_db.schema, tables={}),
+        pgm.SchemaSnapshot(schema=pg_db.schema, tables={"team": team_snap, "member": member_snap}),
     )
 
-    m0002 = pg.Migration(
+    m0002 = pgm.Migration(
         version="0002",
         name="circular_and_part_idx",
         ops=(
             *cyc_ops,
-            pg.AddForeignKey(table="employee", fk=emp_self_fk),
-            pg.create_index(MetricEvent, MetricEvent.value),
+            pgm.AddForeignKey(table="employee", fk=emp_self_fk),
+            pgm.create_index(MetricEvent, MetricEvent.value),
         ),
     )
-    applied = await pg.upgrade_schema(pg_db, [m0002])
+    applied = await pgm.upgrade_schema(pg_db, [m0002])
     assert len(applied) == 1
-    steps = await pg.migration_steps(pg_db, migration_id=applied[0].migration_id)
+    steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
     part_idx_steps = [s for s in steps if s.op_kind == "create_index"]
     assert len(part_idx_steps) == 1
     assert part_idx_steps[0].transactional is True
@@ -527,28 +528,28 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
 
 
 async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> None:
-    new_snap = pg.TableSnapshot(
+    new_snap = pgm.TableSnapshot(
         name="widget",
         columns=(
-            pg.ColumnSnapshot(name="widget_id", pg_type="bigint", primary_key=True, identity=True),
-            pg.ColumnSnapshot(name="old_title", pg_type="text"),
+            pgm.ColumnSnapshot(name="widget_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="old_title", pg_type="text"),
         ),
     )
-    m0001 = pg.Migration(
+    m0001 = pgm.Migration(
         version="0001",
         name="chained",
         ops=(
-            pg.CreateTable(table=new_snap),
-            pg.create_index("widget", "old_title", name="idx_widget_title"),
-            pg.rename_table(old="widget", new="gadget"),
-            pg.rename_column("gadget", old="old_title", new="title"),
-            pg.create_index("gadget", "title", name="idx_gadget_title"),
+            pgm.CreateTable(table=new_snap),
+            pgm.create_index("widget", "old_title", name="idx_widget_title"),
+            pgm.rename_table(old="widget", new="gadget"),
+            pgm.rename_column("gadget", old="old_title", new="title"),
+            pgm.create_index("gadget", "title", name="idx_gadget_title"),
         ),
     )
-    applied = await pg.upgrade_schema(pg_db, [m0001], allow_breaking=True)
-    steps = await pg.migration_steps(pg_db, migration_id=applied[0].migration_id)
+    applied = await pgm.upgrade_schema(pg_db, [m0001], allow_breaking=True)
+    steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
     assert all("CONCURRENTLY" not in (s.sql_text or "") for s in steps)
-    snap = await pg.introspect_schema(pg_db, pg_db.schema)
+    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
     assert "gadget" in snap.tables
     assert "title" in snap.tables["gadget"].column_map()
 
@@ -559,33 +560,33 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
 
 
 async def test_three_way_drift_detection(pg_db: TestDB) -> None:
-    await pg.sync_schema(pg_db, (Account,), version="0001")
-    assert (await pg.check_drift(pg_db, tables=(Account,))).in_sync
+    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
 
-    await pg.apply_ddl(
+    await pgm.apply_ddl(
         pg_db,
-        pg.AddColumn(
+        pgm.AddColumn(
             table="account",
-            column=pg.ColumnSnapshot(name="rogue", pg_type="text", nullable=True),
+            column=pgm.ColumnSnapshot(name="rogue", pg_type="text", nullable=True),
         ),
     )
-    report = await pg.check_drift(pg_db, tables=(Account,))
+    report = await pgm.check_drift(pg_db, tables=(Account,))
     assert not report.in_sync
     assert any(item.table == "account" and item.kind == "add_column" for item in report.items)
 
-    with pytest.raises(pg.DriftError):
-        await pg.sync_schema(pg_db, (Account,), version="0002")
+    with pytest.raises(pgm.DriftError):
+        await pgm.sync_schema(pg_db, (Account,), version="0002")
 
-    await pg.sync_schema(
+    await pgm.sync_schema(
         pg_db, (Account,), version="0002", allow_drift=True, allow_destructive=True
     )
-    assert (await pg.check_drift(pg_db, tables=(Account,))).in_sync
+    assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
 
 
 async def test_lock_timeout_fast_fail_and_retry_recovery(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
-    await pg.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), version="0001")
 
     class AccountAdd(pg.Table, name="account"):
         account_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -601,8 +602,8 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
     try:
         async with blocker_pool.transaction() as btx:
             await btx.all(pg.select(Account))
-            with pytest.raises(pg.MigrationLockError):
-                await pg.sync_schema(
+            with pytest.raises(pgm.MigrationLockError):
+                await pgm.sync_schema(
                     pg_db,
                     (AccountAdd,),
                     version="0002_blocked",
@@ -627,7 +628,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             release.set()
 
         rel_task = asyncio.create_task(_release_soon())
-        rec = await pg.sync_schema(
+        rec = await pgm.sync_schema(
             pg_db,
             (AccountAdd,),
             version="0002_retried",
@@ -636,23 +637,23 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             lock_retry_delay=0.08,
         )
         await asyncio.gather(task, rel_task)
-        assert rec is not None and rec.migration_status_id is pg.MigrationStatusEnum.APPLIED
+        assert rec is not None and rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
     finally:
         await blocker_pool.close()
 
 
 async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB) -> None:
-    await pg.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), version="0001")
 
     # Insert an active RUNNING row directly via our typed `MigrationRecord` ORM model!
     await pg_db.execute(
-        pg.insert(pg.MigrationRecord).values(
-            pg.MigrationRecord(
+        pg.insert(pgm.MigrationRecord).values(
+            pgm.MigrationRecord(
                 target_schema=pg_db.schema,
                 version="0002_lock",
                 name="active",
-                migration_mode_id=pg.MigrationModeEnum.SYNC,
-                migration_status_id=pg.MigrationStatusEnum.RUNNING,
+                migration_mode_id=pgm.MigrationModeEnum.SYNC,
+                migration_status_id=pgm.MigrationStatusEnum.RUNNING,
                 checksum="abc",
                 ops_json=[],
                 schema_snapshot={},
@@ -670,24 +671,24 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
         created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
         extra: pg.Col[str | None] = pg.col(default=None)
 
-    with pytest.raises(pg.MigrationLockError):
-        await pg.sync_schema(pg_db, (AccountNext,), version="0002_contend")
+    with pytest.raises(pgm.MigrationLockError):
+        await pgm.sync_schema(pg_db, (AccountNext,), version="0002_contend")
 
     # Expire the lease via typed ORM update -> sync_schema reclaims it cleanly!
     await pg_db.execute(
-        pg.update(pg.MigrationRecord)
+        pg.update(pgm.MigrationRecord)
         .set(lease_expires_at=datetime.now(UTC) - timedelta(minutes=5))
         .where(
-            (pg.MigrationRecord.target_schema == pg_db.schema)
-            & (pg.MigrationRecord.version == "0002_lock")
+            (pgm.MigrationRecord.target_schema == pg_db.schema)
+            & (pgm.MigrationRecord.version == "0002_lock")
         )
     )
-    rec = await pg.sync_schema(pg_db, (AccountNext,), version="0002_reclaimed")
-    assert rec is not None and rec.migration_status_id is pg.MigrationStatusEnum.APPLIED
+    rec = await pgm.sync_schema(pg_db, (AccountNext,), version="0002_reclaimed")
+    assert rec is not None and rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
 
 
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
-    await pg.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), version="0001")
     await pg_db.execute(
         pg.insert_many(
             Account,
@@ -698,55 +699,55 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         )
     )
 
-    m_fail = pg.Migration(
+    m_fail = pgm.Migration(
         version="0002",
         name="partial_fail",
         ops=(
-            pg.AddColumn(
+            pgm.AddColumn(
                 table="account",
-                column=pg.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
+                column=pgm.ColumnSnapshot(name="good_col", pg_type="text", nullable=True),
             ),
-            pg.create_index(Account, Account.full_name, name="idx_dup_fail", unique=True),
+            pgm.create_index(Account, Account.full_name, name="idx_dup_fail", unique=True),
         ),
     )
 
     with pytest.raises(pg.PostgresError):
-        await pg.upgrade_schema(pg_db, [m_fail])
+        await pgm.upgrade_schema(pg_db, [m_fail])
 
-    hist = await pg.migration_history(pg_db)
+    hist = await pgm.migration_history(pg_db)
     failed = hist[-1]
-    assert failed.migration_status_id is pg.MigrationStatusEnum.FAILED
+    assert failed.migration_status_id is pgm.MigrationStatusEnum.FAILED
     assert failed.error_detail is not None
-    steps = await pg.migration_steps(pg_db, migration_id=failed.migration_id)
+    steps = await pgm.migration_steps(pg_db, migration_id=failed.migration_id)
     assert len(steps) == 2
-    assert steps[0].migration_status_id is pg.MigrationStatusEnum.APPLIED
-    assert steps[1].migration_status_id is pg.MigrationStatusEnum.FAILED
-    events = await pg.migration_events(pg_db, migration_id=failed.migration_id)
-    assert any(e.migration_event_type_id is pg.MigrationEventTypeEnum.STEP_FAIL for e in events)
+    assert steps[0].migration_status_id is pgm.MigrationStatusEnum.APPLIED
+    assert steps[1].migration_status_id is pgm.MigrationStatusEnum.FAILED
+    events = await pgm.migration_events(pg_db, migration_id=failed.migration_id)
+    assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
 
-    m_fixed = pg.Migration(
+    m_fixed = pgm.Migration(
         version="0002",
         name="partial_fail",
-        ops=(pg.analyze_table(Account),),
+        ops=(pgm.analyze_table(Account),),
     )
-    applied = await pg.upgrade_schema(pg_db, [m_fixed])
-    assert len(applied) == 1 and applied[0].migration_status_id is pg.MigrationStatusEnum.APPLIED
+    applied = await pgm.upgrade_schema(pg_db, [m_fixed])
+    assert len(applied) == 1 and applied[0].migration_status_id is pgm.MigrationStatusEnum.APPLIED
 
 
 # ---------------------------------------------------------------------------
-# Scenarios 18 & 19: Mode B pg.Migration, RenameColumn, RunPython, checksum, baseline
+# Scenarios 18 & 19: Mode B pgm.Migration, RenameColumn, RunPython, checksum, baseline
 # ---------------------------------------------------------------------------
 
 
 async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: TestDB) -> None:
-    plan1 = await pg.plan_migration(pg_db, (Account,), version="0001", name="init_accounts")
+    plan1 = await pgm.plan_migration(pg_db, (Account,), version="0001", name="init_accounts")
 
     # Verify render_python_migration() emits valid executable Python Migration value!
-    rendered_src = pg.render_python_migration(plan1, var_name="M0001_INIT")
+    rendered_src = pgm.render_python_migration(plan1, var_name="M0001_INIT")
     ns: dict[str, Any] = {}
     exec(rendered_src, ns)
     m0001 = ns["M0001_INIT"]
-    assert isinstance(m0001, pg.Migration)
+    assert isinstance(m0001, pgm.Migration)
 
     class AccountRenamed(pg.Table, name="account"):
         account_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -760,73 +761,74 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
             .allow_full_table(reason="uppercase display_name during migration")
         )
 
-    m0002 = pg.Migration(
+    m0002 = pgm.Migration(
         version="0002",
         name="rename_and_backfill",
         ops=(
-            pg.rename_column(Account, old="full_name", new="display_name"),
-            pg.RunPython(name="upper_display", fn=_backfill_display),
+            pgm.rename_column(Account, old="full_name", new="display_name"),
+            pgm.RunPython(name="upper_display", fn=_backfill_display),
         ),
     )
 
-    applied1 = await pg.upgrade_schema(pg_db, [m0001])
+    applied1 = await pgm.upgrade_schema(pg_db, [m0001])
     assert len(applied1) == 1
     await pg_db.execute(
         pg.insert(Account).values(Account(email="grace@example.com", full_name="Grace"))
     )
 
-    applied2 = await pg.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
+    applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
     assert len(applied2) == 1 and applied2[0].version == "0002"
 
     rows = await pg_db.all(pg.select(AccountRenamed).columns(AccountRenamed.display_name))
     assert rows == [("GRACE",)]
 
-    m0002_tampered = pg.Migration(
+    m0002_tampered = pgm.Migration(
         version="0002",
         name="rename_and_backfill",
-        ops=(pg.rename_column(Account, old="full_name", new="other_name"),),
+        ops=(pgm.rename_column(Account, old="full_name", new="other_name"),),
     )
-    with pytest.raises(pg.ChecksumMismatchError):
-        await pg.upgrade_schema(pg_db, [m0001, m0002_tampered], allow_breaking=True)
+    with pytest.raises(pgm.ChecksumMismatchError):
+        await pgm.upgrade_schema(pg_db, [m0001, m0002_tampered], allow_breaking=True)
 
-    with pytest.raises(pg.HistoryDivergenceError):
-        await pg.upgrade_schema(pg_db, [m0001])
+    with pytest.raises(pgm.HistoryDivergenceError):
+        await pgm.upgrade_schema(pg_db, [m0001])
 
 
 async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
     await pg_db.create_all(OrderStatusType, Account, Order)
-    base = await pg.baseline_schema(
+    base = await pgm.baseline_schema(
         pg_db,
         (OrderStatusType, Account, Order),
         version="0002_baseline",
         name="existing_prod",
     )
-    assert base.migration_mode_id is pg.MigrationModeEnum.BASELINE
-    assert (await pg.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
-    assert (await pg.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
+    assert base.migration_mode_id is pgm.MigrationModeEnum.BASELINE
+    assert (await pgm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
+    assert (await pgm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
 
     async def _must_not_run(_tx: pg.Transaction) -> None:
         raise AssertionError("pre-baseline migration must be skipped")
 
-    m_old = pg.Migration(
+    m_old = pgm.Migration(
         version="0001",
         name="pre_baseline_ignored",
-        ops=(pg.RunPython(name="must_be_skipped", fn=_must_not_run),),
+        ops=(pgm.RunPython(name="must_be_skipped", fn=_must_not_run),),
     )
-    m_next = pg.Migration(
+    m_next = pgm.Migration(
         version="0003",
         name="post_baseline_col",
         ops=(
-            pg.AddColumn(
+            pgm.AddColumn(
                 table="account",
-                column=pg.ColumnSnapshot(name="locale", pg_type="text", nullable=True),
+                column=pgm.ColumnSnapshot(name="locale", pg_type="text", nullable=True),
             ),
         ),
     )
-    applied = await pg.upgrade_schema(pg_db, [m_old, m_next])
+    applied = await pgm.upgrade_schema(pg_db, [m_old, m_next])
     assert [r.version for r in applied] == ["0003"]
     assert (
-        "locale" in (await pg.introspect_schema(pg_db, pg_db.schema)).tables["account"].column_map()
+        "locale"
+        in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables["account"].column_map()
     )
 
 
@@ -841,11 +843,12 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
         "\n".join(
             [
                 "import pgdorm as pg",
+                "import pgdorm.migrate as pgm",
                 "from tests.migrations.schema import Account",
                 "",
                 "async def bad(ro: pg.ReadPool) -> None:",
-                "    await pg.sync_schema(ro, (Account,))",
-                "    await pg.upgrade_schema(ro, ())",
+                "    await pgm.sync_schema(ro, (Account,))",
+                "    await pgm.upgrade_schema(ro, ())",
             ]
         ),
         encoding="utf-8",
@@ -877,7 +880,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB) -> None:
     ref_schema = f"{pg_db.schema}_ref"
-    await pg.apply_ddl(pg_db, pg.create_schema(ref_schema, if_not_exists=True))
+    await pgm.apply_ddl(pg_db, pgm.create_schema(ref_schema, if_not_exists=True))
     try:
 
         class RefTenant(pg.Table, name="ref_tenant", schema=ref_schema):
@@ -911,16 +914,16 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
         await pg_db.create_all(RefTenant, TeamMember, FallbackOwner, Ticket)
 
         # Triggers Wave 3 cross-schema FK resolution + SET NULL (col) decoding
-        live = await pg.introspect_schema(pg_db, pg_db.schema)
-        desired = pg.snapshot_from_tables(TeamMember, FallbackOwner, Ticket, schema=pg_db.schema)
-        assert pg.diff_snapshots(live, desired) == ()
+        live = await pgm.introspect_schema(pg_db, pg_db.schema)
+        desired = pgm.snapshot_from_tables(TeamMember, FallbackOwner, Ticket, schema=pg_db.schema)
+        assert pgm.diff_snapshots(live, desired) == ()
 
         # Also add an ON DELETE SET DEFAULT FK via typed AddForeignKey and verify introspection
-        await pg.apply_ddl(
+        await pgm.apply_ddl(
             pg_db,
-            pg.AddForeignKey(
+            pgm.AddForeignKey(
                 table="ticket",
-                fk=pg.FkSnapshot(
+                fk=pgm.FkSnapshot(
                     name="fk_ticket_fallback_default",
                     columns=("fallback_owner_id",),
                     ref_schema=pg_db.schema,
@@ -930,7 +933,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
                 ),
             ),
         )
-        live_with_default = await pg.introspect_schema(pg_db, pg_db.schema)
+        live_with_default = await pgm.introspect_schema(pg_db, pg_db.schema)
         fks = {fk.name: fk for fk in live_with_default.tables["ticket"].foreign_keys}
         assert fks["fk_ticket_assignee"].on_delete == 'SET NULL ("assignee_code")'
         assert any(
@@ -938,7 +941,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
         )
         assert fks["fk_ticket_fallback_default"].on_delete == "SET DEFAULT"
     finally:
-        await pg.apply_ddl(pg_db, pg.drop_schema(ref_schema, if_exists=True, cascade=True))
+        await pgm.apply_ddl(pg_db, pgm.drop_schema(ref_schema, if_exists=True, cascade=True))
 
 
 async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: TestDB) -> None:
@@ -965,12 +968,12 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
         )
 
     # sync_type_table helper validation
-    assert pg.sync_type_table(RegionType).pk_pg_type == "uuid"
+    assert pgm.sync_type_table(RegionType).pk_pg_type == "uuid"
     with pytest.raises(ValueError, match=r"not a pg\.TypeTable"):
-        pg.sync_type_table(Account)
+        pgm.sync_type_table(Account)
 
     # Initial sync with UUID-PK TypeTable
-    await pg.sync_schema(pg_db, (RegionType, ProductV1), version="0001_init")
+    await pgm.sync_schema(pg_db, (RegionType, ProductV1), version="0001_init")
     seeded = await pg_db.all(pg.select(RegionType).order_by(RegionType.code.asc()))
     assert [(r.region_type_id, r.code) for r in seeded] == [
         (RegionCode.EU, "eu"),
@@ -986,9 +989,9 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
         legacy_tag: pg.Col[str | None] = pg.col()
         created_at: pg.Col[datetime] = pg.col()
 
-    live_v1 = await pg.introspect_schema(pg_db, pg_db.schema, type_tables=(RegionType,))
-    desired_v2 = pg.snapshot_from_tables(RegionType, ProductV2, schema=pg_db.schema)
-    diff_ops = pg.diff_snapshots(live_v1, desired_v2)
+    live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema, type_tables=(RegionType,))
+    desired_v2 = pgm.snapshot_from_tables(RegionType, ProductV2, schema=pg_db.schema)
+    diff_ops = pgm.diff_snapshots(live_v1, desired_v2)
     op_kinds = {op.op_kind for op in diff_ops}
     assert {
         "alter_column_type",
@@ -999,12 +1002,12 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     } <= op_kinds
 
     # Safe varchar(32)->varchar(64) and numeric(10,2)->numeric emit zero table-rewrite hazards!
-    plan_v2 = pg.compile_plan(
+    plan_v2 = pgm.compile_plan(
         diff_ops, version="0002_evolve", name="evolve", schema=pg_db.schema, online=True
     )
     assert not any(h.code == "alter_column_type_rewrite" for h in plan_v2.hazards)
 
-    await pg.sync_schema(
+    await pgm.sync_schema(
         pg_db,
         (RegionType, ProductV2),
         version="0002_evolve",
@@ -1017,30 +1020,30 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
         product_id: pg.Col[int] = pg.pk(default=pg.identity())
         notes: pg.Col[str | None] = pg.col(default=None)
 
-    m_helpers = pg.Migration(
+    m_helpers = pgm.Migration(
         version="0003_helpers",
         name="helpers",
         ops=(
-            pg.add_column(ProductHelper.notes),
-            pg.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
-            pg.add_unique(ProductHelper, ProductHelper.notes, name="uq_product_notes"),
-            pg.add_check(ProductHelper, name="chk_notes_len", expr_sql="length(notes) < 200"),
-            pg.drop_not_null(ProductHelper.notes),
-            pg.drop_column(ProductHelper, ProductHelper.notes),
+            pgm.add_column(ProductHelper.notes),
+            pgm.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
+            pgm.add_unique(ProductHelper, ProductHelper.notes, name="uq_product_notes"),
+            pgm.add_check(ProductHelper, name="chk_notes_len", expr_sql="length(notes) < 200"),
+            pgm.drop_not_null(ProductHelper.notes),
+            pgm.drop_column(ProductHelper, ProductHelper.notes),
         ),
     )
-    await pg.upgrade_schema(
+    await pgm.upgrade_schema(
         pg_db, [m_helpers], online=False, allow_breaking=True, allow_destructive=True
     )
 
     # Offline DDL & 63-byte identifier hazard checks via pure compile_plan
     long_ident = "x" * 70
-    offline_plan = pg.compile_plan(
+    offline_plan = pgm.compile_plan(
         (
-            pg.SetNotNull(table="product", column="legacy_tag", constraint_name=long_ident),
-            pg.AddForeignKey(
+            pgm.SetNotNull(table="product", column="legacy_tag", constraint_name=long_ident),
+            pgm.AddForeignKey(
                 table="product",
-                fk=pg.FkSnapshot(
+                fk=pgm.FkSnapshot(
                     name="fk_prod_region",
                     columns=("region_type_id",),
                     ref_schema=pg_db.schema,
@@ -1048,20 +1051,20 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
                     ref_columns=("region_type_id",),
                 ),
             ),
-            pg.AlterColumnType(
+            pgm.AlterColumnType(
                 table="product",
                 column="sku",
                 old_type="character varying(64)",
                 new_type="character varying(64)",
             ),
-            pg.AlterColumnType(
+            pgm.AlterColumnType(
                 table="product",
                 column="sku",
                 old_type=None,
                 new_type="text",
             ),
-            pg.DropIndex(table="product", name="idx_offline_gone", partitioned=False),
-            pg.DropTable(table="product", cascade=True),
+            pgm.DropIndex(table="product", name="idx_offline_gone", partitioned=False),
+            pgm.DropTable(table="product", cascade=True),
         ),
         version="0004_offline",
         name="offline",
@@ -1072,43 +1075,43 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     assert any("CASCADE" in (s.sql or "") for s in offline_plan.steps)
 
     # Apply DropTable(cascade=True) live to prove DDL executes cleanly
-    await pg.apply_ddl(pg_db, pg.DropTable(table="product", cascade=True))
-    assert "product" not in (await pg.introspect_schema(pg_db, pg_db.schema)).tables
+    await pgm.apply_ddl(pg_db, pgm.DropTable(table="product", cascade=True))
+    assert "product" not in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables
 
 
 def test_render_python_migration_round_trip_for_all_ops() -> None:
     async def backfill_fn(tx: pg.Transaction) -> None:
         await tx.all(pg.select_expr(pg.lit(1)))
 
-    tbl = pg.TableSnapshot(
+    tbl = pgm.TableSnapshot(
         name="item",
         columns=(
-            pg.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True, identity=True),
-            pg.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+            pgm.ColumnSnapshot(name="item_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text", nullable=False),
         ),
     )
-    all_ops: tuple[pg.MigrationOp, ...] = (
-        pg.create_schema("aux_schema"),
-        pg.CreateTable(table=tbl, defer_fks=()),
-        pg.AddColumn(
+    all_ops: tuple[pgm.MigrationOp, ...] = (
+        pgm.create_schema("aux_schema"),
+        pgm.CreateTable(table=tbl, defer_fks=()),
+        pgm.AddColumn(
             table="item",
-            column=pg.ColumnSnapshot(name="label", pg_type="text", nullable=True),
+            column=pgm.ColumnSnapshot(name="label", pg_type="text", nullable=True),
         ),
-        pg.SetColumnDefault(table="item", column="label", default_sql="'none'"),
-        pg.DropColumnDefault(table="item", column="label"),
-        pg.SetNotNull(table="item", column="label", constraint_name="item_label_nn"),
-        pg.DropNotNull(table="item", column="label"),
-        pg.AlterColumnType(
+        pgm.SetColumnDefault(table="item", column="label", default_sql="'none'"),
+        pgm.DropColumnDefault(table="item", column="label"),
+        pgm.SetNotNull(table="item", column="label", constraint_name="item_label_nn"),
+        pgm.DropNotNull(table="item", column="label"),
+        pgm.AlterColumnType(
             table="item",
             column="label",
             old_type="character varying(32)",
             new_type="text",
             using_sql="label::text",
         ),
-        pg.RenameColumn(table="item", old_name="label", new_name="title"),
-        pg.AddForeignKey(
+        pgm.RenameColumn(table="item", old_name="label", new_name="title"),
+        pgm.AddForeignKey(
             table="item",
-            fk=pg.FkSnapshot(
+            fk=pgm.FkSnapshot(
                 name="fk_item_parent",
                 columns=("item_id",),
                 ref_schema="public",
@@ -1116,49 +1119,49 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
                 ref_columns=("item_id",),
             ),
         ),
-        pg.AddCheck(
+        pgm.AddCheck(
             table="item",
-            check=pg.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0"),
+            check=pgm.CheckSnapshot(name="chk_code", expr_sql="length(code) > 0"),
         ),
-        pg.AddUnique(
+        pgm.AddUnique(
             table="item",
-            unique=pg.UniqueSnapshot(name="uq_code", columns=("code",)),
+            unique=pgm.UniqueSnapshot(name="uq_code", columns=("code",)),
         ),
-        pg.ValidateConstraint(table="item", name="chk_code"),
-        pg.DropConstraint(table="item", name="chk_code"),
-        pg.CreateIndex(
+        pgm.ValidateConstraint(table="item", name="chk_code"),
+        pgm.DropConstraint(table="item", name="chk_code"),
+        pgm.CreateIndex(
             table="item",
-            index=pg.IndexSnapshot(name="idx_item_title", columns=("title",)),
+            index=pgm.IndexSnapshot(name="idx_item_title", columns=("title",)),
             partitioned=False,
         ),
-        pg.DropIndex(table="item", name="idx_item_title", partitioned=False),
-        pg.SyncTypeTable(
+        pgm.DropIndex(table="item", name="idx_item_title", partitioned=False),
+        pgm.SyncTypeTable(
             table="status",
             pk_column="status_id",
             pk_pg_type="integer",
             seeds=(("1", "open"),),
         ),
-        pg.analyze_table("item"),
-        pg.enable_rls("item", force=True),
-        pg.create_policy("item", name="p_tenant", using_sql="true", with_check_sql="true"),
-        pg.grant_schema("aux_schema", role="app_role", scope="schema_usage"),
-        pg.RunPython(name="backfill_fn", fn=backfill_fn),
-        pg.DropColumn(table="item", column="title"),
-        pg.RenameTable(old_name="item", new_name="archived_item"),
-        pg.DropTable(table="archived_item", cascade=True),
-        pg.drop_schema("aux_schema", if_exists=True, cascade=True),
+        pgm.analyze_table("item"),
+        pgm.enable_rls("item", force=True),
+        pgm.create_policy("item", name="p_tenant", using_sql="true", with_check_sql="true"),
+        pgm.grant_schema("aux_schema", role="app_role", scope="schema_usage"),
+        pgm.RunPython(name="backfill_fn", fn=backfill_fn),
+        pgm.DropColumn(table="item", column="title"),
+        pgm.RenameTable(old_name="item", new_name="archived_item"),
+        pgm.DropTable(table="archived_item", cascade=True),
+        pgm.drop_schema("aux_schema", if_exists=True, cascade=True),
     )
 
-    plan = pg.compile_plan(all_ops, version="0099", name="full_catalog", schema="public")
-    rendered = pg.render_python_migration(plan)
+    plan = pgm.compile_plan(all_ops, version="0099", name="full_catalog", schema="public")
+    rendered = pgm.render_python_migration(plan)
 
     ns: dict[str, Any] = {"pg": pg, "backfill_fn": backfill_fn}
     exec(rendered, ns)
     rehydrated = ns["M_0099_FULL_CATALOG"]
-    assert isinstance(rehydrated, pg.Migration)
+    assert isinstance(rehydrated, pgm.Migration)
     assert rehydrated.ops == all_ops
 
-    plan2 = pg.compile_plan(
+    plan2 = pgm.compile_plan(
         rehydrated.ops, version=rehydrated.version, name=rehydrated.name, schema="public"
     )
     assert plan2.checksum == plan.checksum
@@ -1167,24 +1170,24 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
 
 async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestDB) -> None:
     # Cold-schema queries before any migrations (incl. missing TypeTable introspection)
-    assert await pg.migration_history(pg_db) == []
-    assert await pg.migration_steps(pg_db) == []
-    assert await pg.migration_events(pg_db) == []
-    empty_intro = await pg.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
+    assert await pgm.migration_history(pg_db) == []
+    assert await pgm.migration_steps(pg_db) == []
+    assert await pgm.migration_events(pg_db) == []
+    empty_intro = await pgm.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
     assert empty_intro.tables == {}
 
     await pg_db.create_all(Account)
-    partial_intro = await pg.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
+    partial_intro = await pgm.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
     assert "account" in partial_intro.tables and "order_status" not in partial_intro.tables
 
     # Runtime ReadPool rejection on write migration function
     ro_any: Any = pg_db.read_only()
     with pytest.raises(TypeError, match="read-write"):
-        await pg.sync_schema(ro_any, (Account,))
+        await pgm.sync_schema(ro_any, (Account,))
 
     # Invalid empty version rejected upfront
     with pytest.raises(ValueError, match="non-empty `version`"):
-        await pg.upgrade_schema(pg_db, [pg.Migration(version="", name="bad", ops=())])
+        await pgm.upgrade_schema(pg_db, [pgm.Migration(version="", name="bad", ops=())])
 
     # execute_step handles RunPython actions directly
     ran: list[int] = []
@@ -1195,31 +1198,31 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
         assert isinstance(num, int)
         ran.append(num)
 
-    py_plan = pg.compile_plan(
-        (pg.RunPython(name="record_seven", fn=_py_step),),
+    py_plan = pgm.compile_plan(
+        (pgm.RunPython(name="record_seven", fn=_py_step),),
         version="0001_py",
         name="py",
         schema=pg_db.schema,
     )
-    await pg.execute_step(pg_db, py_plan.steps[0])
+    await pgm.execute_step(pg_db, py_plan.steps[0])
     assert ran == [7]
 
     # A failing transactional migration records a FAILED migration + FAILED step + event in _pgdorm
-    bad_mig = pg.Migration(
+    bad_mig = pgm.Migration(
         version="0002_boom",
         name="boom",
-        ops=(pg.DropColumn(table="nonexistent_table_xyz", column="x"),),
+        ops=(pgm.DropColumn(table="nonexistent_table_xyz", column="x"),),
     )
     with pytest.raises(pg.PostgresError):
-        await pg.upgrade_schema(pg_db, [bad_mig], allow_destructive=True)
+        await pgm.upgrade_schema(pg_db, [bad_mig], allow_destructive=True)
 
-    hist = await pg.migration_history(pg_db)
+    hist = await pgm.migration_history(pg_db)
     assert len(hist) == 1
-    assert hist[0].migration_status_id is pg.MigrationStatusEnum.FAILED
-    steps = await pg.migration_steps(pg_db)
-    assert any(s.migration_status_id is pg.MigrationStatusEnum.FAILED for s in steps)
-    events = await pg.migration_events(pg_db)
-    assert any(e.migration_event_type_id is pg.MigrationEventTypeEnum.STEP_FAIL for e in events)
+    assert hist[0].migration_status_id is pgm.MigrationStatusEnum.FAILED
+    steps = await pgm.migration_steps(pg_db)
+    assert any(s.migration_status_id is pgm.MigrationStatusEnum.FAILED for s in steps)
+    events = await pgm.migration_events(pg_db)
+    assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
 
 
 async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
@@ -1254,7 +1257,7 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 
         with pytest.raises(pg.PostgresError):
             await pg_db.create_all(GoodRollbackTbl, BadRollbackTbl)
-        live = await pg.introspect_schema(pg_db, pg_db.schema)
+        live = await pgm.introspect_schema(pg_db, pg_db.schema)
         assert "mig_atomic_good" not in live.tables
     finally:
         await pg_db.drop_schema(other, cascade=True)
@@ -1285,7 +1288,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         label: pg.Col[str] = pg.col()
 
     assert CircleV1 is not None
-    await pg.sync_schema(pg_db, (ShapeKindType, FigV1, CountryV1), online=False)
+    await pgm.sync_schema(pg_db, (ShapeKindType, FigV1, CountryV1), online=False)
 
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
     class FigV2(pg.Table, name="ev_fig"):
@@ -1311,7 +1314,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         country_iso: pg.Col[str] = pg.fk(CountryV2.iso)
 
     assert CircleV2 is not None
-    await pg.sync_schema(
+    await pgm.sync_schema(
         pg_db,
         (ShapeKindType, FigV2, CountryV2, CityV2),
         online=False,
@@ -1323,6 +1326,6 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     assert sq.gross == 30 and sq.side == 4
 
     # Convergence invariant: planning again on live PG 18 yields ZERO ops (PG canonicalization)!
-    plan_after = await pg.plan_migration(pg_db, (ShapeKindType, FigV2, CountryV2, CityV2))
+    plan_after = await pgm.plan_migration(pg_db, (ShapeKindType, FigV2, CountryV2, CityV2))
     assert plan_after.ops == (), plan_after.ops
-    assert (await pg.check_drift(pg_db, tables=(ShapeKindType, FigV2, CountryV2, CityV2))).in_sync
+    assert (await pgm.check_drift(pg_db, tables=(ShapeKindType, FigV2, CountryV2, CityV2))).in_sync

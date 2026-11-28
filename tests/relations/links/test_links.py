@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
     SpecRecord,
@@ -27,13 +28,13 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     # covers `(tenant_id, member_id)` so NO redundant index is created, while
     # `(tenant_id, project_id)` and `(tenant_id, role_id)` ARE auto-indexed!
     idx_rows = await pg_db.all(
-        pg.select(pg.PgIndexes)
-        .columns(pg.PgIndexes.indexname)
+        pg.select(pgm.PgIndexes)
+        .columns(pgm.PgIndexes.indexname)
         .where(
-            (pg.PgIndexes.schemaname == pg_db.schema)
-            & (pg.PgIndexes.tablename == "project_membership")
+            (pgm.PgIndexes.schemaname == pg_db.schema)
+            & (pgm.PgIndexes.tablename == "project_membership")
         )
-        .order_by(pg.PgIndexes.indexname.asc())
+        .order_by(pgm.PgIndexes.indexname.asc())
     )
     idx_names = [r[0] for r in idx_rows]
     assert idx_names == [

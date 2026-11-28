@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm import Col
 from pgdorm.testing import (
     PgContainerInfo,
@@ -115,21 +116,21 @@ async def test_type_table_pk_widths_and_code_formatting_options(pg_db: TestDB) -
 
     # Verify physical PostgreSQL PK data types via read-only pg_catalog ORM
     col_types = await pg_db.all(
-        pg.select(pg.PgAttribute)
+        pg.select(pgm.PgAttribute)
         .columns(
-            pg.PgClass.relname,
-            pg.func("pg_catalog.format_type", pg.PgAttribute.atttypid, pg.PgAttribute.atttypmod),
+            pgm.PgClass.relname,
+            pg.func("pg_catalog.format_type", pgm.PgAttribute.atttypid, pgm.PgAttribute.atttypmod),
         )
-        .join(pg.PgClass)
-        .join(pg.PgNamespace)
+        .join(pgm.PgClass)
+        .join(pgm.PgNamespace)
         .where(
-            (pg.PgNamespace.nspname == pg_db.schema)
-            & (pg.PgClass.relkind == "r")
-            & pg.PgAttribute.attname.like("%_id")
-            & (pg.PgAttribute.attnum > 0)
-            & (pg.PgAttribute.attisdropped == False)  # noqa: E712
+            (pgm.PgNamespace.nspname == pg_db.schema)
+            & (pgm.PgClass.relkind == "r")
+            & pgm.PgAttribute.attname.like("%_id")
+            & (pgm.PgAttribute.attnum > 0)
+            & (pgm.PgAttribute.attisdropped == False)  # noqa: E712
         )
-        .order_by(pg.PgClass.relname.asc())
+        .order_by(pgm.PgClass.relname.asc())
     )
     assert col_types == [
         ("delivery_big", "bigint"),

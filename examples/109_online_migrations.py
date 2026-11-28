@@ -3,6 +3,7 @@
 import asyncio
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from schema import DATABASE_URL
 
 SCHEMA = "ex_online_migrations"
@@ -31,14 +32,14 @@ class DormBadgeV2(pg.Table, name="dorm_badge"):
 
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates `dorm_badge` and records the migration in `_pgdorm`.
-    rec1 = await pg.sync_schema(pool, (DormBadgeV1,), name="init_badges", version="0001_init")
+    rec1 = await pgm.sync_schema(pool, (DormBadgeV1,), name="init_badges", version="0001_init")
     assert rec1 is not None
     print(f"applied {rec1.version}: status={rec1.migration_status_id.name}")
     # => applied 0001_init: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
-    replan = await pg.plan_migration(pool, (DormBadgeV1,))
-    drift1 = await pg.check_drift(pool, tables=(DormBadgeV1,))
+    replan = await pgm.plan_migration(pool, (DormBadgeV1,))
+    drift1 = await pgm.check_drift(pool, tables=(DormBadgeV1,))
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
     # => v1 idempotent=True in_sync=True
 
@@ -49,7 +50,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
     # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe PG 18 steps
     #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
-    plan_v2 = await pg.plan_migration(
+    plan_v2 = await pgm.plan_migration(
         pool,
         (DormBadgeV2,),
         name="add_rfid_and_tusk",
@@ -65,14 +66,14 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
     )
     # => v2 plan: destructive=False, concurrent_idx=True, not_valid=True, validate=True
 
-    rec2 = await pg.sync_schema(
+    rec2 = await pgm.sync_schema(
         pool,
         (DormBadgeV2,),
         name="add_rfid_and_tusk",
         version="0002_v2_online",
     )
     assert rec2 is not None
-    drift2 = await pg.check_drift(pool, tables=(DormBadgeV2,))
+    drift2 = await pgm.check_drift(pool, tables=(DormBadgeV2,))
     print(f"applied {rec2.version}: in_sync={drift2.in_sync}")
     # => applied 0002_v2_online: in_sync=True
 

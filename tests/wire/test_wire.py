@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
     SpecRecord,
@@ -108,9 +109,9 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
         #    change result type) -> transparent eviction & auto-retry (and stays healthy
         #    on subsequent calls even under PgBouncer's SQL-deduplicated PGBOUNCER_N cache)!
-        await pg.apply_ddl(
+        await pgm.apply_ddl(
             pool,
-            pg.AlterColumnType(
+            pgm.AlterColumnType(
                 table="account", column="balance", old_type="bigint", new_type="integer"
             ),
             online=False,

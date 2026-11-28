@@ -1,4 +1,5 @@
 from pgdorm.runtime._executors import (
+    ArrowStreamExportable,
     Connection,
     IsolationLevel,
     ReadTransaction,
@@ -13,6 +14,7 @@ from pgdorm.runtime._telemetry import LoggingTelemetry, OtelTelemetry, PoolStats
 from pgdorm.runtime._trace import ExecutedStmtInfo, ExplainPlan, PlanNode, Trace, WireFlushInfo
 
 __all__ = [
+    "ArrowStreamExportable",
     "Connection",
     "ExecutedStmtInfo",
     "ExplainPlan",

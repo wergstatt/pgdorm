@@ -194,6 +194,6 @@ def test_readonly_capabilities_rejected_statically_by_ty(tmp_path: Path) -> None
     )
     combined = proc.stdout + proc.stderr
     assert "missing-attribute" in combined
-    assert "no-matching-overload" in combined
+    assert "invalid-argument-type" in combined
     assert "Object of type `ReadPool` has no attribute `execute`" in combined
     assert "Object of type `ReadTransaction` has no attribute `execute`" in combined

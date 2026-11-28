@@ -9,8 +9,8 @@ Every test folder under `tests/` is a self-contained **executable specification*
 ### Enforced AST Invariants ([test_architecture.py](./test_architecture.py))
 
 1. **Acyclic core (`python/pgdorm/`)**: Zero circular imports and zero `if TYPE_CHECKING:` escape hatches anywhere in `python/pgdorm/`.
-2. **Strict layered subpackages (`_pgdorm` ← `model` ← `query` ← `runtime` ← `migrate` ← `pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward through each subpackage's `__init__.py` facade; internal implementation files are `_`-prefixed and private to their own subpackage.
-3. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — never private `pgdorm.*` internals.
+2. **Strict layered subpackages (`_pgdorm` ← `model` ← `query` ← `runtime` ← `migrate` ← `typing` ← `pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward through each subpackage's `__init__.py` facade; internal implementation files are `_`-prefixed and private to their own subpackage.
+3. **Public API boundary (`tests/`)**: Tests import only public facades (`pgdorm`, `pgdorm.model`, `pgdorm.query`, `pgdorm.runtime`, `pgdorm.migrate`, `pgdorm.typing`, `pgdorm.testing`) — never private `pgdorm.*._*` internals.
 4. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import siblings in its own directory or strict ancestor helpers (e.g. `tests/conftest.py`) — never sideways across unrelated test branches.
 5. **Immutable slotted records**: Every `@dataclass` in `python/pgdorm/` enforces `frozen=True, kw_only=True, slots=True`.
 
@@ -41,4 +41,4 @@ Every test folder under `tests/` is a self-contained **executable specification*
 | `web` | [schema.py](./web/schema.py) | [test_web.py](./web/test_web.py) | [typecheck.py](./web/typecheck.py) | [README.md](./web/README.md) |
 | `wire` | [schema.py](./wire/schema.py) | [test_wire.py](./wire/test_wire.py) | [typecheck.py](./wire/typecheck.py) | [README.md](./wire/README.md) |
 
-> Verified automatically by `pytest --check-readmes` (69 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (70 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.

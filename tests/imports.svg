@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 1552" width="1020" height="1552" role="img" aria-label="pgdorm Import Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 1574" width="1020" height="1574" role="img" aria-label="pgdorm Import Architecture">
   <defs>
     <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M 0 1 L 7 4 L 0 7 z" fill="#94a3b8"/>
@@ -29,41 +29,47 @@
       .tbadge { font: 700 8.5px -apple-system, BlinkMacSystemFont, sans-serif; }
     </style>
   </defs>
-  <rect class="bg" x="0" y="0" width="1020" height="1552" rx="12"/>
+  <rect class="bg" x="0" y="0" width="1020" height="1574" rx="12"/>
   <rect class="panel" x="24" y="24" width="972" height="612" rx="10"/>
   <path class="panel-hdr" d="M 34 24 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="41" dominant-baseline="central">python/pgdorm — Layered Subpackages (facade-only · 0 cycles)</text>
-  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">4 subpackages · 11 layer edges · 48 modules</text>
-  <path class="edge" d="M 190 134 L 160 134" marker-end="url(#arr)"/>
-  <path class="edge" d="M 376 120 C 376 84, 114 84, 114 120" marker-end="url(#arr)"/>
-  <path class="edge" d="M 324 134 L 294 134" marker-end="url(#arr)"/>
-  <path class="edge" d="M 502 120 C 502 74, 120 74, 120 120" marker-end="url(#arr)"/>
-  <path class="edge" d="M 510 120 C 510 84, 254 84, 254 120" marker-end="url(#arr)"/>
-  <path class="edge" d="M 458 134 L 428 134" marker-end="url(#arr)"/>
-  <path class="edge" d="M 628 120 C 628 64, 126 64, 126 120" marker-end="url(#arr)"/>
-  <path class="edge" d="M 636 120 C 636 74, 260 74, 260 120" marker-end="url(#arr)"/>
-  <path class="edge" d="M 644 120 C 644 84, 394 84, 394 120" marker-end="url(#arr)"/>
-  <path class="edge" d="M 592 134 L 562 134" marker-end="url(#arr)"/>
-  <path class="edge-facade" d="M 754 148 C 754 214, 116 214, 116 148" marker-end="url(#arr-f)"/>
-  <path class="edge-facade" d="M 762 148 C 762 204, 250 204, 250 148" marker-end="url(#arr-f)"/>
-  <path class="edge-facade" d="M 770 148 C 770 194, 384 194, 384 148" marker-end="url(#arr-f)"/>
-  <path class="edge-facade" d="M 778 148 C 778 184, 518 184, 518 148" marker-end="url(#arr-f)"/>
-  <path class="edge" d="M 726 134 L 696 134" marker-end="url(#arr)"/>
-  <path class="edge" d="M 860 134 L 830 134" marker-end="url(#arr)"/>
-  <rect class="dag-rust" x="56" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="108" y="134" text-anchor="middle" dominant-baseline="central">_pgdorm</text>
-  <rect class="dag-node" x="190" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="242" y="134" text-anchor="middle" dominant-baseline="central">model</text>
-  <rect class="dag-node" x="324" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="376" y="134" text-anchor="middle" dominant-baseline="central">query</text>
-  <rect class="dag-node" x="458" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="510" y="134" text-anchor="middle" dominant-baseline="central">runtime</text>
-  <rect class="dag-node" x="592" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="644" y="134" text-anchor="middle" dominant-baseline="central">migrate</text>
-  <rect class="dag-facade" x="726" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="778" y="134" text-anchor="middle" dominant-baseline="central">pgdorm</text>
-  <rect class="dag-facade" x="860" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="912" y="134" text-anchor="middle" dominant-baseline="central">testing</text>
+  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">4 subpackages · 16 layer edges · 49 modules</text>
+  <path class="edge" d="M 179 134 L 157 134" marker-end="url(#arr)"/>
+  <path class="edge" d="M 339 120 C 339 84, 117 84, 117 120" marker-end="url(#arr)"/>
+  <path class="edge" d="M 293 134 L 271 134" marker-end="url(#arr)"/>
+  <path class="edge" d="M 445 120 C 445 74, 123 74, 123 120" marker-end="url(#arr)"/>
+  <path class="edge" d="M 453 120 C 453 84, 237 84, 237 120" marker-end="url(#arr)"/>
+  <path class="edge" d="M 407 134 L 385 134" marker-end="url(#arr)"/>
+  <path class="edge" d="M 551 120 C 551 64, 129 64, 129 120" marker-end="url(#arr)"/>
+  <path class="edge" d="M 559 120 C 559 74, 243 74, 243 120" marker-end="url(#arr)"/>
+  <path class="edge" d="M 567 120 C 567 84, 357 84, 357 120" marker-end="url(#arr)"/>
+  <path class="edge" d="M 521 134 L 499 134" marker-end="url(#arr)"/>
+  <path class="edge-facade" d="M 657 148 C 657 214, 119 214, 119 148" marker-end="url(#arr-f)"/>
+  <path class="edge-facade" d="M 665 148 C 665 204, 233 204, 233 148" marker-end="url(#arr-f)"/>
+  <path class="edge-facade" d="M 673 148 C 673 194, 347 194, 347 148" marker-end="url(#arr-f)"/>
+  <path class="edge-facade" d="M 681 148 C 681 184, 461 184, 461 148" marker-end="url(#arr-f)"/>
+  <path class="edge" d="M 635 134 L 613 134" marker-end="url(#arr)"/>
+  <path class="edge-facade" d="M 763 148 C 763 224, 119 224, 119 148" marker-end="url(#arr-f)"/>
+  <path class="edge-facade" d="M 771 148 C 771 214, 233 214, 233 148" marker-end="url(#arr-f)"/>
+  <path class="edge-facade" d="M 779 148 C 779 204, 347 204, 347 148" marker-end="url(#arr-f)"/>
+  <path class="edge-facade" d="M 787 148 C 787 194, 461 194, 461 148" marker-end="url(#arr-f)"/>
+  <path class="edge" d="M 863 134 L 841 134" marker-end="url(#arr)"/>
+  <rect class="dag-rust" x="65" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="111" y="134" text-anchor="middle" dominant-baseline="central">_pgdorm</text>
+  <rect class="dag-node" x="179" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="225" y="134" text-anchor="middle" dominant-baseline="central">model</text>
+  <rect class="dag-node" x="293" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="339" y="134" text-anchor="middle" dominant-baseline="central">query</text>
+  <rect class="dag-node" x="407" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="453" y="134" text-anchor="middle" dominant-baseline="central">runtime</text>
+  <rect class="dag-node" x="521" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="567" y="134" text-anchor="middle" dominant-baseline="central">migrate</text>
+  <rect class="dag-facade" x="635" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="681" y="134" text-anchor="middle" dominant-baseline="central">typing</text>
+  <rect class="dag-facade" x="749" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="795" y="134" text-anchor="middle" dominant-baseline="central">pgdorm</text>
+  <rect class="dag-facade" x="863" y="120" width="92" height="28" rx="6"/>
+  <text class="dag-lbl" x="909" y="134" text-anchor="middle" dominant-baseline="central">testing</text>
   <rect class="tcard" x="40" y="214" width="221" height="402" rx="7"/>
   <path class="tcard-hdr" d="M 47 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="50" y="228" dominant-baseline="central">pgdorm.model/</text>
@@ -116,7 +122,7 @@
   <rect class="tcard" x="279" y="214" width="221" height="402" rx="7"/>
   <path class="tcard-hdr" d="M 286 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="289" y="228" dominant-baseline="central">pgdorm.query/</text>
-  <text class="tcard-sub" x="490" y="228" text-anchor="end" dominant-baseline="central">11 files · 29 edges</text>
+  <text class="tcard-sub" x="490" y="228" text-anchor="end" dominant-baseline="central">11 files · 26 edges</text>
   <path class="edge-local" d="M 389 340 C 389 348, 389 348, 389 356" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 353 328 C 295 328, 295 488, 271 488" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 425 328 C 484 328, 484 488, 425 488" marker-end="url(#arr)"/>
@@ -140,10 +146,7 @@
   <path class="edge-local" d="M 353 448 C 287 448, 287 528, 353 528" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 471 500 C 471 508, 389 508, 389 516" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 389 300 C 389 308, 389 308, 389 316" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 425 288 C 492 288, 492 488, 425 488" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 353 288 C 287 288, 287 448, 353 448" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 425 288 C 492 288, 492 488, 507 488" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 353 288 C 287 288, 287 528, 353 528" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 425 288 C 492 288, 492 528, 425 528" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 389 540 C 389 548, 348 548, 348 556" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 389 540 C 389 548, 430 548, 430 556" marker-end="url(#arr)"/>
   <rect class="mod-node" x="312" y="556" width="72" height="24" rx="5"/>
@@ -263,10 +266,10 @@
   <text class="mod-lbl" x="867" y="348" text-anchor="middle" dominant-baseline="central">_runner</text>
   <rect class="mod-node" x="913" y="536" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="949" y="548" text-anchor="middle" dominant-baseline="central">_schema</text>
-  <rect class="panel" x="24" y="660" width="972" height="868" rx="10"/>
+  <rect class="panel" x="24" y="660" width="972" height="890" rx="10"/>
   <path class="panel-hdr" d="M 34 660 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="677" dominant-baseline="central">tests/ — Strict Import Tree (public API + local/ancestor only)</text>
-  <text class="panel-sub" x="982" y="677" text-anchor="end" dominant-baseline="central">24 scopes · 69 modules · 0 cross-branch edges</text>
+  <text class="panel-sub" x="982" y="677" text-anchor="end" dominant-baseline="central">24 scopes · 70 modules · 0 cross-branch edges</text>
   <rect class="tcard" x="24" y="704" width="228" height="130" rx="7"/>
   <path class="tcard-hdr" d="M 31 704 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="34" y="718" dominant-baseline="central">tests (root)</text>
@@ -507,7 +510,7 @@
   <rect x="32" y="1456" width="26" height="14" rx="3" fill="#e0e7ff"/>
   <text class="tbadge" x="45" y="1463" text-anchor="middle" dominant-baseline="central" fill="#4338ca">TYP</text>
   <text class="tfile" x="64" y="1463" dominant-baseline="central">typecheck → schema</text>
-  <rect class="tcard" x="272" y="1378" width="228" height="130" rx="7"/>
+  <rect class="tcard" x="272" y="1378" width="228" height="152" rx="7"/>
   <path class="tcard-hdr" d="M 279 1378 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="282" y="1392" dominant-baseline="central">unit</text>
   <rect x="280" y="1412" width="26" height="14" rx="3" fill="#dcfce7"/>
@@ -515,13 +518,16 @@
   <text class="tfile" x="312" y="1419" dominant-baseline="central">test_migrate_pure</text>
   <rect x="280" y="1434" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="1441" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1441" dominant-baseline="central">test_query_compile</text>
+  <text class="tfile" x="312" y="1441" dominant-baseline="central">test_public_submodules</text>
   <rect x="280" y="1456" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="1463" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1463" dominant-baseline="central">test_schema_rules</text>
+  <text class="tfile" x="312" y="1463" dominant-baseline="central">test_query_compile</text>
   <rect x="280" y="1478" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="1485" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="312" y="1485" dominant-baseline="central">test_testing_helpers</text>
+  <text class="tfile" x="312" y="1485" dominant-baseline="central">test_schema_rules</text>
+  <rect x="280" y="1500" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1507" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1507" dominant-baseline="central">test_testing_helpers</text>
   <rect class="tcard" x="520" y="1378" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 527 1378 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="530" y="1392" dominant-baseline="central">web</text>

@@ -4,6 +4,7 @@ from enum import IntEnum
 from typing import Annotated
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 
 
 class OrderStatus(IntEnum):
@@ -83,21 +84,21 @@ class AuditLog(pg.Table, name="audit_log"):
     action: pg.Col[str] = pg.col()
 
 
-CLI_APP = pg.MigrationApp(
+CLI_APP = pgm.MigrationApp(
     tables=(OrderStatusType, Account, Order),
     schema="public",
 )
 
-CLI_MIGRATION_APP = pg.MigrationApp(
+CLI_MIGRATION_APP = pgm.MigrationApp(
     tables=(OrderStatusType, Account, Order),
     migrations=(
-        pg.Migration(
+        pgm.Migration(
             version="0001",
             name="add_account_bio",
             ops=(
-                pg.AddColumn(
+                pgm.AddColumn(
                     table="account",
-                    column=pg.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
+                    column=pgm.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
                 ),
             ),
         ),

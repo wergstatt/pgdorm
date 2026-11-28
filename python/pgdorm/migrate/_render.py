@@ -38,14 +38,14 @@ from pgdorm.migrate._ops import (
 
 
 def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
-    """Render a self-contained, `ty`-clean `pg.Migration` data value from `plan`."""
+    """Render a self-contained, `ty`-clean `pgm.Migration` data value from `plan`."""
     ident = var_name or (
         "M_" + re.sub(r"[^0-9A-Za-z]+", "_", f"{plan.version}_{plan.name}").strip("_").upper()
     )
     lines = [
-        "import pgdorm as pg",
+        "import pgdorm.migrate as pgm",
         "",
-        f"{ident} = pg.Migration(",
+        f"{ident} = pgm.Migration(",
         f"    version={plan.version!r},",
         f"    name={plan.name!r},",
         "    ops=(",
@@ -59,114 +59,114 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 def _render_op_expr(op: MigrationOp) -> str:
     match op:
         case CreateSchema():
-            return f"pg.CreateSchema(schema={op.schema!r}, if_not_exists={op.if_not_exists!r})"
+            return f"pgm.CreateSchema(schema={op.schema!r}, if_not_exists={op.if_not_exists!r})"
         case DropSchema():
             return (
-                f"pg.DropSchema(schema={op.schema!r}, if_exists={op.if_exists!r}, "
+                f"pgm.DropSchema(schema={op.schema!r}, if_exists={op.if_exists!r}, "
                 f"cascade={op.cascade!r})"
             )
         case CreateTable():
             return (
-                f"pg.CreateTable(table=pg.TableSnapshot.from_dict({op.table.to_dict()!r}), "
+                f"pgm.CreateTable(table=pgm.TableSnapshot.from_dict({op.table.to_dict()!r}), "
                 f"defer_fks={op.defer_fks!r})"
             )
         case DropTable():
-            return f"pg.DropTable(table={op.table!r}, cascade={op.cascade!r})"
+            return f"pgm.DropTable(table={op.table!r}, cascade={op.cascade!r})"
         case RenameTable():
-            return f"pg.RenameTable(old_name={op.old_name!r}, new_name={op.new_name!r})"
+            return f"pgm.RenameTable(old_name={op.old_name!r}, new_name={op.new_name!r})"
         case AddColumn():
             return (
-                f"pg.AddColumn(table={op.table!r}, "
-                f"column=pg.ColumnSnapshot.from_dict({op.column.to_dict()!r}))"
+                f"pgm.AddColumn(table={op.table!r}, "
+                f"column=pgm.ColumnSnapshot.from_dict({op.column.to_dict()!r}))"
             )
         case DropColumn():
-            return f"pg.DropColumn(table={op.table!r}, column={op.column!r})"
+            return f"pgm.DropColumn(table={op.table!r}, column={op.column!r})"
         case RenameColumn():
             return (
-                f"pg.RenameColumn(table={op.table!r}, old_name={op.old_name!r}, "
+                f"pgm.RenameColumn(table={op.table!r}, old_name={op.old_name!r}, "
                 f"new_name={op.new_name!r})"
             )
         case AlterColumnType():
             return (
-                f"pg.AlterColumnType(table={op.table!r}, column={op.column!r}, "
+                f"pgm.AlterColumnType(table={op.table!r}, column={op.column!r}, "
                 f"old_type={op.old_type!r}, new_type={op.new_type!r}, using_sql={op.using_sql!r})"
             )
         case AlterColumnExpression():
             return (
-                f"pg.AlterColumnExpression(table={op.table!r}, column={op.column!r}, "
+                f"pgm.AlterColumnExpression(table={op.table!r}, column={op.column!r}, "
                 f"old_expr={op.old_expr!r}, new_expr={op.new_expr!r}, stored={op.stored!r})"
             )
         case AddColumnIdentity():
-            return f"pg.AddColumnIdentity(table={op.table!r}, column={op.column!r})"
+            return f"pgm.AddColumnIdentity(table={op.table!r}, column={op.column!r})"
         case DropColumnIdentity():
-            return f"pg.DropColumnIdentity(table={op.table!r}, column={op.column!r})"
+            return f"pgm.DropColumnIdentity(table={op.table!r}, column={op.column!r})"
         case AddTemporalConstraint():
             return (
-                f"pg.AddTemporalConstraint(table={op.table!r}, "
-                f"temporal=pg.TemporalSnapshot.from_dict({op.temporal.to_dict()!r}))"
+                f"pgm.AddTemporalConstraint(table={op.table!r}, "
+                f"temporal=pgm.TemporalSnapshot.from_dict({op.temporal.to_dict()!r}))"
             )
         case SetColumnDefault():
             return (
-                f"pg.SetColumnDefault(table={op.table!r}, column={op.column!r}, "
+                f"pgm.SetColumnDefault(table={op.table!r}, column={op.column!r}, "
                 f"default_sql={op.default_sql!r})"
             )
         case DropColumnDefault():
-            return f"pg.DropColumnDefault(table={op.table!r}, column={op.column!r})"
+            return f"pgm.DropColumnDefault(table={op.table!r}, column={op.column!r})"
         case SetNotNull():
             return (
-                f"pg.SetNotNull(table={op.table!r}, column={op.column!r}, "
+                f"pgm.SetNotNull(table={op.table!r}, column={op.column!r}, "
                 f"constraint_name={op.constraint_name!r})"
             )
         case DropNotNull():
-            return f"pg.DropNotNull(table={op.table!r}, column={op.column!r})"
+            return f"pgm.DropNotNull(table={op.table!r}, column={op.column!r})"
         case AddForeignKey():
             return (
-                f"pg.AddForeignKey(table={op.table!r}, "
-                f"fk=pg.FkSnapshot.from_dict({op.fk.to_dict()!r}))"
+                f"pgm.AddForeignKey(table={op.table!r}, "
+                f"fk=pgm.FkSnapshot.from_dict({op.fk.to_dict()!r}))"
             )
         case AddCheck():
             return (
-                f"pg.AddCheck(table={op.table!r}, "
-                f"check=pg.CheckSnapshot.from_dict({op.check.to_dict()!r}))"
+                f"pgm.AddCheck(table={op.table!r}, "
+                f"check=pgm.CheckSnapshot.from_dict({op.check.to_dict()!r}))"
             )
         case AddUnique():
             return (
-                f"pg.AddUnique(table={op.table!r}, "
-                f"unique=pg.UniqueSnapshot.from_dict({op.unique.to_dict()!r}))"
+                f"pgm.AddUnique(table={op.table!r}, "
+                f"unique=pgm.UniqueSnapshot.from_dict({op.unique.to_dict()!r}))"
             )
         case DropConstraint():
-            return f"pg.DropConstraint(table={op.table!r}, name={op.name!r})"
+            return f"pgm.DropConstraint(table={op.table!r}, name={op.name!r})"
         case ValidateConstraint():
-            return f"pg.ValidateConstraint(table={op.table!r}, name={op.name!r})"
+            return f"pgm.ValidateConstraint(table={op.table!r}, name={op.name!r})"
         case CreateIndex():
             return (
-                f"pg.CreateIndex(table={op.table!r}, "
-                f"index=pg.IndexSnapshot.from_dict({op.index.to_dict()!r}), "
+                f"pgm.CreateIndex(table={op.table!r}, "
+                f"index=pgm.IndexSnapshot.from_dict({op.index.to_dict()!r}), "
                 f"partitioned={op.partitioned!r})"
             )
         case DropIndex():
             return (
-                f"pg.DropIndex(table={op.table!r}, name={op.name!r}, "
+                f"pgm.DropIndex(table={op.table!r}, name={op.name!r}, "
                 f"partitioned={op.partitioned!r})"
             )
         case SyncTypeTable():
             return (
-                f"pg.SyncTypeTable(table={op.table!r}, pk_column={op.pk_column!r}, "
+                f"pgm.SyncTypeTable(table={op.table!r}, pk_column={op.pk_column!r}, "
                 f"pk_pg_type={op.pk_pg_type!r}, seeds={op.seeds!r})"
             )
         case AnalyzeTable():
-            return f"pg.AnalyzeTable(table={op.table!r})"
+            return f"pgm.AnalyzeTable(table={op.table!r})"
         case EnableRls():
-            return f"pg.EnableRls(table={op.table!r}, force={op.force!r})"
+            return f"pgm.EnableRls(table={op.table!r}, force={op.force!r})"
         case CreatePolicy():
             return (
-                f"pg.CreatePolicy(table={op.table!r}, name={op.name!r}, "
+                f"pgm.CreatePolicy(table={op.table!r}, name={op.name!r}, "
                 f"using_sql={op.using_sql!r}, with_check_sql={op.with_check_sql!r})"
             )
         case GrantSchema():
-            return f"pg.GrantSchema(schema={op.schema!r}, role={op.role!r}, scope={op.scope!r})"
+            return f"pgm.GrantSchema(schema={op.schema!r}, role={op.role!r}, scope={op.scope!r})"
         case RunPython():
             fn_name = getattr(op.fn, "__name__", op.name)
-            return f"pg.RunPython(name={op.name!r}, fn={fn_name})"
+            return f"pgm.RunPython(name={op.name!r}, fn={fn_name})"
         case _:
             assert_never(op)

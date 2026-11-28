@@ -6,13 +6,14 @@ from pathlib import Path
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
-    code = await pg.run_cli(list(args))
+    code = await pgm.run_cli(list(args))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -54,7 +55,7 @@ async def test_cli_end_to_end_and_full_audit_trail(
         capsys, *common, "render", "--version", "0001", "--name", "cli_init"
     )
     assert rc == 0, err
-    assert "M_0001_CLI_INIT = pg.Migration(" in out
+    assert "M_0001_CLI_INIT = pgm.Migration(" in out
 
     # 3. Sync via CLI in human-readable mode first on a second check, plus JSON sync
     rc, out, err = await _invoke(capsys, *common, "--json", "sync", "--name", "cli_init")
@@ -95,18 +96,18 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert "in sync" in out
 
     # 5. Out-of-band DDL + unvalidated CHECK -> `drift` exits 2 (DRIFTED), `sync` blocked (BLOCKED)
-    await pg.apply_ddl(
+    await pgm.apply_ddl(
         pg_db,
-        pg.AddColumn(
+        pgm.AddColumn(
             table="account",
-            column=pg.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
+            column=pgm.ColumnSnapshot(name="cli_rogue", pg_type="text", nullable=True),
         ),
     )
-    unval_plan = pg.compile_plan(
+    unval_plan = pgm.compile_plan(
         (
-            pg.AddCheck(
+            pgm.AddCheck(
                 table="account",
-                check=pg.CheckSnapshot(name="chk_cli_unval", expr_sql="length(email) > 0"),
+                check=pgm.CheckSnapshot(name="chk_cli_unval", expr_sql="length(email) > 0"),
             ),
         ),
         version="tmp",
@@ -114,7 +115,7 @@ async def test_cli_end_to_end_and_full_audit_trail(
         schema=pg_db.schema,
         online=True,
     )
-    await pg.execute_step(pg_db, unval_plan.steps[0])
+    await pgm.execute_step(pg_db, unval_plan.steps[0])
     rc, out, err = await _invoke(capsys, *common, "--json", "drift")
     assert rc == 2
     assert json.loads(out)["in_sync"] is False
@@ -163,26 +164,26 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert "SYNC" in out and "DRIFTED" in out
 
     # Verify typed ORM query & junction link from `cli_invocation` -> `migration`!
-    orm_audit = await pg.cli_audit_log(pg_db)
+    orm_audit = await pgm.cli_audit_log(pg_db)
     assert len(orm_audit) == 14
-    assert all(isinstance(r, pg.CliInvocationRecord) for r in orm_audit)
-    assert orm_audit[3].cli_command_id is pg.CliCommandEnum.SYNC
-    assert orm_audit[3].cli_outcome_id is pg.CliOutcomeEnum.SUCCEEDED
+    assert all(isinstance(r, pgm.CliInvocationRecord) for r in orm_audit)
+    assert orm_audit[3].cli_command_id is pgm.CliCommandEnum.SYNC
+    assert orm_audit[3].cli_outcome_id is pgm.CliOutcomeEnum.SUCCEEDED
 
     linked = await pg_db.all(
-        pg.select(pg.CliInvocationMigration)
+        pg.select(pgm.CliInvocationMigration)
         .columns(
-            pg.CliInvocationRecord.cli_command_id,
-            pg.MigrationRecord.version,
-            pg.MigrationRecord.migration_status_id,
+            pgm.CliInvocationRecord.cli_command_id,
+            pgm.MigrationRecord.version,
+            pgm.MigrationRecord.migration_status_id,
         )
-        .join(pg.CliInvocationRecord)
-        .join(pg.MigrationRecord)
-        .where(pg.CliInvocationRecord.target_schema == pg_db.schema)
+        .join(pgm.CliInvocationRecord)
+        .join(pgm.MigrationRecord)
+        .where(pgm.CliInvocationRecord.target_schema == pg_db.schema)
     )
     assert len(linked) == 1
-    assert linked[0][0] == pg.CliCommandEnum.SYNC
-    assert linked[0][2] == pg.MigrationStatusEnum.APPLIED
+    assert linked[0][0] == pgm.CliCommandEnum.SYNC
+    assert linked[0][2] == pgm.MigrationStatusEnum.APPLIED
 
 
 async def test_cli_baseline_upgrade_and_config_guards(
@@ -213,9 +214,9 @@ async def test_cli_baseline_upgrade_and_config_guards(
 
     # Invalid app targets fail loudly
     with pytest.raises(ValueError, match=r"module\.path:attr"):
-        await pg.run_cli(["--app", "not_a_target", "--dsn", pg_info.dsn, "status"])
+        await pgm.run_cli(["--app", "not_a_target", "--dsn", pg_info.dsn, "status"])
     with pytest.raises(TypeError, match="MigrationApp"):
-        await pg.run_cli(
+        await pgm.run_cli(
             ["--app", "tests.migrations.schema:Account", "--dsn", pg_info.dsn, "status"]
         )
 
@@ -268,7 +269,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
 
     # Also verify human-readable `baseline` output on an isolated sibling schema
     base_schema = f"{pg_db.schema}_cli_base"
-    await pg.apply_ddl(pg_db, pg.create_schema(base_schema, if_not_exists=True))
+    await pgm.apply_ddl(pg_db, pgm.create_schema(base_schema, if_not_exists=True))
     try:
         rc, out, err = await _invoke(
             capsys,
@@ -287,10 +288,10 @@ async def test_cli_baseline_upgrade_and_config_guards(
         assert rc == 0, err
         assert "Baselined" in out
     finally:
-        await pg.apply_ddl(pg_db, pg.drop_schema(base_schema, if_exists=True, cascade=True))
+        await pgm.apply_ddl(pg_db, pgm.drop_schema(base_schema, if_exists=True, cascade=True))
 
     # Verify `--dsn=...` equals-form redaction in audit trail
-    entries = await pg.cli_audit_log(pg_db)
+    entries = await pgm.cli_audit_log(pg_db)
     assert any("--dsn=<redacted>" in e.argv_json for e in entries)
     assert all(pg_info.password not in json.dumps(e.argv_json) for e in entries)
 
