@@ -602,35 +602,6 @@ pages:
 # Stage 6: publish (Automatic PyPI OIDC + Auto-Tagged GitLab Release iff ALL pass)
 # ---------------------------------------------------------------------------
 
-publish-testpypi:
-  image: "${UV_IMAGE}"
-  stage: publish
-  interruptible: false
-  needs:
-    - job: verify-release
-      artifacts: true
-    - job: build-sdist
-      artifacts: true
-    - job: build-wheel-linux-x86_64
-      artifacts: true
-    - job: build-wheel-linux-aarch64
-      artifacts: true
-    - job: release-smoke-test
-  environment:
-    name: testpypi
-    url: https://test.pypi.org/project/pgdorm/
-  id_tokens:
-    TESTPYPI_ID_TOKEN:
-      aud: testpypi
-  script:
-    - ls -lh dist/
-    - uvx twine check dist/*
-    - uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ dist/*
-  rules:
-    - <<: *is-default-or-release-branch
-      when: manual
-      allow_failure: true
-
 publish-pypi:
   image: "${UV_IMAGE}"
   stage: publish
