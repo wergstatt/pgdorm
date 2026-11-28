@@ -1,54 +1,10 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-use pgdorm_compiler::{compile_create_table, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
+use pgdorm_compiler::{compile_create_table, compile_ddl, DdlStmt, GrantScope};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
-use crate::schema::parse_table_def;
-
-type PyDdlColSpec = (
-    String,
-    String,
-    bool,
-    bool,
-    Option<String>,
-    Option<String>,
-    bool,
-);
-type PyDdlFkSpec = (
-    String,
-    Vec<String>,
-    Option<String>,
-    String,
-    Vec<String>,
-    Option<String>,
-);
-type PyTemporalSpec = (String, Vec<String>, String, bool);
-
-fn parse_col(spec: PyDdlColSpec) -> DdlColumn {
-    let (name, pg_type, nullable, identity, default_sql, generated_expr, generated_stored) = spec;
-    DdlColumn {
-        name,
-        pg_type,
-        nullable,
-        identity,
-        default_sql,
-        generated_expr,
-        generated_stored,
-    }
-}
-
-fn parse_fk(spec: PyDdlFkSpec) -> DdlFk {
-    let (name, columns, ref_schema, ref_table, ref_columns, on_delete) = spec;
-    DdlFk {
-        name,
-        columns,
-        ref_schema,
-        ref_table,
-        ref_columns,
-        on_delete,
-    }
-}
+use crate::schema::{parse_table_def, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec};
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
 #[derive(Clone)]
@@ -74,7 +30,7 @@ impl PyCompiledDdl {
     #[staticmethod]
     #[pyo3(signature = (table_spec, default_schema=None))]
     fn create_table_from_ir(
-        table_spec: &Bound<'_, PyAny>,
+        table_spec: PyTableIrSpec,
         default_schema: Option<String>,
     ) -> PyResult<Vec<Self>> {
         let table = parse_table_def(table_spec)?;
@@ -92,7 +48,7 @@ impl PyCompiledDdl {
     ) -> Self {
         Self::from_stmt(&DdlStmt::CreateTempScratch {
             name,
-            columns: columns.into_iter().map(parse_col).collect(),
+            columns: columns.into_iter().map(Into::into).collect(),
             checks,
         })
     }
@@ -169,28 +125,17 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[allow(clippy::too_many_arguments)]
-    fn create_table(
-        schema: String,
-        name: String,
-        columns: Vec<PyDdlColSpec>,
-        pk_columns: Vec<String>,
-        uniques: Vec<(String, Vec<String>)>,
-        temporals: Vec<PyTemporalSpec>,
-        fks: Vec<PyDdlFkSpec>,
-        checks: Vec<(String, String)>,
-        partition_by: Option<(String, Vec<String>)>,
-    ) -> Self {
+    fn create_table(spec: PyCreateTableSpec) -> Self {
         Self::from_stmt(&DdlStmt::CreateTable {
-            schema,
-            name,
-            columns: columns.into_iter().map(parse_col).collect(),
-            pk_columns,
-            uniques,
-            temporals,
-            fks: fks.into_iter().map(parse_fk).collect(),
-            checks,
-            partition_by,
+            schema: spec.schema,
+            name: spec.name,
+            columns: spec.columns.into_iter().map(Into::into).collect(),
+            pk_columns: spec.pk_columns,
+            uniques: spec.uniques,
+            temporals: spec.temporals,
+            fks: spec.fks.into_iter().map(Into::into).collect(),
+            checks: spec.checks,
+            partition_by: spec.partition_by,
         })
     }
 
@@ -241,7 +186,7 @@ impl PyCompiledDdl {
         Self::from_stmt(&DdlStmt::AddColumn {
             schema,
             table,
-            column: parse_col(column),
+            column: column.into(),
         })
     }
 
@@ -345,7 +290,7 @@ impl PyCompiledDdl {
         Self::from_stmt(&DdlStmt::AddForeignKey {
             schema,
             table,
-            fk: parse_fk(fk),
+            fk: fk.into(),
             not_valid,
         })
     }

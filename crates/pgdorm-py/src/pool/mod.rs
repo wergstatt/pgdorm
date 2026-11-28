@@ -17,11 +17,46 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use tokio::sync::Mutex as AsyncMutex;
 
+use crate::convert::PyPgTypeArg;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::hydrate_query_result;
 use crate::listen::PyListener;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
+
+#[derive(FromPyObject)]
+#[pyo3(from_item_all)]
+struct PyConnectSpec {
+    dsn: String,
+    #[pyo3(default = 8)]
+    max_size: usize,
+    #[pyo3(default)]
+    search_path: Option<String>,
+    #[pyo3(default = "direct".to_string())]
+    pool_mode: String,
+    #[pyo3(default = true)]
+    prepared_statements: bool,
+    #[pyo3(default = 1)]
+    prepare_threshold: u32,
+    #[pyo3(default = Some(30.0))]
+    acquire_timeout: Option<f64>,
+    #[pyo3(default)]
+    max_waiting: Option<usize>,
+    #[pyo3(default)]
+    max_queries: Option<u64>,
+    #[pyo3(default)]
+    max_lifetime: Option<f64>,
+    #[pyo3(default)]
+    idle_timeout: Option<f64>,
+    #[pyo3(default)]
+    test_before_acquire: bool,
+    #[pyo3(default)]
+    application_name: Option<String>,
+    #[pyo3(default)]
+    after_connect: Option<Py<PyAny>>,
+    #[pyo3(default)]
+    password: Option<Py<PyAny>>,
+}
 
 fn parse_opt_duration(name: &str, secs: Option<f64>) -> PyResult<Option<Duration>> {
     match secs {
@@ -78,27 +113,9 @@ impl PyPool {
 #[pymethods]
 impl PyPool {
     #[staticmethod]
-    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true, prepare_threshold=1, acquire_timeout=Some(30.0), max_waiting=None, max_queries=None, max_lifetime=None, idle_timeout=None, test_before_acquire=false, application_name=None, after_connect=None, password=None))]
-    #[allow(clippy::too_many_arguments)]
-    fn connect<'py>(
-        py: Python<'py>,
-        dsn: String,
-        max_size: usize,
-        search_path: Option<String>,
-        pool_mode: &str,
-        prepared_statements: bool,
-        prepare_threshold: u32,
-        acquire_timeout: Option<f64>,
-        max_waiting: Option<usize>,
-        max_queries: Option<u64>,
-        max_lifetime: Option<f64>,
-        idle_timeout: Option<f64>,
-        test_before_acquire: bool,
-        application_name: Option<String>,
-        after_connect: Option<Py<PyAny>>,
-        password: Option<Py<PyAny>>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let mode = match pool_mode {
+    fn connect<'py>(py: Python<'py>, opts: PyConnectSpec) -> PyResult<Bound<'py, PyAny>> {
+        let dsn = opts.dsn;
+        let mode = match opts.pool_mode.as_str() {
             "direct" => PoolMode::Direct,
             "transaction" => PoolMode::Transaction,
             other => {
@@ -107,13 +124,13 @@ impl PyPool {
                 )));
             }
         };
-        let timeout_dur = parse_opt_duration("acquire_timeout", acquire_timeout)?;
-        let max_lt_dur = parse_opt_duration("max_lifetime", max_lifetime)?;
-        let idle_dur = parse_opt_duration("idle_timeout", idle_timeout)?;
+        let timeout_dur = parse_opt_duration("acquire_timeout", opts.acquire_timeout)?;
+        let max_lt_dur = parse_opt_duration("max_lifetime", opts.max_lifetime)?;
+        let idle_dur = parse_opt_duration("idle_timeout", opts.idle_timeout)?;
 
         let mut password_override: Option<String> = None;
         let mut password_provider: Option<PasswordProvider> = None;
-        if let Some(pw_obj) = password {
+        if let Some(pw_obj) = opts.password {
             let bound = pw_obj.bind(py);
             if bound.is_instance_of::<PyString>() {
                 password_override = Some(bound.extract::<String>()?);
@@ -167,7 +184,7 @@ impl PyPool {
             }
         }
 
-        let hook: Option<AfterConnectHook> = match after_connect {
+        let hook: Option<AfterConnectHook> = match opts.after_connect {
             None => None,
             Some(cb) => {
                 let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
@@ -199,23 +216,23 @@ impl PyPool {
             }
         };
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut cfg = PgConfig::from_dsn(&dsn, search_path)
+            let mut cfg = PgConfig::from_dsn(&dsn, opts.search_path)
                 .map_err(wire_err_to_py)?
                 .with_pool_mode(mode)
-                .with_prepared_statements(prepared_statements)
-                .with_prepare_threshold(prepare_threshold)
+                .with_prepared_statements(opts.prepared_statements)
+                .with_prepare_threshold(opts.prepare_threshold)
                 .with_acquire_timeout(timeout_dur)
-                .with_max_waiting(max_waiting)
-                .with_max_queries(max_queries)
+                .with_max_waiting(opts.max_waiting)
+                .with_max_queries(opts.max_queries)
                 .with_max_lifetime(max_lt_dur)
                 .with_idle_timeout(idle_dur)
-                .with_test_before_acquire(test_before_acquire)
-                .with_application_name(application_name)
+                .with_test_before_acquire(opts.test_before_acquire)
+                .with_application_name(opts.application_name)
                 .with_password_provider(password_provider);
             if let Some(pw) = password_override {
                 cfg = cfg.with_password(pw);
             }
-            let pool = PgPool::connect_with_hook(cfg, max_size, hook)
+            let pool = PgPool::connect_with_hook(cfg, opts.max_size, hook)
                 .await
                 .map_err(wire_err_to_py)?;
             Ok(PyPool { inner: pool })
@@ -366,7 +383,7 @@ impl PyPool {
         &self,
         py: Python<'py>,
         copy_sql: String,
-        columns: Vec<(String, String)>,
+        columns: Vec<(String, PyPgTypeArg)>,
         batch_size: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.target()
@@ -378,7 +395,7 @@ impl PyPool {
         &self,
         py: Python<'py>,
         copy_sql: String,
-        col_types: Vec<String>,
+        col_types: Vec<PyPgTypeArg>,
         source: &Bound<'py, PyAny>,
         text_format: bool,
         requires_pg19: bool,

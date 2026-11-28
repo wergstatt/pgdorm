@@ -6,6 +6,7 @@ use pgdorm_wire::{PgRowStream, PgTx};
 use pyo3::prelude::*;
 use tokio::sync::Mutex as AsyncMutex;
 
+use crate::convert::PyPgTypeArg;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::hydrate_query_result;
@@ -58,7 +59,7 @@ impl PyTx {
         &self,
         py: Python<'py>,
         copy_sql: String,
-        columns: Vec<(String, String)>,
+        columns: Vec<(String, PyPgTypeArg)>,
         batch_size: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
         self.target()
@@ -70,7 +71,7 @@ impl PyTx {
         &self,
         py: Python<'py>,
         copy_sql: String,
-        col_types: Vec<String>,
+        col_types: Vec<PyPgTypeArg>,
         source: &Bound<'py, PyAny>,
         text_format: bool,
         requires_pg19: bool,

@@ -62,7 +62,7 @@ def _encode_set_pairs(
     for k, v in pairs:
         if isinstance(v, ParamRefBase):
             col = tbl.__pg_columns__[k]
-            set_vals.append(RustExpr.param_slot(v.name, v.pg_type or col.pg_type))
+            set_vals.append(RustExpr.param_slot(v.name, v.pg_type or col.rust_pg_type))
             set_types.append("__expr__")
         elif isinstance(v, ExprBase):
             set_vals.append(v._rust)

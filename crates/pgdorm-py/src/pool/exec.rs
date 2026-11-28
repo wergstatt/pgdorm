@@ -13,7 +13,7 @@ use pyo3::types::PyBytes;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::arrow::{extract_arrow_batches, PyArrowStream};
-use crate::convert::parse_pg_type;
+use crate::convert::PyPgTypeArg;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
 use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
@@ -76,13 +76,11 @@ impl ExecTarget {
         self,
         py: Python<'py>,
         copy_sql: String,
-        columns: Vec<(String, String)>,
+        columns: Vec<(String, PyPgTypeArg)>,
         batch_size: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let mut parsed_cols = Vec::with_capacity(columns.len());
-        for (name, ty_str) in columns {
-            parsed_cols.push((name, parse_pg_type(&ty_str)?));
-        }
+        let parsed_cols: Vec<(String, pgdorm_ir::PgType)> =
+            columns.into_iter().map(|(n, ty)| (n, ty.0)).collect();
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let (schema, batches) = match self {
                 Self::Pool(pool) => pool
@@ -105,15 +103,12 @@ impl ExecTarget {
         self,
         py: Python<'py>,
         copy_sql: String,
-        col_types: Vec<String>,
+        col_types: Vec<PyPgTypeArg>,
         source: &Bound<'py, PyAny>,
         text_format: bool,
         requires_pg19: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let mut parsed_types = Vec::with_capacity(col_types.len());
-        for ty_str in col_types {
-            parsed_types.push(parse_pg_type(&ty_str)?);
-        }
+        let parsed_types: Vec<pgdorm_ir::PgType> = col_types.into_iter().map(|ty| ty.0).collect();
         let batches = extract_arrow_batches(source)?;
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             match self {

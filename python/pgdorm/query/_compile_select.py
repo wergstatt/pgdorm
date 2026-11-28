@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Literal, assert_never
 
-from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, RustPgType, qualify_table
 from pgdorm.model import ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
 from pgdorm.query._joins import (
     CteSource,
@@ -43,7 +43,7 @@ def compile_type_table_seed(
         schema,
         tbl.__pg_table__,
         pk_name,
-        pk_col.pg_type,
+        pk_col.rust_pg_type,
         list(tbl.__pg_type_seeds__),
     )
     return compiled.sql, compiled
@@ -71,7 +71,7 @@ def compile_copy_to(
     source: type[Table] | Select[QueryRow],
     *,
     search_path: str | None = None,
-) -> tuple[str, list[tuple[str, str]]]:
+) -> tuple[str, list[tuple[str, RustPgType]]]:
     match source:
         case Select():
             compiled = compile_select(source, search_path=search_path)
@@ -86,11 +86,13 @@ def compile_copy_to(
             match source._projection:
                 case SelectedCols(cols=cols):
                     col_specs = [
-                        (col_name, tbl.__pg_columns__[col_name].pg_type) for _, col_name in cols
+                        (col_name, tbl.__pg_columns__[col_name].rust_pg_type)
+                        for _, col_name in cols
                     ]
                 case AllTableCols():
                     col_specs = [
-                        (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+                        (name, tbl.__pg_columns__[name].rust_pg_type)
+                        for name in tbl.__pg_column_order__
                     ]
                 case SelectedExprs():
                     raise ValueError(
@@ -106,7 +108,7 @@ def compile_copy_to(
             schema = resolve_schema(tbl, search_path)
             q_table = qualify_table(schema, tbl.__pg_table__)
             col_specs = [
-                (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
+                (name, tbl.__pg_columns__[name].rust_pg_type) for name in tbl.__pg_column_order__
             ]
             cols_sql = ", ".join(quote_ident(n) for n, _ in col_specs)
             return f"COPY {q_table} ({cols_sql}) TO STDOUT (FORMAT binary)", col_specs
@@ -118,7 +120,7 @@ def compile_copy_from(
     columns: Sequence[ColBase] | None = None,
     on_error: CopyOnError = "stop",
     search_path: str | None = None,
-) -> tuple[str, list[str], bool, bool]:
+) -> tuple[str, list[RustPgType], bool, bool]:
     schema = resolve_schema(table, search_path)
     q_table = qualify_table(schema, table.__pg_table__)
     if columns is not None:
@@ -134,7 +136,7 @@ def compile_copy_from(
     if not col_objs:
         raise ValueError(f"No writable columns selected for COPY INTO {table.__name__}")
     cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
-    col_types = [c.pg_type for c in col_objs]
+    col_types = [c.rust_pg_type for c in col_objs]
     match on_error:
         case "stop":
             return (
