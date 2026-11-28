@@ -39,7 +39,7 @@ from pgdorm.query._select import (
     _TaggableMixin,
 )
 
-type HydrationTarget = type[Table] | tuple[type[Table], type[Table]] | None
+type HydrationTarget = type[object] | tuple[type[Table], type[Table]] | None
 type _CteWireSpec = tuple[
     str,
     list[str],
@@ -278,18 +278,26 @@ def hydration_target(stmt: Executable[object]) -> HydrationTarget:
     """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
+    if isinstance(stmt, Returning) and stmt._into is not None:
+        return stmt._into
     target: Executable[object] | _TaggableMixin = (
         stmt._stmt if isinstance(stmt, Returning) else stmt
     )
     match target:
         case NestedRecords():
             return (target._parent, target._child)
+        case Select() if target._into is not None:
+            return target._into
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             return tbl
+        case SetOp() if target._into is not None:
+            return target._into
         case SetOp():
             left_h = hydration_target(target._left)
             right_h = hydration_target(target._right)
             return left_h if left_h is not None and left_h == right_h else None
+        case WithQuery() if target._into is not None:
+            return target._into
         case WithQuery():
             return hydration_target(target._main)
         case Select() | LateralJsonb():

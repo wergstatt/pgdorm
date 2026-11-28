@@ -1,5 +1,6 @@
+import dataclasses
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Literal, Self, assert_never, cast, overload
@@ -13,6 +14,7 @@ from pgdorm.model import (
     ExprBase,
     OrderSpec,
     PgValue,
+    QueryBuildError,
     Table,
     TableRef,
 )
@@ -87,11 +89,37 @@ class _TaggableMixin(_TimeoutMixin):
         return replace(self, _tag=op_name)
 
 
+def row_model_fields(model: type[object]) -> tuple[str, ...]:
+    """Validate a `.into(RowModel)` target and return its ordered field names (ER4)."""
+    if issubclass(model, Table):
+        raise TypeError(
+            f"{model.__name__} is a pg.Table; select it directly with pg.select({model.__name__}) "
+            "instead of .into(...)"
+        )
+    if dataclasses.is_dataclass(model):
+        return tuple(f.name for f in dataclasses.fields(model))
+    nt_fields: object = getattr(model, "_fields", None)
+    if issubclass(model, tuple) and isinstance(nt_fields, tuple):
+        return tuple(str(f) for f in nt_fields)
+    model_fields: object = getattr(model, "model_fields", None)
+    if isinstance(model_fields, Mapping):
+        return tuple(str(k) for k in model_fields)
+    raise TypeError(
+        f".into(...) requires a @dataclass, NamedTuple, or Pydantic BaseModel, got {model!r}"
+    )
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Returning[RetT](_TimeoutMixin, Executable[RetT]):
     """Terminal DML statement with a `RETURNING` clause yielding rows of type `RetT`."""
 
     _stmt: _TaggableMixin
+    _into: type[object] | None = None
+
+    def into[M](self, model: type[M]) -> Returning[M]:
+        """Hydrate returned columns by name into a `@dataclass`, `NamedTuple`, or `BaseModel`."""
+        row_model_fields(model)
+        return cast(Returning[M], replace(self, _into=model))
 
     def tag(self, op_name: str) -> Returning[RetT]:
         return replace(self, _stmt=self._stmt.tag(op_name))
@@ -267,6 +295,7 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
     _for_lock: RowLockSpec | None = None
     _tag: str | None = None
     _allow_seq_scan_reason: str | None = None
+    _into: type[object] | None = None
 
     def join(
         self,
@@ -376,6 +405,29 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
             Select[ResultRow],
             replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
         )
+
+    def into[M](self, model: type[M]) -> Select[M]:
+        """Hydrate rows by column name into a `@dataclass`, `NamedTuple`, or `BaseModel` (ER4).
+
+        When called on a single-table `Select` without `.columns(...)`, auto-projects only the
+        fields declared on `model` and validates each field exists on the table.
+        """
+        fields = row_model_fields(model)
+        if isinstance(self._projection, AllTableCols) and isinstance(self._source, TableSource):
+            tbl = self._source.table
+            missing = [f for f in fields if f not in tbl.__pg_columns__]
+            if missing:
+                raise QueryBuildError(
+                    f"Row model {model.__name__} field(s) {missing} do not exist on "
+                    f"{tbl.__name__}; call .columns(...) with explicit aliases before .into(...)"
+                )
+            qual = self._source.alias
+            projected = tuple((qual or tbl.__pg_columns__[f].owner.__pg_table__, f) for f in fields)
+            return cast(
+                Select[M],
+                replace(self, _projection=SelectedCols(cols=projected), _into=model),
+            )
+        return cast(Select[M], replace(self, _into=model))
 
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Select[RetT]:
         specs: list[GroupBySpec] = []
