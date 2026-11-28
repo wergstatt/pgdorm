@@ -131,12 +131,20 @@ fn command_complete_frame(tag: &str) -> Vec<u8> {
 }
 
 async fn read_startup(stream: &mut TcpStream) -> Vec<u8> {
-    let mut len_buf = [0u8; 4];
-    stream.read_exact(&mut len_buf).await.unwrap();
-    let len = i32::from_be_bytes(len_buf) as usize;
-    let mut body = vec![0u8; len - 4];
-    stream.read_exact(&mut body).await.unwrap();
-    body
+    loop {
+        let mut len_buf = [0u8; 4];
+        stream.read_exact(&mut len_buf).await.unwrap();
+        let len = i32::from_be_bytes(len_buf) as usize;
+        let mut body = vec![0u8; len - 4];
+        stream.read_exact(&mut body).await.unwrap();
+        // Decline PostgreSQL SSLRequest (code 80877103) like a non-TLS server so
+        // default `sslmode=prefer` connections proceed cleanly with StartupMessage.
+        if body == 80_877_103i32.to_be_bytes() {
+            stream.write_all(b"N").await.unwrap();
+            continue;
+        }
+        return body;
+    }
 }
 
 async fn read_until_sync(stream: &mut TcpStream) -> Vec<u8> {
