@@ -571,7 +571,7 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (target_schema, target_table, source, on_pairs, clauses, returning, tag=None))]
+    #[pyo3(signature = (target_schema, target_table, source, on_pairs, clauses, returning, target_filter=None, tag=None))]
     #[allow(clippy::too_many_arguments)]
     fn compile_merge(
         target_schema: Option<String>,
@@ -580,6 +580,7 @@ impl PyCompiledQuery {
         on_pairs: Vec<(String, String)>,
         clauses: Vec<PyMergeClause>,
         returning: Vec<(String, String)>,
+        target_filter: Option<PyExpr>,
         tag: Option<String>,
     ) -> PyResult<Self> {
         let (src_kind, src_payload): (String, Bound<'_, PyAny>) = source.extract()?;
@@ -668,6 +669,7 @@ impl PyCompiledQuery {
             target_table,
             source: parsed_source,
             on: on_pairs,
+            target_filter: target_filter.map(|e| e.inner),
             clauses: parsed_clauses,
             returning: parsed_ret,
             tag,
@@ -804,7 +806,7 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (parent_schema, parent_table, parent_cols, parent_key, child_schema, child_table, child_fk, json_fields, alias, child_order_by=None, parent_filter=None, order_by=None, limit=None, tag=None))]
+    #[pyo3(signature = (parent_schema, parent_table, parent_cols, parent_key, child_schema, child_table, child_fk, json_fields, alias, child_order_by=None, parent_filter=None, child_filter=None, order_by=None, limit=None, tag=None))]
     #[allow(clippy::too_many_arguments)]
     fn compile_lateral_jsonb(
         parent_schema: Option<String>,
@@ -818,6 +820,7 @@ impl PyCompiledQuery {
         alias: String,
         child_order_by: Option<Vec<PyOrderBySpec>>,
         parent_filter: Option<PyExpr>,
+        child_filter: Option<PyExpr>,
         order_by: Option<Vec<PyOrderBySpec>>,
         limit: Option<i64>,
         tag: Option<String>,
@@ -845,6 +848,7 @@ impl PyCompiledQuery {
             alias,
             child_order_by: map_order(child_order_by),
             parent_filter: parent_filter.map(|e| e.inner),
+            child_filter: child_filter.map(|e| e.inner),
             order_by: map_order(order_by),
             limit,
             tag,

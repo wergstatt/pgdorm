@@ -16,6 +16,7 @@ class SplitRelation:
     parent_key: Col[Any]
     where: Expr | None = None
     order_by: tuple[OrderSpec, ...] = ()
+    unfiltered_reason: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -46,6 +47,8 @@ def build_child_queries(
         key_slot = rel.parent_key.slot_name
         keys = list(dict.fromkeys(getattr(p, key_slot) for p in parents))
         q: Select[Any] = select(rel.child_table).where(rel.child_fk.in_any(keys))
+        if rel.unfiltered_reason is not None:
+            q = q.unfiltered(reason=rel.unfiltered_reason)
         if rel.where is not None:
             q = q.where(rel.where)
         if rel.order_by:

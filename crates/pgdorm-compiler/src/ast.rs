@@ -564,6 +564,7 @@ pub struct MergeStmt {
     pub target_table: String,
     pub source: MergeSource,
     pub on: Vec<(String, String)>,
+    pub target_filter: Option<Expr>,
     pub clauses: Vec<MergeClause>,
     pub returning: Vec<MergeReturningItem>,
     pub tag: Option<String>,
