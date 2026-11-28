@@ -21,17 +21,12 @@ class StageGuestFeed(pg.Table, temp=True, on_commit="drop"):
     marketing_opt_in: pg.Col[bool] = pg.col(default=False)
 
 
-async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
-    # Nightly travel-agency feed: update existing guests' surname/country, insert newcomers,
-    # and report exact INSERT/UPDATE actions plus OLD -> NEW deltas via PG 18 MERGE RETURNING.
+async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pg.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
-        .when_matched_update(
-            last_name=StageGuestFeed.last_name,
-            country=StageGuestFeed.country,
-        )
+        .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
         .when_not_matched_insert(
             email=StageGuestFeed.email,
             first_name=StageGuestFeed.first_name,
@@ -43,15 +38,27 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
             preferences=StageGuestFeed.preferences,
             marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
-        .returning(
-            pg.merge_action(),
-            Guest.email,
-            pg.old(Guest.last_name),
-            pg.new(Guest.last_name),
-        )
+        .returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))
         .tag("examples.merge_ota_guests")
     )
 
+    # BEGIN + CREATE TEMP (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE + MERGE + COMMIT = 1 RTT!
+    async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        h_deltas = pipe.add(merge_stmt)
+
+    deltas = sorted(h_deltas.all(), key=lambda r: r[1])
+    print(f"merged {len(deltas)} feed rows in {tr.rtts} RTT ({tr.statement_count} stmts):")
+    # => merged 2 feed rows in 1 RTT (7 stmts):
+    for action, email, old_last, new_last in deltas:
+        print(f"  {action} {email}: {old_last} -> {new_last}")
+        # =>   UPDATE jumbo@savanna.org: Kalahari -> Kalahari-Okavango
+        # =>   INSERT zuri@serengeti.org: None -> Serengeti
+
+
+async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
+    # Nightly travel-agency feed: update existing guests' surname/country, insert newcomers,
+    # and report exact INSERT/UPDATE actions plus OLD -> NEW deltas via PG 18 MERGE RETURNING.
     feed_rows = [
         StageGuestFeed(
             email="jumbo@savanna.org",
@@ -68,25 +75,7 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
             country="TZ",
         ),
     ]
-
-    # BEGIN + CREATE TEMP TABLE (ON COMMIT DROP, PgBouncer-safe!) + UNNEST + INDEX + ANALYZE +
-    # MERGE ... RETURNING + COMMIT all execute in ONE single round trip!
-    async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(
-            StageGuestFeed,
-            feed_rows,
-            index_on=(StageGuestFeed.email,),
-            analyze=True,
-        )
-        h_deltas = pipe.add(merge_stmt)
-
-    deltas = sorted(h_deltas.all(), key=lambda r: r[1])
-    print(f"merged {len(deltas)} feed rows in {tr.rtts} RTT ({tr.statement_count} stmts):")
-    # => merged 2 feed rows in 1 RTT (7 stmts):
-    for action, email, old_last, new_last in deltas:
-        print(f"  {action} {email}: {old_last} -> {new_last}")
-        # =>   UPDATE jumbo@savanna.org: Kalahari -> Kalahari-Okavango
-        # =>   INSERT zuri@serengeti.org: None -> Serengeti
+    await sync_ota_feed(pool, feed_rows)
 
     (total_guests,) = await pool.one(pg.select(Guest).columns(pg.count()))
     print(f"total guests after merge: {total_guests}")

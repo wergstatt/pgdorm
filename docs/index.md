@@ -12,27 +12,41 @@ This book teaches it over one very long night shift at a hostel for elephants.
 
 ## A 30-second taste
 
-Chapter 1, verbatim: check in a five-ton guest and get everything PostgreSQL generated back **in the same round trip**. Highlighted lines are outputs verified against live PostgreSQL.
+[Chapter 13](story/13_staging_and_merge_import.md), verbatim: stage a nightly partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements in 1 single round trip** ([Benchmark #7](benchmarks/staging-merge.md): `1 RTT` vs. `5–7 RTTs`). Highlighted lines are outputs verified live against PostgreSQL.
 
-<!-- dorm:code hello_dorm#check_in -->
-```python title="examples/097_hello_dorm.py · check_in" hl_lines="16"
-async def check_in(pool: pg.Pool) -> Guest:
-    jumbo = await pool.one(
-        pg.insert(Guest)
-        .values(
-            Guest(
-                email="jumbo@savanna.org",
-                first_name="Jumbo",
-                last_name="Kalahari",
-                species=Species.SAVANNA,
-                country="BW",
-            )
+<!-- dorm:code staging_and_merge_import#sync_ota_feed -->
+```python title="examples/102_staging_and_merge_import.py · sync_ota_feed" hl_lines="29"
+async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
+    merge_stmt = (
+        pg.merge(Guest)
+        .using(StageGuestFeed)
+        .on(Guest.email)
+        .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
+        .when_not_matched_insert(
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            species=StageGuestFeed.species,
+            country=StageGuestFeed.country,
+            loyalty_tier=StageGuestFeed.loyalty_tier,
+            peanut_points=StageGuestFeed.peanut_points,
+            preferences=StageGuestFeed.preferences,
+            marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
-        .returning(Guest)
+        .returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))
+        .tag("examples.merge_ota_guests")
     )
-    print(f"checked in {jumbo.full_name} [{jumbo.species.name}] tier={jumbo.loyalty_tier.name}")
-    # => checked in Jumbo Kalahari [SAVANNA] tier=CALF
-    return jumbo
+
+    # BEGIN + CREATE TEMP (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE + MERGE + COMMIT = 1 RTT!
+    async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)
+        h_deltas = pipe.add(merge_stmt)
+
+    deltas = sorted(h_deltas.all(), key=lambda r: r[1])
+    print(f"merged {len(deltas)} feed rows in {tr.rtts} RTT ({tr.statement_count} stmts):")
+    # => merged 2 feed rows in 1 RTT (7 stmts):
+    for action, email, old_last, new_last in deltas:
+        print(f"  {action} {email}: {old_last} -> {new_last}")
 ```
 <!-- /dorm:code -->
 
