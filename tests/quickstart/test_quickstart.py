@@ -314,9 +314,12 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
             ],
         ).returning(Event)
     )
-    assert rows[0].created_at is not None and rows[0].updated_at is not None
-    assert rows[1].created_at == explicit and rows[1].updated_at is None
-    assert rows[2].created_at is not None and rows[2].updated_at == explicit
+    assert isinstance(rows[0].created_at, datetime)
+    assert rows[0].updated_at is not None
+    assert rows[1].created_at == explicit
+    assert rows[1].updated_at is None
+    assert isinstance(rows[2].created_at, datetime)
+    assert rows[2].updated_at == explicit
 
     # Mixed explicit vs omitted identity falls back cleanly to VALUES with literal DEFAULT
     id_rows = await pg_db.all(

@@ -212,7 +212,8 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
                             pg.func("pg_backend_pid"),
                         )
                     )
-                    return str(seen_tenant), int(pid)
+                    assert isinstance(pid, int)
+                    return str(seen_tenant), pid
 
             results = await asyncio.gather(*(worker(i) for i in range(12)))
             expected_tenants = [f"tenant-{prefix}-{i}" for i in range(12)]

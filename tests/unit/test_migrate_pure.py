@@ -327,7 +327,7 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     class SquareV2(FigureV2, variant=Shape.SQUARE):
         side: pg.Col[int] = pg.col()
 
-    assert CircleV1 is not CircleV2 and SquareV2 is not None
+    assert CircleV1.__pg_table__ == CircleV2.__pg_table__ == SquareV2.__pg_table__
     ops = _diff_tables((ShapeType, FigureV1), (ShapeType, FigureV2))
     assert any(isinstance(op, pg.AddColumn) and op.column.name == "side" for op in ops)
     added_checks = {op.check.name for op in ops if isinstance(op, pg.AddCheck)}

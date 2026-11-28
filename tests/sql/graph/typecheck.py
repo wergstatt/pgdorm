@@ -15,16 +15,13 @@ async def _check_graph_types(pool: pg.Pool) -> None:
     u = pg.union_all(pg.select(OrgNode), pg.select(OrgNode))
     assert_type(u, pg.SetOp)
 
-    res = await pool.split_load(
-        pg.select(OrgNode),
-        relations=(
-            pg.SplitRelation(
-                name="projects",
-                child_table=Project,
-                child_fk=Project.org_node_id,
-                parent_key=OrgNode.org_node_id,
-            ),
-        ),
+    projects_rel = pg.SplitRelation(
+        name="projects",
+        child_table=Project,
+        child_fk=Project.org_node_id,
+        parent_key=OrgNode.org_node_id,
     )
+    res = await pool.split_load(pg.select(OrgNode), relations=(projects_rel,))
     assert_type(res, pg.SplitResult[OrgNode])
     assert_type(res.parents, tuple[OrgNode, ...])
+    assert_type(res.for_parent(projects_rel, 1), list[Project])

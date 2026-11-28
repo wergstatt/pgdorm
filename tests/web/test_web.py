@@ -362,8 +362,7 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
     model = c.to_model()
     assert isinstance(model, Invoice)
     assert model.code == "INV-LOCAL"
-    assert model.invoice_id is None
-    assert model.created_at is None
+    assert [getattr(model, name) for name in ("invoice_id", "created_at")] == [None, None]
     assert c.target is Invoice
     assert c.to_dict()["code"] == "INV-LOCAL"
     assert c.code == "INV-LOCAL"
@@ -407,7 +406,8 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
 
     solo_ta = TypeAdapter(Solo)
     s_inst = solo_ta.validate_python({"solo_id": 7})
-    assert isinstance(s_inst, Solo) and s_inst.solo_id == 7
+    assert isinstance(s_inst, Solo)
+    assert s_inst.solo_id == 7
     assert solo_ta.dump_python(s_inst) == {"solo_id": 7}
 
     # 3. STI polymorphic Table + Create/Patch discriminator handling in Pydantic
