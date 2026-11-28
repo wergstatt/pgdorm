@@ -2,7 +2,7 @@ from typing import Any
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._statements import CurrvalRef, Insert, InsertSubtype, quote_ident
-from pgdorm.schema import CtiSubtypeInfo, Table
+from pgdorm.schema import UNSET, CtiSubtypeInfo, Table
 
 
 def cti_chain(cls: type[Table]) -> tuple[type[Table], list[tuple[type[Table], CtiSubtypeInfo]]]:
@@ -176,15 +176,20 @@ def compile_insert_subtype(
         c = cls.__pg_columns__[name]
         if c.generated is not None:
             continue
-        if name in values_map:
-            vals.append(values_map[name])
-            types.append(c.pg_type)
-            ins_cols.append(quote_ident(c.name))
-            val_exprs.append(f"${len(vals)}")
-        elif c.default_sql is not None:
+        if name in values_map and values_map[name] is not UNSET:
+            val = values_map[name]
+        elif c.default_factory is not None:
+            val = c.default_factory()
+        elif c.default is not UNSET:
+            val = c.default
+        elif c.identity or c.default_sql is not None or c.server_managed or c.nullable:
             continue
         else:
             raise TypeError(f"insert_subtype({cls.__name__}) missing required column: {name!r}")
+        vals.append(val)
+        types.append(c.pg_type)
+        ins_cols.append(quote_ident(c.name))
+        val_exprs.append(f"${len(vals)}")
 
     sub_ret = ", ".join(quote_ident(n) for n in cls.__pg_own_columns__)
     base_ins = f"INSERT INTO {q_sub} ({', '.join(ins_cols)})\nVALUES ({', '.join(val_exprs)})"

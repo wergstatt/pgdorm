@@ -418,6 +418,16 @@ def _compile_merge_clause(
             assert_never(clause)
 
 
+def _is_col_omitted(inst: Table, col_idx: int, c: Col[Any], val: Any) -> bool:
+    if (inst._pg_omitted_mask >> col_idx) & 1:
+        return True
+    return (
+        val is None
+        and not c.nullable
+        and (c.identity or c.default_sql is not None or c.server_managed)
+    )
+
+
 def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
@@ -429,7 +439,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
     ins_cols: list[str] = []
     vals: list[Any] = []
     types: list[str] = []
-    for name in tbl.__pg_column_order__:
+    for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
@@ -441,7 +451,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
             vals.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
             types.append("__sql__")
             continue
-        if val is None and (c.identity or c.default_sql is not None or c.server_managed):
+        if _is_col_omitted(inst, col_idx, c, val):
             continue
         ins_cols.append(c.name)
         vals.append(val)
@@ -463,21 +473,41 @@ def _compile_insert_many(
     im_cols: list[str] = []
     col_types: list[str] = []
     col_arrays: list[list[Any]] = []
-    for name in tbl.__pg_column_order__:
+    col_defaults: list[tuple[list[bool], str | None] | None] = []
+    has_mixed_default = False
+    for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
         col_vals = [getattr(inst, c.slot_name) for inst in stmt._instances]
-        if all(v is None for v in col_vals) and (
-            c.identity or c.default_sql is not None or c.server_managed
-        ):
+        omitted = [
+            _is_col_omitted(inst, col_idx, c, v)
+            for inst, v in zip(stmt._instances, col_vals, strict=True)
+        ]
+        if all(omitted):
             continue
         im_cols.append(c.name)
         col_types.append(c.pg_type)
         col_arrays.append(col_vals)
+        if any(omitted):
+            has_mixed_default = True
+            if c.default_sql is not None:
+                def_expr: str | None = c.default_sql
+            else:
+                def_expr = None
+            col_defaults.append(([not flag for flag in omitted], def_expr))
+        else:
+            col_defaults.append(None)
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_insert_many(
-        schema, tbl.__pg_table__, im_cols, col_types, col_arrays, returning, stmt._tag
+        schema,
+        tbl.__pg_table__,
+        im_cols,
+        col_types,
+        col_arrays,
+        returning,
+        stmt._tag,
+        col_defaults if has_mixed_default else None,
     )
 
 

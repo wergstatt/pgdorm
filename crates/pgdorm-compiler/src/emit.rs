@@ -296,13 +296,17 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         w.push_str(&quote_ident(col));
     }
 
-    // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, so
-    // tables containing `ARRAY` columns fall back cleanly to parameterized multi-row `VALUES`.
+    // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
+    // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.
     let has_array_col = stmt
         .column_types
         .iter()
         .any(|t| matches!(t, PgType::Array(_)));
-    if has_array_col {
+    let has_exprless_mixed_default = stmt
+        .column_defaults
+        .iter()
+        .any(|d| matches!(d, Some((_, None))));
+    if has_array_col || has_exprless_mixed_default {
         let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
         w.push_str(")\nVALUES\n");
         for row_idx in 0..row_count {
@@ -319,7 +323,16 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
                 if col_idx > 0 {
                     w.push_str(", ");
                 }
-                w.push_param(arr[row_idx].clone(), ty.clone());
+                let is_omitted = stmt
+                    .column_defaults
+                    .get(col_idx)
+                    .and_then(|d| d.as_ref())
+                    .is_some_and(|(provided, _)| !provided[row_idx]);
+                if is_omitted {
+                    w.push_str("DEFAULT");
+                } else {
+                    w.push_param(arr[row_idx].clone(), ty.clone());
+                }
             }
             w.push_str(")");
         }
@@ -333,27 +346,49 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         if i > 0 {
             w.push_str(", ");
         }
-        w.push_str(&format!("u.c{i}"));
+        if let Some(Some((_, Some(def_sql)))) = stmt.column_defaults.get(i) {
+            w.push_str(&format!("CASE WHEN u.p{i} THEN u.c{i} ELSE {def_sql} END"));
+        } else {
+            w.push_str(&format!("u.c{i}"));
+        }
     }
     w.push_str("\nFROM unnest(");
+    let mut unnest_arg_count = 0usize;
     for (i, (ty, arr)) in stmt
         .column_types
         .iter()
         .zip(stmt.column_arrays.iter())
         .enumerate()
     {
-        if i > 0 {
+        if unnest_arg_count > 0 {
             w.push_str(", ");
         }
         let arr_ty = PgType::Array(Box::new(ty.clone()));
         w.push_param(Value::Array(ty.clone(), arr.clone()), arr_ty);
+        unnest_arg_count += 1;
+
+        if let Some(Some((provided, Some(_)))) = stmt.column_defaults.get(i) {
+            w.push_str(", ");
+            let mask_vals: Vec<Value> = provided.iter().copied().map(Value::Bool).collect();
+            w.push_param(
+                Value::Array(PgType::Bool, mask_vals),
+                PgType::Array(Box::new(PgType::Bool)),
+            );
+            unnest_arg_count += 1;
+        }
     }
     w.push_str(") WITH ORDINALITY AS u(");
+    let mut alias_count = 0usize;
     for i in 0..stmt.columns.len() {
-        if i > 0 {
+        if alias_count > 0 {
             w.push_str(", ");
         }
         w.push_str(&format!("c{i}"));
+        alias_count += 1;
+        if let Some(Some((_, Some(_)))) = stmt.column_defaults.get(i) {
+            w.push_str(&format!(", p{i}"));
+            alias_count += 1;
+        }
     }
     w.push_str(", ord)\nORDER BY u.ord");
     w.write_returning(&stmt.returning);
@@ -688,6 +723,7 @@ mod tests {
             columns: vec!["author_id".into(), "title".into()],
             column_types: vec![PgType::Int8, PgType::Text],
             column_arrays: vec![vec![Value::Int8(1)], vec![Value::Text("a".into())]],
+            column_defaults: vec![],
             returning: vec![ReturningItem::Column("id".into())],
             tag: None,
         });
@@ -700,6 +736,7 @@ mod tests {
                 vec![Value::Int8(1), Value::Int8(2)],
                 vec![Value::Text("a".into()), Value::Text("b".into())],
             ],
+            column_defaults: vec![],
             returning: vec![ReturningItem::Column("id".into())],
             tag: None,
         });
@@ -721,6 +758,7 @@ mod tests {
                     Value::Array(PgType::Text, vec![Value::Text("x".into()), Value::Null]),
                 ],
             ],
+            column_defaults: vec![],
             returning: vec![],
             tag: None,
         });

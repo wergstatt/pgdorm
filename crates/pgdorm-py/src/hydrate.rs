@@ -14,6 +14,13 @@ use crate::convert::value_to_py;
 use crate::errors::wire_err_to_py;
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+static OMITTED_MASK_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
+
+fn omitted_mask_attr(py: Python<'_>) -> &Bound<'_, PyString> {
+    OMITTED_MASK_ATTR
+        .get_or_init(py, || PyString::intern(py, "_pg_omitted_mask").unbind())
+        .bind(py)
+}
 
 fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
     OBJECT_NEW
@@ -147,6 +154,7 @@ impl TableHydrationPlan {
 
     fn hydrate_rows(&self, py: Python<'_>, res: &QueryResult) -> PyResult<Vec<Py<PyAny>>> {
         let obj_new = object_new_fn(py)?;
+        let omitted_attr = omitted_mask_attr(py);
         let mut out = Vec::with_capacity(res.rows.len());
 
         match &self.kind {
@@ -161,6 +169,7 @@ impl TableHydrationPlan {
                 let cls_bound = self.table_cls.bind(py);
                 for row in &res.rows {
                     let inst = obj_new.call1((cls_bound,))?;
+                    inst.setattr(omitted_attr, 0u8)?;
                     for (i, (slot_name, enum_ty)) in slots.iter().enumerate() {
                         let val = row.decode_col(i).map_err(wire_err_to_py)?;
                         let mut py_val = value_to_py(py, val)?;
@@ -211,12 +220,14 @@ impl TableHydrationPlan {
                     }
                     if let Some(v) = matched {
                         let inst = obj_new.call1((v.cls.bind(py),))?;
+                        inst.setattr(omitted_attr, 0u8)?;
                         for (slot_name, root_idx) in &v.slots {
                             inst.setattr(slot_name.bind(py), decoded[*root_idx].bind(py))?;
                         }
                         out.push(inst.unbind());
                     } else {
                         let inst = obj_new.call1((root_cls,))?;
+                        inst.setattr(omitted_attr, 0u8)?;
                         for (slot_name, py_val) in root_slots.iter().zip(decoded.iter()) {
                             inst.setattr(slot_name.bind(py), py_val.bind(py))?;
                         }

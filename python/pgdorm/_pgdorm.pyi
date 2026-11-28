@@ -241,6 +241,7 @@ class RustCompiledQuery:
         column_arrays: list[list[Any]],
         returning: Sequence[tuple[str, str]],
         tag: str | None = None,
+        column_defaults: list[tuple[list[bool], str | None] | None] | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_update(
