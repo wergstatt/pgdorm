@@ -56,8 +56,10 @@ fn pg_type_to_arrow(ty: &PgType, numeric_scale: u8) -> DataType {
         | PgType::Timestamp
         | PgType::Interval
         | PgType::Inet
+        | PgType::Record
         | PgType::Range(_)
         | PgType::Custom(_) => DataType::Utf8View,
+        PgType::Xid => DataType::Int64,
         PgType::Bytea => DataType::BinaryView,
         PgType::Timestamptz => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
         PgType::Numeric { scale, .. } => {
@@ -258,6 +260,28 @@ fn build_column_array(
                         b.append_value(mantissa);
                     }
                     other => return Err(unexpected_val("NUMERIC", other)),
+                }
+            }
+            Ok(Arc::new(b.finish()))
+        }
+        PgType::Xid => {
+            let mut b = Int64Builder::with_capacity(n);
+            for r in rows {
+                match &r[col_idx] {
+                    Value::Null => b.append_null(),
+                    Value::Int8(v) => b.append_value(*v),
+                    other => return Err(unexpected_val("XID", other)),
+                }
+            }
+            Ok(Arc::new(b.finish()))
+        }
+        PgType::Record => {
+            let mut b = StringViewBuilder::with_capacity(n);
+            for r in rows {
+                match &r[col_idx] {
+                    Value::Null => b.append_null(),
+                    Value::Record(fields) => b.append_value(format!("{fields:?}")),
+                    other => return Err(unexpected_val("RECORD", other)),
                 }
             }
             Ok(Arc::new(b.finish()))
@@ -464,7 +488,9 @@ pub fn arrow_cell_to_value(
         | PgType::Time
         | PgType::Timestamp
         | PgType::Interval
-        | PgType::Inet => Err(WireError::Codec(format!(
+        | PgType::Inet
+        | PgType::Xid
+        | PgType::Record => Err(WireError::Codec(format!(
             "{pg_type:?} columns are not supported in COPY BINARY from Arrow"
         ))),
     }
@@ -692,6 +718,7 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             Ok(s)
         }
         Value::Range(_, _) => Err(WireError::Codec("Range unsupported in COPY TEXT".into())),
+        Value::Record(_) => Err(WireError::Codec("Record unsupported in COPY TEXT".into())),
     }
 }
 

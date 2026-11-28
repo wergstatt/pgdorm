@@ -2,12 +2,13 @@
 
 use pgdorm_compiler::{
     compile_create_table, compile_cti_insert, compile_ddl, compile_delete, compile_insert,
-    compile_insert_many, compile_insert_subtype, compile_lateral_jsonb, compile_merge, compile_raw,
-    compile_select, compile_set_op, compile_update, compile_with_ctes, format_chunked_jsonb_object,
-    CompiledQuery, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt,
-    DdlStmt, DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertSubtypeStmt, InsertValue,
-    JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
-    MergeReturningItem, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst,
+    compile_insert_many, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
+    compile_nested_records, compile_raw, compile_select, compile_set_op, compile_update,
+    compile_with_ctes, format_chunked_jsonb_object, CompiledQuery, CteCycle, CteDef,
+    CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt, DdlStmt, DeleteStmt, GroupByItem,
+    InsertManyStmt, InsertStmt, InsertSubtypeStmt, InsertValue, JoinClause, JoinCondition,
+    JoinKind, LateralJsonbStmt, LockMode, MergeAction, MergeClause, MergeReturningItem,
+    MergeSource, MergeStmt, NestedRecordsStmt, OnConflict, OnConflictAction, OrderBy, QueryAst,
     ReturningItem, RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt,
     SetOpKind, SetOpStmt, UpdateStmt, UpdateValue, WithStmt,
 };
@@ -845,6 +846,56 @@ impl PyCompiledQuery {
             child_table,
             child_fk,
             json_fields,
+            alias,
+            child_order_by: map_order(child_order_by),
+            parent_filter: parent_filter.map(|e| e.inner),
+            child_filter: child_filter.map(|e| e.inner),
+            order_by: map_order(order_by),
+            limit,
+            tag,
+        }))
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (parent_schema, parent_table, parent_cols, parent_key, child_schema, child_table, child_cols, child_fk, alias, child_order_by=None, parent_filter=None, child_filter=None, order_by=None, limit=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_nested_records(
+        parent_schema: Option<String>,
+        parent_table: String,
+        parent_cols: Vec<String>,
+        parent_key: String,
+        child_schema: Option<String>,
+        child_table: String,
+        child_cols: Vec<String>,
+        child_fk: String,
+        alias: String,
+        child_order_by: Option<Vec<PyOrderBySpec>>,
+        parent_filter: Option<PyExpr>,
+        child_filter: Option<PyExpr>,
+        order_by: Option<Vec<PyOrderBySpec>>,
+        limit: Option<i64>,
+        tag: Option<String>,
+    ) -> Self {
+        let map_order = |v: Option<Vec<PyOrderBySpec>>| -> Vec<OrderBy> {
+            v.unwrap_or_default()
+                .into_iter()
+                .map(|(table, column, descending, nulls_last)| OrderBy {
+                    table,
+                    column,
+                    descending,
+                    nulls_last,
+                })
+                .collect()
+        };
+        Self::from_compiled(compile_nested_records(&NestedRecordsStmt {
+            parent_schema,
+            parent_table,
+            parent_cols,
+            parent_key,
+            child_schema,
+            child_table,
+            child_cols,
+            child_fk,
             alias,
             child_order_by: map_order(child_order_by),
             parent_filter: parent_filter.map(|e| e.inner),

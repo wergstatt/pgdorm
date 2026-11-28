@@ -7,7 +7,7 @@ from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._compile import compile_statement, hydration_target
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._statements import Statement
-from pgdorm.schema import ParamRef, Table
+from pgdorm.schema import ParamRef
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -22,7 +22,7 @@ class BoundQuery[RetT]:
         return template.bind_slots(dict(self._bindings))
 
     @property
-    def _bound_hydrate_cls(self) -> type[Table] | None:
+    def _bound_hydrate_cls(self) -> Any:
         return self._prepared._hydrate_cls
 
 
@@ -36,7 +36,7 @@ class PreparedQuery[RetT]:
         stmt: Any,
         *,
         param_names: tuple[str, ...],
-        hydrate_cls: type[Table] | None,
+        hydrate_cls: Any,
     ) -> None:
         self._stmt = stmt
         self._param_names = param_names

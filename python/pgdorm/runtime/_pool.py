@@ -25,6 +25,7 @@ from pgdorm.query import (
     InsertSubtype,
     LateralJsonb,
     Merge,
+    NestedRecords,
     PoolMode,
     Select,
     SetOp,
@@ -40,6 +41,7 @@ from pgdorm.query import (
     func,
     hydration_target,
     select_expr,
+    update,
 )
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._listen import Listener
@@ -52,7 +54,16 @@ from pgdorm.runtime._split import (
 )
 from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.schema import Col, MultipleResultsError, NoResultError, Table
+from pgdorm.schema import (
+    Col,
+    MultipleResultsError,
+    NoResultError,
+    OptimisticLockError,
+    Patch,
+    SchemaLintError,
+    Table,
+    xmin,
+)
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 
@@ -103,17 +114,29 @@ class _ReadExecutor:
     _search_path: str | None
 
     def _compile(
-        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+        self,
+        stmt: Statement[Any]
+        | BoundQuery[Any]
+        | SetOp
+        | WithQuery
+        | LateralJsonb
+        | NestedRecords[Any, Any],
     ) -> RustCompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
 
     def compile(
-        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+        self,
+        stmt: Statement[Any]
+        | BoundQuery[Any]
+        | SetOp
+        | WithQuery
+        | LateralJsonb
+        | NestedRecords[Any, Any],
     ) -> CompiledQuery:
         return compile_query(stmt, search_path=self._search_path)
 
     async def _run_read_compiled(
-        self, compiled: RustCompiledQuery, *, hydrate_cls: type[Table] | None
+        self, compiled: RustCompiledQuery, *, hydrate_cls: Any
     ) -> list[Any]:
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
         return rows
@@ -131,6 +154,11 @@ class _ReadExecutor:
 
     @overload
     async def all[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> list[RetT]: ...
+
+    @overload
+    async def all[ParentT: Table, ChildT: Table](
+        self, stmt: NestedRecords[ParentT, ChildT]
+    ) -> list[tuple[ParentT, list[ChildT]]]: ...
 
     @overload
     async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
@@ -167,7 +195,7 @@ class _ReadExecutor:
         compiled: RustCompiledQuery,
         *,
         batch_size: int,
-        hydrate_cls: type[Table] | None,
+        hydrate_cls: Any,
     ) -> RowStream[Any]:
         return RowStream(
             lambda: self._rust.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
@@ -225,6 +253,11 @@ class _WriteExecutor(_ReadExecutor):
 
     @overload
     async def all[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> list[RetT]: ...
+
+    @overload
+    async def all[ParentT: Table, ChildT: Table](
+        self, stmt: NestedRecords[ParentT, ChildT]
+    ) -> list[tuple[ParentT, list[ChildT]]]: ...
 
     @overload
     async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
@@ -298,6 +331,30 @@ class _WriteExecutor(_ReadExecutor):
         compiled = self._compile(stmt)
         _, rows_affected = await self._rust.execute_compiled(compiled)
         return rows_affected
+
+    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
+        """Apply a `Patch[T]` guarded by PostgreSQL `xmin` optimistic concurrency in 1 RTT (E9)."""
+        cls = type(instance)
+        if not cls.__pg_optimistic_lock__:
+            raise SchemaLintError(
+                f"{cls.__name__} does not enable optimistic_lock=True; "
+                "declare `class MyTable(pg.Table, optimistic_lock=True):` to use xmin locking."
+            )
+        expected_xmin = instance.xmin
+        if expected_xmin is None:
+            raise OptimisticLockError(
+                f"Cannot run update_versioned on {cls.__name__} without a hydrated xmin token"
+            )
+        pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key]
+        pred = xmin(cls) == expected_xmin
+        for pk_col in pk_cols:
+            pred = pred & (pk_col == getattr(instance, pk_col.slot_name))
+        rows = await self.all(update(cls).patch(patch).where(pred).returning(cls))
+        if not rows:
+            raise OptimisticLockError(
+                f"Concurrent modification detected on {cls.__name__} (stale xmin={expected_xmin})"
+            )
+        return rows[0]
 
     async def copy_from_arrow(
         self,
@@ -479,7 +536,7 @@ class ReadPool(_ReadExecutor):
         return pool
 
     async def _run_read_compiled(
-        self, compiled: RustCompiledQuery, *, hydrate_cls: type[Table] | None
+        self, compiled: RustCompiledQuery, *, hydrate_cls: Any
     ) -> list[Any]:
         # Fuses `BEGIN READ ONLY` + query + `COMMIT` into 1 single wire RTT.
         rust_tx = await self._rust.begin(read_only=True)
@@ -514,7 +571,7 @@ class ReadPool(_ReadExecutor):
         compiled: RustCompiledQuery,
         *,
         batch_size: int,
-        hydrate_cls: type[Table] | None,
+        hydrate_cls: Any,
     ) -> RowStream[Any]:
         tx_box: list[RustTx] = []
 
@@ -662,7 +719,7 @@ class Pool(_WriteExecutor, ReadPool):
         compiled: RustCompiledQuery,
         *,
         batch_size: int,
-        hydrate_cls: type[Table] | None,
+        hydrate_cls: Any,
     ) -> RowStream[Any]:
         return _ReadExecutor._stream_compiled(
             self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls

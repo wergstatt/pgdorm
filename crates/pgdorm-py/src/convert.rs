@@ -5,7 +5,7 @@ use pgdorm_wire::civil_from_pg_micros;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use uuid::Uuid;
 
 struct PyTypeCache {
@@ -201,6 +201,8 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         "int8range" => Ok(PgType::Range(RangeSubType::Int8)),
         "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),
         "daterange" => Ok(PgType::Range(RangeSubType::Date)),
+        "xid" => Ok(PgType::Xid),
+        "record" => Ok(PgType::Record),
         "numeric" => Ok(PgType::Numeric {
             precision: None,
             scale: None,
@@ -225,6 +227,10 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
         PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
         PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
+        PgType::Xid => Ok(Value::Int4(obj.extract::<u32>()? as i32)),
+        PgType::Record => Err(PyTypeError::new_err(
+            "cannot bind anonymous RECORD parameter directly",
+        )),
         PgType::Int8 => Ok(Value::Int8(obj.extract::<i64>()?)),
         PgType::Float4 => Ok(Value::Float4(obj.extract::<f32>()?)),
         PgType::Float8 => Ok(Value::Float8(obj.extract::<f64>()?)),
@@ -492,6 +498,13 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
                 py_items.push(value_to_py(py, item)?);
             }
             Ok(PyList::new(py, py_items)?.into_any().unbind())
+        }
+        Value::Record(fields) => {
+            let mut py_fields = Vec::with_capacity(fields.len());
+            for field in fields {
+                py_fields.push(value_to_py(py, field)?);
+            }
+            Ok(PyTuple::new(py, py_fields)?.into_any().unbind())
         }
     }
 }

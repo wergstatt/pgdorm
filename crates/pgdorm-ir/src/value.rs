@@ -56,4 +56,6 @@ pub enum Value {
     },
     Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
+    /// PostgreSQL binary composite/anonymous `RECORD` (OID 2249, E10).
+    Record(Vec<Value>),
 }

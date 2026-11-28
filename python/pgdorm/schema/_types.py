@@ -88,6 +88,10 @@ class MultipleResultsError(PgdormError, LookupError):
     """Raised by `.one()` or `.one_or_none()` when a query returns more than one row."""
 
 
+class OptimisticLockError(PgdormError, RuntimeError):
+    """Raised when an `xmin`-versioned update detects a concurrent modification (E9)."""
+
+
 def is_plain_int(value: object) -> bool:
     """True for `int` values excluding `bool` (since `isinstance(True, int)` is True)."""
     return isinstance(value, int) and not isinstance(value, bool)

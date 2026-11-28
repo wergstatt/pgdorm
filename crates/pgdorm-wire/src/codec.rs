@@ -76,6 +76,8 @@ pub const fn is_binary_supported_oid(pg_oid: u32) -> bool {
             | oid::INT8RANGE_ARRAY
             | oid::TSTZRANGE_ARRAY
             | oid::DATERANGE_ARRAY
+            | oid::RECORD
+            | oid::RECORD_ARRAY
     )
 }
 
@@ -166,6 +168,9 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
             encode_array(elem_ty, items, buf)?;
             Ok(IsNull::No)
         }
+        Value::Record(_) => Err(WireError::Codec(
+            "encoding anonymous RECORD bind parameters is not supported".into(),
+        )),
     }
 }
 
@@ -308,6 +313,7 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
         oid::DATERANGE => decode_range(bytes, RangeSubType::Date),
+        oid::RECORD => decode_record(bytes),
         oid::BOOL_ARRAY
         | 22 /* INT2VECTOR (uses identical 1D int2 array wire format) */
         | oid::INT2_ARRAY
@@ -330,7 +336,8 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         | oid::INT4RANGE_ARRAY
         | oid::INT8RANGE_ARRAY
         | oid::TSTZRANGE_ARRAY
-        | oid::DATERANGE_ARRAY => decode_array(bytes),
+        | oid::DATERANGE_ARRAY
+        | oid::RECORD_ARRAY => decode_array(bytes),
         other => {
             // PG enums, citext, text domains, and xml send UTF-8 text even in binary format.
             if let Ok(s) = std::str::from_utf8(bytes) {
@@ -342,6 +349,49 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             }
         }
     }
+}
+
+/// Decode PostgreSQL binary composite/anonymous `RECORD` (OID 2249, E10):
+/// `[i32 field_count, (u32 field_oid, i32 field_len, [u8; field_len])*]`.
+fn decode_record(bytes: &[u8]) -> Result<Value, WireError> {
+    if bytes.len() < 4 {
+        return Err(WireError::Codec("record header truncated".into()));
+    }
+    let count = i32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    if count < 0 {
+        return Err(WireError::Codec(format!(
+            "negative record field count: {count}"
+        )));
+    }
+    let count = count as usize;
+    let mut fields = Vec::with_capacity(count);
+    let mut pos = 4usize;
+    for _ in 0..count {
+        if pos + 8 > bytes.len() {
+            return Err(WireError::Codec("record field header truncated".into()));
+        }
+        let field_oid =
+            u32::from_be_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]);
+        let field_len = i32::from_be_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]);
+        pos += 8;
+        if field_len < 0 {
+            fields.push(Value::Null);
+        } else {
+            let len = field_len as usize;
+            if pos + len > bytes.len() {
+                return Err(WireError::Codec("record field payload truncated".into()));
+            }
+            let val = decode_value(&bytes[pos..pos + len], field_oid)?;
+            fields.push(val);
+            pos += len;
+        }
+    }
+    Ok(Value::Record(fields))
 }
 
 /// Encode arbitrary-precision `PgNumeric` into PostgreSQL binary `NUMERIC` (base-10000 digits).

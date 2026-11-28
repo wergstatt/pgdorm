@@ -21,6 +21,8 @@ pub mod oid {
     pub const TIMESTAMPTZ: u32 = 1184;
     pub const INTERVAL: u32 = 1186;
     pub const NUMERIC: u32 = 1700;
+    pub const RECORD: u32 = 2249;
+    pub const RECORD_ARRAY: u32 = 2287;
     pub const UUID: u32 = 2950;
     pub const JSONB: u32 = 3802;
 
@@ -136,6 +138,8 @@ pub enum PgType {
     Json,
     Jsonb,
     Inet,
+    Xid,
+    Record,
     Range(RangeSubType),
     Array(Box<PgType>),
     Custom(String),
@@ -172,6 +176,8 @@ impl PgType {
             PgType::Json => "JSON".to_string(),
             PgType::Jsonb => "JSONB".to_string(),
             PgType::Inet => "INET".to_string(),
+            PgType::Xid => "XID".to_string(),
+            PgType::Record => "RECORD".to_string(),
             PgType::Range(sub) => sub.sql_name().to_string(),
             PgType::Array(inner) => format!("{}[]", inner.sql_name()),
             PgType::Custom(name) => name.clone(),
@@ -199,6 +205,8 @@ impl PgType {
             PgType::Json => oid::JSON,
             PgType::Jsonb => oid::JSONB,
             PgType::Inet => oid::INET,
+            PgType::Xid => oid::XID,
+            PgType::Record => oid::RECORD,
             PgType::Range(sub) => sub.pg_oid(),
             PgType::Array(inner) => inner.array_oid(),
             PgType::Custom(_) => 0,
@@ -226,6 +234,8 @@ impl PgType {
             PgType::Json => oid::JSON_ARRAY,
             PgType::Jsonb => oid::JSONB_ARRAY,
             PgType::Inet => oid::INET_ARRAY,
+            PgType::Xid => oid::INT4_ARRAY,
+            PgType::Record => oid::RECORD_ARRAY,
             PgType::Range(sub) => sub.array_oid(),
             PgType::Array(_) | PgType::Custom(_) => oid::TEXT_ARRAY,
         }
@@ -255,6 +265,9 @@ impl PgType {
             oid::JSON => Some(PgType::Json),
             oid::JSONB => Some(PgType::Jsonb),
             oid::INET | oid::CIDR => Some(PgType::Inet),
+            oid::XID => Some(PgType::Xid),
+            oid::RECORD => Some(PgType::Record),
+            oid::RECORD_ARRAY => Some(PgType::Array(Box::new(PgType::Record))),
             oid::INT4RANGE => Some(PgType::Range(RangeSubType::Int4)),
             oid::INT8RANGE => Some(PgType::Range(RangeSubType::Int8)),
             oid::TSTZRANGE => Some(PgType::Range(RangeSubType::Timestamptz)),

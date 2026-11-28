@@ -154,6 +154,7 @@ from pgdorm.query import (
     JoinLintError,
     LateralJsonb,
     Merge,
+    NestedRecords,
     PoolMode,
     PreparedQuery,
     ReturningRef,
@@ -194,6 +195,7 @@ from pgdorm.query import (
     merge,
     merge_action,
     min,
+    nested_records,
     new,
     not_exists,
     not_in_subquery,
@@ -259,6 +261,7 @@ from pgdorm.schema import (
     MultipleResultsError,
     NoResultError,
     Numeric,
+    OptimisticLockError,
     OrderSpec,
     ParamRef,
     PartitionBy,
@@ -291,6 +294,7 @@ from pgdorm.schema import (
     rows_between,
     to_svg_erd,
     uuidv7,
+    xmin,
 )
 
 __all__ = [
@@ -401,10 +405,12 @@ __all__ = [
     "MigrationStep",
     "MigrationStepRecord",
     "MultipleResultsError",
+    "NestedRecords",
     "NoResultError",
     "NotNullViolationError",
     "Notification",
     "Numeric",
+    "OptimisticLockError",
     "OrderSpec",
     "OtelTelemetry",
     "ParamRef",
@@ -542,6 +548,7 @@ __all__ = [
     "migration_steps",
     "min",
     "min_postgres_version",
+    "nested_records",
     "new",
     "new_uuidv7",
     "not_exists",
@@ -578,5 +585,6 @@ __all__ = [
     "upgrade_schema",
     "uuidv7",
     "with_",
+    "xmin",
 ]
 __version__ = engine_version()

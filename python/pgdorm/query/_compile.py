@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol, assert_never, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
-from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
+from pgdorm.query._compose import LateralJsonb, NestedRecords, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import (
     CteSource,
@@ -66,7 +66,12 @@ class _BoundQueryProto(Protocol):
 
 
 def compile(
-    stmt: Statement[Any] | _BoundQueryProto | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any]
+    | _BoundQueryProto
+    | SetOp
+    | WithQuery
+    | LateralJsonb
+    | NestedRecords[Any, Any],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -363,6 +368,8 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
                 if tbl is not None
                 else []
             )
+            if tbl is not None and tbl.__pg_optimistic_lock__:
+                cols.append((table_alias or tbl.__pg_table__, "xmin"))
             select_exprs: list[tuple[Any, str | None]] | None = None
         case SelectedCols(cols=proj_cols):
             cols = list(proj_cols)
@@ -796,13 +803,68 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
     )
 
 
+def _compile_nested_records(
+    stmt: NestedRecords[Any, Any], *, search_path: str | None
+) -> RustCompiledQuery:
+    p_schema = _resolve_schema(stmt._parent, search_path)
+    c_schema = _resolve_schema(stmt._child, search_path)
+    parent_cols = list(stmt._parent.__pg_column_order__)
+    if stmt._parent.__pg_optimistic_lock__:
+        parent_cols.append("xmin")
+    child_cols = list(stmt._child.__pg_column_order__)
+    if stmt._child.__pg_optimistic_lock__:
+        child_cols.append("xmin")
+    child_order = (
+        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._child_order_by]
+        if stmt._child_order_by
+        else None
+    )
+    order_by = (
+        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
+        if stmt._order_by
+        else None
+    )
+    use_user_filters = stmt._unfiltered_reason is None
+    eff_parent_filter = _and_filter(
+        relation_filter(stmt._parent, include_user_filters=use_user_filters),
+        stmt._filter,
+    )
+    eff_child_filter = relation_filter(
+        stmt._child, qualifier="_c", include_user_filters=use_user_filters
+    )
+    return RustCompiledQuery.compile_nested_records(
+        p_schema,
+        stmt._parent.__pg_table__,
+        parent_cols,
+        stmt._parent_key.name,
+        c_schema,
+        stmt._child.__pg_table__,
+        child_cols,
+        stmt._child_fk.name,
+        stmt._alias,
+        child_order_by=child_order,
+        parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
+        child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
+        order_by=order_by,
+        limit=stmt._limit,
+        tag=stmt._tag,
+    )
+
+
 def hydration_target(
-    stmt: Statement[Any] | _BoundQueryProto | SetOp | WithQuery | LateralJsonb,
-) -> type[Table] | None:
-    """Pure function returning the `Table` class to hydrate rows into, or `None` for tuple rows."""
+    stmt: Statement[Any]
+    | _BoundQueryProto
+    | SetOp
+    | WithQuery
+    | LateralJsonb
+    | NestedRecords[Any, Any],
+) -> type[Table] | tuple[type[Table], type[Table]] | None:
+    """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
     match stmt:
+        case NestedRecords():
+            return (stmt._parent, stmt._child)
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             return tbl
         case Select() | SetOp() | WithQuery() | LateralJsonb():
@@ -814,12 +876,14 @@ def hydration_target(
 
 
 def _result_formats_for_stmt(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | NestedRecords[Any, Any],
 ) -> list[int] | None:
     cols: list[Col[Any] | None] | None = None
     match stmt:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             cols = [tbl.__pg_columns__[n] for n in tbl.__pg_column_order__]
+            if tbl.__pg_optimistic_lock__:
+                cols.append(None)
         case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
             by_tbl: dict[str, type[Table]] = {tbl.__pg_table__: tbl}
             for j in stmt._joins:
@@ -834,8 +898,10 @@ def _result_formats_for_stmt(
         case Insert() | InsertMany() | InsertSubtype() | Update() | Delete():
             if stmt._hydrate_table:
                 cols = [stmt._table.__pg_columns__[n] for n in stmt._table.__pg_column_order__]
+                if stmt._table.__pg_optimistic_lock__:
+                    cols.append(None)
             elif stmt._returning:
-                cols = [stmt._table.__pg_columns__[r.column] for r in stmt._returning]
+                cols = [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
         case _:
             return None
     if cols is not None and any(c is not None and c.pg_type.startswith("custom:") for c in cols):
@@ -844,7 +910,7 @@ def _result_formats_for_stmt(
 
 
 def _attach_custom_result_formats(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | NestedRecords[Any, Any],
     compiled: RustCompiledQuery,
 ) -> RustCompiledQuery:
     formats = _result_formats_for_stmt(stmt)
@@ -854,7 +920,12 @@ def _attach_custom_result_formats(
 
 
 def compile_statement(
-    stmt: Statement[Any] | _BoundQueryProto | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any]
+    | _BoundQueryProto
+    | SetOp
+    | WithQuery
+    | LateralJsonb
+    | NestedRecords[Any, Any],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
@@ -869,6 +940,8 @@ def compile_statement(
             compiled = _compile_with_query(stmt, search_path=search_path)
         case LateralJsonb():
             compiled = _compile_lateral_jsonb(stmt, search_path=search_path)
+        case NestedRecords():
+            compiled = _compile_nested_records(stmt, search_path=search_path)
         case Insert():
             compiled = _compile_insert(stmt, search_path=search_path)
         case InsertSubtype():
