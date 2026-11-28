@@ -455,19 +455,23 @@ INSERT INTO billing_order_tags (order_id, tag_id) VALUES (1, 1);
 With `--ignore-table django_migrations --ignore-table django_content_type`, notice how quiet the audit is compared to SQLAlchemy/SQLModel: Django's FK indexes and `IDENTITY` columns already pass `pgdorm`'s checks!
 
 <!-- dorm:assimilation-case frameworks/04_django audit -->
-**Audit status:** `migratable: true` (exit `0`) · **9** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `TABLE_NAME_PLURAL` | `migration_required` | `billing_order_tags` | `billing_order_tags` | Table 'billing_order_tags' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `billing_account` | `id` | Table 'billing_account' PK is 'id' instead of 'billing_account_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `billing_order` | `id` | Table 'billing_order' PK is 'id' instead of 'billing_order_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `billing_order_tags` | `id` | Table 'billing_order_tags' PK is 'id' instead of 'billing_order_tags_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `billing_orderstatus` | `id` | Table 'billing_orderstatus' PK is 'id' instead of 'billing_orderstatus_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `billing_tag` | `id` | Table 'billing_tag' PK is 'id' instead of 'billing_tag_id'. |
-| `TYPE_TABLE_CANDIDATE` | `info` | `billing_account` | `billing_account` | Table 'billing_account' looks like a lookup table (Single bigint PK + unique character varying(254) `email`, referenced by billing_order.) |
-| `TYPE_TABLE_CANDIDATE` | `info` | `billing_orderstatus` | `billing_orderstatus` | Table 'billing_orderstatus' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by billing_order.) |
-| `TYPE_TABLE_CANDIDATE` | `info` | `billing_tag` | `billing_tag` | Table 'billing_tag' looks like a lookup table (Single bigint PK + unique character varying(64) `name`, referenced by billing_order_tags.) |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">6 migration</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">billing_order_tags</span></div><div class="dorm-audit__detail">Table &#x27;billing_order_tags&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">billing_account · id</span></div><div class="dorm-audit__detail">Table &#x27;billing_account&#x27; PK is &#x27;id&#x27; instead of &#x27;billing_account_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">billing_order · id</span></div><div class="dorm-audit__detail">Table &#x27;billing_order&#x27; PK is &#x27;id&#x27; instead of &#x27;billing_order_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">billing_order_tags · id</span></div><div class="dorm-audit__detail">Table &#x27;billing_order_tags&#x27; PK is &#x27;id&#x27; instead of &#x27;billing_order_tags_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">billing_orderstatus · id</span></div><div class="dorm-audit__detail">Table &#x27;billing_orderstatus&#x27; PK is &#x27;id&#x27; instead of &#x27;billing_orderstatus_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">billing_tag · id</span></div><div class="dorm-audit__detail">Table &#x27;billing_tag&#x27; PK is &#x27;id&#x27; instead of &#x27;billing_tag_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">billing_account</span></div><div class="dorm-audit__detail">Table &#x27;billing_account&#x27; looks like a lookup table (Single bigint PK + unique character varying(254) <code>email</code>, referenced by billing_order.)</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">billing_orderstatus</span></div><div class="dorm-audit__detail">Table &#x27;billing_orderstatus&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>code</code>, referenced by billing_order.)</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">billing_tag</span></div><div class="dorm-audit__detail">Table &#x27;billing_tag&#x27; looks like a lookup table (Single bigint PK + unique character varying(64) <code>name</code>, referenced by billing_order_tags.)</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/frameworks/04_django/__captured__/audit.json)</summary>

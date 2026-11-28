@@ -185,18 +185,22 @@ INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99,
 ## Live audit
 
 <!-- dorm:assimilation-case cases/01_rails_django_plural_id audit -->
-**Audit status:** `migratable: true` (exit `0`) · **8** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `orders` | `orders_account_id_fkey` | FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` | `accounts` | Table 'accounts' appears plural; assimilate to singular snake_case. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `orders` | `orders` | Table 'orders' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `accounts` | `id` | Table 'accounts' PK is 'id' instead of 'accounts_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `orders` | `id` | Table 'orders' PK is 'id' instead of 'orders_id'. |
-| `SERIAL_COLUMN` | `info` | `accounts` | `id` | Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)). |
-| `SERIAL_COLUMN` | `info` | `orders` | `id` | Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)). |
-| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` | `accounts` | Table 'accounts' looks like a lookup table (Single bigint PK + unique character varying(120) `email`, referenced by orders.) |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">5 migration</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">orders · orders_account_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;orders_account_id_fkey&#x27; on orders(account_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">orders</span></div><div class="dorm-audit__detail">Table &#x27;orders&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; PK is &#x27;id&#x27; instead of &#x27;accounts_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">orders · id</span></div><div class="dorm-audit__detail">Table &#x27;orders&#x27; PK is &#x27;id&#x27; instead of &#x27;orders_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Column accounts.id uses owned SERIAL sequence default (nextval(&#x27;accounts_id_seq&#x27;::regclass)).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">orders · id</span></div><div class="dorm-audit__detail">Column orders.id uses owned SERIAL sequence default (nextval(&#x27;orders_id_seq&#x27;::regclass)).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; looks like a lookup table (Single bigint PK + unique character varying(120) <code>email</code>, referenced by orders.)</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/__captured__/audit.json)</summary>

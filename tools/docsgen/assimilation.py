@@ -3,6 +3,7 @@
 import json
 import re
 from dataclasses import dataclass
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +158,7 @@ PATTERN_TILES: tuple[AssimilationTile, ...] = (
 
 _STEP_TX_RE = re.compile(r"^-- \[\d+\] ", re.MULTILINE)
 _STEP_POST_RE = re.compile(r"^-- \[post-\d+\] ", re.MULTILINE)
+_BACKTICK_RE = re.compile(r"`([^`]+)`")
 
 
 def _case_dir(case_rel: str) -> Path:
@@ -307,33 +309,70 @@ def render_case_part(src: Path, case_rel: str, part: str) -> str:
         audit = _load_audit(cdir)
         findings: list[dict[str, Any]] = audit.get("findings", [])
         migratable = bool(audit.get("migratable", True))
-        status = "`migratable: true` (exit `0`)" if migratable else "`migratable: false` (exit `3`)"
-        rows = [
-            f"**Audit status:** {status} · **{len(findings)}** finding(s)",
-            "",
-            "| Rule code | Severity | Table | Target | Detail |",
-            "| :--- | :---: | :--- | :--- | :--- |",
-        ]
+        sev_meta: dict[str, tuple[str, str]] = {
+            "blocker": ("BLOCKER", "danger"),
+            "migration_required": ("MIGRATION", "primary"),
+            "unmanaged": ("UNMANAGED", "warn"),
+            "info": ("INFO", "muted"),
+        }
+        status_pill = (
+            '<span class="dorm-pill dorm-pill--ok">migratable · exit 0</span>'
+            if migratable
+            else '<span class="dorm-pill dorm-pill--danger">blocked · exit 3</span>'
+        )
+        counts: dict[str, int] = {}
         for f in findings:
-            code = f"`{f['code']}`"
-            sev = f"`{f['severity']}`"
-            tbl = f"`{f['table']}`" if f.get("table") else "—"
-            target = f"`{f['object_name']}`"
-            detail = str(f.get("message", "")).replace("|", "\\|")
-            rows.append(f"| {code} | {sev} | {tbl} | {target} | {detail} |")
+            sev_key = str(f.get("severity", "info"))
+            counts[sev_key] = counts.get(sev_key, 0) + 1
+        summary_pills = [
+            f'<span class="dorm-pill dorm-pill--{tone}">{counts[key]} {label.lower()}</span>'
+            for key, (label, tone) in sev_meta.items()
+            if counts.get(key, 0) > 0
+        ]
+        items: list[str] = []
+        for f in findings:
+            code = escape(str(f["code"]))
+            sev_key = str(f.get("severity", "info"))
+            sev_label, sev_tone = sev_meta.get(sev_key, (sev_key.upper(), "muted"))
+            tbl = str(f["table"]) if f.get("table") else ""
+            obj = str(f.get("object_name", ""))
+            locator = f"{tbl} · {obj}" if tbl and obj and obj != tbl else (obj or tbl or "—")
+            detail = _BACKTICK_RE.sub(
+                lambda m: f"<code>{m.group(1)}</code>",
+                escape(str(f.get("message", ""))),
+            )
+            items.append(
+                '<li class="dorm-audit__item">'
+                '<div class="dorm-audit__meta">'
+                '<div class="dorm-audit__rule-line">'
+                f'<span class="dorm-pill dorm-pill--{sev_tone}">{sev_label}</span>'
+                f'<span class="dorm-audit__code">{code}</span>'
+                "</div>"
+                f'<span class="dorm-audit__target">{escape(locator)}</span>'
+                "</div>"
+                f'<div class="dorm-audit__detail">{detail}</div>'
+                "</li>"
+            )
         raw_json = (captured / "audit.json").read_text(encoding="utf-8")
         rel_audit = (captured / "audit.json").relative_to(REPO_ROOT).as_posix()
-        rows.extend(
-            [
-                "",
-                '<details class="wire" markdown="1">',
-                f"<summary>Inspect raw machine-readable audit JSON ({rel_audit})</summary>",
-                "",
-                _fence("json", raw_json),
-                "",
-                "</details>",
-            ]
-        )
+        rows = [
+            '<div class="dorm-audit">',
+            '<div class="dorm-audit__head">',
+            f"<div>{status_pill}</div>",
+            f'<div class="dorm-audit__summary">{"".join(summary_pills)}</div>',
+            "</div>",
+            '<ul class="dorm-audit__list">',
+            *items,
+            "</ul>",
+            "</div>",
+            "",
+            '<details class="wire" markdown="1">',
+            f"<summary>Inspect raw machine-readable audit JSON ({rel_audit})</summary>",
+            "",
+            _fence("json", raw_json),
+            "",
+            "</details>",
+        ]
         return "\n".join(rows)
 
     if part == "scaffold":

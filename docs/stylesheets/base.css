@@ -159,13 +159,18 @@ body {
 .md-typeset table :not(pre) > code {
   display: inline-block;
   max-width: 100%;
-  font-size: 0.84em;
+  font-size: 0.85em;
+  font-weight: 500;
   line-height: 1.45;
-  padding: 0.06em 0.38em;
-  margin: 0.1rem 0.18rem 0.1rem 0;
+  padding: 0.04em 0.32em;
+  margin: 0.1rem 0.22rem 0.1rem 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--dorm-code-chip) 58%, transparent);
+  color: var(--dorm-ink);
   vertical-align: baseline;
   word-break: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .md-typeset a > code {
   color: var(--dorm-primary);

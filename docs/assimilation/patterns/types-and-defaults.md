@@ -131,15 +131,19 @@ INSERT INTO tickets (title, priority, retries) VALUES ('Fix login', 'high', 1), 
 ## Live audit
 
 <!-- dorm:assimilation-case cases/04_types_defaults_and_constraints audit -->
-**Audit status:** `migratable: true` (exit `0`) · **5** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `UNVALIDATED_CONSTRAINT` | `migration_required` | `tickets` | `chk_retries` | CHECK 'chk_retries' on 'tickets' is NOT VALID. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `tickets` | `tickets` | Table 'tickets' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `tickets` | `id` | Table 'tickets' PK is 'id' instead of 'tickets_id'. |
-| `TIMESTAMP_WITHOUT_TZ` | `info` | `tickets` | `created_at` | Column tickets.created_at uses TIMESTAMP WITHOUT TIME ZONE. |
-| `PG_NATIVE_ENUM` | `info` | `tickets` | `priority` | Column tickets.priority uses native PG enum 'ticket_priority' (low, high). |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">3 migration</span><span class="dorm-pill dorm-pill--muted">2 info</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNVALIDATED_CONSTRAINT</span></div><span class="dorm-audit__target">tickets · chk_retries</span></div><div class="dorm-audit__detail">CHECK &#x27;chk_retries&#x27; on &#x27;tickets&#x27; is NOT VALID.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">tickets</span></div><div class="dorm-audit__detail">Table &#x27;tickets&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">tickets · id</span></div><div class="dorm-audit__detail">Table &#x27;tickets&#x27; PK is &#x27;id&#x27; instead of &#x27;tickets_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TIMESTAMP_WITHOUT_TZ</span></div><span class="dorm-audit__target">tickets · created_at</span></div><div class="dorm-audit__detail">Column tickets.created_at uses TIMESTAMP WITHOUT TIME ZONE.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">PG_NATIVE_ENUM</span></div><span class="dorm-audit__target">tickets · priority</span></div><div class="dorm-audit__detail">Column tickets.priority uses native PG enum &#x27;ticket_priority&#x27; (low, high).</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/__captured__/audit.json)</summary>
