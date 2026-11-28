@@ -2,39 +2,9 @@ import json
 from collections.abc import Sequence
 
 from pgdorm.migrate._catalog import DriftReport
-from pgdorm.migrate._exec import CliInvocationRecord, MigrationRecord
+from pgdorm.migrate._exec import MigrationRecord
 from pgdorm.migrate._plan import MigrationPlan
 from pgdorm.model import JsonObject
-
-
-def format_audit(entries: Sequence[CliInvocationRecord], *, as_json: bool) -> str:
-    if as_json:
-        return json.dumps(
-            [
-                {
-                    "cli_invocation_id": e.cli_invocation_id,
-                    "command": e.cli_command_id.name.lower(),
-                    "outcome": e.cli_outcome_id.name.lower(),
-                    "exit_code": e.exit_code,
-                    "target_schema": e.target_schema,
-                    "app_target": e.app_target,
-                    "argv": e.argv_json,
-                    "flags": e.flags_json,
-                    "actor_host": e.actor_host,
-                    "summary": e.summary_json,
-                    "error_detail": e.error_detail,
-                    "duration_ms": e.duration_ms,
-                }
-                for e in entries
-            ],
-            indent=2,
-        )
-    return "\n".join(
-        f"#{e.cli_invocation_id:<4} {e.cli_command_id.name:<8} "
-        f"{e.cli_outcome_id.name:<9} exit={e.exit_code} "
-        f"({e.duration_ms}ms) {e.actor_host}"
-        for e in entries
-    )
 
 
 def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:

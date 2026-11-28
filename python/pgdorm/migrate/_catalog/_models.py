@@ -120,29 +120,6 @@ class LockMode(IntEnum):
         return self.name.replace("_", " ")
 
 
-class CliCommandEnum(IntEnum):
-    STATUS = 1
-    PLAN = 2
-    SYNC = 3
-    UPGRADE = 4
-    DRIFT = 5
-    BASELINE = 6
-    HISTORY = 7
-    RENDER = 8
-    AUDIT = 9
-    AUDIT_SCHEMA = 10
-    SCAFFOLD = 11
-    ADOPT_PLAN = 12
-
-
-class CliOutcomeEnum(IntEnum):
-    RUNNING = 1
-    SUCCEEDED = 2
-    DRIFTED = 3
-    FAILED = 4
-    BLOCKED = 5
-
-
 class MigrationError(PgdormError, RuntimeError):
     """Base error for all `pgdorm.migrate` failures."""
 

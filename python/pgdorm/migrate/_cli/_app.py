@@ -3,7 +3,6 @@ import asyncio
 import json
 import os
 import sys
-import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
@@ -15,35 +14,24 @@ from pgdorm.migrate._assimilate import (
 )
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
-    CliOutcomeEnum,
-    DriftError,
     MigrationError,
-    UnsafeMigrationError,
 )
 from pgdorm.migrate._cli._format import (
-    format_audit,
     format_drift,
     format_history,
     format_plan,
 )
 from pgdorm.migrate._cli._parser import (
-    CMD_ENUM,
     build_parser,
-    extract_flags,
     import_adoption_map,
     import_migration_app,
     load_pyproject_config,
-    sanitize_argv,
 )
 from pgdorm.migrate._exec import (
     baseline_schema,
     check_drift,
-    cli_audit_log,
-    finish_cli_invocation,
-    link_cli_migration,
     migration_history,
     plan_migration,
-    start_cli_invocation,
     sync_schema,
     upgrade_schema,
 )
@@ -55,10 +43,7 @@ from pgdorm.runtime import Pool, doctor
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _CmdResult:
     output: str
-    summary: JsonObject
-    outcome: CliOutcomeEnum = CliOutcomeEnum.SUCCEEDED
     exit_code: int = 0
-    linked_migration_ids: tuple[int, ...] = ()
     trailing_newline: bool = True
 
 
@@ -103,7 +88,7 @@ async def _cmd_status(
             f"pending_ops={summary['pending_ops']}"
         )
     )
-    return _CmdResult(output=output, summary=summary)
+    return _CmdResult(output=output)
 
 
 async def _cmd_plan(
@@ -118,14 +103,7 @@ async def _cmd_plan(
         online=app.online,
         ignore_tables=ignore,
     )
-    summary: JsonObject = {
-        "version": plan.version,
-        "name": plan.name,
-        "checksum": plan.checksum,
-        "step_count": len(plan.steps),
-        "hazard_codes": [h.code for h in plan.hazards],
-    }
-    return _CmdResult(output=format_plan(plan, as_json=args.as_json), summary=summary)
+    return _CmdResult(output=format_plan(plan, as_json=args.as_json))
 
 
 async def _cmd_sync(
@@ -148,10 +126,9 @@ async def _cmd_sync(
         ignore_tables=ignore,
     )
     if rec is None:
-        summary: JsonObject = {"noop": True}
         output = json.dumps(None, indent=2) if args.as_json else "Already up to date."
-        return _CmdResult(output=output, summary=summary)
-    summary = {
+        return _CmdResult(output=output)
+    summary: JsonObject = {
         "version": rec.version,
         "name": rec.name,
         "status": rec.migration_status_id.name,
@@ -162,7 +139,7 @@ async def _cmd_sync(
         if args.as_json
         else f"Synced {rec.version} ({rec.name}) in {rec.duration_ms}ms."
     )
-    return _CmdResult(output=output, summary=summary, linked_migration_ids=(rec.migration_id,))
+    return _CmdResult(output=output)
 
 
 async def _cmd_upgrade(
@@ -192,11 +169,7 @@ async def _cmd_upgrade(
         if args.as_json
         else f"Applied {len(applied)} migration(s)."
     )
-    return _CmdResult(
-        output=output,
-        summary={"applied": rows_payload},
-        linked_migration_ids=tuple(r.migration_id for r in applied),
-    )
+    return _CmdResult(output=output)
 
 
 async def _cmd_drift(
@@ -212,8 +185,6 @@ async def _cmd_drift(
     }
     return _CmdResult(
         output=format_drift(report, target_schema, summary, as_json=args.as_json),
-        summary=summary,
-        outcome=CliOutcomeEnum.SUCCEEDED if report.in_sync else CliOutcomeEnum.DRIFTED,
         exit_code=0 if report.in_sync else 2,
     )
 
@@ -236,7 +207,7 @@ async def _cmd_baseline(
         if args.as_json
         else f"Baselined {target_schema!r} at {rec.version}."
     )
-    return _CmdResult(output=output, summary=summary, linked_migration_ids=(rec.migration_id,))
+    return _CmdResult(output=output)
 
 
 async def _cmd_history(
@@ -253,10 +224,7 @@ async def _cmd_history(
         }
         for r in hist
     ]
-    return _CmdResult(
-        output=format_history(hist, rows_payload, as_json=args.as_json),
-        summary={"count": len(rows_payload)},
-    )
+    return _CmdResult(output=format_history(hist, rows_payload, as_json=args.as_json))
 
 
 async def _cmd_render(
@@ -274,7 +242,6 @@ async def _cmd_render(
     )
     return _CmdResult(
         output=render_python_migration(plan, var_name=args.var_name),
-        summary={"version": plan.version, "name": plan.name, "ops": len(plan.ops)},
         trailing_newline=False,
     )
 
@@ -304,13 +271,7 @@ async def _cmd_adopt_plan(
             for w in ap.impact_warnings:
                 parts.append(f"  - [{w.object_kind.upper()}] {w.object_name}: {w.detail}")
         out = "\n".join(parts)
-    summary: JsonObject = {
-        "version": ap.plan.version,
-        "name": ap.plan.name,
-        "step_count": len(ap.plan.steps),
-        "impact_count": len(ap.impact_warnings),
-    }
-    return _CmdResult(output=out, summary=summary)
+    return _CmdResult(output=out)
 
 
 _CmdHandler = Callable[[Pool, MigrationApp, str, argparse.Namespace], Awaitable[_CmdResult]]
@@ -328,7 +289,7 @@ _HANDLERS: dict[str, _CmdHandler] = {
 }
 
 
-async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
+async def _dispatch(args: argparse.Namespace) -> int:
     cfg = load_pyproject_config(args.config)
     cmd = str(args.command)
     dsn = args.dsn or os.environ.get("DATABASE_URL") or cfg.get("dsn")
@@ -437,80 +398,23 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         search_path=target_schema,
         pool_mode=args.pool_mode,
     ) as pool:
-        if cmd == "audit":
-            entries = await cli_audit_log(pool, schema=target_schema)
-            text = format_audit(entries, as_json=args.as_json)
-            if text:  # pragma: no branch - non-empty audit log prints lines
-                print(text)
-            return 0
-
-        t0 = time.monotonic()
-        inv = await start_cli_invocation(
-            pool,
-            command=CMD_ENUM[cmd],
-            target_schema=target_schema,
-            app_target=str(app_target),
-            argv=sanitize_argv(raw_argv),
-            flags=extract_flags(args),
-        )
-        exit_code = 0
-        outcome = CliOutcomeEnum.SUCCEEDED
-        summary: JsonObject = {}
-        error_detail: str | None = None
-        linked_migration_ids: tuple[int, ...] = ()
-
         try:
             res = await _HANDLERS[cmd](pool, app, target_schema, args)
-            summary = res.summary
-            outcome = res.outcome
-            exit_code = res.exit_code
-            linked_migration_ids = res.linked_migration_ids
             if res.trailing_newline:
                 if res.output:  # pragma: no branch - formatted text/JSON output
                     print(res.output)
             else:
                 print(res.output, end="")
-        except (UnsafeMigrationError, DriftError) as exc:
-            outcome = CliOutcomeEnum.BLOCKED
-            exit_code = 1
-            error_detail = str(exc)
-            if isinstance(exc, UnsafeMigrationError):
-                summary["hazard_codes"] = [h.code for h in exc.hazards]
-            print(f"MigrationError: {exc}", file=sys.stderr)
+            return res.exit_code
         except MigrationError as exc:
-            outcome = CliOutcomeEnum.FAILED
-            exit_code = 1
-            error_detail = str(exc)
             print(f"MigrationError: {exc}", file=sys.stderr)
-        except BaseException as exc:  # pragma: no cover - defensive audit on unexpected cancel
-            outcome = CliOutcomeEnum.FAILED
-            exit_code = 1
-            error_detail = str(exc)
-            raise
-        finally:
-            for mid in linked_migration_ids:
-                await link_cli_migration(
-                    pool, cli_invocation_id=inv.cli_invocation_id, migration_id=mid
-                )
-            elapsed_ms = int((time.monotonic() - t0) * 1000)
-            await finish_cli_invocation(
-                pool,
-                cli_invocation_id=inv.cli_invocation_id,
-                outcome=outcome,
-                exit_code=exit_code,
-                duration_ms=elapsed_ms,
-                summary=summary,
-                error_detail=error_detail,
-            )
-
-        return exit_code
+            return 1
 
 
 async def run_cli(argv: Sequence[str]) -> int:
-    raw_argv = list(argv)
     parser = build_parser()
-    args = parser.parse_args(raw_argv)
-    return await _dispatch(args, raw_argv)
+    args = parser.parse_args(list(argv))
+    return await _dispatch(args)
 
 
 def main(argv: Sequence[str] | None = None) -> int:  # pragma: no cover - console entrypoint

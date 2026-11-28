@@ -1,18 +1,14 @@
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
-    cli_audit_log,
     complete_migration,
     ensure_pgdorm_schema,
     fail_migration,
-    finish_cli_invocation,
     latest_applied,
-    link_cli_migration,
     migration_events,
     migration_history,
     migration_steps,
     record_event,
     record_step,
-    start_cli_invocation,
 )
 from pgdorm.migrate._exec._runner import (
     apply_ddl,
@@ -25,10 +21,6 @@ from pgdorm.migrate._exec._runner import (
 )
 from pgdorm.migrate._exec._schema import (
     PGDORM_LEDGER_TABLES,
-    CliCommandType,
-    CliInvocationMigration,
-    CliInvocationRecord,
-    CliOutcomeType,
     HazardLevelType,
     LockModeType,
     MigrationEventRecord,
@@ -41,10 +33,6 @@ from pgdorm.migrate._exec._schema import (
 
 __all__ = [
     "PGDORM_LEDGER_TABLES",
-    "CliCommandType",
-    "CliInvocationMigration",
-    "CliInvocationRecord",
-    "CliOutcomeType",
     "HazardLevelType",
     "LockModeType",
     "MigrationEventRecord",
@@ -57,21 +45,17 @@ __all__ = [
     "apply_ddl",
     "baseline_schema",
     "check_drift",
-    "cli_audit_log",
     "complete_migration",
     "ensure_pgdorm_schema",
     "execute_step",
     "fail_migration",
-    "finish_cli_invocation",
     "latest_applied",
-    "link_cli_migration",
     "migration_events",
     "migration_history",
     "migration_steps",
     "plan_migration",
     "record_event",
     "record_step",
-    "start_cli_invocation",
     "sync_schema",
     "upgrade_schema",
 ]

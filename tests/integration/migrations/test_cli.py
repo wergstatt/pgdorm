@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 
@@ -18,7 +17,7 @@ async def _invoke(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, 
     return code, captured.out, captured.err
 
 
-async def test_cli_end_to_end_and_full_audit_trail(
+async def test_cli_end_to_end(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
     tmp_path: Path,
@@ -129,62 +128,6 @@ async def test_cli_end_to_end_and_full_audit_trail(
     assert rc == 1
     assert "MigrationError:" in err
 
-    # 6. Verify FULL DB-encoded CLI audit log via `pgdorm audit` (JSON + text) AND ORM!
-    rc, out, err = await _invoke(capsys, *common, "--json", "audit")
-    assert rc == 0, err
-    audit_rows = json.loads(out)
-    assert [r["command"] for r in audit_rows] == [
-        "plan",
-        "plan",
-        "render",
-        "sync",
-        "sync",
-        "plan",
-        "status",
-        "status",
-        "history",
-        "history",
-        "drift",
-        "drift",
-        "drift",
-        "sync",
-    ]
-    assert audit_rows[-3]["outcome"] == "drifted"
-    assert audit_rows[-2]["outcome"] == "drifted"
-    assert audit_rows[-1]["outcome"] == "blocked"
-    assert [r["exit_code"] for r in audit_rows[-3:]] == [2, 2, 1]
-
-    # Credentials in `--dsn` MUST be redacted everywhere in the DB audit log!
-    for row in audit_rows:
-        assert pg_info.password not in json.dumps(row["argv"])
-        assert "<redacted>" in row["argv"]
-
-    rc, out, err = await _invoke(capsys, *common, "audit")
-    assert rc == 0, err
-    assert "SYNC" in out and "DRIFTED" in out
-
-    # Verify typed ORM query & junction link from `cli_invocation` -> `migration`!
-    orm_audit = await pgm.cli_audit_log(pg_db)
-    assert len(orm_audit) == 14
-    assert all(isinstance(r, pgm.CliInvocationRecord) for r in orm_audit)
-    assert orm_audit[3].cli_command_id is pgm.CliCommandEnum.SYNC
-    assert orm_audit[3].cli_outcome_id is pgm.CliOutcomeEnum.SUCCEEDED
-
-    linked = await pg_db.all(
-        pg.select(pgm.CliInvocationMigration)
-        .columns(
-            pgm.CliInvocationRecord.cli_command_id,
-            pgm.MigrationRecord.version,
-            pgm.MigrationRecord.migration_status_id,
-        )
-        .join(pgm.CliInvocationRecord)
-        .join(pgm.MigrationRecord)
-        .where(pgm.CliInvocationRecord.target_schema == pg_db.schema)
-    )
-    assert len(linked) == 1
-    assert linked[0][0] == pgm.CliCommandEnum.SYNC
-    assert linked[0][2] == pgm.MigrationStatusEnum.APPLIED
-
 
 async def test_cli_baseline_upgrade_and_config_guards(
     pg_db: TestDB,
@@ -290,11 +233,6 @@ async def test_cli_baseline_upgrade_and_config_guards(
     finally:
         await pgm.apply_ddl(pg_db, pgm.drop_schema(base_schema, if_exists=True, cascade=True))
 
-    # Verify `--dsn=...` equals-form redaction in audit trail
-    entries = await pgm.cli_audit_log(pg_db)
-    assert any("--dsn=<redacted>" in e.argv_json for e in entries)
-    assert all(pg_info.password not in json.dumps(e.argv_json) for e in entries)
-
 
 def test_cli_module_subprocess_smoke() -> None:
     res = subprocess.run(
@@ -306,4 +244,4 @@ def test_cli_module_subprocess_smoke() -> None:
     )
     assert res.returncode == 0, res.stderr
     assert "pgdorm" in res.stdout
-    assert "audit" in res.stdout
+    assert "audit-schema" in res.stdout
