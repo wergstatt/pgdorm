@@ -43,6 +43,52 @@ fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
         .map(|f| f.bind(py))
 }
 
+struct ColPostProcess {
+    enum_cls: Option<Py<PyAny>>,
+    type_decorator: Option<Py<PyAny>>,
+    json_adapter: Option<Py<PyAny>>,
+}
+
+impl ColPostProcess {
+    fn from_col_desc(col_desc: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let opt = |attr: &str| -> PyResult<Option<Py<PyAny>>> {
+            let v = col_desc.getattr(attr)?;
+            Ok(if v.is_none() { None } else { Some(v.unbind()) })
+        };
+        Ok(Self {
+            enum_cls: opt("enum_type")?,
+            type_decorator: opt("type_decorator")?,
+            json_adapter: opt("json_adapter")?,
+        })
+    }
+
+    #[inline]
+    fn apply(&self, py: Python<'_>, mut py_val: Py<PyAny>) -> PyResult<Py<PyAny>> {
+        if py_val.is_none(py) {
+            return Ok(py_val);
+        }
+        if let Some(dec) = &self.type_decorator {
+            py_val = dec
+                .bind(py)
+                .call_method1("process_result_value", (py_val,))?
+                .unbind();
+            if py_val.is_none(py) {
+                return Ok(py_val);
+            }
+        }
+        if let Some(et) = &self.enum_cls {
+            py_val = et.bind(py).call1((py_val,))?.unbind();
+        }
+        if let Some(adapter) = &self.json_adapter {
+            py_val = adapter
+                .bind(py)
+                .call_method1("validate_python", (py_val,))?
+                .unbind();
+        }
+        Ok(py_val)
+    }
+}
+
 struct VariantTarget {
     key: Py<PyAny>,
     cls: Py<PyAny>,
@@ -52,11 +98,11 @@ struct VariantTarget {
 
 enum HydrateKind {
     Direct {
-        /// `(interned_slot_name, optional_enum_cls)` aligned to `table_cls.__pg_column_order__`.
-        slots: Vec<(Py<PyString>, Option<Py<PyAny>>)>,
+        /// `(interned_slot_name, post_processor)` aligned to `table_cls.__pg_column_order__`.
+        slots: Vec<(Py<PyString>, ColPostProcess)>,
     },
     PolymorphicSti {
-        col_enums: Vec<Option<Py<PyAny>>>,
+        col_post: Vec<ColPostProcess>,
         disc_idx: usize,
         root_slots: Vec<Py<PyString>>,
         variants: Vec<VariantTarget>,
@@ -86,7 +132,7 @@ impl TableHydrationPlan {
                 .getattr("__pg_inheritance__")?
                 .getattr("discriminator_col")?
                 .extract()?;
-            let mut col_enums = Vec::with_capacity(col_order.len());
+            let mut col_post = Vec::with_capacity(col_order.len());
             let mut root_slots = Vec::with_capacity(col_order.len());
             let mut disc_idx = None;
             for (idx, col_name) in col_order.iter().enumerate() {
@@ -96,12 +142,7 @@ impl TableHydrationPlan {
                 let col_desc = cols_dict.get_item(col_name)?;
                 let slot_str: String = col_desc.getattr("slot_name")?.extract()?;
                 root_slots.push(PyString::intern(py, &slot_str).unbind());
-                let enum_obj = col_desc.getattr("enum_type")?;
-                col_enums.push(if enum_obj.is_none() {
-                    None
-                } else {
-                    Some(enum_obj.unbind())
-                });
+                col_post.push(ColPostProcess::from_col_desc(&col_desc)?);
             }
             let disc_idx = disc_idx.ok_or_else(|| {
                 PyValueError::new_err(format!(
@@ -141,7 +182,7 @@ impl TableHydrationPlan {
                 variants_len,
                 table_cls: table_cls.clone().unbind(),
                 kind: HydrateKind::PolymorphicSti {
-                    col_enums,
+                    col_post,
                     disc_idx,
                     root_slots,
                     variants,
@@ -153,13 +194,8 @@ impl TableHydrationPlan {
         for col_name in &col_order {
             let col_desc = cols_dict.get_item(col_name)?;
             let slot_str: String = col_desc.getattr("slot_name")?.extract()?;
-            let enum_obj = col_desc.getattr("enum_type")?;
-            let enum_ty = if enum_obj.is_none() {
-                None
-            } else {
-                Some(enum_obj.unbind())
-            };
-            slots.push((PyString::intern(py, &slot_str).unbind(), enum_ty));
+            let post = ColPostProcess::from_col_desc(&col_desc)?;
+            slots.push((PyString::intern(py, &slot_str).unbind(), post));
         }
 
         Ok(Self {
@@ -188,44 +224,34 @@ impl TableHydrationPlan {
                 for row in &res.rows {
                     let inst = obj_new.call1((cls_bound,))?;
                     inst.setattr(omitted_attr, 0u8)?;
-                    for (i, (slot_name, enum_ty)) in slots.iter().enumerate() {
+                    for (i, (slot_name, post)) in slots.iter().enumerate() {
                         let val = row.decode_col(i).map_err(wire_err_to_py)?;
-                        let mut py_val = value_to_py(py, val)?;
-                        if let Some(et) = enum_ty {
-                            if !py_val.is_none(py) {
-                                py_val = et.bind(py).call1((py_val,))?.unbind();
-                            }
-                        }
+                        let py_val = post.apply(py, value_to_py(py, val)?)?;
                         inst.setattr(slot_name.bind(py), py_val)?;
                     }
                     out.push(inst.unbind());
                 }
             }
             HydrateKind::PolymorphicSti {
-                col_enums,
+                col_post,
                 disc_idx,
                 root_slots,
                 variants,
             } => {
-                if !res.rows.is_empty() && res.columns.len() != col_enums.len() {
+                if !res.rows.is_empty() && res.columns.len() != col_post.len() {
                     return Err(PyValueError::new_err(format!(
                         "Column count mismatch hydrating STI table: query returned {}, expected {}",
                         res.columns.len(),
-                        col_enums.len()
+                        col_post.len()
                     )));
                 }
                 let root_cls = self.table_cls.bind(py);
-                let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(col_enums.len());
+                let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(col_post.len());
                 for row in &res.rows {
                     decoded.clear();
-                    for (i, enum_ty) in col_enums.iter().enumerate() {
+                    for (i, post) in col_post.iter().enumerate() {
                         let val = row.decode_col(i).map_err(wire_err_to_py)?;
-                        let mut py_val = value_to_py(py, val)?;
-                        if let Some(et) = enum_ty {
-                            if !py_val.is_none(py) {
-                                py_val = et.bind(py).call1((py_val,))?.unbind();
-                            }
-                        }
+                        let py_val = post.apply(py, value_to_py(py, val)?)?;
                         decoded.push(py_val);
                     }
                     let disc_val = decoded[*disc_idx].bind(py);

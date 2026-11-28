@@ -67,6 +67,7 @@ fn control_query(sql: String) -> CompiledQuery {
         requires_pg19: false,
         temp_init_key: None,
         op_tag: None,
+        result_formats: Vec::new(),
     }
 }
 
@@ -126,6 +127,7 @@ impl PgTx {
                 requires_pg19: false,
                 temp_init_key: None,
                 op_tag: None,
+                result_formats: Vec::new(),
             });
         }
         preamble

@@ -65,7 +65,7 @@ def compile_cti_insert(
         if val is None and (c.identity or c.default_sql is not None or c.server_managed):
             continue
         root_cols.append(c.name)
-        root_vals.append(val)
+        root_vals.append(c._bind_value(val))
         root_types.append(c.rust_pg_type)
 
     steps: list[tuple[str | None, str, str, str | None, list[tuple[str, Any, Any]], list[str]]] = []
@@ -84,7 +84,7 @@ def compile_cti_insert(
             val = getattr(inst, c.slot_name)
             if val is None and (c.identity or c.default_sql is not None or c.server_managed):
                 continue
-            extra_cols.append((c.name, val, c.rust_pg_type))
+            extra_cols.append((c.name, c._bind_value(val), c.rust_pg_type))
         steps.append(
             (
                 step_schema,
@@ -146,7 +146,7 @@ def compile_insert_subtype(
         else:
             raise TypeError(f"insert_subtype({cls.__name__}) missing required column: {name!r}")
         ins_cols.append(c.name)
-        vals.append(val)
+        vals.append(c._bind_value(val))
         types.append(c.rust_pg_type)
 
     ancestors: list[tuple[str | None, str]] = []

@@ -354,6 +354,7 @@ impl PgConn {
             need_parse: bool,
             cacheable: bool,
             cached_columns: Option<Arc<Vec<ColumnMeta>>>,
+            result_formats: Vec<i16>,
         }
 
         self.write_buf.clear();
@@ -415,8 +416,46 @@ impl PgConn {
                 frontend::describe(b'S', &stmt_name, &mut stmt_buf)?;
             }
 
-            let param_formats = std::iter::repeat_n(1i16, query.params.len());
-            let result_formats = [1i16];
+            let param_formats = query.param_types.iter().map(|ty| {
+                if matches!(ty, pgdorm_ir::PgType::Custom(_)) {
+                    0i16
+                } else {
+                    1i16
+                }
+            });
+            let result_formats: Vec<i16> = if !query.result_formats.is_empty() {
+                query.result_formats.clone()
+            } else {
+                match &cached_columns {
+                    Some(cols) if !cols.is_empty() => cols
+                        .iter()
+                        .map(|c| {
+                            if crate::codec::is_binary_supported_oid(c.pg_oid) {
+                                1i16
+                            } else {
+                                0i16
+                            }
+                        })
+                        .collect(),
+                    _ => vec![1i16],
+                }
+            };
+            let cached_columns = cached_columns.map(|cols| {
+                let updated: Vec<ColumnMeta> = cols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| ColumnMeta {
+                        name: c.name.clone(),
+                        pg_oid: c.pg_oid,
+                        format: if result_formats.len() == 1 {
+                            result_formats[0]
+                        } else {
+                            *result_formats.get(i).unwrap_or(&1)
+                        },
+                    })
+                    .collect();
+                Arc::new(updated)
+            });
             frontend::bind(
                 "",
                 &stmt_name,
@@ -426,7 +465,7 @@ impl PgConn {
                     encode_value(val, buf)
                         .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
                 },
-                result_formats,
+                result_formats.iter().copied(),
                 &mut stmt_buf,
             )
             .map_err(|e| match e {
@@ -456,6 +495,7 @@ impl PgConn {
                 need_parse,
                 cacheable,
                 cached_columns,
+                result_formats,
             });
         }
 
@@ -483,7 +523,19 @@ impl PgConn {
         loop {
             match self.read_message().await? {
                 Message::RowDescription(desc) => {
-                    cur_cols = Arc::new(parse_row_description(&desc)?);
+                    let mut parsed = parse_row_description(&desc)?;
+                    // `Describe(Statement)` always reports `format = 0` because Bind has not yet
+                    // chosen result formats. Overlay the actual formats requested in `Bind`.
+                    if let Some(p) = pending.get(idx) {
+                        for (i, col) in parsed.iter_mut().enumerate() {
+                            col.format = if p.result_formats.len() == 1 {
+                                p.result_formats[0]
+                            } else {
+                                *p.result_formats.get(i).unwrap_or(&1)
+                            };
+                        }
+                    }
+                    cur_cols = Arc::new(parsed);
                     if idx < pending.len() {
                         newly_described
                             .push((pending[idx].stmt_name.clone(), Arc::clone(&cur_cols)));
@@ -602,6 +654,22 @@ impl PgConn {
             return Err(err);
         }
 
+        // Cold unknown-OID text-format fallback (E1): if a cold single-statement read returned
+        // an unknown/extension OID in binary format, re-execute once now that `stmt_cache` has
+        // `RowDescription` so `Bind` requests text format (`format = 0`) for those columns.
+        if queries.len() == 1 && results.len() == 1 && pending[0].need_parse && pending[0].cacheable
+        {
+            let trimmed = pending[0].sql.trim_start();
+            let is_read = trimmed.starts_with("SELECT") || trimmed.starts_with("WITH");
+            let has_unknown_binary = results[0]
+                .columns
+                .iter()
+                .any(|c| c.format == 1 && !crate::codec::is_binary_supported_oid(c.pg_oid));
+            if is_read && has_unknown_binary {
+                return Box::pin(self.exec_pipeline_once(queries, hooks, false)).await;
+            }
+        }
+
         if hooks.wants_event() {
             let executed = pending
                 .iter()
@@ -659,7 +727,7 @@ impl PgConn {
             .first()
             .ok_or_else(|| WireError::Protocol("EXPLAIN returned no rows".into()))?;
         match row.decode_col(0)? {
-            Value::Text(json) => Ok(json),
+            Value::Text(json) | Value::Json(json) => Ok(json),
             other => Err(WireError::Codec(format!(
                 "expected EXPLAIN JSON text, got {other:?}"
             ))),
@@ -712,6 +780,7 @@ fn parse_row_description(desc: &RowDescriptionBody) -> Result<Vec<ColumnMeta>, W
         cols.push(ColumnMeta {
             name: field.name().to_owned(),
             pg_oid: field.type_oid(),
+            format: field.format(),
         });
     }
     Ok(cols)

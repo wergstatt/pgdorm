@@ -1,8 +1,10 @@
+import json
 from collections.abc import Callable
-from dataclasses import dataclass, replace
-from datetime import datetime
+from dataclasses import asdict, dataclass, is_dataclass, replace
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
+from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
 from types import UnionType
 from typing import (
     Annotated,
@@ -15,6 +17,31 @@ from typing import (
     runtime_checkable,
 )
 from uuid import UUID
+
+from pydantic import TypeAdapter
+
+
+def _json_default(obj: Any) -> Any:
+    if isinstance(obj, (datetime, date, time)):
+        return obj.isoformat()
+    if isinstance(obj, (UUID, Decimal, IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
+        return str(obj)
+    if isinstance(obj, Enum):
+        return obj.value
+    if hasattr(obj, "model_dump"):
+        return obj.model_dump(mode="json")
+    if is_dataclass(obj) and not isinstance(obj, type):
+        return asdict(obj)
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def dump_json(obj: Any) -> str:
+    """Serialize Python values to strict RFC 8259 JSON (rejecting NaN/Infinity, O8)."""
+    if hasattr(obj, "model_dump"):
+        obj = obj.model_dump(mode="json")
+    elif is_dataclass(obj) and not isinstance(obj, type):
+        obj = asdict(obj)
+    return json.dumps(obj, default=_json_default, allow_nan=False)
 
 
 class UnsetType:
@@ -91,8 +118,37 @@ class _PgTypeHint:
 Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
 Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
+Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
 
+type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
 type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CustomType:
+    """Bind a custom/extension PostgreSQL type (PG enum, domain, citext, vector) via text format."""
+
+    pg_type: str
+
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        if not self.pg_type.strip():
+            raise SchemaLintError("CustomType.pg_type must be non-empty")
+        return replace(inner, pg_type=f"custom:{self.pg_type.strip()}")
+
+
+class TypeDecorator[PyT, WireT]:
+    """App-level Python <-> PostgreSQL type adapter attached via `Annotated[PyT, MyDecorator()]`."""
+
+    impl: str = "text"
+
+    def process_bind_param(self, value: PyT) -> WireT:
+        raise NotImplementedError  # pragma: no cover
+
+    def process_result_value(self, value: WireT) -> PyT:
+        raise NotImplementedError  # pragma: no cover
+
+    def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
+        return replace(inner, pg_type=self.impl, type_decorator=self)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -395,6 +451,14 @@ class ResolvedColType:
     max_length: int | None = None
     numeric_precision: int | None = None
     numeric_scale: int | None = None
+    type_decorator: TypeDecorator[Any, Any] | None = None
+    json_adapter: Any | None = None
+
+
+def _build_json_adapter(elem: Any) -> Any | None:
+    if isinstance(elem, type) and (is_dataclass(elem) or hasattr(elem, "model_validate")):
+        return TypeAdapter(elem)
+    return None
 
 
 def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
@@ -408,20 +472,19 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         if len(args) != 1:
             raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
         inner = resolve_pg_type(args[0], col_origin=col_origin)
-        return ResolvedColType(
-            pg_type=inner.pg_type,
-            nullable=True,
-            py_type=inner.py_type,
-            enum_type=inner.enum_type,
-            explicit_int_width=inner.explicit_int_width,
-            max_length=inner.max_length,
-            numeric_precision=inner.numeric_precision,
-            numeric_scale=inner.numeric_scale,
-        )
+        return replace(inner, nullable=True)
 
     if origin is Jsonb:
         elem = get_args(annotation)[0]
-        return ResolvedColType(pg_type="jsonb", nullable=False, py_type=elem)
+        return ResolvedColType(
+            pg_type="jsonb", nullable=False, py_type=elem, json_adapter=_build_json_adapter(elem)
+        )
+
+    if origin is Json:
+        elem = get_args(annotation)[0]
+        return ResolvedColType(
+            pg_type="json", nullable=False, py_type=elem, json_adapter=_build_json_adapter(elem)
+        )
 
     if origin is Annotated:
         args = get_args(annotation)
@@ -432,7 +495,11 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
                 metadata.extend(get_args(meta)[1:])
             else:
                 metadata.append(meta)
-        resolved = resolve_pg_type(base, col_origin=col_origin)
+        has_decorator_or_custom = any(isinstance(m, (TypeDecorator, CustomType)) for m in metadata)
+        if has_decorator_or_custom:
+            resolved = ResolvedColType(pg_type="text", nullable=False, py_type=base)
+        else:
+            resolved = resolve_pg_type(base, col_origin=col_origin)
         for meta in metadata:
             if isinstance(meta, _TypeModifier):
                 resolved = meta.apply_pg_type(resolved)
@@ -447,6 +514,8 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
             return ResolvedColType(pg_type="int8range", nullable=False, py_type=annotation)
         if elem_ty == "timestamptz":
             return ResolvedColType(pg_type="tstzrange", nullable=False, py_type=annotation)
+        if elem_ty == "date":
+            return ResolvedColType(pg_type="daterange", nullable=False, py_type=annotation)
         raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
 
     if origin is list:
@@ -488,8 +557,15 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         str: "text",
         bytes: "bytea",
         UUID: "uuid",
+        date: "date",
+        time: "time",
         datetime: "timestamptz",
+        timedelta: "interval",
         Decimal: "numeric",
+        IPv4Address: "inet",
+        IPv6Address: "inet",
+        IPv4Interface: "inet",
+        IPv6Interface: "inet",
     }
     if annotation in scalar_map:
         return ResolvedColType(pg_type=scalar_map[annotation], nullable=False, py_type=annotation)

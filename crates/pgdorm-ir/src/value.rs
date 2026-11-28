@@ -26,14 +26,34 @@ pub enum Value {
     Int2(i16),
     Int4(i32),
     Int8(i64),
+    Float4(f32),
     Float8(f64),
     Text(String),
     Bytea(Vec<u8>),
     Uuid(Uuid),
+    /// Days since PostgreSQL epoch (`2000-01-01`).
+    DateDays(i32),
+    /// Microseconds since midnight (`00:00:00`).
+    TimeMicros(i64),
+    /// Microseconds since PostgreSQL epoch (`2000-01-01T00:00:00`, naive).
+    TimestampMicros(i64),
     /// Microseconds since PostgreSQL epoch (`2000-01-01T00:00:00Z`).
     TimestamptzMicros(i64),
+    /// PostgreSQL `INTERVAL` (`micros`, `days`, `months`).
+    Interval {
+        micros: i64,
+        days: i32,
+        months: i32,
+    },
     Numeric(PgNumeric),
+    Json(String),
     Jsonb(String),
+    /// PostgreSQL `INET`/`CIDR`: `family` (2=IPv4, 3=IPv6), prefix `bits`, raw address bytes.
+    Inet {
+        family: u8,
+        bits: u8,
+        addr: Vec<u8>,
+    },
     Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
 }

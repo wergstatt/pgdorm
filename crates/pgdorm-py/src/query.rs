@@ -942,6 +942,15 @@ impl PyCompiledQuery {
     fn format_chunked_jsonb_object(table_alias: String, fields: Vec<(String, String)>) -> String {
         format_chunked_jsonb_object(&table_alias, &fields)
     }
+
+    fn with_result_formats(&self, formats: Vec<i16>) -> Self {
+        let mut inner = self.inner.clone();
+        inner.result_formats = formats;
+        Self {
+            inner,
+            ast: self.ast.clone(),
+        }
+    }
 }
 
 #[pyclass(name = "RustTraceRecorder", from_py_object)]

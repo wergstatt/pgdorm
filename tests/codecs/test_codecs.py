@@ -1,10 +1,13 @@
 import math
-from datetime import UTC, datetime, timedelta, timezone
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import pytest
+from pydantic import BaseModel
 
 import pgdorm as pg
 from pgdorm.testing import (
@@ -219,3 +222,152 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(pg_db: TestDB) -
 
     with pytest.raises(ValueError, match="infinity"):
         await pg_db.all(pg.select_expr(pg.cast(pg.lit("-infinity"), "timestamptz")))
+
+
+class _PayloadModel(BaseModel):
+    label: str
+    count: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _PayloadDc:
+    key: str
+    active: bool
+
+
+class _UpperText(pg.TypeDecorator[str, str]):
+    impl = "text"
+
+    def process_bind_param(self, value: str) -> str:
+        return value.upper()
+
+    def process_result_value(self, value: str) -> str:
+        return value.lower()
+
+
+async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
+    pg_db: TestDB,
+) -> None:
+    class ExtendedCodecRow(pg.Table, name="extended_codec_row"):
+        extended_codec_row_id: pg.Col[int] = pg.pk(default=pg.identity())
+        f4: pg.Col[pg.Float4] = pg.col()
+        d: pg.Col[date] = pg.col()
+        t: pg.Col[time] = pg.col()
+        span: pg.Col[timedelta] = pg.col()
+        ip4: pg.Col[IPv4Address] = pg.col()
+        ip6: pg.Col[IPv6Address] = pg.col()
+        net4: pg.Col[IPv4Interface] = pg.col()
+        net6: pg.Col[IPv6Interface] = pg.col()
+        d_range: pg.Col[pg.Range[date]] = pg.col()
+        dates: pg.Col[list[date]] = pg.col()
+        ips: pg.Col[list[IPv4Address]] = pg.col()
+        doc_model: pg.Col[pg.Jsonb[_PayloadModel]] = pg.col()
+        doc_dc: pg.Col[pg.Json[_PayloadDc] | None] = pg.col()
+        decorated: pg.Col[Annotated[str, _UpperText()] | None] = pg.col()
+        mac: pg.Col[Annotated[str, pg.CustomType(pg_type="macaddr")]] = pg.col()
+
+    await pg_db.create_all(ExtendedCodecRow)
+
+    row = ExtendedCodecRow(
+        f4=1.5,
+        d=date(2026, 11, 28),
+        t=time(14, 30, 15, 123456),
+        span=timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789),
+        ip4=IPv4Address("192.168.1.42"),
+        ip6=IPv6Address("2001:db8::1"),
+        net4=IPv4Interface("10.0.0.5/24"),
+        net6=IPv6Interface("fe80::1/64"),
+        d_range=pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31)),
+        dates=[date(2025, 1, 1), date(2026, 6, 15)],
+        ips=[IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")],
+        doc_model=_PayloadModel(label="alpha", count=7),
+        doc_dc=_PayloadDc(key="k1", active=True),
+        decorated="MiXeD",
+        mac="08:00:2b:01:02:03",
+    )
+
+    inserted = await pg_db.one(pg.insert(ExtendedCodecRow).values(row).returning(ExtendedCodecRow))
+    assert inserted.f4 == pytest.approx(1.5)
+    assert inserted.d == date(2026, 11, 28)
+    assert inserted.t == time(14, 30, 15, 123456)
+    assert inserted.span == timedelta(days=3, hours=4, minutes=5, seconds=6, microseconds=789)
+    assert inserted.ip4 == IPv4Address("192.168.1.42")
+    assert inserted.ip6 == IPv6Address("2001:db8::1")
+    assert inserted.net4 == IPv4Interface("10.0.0.5/24")
+    assert inserted.net6 == IPv6Interface("fe80::1/64")
+    assert inserted.d_range == pg.Range(lower=date(2026, 1, 1), upper=date(2026, 12, 31))
+    assert inserted.dates == [date(2025, 1, 1), date(2026, 6, 15)]
+    assert inserted.ips == [IPv4Address("127.0.0.1"), IPv4Address("10.1.2.3")]
+    assert inserted.doc_model == _PayloadModel(label="alpha", count=7)
+    assert inserted.doc_dc == _PayloadDc(key="k1", active=True)
+    # TypeDecorator bound "MIXED" into PG and hydrated "mixed" back
+    assert inserted.decorated == "mixed"
+    assert inserted.mac == "08:00:2b:01:02:03"
+
+    # Verify TypeDecorator bound transform actually stored uppercase in PostgreSQL
+    raw_stored = await pg_db.all(
+        pg.select(ExtendedCodecRow)
+        .columns(ExtendedCodecRow.decorated)
+        .where(ExtendedCodecRow.decorated == "mixed")
+    )
+    assert raw_stored == [("MIXED",)]
+
+    # Verify TypeDecorator on in_any / ne_all / UPDATE / None
+    found = await pg_db.all(
+        pg.select(ExtendedCodecRow).where(ExtendedCodecRow.decorated.in_any(["mixed", "other"]))
+    )
+    assert len(found) == 1 and found[0].decorated == "mixed"
+    not_found = await pg_db.all(
+        pg.select(ExtendedCodecRow).where(ExtendedCodecRow.decorated.ne_all(["mixed"]))
+    )
+    assert not_found == []
+    updated = await pg_db.one(
+        pg.update(ExtendedCodecRow)
+        .set(decorated="NeW")
+        .where(ExtendedCodecRow.extended_codec_row_id == inserted.extended_codec_row_id)
+        .returning(ExtendedCodecRow)
+    )
+    assert updated.decorated == "new"
+    updated_null = await pg_db.one(
+        pg.update(ExtendedCodecRow)
+        .set(decorated=None, doc_dc=None)
+        .where(ExtendedCodecRow.extended_codec_row_id == inserted.extended_codec_row_id)
+        .returning(ExtendedCodecRow)
+    )
+    assert updated_null.decorated is None and updated_null.doc_dc is None
+
+    # Cold + warm SELECT of unknown/extension OID (`point`, `macaddr`) uses per-column text fallback
+    q_point = pg.select_expr(pg.cast(pg.lit("(1,2)"), "custom:point"))
+    [(pt_cold,)] = await pg_db.all(q_point)
+    [(pt_warm,)] = await pg_db.all(q_point)
+    assert pt_cold == "(1,2)" and pt_warm == "(1,2)"
+
+    # AT TIME ZONE returns naive TIMESTAMP without time zone (OID 1114)
+    ts_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
+    [(naive_ts,)] = await pg_db.all(pg.select_expr(pg.lit(ts_utc).at_time_zone("UTC")))
+    assert naive_ts == datetime(2026, 6, 15, 12, 0, 0) and naive_ts.tzinfo is None
+
+    # Zero-hydration json() works cleanly on extended codecs & text-format columns
+    raw_json = await pg_db.json(pg.select(ExtendedCodecRow))
+    assert b"08:00:2b:01:02:03" in raw_json
+
+    # Strict RFC 8259 JSON rejects NaN/Infinity (O8)
+    with pytest.raises(ValueError, match="Out of range float"):
+        await pg_db.execute(
+            pg.insert(CodecRow).values(
+                CodecRow(
+                    i2=1,
+                    i4=1,
+                    i8=1,
+                    f8=0.0,
+                    num=Decimal("0"),
+                    txt="nan-json",
+                    raw=b"",
+                    ts=ts_utc,
+                    payload={"bad": float("nan")},
+                    tags=[],
+                    int_span=pg.Range(empty=True),
+                    ts_span=pg.Range(empty=True),
+                )
+            )
+        )

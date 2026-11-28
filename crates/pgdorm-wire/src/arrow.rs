@@ -45,10 +45,19 @@ fn pg_type_to_arrow(ty: &PgType, numeric_scale: u8) -> DataType {
         PgType::Int2 => DataType::Int16,
         PgType::Int4 => DataType::Int32,
         PgType::Int8 => DataType::Int64,
-        PgType::Float8 => DataType::Float64,
-        PgType::Text | PgType::Varchar(_) | PgType::Jsonb | PgType::Uuid | PgType::Range(_) => {
-            DataType::Utf8View
-        }
+        PgType::Float4 | PgType::Float8 => DataType::Float64,
+        PgType::Text
+        | PgType::Varchar(_)
+        | PgType::Json
+        | PgType::Jsonb
+        | PgType::Uuid
+        | PgType::Date
+        | PgType::Time
+        | PgType::Timestamp
+        | PgType::Interval
+        | PgType::Inet
+        | PgType::Range(_)
+        | PgType::Custom(_) => DataType::Utf8View,
         PgType::Bytea => DataType::BinaryView,
         PgType::Timestamptz => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
         PgType::Numeric { scale, .. } => {
@@ -176,23 +185,35 @@ fn build_column_array(
             }
             Ok(Arc::new(b.finish()))
         }
-        PgType::Float8 => {
+        PgType::Float4 | PgType::Float8 => {
             let mut b = Float64Builder::with_capacity(n);
             for r in rows {
                 match &r[col_idx] {
                     Value::Null => b.append_null(),
+                    Value::Float4(v) => b.append_value(f64::from(*v)),
                     Value::Float8(v) => b.append_value(*v),
                     other => return Err(unexpected_val("FLOAT8", other)),
                 }
             }
             Ok(Arc::new(b.finish()))
         }
-        PgType::Text | PgType::Varchar(_) | PgType::Jsonb | PgType::Uuid | PgType::Range(_) => {
+        PgType::Text
+        | PgType::Varchar(_)
+        | PgType::Json
+        | PgType::Jsonb
+        | PgType::Uuid
+        | PgType::Date
+        | PgType::Time
+        | PgType::Timestamp
+        | PgType::Interval
+        | PgType::Inet
+        | PgType::Range(_)
+        | PgType::Custom(_) => {
             let mut b = StringViewBuilder::with_capacity(n);
             for r in rows {
                 match &r[col_idx] {
                     Value::Null => b.append_null(),
-                    Value::Text(s) | Value::Jsonb(s) => b.append_value(s),
+                    Value::Text(s) | Value::Json(s) | Value::Jsonb(s) => b.append_value(s),
                     Value::Uuid(u) => b.append_value(u.to_string()),
                     other => b.append_value(format!("{other:?}")),
                 }
@@ -344,6 +365,15 @@ pub fn arrow_cell_to_value(
                 .map_err(|_| WireError::Codec(format!("INT4 overflow: {v}")))
         }
         PgType::Int8 => Ok(Value::Int8(extract_i64(array, row_idx)?)),
+        PgType::Float4 => {
+            if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
+                Ok(Value::Float4(a.value(row_idx)))
+            } else if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
+                Ok(Value::Float4(a.value(row_idx) as f32))
+            } else {
+                Err(arrow_type_err("Float32", array))
+            }
+        }
         PgType::Float8 => {
             if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
                 Ok(Value::Float8(a.value(row_idx)))
@@ -355,7 +385,10 @@ pub fn arrow_cell_to_value(
                 Err(arrow_type_err("Float64", array))
             }
         }
-        PgType::Text | PgType::Varchar(_) => Ok(Value::Text(extract_str(array, row_idx)?)),
+        PgType::Text | PgType::Varchar(_) | PgType::Custom(_) => {
+            Ok(Value::Text(extract_str(array, row_idx)?))
+        }
+        PgType::Json => Ok(Value::Json(extract_str(array, row_idx)?)),
         PgType::Jsonb => Ok(Value::Jsonb(extract_str(array, row_idx)?)),
         PgType::Bytea => Ok(Value::Bytea(extract_bytes(array, row_idx)?)),
         PgType::Uuid => {
@@ -426,9 +459,14 @@ pub fn arrow_cell_to_value(
             }
             Ok(Value::Array((**inner).clone(), items))
         }
-        PgType::Range(_) => Err(WireError::Codec(
-            "Range columns are not supported in COPY BINARY from Arrow".into(),
-        )),
+        PgType::Range(_)
+        | PgType::Date
+        | PgType::Time
+        | PgType::Timestamp
+        | PgType::Interval
+        | PgType::Inet => Err(WireError::Codec(format!(
+            "{pg_type:?} columns are not supported in COPY BINARY from Arrow"
+        ))),
     }
 }
 
@@ -562,8 +600,31 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
         Value::Int2(v) => Ok(v.to_string()),
         Value::Int4(v) => Ok(v.to_string()),
         Value::Int8(v) => Ok(v.to_string()),
+        Value::Float4(v) => Ok(v.to_string()),
         Value::Float8(v) => Ok(v.to_string()),
-        Value::Text(s) | Value::Jsonb(s) => Ok(s.clone()),
+        Value::Text(s) | Value::Json(s) | Value::Jsonb(s) => Ok(s.clone()),
+        Value::Inet { family, bits, addr } => {
+            let ip_str = if *family == 2 && addr.len() == 4 {
+                let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
+                if *bits == 32 {
+                    ip.to_string()
+                } else {
+                    format!("{ip}/{bits}")
+                }
+            } else if *family == 3 && addr.len() == 16 {
+                let mut octets = [0u8; 16];
+                octets.copy_from_slice(addr);
+                let ip = std::net::Ipv6Addr::from(octets);
+                if *bits == 128 {
+                    ip.to_string()
+                } else {
+                    format!("{ip}/{bits}")
+                }
+            } else {
+                return Err(WireError::Codec("invalid INET address".into()));
+            };
+            Ok(ip_str)
+        }
         Value::Uuid(u) => Ok(u.to_string()),
         Value::Numeric(d) => Ok(d.to_string()),
         Value::Bytea(b) => {
@@ -574,6 +635,32 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             }
             Ok(s)
         }
+        Value::DateDays(days) => {
+            let pg_us = i64::from(*days) * 86_400_000_000;
+            let (y, m, d, _, _, _, _) = crate::json::civil_from_pg_micros(pg_us)
+                .ok_or_else(|| WireError::Codec("DATE out of range".into()))?;
+            Ok(format!("{y:04}-{m:02}-{d:02}"))
+        }
+        Value::TimeMicros(us) => {
+            let total_s = us.div_euclid(1_000_000);
+            let rem_us = us.rem_euclid(1_000_000);
+            let h = total_s / 3600;
+            let m = (total_s % 3600) / 60;
+            let s = total_s % 60;
+            Ok(format!("{h:02}:{m:02}:{s:02}.{rem_us:06}"))
+        }
+        Value::TimestampMicros(pg_us) => {
+            let (y, mo, d, h, m, s, rem_us) = crate::json::civil_from_pg_micros(*pg_us)
+                .ok_or_else(|| WireError::Codec("TIMESTAMP out of range".into()))?;
+            Ok(format!(
+                "{y:04}-{mo:02}-{d:02} {h:02}:{m:02}:{s:02}.{rem_us:06}"
+            ))
+        }
+        Value::Interval {
+            months,
+            days,
+            micros,
+        } => Ok(format!("{months} mon {days} day {micros} us")),
         Value::TimestamptzMicros(pg_us) => {
             let unix_us = pg_us.saturating_add(PG_EPOCH_UNIX_US);
             let secs = unix_us.div_euclid(1_000_000);

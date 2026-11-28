@@ -16,6 +16,7 @@ use crate::error::WireError;
 pub struct ColumnMeta {
     pub name: String,
     pub pg_oid: u32,
+    pub format: i16,
 }
 
 /// Compact, zero-copy row backed directly by PostgreSQL binary wire `Bytes`.
@@ -65,7 +66,7 @@ impl PgRow {
         }
     }
 
-    /// Decode column `idx` directly from its binary wire slice.
+    /// Decode column `idx` directly from its binary or text-fallback wire slice.
     pub fn decode_col(&self, idx: usize) -> Result<Value, WireError> {
         let meta = self
             .columns
@@ -75,7 +76,13 @@ impl PgRow {
             None => Ok(Value::Null),
             Some(r) => {
                 let slice = &self.storage[r.start as usize..r.end as usize];
-                decode_value(slice, meta.pg_oid)
+                if meta.format == 0 {
+                    let s = std::str::from_utf8(slice)
+                        .map_err(|e| WireError::Codec(format!("invalid UTF-8 text col: {e}")))?;
+                    Ok(Value::Text(s.to_owned()))
+                } else {
+                    decode_value(slice, meta.pg_oid)
+                }
             }
         }
     }
