@@ -164,9 +164,9 @@ def test_components_helpers() -> None:
     rewritten = components.rewrite_repo_links(
         "See [schema](../../examples/schema.py) and [ch2](02_patch_and_returning.md)",
         "story/01_hello_dorm.md",
-        "https://gitlab.com/jawerg/pgdorm",
+        "https://gitlab.com/wergstatt/pgdorm",
     )
-    assert "https://gitlab.com/jawerg/pgdorm/-/blob/main/examples/schema.py" in rewritten
+    assert "https://gitlab.com/wergstatt/pgdorm/-/blob/main/examples/schema.py" in rewritten
     assert "(02_patch_and_returning.md)" in rewritten
 
 

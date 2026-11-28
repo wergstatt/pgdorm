@@ -2,9 +2,9 @@ site_name: pgdorm
 site_description: >-
   The PostgreSQL 18 ORM for Python, taught as a night shift at a hostel for elephants.
   Every line of code, output and SQL in this book is verified against a live PostgreSQL.
-site_url: https://jawerg.gitlab.io/pgdorm/
-repo_url: https://gitlab.com/jawerg/pgdorm
-repo_name: jawerg/pgdorm
+site_url: https://wergstatt.gitlab.io/pgdorm/
+repo_url: https://gitlab.com/wergstatt/pgdorm
+repo_name: wergstatt/pgdorm
 edit_uri: -/edit/main/docs/
 docs_dir: docs
 site_dir: site
