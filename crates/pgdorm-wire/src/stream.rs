@@ -3,17 +3,17 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use bytes::BytesMut;
 use pgdorm_compiler::CompiledQuery;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 
-use crate::codec::{encode_value, is_binary_supported_oid};
-use crate::config::PoolMode;
+use crate::conn::pipeline::overlay_result_formats;
 use crate::conn::{
     parse_command_tag_rows, parse_pg_error, parse_row_description, PgConn, PreparedEntry,
 };
 use crate::error::WireError;
-use crate::observer::{ExecutedStmt, FlushHooks, WireFlushEvent};
+use crate::observer::{ExecutedStmt, FlushHooks, FlushSummary};
 use crate::pool::{PgPool, PooledConn};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
 use crate::tx::PgTx;
@@ -53,111 +53,12 @@ impl PgConn {
         &mut self,
         query: &CompiledQuery,
     ) -> Result<PgStreamState, WireError> {
-        if query.requires_pg19 && !self.capabilities().is_pg19_or_newer() {
-            return Err(WireError::UnsupportedFeature {
-                feature: "PostgreSQL 19+ query feature",
-                required_major: 19,
-                actual: self.capabilities().server_version_num(),
-            });
-        }
-
+        self.check_query_capabilities(query)?;
         self.write_buf.clear();
-        let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
-        let cache_key = (query.shape_hash, param_oids.clone());
-        let cacheable = self.prepared_statements()
-            && query.is_safe_to_cache_prepared
-            && query.shape_hash != 0
-            && !self.unnamed_pinned.contains(&cache_key);
-
-        let (stmt_name, need_parse, cached_columns) = if !cacheable {
-            (String::new(), true, None)
-        } else if let Some(entry) = self.stmt_cache.get(&cache_key).cloned() {
-            (entry.name, false, Some(entry.columns))
-        } else {
-            if self.stmt_cache.len() == self.stmt_cache.cap().get() {
-                if let Some((_, evicted)) = self.stmt_cache.pop_lru() {
-                    frontend::close(b'S', &evicted.name, &mut self.write_buf)?;
-                }
-            }
-            self.next_stmt_id += 1;
-            (format!("s{}", self.next_stmt_id), true, None)
-        };
-
-        if need_parse {
-            frontend::parse(
-                &stmt_name,
-                &query.sql,
-                param_oids.iter().copied(),
-                &mut self.write_buf,
-            )?;
-            frontend::describe(b'S', &stmt_name, &mut self.write_buf)?;
-        }
-
-        let param_formats = query.param_types.iter().map(|ty| {
-            if matches!(ty, pgdorm_ir::PgType::Custom(_)) {
-                0i16
-            } else {
-                1i16
-            }
-        });
-        let result_formats: Vec<i16> = if !query.result_formats.is_empty() {
-            query.result_formats.clone()
-        } else {
-            match &cached_columns {
-                Some(cols) if !cols.is_empty() => cols
-                    .iter()
-                    .map(|c| {
-                        if is_binary_supported_oid(c.pg_oid) {
-                            1i16
-                        } else {
-                            0i16
-                        }
-                    })
-                    .collect(),
-                _ => vec![1i16],
-            }
-        };
-        let columns: Arc<Vec<ColumnMeta>> = cached_columns
-            .map(|cols| {
-                Arc::new(
-                    cols.iter()
-                        .enumerate()
-                        .map(|(i, c)| ColumnMeta {
-                            name: c.name.clone(),
-                            pg_oid: c.pg_oid,
-                            format: if result_formats.len() == 1 {
-                                result_formats[0]
-                            } else {
-                                *result_formats.get(i).unwrap_or(&1)
-                            },
-                        })
-                        .collect(),
-                )
-            })
-            .unwrap_or_else(|| Arc::new(Vec::new()));
-
-        frontend::bind(
-            "",
-            &stmt_name,
-            param_formats,
-            query.params.iter(),
-            |val, buf| {
-                encode_value(val, buf)
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Sync + Send>)
-            },
-            result_formats.iter().copied(),
-            &mut self.write_buf,
-        )
-        .map_err(|e| match e {
-            frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
-            frontend::BindError::Serialization(io) => WireError::Io(io),
-        })?;
-
-        if !need_parse && self.pool_mode() == PoolMode::Transaction {
-            frontend::describe(b'P', "", &mut self.write_buf)?;
-        }
-        frontend::execute("", 0, &mut self.write_buf)?;
-        frontend::close(b'P', "", &mut self.write_buf)?;
+        let mut batch_parsed = Vec::new();
+        let mut stmt_buf = BytesMut::with_capacity(512);
+        let prep = self.prepare_and_bind(query, false, &mut batch_parsed, &mut stmt_buf)?;
+        self.write_buf.extend_from_slice(&stmt_buf);
         frontend::sync(&mut self.write_buf);
 
         let bytes_sent = self.write_buf.len();
@@ -166,15 +67,15 @@ impl PgConn {
         self.flush_write().await?;
 
         Ok(PgStreamState {
-            sql: query.sql.clone(),
-            op_tag: query.op_tag.clone(),
-            shape_hash: query.shape_hash,
-            cache_key,
-            stmt_name,
-            need_parse,
-            cacheable,
-            result_formats,
-            columns,
+            sql: prep.sql,
+            op_tag: prep.op_tag,
+            shape_hash: prep.shape_hash,
+            cache_key: prep.cache_key,
+            stmt_name: prep.stmt_name,
+            need_parse: prep.need_parse,
+            cacheable: prep.cacheable,
+            result_formats: prep.result_formats,
+            columns: prep.cached_columns.unwrap_or_else(|| Arc::new(Vec::new())),
             finished: false,
             total_rows: 0,
             rows_affected: 0,
@@ -202,13 +103,7 @@ impl PgConn {
             match self.read_message().await? {
                 Message::RowDescription(desc) => {
                     let mut parsed = parse_row_description(&desc)?;
-                    for (i, col) in parsed.iter_mut().enumerate() {
-                        col.format = if state.result_formats.len() == 1 {
-                            state.result_formats[0]
-                        } else {
-                            *state.result_formats.get(i).unwrap_or(&1)
-                        };
-                    }
+                    overlay_result_formats(&mut parsed, &state.result_formats);
                     state.columns = Arc::new(parsed);
                 }
                 Message::NoData => {
@@ -234,8 +129,7 @@ impl PgConn {
                 Message::ReadyForQuery(rfq) => {
                     self.mark_ready(rfq.status());
                     state.finished = true;
-                    let has_err = state.pg_err.is_some();
-                    if state.need_parse && state.cacheable && !has_err {
+                    if state.need_parse && state.cacheable && state.pg_err.is_none() {
                         self.stmt_cache.put(
                             state.cache_key.clone(),
                             PreparedEntry {
@@ -244,38 +138,26 @@ impl PgConn {
                             },
                         );
                     }
-                    let hits = u64::from(!state.need_parse);
-                    let misses = u64::from(state.need_parse);
-                    if let Some(counters) = &hooks.counters {
-                        counters.record_flush(1, hits, misses, has_err);
-                    }
-                    if hooks.wants_event() {
-                        let (error_sqlstate, error_message) = match &state.pg_err {
-                            Some(WireError::Postgres(pg)) => {
-                                (Some(pg.sqlstate.clone()), Some(pg.message.clone()))
-                            }
-                            Some(other) => (None, Some(other.to_string())),
-                            None => (None, None),
-                        };
-                        hooks.emit(WireFlushEvent {
-                            wave_index: 0,
-                            statements: vec![ExecutedStmt {
+                    hooks.emit_result(
+                        FlushSummary {
+                            stmt_count: 1,
+                            hits: u64::from(!state.need_parse),
+                            bytes_sent: state.bytes_sent,
+                            bytes_recv: self.bytes_read_counter.saturating_sub(state.recv_before),
+                            wall_us: state.started.elapsed().as_micros() as u64,
+                            err: state.pg_err.as_ref(),
+                        },
+                        || {
+                            vec![ExecutedStmt {
                                 sql: state.sql.clone(),
                                 op_tag: state.op_tag.clone(),
                                 shape_hash: state.shape_hash,
                                 prepared_hit: !state.need_parse,
                                 rows: state.total_rows,
                                 rows_affected: state.rows_affected,
-                            }],
-                            sync_count: 1,
-                            bytes_sent: state.bytes_sent,
-                            bytes_recv: self.bytes_read_counter.saturating_sub(state.recv_before),
-                            wall_us: state.started.elapsed().as_micros() as u64,
-                            pool_wait_us: hooks.pool_wait_us,
-                            error_sqlstate,
-                            error_message,
-                        });
-                    }
+                            }]
+                        },
+                    );
                     if let Some(err) = state.pg_err.take() {
                         return Err(err);
                     }
@@ -302,8 +184,7 @@ impl PgConn {
         while !state.finished {
             match self.next_stream_batch(state, 1024, hooks).await {
                 Ok(Some(_)) => {}
-                Ok(None) => break,
-                Err(_) => break,
+                Ok(None) | Err(_) => break,
             }
         }
         Ok(())
@@ -323,9 +204,7 @@ impl PgRowStream {
         let Some(guard) = self.guard.as_mut() else {
             return Ok(None);
         };
-        let conn = guard
-            .conn_mut()
-            .ok_or_else(|| WireError::Protocol("stream connection closed".into()))?;
+        let conn = guard.conn_or_err()?;
         let res = conn
             .next_stream_batch(&mut self.state, self.batch_size, &self.hooks)
             .await;
@@ -341,9 +220,7 @@ impl PgRowStream {
                 Ok(None)
             }
             Err(err) => {
-                if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
-                    guard.discard();
-                }
+                guard.discard_if_transport_err(&err);
                 self.guard.take();
                 Err(err)
             }
@@ -365,15 +242,10 @@ impl PgPool {
     ) -> Result<PgRowStream, WireError> {
         let mut guard = self.acquire().await?;
         let hooks = self.flush_hooks(guard.take_wait_us());
-        let conn = guard
-            .conn_mut()
-            .ok_or_else(|| WireError::Protocol("pool connection missing".into()))?;
-        let state = match conn.start_stream(query).await {
+        let state = match guard.conn_or_err()?.start_stream(query).await {
             Ok(s) => s,
             Err(err) => {
-                if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
-                    guard.discard();
-                }
+                guard.discard_if_transport_err(&err);
                 return Err(err);
             }
         };

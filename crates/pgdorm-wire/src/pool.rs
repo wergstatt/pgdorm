@@ -42,6 +42,37 @@ struct PoolInner {
     after_connect: Option<AfterConnectHook>,
 }
 
+impl PoolInner {
+    fn is_conn_stale(&self, conn: &PgConn, check_idle_timeout: bool, current_gen: u64) -> bool {
+        let lifetime_expired = self
+            .config
+            .max_lifetime
+            .is_some_and(|lt| conn.created_at().elapsed() >= lt);
+        let idle_expired = check_idle_timeout
+            && self
+                .config
+                .idle_timeout
+                .is_some_and(|it| conn.last_used_at().elapsed() >= it);
+        let query_capped = self
+            .config
+            .max_queries
+            .is_some_and(|mq| conn.queries_executed() >= mq);
+        let drained = conn.generation() < current_gen;
+        lifetime_expired || idle_expired || query_capped || drained
+    }
+
+    fn clear_idle(&self) {
+        let mut idle = self.idle.lock();
+        let closed = idle.len() as u64;
+        idle.clear();
+        if closed > 0 {
+            self.counters
+                .connections_closed
+                .fetch_add(closed, Ordering::Relaxed);
+        }
+    }
+}
+
 struct WaiterGuard<'a>(&'a AtomicUsize);
 
 impl Drop for WaiterGuard<'_> {
@@ -68,29 +99,37 @@ impl PooledConn {
         self.conn.as_mut()
     }
 
-    fn conn_mut_checked(&mut self) -> Result<&mut PgConn, WireError> {
+    pub(crate) fn conn_or_err(&mut self) -> Result<&mut PgConn, WireError> {
         self.conn
             .as_mut()
-            .ok_or_else(|| WireError::Protocol("pooled connection already discarded".into()))
+            .ok_or_else(|| WireError::Protocol("pool connection closed".into()))
     }
 
-    fn discard_on_err<T>(&mut self, res: &Result<T, WireError>) {
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            self.discard();
+    fn bytes_read(&self) -> usize {
+        self.conn.as_ref().map_or(0, |c| c.bytes_read_counter)
+    }
+
+    fn close_conn(&self, conn: PgConn) {
+        if conn.is_in_flight() {
+            if let Some((addr, pid, key)) = conn.cancel_info() {
+                spawn_cancel_request(addr, pid, key);
+            }
         }
+        self.inner
+            .counters
+            .connections_closed
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn discard(&mut self) {
         if let Some(conn) = self.conn.take() {
-            if conn.is_in_flight() {
-                if let Some((addr, pid, key)) = conn.cancel_info() {
-                    spawn_cancel_request(addr, pid, key);
-                }
-            }
-            self.inner
-                .counters
-                .connections_closed
-                .fetch_add(1, Ordering::Relaxed);
+            self.close_conn(conn);
+        }
+    }
+
+    pub(crate) fn discard_if_transport_err(&mut self, err: &WireError) {
+        if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
+            self.discard();
         }
     }
 
@@ -102,32 +141,14 @@ impl PooledConn {
 impl Drop for PooledConn {
     fn drop(&mut self) {
         if let Some(mut conn) = self.conn.take() {
-            let expired = self
-                .inner
-                .config
-                .max_lifetime
-                .is_some_and(|lt| conn.created_at().elapsed() >= lt);
-            let query_capped = self
-                .inner
-                .config
-                .max_queries
-                .is_some_and(|mq| conn.queries_executed() >= mq);
-            let drained = conn.generation() < self.inner.generation.load(Ordering::Acquire);
-            if conn.is_idle() && !expired && !query_capped && !drained {
+            let current_gen = self.inner.generation.load(Ordering::Acquire);
+            if conn.is_idle() && !self.inner.is_conn_stale(&conn, false, current_gen) {
                 conn.touch_used();
                 self.inner.idle.lock().push(conn);
             } else {
                 // Non-idle, expired, drained, query-capped, or in-flight connections are closed
                 // instead of poisoning or bloating the pool.
-                if conn.is_in_flight() {
-                    if let Some((host, pid, key)) = conn.cancel_info() {
-                        spawn_cancel_request(host, pid, key);
-                    }
-                }
-                self.inner
-                    .counters
-                    .connections_closed
-                    .fetch_add(1, Ordering::Relaxed);
+                self.close_conn(conn);
             }
         }
     }
@@ -206,28 +227,12 @@ impl PgPool {
     /// Gracefully retire all currently idle and in-use connections (e.g. after migrations or failover).
     pub fn drain(&self) {
         self.inner.generation.fetch_add(1, Ordering::AcqRel);
-        let mut idle = self.inner.idle.lock();
-        let closed = idle.len() as u64;
-        idle.clear();
-        if closed > 0 {
-            self.inner
-                .counters
-                .connections_closed
-                .fetch_add(closed, Ordering::Relaxed);
-        }
+        self.inner.clear_idle();
     }
 
     pub fn close(&self) {
         self.inner.permits.close();
-        let mut idle = self.inner.idle.lock();
-        let closed = idle.len() as u64;
-        idle.clear();
-        if closed > 0 {
-            self.inner
-                .counters
-                .connections_closed
-                .fetch_add(closed, Ordering::Relaxed);
-        }
+        self.inner.clear_idle();
     }
 
     /// Attach or detach a `TraceRecorder` for exact RTT & SQL statement tracing.
@@ -314,30 +319,9 @@ impl PgPool {
                 let Some(mut c) = candidate else {
                     break;
                 };
-                let lifetime_expired = self
-                    .inner
-                    .config
-                    .max_lifetime
-                    .is_some_and(|lt| c.created_at().elapsed() >= lt);
-                let idle_expired = self
-                    .inner
-                    .config
-                    .idle_timeout
-                    .is_some_and(|it| c.last_used_at().elapsed() >= it);
-                let query_capped = self
-                    .inner
-                    .config
-                    .max_queries
-                    .is_some_and(|mq| c.queries_executed() >= mq);
-                let drained = c.generation() < current_gen;
-                if lifetime_expired || idle_expired || query_capped || drained {
-                    self.inner
-                        .counters
-                        .connections_closed
-                        .fetch_add(1, Ordering::Relaxed);
-                    continue;
-                }
-                if self.inner.config.test_before_acquire && c.ping().await.is_err() {
+                if self.inner.is_conn_stale(&c, true, current_gen)
+                    || (self.inner.config.test_before_acquire && c.ping().await.is_err())
+                {
                     self.inner
                         .counters
                         .connections_closed
@@ -378,25 +362,53 @@ impl PgPool {
         })
     }
 
-    pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
-        let mut guard = self.acquire().await?;
-        let was_reused = guard.reused;
-        let conn = guard.conn_mut_checked()?;
-        let bytes_before = conn.bytes_read_counter;
-        let res = conn.execute_simple(sql).await;
+    async fn with_conn<T, F, Fut>(&self, op: F) -> Result<T, WireError>
+    where
+        F: FnOnce(PooledConn) -> Fut,
+        Fut: Future<Output = (PooledConn, Result<T, WireError>)>,
+    {
+        let guard = self.acquire().await?;
+        let (mut guard, res) = op(guard).await;
         if let Err(ref err) = res {
-            let safe_retry =
-                was_reused && err.is_transport_closed() && conn.bytes_read_counter == bytes_before;
-            guard.discard_on_err(&res);
-            if safe_retry {
+            guard.discard_if_transport_err(err);
+        }
+        res
+    }
+
+    async fn with_reused_retry<T, F, Fut>(&self, mut op: F) -> Result<T, WireError>
+    where
+        F: FnMut(PooledConn) -> Fut,
+        Fut: Future<Output = (PooledConn, Result<T, WireError>)>,
+    {
+        let guard = self.acquire().await?;
+        let was_reused = guard.reused;
+        let bytes_before = guard.bytes_read();
+        let (mut guard, res) = op(guard).await;
+        if let Err(ref err) = res {
+            let no_reply = guard.bytes_read() == bytes_before;
+            guard.discard_if_transport_err(err);
+            if was_reused && err.is_transport_closed() && no_reply {
                 drop(guard);
-                let mut fresh = self.acquire_fresh().await?;
-                let res2 = fresh.conn_mut_checked()?.execute_simple(sql).await;
-                fresh.discard_on_err(&res2);
+                let fresh = self.acquire_fresh().await?;
+                let (mut fresh, res2) = op(fresh).await;
+                if let Err(ref e2) = res2 {
+                    fresh.discard_if_transport_err(e2);
+                }
                 return res2;
             }
         }
         res
+    }
+
+    pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
+        self.with_reused_retry(|mut guard| async move {
+            let res = match guard.conn_or_err() {
+                Ok(conn) => conn.execute_simple(sql).await,
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
     }
 
     async fn run_compiled_on_guard(
@@ -405,16 +417,15 @@ impl PgPool {
         query: &CompiledQuery,
     ) -> Result<QueryResult, WireError> {
         let hooks = self.flush_hooks(guard.take_wait_us());
-        let conn = guard.conn_mut_checked()?;
-        let res = if let Some(ms) = query.statement_timeout_ms {
+        let conn = guard.conn_or_err()?;
+        if let Some(ms) = query.statement_timeout_ms {
             let batch = [
                 control_query("BEGIN".to_string()),
                 set_local_statement_timeout_query(ms),
                 query.clone(),
                 control_query("COMMIT".to_string()),
             ];
-            let pipe_res = conn.query_pipeline(&batch, &hooks).await;
-            match pipe_res {
+            match conn.query_pipeline(&batch, &hooks).await {
                 Ok(mut results) => Ok(results.remove(2)),
                 Err(err) => {
                     if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
@@ -425,56 +436,30 @@ impl PgPool {
             }
         } else {
             conn.query_compiled(query, &hooks).await
-        };
-        guard.discard_on_err(&res);
-        res
+        }
     }
 
     pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
-        let mut guard = self.acquire().await?;
-        let was_reused = guard.reused;
-        let bytes_before = guard.conn.as_ref().map_or(0, |c| c.bytes_read_counter);
-        let res = self.run_compiled_on_guard(&mut guard, query).await;
-        if let Err(ref err) = res {
-            let no_reply = guard
-                .conn
-                .as_ref()
-                .is_none_or(|c| c.bytes_read_counter == bytes_before);
-            if was_reused && err.is_transport_closed() && no_reply {
-                drop(guard);
-                let mut fresh = self.acquire_fresh().await?;
-                return self.run_compiled_on_guard(&mut fresh, query).await;
-            }
-        }
-        res
+        self.with_reused_retry(|mut guard| async move {
+            let res = self.run_compiled_on_guard(&mut guard, query).await;
+            (guard, res)
+        })
+        .await
     }
 
     pub async fn query_pipeline(
         &self,
         queries: &[CompiledQuery],
     ) -> Result<Vec<QueryResult>, WireError> {
-        let mut guard = self.acquire().await?;
-        let was_reused = guard.reused;
-        let bytes_before = guard.conn.as_ref().map_or(0, |c| c.bytes_read_counter);
-        let hooks = self.flush_hooks(guard.take_wait_us());
-        let conn = guard.conn_mut_checked()?;
-        let res = conn.query_pipeline(queries, &hooks).await;
-        if let Err(ref err) = res {
-            let no_reply = conn.bytes_read_counter == bytes_before;
-            guard.discard_on_err(&res);
-            if was_reused && err.is_transport_closed() && no_reply {
-                drop(guard);
-                let mut fresh = self.acquire_fresh().await?;
-                let hooks2 = self.flush_hooks(fresh.take_wait_us());
-                let res2 = fresh
-                    .conn_mut_checked()?
-                    .query_pipeline(queries, &hooks2)
-                    .await;
-                fresh.discard_on_err(&res2);
-                return res2;
-            }
-        }
-        res
+        self.with_reused_retry(|mut guard| async move {
+            let hooks = self.flush_hooks(guard.take_wait_us());
+            let res = match guard.conn_or_err() {
+                Ok(conn) => conn.query_pipeline(queries, &hooks).await,
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
     }
 
     pub async fn explain_compiled(
@@ -484,13 +469,17 @@ impl PgPool {
         analyze: bool,
         buffers: bool,
     ) -> Result<String, WireError> {
-        let mut guard = self.acquire().await?;
-        let res = guard
-            .conn_mut_checked()?
-            .explain_compiled(query, disable_seqscan, analyze, buffers)
-            .await;
-        guard.discard_on_err(&res);
-        res
+        self.with_conn(|mut guard| async move {
+            let res = match guard.conn_or_err() {
+                Ok(conn) => {
+                    conn.explain_compiled(query, disable_seqscan, analyze, buffers)
+                        .await
+                }
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
     }
 
     /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` into chunked Arrow `RecordBatch`es.
@@ -500,13 +489,14 @@ impl PgPool {
         columns: &[(String, PgType)],
         batch_size: usize,
     ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
-        let mut guard = self.acquire().await?;
-        let res = guard
-            .conn_mut_checked()?
-            .copy_to_arrow(copy_sql, columns, batch_size)
-            .await;
-        guard.discard_on_err(&res);
-        res
+        self.with_conn(|mut guard| async move {
+            let res = match guard.conn_or_err() {
+                Ok(conn) => conn.copy_to_arrow(copy_sql, columns, batch_size).await,
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
     }
 
     /// Stream Arrow `RecordBatch`es into PostgreSQL via `COPY ... FROM STDIN`.
@@ -518,13 +508,17 @@ impl PgPool {
         text_format: bool,
         requires_pg19: bool,
     ) -> Result<u64, WireError> {
-        let mut guard = self.acquire().await?;
-        let res = guard
-            .conn_mut_checked()?
-            .copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
-            .await;
-        guard.discard_on_err(&res);
-        res
+        self.with_conn(|mut guard| async move {
+            let res = match guard.conn_or_err() {
+                Ok(conn) => {
+                    conn.copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
+                        .await
+                }
+                Err(e) => Err(e),
+            };
+            (guard, res)
+        })
+        .await
     }
 
     /// Open a dedicated `LISTEN` connection subscribed to `channels` (direct mode only).
