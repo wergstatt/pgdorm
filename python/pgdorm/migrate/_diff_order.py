@@ -28,7 +28,6 @@ from pgdorm.migrate._ops import (
     RenameTable,
     RestartIdentity,
     SetNotNull,
-    op_target_table,
 )
 
 type DependencyState = Literal["present", "absent"]
@@ -551,7 +550,7 @@ def order_ops_by_dependencies(
     ready_pool: list[int] = []
     while ts.is_active():
         ready_pool.extend(ts.get_ready())
-        ready_pool.sort(key=lambda i: (op_target_table(op_list[i]) or "", op_list[i].op_kind, i))
+        ready_pool.sort()
         cur_idx = ready_pool.pop(0)
         ordered.append(op_list[cur_idx])
         ts.done(cur_idx)
