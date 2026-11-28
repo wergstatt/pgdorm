@@ -10,6 +10,7 @@ from pgdorm.model import (
     ColBase,
     CtiSubtypeInfo,
     Expr,
+    ExprBase,
     OrderSpec,
     PgValue,
     Table,
@@ -32,7 +33,7 @@ from pgdorm.query._joins import (
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | ResultRow
-type UpdateValue = PgValue | Expr | ColBase
+type UpdateValue = PgValue | ExprBase | ColBase
 
 
 class Executable[RetT]:
@@ -185,6 +186,7 @@ def currval(col: Col[int]) -> int:
 
 
 type ReturningExpr[T: PgValue] = Col[T] | ReturningRef[T]
+type ProjectableExpr[T: PgValue] = Col[T] | Expr[T]
 type ReturningTarget = type[Table] | ColBase | ReturningRefBase
 
 
@@ -241,12 +243,12 @@ _SCALAR_SOURCE = ScalarSource()
 
 
 def _extract_cte_join_col(
-    item: ColBase | Expr, *, side: str, default_qual: str = ""
+    item: ColBase | ExprBase, *, side: str, default_qual: str = ""
 ) -> tuple[str, str]:
     raw: object = item  # typing-boundary: runtime guard for untyped callers
     if isinstance(raw, ColBase):
         return raw.qualifier, raw.name
-    if isinstance(raw, Expr) and raw._col_ref is not None:
+    if isinstance(raw, ExprBase) and raw._col_ref is not None:
         return raw._col_ref[0] or default_qual, raw._col_ref[1]
     raise TypeError(f"Unsupported {side} join column: {item!r}")
 
@@ -256,10 +258,10 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
-    _filter: Expr | None = None
+    _filter: Expr[bool] | None = None
     _group_by: tuple[GroupBySpec, ...] = ()
-    _having: Expr | None = None
-    _qualify: Expr | None = None
+    _having: Expr[bool] | None = None
+    _qualify: Expr[bool] | None = None
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _for_lock: RowLockSpec | None = None
@@ -306,8 +308,8 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
     def join_cte(
         self,
         target: CteTarget,
-        left: ColBase | Expr,
-        right: ColBase | Expr,
+        left: ColBase | ExprBase,
+        right: ColBase | ExprBase,
         *,
         kind: JoinKind = "inner",
     ) -> Select[RetT]:
@@ -329,27 +331,32 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
         return replace(self, _joins=(*self._joins, spec))
 
     @overload
-    def columns[T1: PgValue](self, c1: Col[T1], /) -> Select[tuple[T1]]: ...
+    def columns[T1: PgValue](self, c1: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
 
     @overload
     def columns[T1: PgValue, T2: PgValue](
-        self, c1: Col[T1], c2: Col[T2], /
+        self, c1: ProjectableExpr[T1], c2: ProjectableExpr[T2], /
     ) -> Select[tuple[T1, T2]]: ...
 
     @overload
     def columns[T1: PgValue, T2: PgValue, T3: PgValue](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+        self, c1: ProjectableExpr[T1], c2: ProjectableExpr[T2], c3: ProjectableExpr[T3], /
     ) -> Select[tuple[T1, T2, T3]]: ...
 
     @overload
     def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+        self,
+        c1: ProjectableExpr[T1],
+        c2: ProjectableExpr[T2],
+        c3: ProjectableExpr[T3],
+        c4: ProjectableExpr[T4],
+        /,
     ) -> Select[tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def columns(self, *items: ColBase | Expr) -> Select[ResultRow]: ...
+    def columns(self, *items: ColBase | ExprBase) -> Select[ResultRow]: ...
 
-    def columns(self, *items: ColBase | Expr) -> Select[ResultRow]:
+    def columns(self, *items: ColBase | ExprBase) -> Select[ResultRow]:
         if all(isinstance(it, ColBase) for it in items):
             projected = tuple((c.qualifier, c.name) for c in cast(tuple[ColBase, ...], items))
             return cast(
@@ -361,7 +368,7 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
             match it:
                 case ColBase():
                     expr_items.append((it._rust_col(), None))
-                case Expr():
+                case ExprBase():
                     expr_items.append((it._rust, it._alias))
                 case _:
                     assert_never(it)
@@ -370,7 +377,7 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
             replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
         )
 
-    def group_by(self, *items: ColBase | Expr | GroupBySpec) -> Select[RetT]:
+    def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Select[RetT]:
         specs: list[GroupBySpec] = []
         for it in items:
             match it:
@@ -378,17 +385,17 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
                     specs.append(it)
                 case ColBase():
                     specs.append(GroupBySpec(kind="expr", sets=((it._rust_col(),),)))
-                case Expr():
+                case ExprBase():
                     specs.append(GroupBySpec(kind="expr", sets=((it._rust,),)))
                 case _:
                     assert_never(it)
         return replace(self, _group_by=(*self._group_by, *specs))
 
-    def having(self, predicate: Expr) -> Select[RetT]:
+    def having(self, predicate: Expr[bool]) -> Select[RetT]:
         combined = predicate if self._having is None else (self._having & predicate)
         return replace(self, _having=combined)
 
-    def qualify(self, predicate: Expr) -> Select[RetT]:
+    def qualify(self, predicate: Expr[bool]) -> Select[RetT]:
         combined = predicate if self._qualify is None else (self._qualify & predicate)
         return replace(self, _qualify=combined)
 
@@ -447,7 +454,7 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
             raise ValueError("allow_seq_scan requires a non-empty reason")
         return replace(self, _allow_seq_scan_reason=reason)
 
-    def where(self, predicate: Expr) -> Select[RetT]:
+    def where(self, predicate: Expr[bool]) -> Select[RetT]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 
@@ -494,14 +501,22 @@ def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
     )
 
 
-def select_expr(first: Expr | ColBase, *rest: Expr | ColBase) -> Select[ResultRow]:
+@overload
+def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
+
+
+@overload
+def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
+
+
+def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
     expr_items: list[tuple[RustExpr, str | None]] = []
     for it in (first, *rest):
         match it:
             case ColBase():
                 expr_items.append((it._rust_col(), None))
-            case Expr():
+            case ExprBase():
                 expr_items.append((it._rust, it._alias))
             case _:
                 assert_never(it)

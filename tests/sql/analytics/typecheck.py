@@ -11,7 +11,7 @@ def _check_analytics_types() -> None:
     assert_type(mgr.name, pg.Col[str])
 
     rn = pg.row_number().over(partition_by=[Sale.region], order_by=[Sale.amount.desc()]).alias("rn")
-    assert_type(rn, pg.Expr)
+    assert_type(rn, pg.Expr[int])
 
     q = (
         pg.select(Sale)
@@ -21,7 +21,7 @@ def _check_analytics_types() -> None:
         .qualify(rn <= 3)
         .for_update(skip_locked=True)
     )
-    assert_type(q, pg.Select[pg.ResultRow])
+    assert_type(q, pg.Select[tuple[str, Decimal | None, int]])
 
     ks = pg.tuple_(Sale.region, Sale.amount) > ("eu", Decimal("10.00"))
-    assert_type(ks, pg.Expr)
+    assert_type(ks, pg.Expr[bool])

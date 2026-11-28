@@ -166,7 +166,7 @@ class LateralJsonb(ReadQuery[ResultRow]):
     _parent_cols: tuple[ColBase, ...]
     _json_fields: tuple[tuple[str, str], ...]
     _alias: str
-    _filter: Expr | None = None
+    _filter: Expr[bool] | None = None
     _order_by: tuple[OrderSpec, ...] = ()
     _child_order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
@@ -178,7 +178,7 @@ class LateralJsonb(ReadQuery[ResultRow]):
             raise ValueError("unfiltered requires a non-empty reason")
         return replace(self, _unfiltered_reason=reason)
 
-    def where(self, predicate: Expr) -> LateralJsonb:
+    def where(self, predicate: Expr[bool]) -> LateralJsonb:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 
@@ -239,14 +239,14 @@ class NestedRecords[ParentT: Table, ChildT: Table](ReadQuery[tuple[ParentT, list
     _parent_key: ColBase
     _child_fk: ColBase
     _alias: str = "children"
-    _filter: Expr | None = None
+    _filter: Expr[bool] | None = None
     _order_by: tuple[OrderSpec, ...] = ()
     _child_order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
     _unfiltered_reason: str | None = None
 
-    def where(self, predicate: Expr) -> NestedRecords[ParentT, ChildT]:
+    def where(self, predicate: Expr[bool]) -> NestedRecords[ParentT, ChildT]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 

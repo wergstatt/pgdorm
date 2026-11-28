@@ -13,7 +13,7 @@ def verify_col_and_instance_types() -> None:
     assert_type(Post.author_id, pg.Col[int])
 
     pred = (User.email == "alice@example.com") & User.bio.is_null() & Post.post_id.in_any([1, 2])
-    assert_type(pred, pg.Expr)
+    assert_type(pred, pg.Expr[bool])
 
     u = User(external_id=uuid4(), email="alice@example.com", display_name="Alice")
     assert_type(u.user_id, int)

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import overload
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.model import ParamRef, PgValue
+from pgdorm.model import PgValue, UntypedParamRef
 from pgdorm.query._compile import HydrationTarget, compile_statement, hydration_target
 from pgdorm.query._select import Executable, ReadQuery
 
@@ -115,7 +115,7 @@ def prepare[RetT](
     else:
         sig = inspect.signature(stmt_or_fn)
         declared = []
-        refs: list[ParamRef] = []
+        refs: list[UntypedParamRef] = []
         for p in sig.parameters.values():
             if p.kind in (
                 inspect.Parameter.VAR_POSITIONAL,
@@ -123,7 +123,7 @@ def prepare[RetT](
             ):
                 raise TypeError("pg.prepare(fn) does not support *args or **kwargs parameters")
             declared.append(p.name)
-            refs.append(ParamRef(name=p.name))
+            refs.append(UntypedParamRef(name=p.name))
         stmt = stmt_or_fn(*refs)
 
     base = compile_statement(stmt, search_path=None)
