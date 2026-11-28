@@ -240,6 +240,50 @@ class Trace:
         return "\n".join(lines)
 
 
+def _norm_plan_text(text: str) -> str:
+    return _UUID_RE.sub("<UUID>", _EPHEMERAL_SCHEMA_RE.sub("", text))
+
+
+def _format_plan_header(node: PlanNode, depth: int) -> str:
+    header = node.node_type
+    if node.operation is not None:
+        header += f" ({node.operation})"
+    elif node.join_type is not None:
+        header += f" ({node.join_type})"
+    if node.index_name is not None:
+        header += f" using {node.index_name}"
+    if node.relation_name is not None:
+        header += f" on {node.relation_name}"
+    if node.scan_direction and node.scan_direction != "Forward":
+        header += f" [{node.scan_direction}]"
+    if node.parent_relationship and depth > 0:
+        header = f"[{node.parent_relationship}] {header}"
+    return header
+
+
+def _render_plan_node(node: PlanNode, depth: int) -> list[str]:
+    pad = "  " * depth
+    prefix = "-> " if depth > 0 else ""
+    lines = [f"{pad}{prefix}{_format_plan_header(node, depth)}"]
+    detail_pad = "  " * (depth + 1) + ("   " if depth > 0 else "")
+    if node.sort_key:
+        keys = ", ".join(_norm_plan_text(k) for k in node.sort_key)
+        lines.append(f"{detail_pad}sort_key: [{keys}]")
+    for val, label in (
+        (node.index_cond, "index_cond"),
+        (node.recheck_cond, "recheck_cond"),
+        (node.hash_cond, "hash_cond"),
+        (node.merge_cond, "merge_cond"),
+        (node.join_filter, "join_filter"),
+        (node.filter, "filter"),
+    ):
+        if val is not None:
+            lines.append(f"{detail_pad}{label}: {_norm_plan_text(val)}")
+    for child in node.plans:
+        lines.extend(_render_plan_node(child, depth + 1))
+    return lines
+
+
 class ExplainPlan:
     __slots__ = ("raw_json", "root", "sql")
 
@@ -301,46 +345,4 @@ class ExplainPlan:
 
     def format_structure(self) -> str:
         """Render a deterministic, cost-free structural plan tree for snapshot testing."""
-
-        def _norm(text: str) -> str:
-            text = _EPHEMERAL_SCHEMA_RE.sub("", text)
-            return _UUID_RE.sub("<UUID>", text)
-
-        def _render(node: PlanNode, depth: int) -> list[str]:
-            pad = "  " * depth
-            prefix = "-> " if depth > 0 else ""
-            header = node.node_type
-            if node.operation is not None:
-                header += f" ({node.operation})"
-            elif node.join_type is not None:
-                header += f" ({node.join_type})"
-            if node.index_name is not None:
-                header += f" using {node.index_name}"
-            if node.relation_name is not None:
-                header += f" on {node.relation_name}"
-            if node.scan_direction and node.scan_direction != "Forward":
-                header += f" [{node.scan_direction}]"
-            if node.parent_relationship and depth > 0:
-                header = f"[{node.parent_relationship}] {header}"
-
-            lines = [f"{pad}{prefix}{header}"]
-            detail_pad = "  " * (depth + 1) + ("   " if depth > 0 else "")
-            if node.sort_key:
-                keys = ", ".join(_norm(k) for k in node.sort_key)
-                lines.append(f"{detail_pad}sort_key: [{keys}]")
-            for val, label in (
-                (node.index_cond, "index_cond"),
-                (node.recheck_cond, "recheck_cond"),
-                (node.hash_cond, "hash_cond"),
-                (node.merge_cond, "merge_cond"),
-                (node.join_filter, "join_filter"),
-                (node.filter, "filter"),
-            ):
-                if val is not None:
-                    lines.append(f"{detail_pad}{label}: {_norm(val)}")
-
-            for child in node.plans:
-                lines.extend(_render(child, depth + 1))
-            return lines
-
-        return "\n".join(_render(self.root, 0))
+        return "\n".join(_render_plan_node(self.root, 0))
