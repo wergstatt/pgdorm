@@ -138,39 +138,38 @@ async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
     assert eng_projects[0]["k58"] == "PG18 Wire"
 
     # 5. 1-RTT pipelined SplitQuery under REPEATABLE READ (2 RTTs for parent + 2 child tables!)
+    projects_rel = pg.SplitRelation(
+        name="projects",
+        child_table=Project,
+        child_fk=Project.org_node_id,
+        parent_key=OrgNode.org_node_id,
+        order_by=(Project.project_id.asc(),),
+    )
+    budgets_rel = pg.SplitRelation(
+        name="budgets",
+        child_table=BudgetItem,
+        child_fk=BudgetItem.org_node_id,
+        parent_key=OrgNode.org_node_id,
+        order_by=(BudgetItem.budget_item_id.asc(),),
+    )
     async with pg_db.trace() as tr_split:
         split = await pg_db.split_load(
             pg.select(OrgNode)
             .where(OrgNode.parent_id == root.org_node_id)
             .order_by(OrgNode.org_node_id.asc())
             .tag("sql.split_parents"),
-            relations=(
-                pg.SplitRelation(
-                    name="projects",
-                    child_table=Project,
-                    child_fk=Project.org_node_id,
-                    parent_key=OrgNode.org_node_id,
-                    order_by=(Project.project_id.asc(),),
-                ),
-                pg.SplitRelation(
-                    name="budgets",
-                    child_table=BudgetItem,
-                    child_fk=BudgetItem.org_node_id,
-                    parent_key=OrgNode.org_node_id,
-                    order_by=(BudgetItem.budget_item_id.asc(),),
-                ),
-            ),
+            relations=(projects_rel, budgets_rel),
             dedup=True,
         )
     # Wave 1: BEGIN REPEATABLE READ READ ONLY + parent SELECT (1 RTT)
     # Wave 2: BOTH child `= ANY($1)` SELECTs + COMMIT fused in 1 RTT => 2 RTTs total!
     assert tr_split.rtts == 2
     assert [p.name for p in split.parents] == ["Engineering", "Sales"]
-    assert [pr.title for pr in split.for_parent("projects", eng.org_node_id)] == [
+    assert [pr.title for pr in split.for_parent(projects_rel, eng.org_node_id)] == [
         "PG18 Wire",
         "Arrow Stream",
     ]
-    assert [b.label for b in split.for_parent("budgets", sales.org_node_id)] == [
+    assert [b.label for b in split.for_parent(budgets_rel, sales.org_node_id)] == [
         "Events",
         "Travel",
     ]
@@ -302,7 +301,6 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
         pg.select(OrgNode).where(OrgNode.org_node_id == eng.org_node_id),
         relations=(alpha_rel,),
     )
-    assert [p.title for p in filtered_split.for_parent("alpha_only", eng.org_node_id)] == ["Alpha"]
     assert [p.title for p in filtered_split.for_parent(alpha_rel, eng.org_node_id)] == ["Alpha"]
 
     # QueryTrace.format_report() + ExplainPlan inspection helpers
@@ -338,45 +336,36 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     await pg_db.execute(
         pg.insert(NoPkNote).values(NoPkNote(org_node_id=eng.org_node_id, body="hi"))
     )
+    notes_rel = pg.SplitRelation(
+        name="notes",
+        child_table=NoPkNote,
+        child_fk=NoPkNote.org_node_id,
+        parent_key=OrgNode.org_node_id,
+    )
     no_pk_split = await pg_db.split_load(
         pg.select(OrgNode).where(OrgNode.org_node_id == eng.org_node_id),
-        relations=(
-            pg.SplitRelation(
-                name="notes",
-                child_table=NoPkNote,
-                child_fk=NoPkNote.org_node_id,
-                parent_key=OrgNode.org_node_id,
-            ),
-        ),
+        relations=(notes_rel,),
         dedup=True,
     )
-    assert [n.body for n in no_pk_split.for_parent("notes", eng.org_node_id)] == ["hi"]
+    assert [n.body for n in no_pk_split.for_parent(notes_rel, eng.org_node_id)] == ["hi"]
 
+    proj_rel = pg.SplitRelation(
+        name="projects",
+        child_table=Project,
+        child_fk=Project.org_node_id,
+        parent_key=OrgNode.org_node_id,
+    )
     no_dedup_split = await pg_db.split_load(
         pg.select(OrgNode).where(OrgNode.org_node_id == eng.org_node_id),
-        relations=(
-            pg.SplitRelation(
-                name="projects",
-                child_table=Project,
-                child_fk=Project.org_node_id,
-                parent_key=OrgNode.org_node_id,
-            ),
-        ),
+        relations=(proj_rel,),
         dedup=False,
     )
-    assert len(no_dedup_split.for_parent("projects", eng.org_node_id)) == 2
+    assert len(no_dedup_split.for_parent(proj_rel, eng.org_node_id)) == 2
 
     # SplitQuery empty parents short-circuits cleanly (1 RTT, no child wave needed!)
     empty_split = await pg_db.split_load(
         pg.select(OrgNode).where(OrgNode.name == "NoSuchOrg"),
-        relations=(
-            pg.SplitRelation(
-                name="projects",
-                child_table=Project,
-                child_fk=Project.org_node_id,
-                parent_key=OrgNode.org_node_id,
-            ),
-        ),
+        relations=(proj_rel,),
     )
     assert empty_split.parents == ()
-    assert empty_split.for_parent("projects", eng.org_node_id) == []
+    assert empty_split.for_parent(proj_rel, eng.org_node_id) == []

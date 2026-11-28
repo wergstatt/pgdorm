@@ -37,6 +37,6 @@ Each script drops and recreates only its own `ex_<slug>` schema and includes inl
 | `162` | [`162_inheritance_payments_tasks.py`](./162_inheritance_payments_tasks.py) | [Act II · Ch. 7 — Payments (STI) & Staff Tasks (CTI)](../docs/story/07_inheritance_payments_tasks.md) | Single-table inheritance (Payment STI) and class-table inheritance (Task CTI) with TypeTables. |
 | `169` | [`169_analytics_revenue_report.py`](./169_analytics_revenue_report.py) | [Act III · Ch. 11 — Revenue Analytics (FILTER, ROLLUP & QUALIFY)](../docs/story/11_analytics_revenue_report.md) | Revenue analytics with FILTER, ROLLUP/GROUPING, CASE, window frames, and QUALIFY. |
 | `171` | [`171_temporal_bookings.py`](./171_temporal_bookings.py) | [Act II · Ch. 6 — No Double Bookings (WITHOUT OVERLAPS)](../docs/story/06_temporal_bookings.md) | PG 18 WITHOUT OVERLAPS temporal keys preventing double bookings and overlapping seasonal rates. |
-| `208` | [`208_joins_and_folios.py`](./208_joins_and_folios.py) | [Act II · Ch. 5 — Herd Bookings, Links & 2-RTT Folios](../docs/story/05_joins_and_folios.md) | Auto JOIN USING, role-named ON joins, JoinLintError, M2M links, and 2-RTT split_load folios. |
+| `207` | [`207_joins_and_folios.py`](./207_joins_and_folios.py) | [Act II · Ch. 5 — Herd Bookings, Links & 2-RTT Folios](../docs/story/05_joins_and_folios.md) | Auto JOIN USING, role-named ON joins, JoinLintError, M2M links, and 2-RTT split_load folios. |
 
 > Keep line-count prefixes and this index synced after edits with `uv run --no-sync python examples/_tools.py sync-names`.

@@ -78,7 +78,13 @@ from pgdorm.query._dml import (
 )
 from pgdorm.query._joins import CteTarget, JoinKind, JoinLintError
 from pgdorm.query._merge import Merge, UnsafeDmlError, merge
-from pgdorm.query._prepare import BoundQuery, PreparedQuery, prepare
+from pgdorm.query._prepare import (
+    BoundQuery,
+    PreparedQuery,
+    ReadBoundQuery,
+    ReadPreparedQuery,
+    prepare,
+)
 from pgdorm.query._select import (
     CurrvalRef,
     Executable,
@@ -123,6 +129,8 @@ __all__ = [
     "PoolMode",
     "PreparedQuery",
     "QueryRow",
+    "ReadBoundQuery",
+    "ReadPreparedQuery",
     "ReadQuery",
     "ResultRow",
     "Returning",
