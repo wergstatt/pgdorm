@@ -26,18 +26,19 @@ from pgdorm.query._agg import (
 )
 from pgdorm.query._compile import (
     CompiledQuery,
+    compile,
+    compile_stage_batch,
+    compile_statement,
+    hydration_target,
+)
+from pgdorm.query._compile_select import (
     CopyOnError,
     PoolMode,
-    UnsafeDmlError,
-    compile,
     compile_copy_from,
     compile_copy_to,
     compile_create_partition,
-    compile_stage_batch,
-    compile_statement,
     compile_type_table_seed,
     exists,
-    hydration_target,
     in_subquery,
     not_exists,
     not_in_subquery,
@@ -60,33 +61,34 @@ from pgdorm.query._compose import (
     union_all,
     with_,
 )
-from pgdorm.query._joins import CteTarget, JoinKind, JoinLintError
-from pgdorm.query._prepare import BoundQuery, PreparedQuery, prepare
-from pgdorm.query._statements import (
-    CurrvalRef,
+from pgdorm.query._dml import (
     Delete,
     Insert,
     InsertMany,
     InsertSubtype,
-    LockMode,
-    Merge,
-    ReturningRef,
-    Select,
     Statement,
     Update,
-    currval,
     delete,
     insert,
     insert_many,
     insert_subtype,
-    merge,
+    update,
+)
+from pgdorm.query._joins import CteTarget, JoinKind, JoinLintError
+from pgdorm.query._merge import Merge, UnsafeDmlError, merge
+from pgdorm.query._prepare import BoundQuery, PreparedQuery, prepare
+from pgdorm.query._select import (
+    CurrvalRef,
+    LockMode,
+    ReturningRef,
+    Select,
+    currval,
     merge_action,
     new,
     old,
     quote_ident,
     select,
     select_expr,
-    update,
 )
 
 __all__ = [

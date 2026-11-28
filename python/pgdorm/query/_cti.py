@@ -1,7 +1,8 @@
 from typing import Any
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.query._statements import CurrvalRef, Insert, InsertSubtype
+from pgdorm.query._dml import Insert, InsertSubtype
+from pgdorm.query._select import CurrvalRef
 from pgdorm.schema import UNSET, CtiSubtypeInfo, Table
 
 

@@ -1,0 +1,506 @@
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from datetime import timedelta
+from typing import Any, Literal, Self, assert_never, cast, overload
+
+from pgdorm.query._agg import GroupBySpec, RowLockWait
+from pgdorm.query._joins import (
+    CteSource,
+    CteTarget,
+    FromSource,
+    JoinKind,
+    JoinSpec,
+    OnJoin,
+    ScalarSource,
+    TableSource,
+    UsingJoin,
+    resolve_join,
+)
+from pgdorm.schema import (
+    Col,
+    CtiSubtypeInfo,
+    Expr,
+    OrderSpec,
+    Table,
+    TableRef,
+)
+
+LockMode = Literal["update", "no_key_update", "share", "key_share"]
+
+
+def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
+    secs = timeout.total_seconds() if isinstance(timeout, timedelta) else float(timeout)
+    if not math.isfinite(secs) or secs <= 0:
+        raise ValueError(f"statement timeout must be a positive finite duration, got {timeout!r}")
+    return max(1, round(secs * 1000))
+
+
+class _TimeoutMixin:
+    __slots__ = ()
+
+    def timeout(self, duration: float | int | timedelta) -> Self:
+        """Apply a per-statement PostgreSQL `statement_timeout` fused at 0 extra RTT."""
+        return cast(Self, replace(cast(Any, self), _timeout_ms=_parse_timeout_ms(duration)))
+
+
+class _FilterableMixin(_TimeoutMixin):
+    __slots__ = ()
+
+    def unfiltered(self, *, reason: str) -> Self:
+        """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
+        if not reason.strip():
+            raise ValueError("unfiltered requires a non-empty reason")
+        return cast(Self, replace(cast(Any, self), _unfiltered_reason=reason))
+
+
+def quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReturningRef:
+    kind: Literal["col", "old", "new", "merge_action"]
+    column: str
+
+
+def old(col: Col[Any]) -> ReturningRef:
+    return ReturningRef(kind="old", column=col.name)
+
+
+def new(col: Col[Any]) -> ReturningRef:
+    return ReturningRef(kind="new", column=col.name)
+
+
+def merge_action() -> ReturningRef:
+    return ReturningRef(kind="merge_action", column="")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CurrvalRef:
+    table: TableRef
+    column: str
+
+
+def currval(col: Col[int]) -> int:
+    return cast(int, CurrvalRef(table=col.owner, column=col.name))
+
+
+def normalize_returning(
+    table: type[Table],
+    targets: tuple[Any, ...],
+) -> tuple[bool, tuple[ReturningRef, ...]]:
+    if len(targets) == 1 and targets[0] is table:
+        cols = [ReturningRef(kind="col", column=name) for name in table.__pg_column_order__]
+        if table.__pg_optimistic_lock__:
+            cols.append(ReturningRef(kind="col", column="xmin"))
+        return True, tuple(cols)
+
+    refs: list[ReturningRef] = []
+    for item in targets:
+        match item:
+            case ReturningRef():
+                refs.append(item)
+            case Col():
+                refs.append(ReturningRef(kind="col", column=item.name))
+            case _:
+                raise TypeError(f"Invalid RETURNING target: {item!r}")
+    return False, tuple(refs)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RowLockSpec:
+    mode: LockMode
+    of_tables: tuple[str, ...] = ()
+    wait: RowLockWait = "wait"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AllTableCols:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SelectedCols:
+    cols: tuple[tuple[str | None, str], ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SelectedExprs:
+    exprs: tuple[tuple[Any, str | None], ...]
+
+
+type Projection = AllTableCols | SelectedCols | SelectedExprs
+
+_ALL_TABLE_COLS = AllTableCols()
+_SCALAR_SOURCE = ScalarSource()
+
+
+def _extract_cte_join_col(
+    item: Col[Any] | Expr, *, side: str, default_qual: str = ""
+) -> tuple[str, str]:
+    if isinstance(item, Col):
+        return item.qualifier, item.name
+    if isinstance(item, Expr) and item._col_ref is not None:
+        return item._col_ref[0] or default_qual, item._col_ref[1]
+    raise TypeError(f"Unsupported {side} join column: {item!r}")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Select[RetT](_FilterableMixin):
+    _source: FromSource
+    _projection: Projection = _ALL_TABLE_COLS
+    _joins: tuple[JoinSpec, ...] = ()
+    _filter: Expr | None = None
+    _group_by: tuple[GroupBySpec, ...] = ()
+    _having: Expr | None = None
+    _qualify: Expr | None = None
+    _order_by: tuple[OrderSpec, ...] = ()
+    _limit: int | None = None
+    _for_lock: RowLockSpec | None = None
+    _tag: str | None = None
+    _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
+    _allow_seq_scan_reason: str | None = None
+
+    def join(
+        self,
+        target: type[Table],
+        *,
+        kind: JoinKind = "inner",
+        via: Col[Any] | tuple[Col[Any], ...] | None = None,
+        require_using: bool = False,
+    ) -> Select[RetT]:
+        if getattr(target, "__pg_is_cte__", False):
+            raise TypeError(
+                "Select.join(...) only joins schema Tables along declared foreign keys; "
+                "use .join_cte(cte, left_col, right_col) for CTE targets."
+            )
+        if not isinstance(self._source, TableSource):
+            raise TypeError("Cannot join a Table onto a table-less or CTE-rooted Select")
+        root_tbl = (
+            self._source.table
+            if self._source.alias is None
+            else self._source.table.alias(self._source.alias)
+        )
+        existing = (
+            root_tbl,
+            *(
+                j.target.table if j.target.alias is None else j.target.table.alias(j.target.alias)
+                for j in self._joins
+                if isinstance(j.target, TableSource)
+            ),
+        )
+        spec = resolve_join(
+            existing,
+            target,
+            kind=kind,
+            via=via,
+            require_using=require_using,
+        )
+        return replace(self, _joins=(*self._joins, spec))
+
+    def join_cte(
+        self,
+        target: CteTarget,
+        left: Col[Any] | Expr,
+        right: Col[Any] | Expr,
+        *,
+        kind: JoinKind = "inner",
+    ) -> Select[RetT]:
+        """Join a transient `Cte` or recursive `CteRef` (which has no schema FKs)."""
+        if not getattr(target, "__pg_is_cte__", False):
+            raise TypeError(
+                "Select.join_cte(...) only accepts a Cte or CteRef target; "
+                "use .join(Table) for foreign-key table joins."
+            )
+        left_qual, left_name = _extract_cte_join_col(left, side="left")
+        right_qual, right_name = _extract_cte_join_col(
+            right, side="right", default_qual=target.name
+        )
+        spec = JoinSpec(
+            kind=kind,
+            target=CteSource(name=target.name),
+            predicate=OnJoin(pairs=((left_qual, left_name, right_qual, right_name),)),
+        )
+        return replace(self, _joins=(*self._joins, spec))
+
+    @overload
+    def columns[T1](self, c1: Col[T1], /) -> Select[tuple[T1]]: ...
+
+    @overload
+    def columns[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
+
+    @overload
+    def columns[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Select[tuple[T1, T2, T3]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Select[tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]: ...
+
+    def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]:
+        if all(isinstance(it, Col) for it in items):
+            projected = tuple((c.qualifier, c.name) for c in cast(tuple[Col[Any], ...], items))
+            return cast(
+                Select[tuple[Any, ...]],
+                replace(self, _projection=SelectedCols(cols=projected)),
+            )
+        expr_items: list[tuple[Any, str | None]] = []
+        for it in items:
+            match it:
+                case Col():
+                    expr_items.append((it._rust_col(), None))
+                case Expr():
+                    expr_items.append((it._rust, it._alias))
+                case _:
+                    assert_never(it)
+        return cast(
+            Select[tuple[Any, ...]],
+            replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
+        )
+
+    def group_by(self, *items: Col[Any] | Expr | GroupBySpec) -> Select[RetT]:
+        specs: list[GroupBySpec] = []
+        for it in items:
+            match it:
+                case GroupBySpec():
+                    specs.append(it)
+                case Col():
+                    specs.append(GroupBySpec(kind="expr", sets=((it._rust_col(),),)))
+                case Expr():
+                    specs.append(GroupBySpec(kind="expr", sets=((it._rust,),)))
+                case _:
+                    assert_never(it)
+        return replace(self, _group_by=(*self._group_by, *specs))
+
+    def having(self, predicate: Expr) -> Select[RetT]:
+        combined = predicate if self._having is None else (self._having & predicate)
+        return replace(self, _having=combined)
+
+    def qualify(self, predicate: Expr) -> Select[RetT]:
+        combined = predicate if self._qualify is None else (self._qualify & predicate)
+        return replace(self, _qualify=combined)
+
+    def _with_lock(
+        self,
+        mode: LockMode,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        if nowait and skip_locked:
+            raise ValueError("Cannot combine nowait=True and skip_locked=True")
+        wait: RowLockWait = "nowait" if nowait else ("skip_locked" if skip_locked else "wait")
+        of_names = tuple(getattr(t, "__pg_alias__", None) or t.__pg_table__ for t in of)
+        return replace(self, _for_lock=RowLockSpec(mode=mode, of_tables=of_names, wait=wait))
+
+    def for_update(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("update", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_no_key_update(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("no_key_update", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_share(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("share", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def for_key_share(
+        self,
+        *,
+        of: Sequence[type[Table]] = (),
+        nowait: bool = False,
+        skip_locked: bool = False,
+    ) -> Select[RetT]:
+        return self._with_lock("key_share", of=of, nowait=nowait, skip_locked=skip_locked)
+
+    def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
+        if not reason.strip():
+            raise ValueError("allow_seq_scan requires a non-empty reason")
+        return replace(self, _allow_seq_scan_reason=reason)
+
+    def where(self, predicate: Expr) -> Select[RetT]:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    def order_by(self, *specs: OrderSpec) -> Select[RetT]:
+        return replace(self, _order_by=(*self._order_by, *specs))
+
+    def limit(self, n: int) -> Select[RetT]:
+        return replace(self, _limit=n)
+
+    def tag(self, op_name: str) -> Select[RetT]:
+        return replace(self, _tag=op_name)
+
+
+@overload
+def select[T: Table](table: type[T]) -> Select[T]: ...
+
+
+@overload
+def select(table: CteTarget) -> Select[tuple[Any, ...]]: ...
+
+
+def select(table: type[Table] | CteTarget) -> Select[Any]:
+    if getattr(table, "__pg_is_cte__", False):
+        cte_target = cast(CteTarget, table)
+        return Select(_source=CteSource(name=cte_target.name))
+    table_alias: str | None = getattr(table, "__pg_alias__", None)
+    base_table: type[Table] = cast(type[Table], getattr(table, "__pg_alias_target__", table))
+    joins: list[JoinSpec] = []
+    cur: type[Table] = base_table
+    while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
+        cti_info = cur.__pg_inheritance__
+        joins.append(
+            JoinSpec(
+                kind="inner",
+                target=TableSource(table=cti_info.parent),
+                predicate=UsingJoin(cols=(cti_info.pk_name,)),
+            )
+        )
+        cur = cti_info.parent
+    return Select(
+        _source=TableSource(table=base_table, alias=table_alias),
+        _projection=_ALL_TABLE_COLS,
+        _joins=tuple(joins),
+    )
+
+
+@overload
+def select_expr[T1](c1: Col[T1], /) -> Select[tuple[T1]]: ...
+
+
+@overload
+def select_expr[T1, T2](c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+) -> Select[tuple[T1, T2, T3]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+) -> Select[tuple[T1, T2, T3, T4]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5, T6](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5, T6, T7](
+    c1: Col[T1],
+    c2: Col[T2],
+    c3: Col[T3],
+    c4: Col[T4],
+    c5: Col[T5],
+    c6: Col[T6],
+    c7: Col[T7],
+    /,
+) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5, T6, T7, T8](
+    c1: Col[T1],
+    c2: Col[T2],
+    c3: Col[T3],
+    c4: Col[T4],
+    c5: Col[T5],
+    c6: Col[T6],
+    c7: Col[T7],
+    c8: Col[T8],
+    /,
+) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+
+@overload
+def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]: ...
+
+
+def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
+    """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
+    expr_items: list[tuple[Any, str | None]] = []
+    for it in (first, *rest):
+        match it:
+            case Col():
+                expr_items.append((it._rust_col(), None))
+            case Expr():
+                expr_items.append((it._rust, it._alias))
+            case _:
+                assert_never(it)
+    return Select(
+        _source=_SCALAR_SOURCE,
+        _projection=SelectedExprs(exprs=tuple(expr_items)),
+    )
