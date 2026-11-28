@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from pgdorm.migrate._adoption_runner import plan_adoption
 from pgdorm.migrate._audit_catalog import audit_schema
 from pgdorm.migrate._cli_format import (
     format_audit,
@@ -18,10 +19,12 @@ from pgdorm.migrate._cli_parser import (
     CMD_ENUM,
     build_parser,
     extract_flags,
+    import_adoption_map,
     import_migration_app,
     load_pyproject_config,
     sanitize_argv,
 )
+from pgdorm.migrate._external import render_phased_sql
 from pgdorm.migrate._ledger import (
     cli_audit_log,
     finish_cli_invocation,
@@ -276,6 +279,40 @@ async def _cmd_render(
     )
 
 
+async def _cmd_adopt_plan(
+    pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
+) -> _CmdResult:
+    adoption = import_adoption_map(str(args.adoption))
+    ap = await plan_adoption(
+        pool,
+        app.tables,
+        adoption=adoption,
+        schema=target_schema,
+        version=args.version,
+        name=args.name,
+        online=app.online,
+    )
+    fmt = "json" if args.as_json else str(args.output_format)
+    if fmt == "json":
+        out = json.dumps(ap.to_dict(), indent=2)
+    elif fmt == "sql":
+        out = render_phased_sql(ap)
+    else:
+        parts = [format_plan(ap.plan, as_json=False)]
+        if ap.impact_warnings:
+            parts.append("\nIMPACT WARNINGS (unmanaged objects):")
+            for w in ap.impact_warnings:
+                parts.append(f"  - [{w.object_kind.upper()}] {w.object_name}: {w.detail}")
+        out = "\n".join(parts)
+    summary: JsonObject = {
+        "version": ap.plan.version,
+        "name": ap.plan.name,
+        "step_count": len(ap.plan.steps),
+        "impact_count": len(ap.impact_warnings),
+    }
+    return _CmdResult(output=out, summary=summary)
+
+
 _CmdHandler = Callable[[Pool, MigrationApp, str, argparse.Namespace], Awaitable[_CmdResult]]
 
 _HANDLERS: dict[str, _CmdHandler] = {
@@ -287,6 +324,7 @@ _HANDLERS: dict[str, _CmdHandler] = {
     "baseline": _cmd_baseline,
     "history": _cmd_history,
     "render": _cmd_render,
+    "adopt-plan": _cmd_adopt_plan,
 }
 
 
