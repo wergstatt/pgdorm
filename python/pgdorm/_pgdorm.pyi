@@ -325,6 +325,17 @@ class RustExpr:
         frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None = None,
     ) -> RustExpr: ...
 
+class _CreateTableDdlSpec(TypedDict):
+    schema: str
+    name: str
+    columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]]
+    pk_columns: list[str]
+    uniques: list[tuple[str, list[str]]]
+    temporals: list[tuple[str, list[str], str, bool]]
+    fks: list[tuple[str, list[str], str | None, str, list[str], str | None]]
+    checks: list[tuple[str, str]]
+    partition_by: tuple[str, list[str]] | None
+
 class RustCompiledDdl:
     @property
     def sql(self) -> str: ...
@@ -339,17 +350,7 @@ class RustCompiledDdl:
         schema: str, if_exists: bool = True, cascade: bool = False
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def create_table(
-        schema: str,
-        name: str,
-        columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]],
-        pk_columns: list[str],
-        uniques: list[tuple[str, list[str]]],
-        temporals: list[tuple[str, list[str], str, bool]],
-        fks: list[tuple[str, list[str], str | None, str, list[str], str | None]],
-        checks: list[tuple[str, str]],
-        partition_by: tuple[str, list[str]] | None,
-    ) -> RustCompiledDdl: ...
+    def create_table(spec: _CreateTableDdlSpec) -> RustCompiledDdl: ...
     @staticmethod
     def create_partition(
         schema: str | None,
@@ -717,25 +718,26 @@ class RustSession:
         hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[RustRowStream]: ...
 
+class _ConnectSpec(TypedDict, total=False):
+    dsn: str
+    max_size: int
+    search_path: str | None
+    pool_mode: str
+    prepared_statements: bool
+    prepare_threshold: int
+    acquire_timeout: float | None
+    max_waiting: int | None
+    max_queries: int | None
+    max_lifetime: float | None
+    idle_timeout: float | None
+    test_before_acquire: bool
+    application_name: str | None
+    after_connect: Callable[[RustSession], Awaitable[None]] | None
+    password: str | Callable[[], str | Awaitable[str]] | None
+
 class RustPool:
     @staticmethod
-    def connect(
-        dsn: str,
-        max_size: int = 8,
-        search_path: str | None = None,
-        pool_mode: str = "direct",
-        prepared_statements: bool = True,
-        prepare_threshold: int = 1,
-        acquire_timeout: float | None = 30.0,
-        max_waiting: int | None = None,
-        max_queries: int | None = None,
-        max_lifetime: float | None = None,
-        idle_timeout: float | None = None,
-        test_before_acquire: bool = False,
-        application_name: str | None = None,
-        after_connect: Callable[[RustSession], Awaitable[None]] | None = None,
-        password: str | Callable[[], str | Awaitable[str]] | None = None,
-    ) -> Awaitable[RustPool]: ...
+    def connect(opts: _ConnectSpec) -> Awaitable[RustPool]: ...
     @property
     def server_version(self) -> str: ...
     @property
@@ -777,13 +779,13 @@ class RustPool:
     def copy_to_arrow(
         self,
         copy_sql: str,
-        columns: list[tuple[str, str]],
+        columns: Sequence[tuple[str, RustPgType | str]],
         batch_size: int = 65536,
     ) -> Awaitable[ArrowStream]: ...
     def copy_from_arrow(
         self,
         copy_sql: str,
-        col_types: list[str],
+        col_types: Sequence[RustPgType | str],
         source: _ArrowStreamExportable,
         text_format: bool = False,
         requires_pg19: bool = False,
@@ -827,13 +829,13 @@ class RustTx:
     def copy_to_arrow(
         self,
         copy_sql: str,
-        columns: list[tuple[str, str]],
+        columns: Sequence[tuple[str, RustPgType | str]],
         batch_size: int = 65536,
     ) -> Awaitable[ArrowStream]: ...
     def copy_from_arrow(
         self,
         copy_sql: str,
-        col_types: list[str],
+        col_types: Sequence[RustPgType | str],
         source: _ArrowStreamExportable,
         text_format: bool = False,
         requires_pg19: bool = False,

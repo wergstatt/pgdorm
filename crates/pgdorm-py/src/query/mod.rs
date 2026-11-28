@@ -17,7 +17,7 @@ use pyo3::types::{PyDict, PyList};
 
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
-use crate::schema::parse_table_def;
+use crate::schema::{parse_table_def, PyTableIrSpec};
 
 use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
@@ -390,7 +390,7 @@ impl PyCompiledQuery {
     #[staticmethod]
     #[pyo3(signature = (table_spec, temp_init_key=None))]
     fn compile_temp_ddl(
-        table_spec: &Bound<'_, PyAny>,
+        table_spec: PyTableIrSpec,
         temp_init_key: Option<String>,
     ) -> PyResult<Vec<Self>> {
         let table = parse_table_def(table_spec)?;

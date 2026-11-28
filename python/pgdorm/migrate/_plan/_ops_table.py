@@ -131,18 +131,20 @@ class CreateTable(_BaseOp):
         )
         ddls = [
             RustCompiledDdl.create_table(
-                eff_schema,
-                tbl.name,
-                [col_spec(c) for c in tbl.columns],
-                list(tbl.pk_columns()),
-                [(u.name, list(u.columns)) for u in tbl.unique_constraints],
-                [
-                    (t.name, list(t.columns), t.range_column, t.is_primary_key)
-                    for t in tbl.temporal_constraints
-                ],
-                [fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
-                [(c.name, c.expr_sql) for c in tbl.checks],
-                part,
+                {
+                    "schema": eff_schema,
+                    "name": tbl.name,
+                    "columns": [col_spec(c) for c in tbl.columns],
+                    "pk_columns": list(tbl.pk_columns()),
+                    "uniques": [(u.name, list(u.columns)) for u in tbl.unique_constraints],
+                    "temporals": [
+                        (t.name, list(t.columns), t.range_column, t.is_primary_key)
+                        for t in tbl.temporal_constraints
+                    ],
+                    "fks": [fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
+                    "checks": [(c.name, c.expr_sql) for c in tbl.checks],
+                    "partition_by": part,
+                }
             ),
             *(
                 RustCompiledDdl.create_index(

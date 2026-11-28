@@ -10,6 +10,7 @@ from pgdorm._pgdorm import (
     RustCompiledDdl,
     RustCompiledQuery,
     RustExpr,
+    RustPgType,
     RustPool,
     RustRowStream,
     RustSession,
@@ -193,7 +194,7 @@ class _ReadExecutor:
         return await self._rust.execute_arrow(compiled)
 
     async def _run_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, str]], *, batch_size: int
+        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
     ) -> ArrowStream:
         return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 

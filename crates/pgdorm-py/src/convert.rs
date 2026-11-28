@@ -131,6 +131,18 @@ pub fn extract_pg_type(obj: &Bound<'_, PyAny>) -> PyResult<PgType> {
     parse_pg_type(s)
 }
 
+/// `FromPyObject` wrapper accepting either a pre-resolved `RustPgType` or a canonical `str` spec.
+#[derive(Debug, Clone)]
+pub struct PyPgTypeArg(pub PgType);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for PyPgTypeArg {
+    type Error = PyErr;
+
+    fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        Ok(Self(extract_pg_type(&obj)?))
+    }
+}
+
 /// Parse a canonical type descriptor string passed from Python's table registration.
 pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
     if let Some(inner) = spec.strip_suffix("[]") {
@@ -213,6 +225,21 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
     }
 }
 
+fn delta_to_micros(delta: &Bound<'_, PyAny>) -> PyResult<i64> {
+    let days: i64 = delta.getattr("days")?.extract()?;
+    let secs: i64 = delta.getattr("seconds")?.extract()?;
+    let micros: i64 = delta.getattr("microseconds")?.extract()?;
+    Ok((days * 86_400 + secs) * 1_000_000 + micros)
+}
+
+fn opt_range_bound(obj: &Bound<'_, PyAny>, elem_ty: &PgType) -> PyResult<Option<Box<Value>>> {
+    if obj.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some(Box::new(py_to_value(obj, elem_ty)?)))
+    }
+}
+
 /// Convert a Python object into a typed Rust `Value`.
 pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> {
     if obj.is_none() {
@@ -263,27 +290,17 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         }
         PgType::Timestamp => {
             let delta = obj.call_method1("__sub__", (cache.pg_epoch_naive_dt.bind(py),))?;
-            let days: i64 = delta.getattr("days")?.extract()?;
-            let secs: i64 = delta.getattr("seconds")?.extract()?;
-            let micros: i64 = delta.getattr("microseconds")?.extract()?;
-            Ok(Value::TimestampMicros(
-                (days * 86_400 + secs) * 1_000_000 + micros,
-            ))
+            Ok(Value::TimestampMicros(delta_to_micros(&delta)?))
         }
         PgType::Timestamptz => {
-            let tzinfo = obj.getattr("tzinfo")?;
-            if tzinfo.is_none() {
+            if obj.getattr("tzinfo")?.is_none() {
                 return Err(PyTypeError::new_err(
                     "TIMESTAMPTZ requires a timezone-aware datetime",
                 ));
             }
             let utc_dt = obj.call_method1("astimezone", (cache.utc_tz.bind(py),))?;
             let delta = utc_dt.call_method1("__sub__", (cache.pg_epoch_dt.bind(py),))?;
-            let days: i64 = delta.getattr("days")?.extract()?;
-            let secs: i64 = delta.getattr("seconds")?.extract()?;
-            let micros: i64 = delta.getattr("microseconds")?.extract()?;
-            let pg_micros = (days * 86_400 + secs) * 1_000_000 + micros;
-            Ok(Value::TimestamptzMicros(pg_micros))
+            Ok(Value::TimestamptzMicros(delta_to_micros(&delta)?))
         }
         PgType::Interval => {
             let days: i32 = obj.getattr("days")?.extract()?;
@@ -302,13 +319,13 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 .map_err(|e| PyTypeError::new_err(format!("invalid Decimal '{s}': {e}")))?;
             Ok(Value::Numeric(n))
         }
-        PgType::Json => {
+        PgType::Json | PgType::Jsonb => {
             let dumped: String = cache.dump_json.bind(py).call1((obj,))?.extract()?;
-            Ok(Value::Json(dumped))
-        }
-        PgType::Jsonb => {
-            let dumped: String = cache.dump_json.bind(py).call1((obj,))?.extract()?;
-            Ok(Value::Jsonb(dumped))
+            Ok(if matches!(pg_type, PgType::Json) {
+                Value::Json(dumped)
+            } else {
+                Value::Jsonb(dumped)
+            })
         }
         PgType::Inet => {
             let iface = cache.ip_interface_fn.bind(py).call1((obj,))?;
@@ -319,8 +336,7 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
             Ok(Value::Inet { family, bits, addr })
         }
         PgType::Range(sub) => {
-            let empty: bool = obj.getattr("empty")?.extract()?;
-            if empty {
+            if obj.getattr("empty")?.extract::<bool>()? {
                 return Ok(Value::Range(
                     *sub,
                     PgRange {
@@ -333,28 +349,14 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 ));
             }
             let elem_ty = sub.elem_pg_type();
-            let lower_obj = obj.getattr("lower")?;
-            let upper_obj = obj.getattr("upper")?;
-            let lower = if lower_obj.is_none() {
-                None
-            } else {
-                Some(Box::new(py_to_value(&lower_obj, &elem_ty)?))
-            };
-            let upper = if upper_obj.is_none() {
-                None
-            } else {
-                Some(Box::new(py_to_value(&upper_obj, &elem_ty)?))
-            };
-            let lower_inc: bool = obj.getattr("lower_inc")?.extract()?;
-            let upper_inc: bool = obj.getattr("upper_inc")?.extract()?;
             Ok(Value::Range(
                 *sub,
                 PgRange {
                     empty: false,
-                    lower,
-                    upper,
-                    lower_inc,
-                    upper_inc,
+                    lower: opt_range_bound(&obj.getattr("lower")?, &elem_ty)?,
+                    upper: opt_range_bound(&obj.getattr("upper")?, &elem_ty)?,
+                    lower_inc: obj.getattr("lower_inc")?.extract()?,
+                    upper_inc: obj.getattr("upper_inc")?.extract()?,
                 },
             ))
         }
@@ -475,22 +477,16 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
         }
         Value::Range(_, range) => {
             let cache = py_types(py)?;
-            let lower = match range.lower {
-                Some(v) => value_to_py(py, *v)?,
-                None => py.None(),
-            };
-            let upper = match range.upper {
-                Some(v) => value_to_py(py, *v)?,
-                None => py.None(),
+            let bound_to_py = |v: Option<Box<Value>>| -> PyResult<Py<PyAny>> {
+                v.map_or_else(|| Ok(py.None()), |b| value_to_py(py, *b))
             };
             let kwargs = PyDict::new(py);
-            kwargs.set_item("lower", lower)?;
-            kwargs.set_item("upper", upper)?;
+            kwargs.set_item("lower", bound_to_py(range.lower)?)?;
+            kwargs.set_item("upper", bound_to_py(range.upper)?)?;
             kwargs.set_item("lower_inc", range.lower_inc)?;
             kwargs.set_item("upper_inc", range.upper_inc)?;
             kwargs.set_item("empty", range.empty)?;
-            let obj = cache.range_cls.bind(py).call((), Some(&kwargs))?;
-            Ok(obj.unbind())
+            Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind())
         }
         Value::Array(_, items) => {
             let mut py_items = Vec::with_capacity(items.len());

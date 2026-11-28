@@ -11,6 +11,7 @@ from pgdorm._pgdorm import (
     RetryablePgError,
     RustCompiledDdl,
     RustCompiledQuery,
+    RustPgType,
     RustPool,
     RustRowStream,
     RustSession,
@@ -179,21 +180,23 @@ class ReadPool(_ReadExecutor):
             wrapped_hook = _run_after_connect
 
         rust_pool = await RustPool.connect(
-            dsn,
-            max_size=max_size,
-            search_path=search_path,
-            pool_mode=pool_mode,
-            prepared_statements=prepared_statements,
-            prepare_threshold=prepare_threshold,
-            acquire_timeout=acquire_timeout,
-            max_waiting=max_waiting,
-            max_queries=max_queries,
-            max_lifetime=max_lifetime,
-            idle_timeout=idle_timeout,
-            test_before_acquire=test_before_acquire,
-            application_name=application_name,
-            after_connect=wrapped_hook,
-            password=password,
+            {
+                "dsn": dsn,
+                "max_size": max_size,
+                "search_path": search_path,
+                "pool_mode": pool_mode,
+                "prepared_statements": prepared_statements,
+                "prepare_threshold": prepare_threshold,
+                "acquire_timeout": acquire_timeout,
+                "max_waiting": max_waiting,
+                "max_queries": max_queries,
+                "max_lifetime": max_lifetime,
+                "idle_timeout": idle_timeout,
+                "test_before_acquire": test_before_acquire,
+                "application_name": application_name,
+                "after_connect": wrapped_hook,
+                "password": password,
+            }
         )
         pool = cls(rust_pool, search_path=search_path, pool_mode=pool_mode, owns_pool=True)
         if telemetry is not None:
@@ -232,7 +235,7 @@ class ReadPool(_ReadExecutor):
             return await tx._rust.execute_arrow(compiled)
 
     async def _run_copy_to_arrow(
-        self, copy_sql: str, col_specs: list[tuple[str, str]], *, batch_size: int
+        self, copy_sql: str, col_specs: list[tuple[str, RustPgType]], *, batch_size: int
     ) -> ArrowStream:
         if not self._read_only_wrap:
             return await _ReadExecutor._run_copy_to_arrow(
