@@ -32,5 +32,5 @@ All twenty chapters grow cleanly out of one shared model in [`examples/schema.py
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 17 · The Ducks Audit the Dorm](../17_arrow_duckdb_lakehouse.md) | [Chapter 18 · The Booking Desk API →](../18_web_api_and_telemetry.md) |
+| [← Chapter 17 · ETL, Lakehouse & Reverse ETL](../17_arrow_duckdb_lakehouse.md) | [Chapter 18 · The Booking Desk API →](../18_web_api_and_telemetry.md) |
 <!-- /dorm:nav -->

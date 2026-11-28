@@ -1,5 +1,7 @@
 //! Error types for PostgreSQL v3 wire transport, auth, codecs, and server errors.
 
+use std::fmt;
+
 use pgdorm_ir::IrError;
 use thiserror::Error;
 
@@ -11,9 +13,60 @@ pub struct PgError {
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
+    pub schema: Option<String>,
     pub table: Option<String>,
     pub column: Option<String>,
     pub constraint: Option<String>,
+    pub position: Option<u32>,
+    pub context: Option<String>,
+    pub stmt_index: Option<usize>,
+    pub op_tag: Option<String>,
+    pub sql: Option<String>,
+}
+
+impl PgError {
+    fn format_caret_snippet(sql: &str, pos_1based: u32) -> Option<String> {
+        let target = pos_1based.checked_sub(1)? as usize;
+        let mut line_start = 0usize;
+        let mut line_no = 1usize;
+        for (char_idx, (byte_idx, ch)) in sql.char_indices().enumerate() {
+            if char_idx == target {
+                let line_end = sql[line_start..]
+                    .find('\n')
+                    .map_or(sql.len(), |rel| line_start + rel);
+                let line = &sql[line_start..line_end];
+                let col_chars = sql[line_start..byte_idx].chars().count();
+                let spaces = " ".repeat(col_chars);
+                return Some(format!(
+                    "\n  at line {line_no}, column {}:\n    {line}\n    {spaces}^",
+                    col_chars + 1
+                ));
+            }
+            if ch == '\n' {
+                line_start = byte_idx + 1;
+                line_no += 1;
+            }
+        }
+        None
+    }
+}
+
+impl fmt::Display for PgError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PostgreSQL error [{}]: {}", self.sqlstate, self.message)?;
+        match (self.stmt_index, self.op_tag.as_deref()) {
+            (Some(idx), Some(tag)) => write!(f, " (pipeline step {idx}, op:{tag})")?,
+            (Some(idx), None) => write!(f, " (pipeline step {idx})")?,
+            (None, Some(tag)) => write!(f, " (op:{tag})")?,
+            (None, None) => {}
+        }
+        if let (Some(pos), Some(sql)) = (self.position, self.sql.as_deref()) {
+            if let Some(snippet) = Self::format_caret_snippet(sql, pos) {
+                f.write_str(&snippet)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Error)]
@@ -27,7 +80,7 @@ pub enum WireError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("PostgreSQL error [{}]: {}", .0.sqlstate, .0.message)]
+    #[error("{0}")]
     Postgres(Box<PgError>),
 
     #[error("protocol error: {0}")]
@@ -48,6 +101,9 @@ pub enum WireError {
 
     #[error("timed out waiting for a pool connection after {0:?}")]
     AcquireTimeout(std::time::Duration),
+
+    #[error("pool wait queue full ({0} waiters); shed load or increase max_waiting")]
+    TooManyWaiters(usize),
 
     #[error("timed out connecting to PostgreSQL after {0:?}")]
     ConnectTimeout(std::time::Duration),
@@ -71,5 +127,44 @@ impl WireError {
             WireError::Postgres(pg)
                 if pg.sqlstate == "40001" || pg.sqlstate == "40P01"
         )
+    }
+
+    /// Returns true when the failure is a broken transport before any reply arrived.
+    pub fn is_transport_closed(&self) -> bool {
+        match self {
+            WireError::Io(_) => true,
+            WireError::Protocol(m) => m.contains("closed unexpectedly"),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PgError, WireError};
+
+    #[test]
+    fn formats_sql_caret_and_pipeline_context() {
+        let err = WireError::Postgres(Box::new(PgError {
+            sqlstate: "42703".into(),
+            message: "column \"bad\" does not exist".into(),
+            detail: None,
+            hint: None,
+            schema: None,
+            table: None,
+            column: None,
+            constraint: None,
+            position: Some(15),
+            context: None,
+            stmt_index: Some(2),
+            op_tag: Some("orders.load".into()),
+            sql: Some("SELECT id,\n  bad FROM orders".into()),
+        }));
+        let rendered = err.to_string();
+        assert!(rendered.contains("PostgreSQL error [42703]"));
+        assert!(rendered.contains("(pipeline step 2, op:orders.load)"));
+        assert!(rendered.contains("at line 2, column 4:"));
+        assert!(rendered.contains("  bad FROM orders"));
+        assert!(rendered.contains("   ^"));
     }
 }

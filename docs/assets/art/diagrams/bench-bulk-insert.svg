@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="Bulk insert client CPU instructions: pgdorm 643.9M instr; best peer 781.1M instr">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="Bulk insert client CPU instructions: pgdorm 645.5M instr; best peer 783.5M instr">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
@@ -19,31 +19,31 @@
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="58.9" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="85.0" class="b-val">643.9M instr<tspan class="b-sub">  (1/1 SQL shapes, 59.40 ms)</tspan></text>
-<text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="178" y="72" width="59.2" height="18" rx="4" class="b-pgdorm"/>
+<text x="530" y="85.0" class="b-val">645.5M instr<tspan class="b-sub">  (1/1 SQL shapes, 59.77 ms)</tspan></text>
+<text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="71.5" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">781.1M instr<tspan class="b-sub">  (1/5 SQL shapes, 89.49 ms)</tspan></text>
-<text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="178" y="102" width="71.9" height="18" rx="4" class="b-peer"/>
+<text x="530" y="115.0" class="b-val">783.5M instr<tspan class="b-sub">  (1/5 SQL shapes, 90.99 ms)</tspan></text>
+<text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="71.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">783.3M instr<tspan class="b-sub">  (1/5 SQL shapes, 89.32 ms)</tspan></text>
+<rect x="178" y="132" width="72.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">790.0M instr<tspan class="b-sub">  (1/5 SQL shapes, 90.85 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="125.3" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">1.37B instr<tspan class="b-sub">  (1/5 SQL shapes, 138.4 ms)</tspan></text>
+<rect x="178" y="162" width="126.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">1.37B instr<tspan class="b-sub">  (1/5 SQL shapes, 140.0 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="192.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">2.10B instr<tspan class="b-sub">  (5/5 SQL shapes, 162.9 ms)</tspan></text>
+<rect x="178" y="192" width="193.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">2.11B instr<tspan class="b-sub">  (5/5 SQL shapes, 163.9 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="213.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">2.33B instr<tspan class="b-sub">  (5/5 SQL shapes, 199.9 ms)</tspan></text>
+<rect x="178" y="222" width="213.8" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">2.33B instr<tspan class="b-sub">  (5/5 SQL shapes, 199.3 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">3.72B instr<tspan class="b-sub">  (5/5 SQL shapes, 312.6 ms)</tspan></text>
+<text x="530" y="265.0" class="b-val">3.71B instr<tspan class="b-sub">  (5/5 SQL shapes, 312.0 ms)</tspan></text>
 <text x="20" y="306" class="b-s">pgdorm emits 1 UNNEST shape and 1 = ANY($1) shape regardless of batch size.</text>
 </svg>

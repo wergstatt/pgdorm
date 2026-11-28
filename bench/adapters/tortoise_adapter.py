@@ -7,14 +7,24 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
+import duckdb
 import polars as pl
 import tortoise
 from tortoise import Tortoise, fields
+from tortoise.expressions import F
 from tortoise.models import Model
 from tortoise.transactions import in_transaction
 
-from bench.base import MergeDelta, OrmAdapter
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+    reverse_etl_duckdb_sql,
+)
 
 
 class _TEvent(Model):
@@ -68,6 +78,28 @@ class _TFeedItem(Model):
 
     class Meta:
         table = "bench_feed_item"
+
+
+class _TTenantItem(Model):
+    bench_tenant_item_id = fields.BigIntField(primary_key=True)
+    tenant_id = fields.CharField(max_length=64)
+    code = fields.CharField(max_length=64, unique=True)
+    balance = fields.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        table = "bench_tenant_item"
+        indexes = (("tenant_id", "code"),)
+
+
+class _TSkuSummary(Model):
+    bench_sku_summary_id = fields.BigIntField(primary_key=True)
+    bucket_key = fields.CharField(max_length=64, unique=True)
+    event_count = fields.IntField()
+    total_amount = fields.DecimalField(max_digits=14, decimal_places=2)
+    avg_amount = fields.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        table = "bench_sku_summary"
 
 
 def _json_default(obj: Any) -> str:
@@ -126,6 +158,17 @@ class TortoiseAdapter(OrmAdapter):
             f'SET search_path TO "{self._schema}";'
         )
         await Tortoise.generate_schemas()
+        await conn.execute_script(
+            f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}; '
+            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
+            f"TO {RLS_ROLE}; "
+            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}; '
+            f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY; '
+            f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY; '
+            f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
+            "USING (tenant_id = current_setting('app.tenant_id', true)) "
+            "WITH CHECK (tenant_id = current_setting('app.tenant_id', true));"
+        )
 
     async def close(self) -> None:
         await Tortoise.close_connections()
@@ -277,3 +320,92 @@ class TortoiseAdapter(OrmAdapter):
                 await _TFeedItem.bulk_create(to_insert, batch_size=1000)
 
         return deltas
+
+    async def clear_tenant_items(self) -> None:
+        await _TTenantItem.all().delete()
+
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
+        objs = [_TTenantItem(tenant_id=r.tenant_id, code=r.code, balance=r.balance) for r in rows]
+        async with in_transaction():
+            await _TTenantItem.bulk_create(objs)
+
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]:
+        async with in_transaction() as conn:
+            await conn.execute_query(
+                "SELECT set_config('role', $1, true), set_config('app.tenant_id', $2, true)",
+                [RLS_ROLE, tenant_id],
+            )
+            rows = await _TTenantItem.all().using_db(conn).order_by("bench_tenant_item_id")
+            await (
+                _TTenantItem.filter(code=target_code)
+                .using_db(conn)
+                .update(balance=F("balance") + delta)
+            )
+            updated = await _TTenantItem.get(code=target_code).using_db(conn)
+        return len(rows), Decimal(updated.balance)
+
+    async def nested_json_bookings(self) -> bytes:
+        bookings = await _TBooking.all().prefetch_related("charges").order_by("bench_booking_id")
+        payload = [
+            {
+                "bench_booking_id": b.bench_booking_id,
+                "reference_code": b.reference_code,
+                "guest_name": b.guest_name,
+                "nights": b.nights,
+                "total_eur": b.total_eur,
+                "charges": [
+                    {
+                        "bench_charge_id": c.bench_charge_id,
+                        "description": c.description,
+                        "quantity": c.quantity,
+                        "unit_price": c.unit_price,
+                    }
+                    for c in b.charges
+                ],
+            }
+            for b in bookings
+        ]
+        return json.dumps(payload, default=_json_default).encode("utf-8")
+
+    async def clear_summaries(self) -> None:
+        await _TSkuSummary.all().delete()
+
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
+        objs = [
+            _TSkuSummary(
+                bucket_key=r.bucket_key,
+                event_count=r.event_count,
+                total_amount=r.total_amount,
+                avg_amount=r.avg_amount,
+            )
+            for r in rows
+        ]
+        async with in_transaction():
+            await _TSkuSummary.bulk_create(objs)
+
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
+        events_df = await self.export_events_to_polars()
+        con = duckdb.connect()
+        try:
+            events_rel = con.from_arrow(events_df.to_arrow())
+            _ = events_rel
+            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
+        finally:
+            con.close()
+        objs = [_TSkuSummary(**d) for d in dicts]
+        async with in_transaction() as conn:
+            await _TSkuSummary.bulk_create(
+                objs,
+                on_conflict=["bucket_key"],
+                update_fields=["event_count", "total_amount", "avg_amount"],
+                using_db=conn,
+            )
+            rows = (
+                await _TSkuSummary.all()
+                .using_db(conn)
+                .order_by("bucket_key")
+                .values_list("bucket_key", "event_count", "total_amount")
+            )
+        return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in rows]

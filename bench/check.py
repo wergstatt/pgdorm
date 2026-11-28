@@ -17,6 +17,7 @@ from typing import Any
 
 from testcontainers.community.postgres import PostgresContainer
 
+from bench.base import RLS_ROLE
 from bench.worker import ALL_SCENARIOS, run_worker
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -29,6 +30,8 @@ EXPECTED_RTTS: dict[str, int] = {
     "api_json": 1,
     "split_load": 2,
     "staging_merge": 1,
+    "rls_tenant_query": 1,
+    "nested_json_api": 1,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_ARROW_PEAK_PY_BYTES = 65_536
@@ -87,6 +90,16 @@ def check_invariants(
                 f"arrow_polars.{direction}: peak Python heap {peak:,} B exceeds zero-copy "
                 f"budget ({MAX_ARROW_PEAK_PY_BYTES:,} B)"
             )
+
+    if "prepared_variant" in scenarios["pipeline_tx"]:
+        prep_rtts = int(scenarios["pipeline_tx"]["prepared_variant"]["wire"]["rtts"])
+        if prep_rtts != 1:
+            errors.append(f"pipeline_tx.prepared_variant: expected 1 wire RTT, got {prep_rtts}")
+
+    if "reverse_etl_duckdb" in scenarios:
+        retl_rtts = int(scenarios["reverse_etl_duckdb"]["wire"]["rtts"])
+        if retl_rtts > 5:
+            errors.append(f"reverse_etl_duckdb: expected <=5 wire RTTs, got {retl_rtts}")
 
     if check_cpu and baseline is not None:
         errors.extend(_check_cpu_against_baseline(scenarios, baseline))
@@ -187,6 +200,17 @@ def main() -> None:
         dbname="pgdorm",
         driver=None,
     ) as pg_ctr:
+        pg_ctr.exec(
+            [
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "pgdorm",
+                "-c",
+                f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS;",
+            ]
+        )
         dsn = (
             f"postgresql://postgres:pgdorm_bench_password@"
             f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"

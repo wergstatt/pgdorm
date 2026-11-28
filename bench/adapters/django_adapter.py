@@ -5,18 +5,28 @@ import os
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
 import django
+import duckdb
 import polars as pl
 from django.conf import settings
 from django.db import connection, models, transaction
+from django.db.models import F
 
-from bench.base import MergeDelta, OrmAdapter
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+    reverse_etl_duckdb_sql,
+)
 
 
 def _json_default(obj: Any) -> str:
@@ -41,6 +51,8 @@ class DjangoAdapter(OrmAdapter):
         self._Booking: type[models.Model] | None = None
         self._Charge: type[models.Model] | None = None
         self._FeedItem: type[models.Model] | None = None
+        self._TenantItem: type[models.Model] | None = None
+        self._SkuSummary: type[models.Model] | None = None
 
     def version(self) -> str:
         return django.get_version()
@@ -85,7 +97,14 @@ class DjangoAdapter(OrmAdapter):
         if DjangoAdapter._cached_models is None:
             self._define_models()
         else:
-            self._Event, self._Booking, self._Charge, self._FeedItem = DjangoAdapter._cached_models
+            (
+                self._Event,
+                self._Booking,
+                self._Charge,
+                self._FeedItem,
+                self._TenantItem,
+                self._SkuSummary,
+            ) = DjangoAdapter._cached_models
         connection.ensure_connection()
 
     def _define_models(self) -> None:
@@ -140,17 +159,52 @@ class DjangoAdapter(OrmAdapter):
                 app_label = "bench"
                 db_table = "bench_feed_item"
 
+        class _DJTenantItem(models.Model):
+            bench_tenant_item_id = models.BigAutoField(primary_key=True)
+            tenant_id = models.TextField()
+            code = models.TextField(unique=True)
+            balance = models.DecimalField(max_digits=12, decimal_places=2)
+
+            class Meta:
+                app_label = "bench"
+                db_table = "bench_tenant_item"
+                indexes: ClassVar[list[models.Index]] = [
+                    models.Index(fields=["tenant_id", "code"], name="idx_bench_tenant_item_tc")
+                ]
+
+        class _DJSkuSummary(models.Model):
+            bench_sku_summary_id = models.BigAutoField(primary_key=True)
+            bucket_key = models.TextField(unique=True)
+            event_count = models.IntegerField()
+            total_amount = models.DecimalField(max_digits=14, decimal_places=2)
+            avg_amount = models.DecimalField(max_digits=12, decimal_places=2)
+
+            class Meta:
+                app_label = "bench"
+                db_table = "bench_sku_summary"
+
         self._Event = _DJEvent
         self._Booking = _DJBooking
         self._Charge = _DJCharge
         self._FeedItem = _DJFeedItem
-        DjangoAdapter._cached_models = (_DJEvent, _DJBooking, _DJCharge, _DJFeedItem)
+        self._TenantItem = _DJTenantItem
+        self._SkuSummary = _DJSkuSummary
+        DjangoAdapter._cached_models = (
+            _DJEvent,
+            _DJBooking,
+            _DJCharge,
+            _DJFeedItem,
+            _DJTenantItem,
+            _DJSkuSummary,
+        )
 
     async def setup_schema(self) -> None:
         assert self._Event is not None
         assert self._Booking is not None
         assert self._Charge is not None
         assert self._FeedItem is not None
+        assert self._TenantItem is not None
+        assert self._SkuSummary is not None
         with connection.cursor() as cur:
             cur.execute(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
             cur.execute(f'CREATE SCHEMA "{self._schema}"')
@@ -160,6 +214,28 @@ class DjangoAdapter(OrmAdapter):
             editor.create_model(self._Booking)
             editor.create_model(self._Charge)
             editor.create_model(self._FeedItem)
+            editor.create_model(self._TenantItem)
+            editor.create_model(self._SkuSummary)
+        with connection.cursor() as cur:
+            cur.execute(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
+            cur.execute(
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
+                f"TO {RLS_ROLE}"
+            )
+            cur.execute(
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
+            )
+            cur.execute(
+                f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
+            )
+            cur.execute(
+                f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
+            )
+            cur.execute(
+                f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
+                "USING (tenant_id = current_setting('app.tenant_id', true)) "
+                "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
+            )
 
     async def close(self) -> None:
         connection.close()
@@ -332,3 +408,99 @@ class DjangoAdapter(OrmAdapter):
                 self._FeedItem.objects.bulk_create(to_insert, batch_size=1000)
 
         return deltas
+
+    async def clear_tenant_items(self) -> None:
+        assert self._TenantItem is not None
+        self._TenantItem.objects.all().delete()
+
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
+        assert self._TenantItem is not None
+        objs = [
+            self._TenantItem(tenant_id=r.tenant_id, code=r.code, balance=r.balance) for r in rows
+        ]
+        with transaction.atomic():
+            self._TenantItem.objects.bulk_create(objs)
+
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]:
+        assert self._TenantItem is not None
+        with transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute(
+                    "SELECT set_config('role', %s, true), set_config('app.tenant_id', %s, true)",
+                    [RLS_ROLE, tenant_id],
+                )
+            rows = list(self._TenantItem.objects.order_by("bench_tenant_item_id"))
+            self._TenantItem.objects.filter(code=target_code).update(balance=F("balance") + delta)
+            updated: Any = self._TenantItem.objects.get(code=target_code)
+        return len(rows), Decimal(updated.balance)
+
+    async def nested_json_bookings(self) -> bytes:
+        assert self._Booking is not None
+        bookings: Any = list(
+            self._Booking.objects.prefetch_related("charges").order_by("bench_booking_id")
+        )
+        payload = [
+            {
+                "bench_booking_id": b.bench_booking_id,
+                "reference_code": b.reference_code,
+                "guest_name": b.guest_name,
+                "nights": b.nights,
+                "total_eur": b.total_eur,
+                "charges": [
+                    {
+                        "bench_charge_id": c.bench_charge_id,
+                        "description": c.description,
+                        "quantity": c.quantity,
+                        "unit_price": c.unit_price,
+                    }
+                    for c in b.charges.all()
+                ],
+            }
+            for b in bookings
+        ]
+        return json.dumps(payload, default=_json_default).encode("utf-8")
+
+    async def clear_summaries(self) -> None:
+        assert self._SkuSummary is not None
+        self._SkuSummary.objects.all().delete()
+
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
+        assert self._SkuSummary is not None
+        objs = [
+            self._SkuSummary(
+                bucket_key=r.bucket_key,
+                event_count=r.event_count,
+                total_amount=r.total_amount,
+                avg_amount=r.avg_amount,
+            )
+            for r in rows
+        ]
+        with transaction.atomic():
+            self._SkuSummary.objects.bulk_create(objs)
+
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
+        assert self._SkuSummary is not None
+        events_df = await self.export_events_to_polars()
+        con = duckdb.connect()
+        try:
+            events_rel = con.from_arrow(events_df.to_arrow())
+            _ = events_rel
+            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
+        finally:
+            con.close()
+        objs = [self._SkuSummary(**d) for d in dicts]
+        with transaction.atomic():
+            self._SkuSummary.objects.bulk_create(
+                objs,
+                update_conflicts=True,
+                unique_fields=["bucket_key"],
+                update_fields=["event_count", "total_amount", "avg_amount"],
+            )
+            rows = list(
+                self._SkuSummary.objects.order_by("bucket_key").values_list(
+                    "bucket_key", "event_count", "total_amount"
+                )
+            )
+        return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in rows]

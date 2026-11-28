@@ -51,7 +51,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 
 ## [Act IV — Expansion](act4/index.md)
 
-*Month 6.* Porto opens, partner feeds pour in, door scanners never sleep, and the animals of data arrive.
+*Month 6.* Porto opens, partner feeds pour in, door scanners never sleep, and analytical pipelines connect to Polars and DuckDB.
 
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
@@ -59,7 +59,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 14 | [Lisbon Can't See Porto](14_multitenancy_rls.md) | Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer. | `enable_rls()` `create_policy()` `local_settings=` |
 | 15 | [A Million Door Scans](15_partitioning_door_events.md) | Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped. | `PartitionBy.range()` `create_partition()` `default partition` |
 | 16 | [The Polar Bears Arrive](16_arrow_polars_analytics.md) | PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects. | `copy_from_arrow()` `on_error="ignore"` `pool.arrow()` |
-| 17 | [The Ducks Audit the Dorm](17_arrow_duckdb_lakehouse.md) | An Arrow relay between PostgreSQL, DuckDB and Polars without a single CSV. | `__arrow_c_stream__` `DuckDB` `Parquet` |
+| 17 | [ETL, Lakehouse & Reverse ETL](17_arrow_duckdb_lakehouse.md) | Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL 18, Polars, and DuckDB. | `__arrow_c_stream__` `ETL / EtLT` `Reverse ETL` |
 
 ## [Act V — Going Live](act5/index.md)
 

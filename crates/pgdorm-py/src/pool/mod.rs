@@ -75,7 +75,7 @@ pub struct PyPool {
 #[pymethods]
 impl PyPool {
     #[staticmethod]
-    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true, acquire_timeout=Some(30.0), max_lifetime=None, idle_timeout=None, test_before_acquire=false, application_name=None, after_connect=None, password=None))]
+    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true, prepare_threshold=1, acquire_timeout=Some(30.0), max_waiting=None, max_queries=None, max_lifetime=None, idle_timeout=None, test_before_acquire=false, application_name=None, after_connect=None, password=None))]
     #[allow(clippy::too_many_arguments)]
     fn connect<'py>(
         py: Python<'py>,
@@ -84,7 +84,10 @@ impl PyPool {
         search_path: Option<String>,
         pool_mode: &str,
         prepared_statements: bool,
+        prepare_threshold: u32,
         acquire_timeout: Option<f64>,
+        max_waiting: Option<usize>,
+        max_queries: Option<u64>,
         max_lifetime: Option<f64>,
         idle_timeout: Option<f64>,
         test_before_acquire: bool,
@@ -197,7 +200,10 @@ impl PyPool {
                 .map_err(wire_err_to_py)?
                 .with_pool_mode(mode)
                 .with_prepared_statements(prepared_statements)
+                .with_prepare_threshold(prepare_threshold)
                 .with_acquire_timeout(timeout_dur)
+                .with_max_waiting(max_waiting)
+                .with_max_queries(max_queries)
                 .with_max_lifetime(max_lt_dur)
                 .with_idle_timeout(idle_dur)
                 .with_test_before_acquire(test_before_acquire)
@@ -246,6 +252,10 @@ impl PyPool {
     #[getter]
     fn prepared_statements(&self) -> bool {
         self.inner.prepared_statements()
+    }
+
+    fn drain(&self) {
+        self.inner.drain();
     }
 
     fn close(&self) {

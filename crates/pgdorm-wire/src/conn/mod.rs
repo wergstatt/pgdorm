@@ -1,6 +1,6 @@
 //! Single PostgreSQL v3 binary connection with SCRAM-SHA-256, LRU cache, pipelining, and WireObserver.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::Instant;
@@ -54,6 +54,10 @@ pub struct PgConn {
     cancel_host: PgHost,
     pool_mode: PoolMode,
     prepared_statements: bool,
+    pub(crate) prepare_threshold: u32,
+    pub(crate) shape_counts: HashMap<(u64, Vec<u32>), u32>,
+    pub(crate) queries_executed: u64,
+    generation: u64,
     created_at: Instant,
     last_used_at: Instant,
 }
@@ -86,6 +90,10 @@ impl PgConn {
             cancel_host: host.clone(),
             pool_mode: config.pool_mode,
             prepared_statements: config.prepared_statements,
+            prepare_threshold: config.prepare_threshold,
+            shape_counts: HashMap::new(),
+            queries_executed: 0,
+            generation: 0,
             created_at: now,
             last_used_at: now,
         };
@@ -224,6 +232,18 @@ impl PgConn {
 
     pub const fn prepared_statements(&self) -> bool {
         self.prepared_statements
+    }
+
+    pub const fn queries_executed(&self) -> u64 {
+        self.queries_executed
+    }
+
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub(crate) fn set_generation(&mut self, generation: u64) {
+        self.generation = generation;
     }
 
     pub const fn tx_status(&self) -> u8 {
@@ -533,9 +553,12 @@ pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
     let mut message = String::from("unknown PostgreSQL error");
     let mut detail = None;
     let mut hint = None;
+    let mut schema = None;
     let mut table = None;
     let mut column = None;
     let mut constraint = None;
+    let mut position = None;
+    let mut context = None;
     let mut fields = err.fields();
     while let Ok(Some(field)) = fields.next() {
         let val = || String::from_utf8_lossy(field.value_bytes()).into_owned();
@@ -544,9 +567,12 @@ pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
             b'M' => message = val(),
             b'D' => detail = Some(val()),
             b'H' => hint = Some(val()),
+            b's' => schema = Some(val()),
             b't' => table = Some(val()),
             b'c' => column = Some(val()),
             b'n' => constraint = Some(val()),
+            b'P' => position = val().parse::<u32>().ok(),
+            b'W' => context = Some(val()),
             _ => {}
         }
     }
@@ -555,9 +581,15 @@ pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
         message,
         detail,
         hint,
+        schema,
         table,
         column,
         constraint,
+        position,
+        context,
+        stmt_index: None,
+        op_tag: None,
+        sql: None,
     }))
 }
 

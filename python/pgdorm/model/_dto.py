@@ -170,7 +170,10 @@ class Create[T: Table = Table]:
         raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
 
     def __repr__(self) -> str:
-        inner = ", ".join(f"{k}={v!r}" for k, v in self._values.items())
+        cols = self._target.__pg_columns__
+        inner = ", ".join(
+            f"{k}='<redacted>'" if cols[k].secret else f"{k}={v!r}" for k, v in self._values.items()
+        )
         return f"Create[{self._target.__name__}]({inner})"
 
     def __eq__(self, other: object) -> bool:
@@ -330,7 +333,11 @@ class Patch[T: Table = Table]:
         raise AttributeError(f"{type(self).__name__!r} has no attribute {item!r}")
 
     def __repr__(self) -> str:
-        inner = ", ".join(f"{k}={v!r}" for k, v in self.to_values().items())
+        cols = self._target.__pg_columns__
+        inner = ", ".join(
+            f"{k}='<redacted>'" if cols[k].secret else f"{k}={v!r}"
+            for k, v in self.to_values().items()
+        )
         return f"Patch[{self._target.__name__}]({inner})"
 
     def __eq__(self, other: object) -> bool:

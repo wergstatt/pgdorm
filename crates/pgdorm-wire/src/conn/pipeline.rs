@@ -130,10 +130,23 @@ impl PgConn {
             let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
             let cache_key = (query.shape_hash, param_oids.clone());
 
-            let cacheable = !force_unnamed
+            let base_cacheable = !force_unnamed
                 && self.prepared_statements
                 && query.is_safe_to_cache_prepared
                 && !self.unnamed_pinned.contains(&cache_key);
+            let meets_threshold = if !base_cacheable {
+                false
+            } else if self.prepare_threshold <= 1 || self.stmt_cache.contains(&cache_key) {
+                true
+            } else {
+                if self.shape_counts.len() >= 4096 && !self.shape_counts.contains_key(&cache_key) {
+                    self.shape_counts.clear();
+                }
+                let count = self.shape_counts.entry(cache_key.clone()).or_insert(0);
+                *count = count.saturating_add(1);
+                *count >= self.prepare_threshold
+            };
+            let cacheable = base_cacheable && meets_threshold;
             let cached = if cacheable {
                 self.stmt_cache.get(&cache_key).cloned()
             } else {
@@ -341,7 +354,17 @@ impl PgConn {
                     idx += 1;
                 }
                 Message::ErrorResponse(err) if pg_err.is_none() => {
-                    pg_err = Some(parse_pg_error(&err));
+                    let mut parsed = parse_pg_error(&err);
+                    if let WireError::Postgres(ref mut pg) = parsed {
+                        if pending.len() > 1 {
+                            pg.stmt_index = Some(idx);
+                        }
+                        if let Some(p) = pending.get(idx) {
+                            pg.op_tag = p.op_tag.clone();
+                            pg.sql = Some(p.sql.clone());
+                        }
+                    }
+                    pg_err = Some(parsed);
                 }
                 Message::ReadyForQuery(rfq) => {
                     self.mark_ready(rfq.status());
@@ -369,6 +392,7 @@ impl PgConn {
 
         let wall_us = started.elapsed().as_micros() as u64;
         let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);
+        self.queries_executed = self.queries_executed.saturating_add(pending.len() as u64);
 
         let hits = pending.iter().filter(|p| !p.need_parse).count() as u64;
         let misses = (pending.len() as u64).saturating_sub(hits);

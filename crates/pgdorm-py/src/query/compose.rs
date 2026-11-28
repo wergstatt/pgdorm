@@ -65,6 +65,12 @@ pub(super) fn parse_insert_values(
                 });
                 continue;
             }
+            if s == "__param_slot__" {
+                let (name, slot_ty): (String, Bound<'_, PyAny>) = py_val.extract()?;
+                let ty = extract_pg_type(&slot_ty)?;
+                typed_vals.push(InsertValue::ParamSlot(name, ty));
+                continue;
+            }
         }
         let ty = extract_pg_type(&ty_obj)?;
         let v = py_to_value(&py_val, &ty)?;

@@ -127,7 +127,7 @@ nav:
           - "14 · Lisbon Can't See Porto": story/14_multitenancy_rls.md
           - "15 · A Million Door Scans": story/15_partitioning_door_events.md
           - "16 · The Polar Bears Arrive": story/16_arrow_polars_analytics.md
-          - "17 · The Ducks Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
+          - "17 · ETL, Lakehouse & Reverse ETL": story/17_arrow_duckdb_lakehouse.md
       - "Act V · Going Live":
           - story/act5/index.md
           - "18 · The Booking Desk API": story/18_web_api_and_telemetry.md

@@ -112,8 +112,11 @@ pub struct PgConfig {
     pub target_session_attrs: TargetSessionAttrs,
     pub pool_mode: PoolMode,
     pub prepared_statements: bool,
+    pub prepare_threshold: u32,
     pub connect_timeout: Option<Duration>,
     pub acquire_timeout: Option<Duration>,
+    pub max_waiting: Option<usize>,
+    pub max_queries: Option<u64>,
     pub max_lifetime: Option<Duration>,
     pub idle_timeout: Option<Duration>,
     pub test_before_acquire: bool,
@@ -139,8 +142,11 @@ impl fmt::Debug for PgConfig {
             .field("target_session_attrs", &self.target_session_attrs)
             .field("pool_mode", &self.pool_mode)
             .field("prepared_statements", &self.prepared_statements)
+            .field("prepare_threshold", &self.prepare_threshold)
             .field("connect_timeout", &self.connect_timeout)
             .field("acquire_timeout", &self.acquire_timeout)
+            .field("max_waiting", &self.max_waiting)
+            .field("max_queries", &self.max_queries)
             .field("max_lifetime", &self.max_lifetime)
             .field("idle_timeout", &self.idle_timeout)
             .field("test_before_acquire", &self.test_before_acquire)
@@ -481,8 +487,11 @@ impl PgConfig {
             target_session_attrs: qp.target_session_attrs,
             pool_mode: PoolMode::Direct,
             prepared_statements: true,
+            prepare_threshold: 1,
             connect_timeout: qp.connect_timeout,
             acquire_timeout: Some(DEFAULT_ACQUIRE_TIMEOUT),
+            max_waiting: None,
+            max_queries: None,
             max_lifetime: None,
             idle_timeout: None,
             test_before_acquire: false,
@@ -509,6 +518,11 @@ impl PgConfig {
         self
     }
 
+    pub const fn with_prepare_threshold(mut self, threshold: u32) -> Self {
+        self.prepare_threshold = if threshold == 0 { 1 } else { threshold };
+        self
+    }
+
     pub const fn with_connect_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.connect_timeout = timeout;
         self
@@ -516,6 +530,16 @@ impl PgConfig {
 
     pub const fn with_acquire_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.acquire_timeout = timeout;
+        self
+    }
+
+    pub const fn with_max_waiting(mut self, max_waiting: Option<usize>) -> Self {
+        self.max_waiting = max_waiting;
+        self
+    }
+
+    pub const fn with_max_queries(mut self, max_queries: Option<u64>) -> Self {
+        self.max_queries = max_queries;
         self
     }
 

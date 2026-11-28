@@ -247,6 +247,7 @@ pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
 pub(crate) fn write_insert_value(w: &mut SqlWriter, item: &InsertValue) {
     match item {
         InsertValue::Param(val, ty) => w.push_param(val.clone(), ty.clone()),
+        InsertValue::ParamSlot(name, ty) => w.push_param_slot(name.clone(), ty.clone()),
         InsertValue::Currval {
             schema,
             table,

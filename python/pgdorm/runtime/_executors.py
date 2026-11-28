@@ -1,3 +1,4 @@
+import inspect
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Literal, Protocol, Self, cast
@@ -327,9 +328,34 @@ class ReadTransaction(_ReadExecutor):
 
 
 class Transaction(_WriteExecutor, ReadTransaction):
-    """Read-write transaction supporting DML, staging, savepoints, and pipelining."""
+    """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
 
-    __slots__ = ()
+    __slots__ = ("_on_commit_callbacks",)
+
+    def __init__(
+        self,
+        rust_tx: RustTx,
+        *,
+        search_path: str | None = None,
+        pool_mode: PoolMode = "direct",
+    ) -> None:
+        super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
+        self._on_commit_callbacks: list[Callable[[], object]] = []
+
+    def on_commit(self, callback: Callable[[], object]) -> None:
+        """Register a sync or async callback invoked after the outermost transaction commits."""
+        self._on_commit_callbacks.append(callback)
+
+    async def _run_on_commit(self) -> None:
+        callbacks = list(self._on_commit_callbacks)
+        self._on_commit_callbacks.clear()
+        for cb in callbacks:
+            res = cb()
+            if inspect.isawaitable(res):
+                await res
+
+    def _clear_on_commit(self) -> None:
+        self._on_commit_callbacks.clear()
 
     async def advisory_xact_lock(self, key: str) -> None:
         """Acquire a transaction-scoped PostgreSQL advisory lock (PgBouncer-safe)."""
@@ -367,10 +393,12 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncGenerator[str]:
+        mark = len(self._on_commit_callbacks)
         name = await self._rust.savepoint()
         try:
             yield name
         except BaseException:
+            del self._on_commit_callbacks[mark:]
             await self._rust.rollback_to_savepoint(name)
             raise
         else:

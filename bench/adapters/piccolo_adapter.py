@@ -8,14 +8,23 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
+import duckdb
 import piccolo
 import polars as pl
 from piccolo.columns import BigSerial, Boolean, ForeignKey, Integer, Numeric, Text, Timestamptz
 from piccolo.engine.postgres import PostgresEngine
 from piccolo.table import Table
 
-from bench.base import MergeDelta, OrmAdapter
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+    reverse_etl_duckdb_sql,
+)
 
 
 def _json_default(obj: Any) -> str:
@@ -38,6 +47,8 @@ class PiccoloAdapter(OrmAdapter):
         self._Booking: Any = None
         self._Charge: Any = None
         self._FeedItem: Any = None
+        self._TenantItem: Any = None
+        self._SkuSummary: Any = None
 
     def version(self) -> str:
         return str(piccolo.__VERSION__)
@@ -87,17 +98,58 @@ class PiccoloAdapter(OrmAdapter):
             rate = Numeric(digits=(10, 2))
             active = Boolean()
 
+        class _PTenantItem(Table, db=engine, tablename="bench_tenant_item"):
+            bench_tenant_item_id = BigSerial(primary_key=True)
+            tenant_id = Text(index=True)
+            code = Text(unique=True)
+            balance = Numeric(digits=(12, 2))
+
+        class _PSkuSummary(Table, db=engine, tablename="bench_sku_summary"):
+            bench_sku_summary_id = BigSerial(primary_key=True)
+            bucket_key = Text(unique=True)
+            event_count = Integer()
+            total_amount = Numeric(digits=(14, 2))
+            avg_amount = Numeric(digits=(12, 2))
+
         self._Event = _PEvent
         self._Booking = _PBooking
         self._Charge = _PCharge
         self._FeedItem = _PFeedItem
+        self._TenantItem = _PTenantItem
+        self._SkuSummary = _PSkuSummary
 
     async def setup_schema(self) -> None:
         assert self._engine is not None
         await self._engine.run_ddl(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
         await self._engine.run_ddl(f'CREATE SCHEMA "{self._schema}"')
-        for tbl in (self._Event, self._Booking, self._Charge, self._FeedItem):
+        for tbl in (
+            self._Event,
+            self._Booking,
+            self._Charge,
+            self._FeedItem,
+            self._TenantItem,
+            self._SkuSummary,
+        ):
             await tbl.create_table(if_not_exists=True)
+        await self._engine.run_ddl(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
+        await self._engine.run_ddl(
+            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
+            f"TO {RLS_ROLE}"
+        )
+        await self._engine.run_ddl(
+            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
+        )
+        await self._engine.run_ddl(
+            f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
+        )
+        await self._engine.run_ddl(
+            f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
+        )
+        await self._engine.run_ddl(
+            f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
+            "USING (tenant_id = current_setting('app.tenant_id', true)) "
+            "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
+        )
 
     async def close(self) -> None:
         if self._engine is not None:
@@ -284,3 +336,113 @@ class PiccoloAdapter(OrmAdapter):
                 )
 
         return deltas
+
+    async def clear_tenant_items(self) -> None:
+        await self._TenantItem.delete(force=True)
+
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
+        assert self._engine is not None
+        objs = [
+            self._TenantItem(tenant_id=r.tenant_id, code=r.code, balance=r.balance) for r in rows
+        ]
+        async with self._engine.transaction():
+            await self._TenantItem.insert(*objs)
+
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]:
+        assert self._engine is not None
+        async with self._engine.transaction():
+            await self._TenantItem.raw(
+                "SELECT set_config('role', {}, true), set_config('app.tenant_id', {}, true)",
+                RLS_ROLE,
+                tenant_id,
+            )
+            rows = await self._TenantItem.objects().order_by(self._TenantItem.bench_tenant_item_id)
+            target = next(r for r in rows if r.code == target_code)
+            updated = (
+                await self._TenantItem.update(
+                    {self._TenantItem.balance: Decimal(target.balance) + delta}
+                )
+                .where(self._TenantItem.code == target_code)
+                .returning(self._TenantItem.balance)
+            )
+        return len(rows), Decimal(updated[0]["balance"])
+
+    async def nested_json_bookings(self) -> bytes:
+        bookings = await self._Booking.select(
+            self._Booking.bench_booking_id,
+            self._Booking.reference_code,
+            self._Booking.guest_name,
+            self._Booking.nights,
+            self._Booking.total_eur,
+        ).order_by(self._Booking.bench_booking_id)
+        ids = [b["bench_booking_id"] for b in bookings]
+        charges = (
+            await self._Charge.select(
+                self._Charge.bench_charge_id,
+                self._Charge.bench_booking_id,
+                self._Charge.description,
+                self._Charge.quantity,
+                self._Charge.unit_price,
+            )
+            .where(self._Charge.bench_booking_id.is_in(ids))
+            .order_by(self._Charge.bench_charge_id)
+        )
+        by_booking: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for ch in charges:
+            bid = ch.pop("bench_booking_id")
+            by_booking[bid].append(ch)
+        for b in bookings:
+            b["charges"] = by_booking[b["bench_booking_id"]]
+        return json.dumps(bookings, default=_json_default).encode("utf-8")
+
+    async def clear_summaries(self) -> None:
+        await self._SkuSummary.delete(force=True)
+
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
+        assert self._engine is not None
+        objs = [
+            self._SkuSummary(
+                bucket_key=r.bucket_key,
+                event_count=r.event_count,
+                total_amount=r.total_amount,
+                avg_amount=r.avg_amount,
+            )
+            for r in rows
+        ]
+        async with self._engine.transaction():
+            await self._SkuSummary.insert(*objs)
+
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
+        assert self._engine is not None
+        events_df = await self.export_events_to_polars()
+        con = duckdb.connect()
+        try:
+            events_rel = con.from_arrow(events_df.to_arrow())
+            _ = events_rel
+            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
+        finally:
+            con.close()
+        objs = [self._SkuSummary(**d) for d in dicts]
+        async with self._engine.transaction():
+            rows = (
+                await self._SkuSummary.insert(*objs)
+                .on_conflict(
+                    target=self._SkuSummary.bucket_key,
+                    action="DO UPDATE",
+                    values=[
+                        self._SkuSummary.event_count,
+                        self._SkuSummary.total_amount,
+                        self._SkuSummary.avg_amount,
+                    ],
+                )
+                .returning(
+                    self._SkuSummary.bucket_key,
+                    self._SkuSummary.event_count,
+                    self._SkuSummary.total_amount,
+                )
+            )
+        return [
+            (str(r["bucket_key"]), int(r["event_count"]), Decimal(r["total_amount"])) for r in rows
+        ]

@@ -5,12 +5,23 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
+import duckdb
 import polars as pl
+import pyarrow as pa
 from pydantic import TypeAdapter
 
 import pgdorm as pg
-from bench.base import MergeDelta, OrmAdapter
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+import pgdorm.migrate as pgm
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+    reverse_etl_duckdb_sql,
+)
 from pgdorm import Col
 
 
@@ -52,6 +63,101 @@ class BenchFeedStage(pg.Table, temp=True, on_commit="drop"):
     label: Col[str] = pg.col()
     rate: Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
     active: Col[bool] = pg.col()
+
+
+class BenchTenantItem(pg.Table):
+    bench_tenant_item_id: Col[int] = pg.pk(default=pg.identity())
+    tenant_id: Col[str] = pg.col()
+    code: Col[str] = pg.col(unique=True)
+    balance: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+
+    __constraints__ = (pg.Index(tenant_id, code, name="idx_bench_tenant_item_tenant_code"),)
+
+
+class BenchSkuSummary(pg.Table):
+    bench_sku_summary_id: Col[int] = pg.pk(default=pg.identity())
+    bucket_key: Col[str] = pg.col(unique=True)
+    event_count: Col[pg.Int4] = pg.col()
+    total_amount: Col[Annotated[Decimal, pg.Numeric(precision=14, scale=2)]] = pg.col()
+    avg_amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+
+
+class BenchSummaryStage(pg.Table, temp=True, on_commit="delete_rows"):
+    bucket_key: Col[str] = pg.col()
+    event_count: Col[pg.Int4] = pg.col()
+    total_amount: Col[Annotated[Decimal, pg.Numeric(precision=14, scale=2)]] = pg.col()
+    avg_amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+
+
+_PREP_BOOKING = pg.prepare(
+    lambda ref, guest, nights, total: (
+        pg.insert(BenchBooking)
+        .values(
+            BenchBooking(
+                reference_code=ref,
+                guest_name=guest,
+                nights=nights,
+                total_eur=total,
+            )
+        )
+        .returning(BenchBooking)
+    )
+)
+_PREP_CHARGE = pg.prepare(
+    lambda desc, qty, price: (
+        pg.insert(BenchCharge)
+        .values(
+            BenchCharge(
+                bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
+                description=desc,
+                quantity=qty,
+                unit_price=price,
+            )
+        )
+        .returning(BenchCharge)
+    )
+)
+_NESTED_BOOKINGS_STMT = pg.lateral_jsonb(
+    BenchBooking,
+    BenchCharge,
+    on=(BenchBooking.bench_booking_id, BenchCharge.bench_booking_id),
+    fields=[
+        BenchCharge.bench_charge_id,
+        BenchCharge.description,
+        BenchCharge.quantity,
+        BenchCharge.unit_price,
+    ],
+    alias="charges",
+    parent_cols=(
+        BenchBooking.bench_booking_id,
+        BenchBooking.reference_code,
+        BenchBooking.guest_name,
+        BenchBooking.nights,
+        BenchBooking.total_eur,
+    ),
+    child_order_by=(BenchCharge.bench_charge_id.asc(),),
+).order_by(BenchBooking.bench_booking_id.asc())
+_MERGE_SUMMARY_STMT = (
+    pg.merge(BenchSkuSummary)
+    .using(BenchSummaryStage)
+    .on(BenchSkuSummary.bucket_key)
+    .when_matched_update(
+        event_count=BenchSummaryStage.event_count,
+        total_amount=BenchSummaryStage.total_amount,
+        avg_amount=BenchSummaryStage.avg_amount,
+    )
+    .when_not_matched_insert(
+        bucket_key=BenchSummaryStage.bucket_key,
+        event_count=BenchSummaryStage.event_count,
+        total_amount=BenchSummaryStage.total_amount,
+        avg_amount=BenchSummaryStage.avg_amount,
+    )
+    .returning(
+        BenchSkuSummary.bucket_key,
+        BenchSkuSummary.event_count,
+        BenchSkuSummary.total_amount,
+    )
+)
 
 
 _TA_EVENTS = TypeAdapter(list[BenchEvent])
@@ -106,7 +212,27 @@ class PgdormAdapter(OrmAdapter):
         assert self._pool is not None
         await self._pool.drop_schema(self._schema, cascade=True)
         await self._pool.create_schema(self._schema)
-        await self._pool.create_all(BenchEvent, BenchBooking, BenchCharge, BenchFeedItem)
+        await self._pool.create_all(
+            BenchEvent,
+            BenchBooking,
+            BenchCharge,
+            BenchFeedItem,
+            BenchTenantItem,
+            BenchSkuSummary,
+        )
+        await pgm.apply_ddl(
+            self._pool,
+            pgm.grant_schema(self._schema, role=RLS_ROLE, scope="schema_usage"),
+            pgm.grant_schema(self._schema, role=RLS_ROLE, scope="all_tables"),
+            pgm.grant_schema(self._schema, role=RLS_ROLE, scope="all_sequences"),
+            pgm.enable_rls(BenchTenantItem, force=True),
+            pgm.create_policy(
+                BenchTenantItem,
+                name="tenant_isolation",
+                using_sql="tenant_id = current_setting('app.tenant_id', true)",
+                with_check_sql="tenant_id = current_setting('app.tenant_id', true)",
+            ),
+        )
 
     async def close(self) -> None:
         if self._pool is not None:
@@ -158,6 +284,32 @@ class PgdormAdapter(OrmAdapter):
                         )
                     )
                     .returning(BenchCharge)
+                )
+                for c in charges
+            ]
+        created_booking = h_booking.one()
+        return created_booking.bench_booking_id, len(charge_handles)
+
+    async def tx_checkout_prepared(
+        self, booking: BookingInput, charges: list[ChargeInput]
+    ) -> tuple[int, int]:
+        assert self._pool is not None
+        async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+            h_booking = pipe.add(
+                _PREP_BOOKING.bind(
+                    ref=booking.reference_code,
+                    guest=booking.guest_name,
+                    nights=booking.nights,
+                    total=booking.total_eur,
+                )
+            )
+            charge_handles = [
+                pipe.add(
+                    _PREP_CHARGE.bind(
+                        desc=c.description,
+                        qty=c.quantity,
+                        price=c.unit_price,
+                    )
                 )
                 for c in charges
             ]
@@ -271,3 +423,82 @@ class PgdormAdapter(OrmAdapter):
             pipe.stage(BenchFeedStage, stage_rows, index_on=(BenchFeedStage.sku,), analyze=True)
             h_deltas = pipe.add(_MERGE_FEED_STMT)
         return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
+
+    async def clear_tenant_items(self) -> None:
+        assert self._pool is not None
+        await self._pool.execute(
+            pg.delete(BenchTenantItem).allow_full_table(reason="benchmark reset")
+        )
+
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
+        assert self._pool is not None
+        models = [
+            BenchTenantItem(tenant_id=r.tenant_id, code=r.code, balance=r.balance) for r in rows
+        ]
+        await self._pool.execute(pg.insert_many(BenchTenantItem, models))
+
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]:
+        assert self._pool is not None
+        # BEGIN + set_config(role, tenant) + SELECT (RLS-filtered) + UPDATE + COMMIT in 1 RTT.
+        async with (
+            self._pool.transaction(
+                local_settings={"role": RLS_ROLE, "app.tenant_id": tenant_id}
+            ) as tx,
+            tx.pipeline(commit=True) as pipe,
+        ):
+            h_rows = pipe.add(
+                pg.select(BenchTenantItem).order_by(BenchTenantItem.bench_tenant_item_id.asc())
+            )
+            h_upd = pipe.add(
+                pg.update(BenchTenantItem)
+                .set(balance=BenchTenantItem.balance + delta)
+                .where(BenchTenantItem.code == target_code)
+                .returning(BenchTenantItem.balance)
+            )
+        (new_bal,) = h_upd.one()
+        return len(h_rows.all()), Decimal(new_bal)
+
+    async def nested_json_bookings(self) -> bytes:
+        assert self._pool is not None
+        return await self._pool.json(_NESTED_BOOKINGS_STMT)
+
+    async def clear_summaries(self) -> None:
+        assert self._pool is not None
+        await self._pool.execute(
+            pg.delete(BenchSkuSummary).allow_full_table(reason="benchmark reset")
+        )
+
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
+        assert self._pool is not None
+        models = [
+            BenchSkuSummary(
+                bucket_key=r.bucket_key,
+                event_count=r.event_count,
+                total_amount=r.total_amount,
+                avg_amount=r.avg_amount,
+            )
+            for r in rows
+        ]
+        await self._pool.execute(pg.insert_many(BenchSkuSummary, models))
+
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
+        assert self._pool is not None
+        pg_stream = await self._pool.copy_to_arrow(
+            pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
+        )
+        events_arrow = pa.table(pg_stream)
+        con = duckdb.connect()
+        try:
+            events_rel = con.from_arrow(events_arrow)
+            _ = events_rel
+            curated = con.sql(reverse_etl_duckdb_sql(buckets_per_cat))
+            async with self._pool.transaction() as tx:
+                await tx.stage(BenchSummaryStage, [], analyze=False)
+                await tx.copy_from_arrow(BenchSummaryStage, curated)
+                async with tx.pipeline(commit=True) as pipe:
+                    h_merged = pipe.add(_MERGE_SUMMARY_STMT)
+            return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in h_merged.all()]
+        finally:
+            con.close()

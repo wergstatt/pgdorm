@@ -1,0 +1,128 @@
+import pytest
+
+import pgdorm as pg
+from pgdorm.runtime import ExecutedStmtInfo, Trace, WireFlushInfo
+
+
+class Credential(pg.Table):
+    credential_id: pg.Col[int] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(unique=True)
+    api_token: pg.Col[str] = pg.col(secret=True)
+    note: pg.Col[str | None] = pg.col(default=None)
+
+
+@pytest.mark.unit
+def test_secret_column_redacts_table_create_and_patch_repr() -> None:
+    assert Credential.api_token.secret is True
+    assert Credential.email.secret is False
+    aliased = Credential.alias("c")
+    assert aliased.api_token.secret is True
+
+    row = Credential(email="maya@dorm.pt", api_token="sk-live-super-secret")
+    assert row.api_token == "sk-live-super-secret"
+    assert "sk-live-super-secret" not in repr(row)
+    assert "api_token='<redacted>'" in repr(row)
+    assert "email='maya@dorm.pt'" in repr(row)
+
+    create_dto = pg.Create.of(Credential, email="maya@dorm.pt", api_token="sk-create-secret")
+    assert "sk-create-secret" not in repr(create_dto)
+    assert "api_token='<redacted>'" in repr(create_dto)
+
+    patch_dto = pg.Patch.of(Credential).set(Credential.api_token, "sk-patch-secret")
+    assert "sk-patch-secret" not in repr(patch_dto)
+    assert "api_token='<redacted>'" in repr(patch_dto)
+
+
+@pytest.mark.unit
+def test_on_conflict_preserve_shorthand_compiles_excluded() -> None:
+    c = Credential(email="maya@dorm.pt", api_token="tok-1", note="v1")
+    q_single = pg.compile(
+        pg.insert(Credential)
+        .values(c)
+        .on_conflict_do_update(Credential.email, preserve=(Credential.api_token, Credential.note))
+    )
+    assert 'ON CONFLICT ("email") DO UPDATE SET' in q_single.sql
+    assert '"api_token" = EXCLUDED."api_token"' in q_single.sql
+    assert '"note" = EXCLUDED."note"' in q_single.sql
+
+    q_many = pg.compile(
+        pg.insert_many(Credential, [c]).on_conflict_do_update(
+            Credential.email, preserve=(Credential.note,)
+        )
+    )
+    assert '"note" = EXCLUDED."note"' in q_many.sql
+
+    p_ins = pg.prepare(
+        lambda email, tok: (
+            pg.insert(Credential)
+            .values(Credential(email=email, api_token=tok))
+            .returning(Credential)
+        )
+    )
+    assert p_ins.param_names == ("email", "tok")
+    assert 'INSERT INTO "credential"' in p_ins.sql
+    bound = p_ins.bind(email="a@b.c", tok="secret")
+    assert 'INSERT INTO "credential"' in pg.compile(bound).sql
+
+
+@pytest.mark.unit
+def test_trace_n_plus_1_detection_unit() -> None:
+    def _make_flush(stmts: tuple[ExecutedStmtInfo, ...]) -> WireFlushInfo:
+        return WireFlushInfo(
+            wave_index=0,
+            statements=stmts,
+            sync_count=1,
+            bytes_sent=64,
+            bytes_recv=64,
+            wall_us=100,
+        )
+
+    st_a = ExecutedStmtInfo(
+        sql='SELECT "x" FROM "t" WHERE "id" = $1',
+        op_tag="orders.load_one",
+        shape_hash=111,
+        prepared_hit=True,
+        rows=1,
+        rows_affected=1,
+    )
+    st_b = ExecutedStmtInfo(
+        sql='SELECT "y" FROM "u"',
+        op_tag=None,
+        shape_hash=222,
+        prepared_hit=True,
+        rows=1,
+        rows_affected=1,
+    )
+    st_ctrl = ExecutedStmtInfo(
+        sql="BEGIN",
+        op_tag=None,
+        shape_hash=0,
+        prepared_hit=False,
+        rows=0,
+        rows_affected=0,
+    )
+
+    tr = Trace.__new__(Trace)
+    tr._events = [
+        _make_flush((st_a,)),
+        _make_flush((st_a,)),
+        _make_flush((st_a,)),
+        _make_flush((st_b,)),
+        _make_flush((st_b,)),
+        _make_flush((st_ctrl,)),
+        _make_flush((st_a, st_b)),
+    ]
+    with pytest.raises(ValueError, match="threshold must be >= 2"):
+        tr.n_plus_1_patterns(threshold=1)
+
+    found = tr.n_plus_1_patterns(threshold=3)
+    assert len(found) == 1
+    assert found[0][0] == 3 and found[0][1] == 111 and found[0][2] == "orders.load_one"
+
+    with pytest.raises(AssertionError, match=r"3x orders\.load_one"):
+        tr.assert_no_n_plus_1(threshold=3)
+
+    clean = Trace.__new__(Trace)
+    clean._events = [_make_flush((st_a,)), _make_flush((st_b,)), _make_flush((st_a, st_b))]
+    assert clean.n_plus_1_patterns(threshold=3) == []
+    clean.assert_no_n_plus_1(threshold=3)

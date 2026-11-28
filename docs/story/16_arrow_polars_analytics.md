@@ -278,5 +278,5 @@ ORDER BY "scanned_at" ASC
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 15 · A Million Door Scans](15_partitioning_door_events.md) | [Chapter 17 · The Ducks Audit the Dorm →](17_arrow_duckdb_lakehouse.md) |
+| [← Chapter 15 · A Million Door Scans](15_partitioning_door_events.md) | [Chapter 17 · ETL, Lakehouse & Reverse ETL →](17_arrow_duckdb_lakehouse.md) |
 <!-- /dorm:nav -->

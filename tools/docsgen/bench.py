@@ -257,7 +257,7 @@ def _instr_key(sc: dict[str, Any]) -> float:
 
 
 def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
-    """Build all 7 tailored benchmark SVG charts keyed by destination path."""
+    """Build all 10 tailored benchmark SVG charts keyed by destination path."""
     loaded = load_results() if data is None else data
     if loaded is None:
         return {}
@@ -273,16 +273,37 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         rtts = int(sc["wire"]["rtts"])
         _, instr_txt = _metric_value(sc["work"])
         ms_txt = _fmt_ms(float(sc["work"]["wall_ms_median"]))
+        lbl = "pgdorm (ad-hoc)" if name == "pgdorm" and "prepared_variant" in sc else info["label"]
         rows_tx.append(
             _BarRow(
-                label=info["label"],
+                label=lbl,
                 value=float(rtts),
                 value_text=f"{rtts} RTT{'s' if rtts != 1 else ''}",
                 note=f"{instr_txt}, {ms_txt}",
-                tone="fast" if name == "pgdorm" else "peer",
+                tone="pgdorm" if name == "pgdorm" else "peer",
             )
         )
-    rows_tx.sort(key=lambda r: (r.value, r.label))
+        if name == "pgdorm" and "prepared_variant" in sc:
+            pv = sc["prepared_variant"]
+            p_rtts = int(pv["wire"]["rtts"])
+            _, p_instr = _metric_value(pv["work"])
+            p_ms = _fmt_ms(float(pv["work"]["wall_ms_median"]))
+            rows_tx.append(
+                _BarRow(
+                    label="pgdorm (prepared)",
+                    value=float(p_rtts),
+                    value_text=f"{p_rtts} RTT{'s' if p_rtts != 1 else ''}",
+                    note=f"{p_instr}, {p_ms}",
+                    tone="fast",
+                )
+            )
+    rows_tx.sort(
+        key=lambda r: (
+            r.value,
+            0 if r.tone == "fast" else 1 if r.tone == "pgdorm" else 2,
+            r.label,
+        )
+    )
     pg_tx_r = int(loaded["adapters"]["pgdorm"]["scenarios"]["pipeline_tx"]["wire"]["rtts"])
     peer_tx_rs = [
         int(info["scenarios"]["pipeline_tx"]["wire"]["rtts"])
@@ -543,6 +564,128 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         footer="pgdorm fuses temp staging + UNNEST + INDEX + MERGE ... RETURNING OLD/NEW in 1 RTT.",
     )
 
+    if any("rls_tenant_query" in info["scenarios"] for _, info in adapters):
+        rows_rls: list[_BarRow] = []
+        for name, info in adapters:
+            sc = info["scenarios"].get("rls_tenant_query")
+            if sc is None:
+                continue
+            rtts = int(sc["wire"]["rtts"])
+            _, instr_txt = _metric_value(sc["work"])
+            ms_txt = _fmt_ms(float(sc["work"]["wall_ms_median"]))
+            rows_rls.append(
+                _BarRow(
+                    label=info["label"],
+                    value=float(rtts),
+                    value_text=f"{rtts} RTT{'s' if rtts != 1 else ''}",
+                    note=f"{instr_txt}, {ms_txt}",
+                    tone="fast" if name == "pgdorm" else "peer",
+                )
+            )
+        rows_rls.sort(key=lambda r: (r.value, r.label))
+        pg_rls_r = int(
+            loaded["adapters"]["pgdorm"]["scenarios"]["rls_tenant_query"]["wire"]["rtts"]
+        )
+        peer_rls_rs = [
+            int(info["scenarios"]["rls_tenant_query"]["wire"]["rtts"])
+            for k, info in adapters
+            if k != "pgdorm" and "rls_tenant_query" in info["scenarios"]
+        ]
+        rls_aria = (
+            f"Multi-tenant RLS request wire RTTs: pgdorm {pg_rls_r} RTT; "
+            f"peers {_peer_range(peer_rls_rs)} RTTs"
+            if peer_rls_rs
+            else f"Multi-tenant RLS request wire RTTs: pgdorm {pg_rls_r} RTT"
+        )
+        out[DIAGRAMS_DIR / "bench-rls-tenant.svg"] = _render_single_chart(
+            aria_label=rls_aria,
+            title="8. Multi-Tenant RLS Request — Wire Round Trips (lower is better)",
+            subtitle="BEGIN + set_config(role, tenant) + RLS SELECT + UPDATE RETURNING + COMMIT",
+            rows=rows_rls,
+            footer="pgdorm fuses transaction-scoped local_settings + pipeline + COMMIT into 1 RTT.",
+        )
+
+    if any("nested_json_api" in info["scenarios"] for _, info in adapters):
+        rows_nj: list[_BarRow] = []
+        for name, info in adapters:
+            sc = info["scenarios"].get("nested_json_api")
+            if sc is None:
+                continue
+            val, val_txt = _metric_value(sc["work"])
+            rtts = int(sc["wire"]["rtts"])
+            peak_s = _fmt_bytes(sc["memory"]["peak_py_bytes"])
+            rows_nj.append(
+                _BarRow(
+                    label=info["label"],
+                    value=val,
+                    value_text=val_txt,
+                    note=f"{rtts} RTT{'s' if rtts != 1 else ''}, {peak_s} peak",
+                    tone="fast" if name == "pgdorm" else "peer",
+                )
+            )
+        rows_nj.sort(key=lambda r: r.value)
+        pg_nj = next((r for r in rows_nj if r.tone == "fast"), None)
+        best_nj_peer = next((r for r in rows_nj if r.tone != "fast"), None)
+        nj_aria = (
+            f"Nested parent-child JSON API CPU instructions: pgdorm {pg_nj.value_text}; "
+            f"best peer {best_nj_peer.label} {best_nj_peer.value_text}"
+            if pg_nj and best_nj_peer
+            else "Nested parent-child JSON API CPU instructions across 7 Python ORMs"
+        )
+        out[DIAGRAMS_DIR / "bench-nested-json.svg"] = _render_single_chart(
+            aria_label=nj_aria,
+            title=(
+                f"9. Nested JSON API ({n_parents} + {n_children:,} rows) "
+                "— Client CPU Instructions (lower is better)"
+            ),
+            subtitle="pgdorm lateral_jsonb() + pool.json() (1 RTT) vs ORM prefetch + JSON encode",
+            rows=rows_nj,
+            footer="pgdorm builds nested JSONB in PostgreSQL and emits UTF-8 bytes in Rust.",
+        )
+
+    if any("reverse_etl_duckdb" in info["scenarios"] for _, info in adapters):
+        rows_retl: list[_BarRow] = []
+        for name, info in adapters:
+            sc = info["scenarios"].get("reverse_etl_duckdb")
+            if sc is None:
+                continue
+            val, val_txt = _metric_value(sc["work"])
+            peak_s = _fmt_bytes(sc["memory"]["peak_py_bytes"])
+            ms_s = _fmt_ms(float(sc["work"]["wall_ms_median"]))
+            rows_retl.append(
+                _BarRow(
+                    label=info["label"],
+                    value=val,
+                    value_text=val_txt,
+                    note=f"{peak_s} peak, {ms_s}",
+                    tone="fast" if name == "pgdorm" else "peer",
+                )
+            )
+        rows_retl.sort(key=lambda r: r.value)
+        n_retl_ev = scale.get("reverse_etl_events", 20_000)
+        n_retl_bk = scale.get("reverse_etl_buckets_per_cat", 25) * 8
+        pg_re = next((r for r in rows_retl if r.tone == "fast"), None)
+        best_re_peer = next((r for r in rows_retl if r.tone != "fast"), None)
+        re_aria = (
+            f"DuckDB Reverse ETL CPU instructions: pgdorm {pg_re.value_text}; "
+            f"best peer {best_re_peer.label} {best_re_peer.value_text}"
+            if pg_re and best_re_peer
+            else "PostgreSQL to DuckDB analytics and Reverse ETL write-back CPU instructions"
+        )
+        out[DIAGRAMS_DIR / "bench-reverse-etl.svg"] = _render_single_chart(
+            aria_label=re_aria,
+            title=(
+                f"10. Reverse ETL via DuckDB ({n_retl_ev:,} \u2192 {n_retl_bk} rows) "
+                "— CPU Instructions (lower is better)"
+            ),
+            subtitle=(
+                "Extract from PG \u2192 DuckDB GROUP BY aggregation "
+                "\u2192 upsert curated table back to PG"
+            ),
+            rows=rows_retl,
+            footer="pgdorm bridges PG <-> DuckDB over Arrow C Stream + COPY BINARY + MERGE.",
+        )
+
     return out
 
 
@@ -560,9 +703,11 @@ def _render_meta(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, Any
     )
     scale_desc = (
         f"{scale['oltp_rows']:,} OLTP/bulk · {scale['json_rows']:,} JSON · "
-        f"{scale['split_parents']}{_MULT}{scale['split_children_per_parent']} split-load · "
+        f"{scale['split_parents']}{_MULT}{scale['split_children_per_parent']} split/nested · "
         f"{scale['arrow_rows']:,} Polars · "
         f"{scale['merge_updates']:,}u+{scale['merge_inserts']:,}i merge · "
+        f"{scale.get('rls_tenants', 20)}{_MULT}{scale.get('rls_rows_per_tenant', 25)} RLS · "
+        f"{scale.get('reverse_etl_events', 20_000):,} DuckDB Reverse ETL · "
         f"warmup={scale['warmup']}, repeats={scale['repeats']} (medians)"
     )
     return "\n".join(
@@ -602,7 +747,10 @@ def _render_summary(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, 
             f"{_fmt_instr(int(b_cpu))} ({best_cpu_peer[0]}) | {_ratio(b_cpu, pg_instr)} |"
         )
 
-    _add("1. Multi-Stmt Transaction", lambda s: s["pipeline_tx"])
+    _add(
+        "1. Multi-Stmt Tx (`pg.prepare()`)",
+        lambda s: s["pipeline_tx"].get("prepared_variant", s["pipeline_tx"]),
+    )
     _add("2. Bulk Insert (10k)", lambda s: s["bulk_insert"])
     _add("3. OLTP Read (10k)", lambda s: s["bulk_read_oltp"])
     _add("4. API JSON (2k)", lambda s: s["api_json"])
@@ -610,26 +758,36 @@ def _render_summary(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, 
     _add("6a. PG \u2192 Polars (50k)", lambda s: s["arrow_polars"]["export"])
     _add("6b. Polars \u2192 PG (50k)", lambda s: s["arrow_polars"]["ingest"])
     _add("7. Nightly Merge (2k)", lambda s: s["staging_merge"])
+    if "rls_tenant_query" in pg_sc:
+        _add("8. Multi-Tenant RLS", lambda s: s["rls_tenant_query"])
+    if "nested_json_api" in pg_sc:
+        _add("9. Nested JSON API (200+2k)", lambda s: s["nested_json_api"])
+    if "reverse_etl_duckdb" in pg_sc:
+        _add("10. Reverse ETL DuckDB (20k)", lambda s: s["reverse_etl_duckdb"])
     return "\n".join(rows)
 
 
 def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
     if section == "pipeline_tx":
+        entries_tx: list[tuple[str, bool, dict[str, Any]]] = []
+        for name, info in adapters:
+            sc = info["scenarios"]["pipeline_tx"]
+            title = (
+                "pgdorm (ad-hoc AST)"
+                if name == "pgdorm" and "prepared_variant" in sc
+                else info["label"]
+            )
+            entries_tx.append((title, name == "pgdorm", sc))
+            if name == "pgdorm" and "prepared_variant" in sc:
+                entries_tx.append(("pgdorm (`pg.prepare()`)", True, sc["prepared_variant"]))
+        entries_tx.sort(key=lambda e: (e[2]["wire"]["rtts"], _instr_key(e[2])))
         lines = [
-            "| ORM | RTTs | Instr | Server ms | Sent / Recv | ms (IQR) |",
+            "| ORM / Path | RTTs | Instr | Server ms | Sent / Recv | ms (IQR) |",
             "| :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
-        ordered = sorted(
-            adapters,
-            key=lambda kv: (
-                kv[1]["scenarios"]["pipeline_tx"]["wire"]["rtts"],
-                _instr_key(kv[1]["scenarios"]["pipeline_tx"]),
-            ),
-        )
-        for name, info in ordered:
-            sc = info["scenarios"]["pipeline_tx"]
+        for label, is_pg, sc in entries_tx:
             w, wire = sc["work"], sc["wire"]
-            lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
+            lbl = f"**{label}**" if is_pg else label
             wire_io = f"{_fmt_bytes(wire['bytes_tx'])} / {_fmt_bytes(wire['bytes_rx'])}"
             ms = f"{_fmt_ms(w['wall_ms_median'])} (IQR {w['wall_ms_iqr']:.2f})"
             lines.append(
@@ -753,6 +911,65 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             )
         return "\n".join(lines)
 
+    if section == "rls_tenant_query":
+        lines = [
+            "| ORM | RTTs | Instr | Server ms | Sent / Recv | ms (med) |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        ordered = sorted(
+            adapters,
+            key=lambda kv: (
+                kv[1]["scenarios"]["rls_tenant_query"]["wire"]["rtts"],
+                _instr_key(kv[1]["scenarios"]["rls_tenant_query"]),
+            ),
+        )
+        for name, info in ordered:
+            sc = info["scenarios"]["rls_tenant_query"]
+            w, wire = sc["work"], sc["wire"]
+            lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
+            wire_io = f"{_fmt_bytes(wire['bytes_tx'])} / {_fmt_bytes(wire['bytes_rx'])}"
+            lines.append(
+                f"| {lbl} | **{wire['rtts']}** | {_fmt_instr(w['instructions_median'])} | "
+                f"{_fmt_server_ms(w)} | {wire_io} | {_fmt_ms(w['wall_ms_median'])} |"
+            )
+        return "\n".join(lines)
+
+    if section == "nested_json_api":
+        lines = [
+            "| ORM | Instr | Peak Py | RTTs | Server ms | ms (med) |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        ordered = sorted(adapters, key=lambda kv: _instr_key(kv[1]["scenarios"]["nested_json_api"]))
+        for name, info in ordered:
+            sc = info["scenarios"]["nested_json_api"]
+            w, mem, wire = sc["work"], sc["memory"], sc["wire"]
+            lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
+            lines.append(
+                f"| {lbl} | {_fmt_instr(w['instructions_median'])} | "
+                f"{_fmt_bytes(mem['peak_py_bytes'])} | **{wire['rtts']}** | "
+                f"{_fmt_server_ms(w)} | {_fmt_ms(w['wall_ms_median'])} |"
+            )
+        return "\n".join(lines)
+
+    if section == "reverse_etl_duckdb":
+        lines = [
+            "| ORM | Instr | Peak Py | RTTs | Server ms | ms (med) |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        ordered = sorted(
+            adapters, key=lambda kv: _instr_key(kv[1]["scenarios"]["reverse_etl_duckdb"])
+        )
+        for name, info in ordered:
+            sc = info["scenarios"]["reverse_etl_duckdb"]
+            w, mem, wire = sc["work"], sc["memory"], sc["wire"]
+            lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
+            lines.append(
+                f"| {lbl} | {_fmt_instr(w['instructions_median'])} | "
+                f"{_fmt_bytes(mem['peak_py_bytes'])} | {wire['rtts']} | "
+                f"{_fmt_server_ms(w)} | {_fmt_ms(w['wall_ms_median'])} |"
+            )
+        return "\n".join(lines)
+
     raise KeyError(f"Unknown bench region section: {section!r}")
 
 
@@ -778,6 +995,21 @@ def render_value(key: str, data: dict[str, Any] | None = None) -> str:
     if key == "pipeline_tx.peers.rtts_range":
         vals = [int(adapters[k]["scenarios"]["pipeline_tx"]["wire"]["rtts"]) for k in peer_keys]
         return _peer_range(vals)
+
+    if key == "rls_tenant_query.peers.rtts_range":
+        vals = [
+            int(adapters[k]["scenarios"]["rls_tenant_query"]["wire"]["rtts"]) for k in peer_keys
+        ]
+        return _peer_range(vals)
+
+    if key == "nested_json_api.ratio_range":
+        pg_v = _instr_key(adapters["pgdorm"]["scenarios"]["nested_json_api"])
+        ratios = [
+            _instr_key(adapters[k]["scenarios"]["nested_json_api"]) / pg_v
+            for k in peer_keys
+            if pg_v > 0
+        ]
+        return f"{min(ratios):.0f}{_MULT}\u2013{max(ratios):.0f}{_MULT}"
 
     if key == "bulk_insert.best_peer.instr":
         best = min(_instr_key(adapters[k]["scenarios"]["bulk_insert"]) for k in peer_keys)
