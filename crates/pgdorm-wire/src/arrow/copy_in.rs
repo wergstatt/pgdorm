@@ -389,7 +389,7 @@ fn value_to_pg_text(val: &Value) -> Result<String, WireError> {
             let mut s = String::with_capacity(2 + b.len() * 2);
             s.push_str("\\x");
             for byte in b {
-                s.push_str(&format!("{byte:02x}"));
+                let _ = std::fmt::Write::write_fmt(&mut s, format_args!("{byte:02x}"));
             }
             Ok(s)
         }

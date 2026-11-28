@@ -11,3 +11,6 @@ homepage.workspace = true
 itoa.workspace = true
 pgdorm-ir.workspace = true
 siphasher.workspace = true
+
+[lints]
+workspace = true

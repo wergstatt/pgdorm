@@ -1,4 +1,5 @@
 //! Pure-Rust PostgreSQL v3 binary wire client with pipelining, LRU cache, Arrow, COPY, and LISTEN.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 
 pub mod arrow;
 pub mod codec;

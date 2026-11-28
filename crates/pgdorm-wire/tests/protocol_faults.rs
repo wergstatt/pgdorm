@@ -1,4 +1,5 @@
 //! Deterministic loopback TCP fault-injector tests for `pgdorm-wire`.
+#![allow(clippy::unwrap_used)]
 //!
 //! Real PostgreSQL cannot deterministically inject 1-byte TCP splits, mid-pipeline EOF,
 //! async future cancellation mid-flight, or synthetic `26000`/`0A000` retry responses.

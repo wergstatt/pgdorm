@@ -46,3 +46,8 @@ tokio = { version = "1.44", features = ["io-util", "net", "rt-multi-thread", "sy
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 uuid = { version = "1.16", features = ["v4", "v7"] }
 webpki-roots = "0.26"
+
+[workspace.lints.clippy]
+disallowed_types = "deny"
+format_push_string = "deny"
+unwrap_used = "deny"

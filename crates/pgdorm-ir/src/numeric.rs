@@ -96,9 +96,9 @@ impl PgNumeric {
             for i in 0..int_groups {
                 let g = digits.get(i).copied().unwrap_or(0);
                 if i == 0 {
-                    dec.push_str(&g.to_string());
+                    let _ = std::fmt::Write::write_fmt(&mut dec, format_args!("{g}"));
                 } else {
-                    dec.push_str(&format!("{g:04}"));
+                    let _ = std::fmt::Write::write_fmt(&mut dec, format_args!("{g:04}"));
                 }
             }
         }
@@ -117,7 +117,7 @@ impl PgNumeric {
                 if frac.len() >= scale {
                     break;
                 }
-                frac.push_str(&format!("{g:04}"));
+                let _ = std::fmt::Write::write_fmt(&mut frac, format_args!("{g:04}"));
             }
             while frac.len() < scale {
                 frac.push('0');
@@ -313,7 +313,7 @@ impl fmt::Display for PgNumeric {
                         if frac.len() >= scale {
                             break;
                         }
-                        frac.push_str(&format!("{g:04}"));
+                        let _ = std::fmt::Write::write_fmt(&mut frac, format_args!("{g:04}"));
                     }
                     while frac.len() < scale {
                         frac.push('0');

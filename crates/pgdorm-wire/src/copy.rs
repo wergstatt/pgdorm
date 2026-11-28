@@ -62,6 +62,7 @@ impl<'a> IncrementalCopyDecoder<'a> {
     }
 
     fn drain_available(&mut self) -> Result<(), WireError> {
+        let be_i32 = |b: &[u8]| i32::from_be_bytes([b[0], b[1], b[2], b[3]]);
         if !self.header_done {
             if self.buf.len() < 19 {
                 return Ok(());
@@ -69,13 +70,9 @@ impl<'a> IncrementalCopyDecoder<'a> {
             if self.buf[0..11] != PGCOPY_HEADER[0..11] {
                 return Err(WireError::Protocol("invalid PGCOPY binary header".into()));
             }
-            let ext_len = i32::from_be_bytes(self.buf[15..19].try_into().unwrap());
-            if ext_len < 0 {
-                return Err(WireError::Protocol(
-                    "negative PGCOPY extension length".into(),
-                ));
-            }
-            let header_total = 19 + ext_len as usize;
+            let ext_len = usize::try_from(be_i32(&self.buf[15..19]))
+                .map_err(|_| WireError::Protocol("negative PGCOPY extension length".into()))?;
+            let header_total = 19 + ext_len;
             if self.buf.len() < header_total {
                 return Ok(());
             }
@@ -112,7 +109,7 @@ impl<'a> IncrementalCopyDecoder<'a> {
                     complete = false;
                     break;
                 }
-                let flen = i32::from_be_bytes(slice[pos..pos + 4].try_into().unwrap());
+                let flen = be_i32(&slice[pos..]);
                 pos += 4;
                 if flen >= 0 {
                     let flen = flen as usize;
@@ -130,7 +127,7 @@ impl<'a> IncrementalCopyDecoder<'a> {
             let mut row = Vec::with_capacity(ncols);
             let mut read_pos = 2usize;
             for &pg_oid in &self.oids {
-                let flen = i32::from_be_bytes(slice[read_pos..read_pos + 4].try_into().unwrap());
+                let flen = be_i32(&slice[read_pos..]);
                 read_pos += 4;
                 if flen < 0 {
                     row.push(Value::Null);

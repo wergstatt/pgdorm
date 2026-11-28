@@ -314,7 +314,9 @@ fn format_inet(family: u8, bits: u8, addr: &[u8]) -> String {
             }
         }
         (3, 16) => {
-            let arr: [u8; 16] = addr.try_into().unwrap();
+            let Ok(arr) = <[u8; 16]>::try_from(addr) else {
+                return String::new();
+            };
             let ip = std::net::Ipv6Addr::from(arr);
             if bits == 128 {
                 ip.to_string()
@@ -488,54 +490,40 @@ mod tests {
             std::str::from_utf8(&out).unwrap(),
             "\"hi \\\"quote\\\" \\\\\\n\\t\\u0001\""
         );
-
-        let mut num_out = Vec::new();
+        out.clear();
         write_json_value(
             &Value::Numeric("150.00".parse::<PgNumeric>().unwrap()),
-            &mut num_out,
+            &mut out,
         )
         .unwrap();
-        assert_eq!(std::str::from_utf8(&num_out).unwrap(), "\"150.00\"");
-
-        let mut arr_out = Vec::new();
+        assert_eq!(std::str::from_utf8(&out).unwrap(), "\"150.00\"");
+        out.clear();
         write_json_value(
             &Value::Array(
                 PgType::Int4,
                 vec![Value::Int4(1), Value::Null, Value::Int4(3)],
             ),
-            &mut arr_out,
+            &mut out,
         )
         .unwrap();
-        assert_eq!(std::str::from_utf8(&arr_out).unwrap(), "[1,null,3]");
-
-        let mut rng_out = Vec::new();
-        write_json_value(
-            &Value::Range(
-                RangeSubType::Int4,
-                PgRange {
-                    empty: false,
-                    lower: Some(Box::new(Value::Int4(10))),
-                    upper: Some(Box::new(Value::Int4(20))),
-                    lower_inc: true,
-                    upper_inc: false,
-                },
-            ),
-            &mut rng_out,
-        )
-        .unwrap();
+        assert_eq!(std::str::from_utf8(&out).unwrap(), "[1,null,3]");
+        out.clear();
+        let range = PgRange {
+            empty: false,
+            lower: Some(Box::new(Value::Int4(10))),
+            upper: Some(Box::new(Value::Int4(20))),
+            lower_inc: true,
+            upper_inc: false,
+        };
+        write_json_value(&Value::Range(RangeSubType::Int4, range), &mut out).unwrap();
         assert_eq!(
-            std::str::from_utf8(&rng_out).unwrap(),
+            std::str::from_utf8(&out).unwrap(),
             "{\"lower\":10,\"upper\":20,\"lower_inc\":true,\"upper_inc\":false,\"empty\":false}"
         );
-
-        let mut float_out = Vec::new();
-        write_json_f64(3.25, &mut float_out);
-        assert_eq!(std::str::from_utf8(&float_out).unwrap(), "3.25");
-        float_out.clear();
-        write_json_f64(f64::NAN, &mut float_out);
-        assert_eq!(std::str::from_utf8(&float_out).unwrap(), "null");
-        float_out.clear();
-        write_json_f64(f64::INFINITY, &mut float_out);
-        assert_eq!(std::str::from_utf8(&float_out).unwrap(), "null");
+        for (val, expected) in [(3.25, "3.25"), (f64::NAN, "null"), (f64::INFINITY, "null")] {
+            out.clear();
+            write_json_f64(val, &mut out);
+            assert_eq!(std::str::from_utf8(&out).unwrap(), expected);
+        }
     }
 }

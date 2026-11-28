@@ -263,16 +263,13 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
             Ok(Value::TimestamptzMicros(i64::from_be_bytes(arr)))
         }
         oid::INTERVAL => {
-            if bytes.len() != 16 {
-                return Err(WireError::Codec("invalid interval length".into()));
-            }
-            let micros = i64::from_be_bytes(bytes[0..8].try_into().unwrap());
-            let days = i32::from_be_bytes(bytes[8..12].try_into().unwrap());
-            let months = i32::from_be_bytes(bytes[12..16].try_into().unwrap());
+            let [m0, m1, m2, m3, m4, m5, m6, m7, d0, d1, d2, d3, mo0, mo1, mo2, mo3] = bytes
+                .try_into()
+                .map_err(|_| WireError::Codec("invalid interval length".into()))?;
             Ok(Value::Interval {
-                micros,
-                days,
-                months,
+                micros: i64::from_be_bytes([m0, m1, m2, m3, m4, m5, m6, m7]),
+                days: i32::from_be_bytes([d0, d1, d2, d3]),
+                months: i32::from_be_bytes([mo0, mo1, mo2, mo3]),
             })
         }
         oid::NUMERIC => decode_numeric(bytes).map(Value::Numeric),
