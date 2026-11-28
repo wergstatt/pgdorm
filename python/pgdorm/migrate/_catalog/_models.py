@@ -156,47 +156,25 @@ class AdoptionTargetError(MigrationError):
     """Raised when an `AdoptionMap` fails exact-target validation against live `pg_catalog`."""
 
 
-_TYPE_ALIASES: dict[str, str] = {
-    "int2": "smallint",
-    "smallint": "smallint",
-    "int4": "integer",
-    "int": "integer",
-    "integer": "integer",
-    "int8": "bigint",
-    "bigint": "bigint",
-    "float4": "real",
-    "real": "real",
-    "float8": "double precision",
-    "double precision": "double precision",
-    "bool": "boolean",
-    "boolean": "boolean",
-    "text": "text",
-    "bytea": "bytea",
-    "uuid": "uuid",
-    "json": "json",
-    "jsonb": "jsonb",
-    "date": "date",
-    "time": "time without time zone",
-    "time without time zone": "time without time zone",
-    "timetz": "time with time zone",
-    "time with time zone": "time with time zone",
-    "timestamptz": "timestamp with time zone",
-    "timestamp with time zone": "timestamp with time zone",
-    "timestamp": "timestamp without time zone",
-    "timestamp without time zone": "timestamp without time zone",
-    "bpchar": "character",
-    "char": "character",
-    "character": "character",
-    "varchar": "character varying",
-    "character varying": "character varying",
-    "int4range": "int4range",
-    "int8range": "int8range",
-    "numrange": "numrange",
-    "daterange": "daterange",
-    "tstzrange": "tstzrange",
-    "numeric": "numeric",
-    "decimal": "numeric",
-}
+_TYPE_ALIASES: frozendict[str, str] = frozendict(
+    {
+        "int2": "smallint",
+        "int4": "integer",
+        "int": "integer",
+        "int8": "bigint",
+        "float4": "real",
+        "float8": "double precision",
+        "bool": "boolean",
+        "time": "time without time zone",
+        "timetz": "time with time zone",
+        "timestamptz": "timestamp with time zone",
+        "timestamp": "timestamp without time zone",
+        "bpchar": "character",
+        "char": "character",
+        "varchar": "character varying",
+        "decimal": "numeric",
+    }
+)
 
 _VARCHAR_RE = re.compile(r"^(?:character varying|varchar)\s*\((\d+)\)$", re.IGNORECASE)
 _CHAR_RE = re.compile(r"^(?:character|char|bpchar)\s*\((\d+)\)$", re.IGNORECASE)

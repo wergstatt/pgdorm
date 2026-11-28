@@ -29,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "bench" / "results.json"
 
 
-def _cpu_model() -> str:
+def cpu_model() -> str:
     if sys.platform == "darwin":
         try:
             out = subprocess.check_output(
@@ -42,7 +42,7 @@ def _cpu_model() -> str:
     return platform.processor() or platform.machine()
 
 
-def _ram_gb() -> int | None:
+def ram_gb() -> int | None:
     if sys.platform == "darwin":
         try:
             out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip()
@@ -52,7 +52,7 @@ def _ram_gb() -> int | None:
     return None
 
 
-def _vcs_revision() -> str:
+def vcs_revision() -> str:
     try:
         out = subprocess.check_output(
             [
@@ -79,7 +79,7 @@ def _psycopg() -> Any:
     return importlib.import_module("psycopg")
 
 
-def _pg_server_version(dsn: str) -> str:
+def pg_server_version(dsn: str) -> str:
     psycopg = _psycopg()
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         cur.execute("SHOW server_version")
@@ -121,11 +121,11 @@ def _run_suite(
 ) -> dict[str, Any]:
     cfg = SCALES[scale]
     _ensure_rls_role(dsn)
-    pg_version = _pg_server_version(dsn)
+    pg_version = pg_server_version(dsn)
     print(
         f"Benchmarking {len(adapters)} ORMs x {len(scenarios)} scenarios on PostgreSQL {pg_version}"
     )
-    print(f"  scale={scale}  hw_counters={has_hw_counters()}  cpu={_cpu_model()}")
+    print(f"  scale={scale}  hw_counters={has_hw_counters()}  cpu={cpu_model()}")
 
     adapter_results: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="pgdorm_bench_") as tmpdir:
@@ -192,13 +192,13 @@ def _run_suite(
         "environment": {
             "os": f"{platform.system()} {platform.release()}",
             "arch": platform.machine(),
-            "cpu": _cpu_model(),
+            "cpu": cpu_model(),
             "cpu_cores": os.cpu_count(),
-            "ram_gb": _ram_gb(),
+            "ram_gb": ram_gb(),
             "python": platform.python_version(),
             "postgresql": pg_version,
             "hw_counters": has_hw_counters(),
-            "vcs_revision": _vcs_revision(),
+            "vcs_revision": vcs_revision(),
         },
         "scale": {
             "name": cfg.name,

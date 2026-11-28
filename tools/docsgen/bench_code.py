@@ -251,7 +251,7 @@ def _extract_adapter_snippets(
 
 def _tile_pills(key: str, loaded: dict[str, Any]) -> list[tuple[str, str]]:
     """Build 2-3 headline metric chips `(text, tone)` for a benchmark mosaic tile."""
-    adapters = bench._adapters(loaded)
+    adapters = bench.ordered_adapters(loaded)
     pg_sc = loaded["adapters"]["pgdorm"]["scenarios"][key]
     peers = [info["scenarios"][key] for name, info in adapters if name != "pgdorm"]
 
@@ -259,93 +259,93 @@ def _tile_pills(key: str, loaded: dict[str, Any]) -> list[tuple[str, str]]:
         pg_item = pg_sc.get("prepared_variant", pg_sc)
         pg_rtt = int(pg_item["wire"]["rtts"])
         peer_rtts = [int(p["wire"]["rtts"]) for p in peers]
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_item)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_item)
         return [
-            (f"{pg_rtt} RTT vs {bench._peer_range(peer_rtts)}", "ok"),
-            (f"{bench._ratio(best_cpu, pg_cpu)} fewer CPU instr", "primary"),
+            (f"{pg_rtt} RTT vs {bench.peer_range(peer_rtts)}", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "primary"),
         ]
 
     if key == "bulk_insert":
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
         return [
             ("1 / 1 SQL shapes", "ok"),
             (f"{int(pg_sc['wire']['rtts'])} RTT", "ok"),
-            (f"{bench._ratio(best_cpu, pg_cpu)} CPU", "primary"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} CPU", "primary"),
         ]
 
     if key == "bulk_read_oltp":
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
         bpr = float(pg_sc["memory"]["retained_bytes_per_row"])
         return [
-            (f"{bench._ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
             (f"{bpr:.0f} B/row __slots__", "primary"),
         ]
 
     if key == "api_json":
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
-        peak = bench._fmt_bytes(pg_sc["memory"]["peak_py_bytes"])
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
+        peak = bench.fmt_bytes(pg_sc["memory"]["peak_py_bytes"])
         return [
-            (f"{bench._ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
             (f"{peak} peak Py", "primary"),
         ]
 
     if key == "split_load":
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
         return [
-            (f"{bench._ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
             (f"{int(pg_sc['wire']['rtts'])} RTTs", "primary"),
         ]
 
     if key == "arrow_polars":
-        best_exp = min(bench._instr_key(p["export"]) for p in peers)
-        best_ing = min(bench._instr_key(p["ingest"]) for p in peers)
-        pg_exp = bench._instr_key(pg_sc["export"])
-        pg_ing = bench._instr_key(pg_sc["ingest"])
+        best_exp = min(bench.instr_key(p["export"]) for p in peers)
+        best_ing = min(bench.instr_key(p["ingest"]) for p in peers)
+        pg_exp = bench.instr_key(pg_sc["export"])
+        pg_ing = bench.instr_key(pg_sc["ingest"])
         return [
-            (f"Export {bench._ratio(best_exp, pg_exp)}", "ok"),
-            (f"Ingest {bench._ratio(best_ing, pg_ing)}", "ok"),
-            (f"{bench._fmt_bytes(pg_sc['ingest']['memory']['peak_py_bytes'])} Py peak", "primary"),
+            (f"Export {bench.ratio(best_exp, pg_exp)}", "ok"),
+            (f"Ingest {bench.ratio(best_ing, pg_ing)}", "ok"),
+            (f"{bench.fmt_bytes(pg_sc['ingest']['memory']['peak_py_bytes'])} Py peak", "primary"),
         ]
 
     if key == "staging_merge":
         pg_rtt = int(pg_sc["wire"]["rtts"])
         peer_rtts = [int(p["wire"]["rtts"]) for p in peers]
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
         return [
-            (f"{pg_rtt} RTT vs {bench._peer_range(peer_rtts)}", "ok"),
-            (f"{bench._ratio(best_cpu, pg_cpu)} CPU", "primary"),
+            (f"{pg_rtt} RTT vs {bench.peer_range(peer_rtts)}", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} CPU", "primary"),
         ]
 
     if key == "rls_tenant_query":
         pg_rtt = int(pg_sc["wire"]["rtts"])
         peer_rtts = [int(p["wire"]["rtts"]) for p in peers]
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
         return [
-            (f"{pg_rtt} RTT vs {bench._peer_range(peer_rtts)}", "ok"),
-            (f"{bench._ratio(best_cpu, pg_cpu)} CPU", "primary"),
+            (f"{pg_rtt} RTT vs {bench.peer_range(peer_rtts)}", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} CPU", "primary"),
         ]
 
     if key == "nested_json_api":
-        best_cpu = min(bench._instr_key(p) for p in peers)
-        pg_cpu = bench._instr_key(pg_sc)
+        best_cpu = min(bench.instr_key(p) for p in peers)
+        pg_cpu = bench.instr_key(pg_sc)
         return [
-            (f"{bench._ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
+            (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
             (f"{int(pg_sc['wire']['rtts'])} RTT", "primary"),
         ]
 
     # reverse_etl_duckdb
-    best_cpu = min(bench._instr_key(p) for p in peers)
-    pg_cpu = bench._instr_key(pg_sc)
-    peak = bench._fmt_bytes(pg_sc["memory"]["peak_py_bytes"])
+    best_cpu = min(bench.instr_key(p) for p in peers)
+    pg_cpu = bench.instr_key(pg_sc)
+    peak = bench.fmt_bytes(pg_sc["memory"]["peak_py_bytes"])
     return [
-        (f"{bench._ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
+        (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
         (f"{peak} peak Py", "primary"),
     ]
 
@@ -401,8 +401,8 @@ def _contender_stats_line(
     sc = info["scenarios"][key]
     head = f"**{info['label']}** `{info['version']}` ({info['driver']})"
     if key == "arrow_polars":
-        ex_i = bench._fmt_instr(sc["export"]["work"]["instructions_median"])
-        in_i = bench._fmt_instr(sc["ingest"]["work"]["instructions_median"])
+        ex_i = bench.fmt_instr(sc["export"]["work"]["instructions_median"])
+        in_i = bench.fmt_instr(sc["ingest"]["work"]["instructions_median"])
         ex_r = sc["export"]["wire"]["rtts"]
         in_r = sc["ingest"]["wire"]["rtts"]
         stats = f"Export **{ex_i}** ({ex_r} RTT) · Ingest **{in_i}** ({in_r} RTTs)"
@@ -410,20 +410,20 @@ def _contender_stats_line(
         pv = sc["prepared_variant"]
         stats = (
             f"**{pv['wire']['rtts']} RTT** · "
-            f"**{bench._fmt_instr(pv['work']['instructions_median'])}** instr (`pg.prepare()`) / "
-            f"**{bench._fmt_instr(sc['work']['instructions_median'])}** instr (ad-hoc)"
+            f"**{bench.fmt_instr(pv['work']['instructions_median'])}** instr (`pg.prepare()`) / "
+            f"**{bench.fmt_instr(sc['work']['instructions_median'])}** instr (ad-hoc)"
         )
     elif key == "api_json" and name == "pgdorm" and "pydantic_variant" in sc:
         pv = sc["pydantic_variant"]
         stats = (
             f"**{sc['wire']['rtts']} RTT** · "
-            f"**{bench._fmt_instr(sc['work']['instructions_median'])}** instr (`pool.json()`) / "
-            f"**{bench._fmt_instr(pv['work']['instructions_median'])}** instr (OLTP+Pydantic)"
+            f"**{bench.fmt_instr(sc['work']['instructions_median'])}** instr (`pool.json()`) / "
+            f"**{bench.fmt_instr(pv['work']['instructions_median'])}** instr (OLTP+Pydantic)"
         )
     else:
         rtts = sc["wire"]["rtts"]
-        instr = bench._fmt_instr(sc["work"]["instructions_median"])
-        wall = bench._fmt_ms(float(sc["work"]["wall_ms_median"]))
+        instr = bench.fmt_instr(sc["work"]["instructions_median"])
+        wall = bench.fmt_ms(float(sc["work"]["wall_ms_median"]))
         rtt_lbl = "RTT" if rtts == 1 else "RTTs"
         stats = f"**{rtts} {rtt_lbl}** · **{instr}** instr · {wall}"
     return f"{head} · {stats} · [`{name}_adapter.py`]({adapter_href})"
@@ -441,7 +441,7 @@ def render_contender_code(
         return "> *No benchmark snapshot found (`bench/results.json`).*"
 
     blocks: list[str] = []
-    for name, info in bench._adapters(loaded):
+    for name, info in bench.ordered_adapters(loaded):
         if scenario_key not in info["scenarios"]:
             continue
         adapter_path = BENCH_DIR / "adapters" / f"{name}_adapter.py"
