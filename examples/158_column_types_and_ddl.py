@@ -1,0 +1,158 @@
+# TypeTables, TypeDecorator, UUIDv7, virtual columns, typed Jsonb[T], arrays & partial indexes.
+
+import asyncio
+from datetime import date
+from decimal import Decimal
+
+import pgdorm as pg
+from schema import (
+    ACT1_TABLES,
+    DATABASE_URL,
+    Dormitory,
+    Guest,
+    Room,
+    RoomCategory,
+    Species,
+    SpeciesType,
+    StayPreferences,
+)
+
+SCHEMA = "ex_column_types_and_ddl"
+
+
+async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
+    # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
+    species_rows = await pool.all(
+        pg.select(SpeciesType).order_by(SpeciesType.species_type_id.asc())
+    )
+    print("seeded species:", [row.code for row in species_rows])
+    # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
+
+    # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL 18 fills
+    # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
+    manny = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="  Manny.Tundra@Pleistocene.ORG ",
+                first_name="Manny",
+                last_name="Pleistocene",
+                species=Species.MAMMOTH,
+                birth_date=date(1998, 12, 1),
+                preferences=StayPreferences(
+                    reinforced_floor=True,
+                    mud_bath_access=True,
+                    pillow="glacier-foam",
+                    dietary=("hay", "apples"),
+                ),
+            )
+        )
+        .returning(Guest)
+    )
+    print(f"guest {manny.full_name}: email={manny.email} badge={manny.public_id}")
+    # => guest Manny Pleistocene: email=manny.tundra@pleistocene.org badge=<UUIDv7>
+    print(
+        f"prefs: reinforced={manny.preferences.reinforced_floor}, "
+        f"pillow={manny.preferences.pillow}, dietary={manny.preferences.dietary}"
+    )
+    # => prefs: reinforced=True, pillow=glacier-foam, dietary=('hay', 'apples')
+
+    # Lookup works with any casing because LowerEmail transforms filter parameters too.
+    looked_up = await pool.one(
+        pg.select(Guest).where(Guest.email == "MANNY.TUNDRA@PLEISTOCENE.ORG")
+    )
+    print(f"case-insensitive email hit: {looked_up.guest_id == manny.guest_id}")
+    # => case-insensitive email hit: True
+
+
+async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
+    dorm = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                city_tax=Decimal("4.50"),
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    await pool.execute(
+        pg.insert_many(
+            Room,
+            [
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="301",
+                    floor=3,
+                    category=RoomCategory.PENTHOUSE,
+                    max_weight_kg=9_500,
+                    max_guests=4,
+                    amenities=["reinforced_floor", "mud_spa", "river_view"],
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="302",
+                    floor=3,
+                    category=RoomCategory.PENTHOUSE,
+                    max_weight_kg=9_500,
+                    max_guests=4,
+                    amenities=["reinforced_floor", "mud_spa"],
+                    out_of_service=True,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="101",
+                    floor=1,
+                    category=RoomCategory.BUNK,
+                    max_weight_kg=2_000,
+                    max_guests=2,
+                    amenities=["peanut_bin"],
+                ),
+            ],
+        )
+    )
+
+    # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).
+    open_penthouses = (
+        pg.select(Room)
+        .where(
+            (Room.dormitory_id == dorm.dormitory_id)
+            & (Room.category == RoomCategory.PENTHOUSE)
+            & Room.out_of_service.is_false()
+            & Room.amenities.contains(["mud_spa"])
+        )
+        .order_by(Room.number.asc())
+    )
+    matches = await pool.all(open_penthouses)
+    print("available mud-spa penthouses:", [r.number for r in matches])
+    # => available mud-spa penthouses: ['301']
+
+    plan = await pool.explain(open_penthouses, disable_seqscan=True)
+    plan.assert_uses_index("idx_room_available_by_category")
+    print(f"planner used partial index: {'idx_room_available_by_category' in plan.summary()}")
+    # => planner used partial index: True
+
+
+async def run(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT1_TABLES)
+    await inspect_type_table_and_codecs(pool)
+    await query_arrays_and_partial_index(pool)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

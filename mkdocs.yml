@@ -1,0 +1,57 @@
+site_name: pgdorm — The Elephant Dormitory
+site_description: A 100%-PostgreSQL 18+ Python ORM tutorial told through a night-shift developer's journey at The Elephant Dormitory.
+docs_dir: docs
+site_dir: site
+hooks:
+  - docs/hooks.py
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - content.code.copy
+    - content.code.annotate
+    - search.suggest
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+
+nav:
+  - Welcome: index.md
+  - The Story:
+      - Prologue — Night Shift Begins: story/00_prologue.md
+      - "Act I · Ch. 1: First Check-In (CRUD)": story/01_hello_dorm.md
+      - "Act I · Ch. 2: PATCH, RETURNING OLD/NEW & Guardrails": story/02_patch_and_returning.md
+      - "Act I · Ch. 3: Outfitting 20 Rooms & Herd Upserts": story/03_bulk_insert_and_upsert.md
+      - "Act I · Ch. 4: Species, UUIDv7, Virtual Columns & JSONB": story/04_column_types_and_ddl.md
+      - "Act IV · Ch. 16: Trunk-Keycard Streams (Arrow & Polars)": story/16_arrow_polars_analytics.md
+  - Reference:
+      - Full Elephant Dormitory Schema: story/schema_reference.md

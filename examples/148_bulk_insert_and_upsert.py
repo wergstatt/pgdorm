@@ -1,0 +1,148 @@
+# Bulk UNNEST inserts, O(1) = ANY($1) lookups, and ON CONFLICT DO UPDATE herd syncing.
+
+import asyncio
+from datetime import date
+
+import pgdorm as pg
+from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomCategory, Species
+
+SCHEMA = "ex_bulk_insert_and_upsert"
+
+FLOOR_LAYOUT = (
+    ("01", RoomCategory.BUNK, 2_000, 2),
+    ("02", RoomCategory.POD, 3_500, 2),
+    ("03", RoomCategory.PRIVATE, 6_000, 3),
+    ("04", RoomCategory.PENTHOUSE, 9_000, 4),
+)
+
+
+async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
+    async with pool.transaction() as tx:
+        dorm = await tx.one(
+            pg.insert(Dormitory)
+            .values(
+                Dormitory(
+                    code="LIS",
+                    name="The Elephant Dormitory — Lisbon",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    opened_on=date(2024, 5, 1),
+                )
+            )
+            .returning(Dormitory)
+        )
+        rooms = [
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number=f"{floor}{suffix}",
+                floor=floor,
+                category=category,
+                max_weight_kg=max_weight,
+                max_guests=max_guests,
+            )
+            for floor in (1, 2, 3)
+            for suffix, category, max_weight, max_guests in FLOOR_LAYOUT
+        ]
+        created = await tx.all(pg.insert_many(Room, rooms).returning(Room))
+    print(f"outfitted {len(created)} rooms ({created[0].number}..{created[-1].number})")
+    # => outfitted 12 rooms (101..304)
+    return dorm
+
+
+async def import_and_sync_herd(pool: pg.Pool) -> None:
+    # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
+    # share one SQL text and one prepared-statement entry in pg_stat_statements.
+    bulk_insert = pg.insert_many(
+        Guest,
+        [
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                species=Species.SAVANNA,
+                country="BW",
+            ),
+            Guest(
+                email="koko@congo.org",
+                first_name="Koko",
+                last_name="Odzala",
+                species=Species.FOREST,
+                country="CG",
+            ),
+            Guest(
+                email="manny@tundra.org",
+                first_name="Manny",
+                last_name="Pleistocene",
+                species=Species.MAMMOTH,
+                country="IS",
+            ),
+        ],
+    )
+    compiled_bulk = pool.compile(bulk_insert)
+    inserted = await pool.execute(bulk_insert)
+    print(f"imported {inserted} guests via UNNEST={'unnest(' in compiled_bulk.sql}")
+    # => imported 3 guests via UNNEST=True
+
+    # = ANY($1) keeps lookup SQL shape constant regardless of list length.
+    herd_lookup = (
+        pg.select(Guest)
+        .where(Guest.email.in_any(["jumbo@savanna.org", "manny@tundra.org"]))
+        .order_by(Guest.first_name.asc())
+    )
+    compiled_lookup = pool.compile(herd_lookup)
+    guests = await pool.all(herd_lookup)
+    print(f"matched {[g.first_name for g in guests]} via ANY={'ANY($1)' in compiled_lookup.sql}")
+    # => matched ['Jumbo', 'Manny'] via ANY=True
+
+    # Travel agency sends refreshed profiles: known guests update name/phone, new guests insert.
+    synced = await pool.all(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(
+                    email="koko@congo.org",
+                    first_name="Koko",
+                    last_name="Odzala-Mbomo",
+                    species=Species.FOREST,
+                    phone="+242 06 555 010",
+                ),
+                Guest(
+                    email="pip@borneo.org",
+                    first_name="Pip",
+                    last_name="Kinabatangan",
+                    species=Species.PYGMY,
+                    country="MY",
+                ),
+            ],
+        )
+        .on_conflict_do_update(
+            Guest.email,
+            update_cols=(Guest.first_name, Guest.last_name, Guest.phone),
+        )
+        .returning(Guest)
+    )
+    for g in synced:
+        print(f"synced {g.full_name} [{g.species.name}] phone={g.phone}")
+        # => synced Koko Odzala-Mbomo [FOREST] phone=+242 06 555 010
+        # => synced Pip Kinabatangan [PYGMY] phone=None
+
+
+async def run(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT1_TABLES)
+    await outfit_dormitory(pool)
+    await import_and_sync_herd(pool)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -3,21 +3,21 @@ repos:
     hooks:
       - id: ruff-check
         name: ruff check
-        entry: uv run --no-sync ruff check python tests
+        entry: uv run --no-sync ruff check python tests examples docs/hooks.py
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ruff-format
         name: ruff format --check
-        entry: uv run --no-sync ruff format --check python tests
+        entry: uv run --no-sync ruff format --check python tests examples docs/hooks.py
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ty-check
         name: ty typecheck
-        entry: uv run --no-sync ty check python tests
+        entry: uv run --no-sync ty check python tests examples docs/hooks.py
         language: system
         pass_filenames: false
         types: [python]
@@ -29,6 +29,12 @@ repos:
         pass_filenames: false
         types: [python]
 
+      - id: examples-check
+        name: examples LOC prefix & story includes check
+        entry: uv run --no-sync python examples/_tools.py check
+        language: system
+        pass_filenames: false
+        files: ^(examples/|docs/|mkdocs\.yml)
       - id: cargo-fmt
         name: cargo fmt --check
         entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo fmt --all -- --check'
