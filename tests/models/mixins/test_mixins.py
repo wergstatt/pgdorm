@@ -227,35 +227,29 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     assert len(docs) == 2
 
     # split_load respects child default_filter and SplitRelation.unfiltered_reason
-    split_filtered = await pg_db.split_load(
-        pg.select(Workspace),
-        relations=[
-            pg.SplitRelation(
-                name="docs",
-                child_table=Doc,
-                child_fk=Doc.rf_workspace_id,
-                parent_key=Workspace.rf_workspace_id,
-            )
-        ],
+    docs_rel = pg.SplitRelation(
+        name="docs",
+        child_table=Doc,
+        child_fk=Doc.rf_workspace_id,
+        parent_key=Workspace.rf_workspace_id,
     )
-    assert [d.title for d in split_filtered.for_parent("docs", w_live.rf_workspace_id)] == [
+    split_filtered = await pg_db.split_load(pg.select(Workspace), relations=[docs_rel])
+    assert [d.title for d in split_filtered.for_parent(docs_rel, w_live.rf_workspace_id)] == [
         "visible"
     ]
 
-    split_unfiltered = await pg_db.split_load(
-        pg.select(Workspace),
-        relations=[
-            pg.SplitRelation(
-                name="docs",
-                child_table=Doc,
-                child_fk=Doc.rf_workspace_id,
-                parent_key=Workspace.rf_workspace_id,
-                unfiltered_reason="audit split",
-                order_by=(Doc.title.asc(),),
-            )
-        ],
+    docs_unfiltered_rel = pg.SplitRelation(
+        name="docs",
+        child_table=Doc,
+        child_fk=Doc.rf_workspace_id,
+        parent_key=Workspace.rf_workspace_id,
+        unfiltered_reason="audit split",
+        order_by=(Doc.title.asc(),),
     )
-    assert [d.title for d in split_unfiltered.for_parent("docs", w_live.rf_workspace_id)] == [
+    split_unfiltered = await pg_db.split_load(pg.select(Workspace), relations=[docs_unfiltered_rel])
+    assert [
+        d.title for d in split_unfiltered.for_parent(docs_unfiltered_rel, w_live.rf_workspace_id)
+    ] == [
         "restored-title",
         "visible",
     ]

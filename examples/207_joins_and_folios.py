@@ -143,32 +143,31 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
     # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Manny Pleistocene')]
 
     # Load bookings + charges + co-travellers under REPEATABLE READ in 2 RTTs, zero Cartesian bloat.
+    charges_rel = pg.SplitRelation(
+        name="charges",
+        child_table=Charge,
+        child_fk=Charge.booking_id,
+        parent_key=Booking.booking_id,
+        order_by=(Charge.charge_id.asc(),),
+    )
+    members_rel = pg.SplitRelation(
+        name="members",
+        child_table=BookingGuest,
+        child_fk=BookingGuest.booking_id,
+        parent_key=Booking.booking_id,
+    )
     async with pool.trace() as tr:
         result = await pool.split_load(
             pg.select(Booking).order_by(Booking.reference_code.asc()),
-            relations=(
-                pg.SplitRelation(
-                    name="charges",
-                    child_table=Charge,
-                    child_fk=Charge.booking_id,
-                    parent_key=Booking.booking_id,
-                    order_by=(Charge.charge_id.asc(),),
-                ),
-                pg.SplitRelation(
-                    name="members",
-                    child_table=BookingGuest,
-                    child_fk=BookingGuest.booking_id,
-                    parent_key=Booking.booking_id,
-                ),
-            ),
+            relations=(charges_rel, members_rel),
         )
     print(f"split_load fetched {len(result.parents)} bookings in {tr.rtts} RTTs")
     # => split_load fetched 2 bookings in 2 RTTs
 
     # Join Charge -> ChargeKindType to inspect human-readable lookup codes alongside totals.
     for booking in result.parents:
-        charges: list[Charge] = result.for_parent("charges", booking.booking_id)
-        members: list[BookingGuest] = result.for_parent("members", booking.booking_id)
+        charges = result.for_parent(charges_rel, booking.booking_id)
+        members = result.for_parent(members_rel, booking.booking_id)
         total = sum((c.amount for c in charges), Decimal("0.00"))
         print(
             f"  {booking.reference_code}: {len(members)} guest(s), "

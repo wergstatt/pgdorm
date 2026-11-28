@@ -163,6 +163,10 @@ def test_readonly_capabilities_rejected_statically_by_ty(tmp_path: Path) -> None
                 "async def bad(ro: pg.ReadPool, pool: pg.Pool) -> None:",
                 "    await ro.execute(pg.delete(LedgerItem).where(LedgerItem.ledger_item_id == 1))",
                 "    await ro.all(pg.insert(LedgerItem).values(LedgerItem(label='x')))",
+                "    pq_del = pg.prepare(",
+                "        lambda lid: pg.delete(LedgerItem).where(LedgerItem.ledger_item_id == lid)",
+                "    )",
+                "    await ro.all(pq_del.bind(1))",
                 "    await ro.execute_raw('DROP TABLE ledger_item')",
                 "    async with pool.transaction(read_only=True) as rtx:",
                 "        del_q = pg.delete(LedgerItem).where(LedgerItem.ledger_item_id == 1)",
@@ -197,3 +201,4 @@ def test_readonly_capabilities_rejected_statically_by_ty(tmp_path: Path) -> None
     assert "invalid-argument-type" in combined
     assert "Object of type `ReadPool` has no attribute `execute`" in combined
     assert "Object of type `ReadTransaction` has no attribute `execute`" in combined
+    assert "BoundQuery[LedgerItem]" in combined

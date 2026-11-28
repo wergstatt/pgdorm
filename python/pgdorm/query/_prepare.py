@@ -1,6 +1,7 @@
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import overload
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.model import ParamRef, PgValue
@@ -9,7 +10,7 @@ from pgdorm.query._select import Executable, ReadQuery
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class BoundQuery[RetT](ReadQuery[RetT]):
+class BoundQuery[RetT](Executable[RetT]):
     """Precompiled query bound to concrete runtime arguments (zero AST/SQL rebuild, E7)."""
 
     _prepared: PreparedQuery[RetT]
@@ -22,6 +23,11 @@ class BoundQuery[RetT](ReadQuery[RetT]):
     @property
     def _bound_hydrate_cls(self) -> HydrationTarget:
         return self._prepared._hydrate_cls
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]):
+    """Read-only bound query accepted by `ReadPool` and `ReadTransaction`."""
 
 
 class PreparedQuery[RetT]:
@@ -57,7 +63,9 @@ class PreparedQuery[RetT]:
     def sql(self) -> str:
         return self._template(search_path=None).sql
 
-    def bind(self, *args: PgValue, **kwargs: PgValue) -> BoundQuery[RetT]:
+    def _resolve_bindings(
+        self, args: tuple[PgValue, ...], kwargs: dict[str, PgValue]
+    ) -> tuple[tuple[str, PgValue], ...]:
         if len(args) > len(self._param_names):
             raise TypeError(
                 f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
@@ -70,7 +78,31 @@ class PreparedQuery[RetT]:
             if name in merged:
                 raise TypeError(f"PreparedQuery.bind() got multiple values for parameter {name!r}")
             merged[name] = val
-        return BoundQuery(_prepared=self, _bindings=tuple(merged.items()))
+        return tuple(merged.items())
+
+    def bind(self, *args: PgValue, **kwargs: PgValue) -> BoundQuery[RetT]:
+        return BoundQuery(_prepared=self, _bindings=self._resolve_bindings(args, kwargs))
+
+
+class ReadPreparedQuery[RetT](PreparedQuery[RetT]):
+    """Read-only prepared query whose `.bind(...)` returns a `ReadBoundQuery`."""
+
+    __slots__ = ()
+
+    def bind(self, *args: PgValue, **kwargs: PgValue) -> ReadBoundQuery[RetT]:
+        return ReadBoundQuery(_prepared=self, _bindings=self._resolve_bindings(args, kwargs))
+
+
+@overload
+def prepare[RetT](
+    stmt_or_fn: ReadQuery[RetT] | Callable[..., ReadQuery[RetT]],
+) -> ReadPreparedQuery[RetT]: ...
+
+
+@overload
+def prepare[RetT](
+    stmt_or_fn: Executable[RetT] | Callable[..., Executable[RetT]],
+) -> PreparedQuery[RetT]: ...
 
 
 def prepare[RetT](
@@ -97,7 +129,10 @@ def prepare[RetT](
     base = compile_statement(stmt, search_path=None)
     slot_names = tuple(base.param_slot_names)
     param_names = tuple(declared) if declared else slot_names
-    pq: PreparedQuery[RetT] = PreparedQuery(
+    pq_cls: type[PreparedQuery[RetT]] = (
+        ReadPreparedQuery if isinstance(stmt, ReadQuery) else PreparedQuery
+    )
+    pq = pq_cls(
         lambda sp: compile_statement(stmt, search_path=sp),
         param_names=param_names,
         hydrate_cls=hydration_target(stmt),

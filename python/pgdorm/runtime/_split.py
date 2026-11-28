@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, overload
+from typing import Protocol, cast
 
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
 from pgdorm.query import Select, select
@@ -43,21 +43,10 @@ class SplitResult[ParentT: Table]:
     parents: tuple[ParentT, ...]
     children: Mapping[str, dict[PgValue, list[Table]]]
 
-    @overload
     def for_parent[ChildT: Table](
         self, relation: SplitRelation[ChildT], parent_key_value: PgValue
-    ) -> list[ChildT]: ...
-
-    @overload
-    def for_parent(
-        self, relation: str, parent_key_value: PgValue
-    ) -> list[Any]: ...  # typing-boundary: string-keyed heterogeneous child lookup
-
-    def for_parent[ChildT: Table](
-        self, relation: str | SplitRelation[ChildT], parent_key_value: PgValue
-    ) -> list[ChildT] | list[Any]:  # typing-boundary: impl union for string-keyed fallback
-        key = relation.name if isinstance(relation, SplitRelation) else relation
-        return self.children[key].get(parent_key_value, [])
+    ) -> list[ChildT]:
+        return cast(list[ChildT], self.children[relation.name].get(parent_key_value, []))
 
 
 def _dedup_key(row: Table) -> tuple[type[Table], tuple[PgValue, ...]] | None:
