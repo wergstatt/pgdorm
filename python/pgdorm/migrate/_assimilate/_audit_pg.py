@@ -279,8 +279,7 @@ async def introspect_catalog_extras(
     proc_def_by_oid: dict[int, str] = {}
     if h_proc_defs is not None:
         for poid_r, pdef_r in h_proc_defs.all():
-            if pdef_r is not None:
-                proc_def_by_oid[as_int(poid_r)] = str(pdef_r)
+            proc_def_by_oid[as_int(poid_r)] = str(pdef_r)
 
     routines = tuple(
         RoutineInfo(

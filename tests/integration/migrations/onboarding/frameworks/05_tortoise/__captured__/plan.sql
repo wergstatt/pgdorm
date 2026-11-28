@@ -1,5 +1,5 @@
 -- pgdorm Assimilation Plan: 0001_assimilate (05_tortoise)
--- Checksum: 85c4697d21ef091fac456cb3921aa168cb3a700eda0ecd7c0126155ce17ff8b5
+-- Checksum: 3c2f2cda9aed7c28d7a9f455ac0ff7fb439ec4112114d670f9d37cc86fcb6333
 -- Ignored tables: aerich
 -- Preserved unmanaged objects: 0
 
