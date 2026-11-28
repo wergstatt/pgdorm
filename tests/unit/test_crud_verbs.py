@@ -78,6 +78,22 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
         tx_row = await tx.insert(_CrudItem(name="washer", qty=2))
         assert await tx.get(_CrudItem, tx_row.crud_item_id) == tx_row
 
-    # 5. Composite PK raises QueryBuildError on get()
+    # 5. Prepared write query binds to BoundQuery (not ReadBoundQuery) and executes in 1 RTT
+    pq_upd = pg.prepare(
+        pg.update(_CrudItem)
+        .set(_CrudItem.qty.to(pg.param("q", int)))
+        .where(_CrudItem.crud_item_id == pg.param("id", int))
+        .returning(_CrudItem)
+    )
+    assert isinstance(pq_upd, pg.PreparedQuery)
+    assert not isinstance(pq_upd, pg.ReadPreparedQuery)
+    bound_upd = pq_upd.bind(q=99, id=first.crud_item_id)
+    assert isinstance(bound_upd, pg.BoundQuery)
+    assert not isinstance(bound_upd, pg.ReadBoundQuery)
+    updated = await pg_db.one(bound_upd)
+    assert_type(updated, _CrudItem)
+    assert updated.qty == 99
+
+    # 6. Composite PK raises QueryBuildError on get()
     with pytest.raises(pg.QueryBuildError, match="single-column primary key"):
         await pg_db.get(_CompositeKeyRow, 1)

@@ -226,9 +226,6 @@ class Assign:
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
 
-    def __hash__(self) -> int:
-        return object.__hash__(self)
-
     def in_any(
         self,
         values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef,
