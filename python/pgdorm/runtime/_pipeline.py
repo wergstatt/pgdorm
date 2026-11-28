@@ -1,34 +1,45 @@
 from collections.abc import Callable, Sequence
-from typing import Any, overload
+from typing import Protocol, cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
 from pgdorm.query import (
     BoundQuery,
-    Delete,
-    Insert,
-    InsertMany,
-    InsertSubtype,
-    Merge,
+    CompilableStatement,
+    DmlStatement,
+    HydrationTarget,
+    LateralJsonb,
+    NestedRecords,
     PoolMode,
+    QueryRow,
+    ResultRow,
     Select,
-    Update,
+    SetOp,
+    WithQuery,
     compile_stage_batch,
     compile_statement,
     hydration_target,
 )
-from pgdorm.schema import Col, Table
+from pgdorm.schema import ColBase, Table
+
+type _PipelineRow = QueryRow | tuple[Table, list[Table]]
+
+
+class _PipeEntry(Protocol):
+    _hydrate_cls: HydrationTarget
+
+    def _resolve(self, rows: Sequence[_PipelineRow], rows_affected: int) -> None: ...
 
 
 class PipeHandle[RetT]:
     __slots__ = ("_hydrate_cls", "_rows", "_rows_affected")
 
-    def __init__(self, hydrate_cls: Any = None) -> None:
+    def __init__(self, hydrate_cls: HydrationTarget = None) -> None:
         self._hydrate_cls = hydrate_cls
-        self._rows: list[Any] | None = None
+        self._rows: list[RetT] | None = None
         self._rows_affected: int = 0
 
-    def _resolve(self, rows: list[Any], rows_affected: int) -> None:
-        self._rows = rows
+    def _resolve(self, rows: Sequence[_PipelineRow], rows_affected: int) -> None:
+        self._rows = cast(list[RetT], rows)
         self._rows_affected = rows_affected
 
     def all(self) -> list[RetT]:
@@ -64,28 +75,28 @@ class Pipeline:
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
         self._commit = commit
-        self._entries: list[tuple[RustCompiledQuery, PipeHandle[Any]]] = []
+        self._entries: list[tuple[RustCompiledQuery, _PipeEntry]] = []
         self._waves: list[Callable[[Pipeline], None]] = []
 
     @overload
     def add[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> PipeHandle[RetT]: ...
 
     @overload
-    def add[RetT](
-        self,
-        stmt: (
-            Insert[Any, RetT]
-            | InsertMany[Any, RetT]
-            | InsertSubtype[Any, RetT]
-            | Update[Any, RetT]
-            | Delete[Any, RetT]
-            | Merge[Any, Any, RetT]
-        ),
-    ) -> PipeHandle[RetT]: ...
+    def add[ParentT: Table, ChildT: Table](
+        self, stmt: NestedRecords[ParentT, ChildT]
+    ) -> PipeHandle[tuple[ParentT, list[ChildT]]]: ...
 
-    def add(self, stmt: Any) -> PipeHandle[Any]:
+    @overload
+    def add(self, stmt: SetOp | WithQuery | LateralJsonb) -> PipeHandle[ResultRow]: ...
+
+    @overload
+    def add[T: Table, S: Table, RetT](self, stmt: DmlStatement[T, S, RetT]) -> PipeHandle[RetT]: ...
+
+    def add[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
+    ) -> PipeHandle[RetT] | PipeHandle[tuple[P, list[C]]] | PipeHandle[ResultRow]:
         compiled = compile_statement(stmt, search_path=self._search_path)
-        handle: PipeHandle[Any] = PipeHandle(hydration_target(stmt))
+        handle: PipeHandle[RetT] = PipeHandle(hydration_target(stmt))
         self._entries.append((compiled, handle))
         return handle
 
@@ -94,7 +105,7 @@ class Pipeline:
         table: type[T],
         rows: Sequence[T],
         *,
-        index_on: Sequence[Col[Any]] = (),
+        index_on: Sequence[ColBase] = (),
         analyze: bool = True,
     ) -> None:
         for compiled in compile_stage_batch(
@@ -105,7 +116,7 @@ class Pipeline:
             index_on=index_on,
             analyze=analyze,
         ):
-            self._entries.append((compiled, PipeHandle(None)))
+            self._entries.append((compiled, PipeHandle[ResultRow](None)))
 
     def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]:
         self._waves.append(builder)
@@ -132,7 +143,7 @@ class Pipeline:
                 queries, hydrate_classes=hydrate_classes
             )
         for (_, handle), (rows, rows_affected) in zip(entries, results, strict=True):
-            handle._resolve(rows, rows_affected)
+            handle._resolve(cast(Sequence[_PipelineRow], rows), rows_affected)
 
     async def _finish(self) -> None:
         wave_idx = 0

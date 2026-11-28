@@ -2,7 +2,7 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TypedDict, cast
 
 from pgdorm._pgdorm import RustTraceRecorder
 from pgdorm.schema import Table
@@ -11,6 +11,51 @@ _EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
     re.IGNORECASE,
+)
+
+
+class RawExecutedStmtDict(TypedDict):
+    sql: str
+    op_tag: str | None
+    shape_hash: int
+    prepared_hit: bool
+    rows: int
+    rows_affected: int
+
+
+class RawWireFlushDict(TypedDict):
+    wave_index: int
+    statements: list[RawExecutedStmtDict]
+    sync_count: int
+    bytes_sent: int
+    bytes_recv: int
+    wall_us: int
+    pool_wait_us: int
+    error_sqlstate: str | None
+    error_message: str | None
+
+
+RawPlanNodeDict = TypedDict(
+    "RawPlanNodeDict",
+    {
+        "Node Type": str,
+        "Operation": str,
+        "Join Type": str,
+        "Relation Name": str,
+        "Index Name": str,
+        "Scan Direction": str,
+        "Parent Relationship": str,
+        "Total Cost": float,
+        "Sort Key": list[str],
+        "Index Cond": str,
+        "Recheck Cond": str,
+        "Hash Cond": str,
+        "Merge Cond": str,
+        "Join Filter": str,
+        "Filter": str,
+        "Plans": list["RawPlanNodeDict"],
+    },
+    total=False,
 )
 
 
@@ -37,7 +82,7 @@ class WireFlushInfo:
     error_message: str | None = None
 
 
-def wire_flush_from_raw(ev: dict[str, Any]) -> WireFlushInfo:
+def wire_flush_from_raw(ev: RawWireFlushDict) -> WireFlushInfo:
     return WireFlushInfo(
         wave_index=ev["wave_index"],
         statements=tuple(
@@ -81,7 +126,7 @@ class PlanNode:
     plans: tuple[PlanNode, ...] = ()
 
     @classmethod
-    def from_raw(cls, raw: dict[str, Any]) -> PlanNode:
+    def from_raw(cls, raw: RawPlanNodeDict) -> PlanNode:
         return cls(
             node_type=str(raw["Node Type"]),
             operation=raw.get("Operation"),
@@ -157,7 +202,7 @@ class ExplainPlan:
     def __init__(self, sql: str, raw_json: str) -> None:
         self.sql = sql
         self.raw_json = raw_json
-        parsed = json.loads(raw_json)
+        parsed = cast(list[dict[str, RawPlanNodeDict]], json.loads(raw_json))
         self.root: PlanNode = PlanNode.from_raw(parsed[0]["Plan"])
 
     def _walk(self, node: PlanNode | None = None) -> list[PlanNode]:

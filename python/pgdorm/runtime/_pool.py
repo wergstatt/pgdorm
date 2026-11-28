@@ -2,7 +2,8 @@ import asyncio
 import random
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from typing import Any, Literal, Self, overload
+from types import TracebackType
+from typing import Literal, Self, cast, overload
 
 from pgdorm._pgdorm import (
     ArrowStream,
@@ -16,12 +17,10 @@ from pgdorm._pgdorm import (
     RustTx,
 )
 from pgdorm.query import (
-    LateralJsonb,
+    CompilableStatement,
+    HydrationTarget,
     PoolMode,
     Select,
-    SetOp,
-    Statement,
-    WithQuery,
     compile_create_partition,
     compile_type_table_seed,
 )
@@ -31,13 +30,14 @@ from pgdorm.runtime._executors import (
     ReadTransaction,
     RowStream,
     Transaction,
+    _RawRow,
     _ReadExecutor,
     _WriteExecutor,
 )
 from pgdorm.runtime._listen import Listener
-from pgdorm.runtime._pipeline import Pipeline
+from pgdorm.runtime._pipeline import PipeHandle, Pipeline
 from pgdorm.runtime._split import (
-    SplitRelation,
+    SplitRelationProto,
     SplitResult,
     build_child_queries,
     group_split_children,
@@ -110,8 +110,8 @@ class ReadPool(_ReadExecutor):
         return pool
 
     async def _run_read_compiled(
-        self, compiled: RustCompiledQuery, *, hydrate_cls: Any
-    ) -> list[Any]:
+        self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
+    ) -> list[_RawRow]:
         # Fuses `BEGIN READ ONLY` + query + `COMMIT` into 1 single wire RTT.
         rust_tx = await self._rust.begin(read_only=True)
         try:
@@ -124,7 +124,7 @@ class ReadPool(_ReadExecutor):
             await rust_tx.rollback()
             raise
         rows, _ = results[0]
-        return rows
+        return cast(list[_RawRow], rows)
 
     async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
         async with self.read_transaction() as tx:
@@ -140,13 +140,13 @@ class ReadPool(_ReadExecutor):
         async with self.read_transaction() as tx:
             return await tx._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
-    def _stream_compiled(
+    def _stream_compiled[RetT](
         self,
         compiled: RustCompiledQuery,
         *,
         batch_size: int,
-        hydrate_cls: Any,
-    ) -> RowStream[Any]:
+        hydrate_cls: HydrationTarget,
+    ) -> RowStream[RetT]:
         tx_box: list[RustTx] = []
 
         async def _open() -> RustRowStream:
@@ -194,12 +194,17 @@ class ReadPool(_ReadExecutor):
     async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         await self.close()
 
-    async def explain(
+    async def explain[T: Table, S: Table, RetT, P: Table, C: Table](
         self,
-        stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+        stmt: CompilableStatement[T, S, RetT, P, C],
         *,
         disable_seqscan: bool = True,
         analyze: bool = False,
@@ -242,7 +247,7 @@ class ReadPool(_ReadExecutor):
         self,
         parent_stmt: Select[ParentT],
         *,
-        relations: Sequence[SplitRelation],
+        relations: Sequence[SplitRelationProto],
         dedup: bool = True,
     ) -> SplitResult[ParentT]:
         """Load parents + N child collections under REPEATABLE READ in 2 total RTTs."""
@@ -257,7 +262,7 @@ class ReadPool(_ReadExecutor):
                     children={r.name: {} for r in relations},
                 )
             child_specs = build_child_queries(parents, relations)
-            handles: list[tuple[SplitRelation, Any]] = []
+            handles: list[tuple[SplitRelationProto, PipeHandle[Table]]] = []
             async with tx.pipeline(commit=True) as pipe:
                 for rel, q in child_specs:
                     handles.append((rel, pipe.add(q)))
@@ -288,13 +293,13 @@ class Pool(_WriteExecutor, ReadPool):
 
     __slots__ = ()
 
-    def _stream_compiled(
+    def _stream_compiled[RetT](
         self,
         compiled: RustCompiledQuery,
         *,
         batch_size: int,
-        hydrate_cls: Any,
-    ) -> RowStream[Any]:
+        hydrate_cls: HydrationTarget,
+    ) -> RowStream[RetT]:
         return _ReadExecutor._stream_compiled(
             self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
         )
@@ -386,7 +391,7 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
         max_savepoints: int = 64,
-    ) -> AsyncGenerator[Any]:
+    ) -> AsyncGenerator[ReadTransaction]:
         settings = list(local_settings.items()) if local_settings else None
         rust_tx = await self._rust.begin(
             isolation=isolation,
@@ -449,7 +454,7 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
         max_savepoints: int = 64,
-    ) -> AbstractAsyncContextManager[Any]:
+    ) -> AbstractAsyncContextManager[ReadTransaction]:
         return self._transaction_cm(
             isolation=isolation,
             read_only=read_only,
@@ -490,7 +495,7 @@ class Pool(_WriteExecutor, ReadPool):
 
     async def retry_transaction[R](
         self,
-        fn: Callable[[Any], Awaitable[R]],
+        fn: Callable[[ReadTransaction], Awaitable[R]] | Callable[[Transaction], Awaitable[R]],
         *,
         max_attempts: int = 3,
         base_delay: float = 0.05,
@@ -514,7 +519,7 @@ class Pool(_WriteExecutor, ReadPool):
                     local_settings=local_settings,
                     max_savepoints=max_savepoints,
                 ) as tx:
-                    return await fn(tx)
+                    return await cast(Callable[[ReadTransaction], Awaitable[R]], fn)(tx)
             except RetryablePgError:
                 if attempt == max_attempts:
                     raise

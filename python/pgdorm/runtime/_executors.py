@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from typing import Any, Literal, Self, overload
+from typing import Literal, Protocol, Self, cast, overload
 
 from pgdorm._pgdorm import (
     ArrowStream,
@@ -13,20 +13,20 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.query import (
     BoundQuery,
+    CompilableStatement,
     CompiledQuery,
     CopyOnError,
-    Delete,
+    DmlStatement,
+    HydrationTarget,
     Insert,
-    InsertMany,
-    InsertSubtype,
     LateralJsonb,
-    Merge,
     NestedRecords,
     PoolMode,
+    QueryRow,
+    ResultRow,
     Select,
     SetOp,
     Statement,
-    Update,
     WithQuery,
     compile_copy_from,
     compile_copy_to,
@@ -40,7 +40,7 @@ from pgdorm.query import (
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._pipeline import Pipeline
 from pgdorm.schema import (
-    Col,
+    ColBase,
     MultipleResultsError,
     NoResultError,
     OptimisticLockError,
@@ -50,7 +50,25 @@ from pgdorm.schema import (
     xmin,
 )
 
+
+class ArrowStreamExportable(Protocol):
+    # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+
+
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
+type _ReadQuery[RetT, P: Table = Table, C: Table = Table] = (
+    Select[RetT] | BoundQuery[RetT] | SetOp | WithQuery | LateralJsonb | NestedRecords[P, C]
+)
+type _RawRow = QueryRow | tuple[Table, list[Table]]
+
+
+def _pick_one[R](rows: Sequence[R]) -> R:
+    if not rows:
+        raise NoResultError("Expected exactly 1 row, got 0")
+    if len(rows) > 1:
+        raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
+    return rows[0]
 
 
 class RowStream[RetT](AsyncIterator[list[RetT]]):
@@ -78,7 +96,7 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
         if batch is None:
             await self.aclose()
             raise StopAsyncIteration
-        return batch
+        return cast(list[RetT], batch)
 
     async def aclose(self) -> None:
         rust = self._rust
@@ -98,33 +116,21 @@ class _ReadExecutor:
     _rust: RustPool | RustTx
     _search_path: str | None
 
-    def _compile(
-        self,
-        stmt: Statement[Any]
-        | BoundQuery[Any]
-        | SetOp
-        | WithQuery
-        | LateralJsonb
-        | NestedRecords[Any, Any],
+    def _compile[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
     ) -> RustCompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
 
-    def compile(
-        self,
-        stmt: Statement[Any]
-        | BoundQuery[Any]
-        | SetOp
-        | WithQuery
-        | LateralJsonb
-        | NestedRecords[Any, Any],
+    def compile[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
     ) -> CompiledQuery:
         return compile_query(stmt, search_path=self._search_path)
 
     async def _run_read_compiled(
-        self, compiled: RustCompiledQuery, *, hydrate_cls: Any
-    ) -> list[Any]:
+        self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
+    ) -> list[_RawRow]:
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
-        return rows
+        return cast(list[_RawRow], rows)
 
     async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
         return await self._rust.execute_json(compiled, single_object=single_object)
@@ -146,42 +152,50 @@ class _ReadExecutor:
     ) -> list[tuple[ParentT, list[ChildT]]]: ...
 
     @overload
-    async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
+    async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[ResultRow]: ...
 
-    async def all(self, stmt: Any) -> list[Any]:
+    async def all[RetT, P: Table, C: Table](
+        self, stmt: _ReadQuery[RetT, P, C]
+    ) -> list[RetT] | list[tuple[P, list[C]]] | list[ResultRow]:
         compiled = self._compile(stmt)
-        return await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        rows = await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        return cast(list[RetT] | list[tuple[P, list[C]]] | list[ResultRow], rows)
 
     @overload
     async def one[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> RetT: ...
 
     @overload
-    async def one(self, stmt: SetOp | WithQuery | LateralJsonb) -> tuple[Any, ...]: ...
+    async def one(self, stmt: SetOp | WithQuery | LateralJsonb) -> ResultRow: ...
 
-    async def one(self, stmt: Any) -> Any:
-        rows = await self.all(stmt)
-        if not rows:
-            raise NoResultError("Expected exactly 1 row, got 0")
-        if len(rows) > 1:
-            raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
-        return rows[0]
+    async def one[RetT](
+        self, stmt: Select[RetT] | BoundQuery[RetT] | SetOp | WithQuery | LateralJsonb
+    ) -> RetT | ResultRow:
+        compiled = self._compile(stmt)
+        rows = cast(
+            list[RetT | ResultRow],
+            await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt)),
+        )
+        return _pick_one(rows)
 
     async def one_or_none[T: Table](self, stmt: Select[T] | BoundQuery[T]) -> T | None:
         return await self._one_or_none_impl(stmt)
 
-    async def _one_or_none_impl(self, stmt: Any) -> Any:
-        rows: list[Any] = await self.all(stmt)
+    async def _one_or_none_impl[T: Table](
+        self, stmt: Select[T] | Insert[T, T] | BoundQuery[T]
+    ) -> T | None:
+        compiled = self._compile(stmt)
+        rows = await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
         if len(rows) > 1:
             raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
-        return rows[0] if rows else None
+        return cast(T, rows[0]) if rows else None
 
-    def _stream_compiled(
+    def _stream_compiled[RetT](
         self,
         compiled: RustCompiledQuery,
         *,
         batch_size: int,
-        hydrate_cls: Any,
-    ) -> RowStream[Any]:
+        hydrate_cls: HydrationTarget,
+    ) -> RowStream[RetT]:
         return RowStream(
             lambda: self._rust.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
         )
@@ -194,36 +208,43 @@ class _ReadExecutor:
     @overload
     def stream(
         self, stmt: SetOp | WithQuery | LateralJsonb, *, batch_size: int = 1000
-    ) -> RowStream[tuple[Any, ...]]: ...
+    ) -> RowStream[ResultRow]: ...
 
-    def stream(self, stmt: Any, *, batch_size: int = 1000) -> RowStream[Any]:
+    def stream[RetT](
+        self,
+        stmt: Select[RetT] | BoundQuery[RetT] | SetOp | WithQuery | LateralJsonb,
+        *,
+        batch_size: int = 1000,
+    ) -> RowStream[RetT] | RowStream[ResultRow]:
         """Stream hydrated batches incrementally while preserving `Execute { max_rows: 0 }`."""
         compiled = self._compile(stmt)
         return self._stream_compiled(
             compiled, batch_size=batch_size, hydrate_cls=hydration_target(stmt)
         )
 
-    async def json(
-        self, stmt: Select[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    async def json[RetT](
+        self, stmt: Select[RetT] | BoundQuery[RetT] | SetOp | WithQuery | LateralJsonb
     ) -> bytes:
         """Encode query results directly from PG binary wire to UTF-8 JSON bytes in Rust."""
         compiled = self._compile(stmt)
         return await self._run_read_json(compiled, single_object=False)
 
-    async def json_one(
-        self, stmt: Select[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    async def json_one[RetT](
+        self, stmt: Select[RetT] | BoundQuery[RetT] | SetOp | WithQuery | LateralJsonb
     ) -> bytes:
         """Encode a single-row query result directly from PG binary wire to UTF-8 JSON bytes."""
         compiled = self._compile(stmt)
         return await self._run_read_json(compiled, single_object=True)
 
-    async def arrow(self, stmt: Select[Any] | SetOp | WithQuery | LateralJsonb) -> ArrowStream:
+    async def arrow[RetT](
+        self, stmt: Select[RetT] | SetOp | WithQuery | LateralJsonb
+    ) -> ArrowStream:
         compiled = self._compile(stmt)
         return await self._run_read_arrow(compiled)
 
     async def copy_to_arrow(
         self,
-        source: type[Table] | Select[Any],
+        source: type[Table] | Select[QueryRow],
         *,
         batch_size: int = 65_536,
     ) -> ArrowStream:
@@ -236,6 +257,13 @@ class _WriteExecutor(_ReadExecutor):
 
     __slots__ = ()
 
+    async def _exec_all[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
+    ) -> list[RetT] | list[tuple[P, list[C]]] | list[ResultRow]:
+        compiled = self._compile(stmt)
+        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        return cast(list[RetT] | list[tuple[P, list[C]]] | list[ResultRow], rows)
+
     @overload
     async def all[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> list[RetT]: ...
 
@@ -245,66 +273,54 @@ class _WriteExecutor(_ReadExecutor):
     ) -> list[tuple[ParentT, list[ChildT]]]: ...
 
     @overload
-    async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
+    async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[ResultRow]: ...
 
     @overload
-    async def all[RetT](
-        self,
-        stmt: (
-            Insert[Any, RetT]
-            | InsertMany[Any, RetT]
-            | InsertSubtype[Any, RetT]
-            | Update[Any, RetT]
-            | Delete[Any, RetT]
-            | Merge[Any, Any, RetT]
-        ),
-    ) -> list[RetT]: ...
+    async def all[T: Table, S: Table, RetT](self, stmt: DmlStatement[T, S, RetT]) -> list[RetT]: ...
 
-    async def all(self, stmt: Any) -> list[Any]:
-        compiled = self._compile(stmt)
-        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
-        return rows
+    async def all[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
+    ) -> list[RetT] | list[tuple[P, list[C]]] | list[ResultRow]:
+        return await self._exec_all(stmt)
 
     @overload
     async def one[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> RetT: ...
 
     @overload
-    async def one(self, stmt: SetOp | WithQuery | LateralJsonb) -> tuple[Any, ...]: ...
+    async def one(self, stmt: SetOp | WithQuery | LateralJsonb) -> ResultRow: ...
 
     @overload
-    async def one[RetT](
-        self,
-        stmt: (
-            Insert[Any, RetT]
-            | InsertMany[Any, RetT]
-            | InsertSubtype[Any, RetT]
-            | Update[Any, RetT]
-            | Delete[Any, RetT]
-            | Merge[Any, Any, RetT]
-        ),
-    ) -> RetT: ...
+    async def one[T: Table, S: Table, RetT](self, stmt: DmlStatement[T, S, RetT]) -> RetT: ...
 
-    async def one(self, stmt: Any) -> Any:
-        return await super().one(stmt)
+    async def one[T: Table, S: Table, RetT](
+        self, stmt: CompilableStatement[T, S, RetT]
+    ) -> RetT | ResultRow:
+        rows = cast(Sequence[RetT | ResultRow], await self._exec_all(stmt))
+        return _pick_one(rows)
 
     async def one_or_none[T: Table](
         self, stmt: Select[T] | Insert[T, T] | BoundQuery[T]
     ) -> T | None:
-        return await self._one_or_none_impl(stmt)
+        rows = cast(list[T], await self._exec_all(stmt))
+        if len(rows) > 1:
+            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
+        return rows[0] if rows else None
 
-    async def json(
-        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    async def json[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
     ) -> bytes:
         compiled = self._compile(stmt)
         return await self._rust.execute_json(compiled, single_object=False)
 
-    async def json_one(
-        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    async def json_one[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
     ) -> bytes:
         compiled = self._compile(stmt)
         return await self._rust.execute_json(compiled, single_object=True)
 
-    async def arrow(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> ArrowStream:
+    async def arrow[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
+    ) -> ArrowStream:
         compiled = self._compile(stmt)
         return await self._rust.execute_arrow(compiled)
 
@@ -312,7 +328,9 @@ class _WriteExecutor(_ReadExecutor):
         compiled = self._compile(select_expr(func("pg_notify", channel, payload)))
         await self._rust.execute_compiled(compiled)
 
-    async def execute(self, stmt: Any) -> int:
+    async def execute[T: Table, S: Table, RetT, P: Table, C: Table](
+        self, stmt: CompilableStatement[T, S, RetT, P, C]
+    ) -> int:
         compiled = self._compile(stmt)
         _, rows_affected = await self._rust.execute_compiled(compiled)
         return rows_affected
@@ -344,9 +362,9 @@ class _WriteExecutor(_ReadExecutor):
     async def copy_from_arrow(
         self,
         table: type[Table],
-        source: Any,
+        source: ArrowStreamExportable,
         *,
-        columns: Sequence[Col[Any]] | None = None,
+        columns: Sequence[ColBase] | None = None,
         on_error: CopyOnError = "stop",
     ) -> int:
         copy_sql, col_types, text_format, requires_pg19 = compile_copy_from(
@@ -402,7 +420,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         table: type[T],
         rows: Sequence[T],
         *,
-        index_on: Sequence[Col[Any]] = (),
+        index_on: Sequence[ColBase] = (),
         analyze: bool = True,
     ) -> None:
         queries = compile_stage_batch(
@@ -447,12 +465,12 @@ class Connection:
         self._rust = rust_session
         self._search_path = search_path
 
-    async def all[RetT](self, stmt: Statement[RetT]) -> list[RetT]:
+    async def all[T: Table, S: Table, RetT](self, stmt: Statement[T, S, RetT]) -> list[RetT]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
-        return rows
+        return cast(list[RetT], rows)
 
-    async def execute(self, stmt: Statement[Any]) -> int:
+    async def execute[T: Table, S: Table, RetT](self, stmt: Statement[T, S, RetT]) -> int:
         compiled = compile_statement(stmt, search_path=self._search_path)
         _, affected = await self._rust.execute_compiled(compiled)
         return affected

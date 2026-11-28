@@ -1,8 +1,29 @@
 import logging
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from pgdorm.runtime._trace import WireFlushInfo
+
+type OtelAttrValue = str | int | float | bool
+
+
+@runtime_checkable
+class _OtelSetAttribute(Protocol):
+    def set_attribute(self, key: str, value: OtelAttrValue) -> None: ...
+
+
+@runtime_checkable
+class _OtelEndable(Protocol):
+    def end(self) -> None: ...
+
+
+class OtelTracer(Protocol):
+    def start_span(
+        self,
+        name: str,
+        *,
+        attributes: dict[str, OtelAttrValue],
+    ) -> object: ...  # typing-boundary: duck-typed OTel span (may omit set_attribute/end)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -120,7 +141,7 @@ class OtelTelemetry:
 
     def __init__(
         self,
-        tracer: Any,
+        tracer: OtelTracer,
         *,
         db_name: str | None = None,
         server_address: str | None = None,
@@ -136,7 +157,7 @@ class OtelTelemetry:
         summary = ", ".join(ops) if ops else "postgresql.flush"
         span_name = f"postgresql {summary}" if ops else "postgresql.flush"
         hits = sum(1 for s in event.statements if s.prepared_hit)
-        attrs: dict[str, Any] = {
+        attrs: dict[str, OtelAttrValue] = {
             "db.system.name": "postgresql",
             "db.query.summary": summary,
             "pgdorm.rtts": event.sync_count,
@@ -161,8 +182,8 @@ class OtelTelemetry:
 
         span = self.tracer.start_span(span_name, attributes=attrs)
         try:
-            if event.error_message is not None and hasattr(span, "set_attribute"):
+            if event.error_message is not None and isinstance(span, _OtelSetAttribute):
                 span.set_attribute("pgdorm.error_message", event.error_message)
         finally:
-            if hasattr(span, "end"):
+            if isinstance(span, _OtelEndable):
                 span.end()
