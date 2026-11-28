@@ -14,6 +14,9 @@ Arrow C Stream (`__arrow_c_stream__`)
 Discriminator
 : A column identifying which subtype a polymorphic row belongs to. `pgdorm` forbids string discriminators: `pg.discriminator(...)` must reference a `TypeTable` primary key, and variants must be `IntEnum` members. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
 
+ETL / ELT / EtLT
+: Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars → `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
 : A PostgreSQL 18 temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (requiring `btree_gist` for scalar key columns) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
@@ -40,6 +43,9 @@ Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
 
 `RETURNING OLD/NEW`
 : PostgreSQL 18 feature allowing `UPDATE`, `DELETE`, and `MERGE` to return both the previous (`pg.old(...)`) and updated (`pg.new(...)`) values of a row in a single round trip. See [Chapter 2](../story/02_patch_and_returning.md).
+
+Reverse ETL
+: Moving curated analytical outputs (audit records, scores, customer segments, pricing tiers) from an analytical engine or lakehouse (DuckDB, Parquet, Polars) *back* into an operational PostgreSQL OLTP database — done zero-CSV in `pgdorm` via `copy_from_arrow()` (append) or `pg_temp` staging + `pg.merge()` (upsert). See [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
 <span id="rls"></span>RLS (Row-Level Security)
 : Database-enforced per-row access policies (`USING` for reads, `WITH CHECK` for writes) evaluated inside PostgreSQL on every query. Paired with `local_settings=` in `pgdorm` for 1-RTT, PgBouncer-safe multi-tenancy. See [Chapter 14](../story/14_multitenancy_rls.md).

@@ -13,7 +13,9 @@ from bench.base import (
     OrmAdapter,
     verify_json_payload,
     verify_merge_deltas,
+    verify_nested_json_payload,
     verify_polars_df,
+    verify_reverse_etl_rows,
 )
 from bench.dataset import (
     SCALES,
@@ -23,6 +25,8 @@ from bench.dataset import (
     make_events,
     make_events_df,
     make_feed_dataset,
+    make_reverse_etl_expected,
+    make_tenant_items,
 )
 from bench.metrics import measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
@@ -35,6 +39,9 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "split_load",
     "arrow_polars",
     "staging_merge",
+    "rls_tenant_query",
+    "nested_json_api",
+    "reverse_etl_duckdb",
 )
 
 
@@ -161,7 +168,43 @@ async def _run_pipeline_tx(
         verify(await a.tx_checkout(b, chs))
 
     wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
-    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+    result: dict[str, Any] = {
+        "work": work.to_dict(),
+        "memory": mem.to_dict(),
+        "wire": wire.to_dict(),
+    }
+
+    if adapter.name == "pgdorm":
+
+        async def op_prep() -> tuple[int, int]:
+            nonlocal seq
+            seq += 1
+            booking, charges = make_checkout_payload(seq)
+            return await adapter.tx_checkout_prepared(booking, charges)
+
+        work_p = await measure_work(
+            op_prep,
+            verify=verify,
+            read_server_ms=read_server_ms,
+            warmup=cfg.warmup,
+            repeats=cfg.repeats,
+        )
+        mem_p = await measure_memory(op_prep, verify=verify, rows=4)
+
+        async def wire_run_p(a: OrmAdapter) -> None:
+            nonlocal seq
+            seq += 1
+            b, chs = make_checkout_payload(seq)
+            verify(await a.tx_checkout_prepared(b, chs))
+
+        wire_p = await _wire_audit(adapter, dsn, schema, None, wire_run_p)
+        result["prepared_variant"] = {
+            "work": work_p.to_dict(),
+            "memory": mem_p.to_dict(),
+            "wire": wire_p.to_dict(),
+        }
+
+    return result
 
 
 async def _run_bulk_insert(
@@ -500,6 +543,129 @@ async def _run_staging_merge(
     return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
 
 
+async def _run_rls_tenant_query(
+    adapter: OrmAdapter,
+    dsn: str,
+    schema: str,
+    cfg: ScaleConfig,
+    read_server_ms: Callable[[], float | None],
+) -> dict[str, Any]:
+    from decimal import Decimal
+
+    items = make_tenant_items(cfg.rls_tenants, cfg.rls_rows_per_tenant)
+    await adapter.clear_tenant_items()
+    await adapter.seed_tenant_items(items)
+
+    seq = 0
+    delta = Decimal("5.00")
+
+    async def op() -> tuple[int, Decimal]:
+        nonlocal seq
+        t = seq % cfg.rls_tenants
+        seq += 1
+        return await adapter.rls_tenant_request(f"TEN-{t:03d}", f"T{t:03d}-ITEM-000", delta)
+
+    def verify(res: tuple[int, Decimal]) -> None:
+        visible, updated_bal = res
+        assert visible == cfg.rls_rows_per_tenant, (
+            f"RLS isolation failed: saw {visible} rows, expected {cfg.rls_rows_per_tenant}"
+        )
+        assert updated_bal > Decimal("100.00"), f"unexpected RLS updated balance: {updated_bal}"
+
+    work = await measure_work(
+        op, verify=verify, read_server_ms=read_server_ms, warmup=cfg.warmup, repeats=cfg.repeats
+    )
+    mem = await measure_memory(op, verify=verify, rows=cfg.rls_rows_per_tenant)
+
+    async def wire_run(a: OrmAdapter) -> None:
+        nonlocal seq
+        t = seq % cfg.rls_tenants
+        seq += 1
+        verify(await a.rls_tenant_request(f"TEN-{t:03d}", f"T{t:03d}-ITEM-000", delta))
+
+    wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
+    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+
+
+async def _run_nested_json_api(
+    adapter: OrmAdapter,
+    dsn: str,
+    schema: str,
+    cfg: ScaleConfig,
+    read_server_ms: Callable[[], float | None],
+) -> dict[str, Any]:
+    await adapter.clear_bookings()
+    items = make_bookings_and_charges(cfg.split_parents, cfg.split_children_per_parent)
+    await adapter.seed_bookings_with_charges(items)
+    expected_total_rows = cfg.split_parents * (1 + cfg.split_children_per_parent)
+
+    def verify(payload: bytes) -> None:
+        verify_nested_json_payload(payload, cfg.split_parents, cfg.split_children_per_parent)
+
+    work = await measure_work(
+        adapter.nested_json_bookings,
+        verify=verify,
+        read_server_ms=read_server_ms,
+        warmup=cfg.warmup,
+        repeats=cfg.repeats,
+    )
+    mem = await measure_memory(
+        adapter.nested_json_bookings, verify=verify, rows=expected_total_rows
+    )
+
+    async def wire_run(a: OrmAdapter) -> None:
+        verify(await a.nested_json_bookings())
+
+    wire = await _wire_audit(adapter, dsn, schema, None, wire_run)
+    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+
+
+async def _run_reverse_etl_duckdb(
+    adapter: OrmAdapter,
+    dsn: str,
+    schema: str,
+    cfg: ScaleConfig,
+    read_server_ms: Callable[[], float | None],
+) -> dict[str, Any]:
+    await adapter.clear_events()
+    await adapter.bulk_insert_events(make_events(cfg.reverse_etl_events))
+    seed_rows, expected = make_reverse_etl_expected(
+        cfg.reverse_etl_events, cfg.reverse_etl_buckets_per_cat
+    )
+
+    async def reset_summaries() -> None:
+        await adapter.clear_summaries()
+        await adapter.seed_summaries(seed_rows)
+
+    async def op() -> Any:
+        return await adapter.reverse_etl_duckdb(cfg.reverse_etl_buckets_per_cat)
+
+    def verify(rows: Any) -> None:
+        verify_reverse_etl_rows(rows, expected)
+
+    work = await measure_work(
+        op,
+        before_each=reset_summaries,
+        verify=verify,
+        read_server_ms=read_server_ms,
+        warmup=cfg.warmup,
+        repeats=cfg.repeats,
+    )
+    mem = await measure_memory(
+        op, before_each=reset_summaries, verify=verify, rows=cfg.reverse_etl_events
+    )
+
+    async def wire_setup(a: OrmAdapter) -> None:
+        await a.clear_summaries()
+        await a.seed_summaries(seed_rows)
+
+    async def wire_run(a: OrmAdapter) -> None:
+        verify(await a.reverse_etl_duckdb(cfg.reverse_etl_buckets_per_cat))
+
+    wire = await _wire_audit(adapter, dsn, schema, wire_setup, wire_run)
+    return {"work": work.to_dict(), "memory": mem.to_dict(), "wire": wire.to_dict()}
+
+
 SCENARIO_RUNNERS = {
     "pipeline_tx": _run_pipeline_tx,
     "bulk_insert": _run_bulk_insert,
@@ -508,6 +674,9 @@ SCENARIO_RUNNERS = {
     "split_load": _run_split_load,
     "arrow_polars": _run_arrow_polars,
     "staging_merge": _run_staging_merge,
+    "rls_tenant_query": _run_rls_tenant_query,
+    "nested_json_api": _run_nested_json_api,
+    "reverse_etl_duckdb": _run_reverse_etl_duckdb,
 }
 
 
@@ -530,6 +699,10 @@ async def run_worker(
         merge_initial=base_cfg.merge_initial,
         merge_updates=base_cfg.merge_updates,
         merge_inserts=base_cfg.merge_inserts,
+        rls_tenants=base_cfg.rls_tenants,
+        rls_rows_per_tenant=base_cfg.rls_rows_per_tenant,
+        reverse_etl_events=base_cfg.reverse_etl_events,
+        reverse_etl_buckets_per_cat=base_cfg.reverse_etl_buckets_per_cat,
         batch_sizes=base_cfg.batch_sizes,
         in_list_sizes=base_cfg.in_list_sizes,
         warmup=warmup_override if warmup_override is not None else base_cfg.warmup,

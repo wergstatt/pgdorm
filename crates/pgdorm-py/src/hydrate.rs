@@ -122,7 +122,48 @@ pub struct TableHydrationPlan {
     col_order_len: usize,
     variants_len: usize,
     table_cls: Py<PyAny>,
+    /// `(column_name, expected_pg_oid)` aligned to `table_cls.__pg_column_order__` (`0` = custom).
+    expected_oids: Vec<(String, u32)>,
     kind: HydrateKind,
+}
+
+fn oids_compatible(expected: u32, actual: u32) -> bool {
+    if expected == 0 || actual == 0 || expected == actual {
+        return true;
+    }
+    // Text-family aliases ("char"/name/text/pg_node_tree/bpchar/varchar/cstring)
+    const TEXT_FAMILY: &[u32] = &[18, 19, 25, 194, 1042, 1043, 2275];
+    if TEXT_FAMILY.contains(&expected) && TEXT_FAMILY.contains(&actual) {
+        return true;
+    }
+    // Integer-family coercions (int2/int4/int8/oid/xid)
+    const INT_FAMILY: &[u32] = &[20, 21, 23, 26, 28];
+    if INT_FAMILY.contains(&expected) && INT_FAMILY.contains(&actual) {
+        return true;
+    }
+    // Integer-array & int2vector catalog coercions
+    const INT_ARRAY_FAMILY: &[u32] = &[22, 1005, 1007, 1016];
+    if INT_ARRAY_FAMILY.contains(&expected) && INT_ARRAY_FAMILY.contains(&actual) {
+        return true;
+    }
+    // Floating-point coercions (float4/float8)
+    const FLOAT_FAMILY: &[u32] = &[700, 701];
+    if FLOAT_FAMILY.contains(&expected) && FLOAT_FAMILY.contains(&actual) {
+        return true;
+    }
+    // JSON / JSONB
+    const JSON_FAMILY: &[u32] = &[114, 3802];
+    if JSON_FAMILY.contains(&expected) && JSON_FAMILY.contains(&actual) {
+        return true;
+    }
+    // Timestamp / Timestamptz
+    const TS_FAMILY: &[u32] = &[1114, 1184];
+    if TS_FAMILY.contains(&expected) && TS_FAMILY.contains(&actual) {
+        return true;
+    }
+    // CIDR / INET
+    const NET_FAMILY: &[u32] = &[650, 869];
+    NET_FAMILY.contains(&expected) && NET_FAMILY.contains(&actual)
 }
 
 impl TableHydrationPlan {
@@ -134,6 +175,15 @@ impl TableHydrationPlan {
         let variants_dict = variants_obj.cast::<PyDict>()?;
         let col_order_len = col_order.len();
         let variants_len = variants_dict.len();
+        let mut expected_oids = Vec::with_capacity(col_order.len());
+        for col_name in &col_order {
+            let col_desc = cols_dict.get_item(col_name)?;
+            let oid: u32 = col_desc
+                .getattr("rust_pg_type")?
+                .getattr("oid")?
+                .extract()?;
+            expected_oids.push((col_name.clone(), oid));
+        }
 
         if !variants_dict.is_empty() {
             let disc_col_name: String = table_cls
@@ -189,6 +239,7 @@ impl TableHydrationPlan {
                 col_order_len,
                 variants_len,
                 table_cls: table_cls.clone().unbind(),
+                expected_oids,
                 kind: HydrateKind::PolymorphicSti {
                     col_post,
                     disc_idx,
@@ -210,6 +261,7 @@ impl TableHydrationPlan {
             col_order_len,
             variants_len,
             table_cls: table_cls.clone().unbind(),
+            expected_oids,
             kind: HydrateKind::Direct { slots },
         })
     }
@@ -348,6 +400,18 @@ impl TableHydrationPlan {
         }
     }
 
+    fn validate_result_oids(&self, res: &QueryResult) -> PyResult<()> {
+        for ((col_name, expected_oid), meta) in self.expected_oids.iter().zip(res.columns.iter()) {
+            if !oids_compatible(*expected_oid, meta.pg_oid) {
+                return Err(PyValueError::new_err(format!(
+                    "Schema drift hydrating column {col_name:?} (wire column {:?}): expected PostgreSQL OID {expected_oid}, server returned OID {}",
+                    meta.name, meta.pg_oid
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn hydrate_rows(&self, py: Python<'_>, res: &QueryResult) -> PyResult<Vec<Py<PyAny>>> {
         let expected = self.col_order_len;
         let has_xmin = !res.rows.is_empty() && res.columns.len() == expected + 1;
@@ -357,6 +421,9 @@ impl TableHydrationPlan {
                 res.columns.len(),
                 expected
             )));
+        }
+        if !res.columns.is_empty() && res.columns.len() >= expected {
+            self.validate_result_oids(res)?;
         }
         let xmin_col = if has_xmin { Some(expected) } else { None };
         let mut out = Vec::with_capacity(res.rows.len());

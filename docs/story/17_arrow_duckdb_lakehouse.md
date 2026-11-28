@@ -1,50 +1,55 @@
-# Chapter 17 — The Ducks Audit the Dorm
+# Chapter 17 — ETL, Lakehouse & Reverse ETL
 
 <!-- dorm:hero -->
-**Act IV · Chapter 17** · 🕛 Month 6 · Tuesday 10:00 · ⏱ 7 min read · 🥜🥜🥜◌◌
+**Act IV · Chapter 17** · 🕛 Month 6 · Tuesday 10:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
-`__arrow_c_stream__` · `DuckDB` · `Parquet` · `Polars`
+`__arrow_c_stream__` · `ETL / EtLT` · `Reverse ETL` · `DuckDB & Parquet`
 
-▶ Run it yourself: [`examples/140_arrow_duckdb_lakehouse.py`](../../examples/140_arrow_duckdb_lakehouse.py)
+▶ Run it yourself: [`examples/144_arrow_duckdb_lakehouse.py`](../../examples/144_arrow_duckdb_lakehouse.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
-> *Month 6, Tuesday 10:00. A brisk flock of Ducks waddles in wearing clipboards and carrying an embedded analytical engine in their pockets.*
+> *Month 6, Tuesday 10:00. The analytics team walks into the Lisbon office with DuckDB notebooks and a Parquet archive request.*
 >
-> **🦆 Duck (happy):** Quack! We're here to audit July's door scans in DuckDB, write a Parquet archive for the Polar Bears, and send our verified audit entry back to the Elephant!
+> **🦆 Duck (happy):** We need July's door scans in DuckDB for audit aggregations, a Parquet snapshot for long-term storage, and a clean way to push verified audit rows back into PostgreSQL!
 >
-> **🐼 Panda (smug):** Better fire up an ETL pipeline! Dump PostgreSQL to CSV, upload CSV to S3, parse CSV in DuckDB, export CSV again, and write a Python loader!
+> **🐼 Panda (smug):** Easy — build an ETL glue script! Export PostgreSQL to CSV, load CSV into DuckDB, export another CSV, and run a Python row-by-row `INSERT` loop for the write-back!
 >
-> **🐻‍❄️ Polar Bear (smug):** Or pass one Arrow pointer. Elephant → Duck → Parquet → Polar Bear → Duck → Elephant. Zero CSVs.
+> **🦀 Ferris (smug):** Or pass one Apache Arrow C Stream pointer between PostgreSQL, Polars, and DuckDB. Zero CSV files, zero Python row loops.
 
-## The mission
+## Where `pgdorm` fits: ETL, ELT, EtLT, and Reverse ETL
 
-Modern Python data engineering lives across three animals: **PostgreSQL** (the Elephant — transactional source of truth), **DuckDB** (the Duck — embedded analytical SQL & Parquet), and **Polars** (the Polar Bear — fast DataFrame transforms). Because all three speak the **Apache Arrow C Stream (`__arrow_c_stream__`)**, Maya builds a zero-CSV animal-kingdom relay:
+Most teams treat PostgreSQL as *only* an OLTP backend and bolt brittle CSV scripts or row-by-row loaders onto the side whenever data engineering enters the picture. Because `pgdorm` pairs a Rust PostgreSQL `COPY BINARY` engine with the **Apache Arrow C Stream (`__arrow_c_stream__`)** and 1-RTT `pg_temp` + `MERGE` pipelines, it covers all four modern data-movement paradigms natively:
 
-1. **Polar Bear → Elephant:** load July's initial door scans from Polars into PostgreSQL via `copy_from_arrow()`,
-2. **Elephant → Duck:** decode PostgreSQL's binary `COPY` in Rust into Arrow `RecordBatch`es, hand them off zero-copy to DuckDB, and run embedded SQL aggregations,
-3. **Duck → Parquet → Polar Bear:** archive the Arrow table to Parquet and inspect it in Polars,
-4. **Duck → Elephant:** send a DuckDB SQL result back into PostgreSQL via `copy_from_arrow()` without Python row objects!
+| Paradigm | Flow | How `pgdorm` runs it |
+| :--- | :--- | :--- |
+| **ETL** *(Extract → Transform → Load)* | Clean, enrich, and type data in **Polars** or **DuckDB** first, then load into PostgreSQL. | `await pool.copy_from_arrow(Table, df)` streams columnar Arrow buffers straight into PostgreSQL `COPY BINARY` with zero Python row objects. |
+| **ELT** *(Extract → Load → Transform)* | Land raw records into PostgreSQL first, then run relational joins, constraints, and upserts inside SQL. | `pipe.stage(TempStage, rows)` + `pg.merge(...)` ([Chapter 13](13_staging_and_merge_import.md)) stages and merges inside PostgreSQL in 1 RTT. |
+| **EtLT** *(Extract → light transform → Load → heavy Transform)* | Do fast pre-load normalization (timestamps, decimals, bad-row filtering) in Python/Polars, load fast, and keep business-rule joins in PostgreSQL. | Normalize in Polars (or filter malformed rows with `on_error="ignore"`, [Chapter 16](16_arrow_polars_analytics.md)), bulk-load via `copy_from_arrow()`, then transform with SQL `MERGE` / CTEs. |
+| **Reverse ETL** *(Analytics / Lakehouse → Operational PostgreSQL)* | Operationalize analytical outputs — audit rows, fraud flags, customer segments, pricing scores — from **DuckDB / Parquet / Polars** back into live OLTP tables. | Pass a DuckDB relation or Polars DataFrame directly to `pool.copy_from_arrow()` for append-only write-back, or load into a `pg_temp` staging table and `pg.merge()` for transactional upserts. |
+
+In this chapter, Maya wires up a complete **ETL + analytical extract + Parquet archive + Reverse ETL** loop across **PostgreSQL 18**, **Polars**, and **DuckDB** in ~140 lines of Python — without writing a single CSV or instantiating a single Python row object on the data path.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Glue three engines together with CSV files and `pandas.read_csv`. Every hop converts numbers to text and back, silently drops `Decimal(10, 2)` precision into floats, mangles PostgreSQL arrays (`{a,b}`), and burns disk I/O writing temporary files nobody wants.
+> Glue PostgreSQL, DuckDB, and Polars together with CSV files and `pandas.read_csv`. Every hop converts numbers to text and back, silently drops `Decimal(10, 2)` precision into floats, mangles PostgreSQL arrays (`{a,b}`), and burns disk I/O writing temporary files nobody wants.
 
-## 1. The Arrow relay
+## 1. Architecture: zero-CSV ETL & Reverse ETL over Arrow
 
-![Zero-copy Arrow C Stream relay connecting PostgreSQL, DuckDB, Parquet, and Polars without CSV files](../assets/art/diagrams/arrow-relay.svg)
+![ETL and Reverse ETL data flow connecting PostgreSQL 18, Polars, DuckDB, and Parquet over Arrow C Stream without CSV files](../assets/art/diagrams/arrow-relay.svg)
 
-First, the Polar Bears seed four July scans into PostgreSQL's `door_event_2026_07` partition:
+First, an **ETL / EtLT ingest** step prepares a typed Polars DataFrame (`Datetime("us", "UTC")`, `Decimal(10, 2)`, `list[str]`) and loads it into PostgreSQL's `door_event_2026_07` partition via `copy_from_arrow()`:
 
-<!-- dorm:code arrow_duckdb_lakehouse#seed_door_events -->
-```python title="examples/140_arrow_duckdb_lakehouse.py · seed_door_events"
-async def seed_door_events(pool: pg.Pool, dormitory_id: int) -> None:
+<!-- dorm:code arrow_duckdb_lakehouse#etl_ingest_from_polars -->
+```python title="examples/144_arrow_duckdb_lakehouse.py · etl_ingest_from_polars"
+async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_07",
         for_values="FROM ('2026-07-01 00:00:00+00') TO ('2026-08-01 00:00:00+00')",
     )
+    # ETL / EtLT: normalize & type raw scans in Polars, then bulk-load via COPY BINARY.
     initial_df = pl.DataFrame(
         {
             "scanned_at": pl.Series(
@@ -70,19 +75,19 @@ async def seed_door_events(pool: pg.Pool, dormitory_id: int) -> None:
         }
     )
     loaded = await pool.copy_from_arrow(DoorEvent, initial_df)
-    print(f"Elephant (PG 18) received {loaded} door scans from Polar Bear (Polars)")
+    print(f"ETL ingest: loaded {loaded} door scans from Polars into PostgreSQL 18")
 ```
 <!-- /dorm:code -->
 
-## 2. Elephant → Duck → Parquet → Polar Bear → Elephant
+## 2. Extract → DuckDB analytics → Parquet archive → Reverse ETL
 
-Now watch all three engines hand the exact same typed Arrow buffers around — including `Decimal(10, 2)`, UTC timestamps, and `TEXT[]` tag arrays:
+Next, Maya extracts the partitioned table from PostgreSQL into DuckDB, runs analytical SQL, writes a Parquet snapshot (verified in Polars), and executes a **Reverse ETL** write-back straight from DuckDB into PostgreSQL 18 — preserving `Decimal(10, 2)`, UTC timestamps, and `TEXT[]` tag arrays end to end:
 
-<!-- dorm:code arrow_duckdb_lakehouse#relay_through_duckdb_and_polars -->
-```python title="examples/140_arrow_duckdb_lakehouse.py · relay_through_duckdb_and_polars" hl_lines="26 29 30 31 32 44"
-async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> None:
-    # 1. Elephant -> Duck: consume the one-shot Arrow C Stream zero-copy into an Arrow Table,
-    #    then register it directly in DuckDB for repeated SQL + Parquet reads.
+<!-- dorm:code arrow_duckdb_lakehouse#lakehouse_audit_and_reverse_etl -->
+```python title="examples/144_arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 29 30 31 32 44"
+async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> None:
+    # 1. Extract (PostgreSQL 18 -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
+    #    row objects, hand off the Arrow C Stream zero-copy, and register it in DuckDB.
     pg_stream = await pool.copy_to_arrow(
         pg.select(DoorEvent).order_by(DoorEvent.scanned_at.asc()),
         batch_size=2,
@@ -91,7 +96,7 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
     con = duckdb.connect()
     duck_events = con.from_arrow(events_arrow)
 
-    # 2. Duck runs embedded analytical SQL over the Arrow stream with zero Python row hydration.
+    # 2. Analytical SQL in DuckDB over the in-memory Arrow buffers.
     report = con.sql(
         """
         SELECT
@@ -104,8 +109,8 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
         ORDER BY total_eur DESC
         """
     )
-    print("DuckDB zero-copy SQL summary:")
-    # => DuckDB zero-copy SQL summary:
+    print("DuckDB analytical summary:")
+    # => DuckDB analytical summary:
     for species_code, scans, avg_kg, total_eur in report.fetchall():
         print(f"  {species_code}: {scans} scan(s), {avg_kg} kg, EUR {total_eur}")
         # =>   mammoth: 1 scan(s), 8100.0 kg, EUR 250.00
@@ -113,50 +118,58 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
         # =>   forest: 1 scan(s), 3200.0 kg, EUR 85.00
         # =>   pygmy: 1 scan(s), 1850.0 kg, EUR 45.00
 
-    # 3. Duck writes Parquet archive & hands a zero-copy Polars DataFrame to the Polar Bear.
+    # 3. Lakehouse archive: write Parquet from DuckDB and verify it in Polars.
     with tempfile.TemporaryDirectory() as tmp:
         parquet_path = Path(tmp) / "july_scans.parquet"
         duck_events.write_parquet(str(parquet_path))
-        polar_archive = pl.read_parquet(parquet_path)
-        heaviest = polar_archive.sort("weight_kg", descending=True).row(0, named=True)
+        archive_df = pl.read_parquet(parquet_path)
+        heaviest = archive_df.sort("weight_kg", descending=True).row(0, named=True)
         print(
-            f"Polar Bear inspected Parquet archive: {polar_archive.height} rows, "
+            f"Parquet archive verified in Polars: {archive_df.height} rows, "
             f"heaviest={heaviest['species_code']} ({heaviest['weight_kg']:.0f} kg)"
         )
-        # => Polar Bear inspected Parquet archive: 4 rows, heaviest=mammoth (8100 kg)
+        # => Parquet archive verified in Polars: 4 rows, heaviest=mammoth (8100 kg)
 
-    # 4. Duck -> Elephant: DuckDB relation implements __arrow_c_stream__, so copy_from_arrow
-    #    streams synthetic follow-up scans straight back into PostgreSQL 18 COPY BINARY!
-    duck_backfill = con.sql(
+    # 4. Reverse ETL (DuckDB -> PostgreSQL 18): DuckDB relations implement __arrow_c_stream__, so
+    #    copy_from_arrow writes curated analytical outputs straight back via COPY BINARY.
+    curated_backfill = con.sql(
         f"""
         SELECT
             TIMESTAMPTZ '2026-07-06 08:00:00+00' AS scanned_at,
             CAST({dormitory_id} AS BIGINT) AS dormitory_id,
             '304' AS room_number,
-            'DUCK-AUDIT-1' AS badge_code,
+            'AUDIT-SYNC-1' AS badge_code,
             'pygmy' AS species_code,
             TRUE AS granted,
             1900.0::DOUBLE AS weight_kg,
             CAST(45.00 AS DECIMAL(10, 2)) AS tariff_eur,
-            ['duck_audit', 'verified']::VARCHAR[] AS tags
+            ['reverse_etl', 'verified']::VARCHAR[] AS tags
         """
     )
-    backfilled = await pool.copy_from_arrow(DoorEvent, duck_backfill)
+    written = await pool.copy_from_arrow(DoorEvent, curated_backfill)
     (total_rows,) = await pool.one(pg.select(DoorEvent).columns(pg.count()))
-    print(f"Duck streamed {backfilled} audit row back to Elephant (total={total_rows})")
+    print(
+        f"Reverse ETL: wrote {written} audited row from DuckDB back to PostgreSQL 18 "
+        f"(total={total_rows})"
+    )
 ```
 <!-- /dorm:code -->
 
 **What just happened**
 
-- `pg_stream = await pool.copy_to_arrow(...)` decodes PostgreSQL binary `COPY` rows in Rust into Arrow `RecordBatch`es; `pa.table(pg_stream)` takes ownership zero-copy via `__arrow_c_stream__` so DuckDB (`con.from_arrow(events_arrow)`) can query it **and** write `july_scans.parquet` from the same memory buffers.
-- Polars reads the Parquet archive (`pl.read_parquet(...)`) and immediately spots the heaviest guest (`mammoth`, 8100 kg).
-- Best of all, DuckDB's `con.sql(...)` relation **itself** implements `__arrow_c_stream__`! Handing `duck_backfill` straight to `pool.copy_from_arrow(DoorEvent, duck_backfill)` reads DuckDB's Arrow buffers directly in Rust and encodes them to PostgreSQL `COPY BINARY` — bringing the total from 4 rows to 5 with zero intermediate Python row objects.
+- **Extract (`PostgreSQL 18 → DuckDB`):** `pool.copy_to_arrow(...)` decodes PostgreSQL binary `COPY` rows in Rust into Arrow `RecordBatch`es with zero Python row objects; `pa.table(pg_stream)` takes ownership zero-copy via `__arrow_c_stream__` so DuckDB (`con.from_arrow(events_arrow)`) can run analytical SQL **and** write `july_scans.parquet` directly over the same columnar memory buffers.
+- **Lakehouse verification (`Parquet → Polars`):** Polars reads `july_scans.parquet` directly and validates the archived schema and values (`heaviest=mammoth (8100 kg)`).
+- **Reverse ETL (`DuckDB → PostgreSQL 18`):** DuckDB's `con.sql(...)` relation **itself** implements `__arrow_c_stream__`. Passing `curated_backfill` straight to `pool.copy_from_arrow(DoorEvent, curated_backfill)` reads DuckDB's Arrow buffers in Rust and encodes them to PostgreSQL `COPY FROM STDIN (FORMAT binary)` — bringing `door_event` from 4 rows to 5 with zero intermediate Python dicts or model objects.
 
 > [!TIP]
-> **🦀 Ferris' basement: why `__arrow_c_stream__` changes Python data plumbing**
+> **💡 Maya's tip: Reverse ETL upserts vs. append-only loads**
 >
-> The Arrow PyCapsule Interface (`__arrow_c_stream__`) is a tiny C-level protocol supported by `pgdorm`, `polars`, `duckdb`, and `pyarrow`. Instead of every pair of libraries writing custom adapters (or falling back to CSV/JSON), they exchange raw C pointers to columnar memory buffers. `pgdorm` doesn't even require `pyarrow`, `polars`, or `duckdb` as core dependencies — any library implementing the capsule interface works out of the box!
+> Append-only event/audit tables (like `DoorEvent`) can accept Reverse ETL writes directly via `pool.copy_from_arrow(DoorEvent, duck_relation)`. When your Reverse ETL job updates *existing* operational rows (such as syncing customer churn scores or pricing tiers into `Guest` or `Room`), combine this chapter with [Chapter 13](13_staging_and_merge_import.md): stream the DuckDB/Polars output into a `temp=True` staging table with `tx.copy_from_arrow(Stage, duck_relation)` and apply a single `pg.merge(...).returning(pg.merge_action(), ...)` inside the same transaction.
+
+> [!TIP]
+> **🦀 Ferris' basement: why `__arrow_c_stream__` eliminates glue code**
+>
+> The Arrow PyCapsule Interface (`__arrow_c_stream__`) is a lightweight C-level protocol supported by `pgdorm`, `polars`, `duckdb`, and `pyarrow`. Instead of every pair of libraries writing bespoke adapters (or serializing through CSV/JSON), they exchange raw C pointers to columnar memory buffers. `pgdorm` does not even require `pyarrow`, `polars`, or `duckdb` as core dependencies — any library implementing the Arrow C Stream capsule works out of the box.
 
 ## What PostgreSQL actually received
 
@@ -215,15 +228,16 @@ FROM "door_event";
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Loaded Polars DataFrames into PostgreSQL with `copy_from_arrow()`
-> - [x] Streamed PostgreSQL binary `COPY` straight into DuckDB via Arrow C Stream
-> - [x] Archived zero-copy Arrow tables to Parquet and read them in Polars
-> - [x] Streamed a DuckDB query straight back into PostgreSQL (`Duck → Elephant`)
+> - [x] Mapped **ETL**, **ELT**, **EtLT**, and **Reverse ETL** cleanly onto `pgdorm` primitives
+> - [x] Loaded typed Polars DataFrames into PostgreSQL 18 via `copy_from_arrow()` (`COPY BINARY`)
+> - [x] Extracted PostgreSQL binary `COPY` straight into DuckDB via `__arrow_c_stream__`
+> - [x] Archived zero-copy Arrow tables to Parquet and verified them in Polars
+> - [x] Executed a **Reverse ETL** write-back directly from a DuckDB SQL relation into PostgreSQL 18
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add a second row inside `duck_backfill` using `UNION ALL` in DuckDB and re-run the script. Watch `copy_from_arrow` stream both rows back into `door_event_2026_07` in one binary `COPY`.
+> Add a second curated row inside `curated_backfill` using `UNION ALL` in DuckDB and re-run the script. Watch `copy_from_arrow` write both Reverse ETL rows back into `door_event_2026_07` in one binary `COPY`.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/arrow/test_arrow.py`](../../tests/integration/arrow/test_arrow.py) (live PostgreSQL 18 test suites & snapshots)

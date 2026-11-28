@@ -305,6 +305,7 @@ class _FieldSpec:
     identity: bool = False
     unique: bool = False
     server_managed: bool = False
+    secret: bool = False
     default: PgValue | UnsetType = UNSET
     default_factory: Callable[[], PgValue] | None = None
     default_sql: str | None = None

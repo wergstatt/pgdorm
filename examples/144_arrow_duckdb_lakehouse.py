@@ -1,4 +1,4 @@
-# Animal-kingdom Arrow relay: PostgreSQL (Elephant) <-> DuckDB (Duck) <-> Polars (Polar Bear).
+# ETL, Lakehouse & Reverse ETL: PostgreSQL 18 <-> Polars <-> DuckDB <-> Parquet over Arrow.
 
 import asyncio
 import tempfile
@@ -17,12 +17,13 @@ from schema import ACT4_TABLES, DATABASE_URL, DoorEvent
 SCHEMA = "ex_arrow_duckdb_lakehouse"
 
 
-async def seed_door_events(pool: pg.Pool, dormitory_id: int) -> None:
+async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
     await pool.create_partition(
         DoorEvent,
         name="door_event_2026_07",
         for_values="FROM ('2026-07-01 00:00:00+00') TO ('2026-08-01 00:00:00+00')",
     )
+    # ETL / EtLT: normalize & type raw scans in Polars, then bulk-load via COPY BINARY.
     initial_df = pl.DataFrame(
         {
             "scanned_at": pl.Series(
@@ -48,13 +49,13 @@ async def seed_door_events(pool: pg.Pool, dormitory_id: int) -> None:
         }
     )
     loaded = await pool.copy_from_arrow(DoorEvent, initial_df)
-    print(f"Elephant (PG 18) received {loaded} door scans from Polar Bear (Polars)")
-    # => Elephant (PG 18) received 4 door scans from Polar Bear (Polars)
+    print(f"ETL ingest: loaded {loaded} door scans from Polars into PostgreSQL 18")
+    # => ETL ingest: loaded 4 door scans from Polars into PostgreSQL 18
 
 
-async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> None:
-    # 1. Elephant -> Duck: consume the one-shot Arrow C Stream zero-copy into an Arrow Table,
-    #    then register it directly in DuckDB for repeated SQL + Parquet reads.
+async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> None:
+    # 1. Extract (PostgreSQL 18 -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
+    #    row objects, hand off the Arrow C Stream zero-copy, and register it in DuckDB.
     pg_stream = await pool.copy_to_arrow(
         pg.select(DoorEvent).order_by(DoorEvent.scanned_at.asc()),
         batch_size=2,
@@ -63,7 +64,7 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
     con = duckdb.connect()
     duck_events = con.from_arrow(events_arrow)
 
-    # 2. Duck runs embedded analytical SQL over the Arrow stream with zero Python row hydration.
+    # 2. Analytical SQL in DuckDB over the in-memory Arrow buffers.
     report = con.sql(
         """
         SELECT
@@ -76,8 +77,8 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
         ORDER BY total_eur DESC
         """
     )
-    print("DuckDB zero-copy SQL summary:")
-    # => DuckDB zero-copy SQL summary:
+    print("DuckDB analytical summary:")
+    # => DuckDB analytical summary:
     for species_code, scans, avg_kg, total_eur in report.fetchall():
         print(f"  {species_code}: {scans} scan(s), {avg_kg} kg, EUR {total_eur}")
         # =>   mammoth: 1 scan(s), 8100.0 kg, EUR 250.00
@@ -85,45 +86,48 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
         # =>   forest: 1 scan(s), 3200.0 kg, EUR 85.00
         # =>   pygmy: 1 scan(s), 1850.0 kg, EUR 45.00
 
-    # 3. Duck writes Parquet archive & hands a zero-copy Polars DataFrame to the Polar Bear.
+    # 3. Lakehouse archive: write Parquet from DuckDB and verify it in Polars.
     with tempfile.TemporaryDirectory() as tmp:
         parquet_path = Path(tmp) / "july_scans.parquet"
         duck_events.write_parquet(str(parquet_path))
-        polar_archive = pl.read_parquet(parquet_path)
-        heaviest = polar_archive.sort("weight_kg", descending=True).row(0, named=True)
+        archive_df = pl.read_parquet(parquet_path)
+        heaviest = archive_df.sort("weight_kg", descending=True).row(0, named=True)
         print(
-            f"Polar Bear inspected Parquet archive: {polar_archive.height} rows, "
+            f"Parquet archive verified in Polars: {archive_df.height} rows, "
             f"heaviest={heaviest['species_code']} ({heaviest['weight_kg']:.0f} kg)"
         )
-        # => Polar Bear inspected Parquet archive: 4 rows, heaviest=mammoth (8100 kg)
+        # => Parquet archive verified in Polars: 4 rows, heaviest=mammoth (8100 kg)
 
-    # 4. Duck -> Elephant: DuckDB relation implements __arrow_c_stream__, so copy_from_arrow
-    #    streams synthetic follow-up scans straight back into PostgreSQL 18 COPY BINARY!
-    duck_backfill = con.sql(
+    # 4. Reverse ETL (DuckDB -> PostgreSQL 18): DuckDB relations implement __arrow_c_stream__, so
+    #    copy_from_arrow writes curated analytical outputs straight back via COPY BINARY.
+    curated_backfill = con.sql(
         f"""
         SELECT
             TIMESTAMPTZ '2026-07-06 08:00:00+00' AS scanned_at,
             CAST({dormitory_id} AS BIGINT) AS dormitory_id,
             '304' AS room_number,
-            'DUCK-AUDIT-1' AS badge_code,
+            'AUDIT-SYNC-1' AS badge_code,
             'pygmy' AS species_code,
             TRUE AS granted,
             1900.0::DOUBLE AS weight_kg,
             CAST(45.00 AS DECIMAL(10, 2)) AS tariff_eur,
-            ['duck_audit', 'verified']::VARCHAR[] AS tags
+            ['reverse_etl', 'verified']::VARCHAR[] AS tags
         """
     )
-    backfilled = await pool.copy_from_arrow(DoorEvent, duck_backfill)
+    written = await pool.copy_from_arrow(DoorEvent, curated_backfill)
     (total_rows,) = await pool.one(pg.select(DoorEvent).columns(pg.count()))
-    print(f"Duck streamed {backfilled} audit row back to Elephant (total={total_rows})")
-    # => Duck streamed 1 audit row back to Elephant (total=5)
+    print(
+        f"Reverse ETL: wrote {written} audited row from DuckDB back to PostgreSQL 18 "
+        f"(total={total_rows})"
+    )
+    # => Reverse ETL: wrote 1 audited row from DuckDB back to PostgreSQL 18 (total=5)
 
 
 async def run(pool: pg.Pool) -> None:
     await pool.create_all(*ACT4_TABLES)
     dorm, _, _ = await seed_lisbon_dorm(pool)
-    await seed_door_events(pool, dorm.dormitory_id)
-    await relay_through_duckdb_and_polars(pool, dorm.dormitory_id)
+    await etl_ingest_from_polars(pool, dorm.dormitory_id)
+    await lakehouse_audit_and_reverse_etl(pool, dorm.dormitory_id)
 
 
 async def main() -> None:

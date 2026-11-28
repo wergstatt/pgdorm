@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,6 +30,8 @@ struct PoolInner {
     max_size: usize,
     idle: Mutex<Vec<PgConn>>,
     permits: Arc<Semaphore>,
+    waiters: AtomicUsize,
+    generation: AtomicU64,
     capabilities: PgCapabilities,
     server_version: String,
     tls_active: bool,
@@ -38,6 +40,14 @@ struct PoolInner {
     telemetry: Mutex<Option<TelemetrySink>>,
     counters: Arc<PoolCounters>,
     after_connect: Option<AfterConnectHook>,
+}
+
+struct WaiterGuard<'a>(&'a AtomicUsize);
+
+impl Drop for WaiterGuard<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 #[derive(Clone)]
@@ -50,6 +60,7 @@ pub(crate) struct PooledConn {
     inner: Arc<PoolInner>,
     _permit: OwnedSemaphorePermit,
     wait_us: u64,
+    reused: bool,
 }
 
 impl PooledConn {
@@ -84,12 +95,18 @@ impl Drop for PooledConn {
                 .config
                 .max_lifetime
                 .is_some_and(|lt| conn.created_at().elapsed() >= lt);
-            if conn.is_idle() && !expired {
+            let query_capped = self
+                .inner
+                .config
+                .max_queries
+                .is_some_and(|mq| conn.queries_executed() >= mq);
+            let drained = conn.generation() < self.inner.generation.load(Ordering::Acquire);
+            if conn.is_idle() && !expired && !query_capped && !drained {
                 conn.touch_used();
                 self.inner.idle.lock().push(conn);
             } else {
-                // Non-idle, expired, or in-flight connections (e.g. unclosed manual BEGIN, failed tx 'E',
-                // or cancelled async task mid-pipeline) are closed instead of poisoning the pool.
+                // Non-idle, expired, drained, query-capped, or in-flight connections are closed
+                // instead of poisoning or bloating the pool.
                 if conn.is_in_flight() {
                     if let Some((host, pid, key)) = conn.cancel_info() {
                         spawn_cancel_request(host, pid, key);
@@ -132,6 +149,8 @@ impl PgPool {
                 max_size,
                 idle: Mutex::new(vec![first]),
                 permits: Arc::new(Semaphore::new(max_size)),
+                waiters: AtomicUsize::new(0),
+                generation: AtomicU64::new(0),
                 capabilities,
                 server_version,
                 tls_active,
@@ -170,6 +189,20 @@ impl PgPool {
 
     pub fn prepared_statements(&self) -> bool {
         self.inner.config.prepared_statements
+    }
+
+    /// Gracefully retire all currently idle and in-use connections (e.g. after migrations or failover).
+    pub fn drain(&self) {
+        self.inner.generation.fetch_add(1, Ordering::AcqRel);
+        let mut idle = self.inner.idle.lock();
+        let closed = idle.len() as u64;
+        idle.clear();
+        if closed > 0 {
+            self.inner
+                .counters
+                .connections_closed
+                .fetch_add(closed, Ordering::Relaxed);
+        }
     }
 
     pub fn close(&self) {
@@ -226,51 +259,84 @@ impl PgPool {
     }
 
     pub(crate) async fn acquire(&self) -> Result<PooledConn, WireError> {
+        self.acquire_inner(true).await
+    }
+
+    async fn acquire_fresh(&self) -> Result<PooledConn, WireError> {
+        self.acquire_inner(false).await
+    }
+
+    async fn acquire_inner(&self, allow_idle: bool) -> Result<PooledConn, WireError> {
         let started = Instant::now();
-        let permit_fut = Arc::clone(&self.inner.permits).acquire_owned();
-        let permit = match self.inner.config.acquire_timeout {
-            Some(dur) => tokio::time::timeout(dur, permit_fut)
-                .await
-                .map_err(|_| WireError::AcquireTimeout(dur))?
-                .map_err(|_| WireError::Protocol("pool closed".into()))?,
-            None => permit_fut
-                .await
-                .map_err(|_| WireError::Protocol("pool closed".into()))?,
+        let permit = match Arc::clone(&self.inner.permits).try_acquire_owned() {
+            Ok(p) => p,
+            Err(_) => {
+                let _waiter_guard = if let Some(max_w) = self.inner.config.max_waiting {
+                    let prev = self.inner.waiters.fetch_add(1, Ordering::AcqRel);
+                    let guard = WaiterGuard(&self.inner.waiters);
+                    if prev >= max_w {
+                        return Err(WireError::TooManyWaiters(max_w));
+                    }
+                    Some(guard)
+                } else {
+                    None
+                };
+                let permit_fut = Arc::clone(&self.inner.permits).acquire_owned();
+                match self.inner.config.acquire_timeout {
+                    Some(dur) => tokio::time::timeout(dur, permit_fut)
+                        .await
+                        .map_err(|_| WireError::AcquireTimeout(dur))?
+                        .map_err(|_| WireError::Protocol("pool closed".into()))?,
+                    None => permit_fut
+                        .await
+                        .map_err(|_| WireError::Protocol("pool closed".into()))?,
+                }
+            }
         };
 
+        let current_gen = self.inner.generation.load(Ordering::Acquire);
         let mut chosen: Option<PgConn> = None;
-        loop {
-            let candidate = self.inner.idle.lock().pop();
-            let Some(mut c) = candidate else {
+        if allow_idle {
+            loop {
+                let candidate = self.inner.idle.lock().pop();
+                let Some(mut c) = candidate else {
+                    break;
+                };
+                let lifetime_expired = self
+                    .inner
+                    .config
+                    .max_lifetime
+                    .is_some_and(|lt| c.created_at().elapsed() >= lt);
+                let idle_expired = self
+                    .inner
+                    .config
+                    .idle_timeout
+                    .is_some_and(|it| c.last_used_at().elapsed() >= it);
+                let query_capped = self
+                    .inner
+                    .config
+                    .max_queries
+                    .is_some_and(|mq| c.queries_executed() >= mq);
+                let drained = c.generation() < current_gen;
+                if lifetime_expired || idle_expired || query_capped || drained {
+                    self.inner
+                        .counters
+                        .connections_closed
+                        .fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                if self.inner.config.test_before_acquire && c.ping().await.is_err() {
+                    self.inner
+                        .counters
+                        .connections_closed
+                        .fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                chosen = Some(c);
                 break;
-            };
-            let lifetime_expired = self
-                .inner
-                .config
-                .max_lifetime
-                .is_some_and(|lt| c.created_at().elapsed() >= lt);
-            let idle_expired = self
-                .inner
-                .config
-                .idle_timeout
-                .is_some_and(|it| c.last_used_at().elapsed() >= it);
-            if lifetime_expired || idle_expired {
-                self.inner
-                    .counters
-                    .connections_closed
-                    .fetch_add(1, Ordering::Relaxed);
-                continue;
             }
-            if self.inner.config.test_before_acquire && c.ping().await.is_err() {
-                self.inner
-                    .counters
-                    .connections_closed
-                    .fetch_add(1, Ordering::Relaxed);
-                continue;
-            }
-            chosen = Some(c);
-            break;
         }
+        let reused = chosen.is_some();
         let conn = match chosen {
             Some(c) => c,
             None => {
@@ -278,6 +344,7 @@ impl PgPool {
                 if let Some(hook) = &self.inner.after_connect {
                     c = hook(c).await?;
                 }
+                c.set_generation(current_gen);
                 self.inner
                     .counters
                     .connections_opened
@@ -295,21 +362,41 @@ impl PgPool {
             inner: Arc::clone(&self.inner),
             _permit: permit,
             wait_us,
+            reused,
         })
     }
 
     pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
         let mut guard = self.acquire().await?;
+        let was_reused = guard.reused;
         let conn = guard.conn.as_mut().unwrap();
+        let bytes_before = conn.bytes_read_counter;
         let res = conn.execute_simple(sql).await;
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
+        if let Err(ref err) = res {
+            let safe_retry =
+                was_reused && err.is_transport_closed() && conn.bytes_read_counter == bytes_before;
+            if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
+                guard.discard();
+            }
+            if safe_retry {
+                drop(guard);
+                let mut fresh = self.acquire_fresh().await?;
+                let conn2 = fresh.conn.as_mut().unwrap();
+                let res2 = conn2.execute_simple(sql).await;
+                if matches!(res2, Err(WireError::Io(_) | WireError::Protocol(_))) {
+                    fresh.discard();
+                }
+                return res2;
+            }
         }
         res
     }
 
-    pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
-        let mut guard = self.acquire().await?;
+    async fn run_compiled_on_guard(
+        &self,
+        guard: &mut PooledConn,
+        query: &CompiledQuery,
+    ) -> Result<QueryResult, WireError> {
         let hooks = self.flush_hooks(guard.take_wait_us());
         let conn = guard.conn.as_mut().unwrap();
         let res = if let Some(ms) = query.statement_timeout_ms {
@@ -338,16 +425,51 @@ impl PgPool {
         res
     }
 
+    pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
+        let mut guard = self.acquire().await?;
+        let was_reused = guard.reused;
+        let bytes_before = guard.conn.as_ref().map_or(0, |c| c.bytes_read_counter);
+        let res = self.run_compiled_on_guard(&mut guard, query).await;
+        if let Err(ref err) = res {
+            let no_reply = guard
+                .conn
+                .as_ref()
+                .is_none_or(|c| c.bytes_read_counter == bytes_before);
+            if was_reused && err.is_transport_closed() && no_reply {
+                drop(guard);
+                let mut fresh = self.acquire_fresh().await?;
+                return self.run_compiled_on_guard(&mut fresh, query).await;
+            }
+        }
+        res
+    }
+
     pub async fn query_pipeline(
         &self,
         queries: &[CompiledQuery],
     ) -> Result<Vec<QueryResult>, WireError> {
         let mut guard = self.acquire().await?;
+        let was_reused = guard.reused;
+        let bytes_before = guard.conn.as_ref().map_or(0, |c| c.bytes_read_counter);
         let hooks = self.flush_hooks(guard.take_wait_us());
         let conn = guard.conn.as_mut().unwrap();
         let res = conn.query_pipeline(queries, &hooks).await;
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
+        if let Err(ref err) = res {
+            let no_reply = conn.bytes_read_counter == bytes_before;
+            if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
+                guard.discard();
+            }
+            if was_reused && err.is_transport_closed() && no_reply {
+                drop(guard);
+                let mut fresh = self.acquire_fresh().await?;
+                let hooks2 = self.flush_hooks(fresh.take_wait_us());
+                let conn2 = fresh.conn.as_mut().unwrap();
+                let res2 = conn2.query_pipeline(queries, &hooks2).await;
+                if matches!(res2, Err(WireError::Io(_) | WireError::Protocol(_))) {
+                    fresh.discard();
+                }
+                return res2;
+            }
         }
         res
     }

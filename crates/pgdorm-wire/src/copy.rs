@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
-use bytes::{BufMut, BytesMut};
+use bytes::{Buf, BufMut, BytesMut};
 use pgdorm_ir::{PgType, Value};
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
@@ -22,27 +22,178 @@ pub const PGCOPY_HEADER: &[u8; 19] = b"PGCOPY\n\xff\r\n\0\0\0\0\0\0\0\0\0";
 
 const COPY_CHUNK_TARGET_BYTES: usize = 64 * 1024;
 
+/// Incremental streaming parser for PostgreSQL `COPY BINARY` `CopyData` frames.
+///
+/// Consumes bytes as each `CopyData` message arrives and flushes Arrow `RecordBatch`es every
+/// `batch_size` rows so raw wire bytes are never buffered unboundedly for large exports.
+struct IncrementalCopyDecoder<'a> {
+    columns: &'a [(String, PgType)],
+    oids: Vec<u32>,
+    batch_size: usize,
+    buf: BytesMut,
+    header_done: bool,
+    eof: bool,
+    chunk_rows: Vec<Vec<Value>>,
+    batches: Vec<RecordBatch>,
+}
+
+impl<'a> IncrementalCopyDecoder<'a> {
+    fn new(columns: &'a [(String, PgType)], batch_size: usize) -> Self {
+        let batch_size = batch_size.max(1);
+        let oids = columns.iter().map(|(_, ty)| ty.pg_oid()).collect();
+        Self {
+            columns,
+            oids,
+            batch_size,
+            buf: BytesMut::with_capacity(COPY_CHUNK_TARGET_BYTES),
+            header_done: false,
+            eof: false,
+            chunk_rows: Vec::with_capacity(batch_size.min(4096)),
+            batches: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, data: &[u8]) -> Result<(), WireError> {
+        if self.eof {
+            return Ok(());
+        }
+        self.buf.extend_from_slice(data);
+        self.drain_available()
+    }
+
+    fn drain_available(&mut self) -> Result<(), WireError> {
+        if !self.header_done {
+            if self.buf.len() < 19 {
+                return Ok(());
+            }
+            if self.buf[0..11] != PGCOPY_HEADER[0..11] {
+                return Err(WireError::Protocol("invalid PGCOPY binary header".into()));
+            }
+            let ext_len = i32::from_be_bytes(self.buf[15..19].try_into().unwrap());
+            if ext_len < 0 {
+                return Err(WireError::Protocol(
+                    "negative PGCOPY extension length".into(),
+                ));
+            }
+            let header_total = 19 + ext_len as usize;
+            if self.buf.len() < header_total {
+                return Ok(());
+            }
+            self.buf.advance(header_total);
+            self.header_done = true;
+        }
+
+        while !self.eof {
+            let slice = &self.buf[..];
+            if slice.len() < 2 {
+                break;
+            }
+            let ncols_raw = i16::from_be_bytes([slice[0], slice[1]]);
+            if ncols_raw == -1 {
+                self.buf.advance(2);
+                self.eof = true;
+                break;
+            }
+            let ncols = usize::try_from(ncols_raw).map_err(|_| {
+                WireError::Protocol(format!("invalid PGCOPY field count: {ncols_raw}"))
+            })?;
+            if ncols != self.columns.len() {
+                return Err(WireError::Protocol(format!(
+                    "PGCOPY tuple has {ncols} fields, expected {}",
+                    self.columns.len()
+                )));
+            }
+
+            // Probe tuple bounds first so a partial tuple split across CopyData frames waits cleanly.
+            let mut pos = 2usize;
+            let mut complete = true;
+            for _ in 0..ncols {
+                if pos + 4 > slice.len() {
+                    complete = false;
+                    break;
+                }
+                let flen = i32::from_be_bytes(slice[pos..pos + 4].try_into().unwrap());
+                pos += 4;
+                if flen >= 0 {
+                    let flen = flen as usize;
+                    if pos + flen > slice.len() {
+                        complete = false;
+                        break;
+                    }
+                    pos += flen;
+                }
+            }
+            if !complete {
+                break;
+            }
+
+            let mut row = Vec::with_capacity(ncols);
+            let mut read_pos = 2usize;
+            for &pg_oid in &self.oids {
+                let flen = i32::from_be_bytes(slice[read_pos..read_pos + 4].try_into().unwrap());
+                read_pos += 4;
+                if flen < 0 {
+                    row.push(Value::Null);
+                } else {
+                    let flen = flen as usize;
+                    row.push(decode_value(&slice[read_pos..read_pos + flen], pg_oid)?);
+                    read_pos += flen;
+                }
+            }
+            self.buf.advance(read_pos);
+            self.chunk_rows.push(row);
+            if self.chunk_rows.len() >= self.batch_size {
+                self.batches
+                    .push(rows_to_record_batch(self.columns, &self.chunk_rows)?);
+                self.chunk_rows.clear();
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
+        if !self.header_done {
+            return Err(WireError::Protocol("invalid PGCOPY binary header".into()));
+        }
+        if !self.chunk_rows.is_empty() {
+            self.batches
+                .push(rows_to_record_batch(self.columns, &self.chunk_rows)?);
+            self.chunk_rows.clear();
+        }
+        let schema = self
+            .batches
+            .first()
+            .map(RecordBatch::schema)
+            .unwrap_or_else(|| Arc::new(pg_columns_to_arrow_schema(self.columns, &[])));
+        Ok((schema, self.batches))
+    }
+}
+
 impl PgConn {
-    /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` into chunked Arrow `RecordBatch`es.
+    /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` incrementally into chunked Arrow `RecordBatch`es.
     pub async fn copy_to_arrow(
         &mut self,
         copy_sql: &str,
         columns: &[(String, PgType)],
         batch_size: usize,
     ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
-        let batch_size = batch_size.max(1);
         self.write_buf.clear();
         frontend::query(copy_sql, &mut self.write_buf)?;
         self.flush_write().await?;
 
-        let mut payload = BytesMut::with_capacity(64 * 1024);
+        let mut decoder = IncrementalCopyDecoder::new(columns, batch_size);
         let mut pg_err: Option<WireError> = None;
+        let mut decode_err: Option<WireError> = None;
 
         loop {
             match self.read_message().await? {
                 Message::CopyOutResponse(_) => {}
                 Message::CopyData(body) => {
-                    payload.extend_from_slice(body.data());
+                    if pg_err.is_none() && decode_err.is_none() {
+                        if let Err(err) = decoder.push(body.data()) {
+                            decode_err = Some(err);
+                        }
+                    }
                 }
                 Message::CopyDone | Message::CommandComplete(_) => {}
                 Message::ErrorResponse(err) if pg_err.is_none() => {
@@ -58,8 +209,11 @@ impl PgConn {
         if let Some(err) = pg_err {
             return Err(err);
         }
+        if let Some(err) = decode_err {
+            return Err(err);
+        }
 
-        parse_copy_binary_to_batches(&payload, columns, batch_size)
+        decoder.finish()
     }
 
     /// Stream Arrow `RecordBatch`es into PostgreSQL via `COPY ... FROM STDIN (FORMAT BINARY|TEXT)`.
@@ -192,77 +346,36 @@ impl PgConn {
     }
 }
 
-fn parse_copy_binary_to_batches(
-    buf: &[u8],
-    columns: &[(String, PgType)],
-    batch_size: usize,
-) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
-    if buf.len() < 19 || buf[0..11] != PGCOPY_HEADER[0..11] {
-        return Err(WireError::Protocol("invalid PGCOPY binary header".into()));
-    }
-    let ext_len = i32::from_be_bytes(buf[15..19].try_into().unwrap());
-    if ext_len < 0 {
-        return Err(WireError::Protocol(
-            "negative PGCOPY extension length".into(),
-        ));
-    }
-    let mut pos = 19 + ext_len as usize;
-    if pos > buf.len() {
-        return Err(WireError::Protocol(
-            "truncated PGCOPY header extension".into(),
-        ));
-    }
+#[cfg(test)]
+mod tests {
+    use bytes::{BufMut, BytesMut};
+    use pgdorm_ir::PgType;
 
-    let oids: Vec<u32> = columns.iter().map(|(_, ty)| ty.pg_oid()).collect();
-    let mut batches: Vec<RecordBatch> = Vec::new();
-    let mut chunk_rows: Vec<Vec<Value>> = Vec::with_capacity(batch_size.min(4096));
+    use super::{IncrementalCopyDecoder, PGCOPY_HEADER};
 
-    while pos + 2 <= buf.len() {
-        let ncols = i16::from_be_bytes([buf[pos], buf[pos + 1]]);
-        pos += 2;
-        if ncols == -1 {
-            break;
+    #[test]
+    fn incremental_decoder_handles_byte_by_byte_splits() {
+        let mut raw = BytesMut::new();
+        raw.put_slice(PGCOPY_HEADER);
+        for i in 1i64..=5 {
+            raw.put_i16(2);
+            raw.put_i32(8);
+            raw.put_i64(i);
+            let label = format!("row-{i}");
+            raw.put_i32(label.len() as i32);
+            raw.put_slice(label.as_bytes());
         }
-        let ncols = usize::try_from(ncols)
-            .map_err(|_| WireError::Protocol(format!("invalid PGCOPY field count: {ncols}")))?;
-        if ncols != columns.len() {
-            return Err(WireError::Protocol(format!(
-                "PGCOPY tuple has {ncols} fields, expected {}",
-                columns.len()
-            )));
+        raw.put_i16(-1);
+
+        let cols = vec![("id".into(), PgType::Int8), ("label".into(), PgType::Text)];
+        let mut dec = IncrementalCopyDecoder::new(&cols, 2);
+        for chunk in raw.chunks(3) {
+            dec.push(chunk).expect("valid chunk");
         }
-        let mut row = Vec::with_capacity(ncols);
-        for &pg_oid in &oids {
-            if pos + 4 > buf.len() {
-                return Err(WireError::Protocol("truncated PGCOPY field length".into()));
-            }
-            let flen = i32::from_be_bytes(buf[pos..pos + 4].try_into().unwrap());
-            pos += 4;
-            if flen < 0 {
-                row.push(Value::Null);
-            } else {
-                let flen = flen as usize;
-                if pos + flen > buf.len() {
-                    return Err(WireError::Protocol("truncated PGCOPY field bytes".into()));
-                }
-                row.push(decode_value(&buf[pos..pos + flen], pg_oid)?);
-                pos += flen;
-            }
-        }
-        chunk_rows.push(row);
-        if chunk_rows.len() >= batch_size {
-            batches.push(rows_to_record_batch(columns, &chunk_rows)?);
-            chunk_rows.clear();
-        }
+        let (_schema, batches) = dec.finish().expect("finish");
+        assert_eq!(batches.len(), 3);
+        assert_eq!(batches[0].num_rows(), 2);
+        assert_eq!(batches[1].num_rows(), 2);
+        assert_eq!(batches[2].num_rows(), 1);
     }
-
-    if !chunk_rows.is_empty() {
-        batches.push(rows_to_record_batch(columns, &chunk_rows)?);
-    }
-
-    let schema = batches
-        .first()
-        .map(RecordBatch::schema)
-        .unwrap_or_else(|| Arc::new(pg_columns_to_arrow_schema(columns, &[])));
-    Ok((schema, batches))
 }

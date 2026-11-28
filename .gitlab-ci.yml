@@ -42,7 +42,7 @@ stages:
 variables:
   UV_IMAGE: "ghcr.io/astral-sh/uv:python3.15-trixie-slim"
   RUST_IMAGE: "rust:1-slim-bookworm"
-  MATURIN_IMAGE: "ghcr.io/pyo3/maturin:latest"
+  CARGO_AUDIT_VERSION: "0.23.0"
   CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
   DOCKER_HOST: "tcp://docker:2375"
@@ -302,15 +302,28 @@ build-dev-wheel:
 
 # --- Multi-Platform abi3t-py315 Release Builds (triggered ONLY by `release` button) ---
 
-build-sdist:
-  image: "${MATURIN_IMAGE}"
+.maturin-release-base:
+  image: "${RUST_IMAGE}"
   stage: build
   interruptible: false
+  extends: .rust-cache
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv python install 3.15
+    - uv venv /tmp/maturin-venv --python 3.15
+    - uv pip install --python /tmp/maturin-venv/bin/python maturin ziglang
+    - ln -sf "$(/tmp/maturin-venv/bin/python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')" /usr/local/bin/zig
+    - zig version
+
+build-sdist:
+  extends: .maturin-release-base
   needs:
     - job: verify-release
       artifacts: true
   script:
-    - maturin sdist --out dist
+    - /tmp/maturin-venv/bin/maturin sdist --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-sdist-${RELEASE_TAG}"
@@ -321,15 +334,13 @@ build-sdist:
     - *is-default-or-release-branch
 
 build-wheel-linux-x86_64:
-  image: "${MATURIN_IMAGE}"
-  stage: build
-  interruptible: false
-  extends: .rust-cache
+  extends: .maturin-release-base
   needs:
     - job: verify-release
       artifacts: true
   script:
-    - maturin build --release --strip --manylinux 2_28 --out dist
+    - PY315="/tmp/maturin-venv/bin/python"
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --release --strip --target x86_64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-linux-x86_64-${RELEASE_TAG}"
@@ -340,27 +351,23 @@ build-wheel-linux-x86_64:
     - *is-default-or-release-branch
 
 build-wheel-linux-aarch64:
-  image: "${RUST_IMAGE}"
-  stage: build
-  interruptible: false
-  extends: .rust-cache
+  extends: .maturin-release-base
   needs:
     - job: verify-release
       artifacts: true
-  variables:
-    # Ensures ring's ARM64 assembly compiles cleanly via zig cc on Free-tier x86_64 runners.
-    CC_aarch64_unknown_linux_gnu: "zig cc -target aarch64-linux-gnu.2.28"
-    CXX_aarch64_unknown_linux_gnu: "zig c++ -target aarch64-linux-gnu.2.28"
-    AR_aarch64_unknown_linux_gnu: "zig ar"
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - rustup target add aarch64-unknown-linux-gnu
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
     - uv python install 3.15
+    - uv venv /tmp/maturin-venv --python 3.15
+    - uv pip install --python /tmp/maturin-venv/bin/python maturin ziglang
+    - ln -sf "$(/tmp/maturin-venv/bin/python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')" /usr/local/bin/zig
+    - zig version
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uvx --python 3.15 --with ziglang maturin build --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 --out dist
+    - PY315="/tmp/maturin-venv/bin/python"
+    - PYO3_PYTHON="${PY315}" /tmp/maturin-venv/bin/maturin build --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 -i python3.15 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-linux-aarch64-${RELEASE_TAG}"
@@ -559,9 +566,8 @@ security-audit:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
     - |
       if ! command -v cargo-audit >/dev/null 2>&1; then
-        URL=$(curl -LsSf https://api.github.com/repos/rustsec/rustsec/releases/latest \
-          | grep -oE 'https://[^"]+cargo-audit-x86_64-unknown-linux-gnu\.tgz' | head -n 1)
-        curl -LsSf "$URL" | tar -xzf - --strip-components=1 -C /usr/local/bin --wildcards '*/cargo-audit'
+        curl -LsSf "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${CARGO_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-gnu-v${CARGO_AUDIT_VERSION}.tgz" \
+          | tar -xzf - --strip-components=1 -C /usr/local/bin --wildcards '*/cargo-audit'
       fi
   script:
     - cargo audit
@@ -619,7 +625,7 @@ publish-testpypi:
   script:
     - ls -lh dist/
     - uvx twine check dist/*
-    - uvx twine upload --verbose --repository testpypi dist/*
+    - uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ dist/*
   rules:
     - <<: *is-default-or-release-branch
       when: manual
@@ -662,8 +668,7 @@ publish-pypi:
     - (cd dist && sha256sum * > ../SHA256SUMS)
     - cat SHA256SUMS
     - uvx twine check dist/*
-    - uvx pypi-attestations sign dist/* || echo "Skipping PEP 740 attestations (unavailable in this environment)"
-    - uvx twine upload --verbose dist/*
+    - uv publish --trusted-publishing always dist/*
   artifacts:
     paths:
       - SHA256SUMS

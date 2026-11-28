@@ -25,6 +25,12 @@ from pgdorm.query import (
     Select,
     compile_create_partition,
     compile_type_table_seed,
+    func,
+    lit,
+    select_expr,
+)
+from pgdorm.query import (
+    cast as sql_cast,
 )
 from pgdorm.runtime._executors import (
     Connection,
@@ -74,7 +80,10 @@ class ReadPool(_ReadExecutor):
         search_path: str | None = None,
         pool_mode: PoolMode = "direct",
         prepared_statements: bool = True,
+        prepare_threshold: int = 1,
         acquire_timeout: float | None = 30.0,
+        max_waiting: int | None = None,
+        max_queries: int | None = None,
         max_lifetime: float | None = None,
         idle_timeout: float | None = None,
         test_before_acquire: bool = False,
@@ -105,7 +114,10 @@ class ReadPool(_ReadExecutor):
             search_path=search_path,
             pool_mode=pool_mode,
             prepared_statements=prepared_statements,
+            prepare_threshold=prepare_threshold,
             acquire_timeout=acquire_timeout,
+            max_waiting=max_waiting,
+            max_queries=max_queries,
             max_lifetime=max_lifetime,
             idle_timeout=idle_timeout,
             test_before_acquire=test_before_acquire,
@@ -207,6 +219,10 @@ class ReadPool(_ReadExecutor):
     @property
     def prepared_statements(self) -> bool:
         return self._rust.prepared_statements
+
+    def drain(self) -> None:
+        """Gracefully retire all idle and currently checked-out connections on release."""
+        self._rust.drain()
 
     async def close(self) -> None:
         if self._owns_pool:
@@ -386,6 +402,30 @@ class Pool(_WriteExecutor, ReadPool):
                     executed.append(seed_sql)
         return executed
 
+    async def simulate_scale(
+        self,
+        table: type[Table],
+        *,
+        relpages: int,
+        reltuples: float,
+    ) -> None:
+        """Inject synthetic planner statistics via PostgreSQL 18 `pg_restore_relation_stats`."""
+        schema = table.__pg_schema__ or self._search_path or "public"
+        stmt = select_expr(
+            func(
+                "pg_restore_relation_stats",
+                lit("schemaname"),
+                lit(schema),
+                lit("relname"),
+                lit(table.__pg_table__),
+                lit("relpages"),
+                sql_cast(lit(int(relpages)), "int4"),
+                lit("reltuples"),
+                sql_cast(lit(float(reltuples)), "float4"),
+            )
+        )
+        await self.execute(stmt)
+
     async def create_partition(
         self,
         parent: type[Table],
@@ -445,10 +485,14 @@ class Pool(_WriteExecutor, ReadPool):
         try:
             yield tx
         except BaseException:
+            if isinstance(tx, Transaction):
+                tx._clear_on_commit()
             await rust_tx.rollback()
             raise
         else:
             await rust_tx.commit()
+            if isinstance(tx, Transaction):
+                await tx._run_on_commit()
 
     @overload
     def transaction(

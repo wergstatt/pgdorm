@@ -20,6 +20,7 @@ import psycopg
 from testcontainers.community.postgres import PostgresContainer
 
 from bench.adapters import ADAPTER_ORDER
+from bench.base import RLS_ROLE
 from bench.dataset import SCALES
 from bench.metrics import has_hw_counters
 from bench.worker import ALL_SCENARIOS
@@ -93,6 +94,16 @@ def _snapshot_pg_stat_statements(dsn: str) -> dict[int, tuple[int, str]]:
         return {}
 
 
+def _ensure_rls_role(dsn: str) -> None:
+    with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
+        cur.execute(
+            "DO $$ BEGIN "
+            f"IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{RLS_ROLE}') THEN "
+            f"CREATE ROLE {RLS_ROLE} NOLOGIN NOBYPASSRLS; "
+            "END IF; END $$;"
+        )
+
+
 def _run_suite(
     dsn: str,
     adapters: list[str],
@@ -102,6 +113,7 @@ def _run_suite(
     warmup: int | None,
 ) -> dict[str, Any]:
     cfg = SCALES[scale]
+    _ensure_rls_role(dsn)
     pg_version = _pg_server_version(dsn)
     print(
         f"Benchmarking {len(adapters)} ORMs x {len(scenarios)} scenarios on PostgreSQL {pg_version}"
@@ -191,6 +203,10 @@ def _run_suite(
             "merge_initial": cfg.merge_initial,
             "merge_updates": cfg.merge_updates,
             "merge_inserts": cfg.merge_inserts,
+            "rls_tenants": cfg.rls_tenants,
+            "rls_rows_per_tenant": cfg.rls_rows_per_tenant,
+            "reverse_etl_events": cfg.reverse_etl_events,
+            "reverse_etl_buckets_per_cat": cfg.reverse_etl_buckets_per_cat,
             "batch_sizes": list(cfg.batch_sizes),
             "in_list_sizes": list(cfg.in_list_sizes),
             "warmup": warmup if warmup is not None else cfg.warmup,
@@ -233,9 +249,16 @@ def _print_adapter_summary(data: dict[str, Any]) -> None:
         elif sc == "bulk_read_oltp" and mem["retained_bytes_per_row"] is not None:
             extra = f" | {mem['retained_bytes_per_row']:.0f} B/row"
         print(
-            f"    {sc:15s}: {wire['rtts']:2d} RTT | {_fmt_m(w['instructions_median']):>8s} instr | "
+            f"    {sc:18s}: {wire['rtts']:2d} RTT | {_fmt_m(w['instructions_median']):>8s} instr | "
             f"{w['wall_ms_median']:7.2f} ms{extra}"
         )
+        if "prepared_variant" in info:
+            pw = info["prepared_variant"]["work"]
+            pwire = info["prepared_variant"]["wire"]
+            print(
+                f"    {'  (prepared)':18s}: {pwire['rtts']:2d} RTT | "
+                f"{_fmt_m(pw['instructions_median']):>8s} instr | {pw['wall_ms_median']:7.2f} ms"
+            )
 
 
 def main() -> None:

@@ -7,11 +7,20 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
+import duckdb
 import peewee as pw
 import polars as pl
 
-from bench.base import MergeDelta, OrmAdapter
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+    reverse_etl_duckdb_sql,
+)
 
 _DB_PROXY = pw.DatabaseProxy()
 
@@ -72,6 +81,28 @@ class _PWFeedItem(_PWBase):
         table_name = "bench_feed_item"
 
 
+class _PWTenantItem(_PWBase):
+    bench_tenant_item_id = pw.BigAutoField()
+    tenant_id = pw.TextField()
+    code = pw.TextField(unique=True)
+    balance = pw.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        table_name = "bench_tenant_item"
+        indexes = ((("tenant_id", "code"), False),)
+
+
+class _PWSkuSummary(_PWBase):
+    bench_sku_summary_id = pw.BigAutoField()
+    bucket_key = pw.TextField(unique=True)
+    event_count = pw.IntegerField()
+    total_amount = pw.DecimalField(max_digits=14, decimal_places=2)
+    avg_amount = pw.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        table_name = "bench_sku_summary"
+
+
 def _json_default(obj: Any) -> str:
     if isinstance(obj, Decimal):
         return str(obj)
@@ -113,7 +144,28 @@ class PeeweeAdapter(OrmAdapter):
         self._db.execute_sql(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
         self._db.execute_sql(f'CREATE SCHEMA "{self._schema}"')
         self._db.execute_sql(f'SET search_path TO "{self._schema}"')
-        self._db.create_tables([_PWEvent, _PWBooking, _PWCharge, _PWFeedItem])
+        self._db.create_tables(
+            [_PWEvent, _PWBooking, _PWCharge, _PWFeedItem, _PWTenantItem, _PWSkuSummary]
+        )
+        self._db.execute_sql(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
+        self._db.execute_sql(
+            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
+            f"TO {RLS_ROLE}"
+        )
+        self._db.execute_sql(
+            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
+        )
+        self._db.execute_sql(
+            f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
+        )
+        self._db.execute_sql(
+            f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
+        )
+        self._db.execute_sql(
+            f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
+            "USING (tenant_id = current_setting('app.tenant_id', true)) "
+            "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
+        )
 
     async def close(self) -> None:
         if self._db is not None:
@@ -282,3 +334,107 @@ class PeeweeAdapter(OrmAdapter):
                     _PWFeedItem.insert_many(batch).execute()
 
         return deltas
+
+    async def clear_tenant_items(self) -> None:
+        _PWTenantItem.delete().execute()
+
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
+        assert self._db is not None
+        dicts = [{"tenant_id": r.tenant_id, "code": r.code, "balance": r.balance} for r in rows]
+        with self._db.atomic():
+            _PWTenantItem.insert_many(dicts).execute()
+
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]:
+        assert self._db is not None
+        with self._db.atomic():
+            pw.Select(
+                columns=[
+                    pw.fn.set_config("role", RLS_ROLE, True),
+                    pw.fn.set_config("app.tenant_id", tenant_id, True),
+                ]
+            ).bind(self._db).execute()
+            rows = list(_PWTenantItem.select().order_by(_PWTenantItem.bench_tenant_item_id))
+            updated = list(
+                _PWTenantItem.update(balance=_PWTenantItem.balance + delta)
+                .where(_PWTenantItem.code == target_code)
+                .returning(_PWTenantItem.balance)
+                .tuples()
+                .execute()
+            )
+        return len(rows), Decimal(updated[0][0])
+
+    async def nested_json_bookings(self) -> bytes:
+        bookings = pw.prefetch(
+            _PWBooking.select().order_by(_PWBooking.bench_booking_id),
+            _PWCharge.select().order_by(_PWCharge.bench_charge_id),
+        )
+        payload = [
+            {
+                "bench_booking_id": b.bench_booking_id,
+                "reference_code": b.reference_code,
+                "guest_name": b.guest_name,
+                "nights": b.nights,
+                "total_eur": b.total_eur,
+                "charges": [
+                    {
+                        "bench_charge_id": c.bench_charge_id,
+                        "description": c.description,
+                        "quantity": c.quantity,
+                        "unit_price": c.unit_price,
+                    }
+                    for c in b.charges
+                ],
+            }
+            for b in bookings
+        ]
+        return json.dumps(payload, default=_json_default).encode("utf-8")
+
+    async def clear_summaries(self) -> None:
+        _PWSkuSummary.delete().execute()
+
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
+        assert self._db is not None
+        dicts = [
+            {
+                "bucket_key": r.bucket_key,
+                "event_count": r.event_count,
+                "total_amount": r.total_amount,
+                "avg_amount": r.avg_amount,
+            }
+            for r in rows
+        ]
+        with self._db.atomic():
+            _PWSkuSummary.insert_many(dicts).execute()
+
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
+        assert self._db is not None
+        events_df = await self.export_events_to_polars()
+        con = duckdb.connect()
+        try:
+            events_rel = con.from_arrow(events_df.to_arrow())
+            _ = events_rel
+            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
+        finally:
+            con.close()
+        with self._db.atomic():
+            rows = list(
+                _PWSkuSummary.insert_many(dicts)
+                .on_conflict(
+                    conflict_target=[_PWSkuSummary.bucket_key],
+                    preserve=[
+                        _PWSkuSummary.event_count,
+                        _PWSkuSummary.total_amount,
+                        _PWSkuSummary.avg_amount,
+                    ],
+                )
+                .returning(
+                    _PWSkuSummary.bucket_key,
+                    _PWSkuSummary.event_count,
+                    _PWSkuSummary.total_amount,
+                )
+                .tuples()
+                .execute()
+            )
+        return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in rows]

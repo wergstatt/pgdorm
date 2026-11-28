@@ -33,7 +33,7 @@ from pgdorm.query._merge import (
 )
 from pgdorm.query._select import CurrvalRef, UpdateValue
 
-type _InsertParam = PgValue | tuple[str | None, str, str]
+type _InsertParam = PgValue | tuple[str | None, str, str] | tuple[str, RustPgType]
 type _UpdateParam = PgValue | RustExpr
 type _OnConflictWire = (
     tuple[Literal["do_nothing"], list[str], None]
@@ -138,12 +138,17 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
-        val: PgValue | CurrvalRef = getattr(inst, c.slot_name)
+        val: PgValue | CurrvalRef | ParamRefBase = getattr(inst, c.slot_name)
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
             ins_cols.append(c.name)
             vals.append((ref_schema, val.table.__pg_table__, val.column))
             types.append("__currval__")
+            continue
+        if isinstance(val, ParamRefBase):
+            ins_cols.append(c.name)
+            vals.append((val.name, c.rust_pg_type))
+            types.append("__param_slot__")
             continue
         if _is_col_omitted(inst, col_idx, c, val):
             continue

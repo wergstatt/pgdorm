@@ -178,6 +178,50 @@ class Trace:
         stmts = self.statements
         return bool(stmts) and all(s.prepared_hit for s in stmts)
 
+    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[tuple[int, int, str | None, str]]:
+        """Detect `>= threshold` consecutive 1-statement flushes sharing the same `shape_hash`."""
+        if threshold < 2:
+            raise ValueError("threshold must be >= 2")
+        patterns: list[tuple[int, int, str | None, str]] = []
+        run_hash: int | None = None
+        run_count = 0
+        run_tag: str | None = None
+        run_sql = ""
+
+        def _flush_run() -> None:
+            if run_hash is not None and run_count >= threshold:
+                patterns.append((run_count, run_hash, run_tag, run_sql))
+
+        for ev in self._events:
+            if len(ev.statements) == 1 and ev.statements[0].shape_hash != 0:
+                st = ev.statements[0]
+                if st.shape_hash == run_hash:
+                    run_count += 1
+                else:
+                    _flush_run()
+                    run_hash = st.shape_hash
+                    run_count = 1
+                    run_tag = st.op_tag
+                    run_sql = st.sql
+            else:
+                _flush_run()
+                run_hash = None
+                run_count = 0
+        _flush_run()
+        return patterns
+
+    def assert_no_n_plus_1(self, *, threshold: int = 3) -> None:
+        """Fail if consecutive single-statement flushes repeat the same query shape (N+1)."""
+        patterns = self.n_plus_1_patterns(threshold=threshold)
+        if patterns:
+            details = "; ".join(
+                f"{count}x {tag or sql.splitlines()[0]}" for count, _, tag, sql in patterns
+            )
+            raise AssertionError(
+                f"Detected N+1 query pattern ({details}). "
+                "Use pool.pipeline(), pool.split_load(), or col.in_any(...) (= ANY($1))."
+            )
+
     def format_report(self) -> str:
         total_us = sum(e.wall_us for e in self._events)
         lines = [

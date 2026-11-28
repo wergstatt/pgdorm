@@ -8,9 +8,18 @@ from typing import Any
 
 import polars as pl
 
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+)
 
+RLS_ROLE = "bench_rls_user"
 type MergeDelta = tuple[str, str, Decimal | None, Decimal]
+type SummaryRow = tuple[str, int, Decimal]
 
 
 class OrmAdapter(ABC):
@@ -47,6 +56,12 @@ class OrmAdapter(ABC):
     async def tx_checkout(
         self, booking: BookingInput, charges: list[ChargeInput]
     ) -> tuple[int, int]: ...
+
+    # Optional pre-compiled variant (used by pgdorm to show pg.prepare() alongside ad-hoc AST)
+    async def tx_checkout_prepared(
+        self, booking: BookingInput, charges: list[ChargeInput]
+    ) -> tuple[int, int]:
+        raise NotImplementedError
 
     # Scenario 2: Bulk insert + varied batch & IN/ANY lookups for pg_stat_statements audit
     @abstractmethod
@@ -89,6 +104,66 @@ class OrmAdapter(ABC):
 
     @abstractmethod
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]: ...
+
+    # Scenario 8: Multi-tenant RLS request (set role + tenant context, read tenant rows + update)
+    @abstractmethod
+    async def clear_tenant_items(self) -> None: ...
+
+    @abstractmethod
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None: ...
+
+    @abstractmethod
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]: ...
+
+    # Scenario 9: Nested parent + children JSON API payload (200 bookings + 2,000 nested charges)
+    @abstractmethod
+    async def nested_json_bookings(self) -> bytes: ...
+
+    # Scenario 10: Extract -> DuckDB analytical aggregation -> Reverse ETL upsert back to PG
+    @abstractmethod
+    async def clear_summaries(self) -> None: ...
+
+    @abstractmethod
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None: ...
+
+    @abstractmethod
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]: ...
+
+
+def verify_nested_json_payload(
+    payload: bytes, expected_parents: int, expected_children: int
+) -> None:
+    parsed = json.loads(payload)
+    if not isinstance(parsed, list) or len(parsed) != expected_parents:
+        msg = (
+            f"expected JSON list of {expected_parents} bookings, "
+            f"got {type(parsed)} len={len(parsed)}"
+        )
+        raise AssertionError(msg)
+    first = parsed[0]
+    for key in ("reference_code", "guest_name", "charges"):
+        if key not in first:
+            raise AssertionError(f"missing nested JSON key {key!r} in {first!r}")
+    charges = first["charges"]
+    if not isinstance(charges, list) or len(charges) != expected_children:
+        raise AssertionError(f"expected {expected_children} nested charges, got {len(charges)}")
+    for ckey in ("description", "quantity", "unit_price"):
+        if ckey not in charges[0]:
+            raise AssertionError(f"missing nested charge key {ckey!r} in {charges[0]!r}")
+
+
+def verify_reverse_etl_rows(actual: list[SummaryRow], expected: list[SummaryRow]) -> None:
+    normalized = sorted(
+        ((str(k), int(cnt), Decimal(tot).quantize(Decimal("0.01"))) for k, cnt, tot in actual),
+        key=lambda r: r[0],
+    )
+    if normalized != expected:
+        raise AssertionError(
+            f"reverse ETL mismatch: got {len(normalized)} rows (first={normalized[:2]}), "
+            f"expected {len(expected)} rows (first={expected[:2]})"
+        )
 
 
 def verify_json_payload(payload: bytes, expected_rows: int) -> None:

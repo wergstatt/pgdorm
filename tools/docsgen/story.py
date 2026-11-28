@@ -84,7 +84,7 @@ ACTS: tuple[Act, ...] = (
         period="Month 6",
         tagline=(
             "Porto opens, partner feeds pour in, door scanners never sleep, "
-            "and the animals of data arrive."
+            "and analytical pipelines connect to Polars and DuckDB."
         ),
         scene="arctic",
         erd="act4",
@@ -513,13 +513,16 @@ PAGES: tuple[Page, ...] = (
     _ch(
         17,
         "17_arrow_duckdb_lakehouse.md",
-        "The Ducks Audit the Dorm",
+        "ETL, Lakehouse & Reverse ETL",
         act=4,
         clock="Month 6 · Tuesday 10:00",
         example="arrow_duckdb_lakehouse",
         difficulty=3,
-        features=("__arrow_c_stream__", "DuckDB", "Parquet", "Polars"),
-        pitch="An Arrow relay between PostgreSQL, DuckDB and Polars without a single CSV.",
+        features=("__arrow_c_stream__", "ETL / EtLT", "Reverse ETL", "DuckDB & Parquet"),
+        pitch=(
+            "Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL 18, "
+            "Polars, and DuckDB."
+        ),
         scene="arctic",
         deep_dives=("tests/integration/arrow/test_arrow.py",),
     ),

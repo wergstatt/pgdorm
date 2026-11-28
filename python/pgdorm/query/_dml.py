@@ -66,6 +66,7 @@ def _build_on_conflict_do_update(
     target: tuple[ColBase, ...],
     *,
     update_cols: Sequence[ColBase] | None,
+    preserve: Sequence[ColBase] | None,
     assignments: Sequence[Assign],
     where: Expr[bool] | None,
     sets: dict[str, UpdateValue | UnsetType],
@@ -74,13 +75,14 @@ def _build_on_conflict_do_update(
         raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
     target_names = tuple(c.name for c in target)
     merged: dict[str, UpdateValue] = {}
-    if update_cols is not None:
-        for c in update_cols:
-            if c.name not in table.__pg_columns__:
-                raise QueryBuildError(
-                    f"Unknown column {c.name!r} in update_cols for {table.__name__}"
-                )
-            merged[c.name] = excluded(c)
+    for col_group in (update_cols, preserve):
+        if col_group is not None:
+            for c in col_group:
+                if c.name not in table.__pg_columns__:
+                    raise QueryBuildError(
+                        f"Unknown column {c.name!r} in update_cols for {table.__name__}"
+                    )
+                merged[c.name] = excluded(c)
     _merge_assignments(table, assignments, merged)
     unknown = set(sets) - set(table.__pg_columns__)
     if unknown:
@@ -119,6 +121,7 @@ class Insert[T: Table](_ReturningMixin[T], Executable[T]):
         self,
         *target: ColBase,
         update_cols: Sequence[ColBase] | None = None,
+        preserve: Sequence[ColBase] | None = None,
         assignments: Sequence[Assign] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
@@ -127,6 +130,7 @@ class Insert[T: Table](_ReturningMixin[T], Executable[T]):
             self._table,
             target,
             update_cols=update_cols,
+            preserve=preserve,
             assignments=assignments,
             where=where,
             sets=sets,
@@ -156,6 +160,7 @@ class InsertMany[T: Table](_ReturningMixin[T], Executable[T]):
         self,
         *target: ColBase,
         update_cols: Sequence[ColBase] | None = None,
+        preserve: Sequence[ColBase] | None = None,
         assignments: Sequence[Assign] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
@@ -164,6 +169,7 @@ class InsertMany[T: Table](_ReturningMixin[T], Executable[T]):
             self._table,
             target,
             update_cols=update_cols,
+            preserve=preserve,
             assignments=assignments,
             where=where,
             sets=sets,

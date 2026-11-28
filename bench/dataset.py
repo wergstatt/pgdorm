@@ -18,6 +18,10 @@ class ScaleConfig:
     merge_initial: int
     merge_updates: int
     merge_inserts: int
+    rls_tenants: int
+    rls_rows_per_tenant: int
+    reverse_etl_events: int
+    reverse_etl_buckets_per_cat: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -35,6 +39,10 @@ SCALES: dict[str, ScaleConfig] = {
         merge_initial=200,
         merge_updates=100,
         merge_inserts=100,
+        rls_tenants=5,
+        rls_rows_per_tenant=10,
+        reverse_etl_events=2_000,
+        reverse_etl_buckets_per_cat=5,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -50,6 +58,10 @@ SCALES: dict[str, ScaleConfig] = {
         merge_initial=2_000,
         merge_updates=1_000,
         merge_inserts=1_000,
+        rls_tenants=20,
+        rls_rows_per_tenant=25,
+        reverse_etl_events=20_000,
+        reverse_etl_buckets_per_cat=25,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
         warmup=3,
@@ -100,6 +112,74 @@ class FeedItemInput:
     label: str
     rate: Decimal
     active: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TenantItemInput:
+    tenant_id: str
+    code: str
+    balance: Decimal
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SummaryInput:
+    bucket_key: str
+    event_count: int
+    total_amount: Decimal
+    avg_amount: Decimal
+
+
+def reverse_etl_duckdb_sql(buckets_per_cat: int) -> str:
+    """Shared DuckDB analytical SQL executed identically by every ORM adapter."""
+    return (
+        "SELECT "
+        f"category || '-' || lpad(CAST(code % {buckets_per_cat} AS VARCHAR), 3, '0') "
+        "AS bucket_key, "
+        "CAST(COUNT(*) AS INTEGER) AS event_count, "
+        "CAST(SUM(CAST(amount AS DECIMAL(14, 2))) AS DECIMAL(14, 2)) AS total_amount, "
+        "CAST(ROUND(AVG(CAST(amount AS DECIMAL(14, 2))), 2) AS DECIMAL(12, 2)) AS avg_amount "
+        "FROM events_rel "
+        "GROUP BY 1 "
+        "ORDER BY 1"
+    )
+
+
+def make_tenant_items(n_tenants: int, rows_per_tenant: int) -> list[TenantItemInput]:
+    return [
+        TenantItemInput(
+            tenant_id=f"TEN-{t:03d}",
+            code=f"T{t:03d}-ITEM-{i:03d}",
+            balance=Decimal(f"{100 + i}.00"),
+        )
+        for t in range(n_tenants)
+        for i in range(rows_per_tenant)
+    ]
+
+
+def make_reverse_etl_expected(
+    n_events: int, buckets_per_cat: int
+) -> tuple[list[SummaryInput], list[tuple[str, int, Decimal]]]:
+    """Return initial half-seeded summary rows and full expected post-merge summary tuples."""
+    totals: dict[str, tuple[int, Decimal]] = {}
+    for ev in make_events(n_events):
+        key = f"{ev.category}-{ev.code % buckets_per_cat:03d}"
+        cnt, tot = totals.get(key, (0, Decimal("0.00")))
+        totals[key] = (cnt + 1, tot + ev.amount)
+    expected = sorted(
+        ((k, cnt, tot.quantize(Decimal("0.01"))) for k, (cnt, tot) in totals.items()),
+        key=lambda r: r[0],
+    )
+    half = len(expected) // 2
+    seed = [
+        SummaryInput(
+            bucket_key=k,
+            event_count=0,
+            total_amount=Decimal("0.00"),
+            avg_amount=Decimal("0.00"),
+        )
+        for k, _, _ in expected[:half]
+    ]
+    return seed, expected
 
 
 def make_events(n: int) -> list[EventInput]:

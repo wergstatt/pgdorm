@@ -554,7 +554,9 @@ class Table(metaclass=TableMeta):
 
     def __repr__(self) -> str:
         fields = ", ".join(
-            f"{name}={getattr(self, self.__pg_columns__[name].slot_name)!r}"
+            f"{name}='<redacted>'"
+            if self.__pg_columns__[name].secret
+            else f"{name}={getattr(self, self.__pg_columns__[name].slot_name)!r}"
             for name in self.__pg_column_order__
         )
         return f"{type(self).__name__}({fields})"

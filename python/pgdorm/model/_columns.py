@@ -61,6 +61,7 @@ class ColBase:
         "primary_key",
         "py_type",
         "rust_pg_type",
+        "secret",
         "server_managed",
         "slot_name",
         "type_decorator",
@@ -102,6 +103,7 @@ class ColBase:
         self.identity = spec.identity
         self.unique = spec.unique
         self.server_managed = spec.server_managed
+        self.secret = spec.secret
         self.default = spec.default
         self.default_factory = spec.default_factory
         self.default_sql = spec.default_sql
@@ -149,6 +151,7 @@ class ColBase:
             identity=self.identity,
             unique=self.unique,
             server_managed=self.server_managed,
+            secret=self.secret,
             default=self.default,
             default_factory=self.default_factory,
             default_sql=self.default_sql,
@@ -392,6 +395,7 @@ def col(
     *,
     unique: bool = False,
     server_managed: bool = False,
+    secret: bool = False,
     default: PgValue | ServerDefault | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
@@ -399,6 +403,7 @@ def col(
         return _FieldSpec(
             unique=unique,
             server_managed=server_managed,
+            secret=secret,
             identity=default.is_identity,
             default_sql=default.sql,
             default_factory=default.client_factory,
@@ -406,6 +411,7 @@ def col(
     return _FieldSpec(
         unique=unique,
         server_managed=server_managed,
+        secret=secret,
         default=default,
         default_factory=default_factory,
     )

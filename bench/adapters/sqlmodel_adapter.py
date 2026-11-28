@@ -5,18 +5,28 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+import duckdb
 import polars as pl
 import sqlalchemy as sa
 import sqlmodel
-from pydantic import TypeAdapter
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Numeric, delete, insert
+from pydantic import BaseModel, ConfigDict, TypeAdapter
+from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, Index, Numeric, delete, insert
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import selectinload
 from sqlmodel import Field, Relationship, SQLModel, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from bench.base import MergeDelta, OrmAdapter
-from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
+from bench.dataset import (
+    BookingInput,
+    ChargeInput,
+    EventInput,
+    FeedItemInput,
+    SummaryInput,
+    TenantItemInput,
+    reverse_etl_duckdb_sql,
+)
 
 _PG_MAX_PARAMS = 60_000
 
@@ -85,7 +95,52 @@ class _SMFeedItem(_SMBase, table=True):
     active: bool
 
 
+class _SMTenantItem(_SMBase, table=True):
+    __tablename__ = "bench_tenant_item"
+    __table_args__ = (Index("idx_bench_tenant_item_tenant_code", "tenant_id", "code"),)
+
+    bench_tenant_item_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
+    tenant_id: str
+    code: str = Field(unique=True)
+    balance: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+
+
+class _SMSkuSummary(_SMBase, table=True):
+    __tablename__ = "bench_sku_summary"
+
+    bench_sku_summary_id: int | None = Field(
+        default=None, sa_column=Column(BigInteger, primary_key=True, autoincrement=True)
+    )
+    bucket_key: str = Field(unique=True)
+    event_count: int
+    total_amount: Decimal = Field(sa_column=Column(Numeric(14, 2), nullable=False))
+    avg_amount: Decimal = Field(sa_column=Column(Numeric(12, 2), nullable=False))
+
+
+class _SMChargeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    bench_charge_id: int
+    description: str
+    quantity: int
+    unit_price: Decimal
+
+
+class _SMBookingNestedOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    bench_booking_id: int
+    reference_code: str
+    guest_name: str
+    nights: int
+    total_eur: Decimal
+    charges: list[_SMChargeOut]
+
+
 _TA_SM_EVENTS = TypeAdapter(list[_SMEvent])
+_TA_SM_BOOKINGS_NESTED = TypeAdapter(list[_SMBookingNestedOut])
 
 
 def _asyncpg_dsn(dsn: str) -> str:
@@ -126,6 +181,25 @@ class SqlModelAdapter(OrmAdapter):
             await conn.exec_driver_sql(f'CREATE SCHEMA "{self._schema}"')
             await conn.exec_driver_sql(f'SET search_path TO "{self._schema}"')
             await conn.run_sync(SQLModel.metadata.create_all)
+            await conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
+            await conn.exec_driver_sql(
+                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
+                f"TO {RLS_ROLE}"
+            )
+            await conn.exec_driver_sql(
+                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
+            )
+            await conn.exec_driver_sql(
+                f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
+            )
+            await conn.exec_driver_sql(
+                f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
+            )
+            await conn.exec_driver_sql(
+                f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
+                "USING (tenant_id = current_setting('app.tenant_id', true)) "
+                "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
+            )
 
     async def close(self) -> None:
         if self._engine is not None:
@@ -317,3 +391,97 @@ class SqlModelAdapter(OrmAdapter):
                 await s.execute(insert(_SMFeedItem), to_insert)
 
         return deltas
+
+    async def clear_tenant_items(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.exec(delete(_SMTenantItem))
+
+    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
+        assert self._session_factory is not None
+        dicts = [{"tenant_id": r.tenant_id, "code": r.code, "balance": r.balance} for r in rows]
+        async with self._session_factory() as s, s.begin():
+            await s.execute(insert(_SMTenantItem), dicts)
+
+    async def rls_tenant_request(
+        self, tenant_id: str, target_code: str, delta: Decimal
+    ) -> tuple[int, Decimal]:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.execute(
+                sa.select(
+                    sa.func.set_config("role", RLS_ROLE, True),
+                    sa.func.set_config("app.tenant_id", tenant_id, True),
+                )
+            )
+            rows = (
+                await s.exec(
+                    select(_SMTenantItem).order_by(col(_SMTenantItem.bench_tenant_item_id))
+                )
+            ).all()
+            new_bal = await s.scalar(
+                sa.update(_SMTenantItem)
+                .where(col(_SMTenantItem.code) == target_code)
+                .values(balance=col(_SMTenantItem.balance) + delta)
+                .returning(col(_SMTenantItem.balance))
+            )
+        assert new_bal is not None
+        return len(rows), Decimal(new_bal)
+
+    async def nested_json_bookings(self) -> bytes:
+        assert self._session_factory is not None
+        async with self._session_factory() as s:
+            bookings = (
+                await s.exec(
+                    select(_SMBooking)
+                    .options(selectinload(_SMBooking.charges))  # type: ignore[arg-type]
+                    .order_by(col(_SMBooking.bench_booking_id))
+                )
+            ).all()
+        return _TA_SM_BOOKINGS_NESTED.dump_json(bookings)
+
+    async def clear_summaries(self) -> None:
+        assert self._session_factory is not None
+        async with self._session_factory() as s, s.begin():
+            await s.exec(delete(_SMSkuSummary))
+
+    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
+        assert self._session_factory is not None
+        dicts = [
+            {
+                "bucket_key": r.bucket_key,
+                "event_count": r.event_count,
+                "total_amount": r.total_amount,
+                "avg_amount": r.avg_amount,
+            }
+            for r in rows
+        ]
+        async with self._session_factory() as s, s.begin():
+            await s.execute(insert(_SMSkuSummary), dicts)
+
+    async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
+        assert self._session_factory is not None
+        events_df = await self.export_events_to_polars()
+        con = duckdb.connect()
+        try:
+            events_rel = con.from_arrow(events_df.to_arrow())
+            _ = events_rel
+            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
+        finally:
+            con.close()
+        stmt = pg_insert(_SMSkuSummary).values(dicts)
+        upsert = stmt.on_conflict_do_update(
+            index_elements=[col(_SMSkuSummary.bucket_key)],
+            set_={
+                "event_count": stmt.excluded.event_count,
+                "total_amount": stmt.excluded.total_amount,
+                "avg_amount": stmt.excluded.avg_amount,
+            },
+        ).returning(
+            col(_SMSkuSummary.bucket_key),
+            col(_SMSkuSummary.event_count),
+            col(_SMSkuSummary.total_amount),
+        )
+        async with self._session_factory() as s, s.begin():
+            rows = (await s.execute(upsert)).all()
+        return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in rows]

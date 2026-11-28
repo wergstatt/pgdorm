@@ -453,6 +453,7 @@ pub struct SelectStmt {
 #[derive(Debug, Clone, PartialEq)]
 pub enum InsertValue {
     Param(Value, PgType),
+    ParamSlot(String, PgType),
     Currval {
         schema: Option<String>,
         table: String,
