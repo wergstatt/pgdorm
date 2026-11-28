@@ -45,6 +45,9 @@ pub enum WireError {
 
     #[error("subtransaction limit exceeded ({limit} savepoints in one transaction): PostgreSQL overflows PGPROC->subxids above 64 active subtransactions; use ON CONFLICT / MERGE instead of savepoints in a loop")]
     SubtransactionLimit { limit: usize },
+
+    #[error("timed out waiting for a pool connection after {0:?}")]
+    AcquireTimeout(std::time::Duration),
 }
 
 impl WireError {

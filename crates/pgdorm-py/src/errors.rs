@@ -1,7 +1,7 @@
 //! Structured PostgreSQL exception hierarchy exposed to Python.
 
 use pgdorm_wire::WireError;
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyTimeoutError};
 use pyo3::prelude::*;
 
 pyo3::create_exception!(_pgdorm, SubtransactionLimitError, PyRuntimeError);
@@ -50,6 +50,7 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 pub fn wire_err_to_py(err: WireError) -> PyErr {
     match &err {
+        WireError::AcquireTimeout(_) => PyTimeoutError::new_err(err.to_string()),
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
         WireError::Postgres(pg) => {
             let display = err.to_string();

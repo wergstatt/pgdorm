@@ -49,7 +49,7 @@ impl PgConn {
                     pg_err = Some(parse_pg_error(&err));
                 }
                 Message::ReadyForQuery(rfq) => {
-                    self.tx_status = rfq.status();
+                    self.mark_ready(rfq.status());
                     break;
                 }
                 _ => {}
@@ -96,7 +96,7 @@ impl PgConn {
                     pg_err = Some(parse_pg_error(&err));
                 }
                 Message::ReadyForQuery(rfq) => {
-                    self.tx_status = rfq.status();
+                    self.mark_ready(rfq.status());
                     break;
                 }
                 _ => {}
@@ -159,7 +159,7 @@ impl PgConn {
                     finish_err = Some(parse_pg_error(&err));
                 }
                 Message::ReadyForQuery(rfq) => {
-                    self.tx_status = rfq.status();
+                    self.mark_ready(rfq.status());
                     break;
                 }
                 _ => {}
@@ -185,7 +185,7 @@ impl PgConn {
     async fn drain_until_ready(&mut self) -> Result<(), WireError> {
         loop {
             if let Message::ReadyForQuery(rfq) = self.read_message().await? {
-                self.tx_status = rfq.status();
+                self.mark_ready(rfq.status());
                 return Ok(());
             }
         }

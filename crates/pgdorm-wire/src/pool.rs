@@ -12,7 +12,7 @@ use pgdorm_ir::{PgCapabilities, PgType};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::{PgConfig, PoolMode};
-use crate::conn::PgConn;
+use crate::conn::{spawn_cancel_request, PgConn};
 use crate::error::WireError;
 use crate::listen::PgListener;
 use crate::observer::{FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder};
@@ -48,7 +48,12 @@ impl PooledConn {
     }
 
     pub(crate) fn discard(&mut self) {
-        if self.conn.take().is_some() {
+        if let Some(conn) = self.conn.take() {
+            if conn.is_in_flight() {
+                if let Some((addr, pid, key)) = conn.cancel_info() {
+                    spawn_cancel_request(addr, pid, key);
+                }
+            }
             self.inner
                 .counters
                 .connections_closed
@@ -67,8 +72,13 @@ impl Drop for PooledConn {
             if conn.is_idle() {
                 self.inner.idle.lock().push(conn);
             } else {
-                // Non-idle connections (e.g. unclosed manual BEGIN, failed tx 'E', or
-                // cancelled async task mid-transaction) are closed instead of poisoning the pool.
+                // Non-idle or in-flight connections (e.g. unclosed manual BEGIN, failed tx 'E',
+                // or cancelled async task mid-pipeline) are closed instead of poisoning the pool.
+                if conn.is_in_flight() {
+                    if let Some((addr, pid, key)) = conn.cancel_info() {
+                        spawn_cancel_request(addr, pid, key);
+                    }
+                }
                 self.inner
                     .counters
                     .connections_closed
@@ -170,10 +180,16 @@ impl PgPool {
 
     pub(crate) async fn acquire(&self) -> Result<PooledConn, WireError> {
         let started = Instant::now();
-        let permit = Arc::clone(&self.inner.permits)
-            .acquire_owned()
-            .await
-            .map_err(|_| WireError::Protocol("pool closed".into()))?;
+        let permit_fut = Arc::clone(&self.inner.permits).acquire_owned();
+        let permit = match self.inner.config.acquire_timeout {
+            Some(dur) => tokio::time::timeout(dur, permit_fut)
+                .await
+                .map_err(|_| WireError::AcquireTimeout(dur))?
+                .map_err(|_| WireError::Protocol("pool closed".into()))?,
+            None => permit_fut
+                .await
+                .map_err(|_| WireError::Protocol("pool closed".into()))?,
+        };
 
         let existing = self.inner.idle.lock().pop();
         let conn = match existing {
