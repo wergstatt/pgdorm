@@ -88,11 +88,7 @@ class DoctorReport:
             if chk.remediation is not None:
                 lines.append(f"         -> {chk.remediation}")
         lines.extend(
-            [
-                "",
-                "Recommended Pool.connect(...) configuration:",
-                self.recommended_connect_snippet,
-            ]
+            ["", "Recommended Pool.connect(...) configuration:", self.recommended_connect_snippet]
         )
         return "\n".join(lines)
 
@@ -107,8 +103,176 @@ def _build_snippet(pool: ReadPool) -> str:
     return f"pool = await pg.Pool.connect(\n    {joined},\n)"
 
 
+def _check_transport_and_version(pool: ReadPool) -> list[DoctorCheck]:
+    pg19_note = " (PG 19+ additive features enabled)" if pool.is_pg19 else ""
+    if pool.channel_binding:
+        cb = DoctorCheck(
+            name="channel_binding",
+            status="pass",
+            detail="SCRAM-SHA-256-PLUS (tls-server-end-point) verified",
+        )
+    elif pool.tls_active:
+        cb = DoctorCheck(
+            name="channel_binding",
+            status="warn",
+            detail="TLS active without SCRAM-SHA-256-PLUS channel binding",
+            remediation="Add ?channel_binding=require if your server supports SCRAM-SHA-256-PLUS.",
+        )
+    else:
+        cb = DoctorCheck(
+            name="channel_binding",
+            status="skip",
+            detail="skipped (requires TLS transport)",
+        )
+    return [
+        DoctorCheck(
+            name="server_version",
+            status="pass",
+            detail=f"PostgreSQL {pool.server_version} (num={pool.server_version_num}){pg19_note}",
+        ),
+        DoctorCheck(
+            name="transport_tls",
+            status="pass" if pool.tls_active else "warn",
+            detail="TLS encrypted transport active" if pool.tls_active else "plaintext TCP/Unix",
+            remediation=(
+                None
+                if pool.tls_active
+                else "Use ?sslmode=verify-full&sslrootcert=system for cloud deployments."
+            ),
+        ),
+        cb,
+    ]
+
+
+async def _probe_encoding_and_pipeline(pool: ReadPool) -> list[DoctorCheck]:
+    [(enc, tz)] = await pool.all(
+        select_expr(
+            func("current_setting", "client_encoding"),
+            func("current_setting", "TimeZone"),
+        )
+    )
+    enc_ok = str(enc).upper() == "UTF8" and str(tz).upper() in {"UTC", "GMT", "ETC/UTC"}
+
+    c1, c2 = pool._compile(select_expr(lit(1))), pool._compile(select_expr(lit(2)))
+    async with pool.trace() as tr_pipe:
+        rust_tx = await pool._rust.begin(read_only=True)
+        try:
+            pipe_res = await rust_tx.execute_pipeline([c1, c2], commit=True)
+        except BaseException:  # pragma: no cover - defensive rollback on pipe error
+            await rust_tx.rollback()
+            raise
+    pipe_ok = tr_pipe.rtts == 1 and pipe_res[0][0] == [(1,)] and pipe_res[1][0] == [(2,)]
+    return [
+        DoctorCheck(
+            name="encoding_timezone",
+            status="pass" if enc_ok else "warn",
+            detail=f"client_encoding={enc}, TimeZone={tz}",
+            remediation=None if enc_ok else "pgdorm expects client_encoding=UTF8 and TimeZone=UTC.",
+        ),
+        DoctorCheck(
+            name="pipeline_1rtt",
+            status="pass" if pipe_ok else "fail",
+            detail=f"2-query read transaction pipeline completed in {tr_pipe.rtts} RTT",
+            remediation=(
+                None if pipe_ok else "Verify proxy supports PG v3 Extended Query pipelining."
+            ),
+        ),
+    ]
+
+
+async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
+    prep_q = select_expr(lit(42))
+    async with pool.trace() as tr_prep:
+        await pool.one(prep_q)
+        await pool.one(prep_q)
+    if pool.prepared_statements:
+        hit = bool(tr_prep.statements and tr_prep.statements[-1].prepared_hit)
+        prep_chk = DoctorCheck(
+            name="prepared_statements",
+            status="pass" if hit else "warn",
+            detail=(
+                "protocol-level named prepared statements cached cleanly"
+                if hit
+                else "second execution did not hit prepared statement cache"
+            ),
+            remediation=(
+                None
+                if hit
+                else "Behind max_prepared_statements=0 proxies, pass prepared_statements=False."
+            ),
+        )
+    else:
+        prep_chk = DoctorCheck(
+            name="prepared_statements",
+            status="pass",
+            detail="unnamed statement mode active (prepared_statements=False)",
+        )
+
+    async with pool.read_transaction(local_settings={"pgdorm.doctor_probe": "ok"}) as tx:
+        [(probe_val,)] = await tx.all(
+            select_expr(func("current_setting", "pgdorm.doctor_probe", True))
+        )
+    rls_ok = probe_val == "ok"
+    return [
+        prep_chk,
+        DoctorCheck(
+            name="rls_local_settings",
+            status="pass" if rls_ok else "fail",
+            detail="transaction-local set_config(..., true) verified",
+            remediation=None if rls_ok else "Proxy failed to preserve transaction-local GUCs.",
+        ),
+    ]
+
+
+async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
+    [(generated_uuid,)] = await pool.all(select_expr(func("uuidv7")))
+    uuid_ok = isinstance(generated_uuid, UUID) and generated_uuid.version == 7
+    cat_rows = await pool.all(select(PgNamespace).where(PgNamespace.nspname == "pg_catalog"))
+    plan = await pool.explain(select_expr(lit(1)), disable_seqscan=False)
+    ext_rows = await pool.all(
+        select(PgExtension).where(PgExtension.extname.in_any(["btree_gist", "pg_stat_statements"]))
+    )
+    installed = {row.extname: row.extversion for row in ext_rows}
+    has_btree_gist = "btree_gist" in installed
+    ext_summary = (
+        ", ".join(f"{k} {v}" for k, v in sorted(installed.items()))
+        if installed
+        else "none of (btree_gist, pg_stat_statements) installed"
+    )
+    return [
+        DoctorCheck(
+            name="pg18_uuidv7",
+            status="pass" if uuid_ok else "fail",
+            detail=f"native PostgreSQL 18 uuidv7() verified ({generated_uuid})",
+            remediation=None if uuid_ok else "Native uuidv7() requires PostgreSQL 18+.",
+        ),
+        DoctorCheck(
+            name="pg_catalog_access",
+            status="pass" if cat_rows else "fail",
+            detail="pg_catalog introspection accessible",
+            remediation=(
+                None if cat_rows else "Migration introspection requires pg_catalog read access."
+            ),
+        ),
+        DoctorCheck(
+            name="explain_json",
+            status="pass",
+            detail=f"EXPLAIN (FORMAT JSON) verified ({plan.root.node_type})",
+        ),
+        DoctorCheck(
+            name="extensions",
+            status="pass" if has_btree_gist else "warn",
+            detail=ext_summary,
+            remediation=(
+                None
+                if has_btree_gist
+                else "Install btree_gist if your schema uses TemporalPrimaryKey / WITHOUT OVERLAPS."
+            ),
+        ),
+    ]
+
+
 async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
-    results: list[DoctorCheck] = []
     probe_old_new: tuple[int, int] | None = None
     can_create_schema = False
     try:
@@ -135,8 +299,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
             raise _RollbackProbe
     except _RollbackProbe:
         pass
-
-    results.append(
+    return [
         DoctorCheck(
             name="temp_staging_and_returning",
             status="pass",
@@ -144,9 +307,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                 "pg_temp (ON COMMIT DROP) + UNNEST WITH ORDINALITY + "
                 f"PG 18 RETURNING OLD/NEW verified {probe_old_new}"
             ),
-        )
-    )
-    results.append(
+        ),
         DoctorCheck(
             name="schema_create_privilege",
             status="pass" if can_create_schema else "warn",
@@ -160,9 +321,8 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
                 if can_create_schema
                 else "Grant CREATE on database or pre-create the _pgdorm schema for migrations."
             ),
-        )
-    )
-    return results
+        ),
+    ]
 
 
 async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
@@ -172,195 +332,10 @@ async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
     on a read-write `Pool` to also exercise `pg_temp` (`ON COMMIT DROP`), `UNNEST WITH ORDINALITY`,
     and PG 18 `RETURNING OLD/NEW` inside an immediately rolled-back transaction.
     """
-    checks: list[DoctorCheck] = []
-
-    pg19_note = " (PG 19+ additive features enabled)" if pool.is_pg19 else ""
-    checks.append(
-        DoctorCheck(
-            name="server_version",
-            status="pass",
-            detail=f"PostgreSQL {pool.server_version} (num={pool.server_version_num}){pg19_note}",
-        )
-    )
-
-    checks.append(
-        DoctorCheck(
-            name="transport_tls",
-            status="pass" if pool.tls_active else "warn",
-            detail="TLS encrypted transport active" if pool.tls_active else "plaintext TCP/Unix",
-            remediation=(
-                None
-                if pool.tls_active
-                else "Use ?sslmode=verify-full&sslrootcert=system for cloud deployments."
-            ),
-        )
-    )
-
-    if pool.channel_binding:
-        checks.append(
-            DoctorCheck(
-                name="channel_binding",
-                status="pass",
-                detail="SCRAM-SHA-256-PLUS (tls-server-end-point) verified",
-            )
-        )
-    elif pool.tls_active:
-        checks.append(
-            DoctorCheck(
-                name="channel_binding",
-                status="warn",
-                detail="TLS active without SCRAM-SHA-256-PLUS channel binding",
-                remediation=(
-                    "Add ?channel_binding=require if your server supports SCRAM-SHA-256-PLUS."
-                ),
-            )
-        )
-    else:
-        checks.append(
-            DoctorCheck(
-                name="channel_binding",
-                status="skip",
-                detail="skipped (requires TLS transport)",
-            )
-        )
-
-    [(enc, tz)] = await pool.all(
-        select_expr(
-            func("current_setting", "client_encoding"),
-            func("current_setting", "TimeZone"),
-        )
-    )
-    enc_ok = str(enc).upper() == "UTF8" and str(tz).upper() in {"UTC", "GMT", "ETC/UTC"}
-    checks.append(
-        DoctorCheck(
-            name="encoding_timezone",
-            status="pass" if enc_ok else "warn",
-            detail=f"client_encoding={enc}, TimeZone={tz}",
-            remediation=None if enc_ok else "pgdorm expects client_encoding=UTF8 and TimeZone=UTC.",
-        )
-    )
-
-    c1 = pool._compile(select_expr(lit(1)))
-    c2 = pool._compile(select_expr(lit(2)))
-    async with pool.trace() as tr_pipe:
-        rust_tx = await pool._rust.begin(read_only=True)
-        try:
-            pipe_res = await rust_tx.execute_pipeline([c1, c2], commit=True)
-        except BaseException:  # pragma: no cover - defensive rollback on pipe error
-            await rust_tx.rollback()
-            raise
-    pipe_ok = tr_pipe.rtts == 1 and pipe_res[0][0] == [(1,)] and pipe_res[1][0] == [(2,)]
-    checks.append(
-        DoctorCheck(
-            name="pipeline_1rtt",
-            status="pass" if pipe_ok else "fail",
-            detail=f"2-query read transaction pipeline completed in {tr_pipe.rtts} RTT",
-            remediation=None
-            if pipe_ok
-            else "Verify proxy supports PG v3 Extended Query pipelining.",
-        )
-    )
-
-    prep_q = select_expr(lit(42))
-    async with pool.trace() as tr_prep:
-        await pool.one(prep_q)
-        await pool.one(prep_q)
-    if pool.prepared_statements:
-        hit = bool(tr_prep.statements and tr_prep.statements[-1].prepared_hit)
-        checks.append(
-            DoctorCheck(
-                name="prepared_statements",
-                status="pass" if hit else "warn",
-                detail=(
-                    "protocol-level named prepared statements cached cleanly"
-                    if hit
-                    else "second execution did not hit prepared statement cache"
-                ),
-                remediation=(
-                    None
-                    if hit
-                    else "Behind max_prepared_statements=0 proxies, pass prepared_statements=False."
-                ),
-            )
-        )
-    else:
-        checks.append(
-            DoctorCheck(
-                name="prepared_statements",
-                status="pass",
-                detail="unnamed statement mode active (prepared_statements=False)",
-            )
-        )
-
-    async with pool.read_transaction(local_settings={"pgdorm.doctor_probe": "ok"}) as tx:
-        [(probe_val,)] = await tx.all(
-            select_expr(func("current_setting", "pgdorm.doctor_probe", True))
-        )
-    rls_ok = probe_val == "ok"
-    checks.append(
-        DoctorCheck(
-            name="rls_local_settings",
-            status="pass" if rls_ok else "fail",
-            detail="transaction-local set_config(..., true) verified",
-            remediation=None if rls_ok else "Proxy failed to preserve transaction-local GUCs.",
-        )
-    )
-
-    [(generated_uuid,)] = await pool.all(select_expr(func("uuidv7")))
-    uuid_ok = isinstance(generated_uuid, UUID) and generated_uuid.version == 7
-    checks.append(
-        DoctorCheck(
-            name="pg18_uuidv7",
-            status="pass" if uuid_ok else "fail",
-            detail=f"native PostgreSQL 18 uuidv7() verified ({generated_uuid})",
-            remediation=None if uuid_ok else "Native uuidv7() requires PostgreSQL 18+.",
-        )
-    )
-
-    cat_rows = await pool.all(select(PgNamespace).where(PgNamespace.nspname == "pg_catalog"))
-    checks.append(
-        DoctorCheck(
-            name="pg_catalog_access",
-            status="pass" if cat_rows else "fail",
-            detail="pg_catalog introspection accessible",
-            remediation=None
-            if cat_rows
-            else "Migration introspection requires pg_catalog read access.",
-        )
-    )
-
-    plan = await pool.explain(select_expr(lit(1)), disable_seqscan=False)
-    checks.append(
-        DoctorCheck(
-            name="explain_json",
-            status="pass",
-            detail=f"EXPLAIN (FORMAT JSON) verified ({plan.root.node_type})",
-        )
-    )
-
-    ext_rows = await pool.all(
-        select(PgExtension).where(PgExtension.extname.in_any(["btree_gist", "pg_stat_statements"]))
-    )
-    installed = {row.extname: row.extversion for row in ext_rows}
-    has_btree_gist = "btree_gist" in installed
-    ext_summary = (
-        ", ".join(f"{k} {v}" for k, v in sorted(installed.items()))
-        if installed
-        else "none of (btree_gist, pg_stat_statements) installed"
-    )
-    checks.append(
-        DoctorCheck(
-            name="extensions",
-            status="pass" if has_btree_gist else "warn",
-            detail=ext_summary,
-            remediation=(
-                None
-                if has_btree_gist
-                else "Install btree_gist if your schema uses TemporalPrimaryKey / WITHOUT OVERLAPS."
-            ),
-        )
-    )
-
+    checks = _check_transport_and_version(pool)
+    checks.extend(await _probe_encoding_and_pipeline(pool))
+    checks.extend(await _probe_prepared_and_rls(pool))
+    checks.extend(await _probe_pg18_and_catalog(pool))
     if write_probe:
         if isinstance(pool, Pool):
             checks.extend(await _run_write_probes(pool))
@@ -372,7 +347,6 @@ async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
                     detail="skipped on ReadPool (pass a read-write Pool for write_probe=True)",
                 )
             )
-
     return DoctorReport(
         server_version=pool.server_version,
         server_version_num=pool.server_version_num,
