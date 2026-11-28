@@ -59,7 +59,7 @@ class ArrowStreamExportable(Protocol):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
 
-IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
+type IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 
 
 _GET_TEMPLATE_CACHE: WeakKeyDictionary[

@@ -11,6 +11,7 @@ from typing import (
     Any,
     Literal,
     Protocol,
+    TypeAliasType,
     TypeForm,
     Union,
     get_args,
@@ -119,7 +120,7 @@ class UnsetType:
 
 UNSET = UnsetType()
 
-ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null", "set_default"]
+type ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null", "set_default"]
 
 
 class TableRef(Protocol):
@@ -187,11 +188,11 @@ class _PgTypeHint:
         )
 
 
-Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
-Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
-BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
-Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
-Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
+type Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
+type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
+type BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
+type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
+type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
 
 type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
 type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
@@ -578,11 +579,33 @@ _SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
 )
 
 
+_RANGE_PG_TYPES: frozendict[str, str] = frozendict(
+    {"int4": "int4range", "int8": "int8range", "timestamptz": "tstzrange", "date": "daterange"}
+)
+
+
 def get_type_origin(tp: object) -> object:
     return get_origin(tp)
 
 
+def _unwrap_type_alias(tp: TypeFormLike) -> TypeFormLike:
+    raw: object = tp
+    return _unwrap_type_alias(raw.__value__) if isinstance(raw, TypeAliasType) else tp
+
+
+def _collect_annotated_metadata(raw_metadata: Sequence[object]) -> list[object]:
+    metadata: list[object] = []
+    for meta in raw_metadata:
+        unwrapped = meta.__value__ if isinstance(meta, TypeAliasType) else meta
+        if get_type_origin(unwrapped) is Annotated:
+            metadata.extend(get_args(unwrapped)[1:])
+        else:
+            metadata.append(unwrapped)
+    return metadata
+
+
 def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    annotation = _unwrap_type_alias(annotation)
     origin = get_type_origin(annotation)
 
     if origin is col_origin:
@@ -592,35 +615,23 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
         union_args = [a for a in get_args(annotation) if a is not type(None)]
         if len(union_args) != 1:
             raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
-        inner = resolve_pg_type(union_args[0], col_origin=col_origin)
-        return replace(inner, nullable=True)
+        return replace(resolve_pg_type(union_args[0], col_origin=col_origin), nullable=True)
 
-    if origin is Jsonb:
+    if origin is Jsonb or origin is Json:
         elem = get_args(annotation)[0]
+        pg_ty = "jsonb" if origin is Jsonb else "json"
         return ResolvedColType(
-            pg_type="jsonb", nullable=False, py_type=elem, json_adapter=_build_json_adapter(elem)
-        )
-
-    if origin is Json:
-        elem = get_args(annotation)[0]
-        return ResolvedColType(
-            pg_type="json", nullable=False, py_type=elem, json_adapter=_build_json_adapter(elem)
+            pg_type=pg_ty, nullable=False, py_type=elem, json_adapter=_build_json_adapter(elem)
         )
 
     if origin is Annotated:
-        ann_args = get_args(annotation)
-        base, raw_metadata = ann_args[0], ann_args[1:]
-        metadata: list[object] = []
-        for meta in raw_metadata:
-            if get_type_origin(meta) is Annotated:
-                metadata.extend(get_args(meta)[1:])
-            else:
-                metadata.append(meta)
-        has_decorator_or_custom = any(isinstance(m, (TypeDecorator, CustomType)) for m in metadata)
-        if has_decorator_or_custom:
-            resolved = ResolvedColType(pg_type="text", nullable=False, py_type=base)
-        else:
-            resolved = resolve_pg_type(base, col_origin=col_origin)
+        base, *raw_metadata = get_args(annotation)
+        metadata = _collect_annotated_metadata(tuple(raw_metadata))
+        resolved = (
+            ResolvedColType(pg_type="text", nullable=False, py_type=base)
+            if any(isinstance(m, (TypeDecorator, CustomType)) for m in metadata)
+            else resolve_pg_type(base, col_origin=col_origin)
+        )
         for meta in metadata:
             if isinstance(meta, _TypeModifier):
                 resolved = meta.apply_pg_type(resolved)
@@ -628,15 +639,9 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
 
     if origin is Range:
         elem = get_args(annotation)[0]
-        elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
-        if elem_ty == "int4":
-            return ResolvedColType(pg_type="int4range", nullable=False, py_type=annotation)
-        if elem_ty == "int8":
-            return ResolvedColType(pg_type="int8range", nullable=False, py_type=annotation)
-        if elem_ty == "timestamptz":
-            return ResolvedColType(pg_type="tstzrange", nullable=False, py_type=annotation)
-        if elem_ty == "date":
-            return ResolvedColType(pg_type="daterange", nullable=False, py_type=annotation)
+        range_ty = _RANGE_PG_TYPES.get(resolve_pg_type(elem, col_origin=col_origin).pg_type)
+        if range_ty is not None:
+            return ResolvedColType(pg_type=range_ty, nullable=False, py_type=annotation)
         raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
 
     if origin is list:
@@ -650,9 +655,7 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
             raise SchemaLintError(f"Enum {annotation.__name__!r} must define at least one member")
         vals = [m.value for m in members]
         if issubclass(annotation, IntEnum) or all(is_plain_int(v) for v in vals):
-            # Opinionated default: TypeTable / lookup IntEnums map to compact 4-byte INTEGER
-            # (`int4`), whereas plain `int` entity PKs stay 8-byte BIGINT (`int8`) to prevent
-            # 32-bit sequence wraparound. Override via `Annotated[MyEnum, pg.Int2 | pg.BigInt]`.
+            # Lookup IntEnums map to compact int4; plain int entity PKs stay int8.
             return ResolvedColType(
                 pg_type="int4", nullable=False, py_type=annotation, enum_type=annotation
             )
@@ -668,9 +671,6 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
             )
         raise TypeError(f"Unsupported Enum member value types on {annotation.__name__!r}")
 
-    # Opinionated default: plain Python `int` maps to 8-byte BIGINT (`int8`) so entity primary keys
-    # never risk 32-bit sequence exhaustion; use `pg.Int4` / `pg.Int2` (or an `IntEnum` TypeTable)
-    # when a narrower integer width is intended.
     scalar_pg = _SCALAR_PG_TYPES.get(annotation)
     if scalar_pg is not None:
         return ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)

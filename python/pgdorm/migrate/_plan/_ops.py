@@ -217,7 +217,7 @@ class SyncTypeTable:
     seeds: tuple[tuple[str, str], ...]
 
 
-GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
+type GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

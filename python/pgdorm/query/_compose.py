@@ -6,7 +6,7 @@ from pgdorm._pgdorm import RustExpr
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
 from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
 
-SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
+type SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

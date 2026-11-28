@@ -16,8 +16,8 @@ from pgdorm.model import (
     make_lit_expr,
 )
 
-GroupByKind = Literal["expr", "rollup"]
-RowLockWait = Literal["wait", "nowait", "skip_locked"]
+type GroupByKind = Literal["expr", "rollup"]
+type RowLockWait = Literal["wait", "nowait", "skip_locked"]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

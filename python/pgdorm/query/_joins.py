@@ -11,7 +11,7 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 
-JoinKind = Literal["inner", "left"]
+type JoinKind = Literal["inner", "left"]
 
 
 @runtime_checkable

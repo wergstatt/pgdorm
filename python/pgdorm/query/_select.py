@@ -36,7 +36,7 @@ from pgdorm.query._joins import (
     resolve_join,
 )
 
-LockMode = Literal["update", "no_key_update", "share", "key_share"]
+type LockMode = Literal["update", "no_key_update", "share", "key_share"]
 type ResultRow = tuple[PgValue, ...]
 
 
