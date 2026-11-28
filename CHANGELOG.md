@@ -6,6 +6,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- **Transaction-Pooled Catalog Reads & Migration DDL:** Transaction-mode pools omit the `-c search_path` startup option, so the server fell back to `"$user", public`: `format_type()` schema-qualified the audited schema's types (native enums were reported as `CUSTOM_OR_EXTENSION_TYPE` instead of `PG_NATIVE_ENUM`, and onboarding captures drifted), and DDL with unqualified custom types (`pg.CustomType(pg_type='"Role"')`) failed with `42704`. `introspect_schema`, `audit_schema`, expression canonicalization, and transactional migration groups now pin the pool's `search_path` transaction-locally, fused into the existing BEGIN/COMMIT flush (0 extra RTTs). This clears the `integration-pgbouncer` failures that blocked the v0.2.1 release pipeline.
+
 ## [0.2.1] - 2026-11-28
 
 First published `0.2.x` release (superseding the untagged `0.2.0` candidate below with DinD CI test fixes and strict release gating).

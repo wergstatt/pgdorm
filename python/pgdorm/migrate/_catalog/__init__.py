@@ -64,6 +64,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgTrigger,
     PgType,
 )
+from pgdorm.migrate._catalog._pooler import catalog_pipeline, pooler_search_path
 
 __all__ = [
     "PGDORM_SCHEMA",
@@ -120,10 +121,12 @@ __all__ = [
     "UnsafeMigrationError",
     "as_int",
     "canonicalize_snapshot_with_pg",
+    "catalog_pipeline",
     "clamp_pg_ident",
     "dataclass_to_json_dict",
     "introspect_schema",
     "normalize_pg_type",
     "normalize_sql_expr",
+    "pooler_search_path",
     "snapshot_from_tables",
 ]

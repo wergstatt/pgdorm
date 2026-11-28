@@ -84,12 +84,12 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._assimilate` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
 | `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 3 | 0.67 |
 | `migrate._plan` | 9 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
-| `migrate._catalog` | 6 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
+| `migrate._catalog` | 7 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
 | `runtime` | 9 | `query`, `model`, `_pgdorm` | 7 | 0.30 |
 | `query` | 12 | `model`, `_pgdorm` | 6 | 0.25 |
 | `model` | 11 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.model` (34), `pgdorm._pgdorm` (25), `pgdorm.migrate._catalog` (20), `pgdorm.query` (12), `pgdorm.runtime` (11).
+**Most imported from other packages:** `pgdorm.model` (34), `pgdorm._pgdorm` (25), `pgdorm.migrate._catalog` (20), `pgdorm.query` (12), `pgdorm.runtime` (12).
 
 **Widest importers:** `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query` (10), `pgdorm.query._compile` (10), `pgdorm.runtime._pool` (9), `pgdorm.migrate._cli._app` (8).
 <!-- /dorm:arch -->
@@ -245,7 +245,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/convert.rs` | 510 |
 | `python/pgdorm/runtime/_executors.py` | 509 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 467 |
-| `python/pgdorm/migrate/_catalog/_from_pg.py` | 465 |
+| `python/pgdorm/migrate/_catalog/_from_pg.py` | 459 |
 | `python/pgdorm/migrate/_exec/_ledger.py` | 454 |
 | `crates/pgdorm-ir/src/schema.rs` | 442 |
 | `python/pgdorm/migrate/_plan/_ddl_ops.py` | 440 |
@@ -256,7 +256,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/migrate/_plan/_replay.py` | 412 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 407 |
 | `crates/pgdorm-py/src/expr.rs` | 406 |
-| `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 405 |
+| `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 404 |
 | `python/pgdorm/migrate/_assimilate/_rules.py` | 397 |
 | `python/pgdorm/__init__.py` | 396 |
 | `python/pgdorm/query/_compile.py` | 390 |

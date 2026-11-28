@@ -73,7 +73,7 @@
       ],
       [
         "pgdorm.runtime",
-        11
+        12
       ]
     ],
     "fan_out": [
@@ -197,7 +197,7 @@
       [
         "pgdorm.migrate._catalog",
         "pgdorm.runtime",
-        3
+        4
       ],
       [
         "pgdorm.migrate._cli",
@@ -345,7 +345,7 @@
       "pgdorm._pgdorm": 0,
       "pgdorm.migrate": 2,
       "pgdorm.migrate._assimilate": 8,
-      "pgdorm.migrate._catalog": 6,
+      "pgdorm.migrate._catalog": 7,
       "pgdorm.migrate._cli": 4,
       "pgdorm.migrate._exec": 4,
       "pgdorm.migrate._plan": 9,

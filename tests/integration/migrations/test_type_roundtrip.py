@@ -74,3 +74,36 @@ async def test_sync_schema_time_numeric_and_quoted_enum_idempotent(
     # Second sync with default safety flags (no allow_destructive) must be a clean noop.
     rec2 = await pgm.sync_schema(pg_db, (ShiftSlot,), schema=pg_db.schema)
     assert rec2 is None
+
+
+@pytest.mark.integration
+async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    """Poolers drop the `search_path` startup option; enums still resolve and stay unqualified."""
+    load_sql_schema(pg_db, pg_info, "CREATE TYPE mood AS ENUM ('calm', 'grumpy');")
+
+    class KeeperShift(pg.Table):
+        keeper_shift_id: pg.Col[int] = pg.pk(default=pg.identity())
+        temper: pg.Col[Annotated[str, pg.CustomType(pg_type="mood")]] = pg.col(
+            default=pg.default_literal("calm")
+        )
+
+    # A transaction-mode pool against any server reproduces the pooler's `"$user", public` path.
+    pooled = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode="transaction"
+    )
+    try:
+        assert await pgm.sync_schema(pooled, (KeeperShift,), schema=pg_db.schema) is not None
+        assert await pgm.sync_schema(pooled, (KeeperShift,), schema=pg_db.schema) is None
+
+        async with pooled.trace() as tr:
+            live = await pgm.introspect_schema(pooled, pg_db.schema)
+        assert tr.rtts == 2
+        assert {c.name: c.pg_type for c in live.tables["keeper_shift"].columns}["temper"] == "mood"
+
+        report = await pgm.audit_schema(pooled, schema=pg_db.schema)
+        assert "PG_NATIVE_ENUM" in {f.code for f in report.findings}
+    finally:
+        await pooled.close()
