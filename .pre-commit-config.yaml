@@ -3,38 +3,45 @@ repos:
     hooks:
       - id: ruff-check
         name: ruff check
-        entry: uv run --no-sync ruff check python tests examples docs/hooks.py
+        entry: uv run --no-sync ruff check python tests examples tools
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ruff-format
         name: ruff format --check
-        entry: uv run --no-sync ruff format --check python tests examples docs/hooks.py
+        entry: uv run --no-sync ruff format --check python tests examples tools
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ty-check
         name: ty typecheck
-        entry: uv run --no-sync ty check python tests examples docs/hooks.py
+        entry: uv run --no-sync ty check python tests examples tools
         language: system
         pass_filenames: false
         types: [python]
 
       - id: mypy-check
         name: mypy --strict
-        entry: uv run --no-sync mypy python tests
+        entry: uv run --no-sync mypy python tests tools
         language: system
         pass_filenames: false
         types: [python]
 
       - id: examples-check
-        name: examples LOC prefix & story includes check
+        name: examples LOC prefix & docsgen check
         entry: uv run --no-sync python examples/_tools.py check
         language: system
         pass_filenames: false
-        files: ^(examples/|docs/|mkdocs\.yml)
+        files: ^(examples/|docs/|tools/docsgen/|mkdocs\.yml|README\.md)
+
+      - id: mkdocs-build
+        name: mkdocs build --strict
+        entry: uv run --no-sync --group docs mkdocs build --strict
+        language: system
+        pass_filenames: false
+        files: ^(docs/|tools/docsgen/|mkdocs\.yml)
       - id: cargo-fmt
         name: cargo fmt --check
         entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo fmt --all -- --check'

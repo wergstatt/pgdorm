@@ -1,6 +1,11 @@
 # Chapter 3 — The 01:00 Herd
 
 <!-- dorm:hero -->
+**Act I · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 7 min read · 🥜🥜◌◌◌
+
+`insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
+
+▶ Run it yourself: [`examples/148_bulk_insert_and_upsert.py`](../../examples/148_bulk_insert_and_upsert.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -37,6 +42,40 @@ Two jobs before the herd reaches the door:
 ## 1. Outfit twelve rooms in one transaction
 
 <!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
+```python title="examples/148_bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="31"
+async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
+    async with pool.transaction() as tx:
+        dorm = await tx.one(
+            pg.insert(Dormitory)
+            .values(
+                Dormitory(
+                    code="LIS",
+                    name="The Elephant Dormitory — Lisbon",
+                    city="Lisbon",
+                    country="PT",
+                    timezone="Europe/Lisbon",
+                    opened_on=date(2024, 5, 1),
+                )
+            )
+            .returning(Dormitory)
+        )
+        rooms = [
+            Room(
+                dormitory_id=dorm.dormitory_id,
+                number=f"{floor}{suffix}",
+                floor=floor,
+                category=category,
+                max_weight_kg=max_weight,
+                max_guests=max_guests,
+            )
+            for floor in (1, 2, 3)
+            for suffix, category, max_weight, max_guests in FLOOR_LAYOUT
+        ]
+        created = await tx.all(pg.insert_many(Room, rooms).returning(Room))
+    print(f"outfitted {len(created)} rooms ({created[0].number}..{created[-1].number})")
+    # => outfitted 12 rooms (101..304)
+    return dorm
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -48,6 +87,82 @@ Two jobs before the herd reaches the door:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
+```python title="examples/148_bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="33 44"
+async def import_and_sync_herd(pool: pg.Pool) -> None:
+    # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
+    # share one SQL text and one prepared-statement entry in pg_stat_statements.
+    bulk_insert = pg.insert_many(
+        Guest,
+        [
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                species=Species.SAVANNA,
+                country="BW",
+            ),
+            Guest(
+                email="koko@congo.org",
+                first_name="Koko",
+                last_name="Odzala",
+                species=Species.FOREST,
+                country="CG",
+            ),
+            Guest(
+                email="manny@tundra.org",
+                first_name="Manny",
+                last_name="Pleistocene",
+                species=Species.MAMMOTH,
+                country="IS",
+            ),
+        ],
+    )
+    compiled_bulk = pool.compile(bulk_insert)
+    inserted = await pool.execute(bulk_insert)
+    print(f"imported {inserted} guests via UNNEST={'unnest(' in compiled_bulk.sql}")
+    # => imported 3 guests via UNNEST=True
+
+    # = ANY($1) keeps lookup SQL shape constant regardless of list length.
+    herd_lookup = (
+        pg.select(Guest)
+        .where(Guest.email.in_any(["jumbo@savanna.org", "manny@tundra.org"]))
+        .order_by(Guest.first_name.asc())
+    )
+    compiled_lookup = pool.compile(herd_lookup)
+    guests = await pool.all(herd_lookup)
+    print(f"matched {[g.first_name for g in guests]} via ANY={'ANY($1)' in compiled_lookup.sql}")
+    # => matched ['Jumbo', 'Manny'] via ANY=True
+
+    # Travel agency sends refreshed profiles: known guests update name/phone, new guests insert.
+    synced = await pool.all(
+        pg.insert_many(
+            Guest,
+            [
+                Guest(
+                    email="koko@congo.org",
+                    first_name="Koko",
+                    last_name="Odzala-Mbomo",
+                    species=Species.FOREST,
+                    phone="+242 06 555 010",
+                ),
+                Guest(
+                    email="pip@borneo.org",
+                    first_name="Pip",
+                    last_name="Kinabatangan",
+                    species=Species.PYGMY,
+                    country="MY",
+                ),
+            ],
+        )
+        .on_conflict_do_update(
+            Guest.email,
+            update_cols=(Guest.first_name, Guest.last_name, Guest.phone),
+        )
+        .returning(Guest)
+    )
+    for g in synced:
+        print(f"synced {g.full_name} [{g.species.name}] phone={g.phone}")
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -59,6 +174,12 @@ Two jobs before the herd reaches the door:
 Here's the upsert exactly as PostgreSQL received it, captured during the last test run:
 
 <!-- dorm:sql bulk_insert_and_upsert match="ON CONFLICT" -->
+```sql
+-- captured live from PostgreSQL 18 · examples/__wire__/bulk_insert_and_upsert.sql
+INSERT INTO "species_type" ("species_type_id", "code")
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+```
 <!-- /dorm:sql -->
 
 > [!TIP]
@@ -69,6 +190,83 @@ Here's the upsert exactly as PostgreSQL received it, captured during the last te
 ## What PostgreSQL actually received
 
 <!-- dorm:wire bulk_insert_and_upsert -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 7 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+
+```sql
+-- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/bulk_insert_and_upsert.sql
+
+-- ── round trip 1 · 2 statements pipelined ──
+BEGIN;
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
+-- → 1 row
+
+-- ── round trip 2 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES
+  ($1, $2, $3, $4, $5, $6, $7, $8),
+  ($9, $10, $11, $12, $13, $14, $15, $16),
+  ($17, $18, $19, $20, $21, $22, $23, $24),
+  ($25, $26, $27, $28, $29, $30, $31, $32),
+  ($33, $34, $35, $36, $37, $38, $39, $40),
+  ($41, $42, $43, $44, $45, $46, $47, $48),
+  ($49, $50, $51, $52, $53, $54, $55, $56),
+  ($57, $58, $59, $60, $61, $62, $63, $64),
+  ($65, $66, $67, $68, $69, $70, $71, $72),
+  ($73, $74, $75, $76, $77, $78, $79, $80),
+  ($81, $82, $83, $84, $85, $86, $87, $88),
+  ($89, $90, $91, $92, $93, $94, $95, $96)
+RETURNING "room_id", "dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service";
+-- → 12 rows
+
+-- ── round trip 3 ──
+COMMIT;
+
+-- ── round trip 4 ──
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+ORDER BY u.ord;
+-- → 3 affected
+
+-- ── round trip 5 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = ANY($1)
+ORDER BY "first_name" ASC;
+-- → 2 rows
+
+-- ── round trip 6 ──
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+ORDER BY u.ord
+ON CONFLICT ("email") DO UPDATE SET
+  "first_name" = EXCLUDED."first_name",
+  "last_name" = EXCLUDED."last_name",
+  "phone" = EXCLUDED."phone"
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 2 rows
+```
+
+</details>
 <!-- /dorm:wire -->
 
 > [!NOTE]
@@ -85,6 +283,7 @@ Here's the upsert exactly as PostgreSQL received it, captured during the last te
 > Double the herd: copy the three `Guest(...)` entries in `import_and_sync_herd` with new emails and run the script again. Compare the SQL in the wire transcript before and after. What changed?
 
 <!-- dorm:dives -->
+**Go deeper:** [`tests/quickstart/README.md`](../../tests/quickstart/README.md) (generated specs with the exact SQL, plans and snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
@@ -93,4 +292,9 @@ Here's the upsert exactly as PostgreSQL received it, captured during the last te
 > *"The mammoth typed his email in CAPITALS with spaces. Twice. Also he wants a glacier-foam pillow. FIX THE KIOSK."*
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Chapter 2 · Partial Updates & Guardrails](02_patch_and_returning.md) | [Chapter 4 · A Mammoth at the Kiosk →](04_column_types_and_ddl.md) |
 <!-- /dorm:nav -->

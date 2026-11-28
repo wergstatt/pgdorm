@@ -629,6 +629,9 @@ async def test_incremental_streaming_and_prepared_queries(
         h = p.add(fn_q.bind("hello"))
     assert h.one() == ("HELLO",)
 
+    del_by_code = pg.prepare(lambda code: pg.delete(Account).where(Account.code == code))
+    assert await pg_db.execute(del_by_code.bind("ACC-MISSING")) == 0
+
     # Guardrails for E7
     with pytest.raises(ValueError, match="non-empty"):
         pg.param("  ")

@@ -4,7 +4,7 @@ from pathlib import Path
 from docsgen import comics, wire
 from docsgen.cast import CAST, character
 from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
-from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, REPO_ROOT
+from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
 from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
 from docsgen.story import ACTS, PAGES
 from docsgen.sync import markdown_sources, planned_changes
@@ -21,7 +21,7 @@ _SRC_RE = re.compile(r'\ssrc="([^"]+)"')
 
 
 def _rel(p: Path) -> str:
-    return p.relative_to(REPO_ROOT).as_posix()
+    return p.relative_to(REPO_ROOT).as_posix() if p.is_relative_to(REPO_ROOT) else p.name
 
 
 def check_freshness() -> list[str]:
@@ -42,7 +42,9 @@ def check_registry() -> list[str]:
             errors.append(f"{_rel(src)} is not registered in tools/docsgen/story.py")
     slugs = {ex.slug for ex in discover_examples()}
     chapter_slugs = {p.example for p in PAGES if p.example}
-    errors += [f"example {s!r} has no chapter in the registry" for s in sorted(slugs - chapter_slugs)]
+    errors += [
+        f"example {s!r} has no chapter in the registry" for s in sorted(slugs - chapter_slugs)
+    ]
     errors += [f"chapter example {s!r} does not exist" for s in sorted(chapter_slugs - slugs)]
     for page in PAGES:
         for dive in page.deep_dives:
@@ -57,10 +59,14 @@ def check_markdown(src: Path, text: str) -> list[str]:
     rel = _rel(src)
     errors: list[str] = []
     if _LEGACY_RE.search(text):
-        errors.append(f"{rel}: legacy {{{{code|schema|erd: ...}}}} directive (use <!-- dorm:... --> regions)")
+        errors.append(
+            f"{rel}: legacy {{{{code|schema|erd: ...}}}} directive (use <!-- dorm:... --> regions)"
+        )
     errors += [f"{rel}: unclosed region marker {m}" for m in unclosed_markers(text)]
     errors += [
-        f"{rel}: unknown region kind {r.kind!r}" for r in find_regions(text) if r.kind not in REGION_KINDS
+        f"{rel}: unknown region kind {r.kind!r}"
+        for r in find_regions(text)
+        if r.kind not in REGION_KINDS
     ]
     prose = _FENCED_RE.sub("", strip_regions(text, REGION_KINDS))
     for hit in sorted(set(_HARDCODED_EXAMPLE_RE.findall(prose))):
@@ -125,11 +131,13 @@ def check_assets(texts: dict[Path, str]) -> list[str]:
         errors += check_svg(svg)
     used_scenes = {p.scene for p in PAGES if p.scene} | {a.scene for a in ACTS}
     used_avatars = {f"{c.key}-{e}.svg" for c in CAST for e in c.expressions}
-    corpus = "\n".join(texts.values())
+    corpus = "\n".join(texts.values()) + "\n" + MKDOCS_YML.read_text(encoding="utf-8")
     extra = [REPO_ROOT / "tools/docsgen/overrides", DOCS_DIR / "stylesheets"]
     for folder in extra:
         if folder.exists():
-            corpus += "\n".join(p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file())
+            corpus += "\n".join(
+                p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file()
+            )
     for svg in art:
         rel_asset = svg.relative_to(ASSETS_DIR).as_posix()
         kind = svg.parent.name
@@ -152,4 +160,3 @@ def check_all() -> list[str]:
     if not errors:
         errors += check_freshness()
     return errors
-

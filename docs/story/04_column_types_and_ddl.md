@@ -1,6 +1,11 @@
 # Chapter 4 — A Mammoth at the Kiosk
 
 <!-- dorm:hero -->
+**Act I · Chapter 4** · 🕛 Night 1 · 02:30 · ⏱ 9 min read · 🥜🥜◌◌◌
+
+`TypeTable` · `TypeDecorator` · `uuidv7()` · `VIRTUAL columns` · `Jsonb[T]` · `partial indexes`
+
+▶ Run it yourself: [`examples/158_column_types_and_ddl.py`](../../examples/158_column_types_and_ddl.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -34,6 +39,27 @@ Make the **schema** do the boring work, so no service, script or intern can stor
 A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `create_all()` seeds it with the enum's values, and every column that uses the enum becomes a foreign key to it:
 
 <!-- dorm:schema LowerEmail, StayPreferences -->
+```python title="examples/schema.py · LowerEmail, StayPreferences"
+class LowerEmail(pg.TypeDecorator[str, str]):
+    """Normalize guest email addresses to lowercase before binding and on hydration."""
+
+    impl = "text"
+
+    def process_bind_param(self, value: str) -> str:
+        return value.strip().lower()
+
+    def process_result_value(self, value: str) -> str:
+        return value.lower()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StayPreferences:
+    reinforced_floor: bool = False
+    extra_peanuts: bool = False
+    mud_bath_access: bool = False
+    pillow: str | None = None
+    dietary: tuple[str, ...] = ()
+```
 <!-- /dorm:schema -->
 
 `LowerEmail` is a **TypeDecorator**: a tiny class that transforms values on their way into and out of PostgreSQL. `StayPreferences` is a frozen dataclass that pgdorm stores as typed `JSONB`.
@@ -41,6 +67,50 @@ A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `crea
 ## 2. Check Manny in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
+```python title="examples/158_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36"
+async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
+    # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
+    species_rows = await pool.all(
+        pg.select(SpeciesType).order_by(SpeciesType.species_type_id.asc())
+    )
+    print("seeded species:", [row.code for row in species_rows])
+    # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
+
+    # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL 18 fills
+    # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
+    manny = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="  Manny.Tundra@Pleistocene.ORG ",
+                first_name="Manny",
+                last_name="Pleistocene",
+                species=Species.MAMMOTH,
+                birth_date=date(1998, 12, 1),
+                preferences=StayPreferences(
+                    reinforced_floor=True,
+                    mud_bath_access=True,
+                    pillow="glacier-foam",
+                    dietary=("hay", "apples"),
+                ),
+            )
+        )
+        .returning(Guest)
+    )
+    print(f"guest {manny.full_name}: email={manny.email} badge={manny.public_id}")
+    # => guest Manny Pleistocene: email=manny.tundra@pleistocene.org badge=<UUIDv7>
+    print(
+        f"prefs: reinforced={manny.preferences.reinforced_floor}, "
+        f"pillow={manny.preferences.pillow}, dietary={manny.preferences.dietary}"
+    )
+    # => prefs: reinforced=True, pillow=glacier-foam, dietary=('hay', 'apples')
+
+    # Lookup works with any casing because LowerEmail transforms filter parameters too.
+    looked_up = await pool.one(
+        pg.select(Guest).where(Guest.email == "MANNY.TUNDRA@PLEISTOCENE.ORG")
+    )
+    print(f"case-insensitive email hit: {looked_up.guest_id == manny.guest_id}")
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -57,9 +127,105 @@ A **TypeTable** is a small lookup table generated from a Python `IntEnum`. `crea
 Room 302 is closed for floor reinforcement. The `Room` table declares a **partial index**, `idx_room_available_by_category`, that only covers rooms in service, plus a `TEXT[]` column of amenities:
 
 <!-- dorm:schema Room -->
+```python title="examples/schema.py · Room"
+class Room(pg.Table):
+    room_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
+    number: Col[Code] = pg.col()
+    floor: Col[pg.Int2] = pg.col()
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2] = pg.col()
+    amenities: Col[list[str]] = pg.col(default_factory=list)
+    out_of_service: Col[bool] = pg.col(default=False)
+
+    __constraints__ = (
+        pg.Unique(dormitory_id, number),
+        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8", name="room_max_guests"),
+        pg.Check(expr_sql="max_weight_kg >= 500", name="room_min_load"),
+        pg.Index(
+            dormitory_id,
+            category,
+            name="idx_room_available_by_category",
+            where="out_of_service IS FALSE",
+        ),
+    )
+```
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
+```python title="examples/158_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66"
+async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
+    dorm = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                city_tax=Decimal("4.50"),
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    await pool.execute(
+        pg.insert_many(
+            Room,
+            [
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="301",
+                    floor=3,
+                    category=RoomCategory.PENTHOUSE,
+                    max_weight_kg=9_500,
+                    max_guests=4,
+                    amenities=["reinforced_floor", "mud_spa", "river_view"],
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="302",
+                    floor=3,
+                    category=RoomCategory.PENTHOUSE,
+                    max_weight_kg=9_500,
+                    max_guests=4,
+                    amenities=["reinforced_floor", "mud_spa"],
+                    out_of_service=True,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="101",
+                    floor=1,
+                    category=RoomCategory.BUNK,
+                    max_weight_kg=2_000,
+                    max_guests=2,
+                    amenities=["peanut_bin"],
+                ),
+            ],
+        )
+    )
+
+    # Filter matches the partial index (`out_of_service IS FALSE`) + array containment (@>).
+    open_penthouses = (
+        pg.select(Room)
+        .where(
+            (Room.dormitory_id == dorm.dormitory_id)
+            & (Room.category == RoomCategory.PENTHOUSE)
+            & Room.out_of_service.is_false()
+            & Room.amenities.contains(["mud_spa"])
+        )
+        .order_by(Room.number.asc())
+    )
+    matches = await pool.all(open_penthouses)
+    print("available mud-spa penthouses:", [r.number for r in matches])
+    # => available mud-spa penthouses: ['301']
+
+    plan = await pool.explain(open_penthouses, disable_seqscan=True)
+    plan.assert_uses_index("idx_room_available_by_category")
+    print(f"planner used partial index: {'idx_room_available_by_category' in plan.summary()}")
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -76,6 +242,77 @@ Room 302 is closed for floor reinforcement. The `Room` table declares a **partia
 ## What PostgreSQL actually received
 
 <!-- dorm:wire column_types_and_ddl -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 6 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+
+```sql
+-- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/column_types_and_ddl.sql
+
+-- ── round trip 1 ──
+SELECT "species_type_id", "code"
+FROM "species_type"
+ORDER BY "species_type_id" ASC;
+-- → 4 rows
+
+-- ── round trip 2 ──
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 1 row
+
+-- ── round trip 3 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1;
+-- → 1 row
+
+-- ── round trip 4 ──
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
+-- → 1 row
+
+-- ── round trip 5 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES
+  ($1, $2, $3, $4, $5, $6, $7, $8),
+  ($9, $10, $11, $12, $13, $14, $15, $16),
+  ($17, $18, $19, $20, $21, $22, $23, $24);
+-- → 3 affected
+
+-- ── round trip 6 ──
+SELECT
+  "room_id",
+  "dormitory_id",
+  "number",
+  "floor",
+  "category",
+  "max_weight_kg",
+  "max_guests",
+  "amenities",
+  "out_of_service"
+FROM "room"
+WHERE "dormitory_id" = $1 AND "category" = $2 AND "out_of_service" IS FALSE AND "amenities" @> $3
+ORDER BY "number" ASC;
+-- → 1 row
+```
+
+</details>
 <!-- /dorm:wire -->
 
 > [!NOTE]
@@ -93,6 +330,7 @@ Room 302 is closed for floor reinforcement. The `Room` table declares a **partia
 > Add `pillow="cloud"` to Manny's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema.py`. Does the stored JSON change for guests created before the field existed?
 
 <!-- dorm:dives -->
+**Go deeper:** [`tests/codecs/README.md`](../../tests/codecs/README.md) · [`tests/features/pg18/README.md`](../../tests/features/pg18/README.md) (generated specs with the exact SQL, plans and snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
@@ -101,4 +339,9 @@ Room 302 is closed for floor reinforcement. The `Room` table declares a **partia
 > *"Good night's work. Next week: GROUP bookings. Some families travel with eleven calves."*
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Chapter 3 · The 01:00 Herd](03_bulk_insert_and_upsert.md) | [Act II · Full House →](act2/index.md) |
 <!-- /dorm:nav -->

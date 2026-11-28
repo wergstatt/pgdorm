@@ -64,4 +64,9 @@ pgdorm is a typed Python ORM that targets exactly one database, PostgreSQL 18, a
 > *"Herd arrives 01:00. First guest already in the lobby. He is VERY polite. Do not keep him waiting."*
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Story Map](index.md) | [Act I · The First Night →](act1/index.md) |
 <!-- /dorm:nav -->

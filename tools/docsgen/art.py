@@ -28,17 +28,24 @@ def _eyes(face: Face, expression: str) -> str:
         side = -1 if i == 0 else 1
         r = face.eye_r
         if expression == "happy":
-            parts.append(f'<path d="M{x - r - 1} {y + 1} Q{x} {y - r - 3} {x + r + 1} {y + 1}" {THIN}/>')
+            parts.append(
+                f'<path d="M{x - r - 1} {y + 1} Q{x} {y - r - 3} {x + r + 1} {y + 1}" {THIN}/>'
+            )
         elif expression == "smug":
             parts.append(f'<path d="M{x - r - 1} {y} L{x + r + 1} {y}" {THIN}/>')
-            parts.append(f'<path d="M{x - r} {y} Q{x} {y + r + 1} {x + r} {y}" fill="{face.eye_fill}"/>')
+            parts.append(
+                f'<path d="M{x - r} {y} Q{x} {y + r + 1} {x + r} {y}" fill="{face.eye_fill}"/>'
+            )
         else:
             parts.append(f'<circle cx="{x}" cy="{y}" r="{r}" fill="{face.eye_fill}"/>')
-            parts.append(f'<circle cx="{x + r * 0.35}" cy="{y - r * 0.4}" r="{r * 0.35}" fill="#ffffff"/>')
+            parts.append(
+                f'<circle cx="{x + r * 0.35}" cy="{y - r * 0.4}" r="{r * 0.35}" fill="#ffffff"/>'
+            )
         by = y - face.brow_dy
         if expression == "worried":
             inner, outer = (by - 3, by + 1) if side < 0 else (by + 1, by - 3)
-            parts.append(f'<path d="M{x - 5} {inner if side > 0 else outer} L{x + 5} {outer if side > 0 else inner}" {THIN}/>')
+            y0, y1 = (inner, outer) if side > 0 else (outer, inner)
+            parts.append(f'<path d="M{x - 5} {y0} L{x + 5} {y1}" {THIN}/>')
         elif expression == "smug" and side > 0:
             parts.append(f'<path d="M{x - 5} {by} Q{x} {by - 4} {x + 5} {by - 1}" {THIN}/>')
     return "".join(parts)
@@ -50,10 +57,11 @@ def _mouth(face: Face, expression: str) -> str:
     x, y = face.mouth
     w = face.mouth_w / 2
     if expression == "happy":
+        x0, x1 = x - w * 0.55, x + w * 0.55
+        y0, y1 = y + w * 0.55, y + w * 0.2
         return (
             f'<path d="M{x - w} {y - 1} Q{x} {y + w + 3} {x + w} {y - 1} Z" fill="{INK}"/>'
-            f'<path d="M{x - w * 0.55} {y + w * 0.55} Q{x} {y + w * 0.2} {x + w * 0.55} {y + w * 0.55}" '
-            'fill="#ff7b8f"/>'
+            f'<path d="M{x0} {y0} Q{x} {y1} {x1} {y0}" fill="#ff7b8f"/>'
         )
     if expression == "worried":
         return f'<path d="M{x - w} {y + 2} Q{x - w / 2} {y - 2} {x} {y + 1} T{x + w} {y}" {THIN}/>'
@@ -66,7 +74,11 @@ def _extras(face: Face, expression: str) -> str:
     out = ""
     if expression == "happy" and face.blush:
         for x, y in face.eyes:
-            out += f'<ellipse cx="{x + (-6 if x < 64 else 6)}" cy="{y + 9}" rx="4.5" ry="2.6" fill="{face.blush}" opacity="0.7"/>'
+            cx = x + (-6 if x < 64 else 6)
+            out += (
+                f'<ellipse cx="{cx}" cy="{y + 9}" rx="4.5" ry="2.6" '
+                f'fill="{face.blush}" opacity="0.7"/>'
+            )
     if expression == "worried":
         x, y = face.eyes[1]
         out += (
@@ -84,7 +96,8 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
 <path d="M18 132 C22 100 42 92 64 92 C86 92 106 100 110 132 Z" fill="#3b4bdb" {LINE}/>
 <path d="M50 92 L64 108 L78 92" fill="none" {LINE}/>
 <circle cx="64" cy="22" r="12" fill="#2b1d16" {LINE}/>
-<path d="M33 60 C33 30 95 30 95 60 L96 74 C88 64 80 52 74 44 C64 52 48 56 34 74 Z" fill="#2b1d16" {LINE}/>
+<path d="M33 60 C33 30 95 30 95 60 L96 74 C88 64 80 52 74 44 C64 52 48 56 34 74 Z"
+      fill="#2b1d16" {LINE}/>
 <ellipse cx="64" cy="62" rx="27" ry="30" fill="#c68a62" {LINE}/>
 <path d="M37 56 C42 38 82 34 92 54 C80 50 66 44 60 38 C54 46 44 52 37 56 Z" fill="#2b1d16" {LINE}/>
 <circle cx="52" cy="62" r="9" fill="rgba(255,255,255,0.35)" {LINE}/>
@@ -116,8 +129,10 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
     "manny": (
         "#dcefff",
         f"""
-<path d="M22 70 C18 40 40 18 64 18 C88 18 110 40 106 70 C110 90 96 104 64 104 C32 104 18 90 22 70 Z" fill="#7b4a2e" {LINE}/>
-<path d="M34 34 L40 24 L46 32 L54 20 L60 30 L68 18 L74 30 L82 20 L88 32 L94 26 L96 40" fill="#5e3620" {LINE}/>
+<path d="M22 70 C18 40 40 18 64 18 C88 18 110 40 106 70 C110 90 96 104 64 104 C32 104 18 90 22 70 Z"
+      fill="#7b4a2e" {LINE}/>
+<path d="M34 34 L40 24 L46 32 L54 20 L60 30 L68 18 L74 30 L82 20 L88 32 L94 26 L96 40"
+      fill="#5e3620" {LINE}/>
 <ellipse cx="64" cy="62" rx="26" ry="28" fill="#9a6442" {LINE}/>
 <path d="M56 76 C52 96 58 110 72 118 L82 110 C70 102 70 92 72 76 Z" fill="#9a6442" {LINE}/>
 <path d="M44 80 C30 92 30 110 46 116 C40 106 42 94 50 86 Z" fill="#fffdf6" {LINE}/>
@@ -159,14 +174,22 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
         f"""
 <path d="M30 52 L44 64 M98 52 L84 64" {LINE}/>
 <path d="M18 40 C10 30 18 18 28 24 L32 32 L24 36 C22 40 24 44 30 46 Z" fill="#f2703a" {LINE}/>
-<path d="M110 40 C118 30 110 18 100 24 L96 32 L104 36 C106 40 104 44 98 46 Z" fill="#f2703a" {LINE}/>
+<path d="M110 40 C118 30 110 18 100 24 L96 32 L104 36 C106 40 104 44 98 46 Z"
+      fill="#f2703a" {LINE}/>
 <path d="M30 112 L40 98 M98 112 L88 98 M40 118 L48 102 M88 118 L80 102" {LINE}/>
 <ellipse cx="64" cy="82" rx="38" ry="24" fill="#f2703a" {LINE}/>
 <path d="M54 58 L54 42 M74 58 L74 42" {LINE}/>
 <circle cx="54" cy="38" r="9" fill="#ffffff" {LINE}/>
 <circle cx="74" cy="38" r="9" fill="#ffffff" {LINE}/>
 """,
-        Face(eyes=((54, 38), (74, 38)), mouth=(64, 86), mouth_w=16, eye_r=3.6, brow_dy=13, blush="#ffb38a"),
+        Face(
+            eyes=((54, 38), (74, 38)),
+            mouth=(64, 86),
+            mouth_w=16,
+            eye_r=3.6,
+            brow_dy=13,
+            blush="#ffb38a",
+        ),
     ),
     "panda": (
         "#e2f4da",
@@ -182,7 +205,14 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
 <path d="M92 80 L104 70" stroke="#5cae4c" stroke-width="5" stroke-linecap="round"/>
 <path d="M100 72 l6 -6 M98 76 l8 -1" stroke="#5cae4c" stroke-width="3" stroke-linecap="round"/>
 """,
-        Face(eyes=((50, 60), (78, 60)), mouth=(64, 80), mouth_w=12, eye_r=3, brow_dy=13, eye_fill="#ffffff"),
+        Face(
+            eyes=((50, 60), (78, 60)),
+            mouth=(64, 80),
+            mouth_w=12,
+            eye_r=3,
+            brow_dy=13,
+            eye_fill="#ffffff",
+        ),
     ),
     "polar": (
         "#d7eeff",
@@ -216,9 +246,13 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
     "moby": (
         "#d9e8ff",
         f"""
-<path d="M56 30 C50 16 40 18 40 26 M64 30 C64 14 64 12 64 12 M72 30 C78 16 88 18 88 26" fill="none" stroke="#4fb3ff" stroke-width="4" stroke-linecap="round"/>
-<path d="M14 80 C14 50 40 34 70 34 C100 34 116 54 116 76 C116 102 92 112 64 112 C34 112 14 104 14 80 Z" fill="#4c7cf0" {LINE}/>
-<path d="M22 92 C40 104 88 106 110 88 C104 104 86 112 64 112 C40 112 26 106 22 92 Z" fill="#cfe0ff" {LINE}/>
+<path d="M56 30 C50 16 40 18 40 26 M64 30 C64 14 64 12 64 12 M72 30 C78 16 88 18 88 26"
+      fill="none" stroke="#4fb3ff" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 80 C14 50 40 34 70 34 C100 34 116 54 116 76
+         C116 102 92 112 64 112 C34 112 14 104 14 80 Z"
+      fill="#4c7cf0" {LINE}/>
+<path d="M22 92 C40 104 88 106 110 88 C104 104 86 112 64 112 C40 112 26 106 22 92 Z"
+      fill="#cfe0ff" {LINE}/>
 <rect x="66" y="22" width="16" height="12" rx="2" fill="#f59e0b" {LINE}/>
 <rect x="84" y="22" width="16" height="12" rx="2" fill="#f43f5e" {LINE}/>
 <rect x="75" y="10" width="16" height="12" rx="2" fill="#10b981" {LINE}/>
@@ -229,15 +263,25 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
         "#efe4ff",
         f"""
 <path d="M20 132 C22 102 42 92 64 92 C86 92 106 102 108 132 Z" fill="#1d2130" {LINE}/>
-<text x="64" y="122" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">STAFF</text>
+<text x="64" y="122" font-family="Arial, sans-serif" font-size="11" font-weight="700"
+      fill="#ffffff" text-anchor="middle">STAFF</text>
 <ellipse cx="34" cy="38" rx="8" ry="12" fill="#8e8a96" {LINE} transform="rotate(-20 34 38)"/>
 <ellipse cx="94" cy="38" rx="8" ry="12" fill="#8e8a96" {LINE} transform="rotate(20 94 38)"/>
-<path d="M36 54 C36 34 92 34 92 54 L96 80 C96 96 82 100 64 100 C46 100 32 96 32 80 Z" fill="#9c98a6" {LINE}/>
+<path d="M36 54 C36 34 92 34 92 54 L96 80 C96 96 82 100 64 100 C46 100 32 96 32 80 Z"
+      fill="#9c98a6" {LINE}/>
 <path d="M58 78 L64 54 L72 78 Z" fill="#fffdf6" {LINE}/>
-<path d="M40 58 L60 58 L58 66 C56 70 44 70 42 66 Z M68 58 L88 58 L86 66 C84 70 72 70 70 66 Z" fill="{INK}"/>
+<path d="M40 58 L60 58 L58 66 C56 70 44 70 42 66 Z M68 58 L88 58 L86 66 C84 70 72 70 70 66 Z"
+      fill="{INK}"/>
 <path d="M60 60 L68 60" stroke="{INK}" stroke-width="3"/>
 """,
-        Face(eyes=((50, 62), (78, 62)), mouth=(64, 88), mouth_w=14, eye_r=0, brow_dy=10, eye_fill="#1d2130"),
+        Face(
+            eyes=((50, 62), (78, 62)),
+            mouth=(64, 88),
+            mouth_w=14,
+            eye_r=0,
+            brow_dy=10,
+            eye_fill="#1d2130",
+        ),
     ),
 }
 
@@ -249,7 +293,9 @@ def render_avatar(c: Character, expression: str) -> str:
         face_svg = ""
     elif c.key == "rocco":
         # Sunglasses hide the eyes; brows and mouth still emote.
-        face_svg = _mouth(face, expression) + _extras(Face(eyes=face.eyes, mouth=None, blush=""), expression)
+        face_svg = _mouth(face, expression) + _extras(
+            Face(eyes=face.eyes, mouth=None, blush=""), expression
+        )
     else:
         face_svg = _eyes(face, expression) + _mouth(face, expression) + _extras(face, expression)
     return (
@@ -265,5 +311,7 @@ def render_avatar(c: Character, expression: str) -> str:
 
 def avatar_files() -> dict[Path, str]:
     return {
-        ART_DIR / "cast" / f"{c.key}-{e}.svg": render_avatar(c, e) for c in CAST for e in c.expressions
+        ART_DIR / "cast" / f"{c.key}-{e}.svg": render_avatar(c, e)
+        for c in CAST
+        for e in c.expressions
     }

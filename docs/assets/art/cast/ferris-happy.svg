@@ -4,7 +4,8 @@
 <g clip-path="url(#ferris-happy-clip)">
 <path d="M30 52 L44 64 M98 52 L84 64" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M18 40 C10 30 18 18 28 24 L32 32 L24 36 C22 40 24 44 30 46 Z" fill="#f2703a" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M110 40 C118 30 110 18 100 24 L96 32 L104 36 C106 40 104 44 98 46 Z" fill="#f2703a" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M110 40 C118 30 110 18 100 24 L96 32 L104 36 C106 40 104 44 98 46 Z"
+      fill="#f2703a" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M30 112 L40 98 M98 112 L88 98 M40 118 L48 102 M88 118 L80 102" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <ellipse cx="64" cy="82" rx="38" ry="24" fill="#f2703a" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M54 58 L54 42 M74 58 L74 42" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>

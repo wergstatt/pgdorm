@@ -13,7 +13,20 @@ REGION_RE = re.compile(
 OPEN_RE = re.compile(r"<!-- dorm:(?P<kind>[a-z]+)(?P<arg>(?: [^\n]*?)?) -->")
 
 REGION_KINDS = frozenset(
-    {"code", "schema", "erd", "hero", "nav", "wire", "sql", "chapters", "cast", "stats", "features", "dives"}
+    {
+        "code",
+        "schema",
+        "erd",
+        "hero",
+        "nav",
+        "wire",
+        "sql",
+        "chapters",
+        "cast",
+        "stats",
+        "features",
+        "dives",
+    }
 )
 MARKER_KINDS = frozenset({"comic"})
 

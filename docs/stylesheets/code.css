@@ -18,8 +18,10 @@
 
 .md-typeset .highlight span.filename {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  row-gap: 0.3rem;
+  column-gap: 0.6rem;
   margin: 0;
   padding: 0.55rem 0.9rem 0.55rem 3.6rem;
   position: relative;
@@ -29,15 +31,15 @@
   font-family: var(--md-code-font-family);
   font-size: 0.68rem;
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 .md-typeset .highlight span.filename::before {
   content: "";
   position: absolute;
   left: 0.9rem;
-  top: 50%;
+  top: 0.92rem;
   width: 0.55rem;
   height: 0.55rem;
-  margin-top: -0.275rem;
   border-radius: 50%;
   background: #ff5f57;
   box-shadow: 0.85rem 0 0 #febc2e, 1.7rem 0 0 #28c840;
@@ -57,10 +59,25 @@
   white-space: nowrap;
 }
 
-/* Verified `# =>` output lines */
+@media screen and (max-width: 37.4375em) {
+  .md-typeset .highlight span.filename {
+    padding: 0.5rem 0.75rem 0.5rem 3.2rem;
+    font-size: 0.64rem;
+  }
+  .md-typeset .highlight span.filename::before {
+    left: 0.75rem;
+    top: 0.82rem;
+    width: 0.48rem;
+    height: 0.48rem;
+    box-shadow: 0.72rem 0 0 #febc2e, 1.44rem 0 0 #28c840;
+  }
+  .md-typeset .highlight:has(.hll) span.filename::after {
+    content: "✓ verified on PG 18";
+  }
+}
+
+/* Verified `# =>` output lines (inherits Material's `display: block` line layout) */
 .md-typeset .highlight .hll {
-  display: inline-block;
-  width: 100%;
   background: rgb(61 214 181 / 13%);
   box-shadow: inset 3px 0 0 #3dd6b5;
 }

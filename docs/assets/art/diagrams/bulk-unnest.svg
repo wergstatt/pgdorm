@@ -30,13 +30,14 @@
 <path d="M84 169 L296 169" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
 <path d="M84 190 L296 190" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
 <path d="M84 211 L296 211" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
-<text x="190" y="236" class="d-s" text-anchor="middle">… 40 statements, 40 round trips</text>
+<text x="190" y="236" class="d-s" text-anchor="middle">40 statements · 40 round trips</text>
 <rect x="420" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="440" y="258" class="d-s" text-anchor="middle">app</text>
 <rect x="680" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="700" y="258" class="d-s" text-anchor="middle">PG</text>
 <path d="M464 140 L676 140" class="d-arrow d-sok" stroke-width="6" marker-end="url(#bulk-unnest-a)"/>
 <rect x="470" y="100" width="66" height="22" rx="11.0" class="d-prim"/><text x="503.0" y="115.5" class="d-tw" text-anchor="middle">email[]</text>
 <rect x="540" y="100" width="66" height="22" rx="11.0" class="d-prim"/><text x="573.0" y="115.5" class="d-tw" text-anchor="middle">name[]</text>
 <rect x="610" y="100" width="66" height="22" rx="11.0" class="d-prim"/><text x="643.0" y="115.5" class="d-tw" text-anchor="middle">species[]</text>
-<text x="570" y="170" class="d-m" text-anchor="middle">UNNEST($1, $2, …) WITH ORDINALITY</text>
+<text x="570" y="168" class="d-m" text-anchor="middle">UNNEST($1, $2, …)</text>
+<text x="570" y="185" class="d-m" text-anchor="middle">WITH ORDINALITY</text>
 <text x="570" y="236" class="d-s" text-anchor="middle">1 statement · 1 round trip · same SQL for 3 or 3,000 rows</text>
 </svg>

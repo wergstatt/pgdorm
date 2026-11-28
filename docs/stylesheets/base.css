@@ -23,6 +23,9 @@ body {
   font-weight: 700;
   letter-spacing: -0.01em;
 }
+.md-header__topic {
+  transition-duration: 0.15s;
+}
 .md-header__button.md-logo img {
   height: 1.6rem;
 }

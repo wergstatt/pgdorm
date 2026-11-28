@@ -99,7 +99,8 @@ def render_examples_readme() -> str:
         "reads naturally from trivial CRUD up to partitioned Arrow/Polars pipelines.",
         "",
         "All examples share one canonical schema in [schema.py](./schema.py) and each one is a "
-        f"chapter of the illustrated tutorial, [The Elephant Dormitory]({rel_link(EXAMPLES_README, DOCS_DIR / 'index.md')}).",
+        f"chapter of the illustrated tutorial, [The Elephant Dormitory]"
+        f"({rel_link(EXAMPLES_README, DOCS_DIR / 'index.md')}).",
         "",
         "## Quickstart",
         "",
@@ -123,9 +124,11 @@ def render_examples_readme() -> str:
         page = chapter_for_example(ex.slug)
         cell = "—"
         if page is not None:
-            cell = f"[Ch. {page.chapter} — {page.nav}]({rel_link(EXAMPLES_README, DOCS_DIR / page.path)})"
+            href = rel_link(EXAMPLES_README, DOCS_DIR / page.path)
+            cell = f"[Ch. {page.chapter} — {page.nav}]({href})"
         lines.append(
-            f"| `{ex.actual_loc:03d}` | [`{ex.path.name}`](./{ex.path.name}) | {cell} | {ex.headline} |"
+            f"| `{ex.actual_loc:03d}` | [`{ex.path.name}`](./{ex.path.name}) "
+            f"| {cell} | {ex.headline} |"
         )
     lines += [
         "",

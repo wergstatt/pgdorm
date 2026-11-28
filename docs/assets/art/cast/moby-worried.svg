@@ -2,9 +2,13 @@
 <defs><clipPath id="moby-worried-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
 <circle cx="64" cy="64" r="60" fill="#d9e8ff"/>
 <g clip-path="url(#moby-worried-clip)">
-<path d="M56 30 C50 16 40 18 40 26 M64 30 C64 14 64 12 64 12 M72 30 C78 16 88 18 88 26" fill="none" stroke="#4fb3ff" stroke-width="4" stroke-linecap="round"/>
-<path d="M14 80 C14 50 40 34 70 34 C100 34 116 54 116 76 C116 102 92 112 64 112 C34 112 14 104 14 80 Z" fill="#4c7cf0" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M22 92 C40 104 88 106 110 88 C104 104 86 112 64 112 C40 112 26 106 22 92 Z" fill="#cfe0ff" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M56 30 C50 16 40 18 40 26 M64 30 C64 14 64 12 64 12 M72 30 C78 16 88 18 88 26"
+      fill="none" stroke="#4fb3ff" stroke-width="4" stroke-linecap="round"/>
+<path d="M14 80 C14 50 40 34 70 34 C100 34 116 54 116 76
+         C116 102 92 112 64 112 C34 112 14 104 14 80 Z"
+      fill="#4c7cf0" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M22 92 C40 104 88 106 110 88 C104 104 86 112 64 112 C40 112 26 106 22 92 Z"
+      fill="#cfe0ff" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="66" y="22" width="16" height="12" rx="2" fill="#f59e0b" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="84" y="22" width="16" height="12" rx="2" fill="#f43f5e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="75" y="10" width="16" height="12" rx="2" fill="#10b981" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>

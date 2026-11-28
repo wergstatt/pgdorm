@@ -12,12 +12,15 @@ from docsgen.story import ACTS, Page, neighbours
 _SKIP_RE = re.compile(r"<!-- site:skip -->.*?<!-- /site:skip -->\n?", re.DOTALL)
 _MINUTES_RE = re.compile(r"⏱ (\d+) min")
 _WIRE_RE = re.compile(
-    r'<details class="wire" markdown="1">\n<summary>(?P<summary>.*?)</summary>\n\n(?P<body>.*?)\n\n</details>',
+    r'<details class="wire" markdown="1">\n'
+    r"<summary>(?P<summary>.*?)</summary>\n\n(?P<body>.*?)\n\n</details>",
     re.DOTALL,
 )
 _RAW_IMG_RE = re.compile(r'(<img[^>]*\ssrc=")(?:\.\./)*assets/')
 _MD_LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]\n]+)\]\((?P<href>[^)\s]+)\)")
-_DIAGRAM_IMG_RE = re.compile(r'<img\s[^>]*?src="[^"]*?assets/art/diagrams/(?P<file>[^"/]+\.svg)"[^>]*?/?>')
+_DIAGRAM_IMG_RE = re.compile(
+    r'<img\s[^>]*?src="[^"]*?assets/art/diagrams/(?P<file>[^"/]+\.svg)"[^>]*?/?>'
+)
 _ALT_RE = re.compile(r'alt="(?P<alt>[^"]*)"')
 _SVG_ROOT_RE = re.compile(r"<svg\b")
 
@@ -69,14 +72,19 @@ def hero_html(page: Page, region_body: str, repo_url: str | None) -> str:
         rel = find_example_by_slug(page.example).relative_to(REPO_ROOT).as_posix()
         url = repo_href(repo_url, rel)
         label = f"▶ Run it yourself · <code>{html.escape(rel)}</code>"
-        run = f'<a class="dorm-hero__run" href="{url}">{label}</a>' if url else f'<span class="dorm-hero__run">{label}</span>'
+        run = (
+            f'<a class="dorm-hero__run" href="{url}">{label}</a>'
+            if url
+            else f'<span class="dorm-hero__run">{label}</span>'
+        )
     return (
         '<div class="dorm-hero">'
         '<div class="dorm-hero__meta">'
         f'<span class="dorm-chip dorm-chip--act">{act.label} · Chapter {page.chapter}</span>'
         f'<span class="dorm-hero__clock">🕛 {html.escape(page.clock)}</span>'
         f'<span class="dorm-hero__time">⏱ {minutes} min read</span>'
-        f'<span class="dorm-hero__level" title="Difficulty {page.difficulty} of 5">{peanuts(page.difficulty)}</span>'
+        f'<span class="dorm-hero__level" '
+        f'title="Difficulty {page.difficulty} of 5">{peanuts(page.difficulty)}</span>'
         "</div>"
         f'<p class="dorm-hero__pitch">{html.escape(page.pitch)}</p>'
         f'<div class="dorm-hero__chips">{chips}</div>'
@@ -141,7 +149,9 @@ def inline_diagrams(page_html: str) -> str:
         alt = a.group("alt") if (a := _ALT_RE.search(m.group(0))) else ""
         if alt:
             svg = re.sub(r'\saria-label="[^"]*"', "", svg, count=1)
-            svg = _SVG_ROOT_RE.sub(f'<svg class="dorm-diagram" aria-label="{html.escape(alt)}"', svg, count=1)
+            svg = _SVG_ROOT_RE.sub(
+                f'<svg class="dorm-diagram" aria-label="{html.escape(alt)}"', svg, count=1
+            )
         else:
             svg = _SVG_ROOT_RE.sub('<svg class="dorm-diagram"', svg, count=1)
         return svg

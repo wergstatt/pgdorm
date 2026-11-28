@@ -95,7 +95,9 @@ def inline_md(text: str) -> str:
 
 def to_html(comic: Comic, base: str) -> str:
     """Render panels; `base` is the relative prefix from the built page to the site root."""
-    scene = f'<img class="dorm-comic__scene" src="{base}assets/art/scenes/{comic.scene}.svg" alt="">'
+    scene = (
+        f'<img class="dorm-comic__scene" src="{base}assets/art/scenes/{comic.scene}.svg" alt="">'
+    )
     panels: list[str] = []
     caption = ""
     for line in comic.lines:
@@ -106,7 +108,8 @@ def to_html(comic: Comic, base: str) -> str:
         assert c is not None
         cap = f'<p class="dorm-comic__caption">{inline_md(caption)}</p>' if caption else ""
         caption = ""
-        avatar = f'<img class="dorm-comic__avatar" src="{base}assets/{c.avatar(line.expression)}" alt="">'
+        avatar_src = f"{base}assets/{c.avatar(line.expression)}"
+        avatar = f'<img class="dorm-comic__avatar" src="{avatar_src}" alt="">'
         panels.append(
             f'<div class="dorm-comic__panel dorm-comic__panel--{c.key}">{scene}{cap}'
             f'<p class="dorm-comic__bubble">{inline_md(line.text)}</p>'

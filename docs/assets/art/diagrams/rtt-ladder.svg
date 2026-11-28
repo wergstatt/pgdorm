@@ -42,11 +42,11 @@
 <path d="M316 264 L64 278" class="d-arrow d-smuted" marker-end="url(#rtt-ladder-a)" stroke-dasharray="6 5"/>
 <text x="190" y="318" class="d-t" text-anchor="middle">4 × 15 ms Wi-Fi = 60 ms</text>
 <path d="M444 92 L716 112" class="d-arrow d-sok" stroke-width="5" marker-end="url(#rtt-ladder-a)"/>
-<rect x="490" y="124" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="138" class="d-m" text-anchor="start">BEGIN</text>
-<rect x="490" y="148" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="162" class="d-m" text-anchor="start">INSERT booking</text>
-<rect x="490" y="172" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="186" class="d-m" text-anchor="start">INSERT charge …currval()</text>
-<rect x="490" y="196" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="210" class="d-m" text-anchor="start">COMMIT</text>
-<rect x="490" y="220" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="234" class="d-m" text-anchor="start">Sync</text>
+<rect x="476" y="124" width="208" height="20" rx="5" class="d-pbox"/><text x="488" y="138" class="d-m" text-anchor="start">BEGIN</text>
+<rect x="476" y="148" width="208" height="20" rx="5" class="d-pbox"/><text x="488" y="162" class="d-m" text-anchor="start">INSERT booking</text>
+<rect x="476" y="172" width="208" height="20" rx="5" class="d-pbox"/><text x="488" y="186" class="d-m" text-anchor="start">INSERT charge … currval()</text>
+<rect x="476" y="196" width="208" height="20" rx="5" class="d-pbox"/><text x="488" y="210" class="d-m" text-anchor="start">COMMIT</text>
+<rect x="476" y="220" width="208" height="20" rx="5" class="d-pbox"/><text x="488" y="234" class="d-m" text-anchor="start">Sync</text>
 <path d="M716 252 L444 272" class="d-arrow d-smuted" stroke-dasharray="6 5" marker-end="url(#rtt-ladder-a)"/>
 <text x="580" y="290" class="d-s" text-anchor="middle">all results come back together</text>
 <text x="540" y="320" class="d-t" text-anchor="middle">1 × 15 ms = 15 ms</text>
