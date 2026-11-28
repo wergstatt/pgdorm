@@ -8,6 +8,7 @@ import pytest
 from pydantic import TypeAdapter
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 
 
 class EmptyEnum(Enum):
@@ -340,7 +341,7 @@ def test_cti_and_constraint_lint_errors(
 def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
     assert UuidVarA(note="a").uuid_kind_id is UuidKind.A
     assert UuidVarB(note="b").uuid_kind_id is UuidKind.B
-    uuid_sti_snap = pg.snapshot_from_tables(UuidKindType, UuidSti, UuidVarA, schema="public")
+    uuid_sti_snap = pgm.snapshot_from_tables(UuidKindType, UuidSti, UuidVarA, schema="public")
     assert uuid_sti_snap.tables["uuid_sti"].checks
 
     class EmptySti(pg.Table, name="empty_sti"):
@@ -352,7 +353,7 @@ def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
 
     assert EmptyVar().int_kind_id is OtherKind.X
     assert (
-        pg.snapshot_from_tables(IntKindType, EmptySti, schema="public").tables["empty_sti"].checks
+        pgm.snapshot_from_tables(IntKindType, EmptySti, schema="public").tables["empty_sti"].checks
     )
 
     class StrRefPk(pg.Table, name="str_ref_pk", strict_pk=False):

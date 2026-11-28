@@ -7,6 +7,7 @@ import polars as pl
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
     SpecRecord,
@@ -191,13 +192,13 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
     else:
         assert pg_info.major_version >= 19
         # Make `code` nullable via typed migration op to verify PG 19 ON_ERROR SET_NULL
-        await pg.upgrade_schema(
+        await pgm.upgrade_schema(
             pg_db,
             [
-                pg.Migration(
+                pgm.Migration(
                     version="0001_drop_code_nn",
                     name="drop_code_nn",
-                    ops=(pg.drop_not_null(Metric.code),),
+                    ops=(pgm.drop_not_null(Metric.code),),
                 )
             ],
         )

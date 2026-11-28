@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
     SpecRecord,
@@ -123,11 +124,11 @@ async def test_pg_temp_on_commit_drop_and_readme(
 
     # After COMMIT, `ON COMMIT DROP` temp table is completely gone from pg_temp!
     exists = await pg_db.all(
-        pg.select(pg.PgTables)
-        .columns(pg.PgTables.tablename)
+        pg.select(pgm.PgTables)
+        .columns(pgm.PgTables.tablename)
         .where(
-            pg.PgTables.schemaname.like("pg_temp_%")
-            & (pg.PgTables.tablename == "stage_product_drop")
+            pgm.PgTables.schemaname.like("pg_temp_%")
+            & (pgm.PgTables.tablename == "stage_product_drop")
         )
     )
     assert exists == []

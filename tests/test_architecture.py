@@ -9,12 +9,22 @@ from pgdorm.testing import write_or_check_readme
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PKG_ROOT = REPO_ROOT / "python" / "pgdorm"
 TESTS_ROOT = REPO_ROOT / "tests"
-ALLOWED_TEST_PGDORM_IMPORTS = frozenset({"pgdorm", "pgdorm.testing"})
+ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
+    {
+        "pgdorm",
+        "pgdorm.model",
+        "pgdorm.query",
+        "pgdorm.runtime",
+        "pgdorm.migrate",
+        "pgdorm.typing",
+        "pgdorm.testing",
+    }
+)
 
 # Strict bottom-up layer order for `python/pgdorm/`.
 # Cross-package imports must only point strictly downward to a subpackage's `__init__` facade.
 SUBPACKAGES = ("model", "query", "runtime", "migrate")
-PKG_LAYERS = ("_pgdorm", *SUBPACKAGES, "pgdorm", "testing")
+PKG_LAYERS = ("_pgdorm", *SUBPACKAGES, "typing", "pgdorm", "testing")
 LAYER_RANK = {name: i for i, name in enumerate(PKG_LAYERS)}
 
 _SVG_CSS = """\
@@ -226,7 +236,7 @@ def _render_imports_svg(
     )
 
     # Strip A: N-node Package Spine (left = leaf Rust core, right = public testing harness)
-    spine_w, spine_bh, spine_gap = 104, 28, 30
+    spine_w, spine_bh, spine_gap = 92, 28, 22
     spine_total_w = len(PKG_LAYERS) * spine_w + (len(PKG_LAYERS) - 1) * spine_gap
     spine_x0 = pad + (pw - spine_total_w) // 2
     spine_y = y1 + 32 + 64
@@ -249,7 +259,7 @@ def _render_imports_svg(
                     f'  <path class="edge" d="M {x1} {y_mid} L {x2} {y_mid}" '
                     'marker-end="url(#arr)"/>'
                 )
-            elif src == "pgdorm":
+            elif src in ("pgdorm", "typing"):
                 # Public facade fan-out arches neatly below the spine.
                 x1 = sx0 + spine_w // 2 - (span - 2) * 8
                 x2 = dx0 + spine_w // 2 + 8
@@ -274,7 +284,7 @@ def _render_imports_svg(
         cls_name = (
             "dag-rust"
             if layer == "_pgdorm"
-            else ("dag-facade" if layer in ("pgdorm", "testing") else "dag-node")
+            else ("dag-facade" if layer in ("typing", "pgdorm", "testing") else "dag-node")
         )
         lines.append(
             f'  <rect class="{cls_name}" x="{nx}" y="{ny}" '
@@ -461,11 +471,12 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "1. **Acyclic core (`python/pgdorm/`)**: Zero circular imports and zero "
         "`if TYPE_CHECKING:` escape hatches anywhere in `python/pgdorm/`.",
         "2. **Strict layered subpackages (`_pgdorm` ← `model` ← `query` ← `runtime` ← `migrate` ← "
-        "`pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward through each "
-        "subpackage's `__init__.py` facade; internal implementation files are `_`-prefixed and "
-        "private to their own subpackage.",
-        "3. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — "
-        "never private `pgdorm.*` internals.",
+        "`typing` ← `pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward "
+        "through each subpackage's `__init__.py` facade; internal implementation files are "
+        "`_`-prefixed and private to their own subpackage.",
+        "3. **Public API boundary (`tests/`)**: Tests import only public facades (`pgdorm`, "
+        "`pgdorm.model`, `pgdorm.query`, `pgdorm.runtime`, `pgdorm.migrate`, `pgdorm.typing`, "
+        "`pgdorm.testing`) — never private `pgdorm.*._*` internals.",
         "4. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import "
         "siblings in its own directory or strict ancestor helpers (e.g. `tests/conftest.py`) — "
         "never sideways across unrelated test branches.",
@@ -574,11 +585,11 @@ def test_pgdorm_layered_subpackage_boundaries() -> None:
                     violations.append(f"{mod} -> {dep}: pgdorm.testing may only import `pgdorm`")
                 continue
 
-            if src_layer == "pgdorm":
+            if src_layer in ("pgdorm", "typing"):
                 allowed_facades = {f"pgdorm.{x}" for x in ("_pgdorm", *SUBPACKAGES)}
                 if dep not in allowed_facades:
                     violations.append(
-                        f"{mod} -> {dep}: top-level facade may only import subpackage facades"
+                        f"{mod} -> {dep}: public facade may only import subpackage facades"
                     )
                 continue
 
@@ -647,7 +658,8 @@ def test_suite_imports_respect_public_api_and_strict_tree() -> None:
         if any(m not in ALLOWED_TEST_PGDORM_IMPORTS for m in refs)
     }
     assert not bad_api, (
-        "Tests must only import public `pgdorm` or `pgdorm.testing`, "
+        "Tests must only import public `pgdorm` facades "
+        "(pgdorm, pgdorm.model/query/runtime/migrate/typing/testing), "
         f"found internal imports: {bad_api}"
     )
 

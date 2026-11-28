@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
     SpecRecord,
@@ -21,13 +22,13 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     await pg_db.create_all(Account, LedgerEntry, AuditEvent)
 
     # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
-    await pg.apply_ddl(
+    await pgm.apply_ddl(
         pg_db,
-        pg.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="schema_usage"),
-        pg.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_tables"),
-        pg.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_sequences"),
-        pg.enable_rls(Account, force=True),
-        pg.create_policy(
+        pgm.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="schema_usage"),
+        pgm.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_tables"),
+        pgm.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_sequences"),
+        pgm.enable_rls(Account, force=True),
+        pgm.create_policy(
             Account,
             name="tenant_isolation",
             using_sql="tenant_id = current_setting('app.tenant_id', true)",

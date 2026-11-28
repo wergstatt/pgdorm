@@ -13,6 +13,7 @@ from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension
 
 _PgdormSnapshotExt = make_syrupy_extension()
@@ -246,24 +247,26 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
     finally:
         await pool.close()
         ledger_rows = await admin.all(
-            pg.select(pg.PgClass)
-            .columns(pg.PgClass.relname)
-            .join(pg.PgNamespace)
+            pg.select(pgm.PgClass)
+            .columns(pgm.PgClass.relname)
+            .join(pgm.PgNamespace)
             .where(
-                (pg.PgNamespace.nspname == pg.PGDORM_SCHEMA)
-                & pg.PgClass.relname.in_any(["migration", "cli_invocation"])
+                (pgm.PgNamespace.nspname == pgm.PGDORM_SCHEMA)
+                & pgm.PgClass.relname.in_any(["migration", "cli_invocation"])
             )
         )
         ledger_tables = {row[0] for row in ledger_rows}
         if "cli_invocation" in ledger_tables:
             await admin.execute(
-                pg.delete(pg.CliInvocationRecord).where(
-                    pg.CliInvocationRecord.target_schema == schema_name
+                pg.delete(pgm.CliInvocationRecord).where(
+                    pgm.CliInvocationRecord.target_schema == schema_name
                 )
             )
         if "migration" in ledger_tables:
             await admin.execute(
-                pg.delete(pg.MigrationRecord).where(pg.MigrationRecord.target_schema == schema_name)
+                pg.delete(pgm.MigrationRecord).where(
+                    pgm.MigrationRecord.target_schema == schema_name
+                )
             )
         await admin.drop_schema(schema_name, if_exists=True, cascade=True)
         await admin.close()

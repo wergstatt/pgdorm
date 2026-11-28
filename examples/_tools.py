@@ -11,7 +11,17 @@ ASSETS_DIR = DOCS_DIR / "assets"
 
 EXAMPLE_FILE_RE = re.compile(r"^(\d{3})_([a-z][a-z0-9_]*)\.py$")
 DIRECTIVE_RE = re.compile(r"\{\{\s*(code|schema|erd):\s*([^}]+?)\s*\}\}")
-ALLOWED_PGDORM_IMPORTS = frozenset({"pgdorm"})
+ALLOWED_PGDORM_IMPORTS = frozenset(
+    {
+        "pgdorm",
+        "pgdorm.model",
+        "pgdorm.query",
+        "pgdorm.runtime",
+        "pgdorm.migrate",
+        "pgdorm.typing",
+        "pgdorm.testing",
+    }
+)
 
 # Maps story slug -> (chapter title, relative doc link) for examples/README.md
 CHAPTER_INDEX: dict[str, tuple[str, str]] = {
