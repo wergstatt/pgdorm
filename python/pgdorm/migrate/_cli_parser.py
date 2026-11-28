@@ -18,6 +18,9 @@ CMD_ENUM: dict[str, CliCommandEnum] = {
     "history": CliCommandEnum.HISTORY,
     "render": CliCommandEnum.RENDER,
     "audit": CliCommandEnum.AUDIT,
+    "audit-schema": CliCommandEnum.AUDIT_SCHEMA,
+    "scaffold": CliCommandEnum.SCAFFOLD,
+    "adopt-plan": CliCommandEnum.ADOPT_PLAN,
 }
 
 
@@ -147,6 +150,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         default=True,
         help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
+    )
+
+    p_as = sub.add_parser(
+        "audit-schema",
+        help="Audit an existing PG 18+ schema for assimilation readiness (works without --app).",
+    )
+    p_as.add_argument(
+        "--no-definitions",
+        dest="include_definitions",
+        action="store_false",
+        default=True,
+        help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
     )
     return parser
 

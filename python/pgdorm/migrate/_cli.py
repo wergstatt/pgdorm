@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from pgdorm.migrate._audit_catalog import audit_schema
 from pgdorm.migrate._cli_format import (
     format_audit,
     format_drift,
@@ -307,6 +308,31 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
             report = await doctor(pool, write_probe=bool(args.write_probe))
         print(json.dumps(report.to_dict(), indent=2) if args.as_json else report.format_text())
         return 0 if report.ok else 1
+
+    if cmd == "audit-schema":
+        if not dsn:
+            print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
+            return 1
+        target_schema = args.schema or "public"
+        ignore_set = frozenset(str(x) for x in getattr(args, "ignore_tables", ()))
+        include_defs = bool(getattr(args, "include_definitions", True))
+        async with await Pool.connect(
+            str(dsn),
+            max_size=2,
+            search_path=target_schema,
+            pool_mode=args.pool_mode,
+        ) as pool:
+            audit_rep = await audit_schema(
+                pool,
+                schema=target_schema,
+                ignore_tables=ignore_set,
+                include_definitions=include_defs,
+            )
+        if args.as_json:
+            print(json.dumps(audit_rep.to_dict(include_definitions=include_defs), indent=2))
+        else:
+            print(audit_rep.format_text())
+        return 0 if audit_rep.migratable else 3
 
     app_target = args.app or cfg.get("app")
     if not app_target:
