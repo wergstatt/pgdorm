@@ -210,7 +210,8 @@ def render_mosaic(src: Path, group: str) -> str:
     else:
         raise KeyError(f"Unknown assimilation-mosaic group: {group!r}")
 
-    lines: list[str] = ['<div class="dorm-mosaic" markdown="1">', ""]
+    mosaic_cls = "dorm-mosaic dorm-mosaic--four" if group == "frameworks" else "dorm-mosaic"
+    lines: list[str] = [f'<div class="{mosaic_cls}" markdown="1">', ""]
     for tile in tiles:
         href = rel_link(src, DOCS_DIR / tile.doc_path)
         pills = _tile_pills(tile)
