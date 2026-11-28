@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="Nightly feed merge: pgdorm 118.9M instr (1 RTT, 25.06 ms); best peer SQLAlchemy 2 303.1M instr">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="Nightly feed merge: pgdorm 119.5M instr (1 RTT, 24.55 ms); best peer SQLAlchemy 2 303.1M instr">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
@@ -20,30 +20,30 @@
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="72" width="15.5" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">118.9M instr<tspan class="b-sub">  (1 RTT, 25.06 ms)</tspan></text>
+<text x="530" y="85.0" class="b-val">119.5M instr<tspan class="b-sub">  (1 RTT, 24.55 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="39.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">303.1M instr<tspan class="b-sub">  (5 RTTs, 54.29 ms)</tspan></text>
+<rect x="178" y="102" width="39.4" height="18" rx="4" class="b-peer"/>
+<text x="530" y="115.0" class="b-val">303.1M instr<tspan class="b-sub">  (5 RTTs, 52.88 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="41.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">316.4M instr<tspan class="b-sub">  (5 RTTs, 55.30 ms)</tspan></text>
+<rect x="178" y="132" width="41.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">316.2M instr<tspan class="b-sub">  (5 RTTs, 55.97 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="84.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">648.1M instr<tspan class="b-sub">  (6 RTTs, 69.94 ms)</tspan></text>
+<rect x="178" y="162" width="84.3" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">648.5M instr<tspan class="b-sub">  (6 RTTs, 68.99 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="192" width="98.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">756.6M instr<tspan class="b-sub">  (6 RTTs, 89.11 ms)</tspan></text>
+<text x="530" y="205.0" class="b-val">760.5M instr<tspan class="b-sub">  (6 RTTs, 98.24 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="104.2" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">797.0M instr<tspan class="b-sub">  (7 RTTs, 95.57 ms)</tspan></text>
+<rect x="178" y="222" width="103.6" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">796.9M instr<tspan class="b-sub">  (7 RTTs, 96.37 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">2.60B instr<tspan class="b-sub">  (6 RTTs, 241.5 ms)</tspan></text>
+<text x="530" y="265.0" class="b-val">2.61B instr<tspan class="b-sub">  (6 RTTs, 239.0 ms)</tspan></text>
 <text x="20" y="306" class="b-s">pgdorm fuses temp staging + UNNEST + INDEX + MERGE ... RETURNING OLD/NEW in 1 RTT.</text>
 </svg>

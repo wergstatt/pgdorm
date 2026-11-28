@@ -13,6 +13,7 @@ SCHEMA_PATH = EXAMPLES_DIR / "schema.py"
 BENCH_DIR = REPO_ROOT / "bench"
 BENCH_README = BENCH_DIR / "README.md"
 BENCH_RESULTS = BENCH_DIR / "results.json"
+ORM_BENCH_RESULTS = BENCH_DIR / "orm_benchmarks_results.json"
 MKDOCS_YML = REPO_ROOT / "mkdocs.yml"
 EXAMPLES_README = EXAMPLES_DIR / "README.md"
 

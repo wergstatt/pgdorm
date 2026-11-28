@@ -2,7 +2,7 @@
 
 [← All benchmarks](index.md) · **Related chapter:** [Chapter 14 · Lisbon Can't See Porto](../story/14_multitenancy_rls.md)
 
-Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), read all rows visible under PostgreSQL `FORCE ROW LEVEL SECURITY` (**no** `WHERE tenant_id = …` clause — the database policy enforces isolation), update one item's balance with `RETURNING`, and commit. `pgdorm` fuses `BEGIN`, both `set_config(..., true)` calls, the `SELECT`, the `UPDATE … RETURNING`, and `COMMIT` into **<!-- dorm:benchval rls_tenant_query.pgdorm.rtts -->1<!-- /dorm:benchval --> single round trip**, staying 100% safe under PgBouncer transaction pooling. Peers require **<!-- dorm:benchval rls_tenant_query.peers.rtts_range -->5–7<!-- /dorm:benchval --> RTTs** per request.
+Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), read all rows visible under PostgreSQL `FORCE ROW LEVEL SECURITY` (**no** `WHERE tenant_id = …` clause — the database policy enforces isolation), update one item's balance with `RETURNING`, and commit. `pgdorm` fuses `BEGIN`, both transaction-scoped `set_config(..., true)` calls (designed for PgBouncer transaction pooling; measured here on direct PostgreSQL 18), the `SELECT`, the `UPDATE … RETURNING`, and `COMMIT` into **<!-- dorm:benchval rls_tenant_query.pgdorm.rtts -->1<!-- /dorm:benchval --> single round trip**. Peers require **<!-- dorm:benchval rls_tenant_query.peers.rtts_range -->5–7<!-- /dorm:benchval --> RTTs** per request.
 
 ## Chart & metrics
 
@@ -11,13 +11,13 @@ Switch to a `NOBYPASSRLS` PostgreSQL role and tenant context (`app.tenant_id`), 
 <!-- dorm:bench rls_tenant_query -->
 | ORM | RTTs | Instr | Server ms | Sent / Recv | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | 1.9M | 0.09 ms | 351 B / 1.7 KiB | 1.47 ms |
-| Peewee | **5** | 3.2M | 0.11 ms | 621 B / 1.7 KiB | 3.21 ms |
-| SQLAlchemy 2 | **5** | 5.9M | 0.12 ms | 287 B / 1.7 KiB | 4.24 ms |
-| SQLModel | **5** | 6.1M | 0.11 ms | 287 B / 1.7 KiB | 3.84 ms |
-| Piccolo ORM | **6** | 3.3M | 0.11 ms | 316 B / 1.8 KiB | 2.93 ms |
-| Django ORM | **6** | 4.0M | 0.11 ms | 722 B / 1.8 KiB | 3.36 ms |
-| Tortoise ORM | **7** | 4.5M | 0.15 ms | 398 B / 1.9 KiB | 3.54 ms |
+| **pgdorm** | **1** | 1.7M | 0.09 ms | 351 B / 1.7 KiB | 1.37 ms |
+| Peewee | **5** | 3.2M | 0.12 ms | 621 B / 1.7 KiB | 3.34 ms |
+| SQLAlchemy 2 | **5** | 6.0M | 0.13 ms | 287 B / 1.7 KiB | 4.38 ms |
+| SQLModel | **5** | 6.1M | 0.11 ms | 287 B / 1.7 KiB | 4.03 ms |
+| Piccolo ORM | **6** | 3.3M | 0.12 ms | 316 B / 1.8 KiB | 3.18 ms |
+| Django ORM | **6** | 4.0M | 0.11 ms | 722 B / 1.8 KiB | 3.58 ms |
+| Tortoise ORM | **7** | 4.5M | 0.14 ms | 398 B / 1.9 KiB | 3.58 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.1.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.9M** instr · 1.47 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.1.0` (pgdorm-wire (Rust)) · **1 RTT** · **1.7M** instr · 1.37 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def rls_tenant_request(
@@ -65,7 +65,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **5.9M** instr · 4.24 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **6.0M** instr · 4.38 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def rls_tenant_request(
@@ -97,7 +97,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 3.84 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **6.1M** instr · 4.03 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def rls_tenant_request(
@@ -131,7 +131,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **6 RTTs** · **4.0M** instr · 3.36 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **6 RTTs** · **4.0M** instr · 3.58 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def rls_tenant_request(
@@ -155,7 +155,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **7 RTTs** · **4.5M** instr · 3.54 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **7 RTTs** · **4.5M** instr · 3.58 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def rls_tenant_request(
@@ -181,7 +181,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **6 RTTs** · **3.3M** instr · 2.93 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **6 RTTs** · **3.3M** instr · 3.18 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def rls_tenant_request(
@@ -211,7 +211,7 @@ async def rls_tenant_request(
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **5 RTTs** · **3.2M** instr · 3.21 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **5 RTTs** · **3.2M** instr · 3.34 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def rls_tenant_request(

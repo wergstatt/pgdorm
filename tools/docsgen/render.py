@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from docsgen import assimilation, bench, bench_code, wire
+from docsgen import assimilation, bench, bench_code, bench_orm, wire
 from docsgen.cast import CAST
 from docsgen.examples import (
     EXPECT_RE,
@@ -229,6 +229,17 @@ def render_bench_code(ctx: Ctx, region: Region) -> str:
     return bench_code.render_contender_code(ctx.src, region.positional[0])
 
 
+def render_bench_orm(ctx: Ctx, region: Region) -> str:
+    _ = ctx
+    section = region.positional[0] if region.positional else "geomean"
+    return bench_orm.render_section(section)
+
+
+def render_bench_orm_tile(ctx: Ctx, region: Region) -> str:
+    _ = region
+    return bench_orm.render_featured_tile(ctx.src)
+
+
 def render_benchval(ctx: Ctx, region: Region) -> str:
     _ = ctx
     return bench.render_value(region.positional[0])
@@ -316,6 +327,8 @@ RENDERERS = {
     "bench": render_bench,
     "bench-mosaic": render_bench_mosaic,
     "bench-code": render_bench_code,
+    "bench-orm": render_bench_orm,
+    "bench-orm-tile": render_bench_orm_tile,
     "benchval": render_benchval,
     "run": render_run,
     "onboarding-matrix": render_onboarding_matrix,

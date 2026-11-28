@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 376" role="img" aria-label="Clean-room A-K x 3-model ORM benchmark geometric mean ops/s: pgdorm prepared 3,295 ops/s; raw asyncpg floor 2,976 ops/s">
+<style>
+.b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
+.b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
+.b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
+.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+</style>
+<rect width="760" height="376" class="b-bg"/>
+<text x="20" y="28" class="b-h">External Spec: 11-Op (A-K) x 3-Model Geometric Mean (higher is better)</text>
+<text x="20" y="48" class="b-s">Clean-room tortoise/orm-benchmarks spec · Simple (4 cols), Relations (FK+M2M), Wide (36 cols) on PG 18</text>
+<line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
+<text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm (prepared + pipe)</text>
+<rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="72" width="340.0" height="18" rx="4" class="b-fast"/>
+<text x="530" y="85.0" class="b-val">3,295/s<tspan class="b-sub">  (S:3,952 · W:2,372)</tspan></text>
+<text x="168" y="115.0" text-anchor="end" class="b-lbl">asyncpg (raw floor)</text>
+<rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="102" width="307.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="115.0" class="b-val">2,976/s<tspan class="b-sub">  (S:3,587 · W:2,134)</tspan></text>
+<text x="168" y="145.0" text-anchor="end" class="b-lbl-b">pgdorm (ad-hoc)</text>
+<rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="132" width="264.2" height="18" rx="4" class="b-pgdorm"/>
+<text x="530" y="145.0" class="b-val">2,560/s<tspan class="b-sub">  (S:2,991 · W:1,971)</tspan></text>
+<text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="162" width="197.4" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">1,913/s<tspan class="b-sub">  (S:2,537 · W:1,132)</tspan></text>
+<text x="168" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="192" width="177.8" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">1,723/s<tspan class="b-sub">  (S:2,155 · W:1,149)</tspan></text>
+<text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="222" width="143.6" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">1,392/s<tspan class="b-sub">  (S:1,587 · W:1,090)</tspan></text>
+<text x="168" y="265.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="252" width="119.3" height="18" rx="4" class="b-peer"/>
+<text x="530" y="265.0" class="b-val">1,156/s<tspan class="b-sub">  (S:1,335 · W:844.8)</tspan></text>
+<text x="168" y="295.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="282" width="113.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="295.0" class="b-val">1,100/s<tspan class="b-sub">  (S:1,306 · W:767.6)</tspan></text>
+<text x="168" y="325.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="178" y="312" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="312" width="99.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="325.0" class="b-val">964.0/s<tspan class="b-sub">  (S:958.8 · W:709.2)</tspan></text>
+<text x="20" y="366" class="b-s">Geometric mean of ops/sec across all 33 workloads (isolated subprocess per contender, localhost Docker PG 18).</text>
+</svg>

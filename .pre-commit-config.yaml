@@ -51,7 +51,7 @@ repos:
         entry: uv run --no-sync python examples/_tools.py check
         language: system
         pass_filenames: false
-        files: ^(examples/|docs/|tools/docsgen/|mkdocs\.yml|bench/README\.md|bench/results\.json)
+        files: ^(examples/|docs/|tools/docsgen/|mkdocs\.yml|bench/README\.md|bench/results\.json|bench/orm_benchmarks_results\.json)
 
       - id: mkdocs-build
         name: mkdocs build --strict
