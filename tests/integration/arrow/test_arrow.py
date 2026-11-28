@@ -1,5 +1,6 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from ipaddress import IPv4Address
 from typing import Any
 
 import polars as pl
@@ -171,3 +172,39 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
         )
         loaded_19 = await pg_db.copy_from_arrow(Metric, bad_rows, on_error="set_null")
         assert loaded_19 == 2
+
+
+async def test_copy_from_arrow_temporal_and_inet_columns(pg_db: TestDB) -> None:
+    """COPY BINARY from Arrow supports Date, naive Timestamp, Time, and Inet columns."""
+
+    class TemporalLog(pg.Table):
+        temporal_log_id: pg.Col[int] = pg.pk(default=pg.identity())
+        event_day: pg.Col[date] = pg.col()
+        event_time: pg.Col[time] = pg.col()
+        naive_ts: pg.Col[pg.Timestamp] = pg.col()
+        client_ip: pg.Col[IPv4Address] = pg.col()
+
+    await pg_db.create_all(TemporalLog)
+
+    df = pl.DataFrame(
+        {
+            "event_day": pl.Series([date(2026, 6, 15), date(1999, 12, 31)], dtype=pl.Date),
+            "event_time": pl.Series([time(9, 30, 15, 500_000), time(23, 59, 59)], dtype=pl.Time),
+            "naive_ts": pl.Series(
+                [datetime(2026, 6, 15, 9, 30, 15), datetime(2000, 1, 1, 0, 0, 0)],
+                dtype=pl.Datetime("us"),
+            ),
+            "client_ip": ["10.0.0.1", "192.168.1.42"],
+        }
+    )
+    copied = await pg_db.copy_from_arrow(TemporalLog, df)
+    assert copied == 2
+
+    rows = await pg_db.all(pg.select(TemporalLog).order_by(TemporalLog.temporal_log_id.asc()))
+    assert [r.event_day for r in rows] == [date(2026, 6, 15), date(1999, 12, 31)]
+    assert [r.event_time for r in rows] == [time(9, 30, 15, 500_000), time(23, 59, 59)]
+    assert [r.naive_ts for r in rows] == [
+        datetime(2026, 6, 15, 9, 30, 15),
+        datetime(2000, 1, 1, 0, 0, 0),
+    ]
+    assert [str(r.client_ip) for r in rows] == ["10.0.0.1", "192.168.1.42"]

@@ -15,7 +15,6 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._plan import (
     AddForeignKey,
-    AddPrimaryKey,
     AddUnique,
     DropConstraint,
     MigrationOp,
@@ -611,8 +610,7 @@ def build_adoption_ops(
 
     projected = apply_ops(live_managed, rename_ops)
 
-    # Plan PK changes (demote composite/natural PK or add surrogate PK) before standard diff.
-    pk_ops: list[MigrationOp] = []
+    # Track demoted PKs for FK re-binding; `diff_snapshots` emits DropConstraint(pk)+AddPrimaryKey.
     demoted_pk_targets: dict[str, tuple[str, ...]] = {}
     proj_tables = dict(projected.tables)
     for src, tm in sorted(adoption.tables.items()):
@@ -622,26 +620,10 @@ def build_adoption_ops(
         des_t = desired.tables[tm.target]
         cur_pk_cols = cur_t.pk_columns()
         des_pk_cols = des_t.pk_columns()
-        if cur_pk_cols != des_pk_cols:
-            if cur_pk_cols:
-                pk_name = cur_t.primary_key_name or clamp_pg_ident(f"{src}_pkey")
-                pk_ops.append(DropConstraint(table=tm.target, name=pk_name, constraint_kind="pk"))
-                demoted_pk_targets[tm.target] = cur_pk_cols
-                cur_t = replace(
-                    cur_t,
-                    primary_key_columns=(),
-                    primary_key_name=None,
-                    columns=tuple(replace(c, primary_key=False) for c in cur_t.columns),
-                )
-            if des_pk_cols:  # pragma: no branch - assimilated targets always declare a PK
-                pk_ops.append(
-                    AddPrimaryKey(
-                        table=tm.target,
-                        name=clamp_pg_ident(f"{tm.target}_pkey"),
-                        columns=des_pk_cols,
-                    )
-                )
-                proj_tables[tm.target] = cur_t
+        if cur_pk_cols != des_pk_cols and cur_pk_cols:
+            pk_name = cur_t.primary_key_name or clamp_pg_ident(f"{src}_pkey")
+            demoted_pk_targets[tm.target] = cur_pk_cols
+            proj_tables[tm.target] = replace(cur_t, primary_key_name=pk_name)
 
     # Re-bind FKs referencing a demoted PK so PostgreSQL accepts DROP CONSTRAINT <old_pkey> (V3).
     fk_rebind_drops: list[MigrationOp] = []
@@ -689,7 +671,7 @@ def build_adoption_ops(
         and (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns) not in diff_add_fk_keys
     ]
     post_rename = order_ops_by_dependencies(
-        [*fk_rebind_drops, *diff_ops, *pk_ops, *extra_rebind_adds],
+        [*fk_rebind_drops, *diff_ops, *extra_rebind_adds],
         schema=desired.schema,
         current=projected,
     )

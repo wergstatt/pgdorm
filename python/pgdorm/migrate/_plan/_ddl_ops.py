@@ -103,9 +103,10 @@ def ddl_step(
 
 def compile_create_table(op: CreateTable, *, schema: str) -> tuple[MigrationStep, ...]:
     tbl = op.table
+    eff_schema = tbl.schema or schema
     defer = frozenset(op.defer_fks)
     table_ddl = RustCompiledDdl.create_table(
-        schema,
+        eff_schema,
         tbl.name,
         [col_spec(c) for c in tbl.columns],
         list(tbl.pk_columns()),
@@ -126,7 +127,7 @@ def compile_create_table(op: CreateTable, *, schema: str) -> tuple[MigrationStep
         table_ddl,
         *(
             RustCompiledDdl.create_index(
-                schema,
+                eff_schema,
                 tbl.name,
                 idx.name,
                 list(idx.columns),

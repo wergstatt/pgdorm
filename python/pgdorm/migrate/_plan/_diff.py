@@ -10,6 +10,7 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
+    clamp_pg_ident,
     normalize_sql_expr,
 )
 from pgdorm.migrate._plan._ops import (
@@ -17,6 +18,7 @@ from pgdorm.migrate._plan._ops import (
     AddColumn,
     AddColumnIdentity,
     AddForeignKey,
+    AddPrimaryKey,
     AddTemporalConstraint,
     AddUnique,
     AlterColumnExpression,
@@ -264,9 +266,25 @@ def _diff_table_constraints(
     *,
     schema: str,
     canon_des: TableSnapshot | None = None,
+    is_part: bool = False,
 ) -> list[MigrationOp]:
     ops: list[MigrationOp] = []
     preserved = frozenset(des.preserved_constraints)
+    has_temporal_pk = any(tc.is_primary_key for tc in cur.temporal_constraints) or any(
+        tc.is_primary_key for tc in des.temporal_constraints
+    )
+    if not has_temporal_pk:
+        cur_pk = cur.pk_columns()
+        des_pk = des.pk_columns()
+        if cur_pk != des_pk:
+            if cur_pk:
+                pk_name = cur.primary_key_name or clamp_pg_ident(f"{tname}_pkey")
+                if pk_name not in preserved:
+                    ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind="pk"))
+            if des_pk:
+                new_pk_name = des.primary_key_name or clamp_pg_ident(f"{tname}_pkey")
+                ops.append(AddPrimaryKey(table=tname, name=new_pk_name, columns=des_pk))
+
     cur_fk_by_sig = {_fk_sig(f, schema): f for f in cur.foreign_keys}
     des_fk_by_sig = {_fk_sig(f, schema): f for f in des.foreign_keys}
     for fk_sig, fk in cur_fk_by_sig.items():
@@ -286,7 +304,7 @@ def _diff_table_constraints(
             ops.append(DropConstraint(table=tname, name=uq.name, constraint_kind="unique"))
     for uq_sig, uq in des_uq_by_sig.items():
         if uq_sig not in cur_uq_by_sig:
-            ops.append(AddUnique(table=tname, unique=uq))
+            ops.append(AddUnique(table=tname, unique=uq, transactional_only=is_part))
 
     # Match CHECKs by name first so expression edits with a stable name (including STI
     # auto-generated `chk_<table>_<disc>_variants`) always emit DropConstraint + AddCheck (F5).
@@ -393,7 +411,11 @@ def _diff_existing_table(
             cur_valid_indexes.append(idx)
 
     ops.extend(_diff_table_columns(tname, cur, des, canon_des=canon_des))
-    ops.extend(_diff_table_constraints(tname, cur, des, schema=schema, canon_des=canon_des))
+    ops.extend(
+        _diff_table_constraints(
+            tname, cur, des, schema=schema, canon_des=canon_des, is_part=is_part
+        )
+    )
     dropped_col_names = {c.name for c in cur.columns if c.name not in des_cols}
     ops.extend(
         _diff_table_indexes(
