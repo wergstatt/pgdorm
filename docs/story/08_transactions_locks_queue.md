@@ -11,7 +11,7 @@
 <!-- dorm:comic scene=closet -->
 > *Week 2, Sunday 03:00. Three sleepy housekeepers stare at the same clipboard.*
 >
-> **👩‍💻 Maya (worried):** If Bruno and Sofia both ask for the next unclaimed task at the same second, they both grab Room 101!
+> **👩‍💻 Maya (worried):** If Oskar and Sofia both ask for the next unclaimed task at the same second, they both grab Room 101!
 >
 > **🐼 Panda (smug):** Just spin up a message broker cluster! And a separate cache for distributed locks! And a cron job to keep them in sync with PostgreSQL!
 >
@@ -156,13 +156,13 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
     # Two keepers hold open transactions simultaneously: keeper B skips keeper A's locked row.
     async with pool.transaction() as tx_a, pool.transaction() as tx_b:
         claimed_a = await claim_next_task(tx_a, "maya")
-        claimed_b = await claim_next_task(tx_b, "bruno")
+        claimed_b = await claim_next_task(tx_b, "oskar")
         claimed_c = await claim_next_task(tx_b, "sofia")
         assert claimed_a is not None and claimed_b is not None
         print(f"maya claimed: {claimed_a.summary}")
         # => maya claimed: Sweep peanut shells in 101
-        print(f"bruno skipped locked row and claimed: {claimed_b.summary}")
-        # => bruno skipped locked row and claimed: Refill mud tub in 104
+        print(f"oskar skipped locked row and claimed: {claimed_b.summary}")
+        # => oskar skipped locked row and claimed: Refill mud tub in 104
         print(f"sofia saw remaining unclaimed task: {claimed_c}")
 ```
 <!-- /dorm:code -->
@@ -170,7 +170,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
 **What just happened**
 
 - `tx.notify(channel, payload)` is **transactional**: PostgreSQL only delivers the notification if `tx` commits. Notice the second transaction raises `RuntimeError("cancelled")`, so `"ghost:never-sent"` vanishes completely — your workers never wake up for phantom jobs!
-- When `tx_a` (Maya) claims task #1, PostgreSQL locks that row until `tx_a` commits. While `tx_a` is still open, `tx_b` (Bruno) runs the exact same query with `.for_update(skip_locked=True)` — PostgreSQL skips the locked row and immediately hands Bruno task #2 with zero waiting.
+- When `tx_a` (Maya) claims task #1, PostgreSQL locks that row until `tx_a` commits. While `tx_a` is still open, `tx_b` (Oskar) runs the exact same query with `.for_update(skip_locked=True)` — PostgreSQL skips the locked row and immediately hands Oskar task #2 with zero waiting.
 - When Sofia asks next, no unlocked rows remain, so `claim_next_task` returns `None`.
 
 > [!TIP]

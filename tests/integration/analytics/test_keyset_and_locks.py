@@ -19,7 +19,7 @@ async def test_keyset_pagination_preserves_order_and_ties(dorm_seeded: DormSeede
     )
     assert len(page2) == 3
     all_names = [g.first_name for g in (*page1, *page2)]
-    assert all_names == ["Ada", "Babar", "Jumbo", "Dumbo", "Pip", "Manny"]
+    assert all_names == ["Ada", "Babar", "Jumbo", "Dumbo", "Pip", "Bram"]
 
 
 async def test_row_locks_skip_locked_and_lock_modes(dorm_db: TestDB) -> None:

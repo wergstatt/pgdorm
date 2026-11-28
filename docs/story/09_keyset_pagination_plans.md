@@ -94,7 +94,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
         .limit(2)
     )
     print("page 3:", [g.full_name for g in page3])
-    # => page 3: ['Dumbo Kinabatangan', 'Manny Pleistocene']
+    # => page 3: ['Dumbo Kinabatangan', 'Bram Pleistocene']
 
     plan = await pool.explain(page2_q, disable_seqscan=True)
     plan.assert_uses_index("idx_guest_directory")

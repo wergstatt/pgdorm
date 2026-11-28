@@ -186,6 +186,13 @@ PAGES: tuple[Page, ...] = (
         section="The Story",
     ),
     Page(
+        path="story/cast.md",
+        title="Cast of Characters",
+        nav="Cast",
+        kind="ref",
+        section="The Story",
+    ),
+    Page(
         path="story/00_prologue.md",
         title="Prologue — Night Shift Begins",
         nav="Prologue",
@@ -819,13 +826,6 @@ PAGES: tuple[Page, ...] = (
         kind="ref",
         section="Assimilation",
         group="Real-World Benchmark Schemas",
-    ),
-    Page(
-        path="story/cast.md",
-        title="Cast of Characters",
-        nav="Cast",
-        kind="ref",
-        section="Reference",
     ),
     Page(
         path="story/schema_reference.md",

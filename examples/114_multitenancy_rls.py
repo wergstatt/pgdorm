@@ -59,7 +59,7 @@ async def exercise_tenant_isolation(pool: pg.Pool) -> None:
     async with pool.transaction(local_settings={"role": RLS_ROLE, "app.dorm_code": "OPO"}) as tx:
         await tx.execute(
             pg.insert(DeskNote).values(
-                DeskNote(dorm_code="OPO", room_number="201", message="Warm mud bath for Manny")
+                DeskNote(dorm_code="OPO", room_number="201", message="Warm mud bath for Bram")
             )
         )
 
@@ -78,7 +78,7 @@ async def exercise_tenant_isolation(pool: pg.Pool) -> None:
     ) as tx_opo:
         opo_notes = await tx_opo.all(pg.select(DeskNote))
     print("Porto sees:", [(n.dorm_code, n.message) for n in opo_notes])
-    # => Porto sees: [('OPO', 'Warm mud bath for Manny')]
+    # => Porto sees: [('OPO', 'Warm mud bath for Bram')]
 
     # Cross-tenant write attempt is blocked by PostgreSQL RLS WITH CHECK (SQLSTATE 42501).
     try:

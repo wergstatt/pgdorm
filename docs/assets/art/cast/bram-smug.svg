@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Manny (smug)">
-<defs><clipPath id="manny-smug-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bram (smug)">
+<defs><clipPath id="bram-smug-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
 <circle cx="64" cy="64" r="60" fill="#dcefff"/>
-<g clip-path="url(#manny-smug-clip)">
+<g clip-path="url(#bram-smug-clip)">
 <path d="M22 70 C18 40 40 18 64 18 C88 18 110 40 106 70 C110 90 96 104 64 104 C32 104 18 90 22 70 Z"
       fill="#7b4a2e" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M34 34 L40 24 L46 32 L54 20 L60 30 L68 18 L74 30 L82 20 L88 32 L94 26 L96 40"

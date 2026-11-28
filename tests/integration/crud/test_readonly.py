@@ -25,7 +25,7 @@ async def test_readonly_pool_and_transaction_capabilities(
     stmt = pg.select(Guest).order_by(Guest.guest_id.asc()).tag("ro.list_guests")
     async with ro.trace() as tr:
         rows = await ro.all(stmt)
-    assert [r.first_name for r in rows] == ["Jumbo", "Pip", "Manny", "Koko"]
+    assert [r.first_name for r in rows] == ["Jumbo", "Pip", "Bram", "Koko"]
     assert tr.rtts == 1
 
     # ReadPool supports json(), json_one(), arrow(), one_or_none(), explain(), and non-closing exit.

@@ -298,5 +298,5 @@ class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
 
 | Previous | Next |
 | :--- | ---: |
-| [← Cast](cast.md) | [Glossary →](../guide/glossary.md) |
+| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [Glossary →](../guide/glossary.md) |
 <!-- /dorm:nav -->

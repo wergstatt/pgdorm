@@ -33,7 +33,7 @@ In this chapter, Maya wires up a complete **ETL + analytical extract + Parquet a
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Glue PostgreSQL, DuckDB, and Polars together with CSV files and `pandas.read_csv`. Every hop converts numbers to text and back, silently drops `Decimal(10, 2)` precision into floats, mangles PostgreSQL arrays (`{a,b}`), and burns disk I/O writing temporary files nobody wants.
+> Glue PostgreSQL, DuckDB, and Polars together with temporary CSV dumps and a hand-rolled parser script. Every hop converts numbers to text and back, silently drops `Decimal(10, 2)` precision into floats, mangles PostgreSQL arrays (`{a,b}`), and burns disk I/O writing temporary files nobody wants.
 
 ## 1. Architecture: zero-CSV ETL & Reverse ETL over Arrow
 

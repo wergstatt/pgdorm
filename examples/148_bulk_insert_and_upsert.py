@@ -71,8 +71,8 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                 country="CG",
             ),
             Guest(
-                email="manny@tundra.org",
-                first_name="Manny",
+                email="bram@tundra.org",
+                first_name="Bram",
                 last_name="Pleistocene",
                 species=Species.MAMMOTH,
                 country="IS",
@@ -87,13 +87,13 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     # = ANY($1) keeps lookup SQL shape constant regardless of list length.
     herd_lookup = (
         pg.select(Guest)
-        .where(Guest.email.in_any(["jumbo@savanna.org", "manny@tundra.org"]))
+        .where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
         .order_by(Guest.first_name.asc())
     )
     compiled_lookup = pool.compile(herd_lookup)
     guests = await pool.all(herd_lookup)
     print(f"matched {[g.first_name for g in guests]} via ANY={'ANY($1)' in compiled_lookup.sql}")
-    # => matched ['Jumbo', 'Manny'] via ANY=True
+    # => matched ['Bram', 'Jumbo'] via ANY=True
 
     # Travel agency sends refreshed profiles: known guests update name/phone, new guests insert.
     synced = await pool.all(

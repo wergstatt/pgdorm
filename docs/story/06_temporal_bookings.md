@@ -13,7 +13,7 @@
 >
 > **🐘 Jumbo (worried):** I booked the penthouse from July 10 to July 13.
 >
-> **🦣 Manny (happy):** And I booked July 12 to July 14! That's only one night of overlap — I'll take the top bunk!
+> **🦣 Bram (happy):** And I booked July 12 to July 14! That's only one night of overlap — I'll take the top bunk!
 >
 > **👩‍💻 Maya (worried):** There IS no top bunk! How did both bookings pass our availability check?
 
@@ -74,7 +74,7 @@ class Rate(pg.Table):
 async def guard_room_assignments(
     pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
-    jumbo, pip, manny = guests
+    jumbo, pip, bram = guests
     # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
     july_10_to_13 = pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
     july_13_to_16 = pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
@@ -98,7 +98,7 @@ async def guard_room_assignments(
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=manny.guest_id,
+                    primary_guest_id=bram.guest_id,
                     stay=july_12_to_14,
                     reference_code="TMP-003",
                 ),
@@ -120,7 +120,7 @@ async def guard_room_assignments(
     print(f"room {penthouse.number} booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)")
     # => room 304 booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)
 
-    # Manny tries to book [Jul 12, Jul 14) on the same room — rejected by PG 18 WITHOUT OVERLAPS.
+    # Bram tries to book [Jul 12, Jul 14) on the same room — rejected by PG 18 WITHOUT OVERLAPS.
     try:
         await pool.execute(
             pg.insert(RoomAssignment).values(
@@ -159,7 +159,7 @@ async def guard_room_assignments(
 **What just happened**
 
 - `pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))` defaults to half-open `[lower, upper)` bounds, the exact mathematical match for hotel nights: Jumbo checks out on July 13 morning, Pip checks in on July 13 afternoon, and `[10, 13)` does **not** overlap `[13, 16)`.
-- When Manny tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01` on `room_assignment_pkey`, which pgdorm surfaces as `pg.ExclusionViolationError`. No Python lock, no race window.
+- When Bram tries `[Jul 12, Jul 14)`, PostgreSQL rejects the `INSERT` with SQLSTATE `23P01` on `room_assignment_pkey`, which pgdorm surfaces as `pg.ExclusionViolationError`. No Python lock, no race window.
 - Searching for conflicting stays uses `RoomAssignment.stay.overlaps(...)` (`&&`), and `pool.explain(..., disable_seqscan=True)` proves the query hits the very same GiST index backing the temporal primary key.
 
 ## 2. Non-overlapping seasonal rates
@@ -334,7 +334,7 @@ VALUES ($1, $2, $3, $4);
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"Guests are paying by card, bank transfer AND peanut vouchers. Also, Manny broke a bunk ladder and Room 101 needs bamboo pillows. Track payments AND chores — NO magic string types!"*
+> *"Guests are paying by card, bank transfer AND peanut vouchers. Also, Bram broke a bunk ladder and Room 101 needs bamboo pillows. Track payments AND chores — NO magic string types!"*
 
 <!-- dorm:nav -->
 ---

@@ -126,7 +126,7 @@ TEMPLATES: dict[str, tuple[str, str, Face]] = {
 """,
         Face(eyes=((52, 52), (76, 52)), mouth=None, eye_r=3.4, brow_dy=9),
     ),
-    "manny": (
+    "bram": (
         "#dcefff",
         f"""
 <path d="M22 70 C18 40 40 18 64 18 C88 18 110 40 106 70 C110 90 96 104 64 104 C32 104 18 90 22 70 Z"

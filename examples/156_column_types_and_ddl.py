@@ -30,12 +30,12 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 
     # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL 18 fills
     # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
-    manny = await pool.one(
+    bram = await pool.one(
         pg.insert(Guest)
         .values(
             Guest(
-                email="  Manny.Tundra@Pleistocene.ORG ",
-                first_name="Manny",
+                email="  Bram.Tundra@Pleistocene.ORG ",
+                first_name="Bram",
                 last_name="Pleistocene",
                 species=Species.MAMMOTH,
                 birth_date=date(1998, 12, 1),
@@ -49,19 +49,17 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
         )
         .returning(Guest)
     )
-    print(f"guest {manny.full_name}: email={manny.email} badge={manny.public_id}")
-    # => guest Manny Pleistocene: email=manny.tundra@pleistocene.org badge=<UUIDv7>
+    print(f"guest {bram.full_name}: email={bram.email} badge={bram.public_id}")
+    # => guest Bram Pleistocene: email=bram.tundra@pleistocene.org badge=<UUIDv7>
     print(
-        f"prefs: reinforced={manny.preferences.reinforced_floor}, "
-        f"pillow={manny.preferences.pillow}, dietary={manny.preferences.dietary}"
+        f"prefs: reinforced={bram.preferences.reinforced_floor}, "
+        f"pillow={bram.preferences.pillow}, dietary={bram.preferences.dietary}"
     )
     # => prefs: reinforced=True, pillow=glacier-foam, dietary=('hay', 'apples')
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
-    looked_up = await pool.one(
-        pg.select(Guest).where(Guest.email == "MANNY.TUNDRA@PLEISTOCENE.ORG")
-    )
-    print(f"case-insensitive email hit: {looked_up.guest_id == manny.guest_id}")
+    looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
+    print(f"case-insensitive email hit: {looked_up.guest_id == bram.guest_id}")
     # => case-insensitive email hit: True
 
 

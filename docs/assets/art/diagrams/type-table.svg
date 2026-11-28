@@ -32,7 +32,7 @@
 <rect x="306" y="184" width="158" height="24" rx="6" class="d-pbox"/><text x="318" y="201" class="d-m" text-anchor="start">4  mammoth</text>
 <rect x="530" y="56" width="190" height="170" rx="10" class="d-box"/><text x="546" y="82" class="d-s" text-anchor="start">guest</text>
 <text x="546" y="112" class="d-m" text-anchor="start">guest_id  1</text>
-<text x="546" y="138" class="d-m" text-anchor="start">first_name  Manny</text>
+<text x="546" y="138" class="d-m" text-anchor="start">first_name  Bram</text>
 <text x="546" y="164" class="d-m" text-anchor="start">species  4 → FK</text>
 <path d="M244 140 L286 140" class="d-arrow d-sprim" marker-end="url(#type-table-a)"/>
 <path d="M526 166 L484 196" class="d-arrow d-sok" marker-end="url(#type-table-a)"/>

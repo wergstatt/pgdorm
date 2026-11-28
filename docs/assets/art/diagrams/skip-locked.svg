@@ -25,7 +25,7 @@
 <rect x="40" y="96" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="114.5" class="d-tw" text-anchor="middle">Maya</text>
 <path d="M156 110 L292 110" class="d-arrow d-sok" marker-end="url(#skip-locked-a)"/>
 <text x="500" y="114" class="d-s" text-anchor="start">locks #1</text>
-<rect x="40" y="154" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="172.5" class="d-tw" text-anchor="middle">Bruno</text>
+<rect x="40" y="154" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="172.5" class="d-tw" text-anchor="middle">Oskar</text>
 <path d="M156 168 L292 168" class="d-arrow d-sok" marker-end="url(#skip-locked-a)"/>
 <text x="500" y="172" class="d-s" text-anchor="start">skips #1, takes #2</text>
 <rect x="40" y="212" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="230.5" class="d-tw" text-anchor="middle">Sofia</text>

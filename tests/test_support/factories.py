@@ -126,8 +126,8 @@ async def seed_lisbon(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[Guest]
                     preferences=StayPreferences(pillow="bamboo"),
                 ),
                 Guest(
-                    email="manny@tundra.org",
-                    first_name="Manny",
+                    email="bram@tundra.org",
+                    first_name="Bram",
                     last_name="Pleistocene",
                     species=Species.MAMMOTH,
                     country="IS",
@@ -275,8 +275,8 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                     preferences=StayPreferences(pillow="bamboo"),
                 ),
                 Guest(
-                    email="manny@tundra.org",
-                    first_name="Manny",
+                    email="bram@tundra.org",
+                    first_name="Bram",
                     last_name="Pleistocene",
                     species=Species.MAMMOTH,
                     country="IS",
@@ -286,7 +286,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                 ),
             ]
         )
-        ada, babar, jumbo, dumbo, pip, manny = guests
+        ada, babar, jumbo, dumbo, pip, bram = guests
 
         bookings = await tx.insert_many(
             [
@@ -300,7 +300,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
                 ),
                 Booking(
                     dormitory_id=lis.dormitory_id,
-                    primary_guest_id=manny.guest_id,
+                    primary_guest_id=bram.guest_id,
                     status=BookingStatus.CONFIRMED,
                     channel=BookingChannel.HERD_OTA,
                     stay=pg.Range(lower=date(2026, 5, 2), upper=date(2026, 5, 6)),
@@ -322,7 +322,7 @@ async def seed_full_dorm(pool: pg.Pool) -> DormSeed:
             [
                 BookingGuest(booking_id=b_lis1.booking_id, guest_id=jumbo.guest_id),
                 BookingGuest(booking_id=b_lis1.booking_id, guest_id=pip.guest_id),
-                BookingGuest(booking_id=b_lis2.booking_id, guest_id=manny.guest_id),
+                BookingGuest(booking_id=b_lis2.booking_id, guest_id=bram.guest_id),
                 BookingGuest(booking_id=b_lis2.booking_id, guest_id=dumbo.guest_id),
                 BookingGuest(booking_id=b_opo1.booking_id, guest_id=ada.guest_id),
                 BookingGuest(booking_id=b_opo1.booking_id, guest_id=babar.guest_id),

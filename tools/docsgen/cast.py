@@ -40,13 +40,13 @@ CAST: tuple[Character, ...] = (
         aliases=("Jumbo Kalahari",),
     ),
     Character(
-        key="manny",
-        name="Manny",
+        key="bram",
+        name="Bram",
         emoji="🦣",
-        role="Manny Pleistocene, an eight-ton woolly mammoth who always wants the top bunk",
+        role="Bram Pleistocene, an eight-ton woolly mammoth who always wants the top bunk",
         represents="Edge cases and heavy data",
         voice="Enthusiastic, enormous, convinced every rule has an exception for mammoths.",
-        aliases=("Manny Pleistocene",),
+        aliases=("Bram Pleistocene",),
     ),
     Character(
         key="pip",

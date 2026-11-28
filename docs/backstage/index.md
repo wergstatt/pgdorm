@@ -3,7 +3,7 @@
 Most technical tutorials rot within three months: an API gets renamed, a SQL output changes, or an example stops compiling, and nobody notices until a reader files an issue. **The Elephant Dormitory** is built so that drift is a build error.
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **946** SQL statements captured live from PostgreSQL
+**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 ## Single source of truth
@@ -19,10 +19,18 @@ Every chapter in this book is assembled from four checked-in artifacts that stay
 
 When you read a chapter on GitLab, it's plain, clean Markdown (comics read as script blockquotes, callouts use native `[!TIP]` / `[!WARNING]` alerts, wire transcripts are `<details>` blocks). When MkDocs builds the site, `tools/docsgen/mkdocs_hooks.py` upgrades those exact same sources without duplicating a word:
 
-- `<!-- dorm:comic scene=... -->` + blockquote → illustrated multi-panel comic strips with character avatars (`tools/docsgen/art.py`) and scene backdrops.
+- `<!-- dorm:comic scene=... -->` + blockquote → illustrated multi-panel comic strips with character avatars generated from code in `tools/docsgen/art.py` (four expressions: `neutral`, `happy`, `worried`, `smug`) and scene backdrops.
 - `> [!WARNING]` / `> [!TIP]` starting with a cast emoji (`🐼`, `🦀`, `📝`, `💡`, `📋`, `🧪`) → branded Material admonitions (with Ferris' basement collapsible by default).
 - `# =>` output lines inside Python fences → highlighted green with a `✓ outputs verified on PostgreSQL` editor badge.
 - `docs/assets/art/diagrams/*.svg` → inlined into HTML so dark mode ("the night shift") re-skins every diagram through CSS custom properties.
+
+## Voice & cast gradient
+
+To keep the book approachable for humans without costing tokens or clarity for coding agents and reference readers, the cast fades strictly by section:
+
+- **The Story (`docs/story/`):** Full cast, comics, and branded callouts.
+- **Guides (`docs/guide/`):** Light tone — Maya tips only, no comic strips.
+- **Benchmarks, Assimilation & Reference (`docs/benchmarks/`, `docs/assimilation/`, `schema_reference.md`, `glossary.md`):** Literal technical prose, with at most an optional topic-titled `🦀 Ferris' basement: <topic>` deep dive.
 
 ## Common commands for contributors
 
