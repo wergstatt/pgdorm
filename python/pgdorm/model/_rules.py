@@ -48,6 +48,8 @@ class SchemaTableCls(Protocol):
     __pg_columns__: dict[str, ColBase]
     __pg_column_order__: tuple[str, ...]
     __pg_own_columns__: tuple[str, ...]
+    __pg_pk_order__: tuple[str, ...]
+    __pg_preserved_constraints__: tuple[str, ...]
     __pg_resolved_fks__: tuple[ResolvedForeignKey, ...]
     __pg_resolved_uniques__: tuple[ResolvedUnique, ...]
     __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
@@ -78,6 +80,7 @@ def validate_table_naming(
     is_type_table: bool,
     temp_mode: Literal["delete_rows", "drop"] | None,
     read_only: bool,
+    strict_naming: bool = True,
 ) -> None:
     if read_only or temp_mode is not None:
         return
@@ -89,7 +92,7 @@ def validate_table_naming(
             f"TypeTable {cls_name!r} ({table_name!r}) must end with `Type` "
             f"(e.g. `{cls_name}Type` -> `{table_name}_type`) to stay disjoint from entity tables."
         )
-    if not is_type_table and ends_with_type:
+    if not is_type_table and strict_naming and ends_with_type:
         raise SchemaLintError(
             f"Non-TypeTable {cls_name!r} ({table_name!r}) cannot end with `Type`/`_type`; "
             "subclass `pg.TypeTable` for enum-backed lookup tables or rename the entity table."
@@ -337,12 +340,16 @@ def resolve_constraints(
     for chk in cls.__pg_resolved_checks__:
         _register_constraint_name(chk.name)
 
+    explicit_pk_order: list[str] = []
     raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
     for constraint in raw_constraints:
         match constraint:
             case PrimaryKey(col_refs=refs):
                 for ref in refs:
-                    columns[_resolve_ref(ref)].primary_key = True
+                    cname = _resolve_ref(ref)
+                    columns[cname].primary_key = True
+                    if cname not in explicit_pk_order:
+                        explicit_pk_order.append(cname)
             case Unique(name=uq_name, col_refs=refs):
                 _register_constraint_name(uq_name)
                 resolved_uniques.append(
@@ -433,6 +440,11 @@ def resolve_constraints(
                 )
             case _:
                 raise TypeError(f"Unsupported constraint: {constraint!r}")
+    cls.__pg_pk_order__ = (
+        tuple(explicit_pk_order)
+        if explicit_pk_order
+        else tuple(n for n in order if columns[n].primary_key)
+    )
     cls.__pg_resolved_fks__ = tuple(resolved_fks)
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_indexes__ = tuple(resolved_indexes)

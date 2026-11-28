@@ -1,0 +1,15 @@
+title = "Derived from TPC-C (Order-Entry OLTP)"
+licence = "Derived from public TPC-C specification (not a TPC kit)"
+expect_migratable = true
+expect_tables = [
+    "warehouse",
+    "district",
+    "customer",
+    "history",
+    "orders",
+    "new_order",
+    "item",
+    "stock",
+    "order_line",
+]
+test_assimilate = true

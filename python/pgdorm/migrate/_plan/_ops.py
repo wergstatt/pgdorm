@@ -158,6 +158,7 @@ class AddUnique:
     op_kind: ClassVar[str] = "add_unique"
     table: str
     unique: UniqueSnapshot
+    transactional_only: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -181,6 +182,7 @@ class DropConstraint:
     op_kind: ClassVar[str] = "drop_constraint"
     table: str
     name: str
+    constraint_kind: Literal["fk", "pk", "unique", "check", "temporal", "unknown"] = "unknown"
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

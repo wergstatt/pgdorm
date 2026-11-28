@@ -1,0 +1,5 @@
+title = "pgbench (PostgreSQL TPC-B-like)"
+licence = "PostgreSQL License"
+expect_migratable = true
+expect_tables = ["pgbench_branches", "pgbench_tellers", "pgbench_accounts", "pgbench_history"]
+test_assimilate = true

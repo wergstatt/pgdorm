@@ -199,10 +199,19 @@ _TYPE_ALIASES: dict[str, str] = {
     "json": "json",
     "jsonb": "jsonb",
     "date": "date",
+    "time": "time without time zone",
+    "time without time zone": "time without time zone",
+    "timetz": "time with time zone",
+    "time with time zone": "time with time zone",
     "timestamptz": "timestamp with time zone",
     "timestamp with time zone": "timestamp with time zone",
     "timestamp": "timestamp without time zone",
     "timestamp without time zone": "timestamp without time zone",
+    "bpchar": "character",
+    "char": "character",
+    "character": "character",
+    "varchar": "character varying",
+    "character varying": "character varying",
     "int4range": "int4range",
     "int8range": "int8range",
     "numrange": "numrange",
@@ -213,7 +222,12 @@ _TYPE_ALIASES: dict[str, str] = {
 }
 
 _VARCHAR_RE = re.compile(r"^(?:character varying|varchar)\s*\((\d+)\)$", re.IGNORECASE)
+_CHAR_RE = re.compile(r"^(?:character|char|bpchar)\s*\((\d+)\)$", re.IGNORECASE)
 _NUMERIC_RE = re.compile(r"^(?:numeric|decimal)\s*\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\)$", re.IGNORECASE)
+_TIMESTAMP_PREC_RE = re.compile(
+    r"^(timestamp|time)(tz)?\s*\(\s*(\d+)\s*\)(?:\s+(with|without)\s+time\s+zone)?$",
+    re.IGNORECASE,
+)
 _ARRAY_RE = re.compile(r"^(.+)\[\]$")
 _CAST_SUFFIX_RE = re.compile(
     r"::(?:text|character varying(?:\(\d+\))?|varchar(?:\(\d+\))?|integer|bigint|smallint"
@@ -225,9 +239,25 @@ _CAST_SUFFIX_RE = re.compile(
 _SIMPLE_QUOTED_IDENT_RE = re.compile(r'"([a-z_][a-z0-9_]*)"')
 
 
+def _lowercase_outside_quotes(raw: str) -> str:
+    if '"' not in raw:
+        return raw.lower()
+    out: list[str] = []
+    in_quotes = False
+    for ch in raw:
+        if ch == '"':
+            in_quotes = not in_quotes
+            out.append(ch)
+        elif in_quotes:
+            out.append(ch)
+        else:
+            out.append(ch.lower())
+    return "".join(out)
+
+
 def normalize_pg_type(raw: str) -> str:
     """Normalize PostgreSQL type aliases into the canonical `format_type()` spelling."""
-    s = " ".join(raw.strip().lower().split())
+    s = " ".join(_lowercase_outside_quotes(raw.strip()).split())
     if s.startswith("custom:"):
         s = s.removeprefix("custom:").strip()
     if m := _ARRAY_RE.match(s):
@@ -236,10 +266,19 @@ def normalize_pg_type(raw: str) -> str:
         return _TYPE_ALIASES[s]
     if m := _VARCHAR_RE.match(s):
         return f"character varying({m.group(1)})"
+    if m := _CHAR_RE.match(s):
+        return f"character({m.group(1)})"
     if m := _NUMERIC_RE.match(s):
-        if m.group(2) is not None:
-            return f"numeric({m.group(1)},{m.group(2)})"
-        return f"numeric({m.group(1)})"
+        scale = m.group(2) if m.group(2) is not None else "0"
+        return f"numeric({m.group(1)},{scale})"
+    if m := _TIMESTAMP_PREC_RE.match(s):
+        base = m.group(1).lower()
+        tz_flag = m.group(2)
+        prec = m.group(3)
+        tz_clause = m.group(4)
+        with_tz = bool(tz_flag) or (tz_clause is not None and tz_clause.lower() == "with")
+        suffix = "with time zone" if with_tz else "without time zone"
+        return f"{base}({prec}) {suffix}"
     return s
 
 
@@ -457,14 +496,21 @@ class PartitionSnapshot:
 class TableSnapshot:
     name: str
     columns: tuple[ColumnSnapshot, ...]
+    primary_key_columns: tuple[str, ...] = ()
+    primary_key_name: str | None = None
     foreign_keys: tuple[FkSnapshot, ...] = ()
     unique_constraints: tuple[UniqueSnapshot, ...] = ()
     checks: tuple[CheckSnapshot, ...] = ()
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
     unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
+    preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionSnapshot | None = None
     type_seeds: tuple[tuple[str, str], ...] = ()
+
+    def pk_columns(self) -> tuple[str, ...]:
+        """Return primary key columns in index key order (fallback to column declaration order)."""
+        return self.primary_key_columns or tuple(c.name for c in self.columns if c.primary_key)
 
     def column_map(self) -> dict[str, ColumnSnapshot]:
         return {c.name: c for c in self.columns}
@@ -483,15 +529,27 @@ class TableSnapshot:
         raw_idxs = _as_mapping_seq(data.get("indexes", ()), "indexes")
         raw_unmanaged = _as_mapping_seq(data.get("unmanaged_indexes", ()), "unmanaged_indexes")
         seeds = _as_str_pairs(data.get("type_seeds", ()), "type_seeds")
+        cols = tuple(ColumnSnapshot.from_dict(c) for c in raw_cols)
+        raw_pk_cols = data.get("primary_key_columns")
+        pk_cols = (
+            _str_tuple(raw_pk_cols)
+            if raw_pk_cols is not None
+            else tuple(c.name for c in cols if c.primary_key)
+        )
+        raw_preserved = data.get("preserved_constraints")
+        preserved = _str_tuple(raw_preserved) if raw_preserved is not None else ()
         return cls(
             name=str(data["name"]),
-            columns=tuple(ColumnSnapshot.from_dict(c) for c in raw_cols),
+            columns=cols,
+            primary_key_columns=pk_cols,
+            primary_key_name=_opt_str(data.get("primary_key_name")),
             foreign_keys=tuple(FkSnapshot.from_dict(f) for f in raw_fks),
             unique_constraints=tuple(UniqueSnapshot.from_dict(u) for u in raw_uqs),
             checks=tuple(CheckSnapshot.from_dict(c) for c in raw_chks),
             temporal_constraints=tuple(TemporalSnapshot.from_dict(t) for t in raw_tcs),
             indexes=tuple(IndexSnapshot.from_dict(i) for i in raw_idxs),
             unmanaged_indexes=tuple(UnmanagedIndexSnapshot.from_dict(u) for u in raw_unmanaged),
+            preserved_constraints=preserved,
             partition_by=PartitionSnapshot.from_dict(_as_mapping(part_val, "partition_by"))
             if part_val
             else None,

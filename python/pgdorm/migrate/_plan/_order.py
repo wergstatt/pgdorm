@@ -252,7 +252,7 @@ def op_provides(
                                     state="absent",
                                 )
                             )
-                if name.endswith("_pkey"):
+                if name.endswith("_pkey") or tbl.primary_key_name == name:
                     out.add(
                         OperationDependency(
                             kind="pk", schema=schema, table=t, name="", state="absent"
@@ -406,6 +406,13 @@ def op_requires(
                 req.add(
                     OperationDependency(kind="col", schema=schema, table=t, name=c, state="present")
                 )
+        case DropConstraint(table=t, name=name, constraint_kind=kind):
+            if kind == "pk" or name.endswith("_pkey"):
+                req.add(
+                    OperationDependency(
+                        kind="incoming_fk", schema=schema, table=t, name="", state="absent"
+                    )
+                )
         case AddPrimaryKey(table=t, name=pk_name, columns=cols):
             req.add(
                 OperationDependency(kind="table", schema=schema, table=t, name="", state="present")
@@ -470,6 +477,11 @@ def op_requires(
                     table=fk.ref_table,
                     name=_cols_key(fk.ref_columns),
                     state="present",
+                )
+            )
+            req.add(
+                OperationDependency(
+                    kind="pk", schema=rs, table=fk.ref_table, name="", state="absent"
                 )
             )
             for c in fk.columns:

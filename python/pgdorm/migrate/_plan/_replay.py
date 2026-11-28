@@ -125,6 +125,7 @@ def _apply_rename_column(
             replace(
                 tbl,
                 columns=new_cols,
+                primary_key_columns=_rename_in_tuple(tbl.primary_key_columns, old_name, new_name),
                 unique_constraints=new_uqs,
                 temporal_constraints=new_tcs,
                 indexes=new_idxs,

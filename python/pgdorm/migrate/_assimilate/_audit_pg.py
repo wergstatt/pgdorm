@@ -78,7 +78,6 @@ async def introspect_catalog_extras(
                 PgProc.proname,
                 PgProc.prokind,
                 PgProc.prosrc,
-                func("pg_catalog.pg_get_functiondef", PgProc.oid),
             )
             .join(PgNamespace)
             .where(PgNamespace.nspname == schema)
@@ -136,14 +135,9 @@ async def introspect_catalog_extras(
         elif tty_s == "c" and tname_s not in table_names_set and not tname_s.startswith("_"):
             composites.add(tname_s)
 
-    routines = tuple(
-        RoutineInfo(
-            name=str(r[1]),
-            kind=_PROKIND_MAP.get(str(r[2]), "function"),
-            source=str(r[3] or ""),
-            definition=str(r[4]) if (include_definitions and r[4] is not None) else None,
-        )
-        for r in proc_rows
+    # `pg_get_functiondef` raises SQLSTATE 42809 on aggregates (`prokind = 'a'`).
+    def_proc_oids = (
+        [as_int(r[0]) for r in proc_rows if str(r[2]) != "a"] if include_definitions else []
     )
 
     # Wave 2: triggers, views + deps, inheritance, exclusions, FK meta, policies, enums, serials.
@@ -158,6 +152,15 @@ async def introspect_catalog_extras(
     multidim_cols: set[tuple[str, str]] = set()
 
     async with conn.pipeline() as pipe2:
+        h_proc_defs = (
+            pipe2.add(
+                select(PgProc)
+                .columns(PgProc.oid, func("pg_catalog.pg_get_functiondef", PgProc.oid))
+                .where(PgProc.oid.in_any(def_proc_oids))
+            )
+            if def_proc_oids
+            else None
+        )
         h_enums = (
             pipe2.add(
                 select(PgEnum)
@@ -272,6 +275,22 @@ async def introspect_catalog_extras(
             if table_oids
             else None
         )
+
+    proc_def_by_oid: dict[int, str] = {}
+    if h_proc_defs is not None:
+        for poid_r, pdef_r in h_proc_defs.all():
+            if pdef_r is not None:
+                proc_def_by_oid[as_int(poid_r)] = str(pdef_r)
+
+    routines = tuple(
+        RoutineInfo(
+            name=str(r[1]),
+            kind=_PROKIND_MAP.get(str(r[2]), "function"),
+            source=str(r[3] or ""),
+            definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,
+        )
+        for r in proc_rows
+    )
 
     if h_enums is not None:
         for tid_raw, lbl_raw in h_enums.all():

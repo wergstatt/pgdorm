@@ -5,10 +5,13 @@ from dataclasses import dataclass
 
 from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
+    PkStrategy,
+    ScaffoldMode,
     TableMapping,
     is_legacy_uuid_default,
     suggest_adoption_map,
 )
+from pgdorm.migrate._assimilate._audit import _is_fk_covered_in_snapshot
 from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     FkSnapshot,
@@ -57,6 +60,7 @@ _ON_DELETE_MAP: dict[str, str] = {
     "RESTRICT": "restrict",
     "CASCADE": "cascade",
     "SET NULL": "set_null",
+    "SET DEFAULT": "set_default",
 }
 
 
@@ -88,11 +92,21 @@ def _enum_member_name(raw_code: str, used: set[str]) -> str:
     return cand
 
 
-def _map_pg_type(pg_type: str, imports: set[str], warnings: list[str], col_label: str) -> str:
+def _map_pg_type(
+    pg_type: str,
+    imports: set[str],
+    warnings: list[str],
+    col_label: str,
+    *,
+    bind_mode: bool = False,
+) -> str:
     norm = normalize_pg_type(pg_type)
     if norm.endswith("[]"):
-        inner = _map_pg_type(norm[:-2], imports, warnings, col_label)
+        inner = _map_pg_type(norm[:-2], imports, warnings, col_label, bind_mode=bind_mode)
         return f"list[{inner}]"
+    if bind_mode and norm == "character varying":
+        imports.add("from typing import Annotated")
+        return "Annotated[str, pg.CustomType(pg_type='character varying')]"
     if norm in _SCALAR_TYPE_MAP:
         py_ty, req_imports = _SCALAR_TYPE_MAP[norm]
         imports.update(req_imports)
@@ -102,13 +116,12 @@ def _map_pg_type(pg_type: str, imports: set[str], warnings: list[str], col_label
         return f"Annotated[str, pg.MaxLen(length={m.group(1)})]"
     if m := _CHAR_RE.match(norm):
         imports.add("from typing import Annotated")
-        return f"Annotated[str, pg.MaxLen(length={m.group(1)})]"
+        return f"Annotated[str, pg.CustomType(pg_type='character({m.group(1)})')]"
     if m := _NUMERIC_RE.match(norm):
         imports.add("from decimal import Decimal")
         imports.add("from typing import Annotated")
-        if m.group(2) is not None:
-            return f"Annotated[Decimal, pg.Numeric(precision={m.group(1)}, scale={m.group(2)})]"
-        return f"Annotated[Decimal, pg.Numeric(precision={m.group(1)})]"
+        scale = m.group(2) or "0"
+        return f"Annotated[Decimal, pg.Numeric(precision={m.group(1)}, scale={scale})]"
     imports.add("from typing import Annotated")
     warnings.append(
         f"Column {col_label} uses custom/unmapped PostgreSQL type {pg_type!r}; "
@@ -170,12 +183,19 @@ def _project_table(
     demoted_pk_cols: tuple[str, ...] = ()
 
     if mapping.pk_strategy == "add_surrogate":
-        old_pk = tuple(c_map.get(c.name, c.name) for c in tbl.columns if c.primary_key)
-        demoted_pk_cols = old_pk
+        old_pk = tuple(c_map.get(c, c) for c in tbl.pk_columns())
+        part_cols_renamed = (
+            tuple(c_map.get(c, c) for c in tbl.partition_by.columns)
+            if tbl.partition_by is not None
+            else ()
+        )
+        part_col_set = set(part_cols_renamed)
+        demoted_pk_cols = () if part_col_set else old_pk
+        surrogate_name = f"{target_name}_id"
         if mapping.surrogate_pk == "uuidv7":
             cols.append(
                 ColumnSnapshot(
-                    name=f"{target_name}_id",
+                    name=surrogate_name,
                     pg_type="uuid",
                     nullable=False,
                     primary_key=True,
@@ -186,7 +206,7 @@ def _project_table(
         else:
             cols.append(
                 ColumnSnapshot(
-                    name=f"{target_name}_id",
+                    name=surrogate_name,
                     pg_type="bigint",
                     nullable=False,
                     primary_key=True,
@@ -194,18 +214,20 @@ def _project_table(
                 )
             )
         for c in tbl.columns:
+            renamed_c = c_map.get(c.name, c.name)
             cols.append(
                 ColumnSnapshot(
-                    name=c_map.get(c.name, c.name),
+                    name=renamed_c,
                     pg_type=c.pg_type,
                     nullable=c.nullable,
-                    primary_key=False,
+                    primary_key=(renamed_c in part_col_set),
                     identity=c.identity,
                     default_sql=c.default_sql,
                     generated_expr=c.generated_expr,
                     generated_stored=c.generated_stored,
                 )
             )
+        proj_pk_order = (surrogate_name, *(pc for pc in part_cols_renamed if pc != surrogate_name))
     else:
         for c in tbl.columns:
             cols.append(
@@ -220,6 +242,7 @@ def _project_table(
                     generated_stored=c.generated_stored,
                 )
             )
+        proj_pk_order = tuple(c_map.get(c, c) for c in tbl.pk_columns())
 
     fks: list[FkSnapshot] = []
     for fk in tbl.foreign_keys:
@@ -287,6 +310,8 @@ def _project_table(
         TableSnapshot(
             name=target_name,
             columns=tuple(cols),
+            primary_key_columns=proj_pk_order,
+            primary_key_name=tbl.primary_key_name,
             foreign_keys=tuple(fks),
             unique_constraints=uniques,
             indexes=indexes,
@@ -411,15 +436,31 @@ def _render_adoption_map(adoption: AdoptionMap) -> str:
     return "\n".join(lines)
 
 
+def _needs_strict_pk_off(tbl: TableSnapshot, *, is_type_table: bool) -> bool:
+    if is_type_table:
+        return False
+    if tbl.name.endswith("_type") or tbl.name == "type":
+        return True
+    if any(tc.is_primary_key for tc in tbl.temporal_constraints):
+        return False
+    pk_cols = tbl.pk_columns()
+    expected_pk = f"{tbl.name}_id"
+    if tbl.partition_by is not None:
+        return set(pk_cols) != {expected_pk, *tbl.partition_by.columns}
+    return pk_cols != (expected_pk,)
+
+
 def scaffold_models(
     snapshot: SchemaSnapshot,
     *,
     adoption: AdoptionMap | None = None,
     type_table_rows: Mapping[str, Sequence[tuple[str, str]]] = {},
+    mode: ScaffoldMode = "assimilate",
     emit_app: bool = True,
 ) -> ScaffoldResult:
-    """Generate compliant Python 3.15+ `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
-    eff_adoption = adoption if adoption is not None else suggest_adoption_map(snapshot)
+    """Generate Python 3.15+ `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
+    eff_adoption = adoption if adoption is not None else suggest_adoption_map(snapshot, mode=mode)
+    bind_mode = mode == "bind"
     table_renames: dict[str, str] = {}
     col_renames: dict[str, Mapping[str, str]] = {}
     src_by_target: dict[str, str] = {}
@@ -428,7 +469,8 @@ def scaffold_models(
     for src in sorted(snapshot.tables):
         if src in eff_adoption.ignore_tables:
             continue
-        m = eff_adoption.tables.get(src, TableMapping(target=src))
+        default_pk: PkStrategy = "keep" if bind_mode else "rename"
+        m = eff_adoption.tables.get(src, TableMapping(target=src, pk_strategy=default_pk))
         table_renames[src] = m.target
         col_renames[src] = m.columns
         src_by_target[m.target] = src
@@ -468,28 +510,31 @@ def scaffold_models(
         inline_fk_by_col: dict[str, FkSnapshot] = {}
         table_fks: list[FkSnapshot] = []
         deferred_fk_comments: list[str] = []
+        preserved_constraints: list[str] = []
         fk_auto_index_names: set[str] = set()
 
         for fk in tbl.foreign_keys:
             if (fk.ref_schema or snapshot.schema) != snapshot.schema:
                 warnings.append(
                     f"Table {cls_name} FK {fk.name!r} targets external schema "
-                    f"{fk.ref_schema!r}.{fk.ref_table!r}; omitted from Python model."
+                    f"{fk.ref_schema!r}.{fk.ref_table!r}; preserved untouched in DB."
                 )
                 deferred_fk_comments.append(
-                    f"# TODO(external-fk): {fk.columns} -> {fk.ref_schema}.{fk.ref_table}"
-                    f"({', '.join(fk.ref_columns)})"
+                    f"# Preserved external FK {fk.name!r}: {fk.columns} -> "
+                    f"{fk.ref_schema}.{fk.ref_table}({', '.join(fk.ref_columns)})"
                 )
+                preserved_constraints.append(fk.name)
                 continue
             if fk.ref_table not in emitted_so_far and fk.ref_table != target:
                 warnings.append(
                     f"Table {cls_name} FK {fk.name!r} closes an FK cycle to "
-                    f"{cls_by_target.get(fk.ref_table, fk.ref_table)}; add post-migration or "
-                    "keep as comment."
+                    f"{cls_by_target.get(fk.ref_table, fk.ref_table)}; preserved untouched in DB."
                 )
                 deferred_fk_comments.append(
-                    f"# TODO(cycle-fk): {fk.columns} -> {fk.ref_table}({', '.join(fk.ref_columns)})"
+                    f"# Preserved cycle FK {fk.name!r}: {fk.columns} -> "
+                    f"{fk.ref_table}({', '.join(fk.ref_columns)})"
                 )
+                preserved_constraints.append(fk.name)
                 continue
             col_obj = tbl.column_map().get(fk.columns[0]) if len(fk.columns) == 1 else None
             can_inline = (
@@ -503,10 +548,12 @@ def scaffold_models(
             )
             if can_inline:
                 inline_fk_by_col[fk.columns[0]] = fk
-                fk_auto_index_names.add(f"idx_{target}_{fk.columns[0]}")
+                if not bind_mode:
+                    fk_auto_index_names.add(f"idx_{target}_{fk.columns[0]}")
             else:
                 table_fks.append(fk)
-                fk_auto_index_names.add(f"idx_{target}_{'_'.join(fk.columns)}")
+                if not bind_mode:
+                    fk_auto_index_names.add(f"idx_{target}_{'_'.join(fk.columns)}")
 
         header_kwargs: list[str] = []
         pk_py_override: str | None = None
@@ -529,6 +576,14 @@ def scaffold_models(
         else:
             base_cls = "pg.Table"
 
+        if bind_mode and _needs_strict_pk_off(tbl, is_type_table=is_tt):
+            header_kwargs.append("strict_pk=False")
+
+        if preserved_constraints:
+            pc_items = ", ".join(repr(c) for c in sorted(preserved_constraints))
+            pc_tuple = f"({pc_items},)" if len(preserved_constraints) == 1 else f"({pc_items})"
+            header_kwargs.append(f"preserved_constraints={pc_tuple}")
+
         if tbl.partition_by is not None:
             strat = tbl.partition_by.strategy.lower()
             pcols = ", ".join(repr(c) for c in tbl.partition_by.columns)
@@ -539,7 +594,7 @@ def scaffold_models(
         for cmt in deferred_fk_comments:
             cls_lines.append(f"    {cmt}")
 
-        pk_cols_list = [c.name for c in tbl.columns if c.primary_key]
+        pk_cols_list = list(tbl.pk_columns())
         has_temporal_pk = any(tc.is_primary_key for tc in tbl.temporal_constraints)
         multi_pk = len(pk_cols_list) > 1 and not has_temporal_pk
 
@@ -552,13 +607,15 @@ def scaffold_models(
             if is_tt and col.primary_key and pk_py_override is not None:
                 py_ty = pk_py_override
             else:
-                py_ty = _map_pg_type(col.pg_type, imports, warnings, f"{cls_name}.{col.name}")
+                py_ty = _map_pg_type(
+                    col.pg_type, imports, warnings, f"{cls_name}.{col.name}", bind_mode=bind_mode
+                )
 
             ann_ty = f"{py_ty} | None" if col.nullable else py_ty
 
             if col.generated_expr is not None:
-                mode = "stored" if col.generated_stored else "virtual"
-                rhs = f"pg.generated({col.generated_expr!r}, mode={mode!r})"
+                gen_mode = "stored" if col.generated_stored else "virtual"
+                rhs = f"pg.generated({col.generated_expr!r}, mode={gen_mode!r})"
             elif col.primary_key and not multi_pk and not has_temporal_pk:
                 def_arg = _render_default_arg(
                     col,
@@ -574,6 +631,8 @@ def scaffold_models(
                 on_del = _ON_DELETE_MAP.get(fk.on_delete or "")
                 if on_del and on_del != "no_action":
                     fk_args.append(f"on_delete={on_del!r}")
+                if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
+                    fk_args.append("auto_index=False")
                 if col.nullable:
                     fk_args.append("default=None")
                 rhs = f"pg.fk({', '.join(fk_args)})"
@@ -625,6 +684,8 @@ def scaffold_models(
             on_del = _ON_DELETE_MAP.get(fk.on_delete or "")
             if on_del and on_del != "no_action":
                 fk_parts.append(f"on_delete={on_del!r}")
+            if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
+                fk_parts.append("auto_index=False")
             fk_parts.append(f"name={fk.name!r}")
             constraints.append(f"pg.ForeignKey({', '.join(fk_parts)})")
 

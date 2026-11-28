@@ -177,6 +177,22 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
                             ),
                         )
                     )
+                elif col.identity:
+                    found.append(
+                        MigrationHazard(
+                            level=HazardLevel.BREAKING,
+                            code="add_identity_column_rewrite",
+                            table=op.table,
+                            message=(
+                                f"Adding IDENTITY column {op.table}.{col.name} to an existing "
+                                "table rewrites the entire table under ACCESS EXCLUSIVE lock."
+                            ),
+                            suggestion=(
+                                "Schedule a maintenance window, use --mode bind to keep existing "
+                                "keys untouched, or pass allow_breaking=True."
+                            ),
+                        )
+                    )
                 elif col.generated_expr is not None and col.generated_stored:
                     found.append(
                         MigrationHazard(
@@ -293,6 +309,25 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
         case AddTemporalConstraint():
             return _ident_len_hazards(op.temporal.name, op.table)
 
+        case DropConstraint():
+            if op.constraint_kind in ("fk", "pk", "unique", "temporal"):
+                return (
+                    MigrationHazard(
+                        level=HazardLevel.BREAKING,
+                        code="drop_constraint",
+                        table=op.table,
+                        message=(
+                            f"Dropping {op.constraint_kind.upper()} constraint {op.name!r} on "
+                            f"{op.table!r} removes database-enforced integrity."
+                        ),
+                        suggestion=(
+                            "Verify no consumers rely on this constraint or pass "
+                            "allow_breaking=True."
+                        ),
+                    ),
+                )
+            return ()
+
         case (
             CreateSchema()
             | AddColumnIdentity()
@@ -300,7 +335,6 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
             | SetColumnDefault()
             | DropColumnDefault()
             | DropNotNull()
-            | DropConstraint()
             | ValidateConstraint()
             | DropIndex()
             | SyncTypeTable()

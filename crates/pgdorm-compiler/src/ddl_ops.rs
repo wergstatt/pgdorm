@@ -237,11 +237,30 @@ pub enum DdlStmt {
     DeallocateAll,
 }
 
+/// Uppercase SQL type keywords while preserving case inside double-quoted identifiers (e.g. `"Role"`).
+fn format_pg_type_sql(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_quotes = false;
+    for ch in raw.chars() {
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            out.push(ch);
+        } else if in_quotes {
+            out.push(ch);
+        } else {
+            for up in ch.to_uppercase() {
+                out.push(up);
+            }
+        }
+    }
+    out
+}
+
 fn format_column_ddl(col: &DdlColumn) -> String {
     let mut parts = vec![format!(
         "{} {}",
         quote_ident(&col.name),
-        col.pg_type.to_uppercase()
+        format_pg_type_sql(&col.pg_type)
     )];
     if let Some(gen_expr) = &col.generated_expr {
         let mode = if col.generated_stored {
@@ -459,7 +478,7 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
             format!(
                 "ALTER TABLE {qtable} ALTER COLUMN {} TYPE {}{using}",
                 quote_ident(column),
-                new_type.to_uppercase()
+                format_pg_type_sql(new_type)
             )
         }
         DdlStmt::AlterColumnExpression {

@@ -108,7 +108,7 @@ def compile_create_table(op: CreateTable, *, schema: str) -> tuple[MigrationStep
         schema,
         tbl.name,
         [col_spec(c) for c in tbl.columns],
-        [c.name for c in tbl.columns if c.primary_key],
+        list(tbl.pk_columns()),
         [(uq.name, list(uq.columns)) for uq in tbl.unique_constraints],
         [
             (tc.name, list(tc.columns), tc.range_column, tc.is_primary_key)
@@ -308,7 +308,7 @@ def compile_add_check(
 def compile_add_unique(
     op: AddUnique, *, schema: str, online: bool, is_new_table: bool
 ) -> tuple[MigrationStep, ...]:
-    if online and not is_new_table:
+    if online and not is_new_table and not op.transactional_only:
         # Online 2-phase UNIQUE: concurrent unique index, then instant metadata attach!
         return (
             ddl_step(

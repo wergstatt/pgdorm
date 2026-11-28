@@ -1,5 +1,5 @@
 -- pgdorm Assimilation Plan: 0001_assimilate (05_composite_pk_and_cycles)
--- Checksum: ee555be2e887b59e95f9c118dcfacbbc65972ad6ef849702641d27df51c14259
+-- Checksum: 1c40b1e5a6f5876a3ca14effaac78fdfe85f1b16768cde26f922c2f1dfddd85a
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 0
 

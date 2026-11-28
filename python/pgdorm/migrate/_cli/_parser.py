@@ -181,6 +181,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Generate compliant Python 3.15+ pgdorm models + AdoptionMap (works without --app).",
     )
     p_scaf.add_argument(
+        "--mode",
+        choices=("assimilate", "bind"),
+        default="assimilate",
+        help=(
+            "Scaffolding mode: 'assimilate' (default) normalizes names/PKs to pgdorm conventions; "
+            "'bind' binds to the live schema with zero DDL (preserving existing contracts)."
+        ),
+    )
+    p_scaf.add_argument(
         "--type-table",
         dest="type_tables",
         action="append",

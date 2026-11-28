@@ -240,6 +240,7 @@ mod tests {
                 auto_index: true,
             }],
             unique_constraints: vec![],
+            pk_order: vec![],
             indexes: vec![],
             temporal_constraints: vec![],
             checks: vec![],

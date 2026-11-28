@@ -390,6 +390,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
                 schema=target_schema,
                 type_tables=tt_set,
                 ignore_tables=ignore_set,
+                mode=getattr(args, "mode", "assimilate"),
                 modernize=bool(getattr(args, "modernize", False)),
                 surrogate_pk=getattr(args, "surrogate_pk", "bigint"),
             )
