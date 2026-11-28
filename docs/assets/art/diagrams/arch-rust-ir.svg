@@ -1,0 +1,75 @@
+<!-- archmap source sha256=593ad8a8e4863b313efbd06698fc86ccb6806252c3442c3bb8e2d362af8f4f4b -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 157.00 134.00" role="img" aria-label="Module dependencies inside the pgdorm-ir crate" style="max-width:209px;margin-inline:auto">
+<style>
+.archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
+.archmap text{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.archmap .cluster path{fill:none;stroke:var(--dorm-d-line,#c9c4b8);stroke-width:1.2}
+.archmap .cluster>text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:650;fill:var(--dorm-d-muted,#5d6579)}
+.archmap .node path{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-muted,#5d6579)}
+.archmap .k-core path{stroke:var(--dorm-d-primary,#3b4bdb);stroke-width:1.6}
+.archmap .k-migrate path{stroke:var(--dorm-d-ok,#0c8f78);stroke-width:1.6}
+.archmap .k-surface path{stroke:var(--dorm-d-ink,#10131f)}
+.archmap .k-rust path{stroke:var(--dorm-d-rust,#c2410c);stroke-width:1.6}
+.archmap .k-facade path{stroke:var(--dorm-d-primary,#3b4bdb);stroke-width:1.8}
+.archmap .k-facade text{font-weight:700}
+.archmap .k-ext path{fill:var(--dorm-d-bg,#ffffff);stroke-dasharray:3 2}
+.archmap .k-ext text{fill:var(--dorm-d-muted,#5d6579)}
+.archmap .sz-big path{fill:color-mix(in srgb,var(--dorm-d-rust,#c2410c) 18%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-rust,#c2410c)}
+.archmap .sz-huge path{fill:color-mix(in srgb,var(--dorm-d-bad,#d4493f) 26%,var(--dorm-d-panel,#f4f2ec));stroke:var(--dorm-d-bad,#d4493f);stroke-width:2}
+.archmap .edge path{stroke:var(--dorm-d-muted,#5d6579)}
+.archmap .edge polygon{fill:var(--dorm-d-muted,#5d6579);stroke:var(--dorm-d-muted,#5d6579)}
+.archmap .edge text{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.archmap .e-lazy path{stroke-dasharray:4 3}
+.archmap .e-ext path{stroke:var(--dorm-d-line,#c9c4b8);stroke-dasharray:2 3}
+.archmap .e-ext polygon{fill:var(--dorm-d-line,#c9c4b8);stroke:var(--dorm-d-line,#c9c4b8)}
+</style>
+<g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 123.6)">
+<title>pgdorm&#45;ir</title>
+<polygon fill="white" stroke="none" points="-10.8,10.8 -10.8,-123.6 145.86,-123.6 145.86,10.8 -10.8,10.8"/>
+<g class="node k&#45;facade">
+<title>pgdorm_ir</title>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M117.25,-112.8C117.25,-112.8 76.75,-112.8 76.75,-112.8 73.15,-112.8 69.55,-109.2 69.55,-105.6 69.55,-105.6 69.55,-98.4 69.55,-98.4 69.55,-94.8 73.15,-91.2 76.75,-91.2 76.75,-91.2 117.25,-91.2 117.25,-91.2 120.85,-91.2 124.45,-94.8 124.45,-98.4 124.45,-98.4 124.45,-105.6 124.45,-105.6 124.45,-109.2 120.85,-112.8 117.25,-112.8"/>
+<text xml:space="preserve" text-anchor="middle" x="97" y="-98.3" font-family="Courier,monospace" font-size="11.00">lib.rs</text>
+</g>
+<g class="node sz&#45;huge">
+<title>pgdorm_ir::erd</title>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M46.8,-67.2C46.8,-67.2 7.2,-67.2 7.2,-67.2 3.6,-67.2 0,-63.6 0,-60 0,-60 0,-52.8 0,-52.8 0,-49.2 3.6,-45.6 7.2,-45.6 7.2,-45.6 46.8,-45.6 46.8,-45.6 50.4,-45.6 54,-49.2 54,-52.8 54,-52.8 54,-60 54,-60 54,-63.6 50.4,-67.2 46.8,-67.2"/>
+<text xml:space="preserve" text-anchor="middle" x="27" y="-52.7" font-family="Courier,monospace" font-size="11.00">erd</text>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm_ir&#45;&gt;pgdorm_ir::erd</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M80.41,-90.67C71.08,-84.86 59.32,-77.53 49.2,-71.23"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="50.31,-69.65 44.63,-68.38 48.28,-72.92 50.31,-69.65"/>
+</g>
+<g class="node sz&#45;ok">
+<title>pgdorm_ir::value</title>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M116.8,-67.2C116.8,-67.2 77.2,-67.2 77.2,-67.2 73.6,-67.2 70,-63.6 70,-60 70,-60 70,-52.8 70,-52.8 70,-49.2 73.6,-45.6 77.2,-45.6 77.2,-45.6 116.8,-45.6 116.8,-45.6 120.4,-45.6 124,-49.2 124,-52.8 124,-52.8 124,-60 124,-60 124,-63.6 120.4,-67.2 116.8,-67.2"/>
+<text xml:space="preserve" text-anchor="middle" x="97" y="-52.7" font-family="Courier,monospace" font-size="11.00">value</text>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm_ir&#45;&gt;pgdorm_ir::value</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M91.84,-90.89C91.05,-85.94 90.82,-79.84 91.14,-74.21"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="93.05,-74.48 91.71,-68.81 89.22,-74.08 93.05,-74.48"/>
+</g>
+<g class="node sz&#45;big">
+<title>pgdorm_ir::schema</title>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M108.25,-21.6C108.25,-21.6 67.75,-21.6 67.75,-21.6 64.15,-21.6 60.55,-18 60.55,-14.4 60.55,-14.4 60.55,-7.2 60.55,-7.2 60.55,-3.6 64.15,0 67.75,0 67.75,0 108.25,0 108.25,0 111.85,0 115.45,-3.6 115.45,-7.2 115.45,-7.2 115.45,-14.4 115.45,-14.4 115.45,-18 111.85,-21.6 108.25,-21.6"/>
+<text xml:space="preserve" text-anchor="middle" x="88" y="-7.1" font-family="Courier,monospace" font-size="11.00">schema</text>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm_ir::erd&#45;&gt;pgdorm_ir::schema</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M41.46,-45.07C49.51,-39.31 59.65,-32.07 68.4,-25.81"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="69.18,-27.61 72.54,-22.85 66.95,-24.48 69.18,-27.61"/>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm_ir::value&#45;&gt;pgdorm_ir</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M102.15,-67.46C102.94,-72.4 103.18,-78.49 102.86,-84.12"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="100.95,-83.86 102.3,-89.53 104.78,-84.26 100.95,-83.86"/>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm_ir::schema&#45;&gt;pgdorm_ir</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M108.65,-22.08C117.56,-27.7 127.06,-35.58 132,-45.6 136.24,-54.21 135.75,-58.36 132,-67.2 128.85,-74.61 123.2,-81.19 117.34,-86.53"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="116.4,-84.8 113.46,-89.83 118.89,-87.73 116.4,-84.8"/>
+</g>
+</g>
+</svg>

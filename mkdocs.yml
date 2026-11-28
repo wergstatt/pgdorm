@@ -178,4 +178,5 @@ nav:
       - "Glossary": guide/glossary.md
   - "Backstage":
       - backstage/index.md
+      - "Architecture & Code Health": backstage/architecture.md
   # <<< dorm:nav

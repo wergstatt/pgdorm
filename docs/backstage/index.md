@@ -63,5 +63,5 @@ uv run --no-sync --group docs mkdocs serve
 
 | Previous | Next |
 | :--- | ---: |
-| [← Glossary](../guide/glossary.md) |  |
+| [← Glossary](../guide/glossary.md) | [Architecture & Code Health →](architecture.md) |
 <!-- /dorm:nav -->

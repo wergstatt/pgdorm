@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from archmap import page as archmap_page
 from docsgen import assimilation, bench, bench_code, bench_orm, wire
 from docsgen.cast import CAST
 from docsgen.examples import (
@@ -311,7 +312,13 @@ def render_assimilation_case(ctx: Ctx, region: Region) -> str:
     return assimilation.render_case_part(ctx.src, region.positional[0], region.positional[1])
 
 
+def render_arch(ctx: Ctx, region: Region) -> str:
+    _ = ctx
+    return archmap_page.render_section(region.positional[0])
+
+
 RENDERERS = {
+    "arch": render_arch,
     "code": render_code,
     "schema": render_schema,
     "erd": render_erd,

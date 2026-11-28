@@ -844,6 +844,13 @@ PAGES: tuple[Page, ...] = (
         kind="ref",
         section="Backstage",
     ),
+    Page(
+        path="backstage/architecture.md",
+        title="Backstage — Architecture Map & Code Health",
+        nav="Architecture & Code Health",
+        kind="ref",
+        section="Backstage",
+    ),
 )
 
 SECTIONS: tuple[Section, ...] = (

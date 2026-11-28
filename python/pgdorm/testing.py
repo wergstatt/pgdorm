@@ -262,30 +262,16 @@ def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
     return PgdormSnapshotExtension
 
 
-def write_or_check_readme(
-    readme_path: Path,
-    content: str,
-    *,
-    svg_content: str | None = None,
-    svg_name: str = "schema.svg",
-    update: bool,
-    check: bool,
-) -> None:
-    """Update README + SVG on `--update-readmes` or assert zero drift on `--check-readmes`."""
-    targets: list[tuple[Path, str]] = [(readme_path, content)]
-    if svg_content is not None:
-        targets.append((readme_path.with_name(svg_name), svg_content))
-
-    for path, expected in targets:
-        if update:
-            path.write_text(expected, encoding="utf-8")
-        elif check:
-            if not path.exists():
-                raise AssertionError(
-                    f"Missing generated artifact: {path} (run pytest --update-readmes)"
-                )
-            actual = path.read_text(encoding="utf-8")
-            if actual != expected:
-                raise AssertionError(
-                    f"Artifact drift detected in {path}. Run `uv run pytest --update-readmes`."
-                )
+def write_or_check_readme(readme_path: Path, content: str, *, update: bool, check: bool) -> None:
+    """Update a generated README on `--update-readmes` or assert zero drift on `--check-readmes`."""
+    if update:
+        readme_path.write_text(content, encoding="utf-8")
+    elif check:
+        if not readme_path.exists():
+            raise AssertionError(
+                f"Missing generated artifact: {readme_path} (run pytest --update-readmes)"
+            )
+        if readme_path.read_text(encoding="utf-8") != content:
+            raise AssertionError(
+                f"Artifact drift detected in {readme_path}. Run `uv run pytest --update-readmes`."
+            )

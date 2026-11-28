@@ -75,13 +75,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--update-readmes",
         action="store_true",
         default=False,
-        help="Regenerate tests/README.md + tests/imports.svg architecture map.",
+        help="Regenerate the tests/README.md test-suite map.",
     )
     parser.addoption(
         "--check-readmes",
         action="store_true",
         default=False,
-        help="Fail if tests/README.md or tests/imports.svg has drifted from the live architecture.",
+        help="Fail if tests/README.md has drifted from the live test suite.",
     )
     parser.addoption(
         "--update-examples",

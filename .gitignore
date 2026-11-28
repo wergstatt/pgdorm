@@ -36,3 +36,4 @@ public/
 *.orig
 *.swp
 *~
+.import_linter_cache/
