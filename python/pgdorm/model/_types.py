@@ -11,6 +11,7 @@ from typing import (
     Any,
     Literal,
     Protocol,
+    TypeForm,
     Union,
     cast,
     get_args,
@@ -19,14 +20,13 @@ from typing import (
 )
 from uuid import UUID
 
-from pydantic import TypeAdapter
+lazy from pydantic import TypeAdapter
 
 type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
 type JsonObject = dict[str, JsonValue]
 
-# typing-boundary: PEP 747 TypeForm is not yet in stdlib; centralized alias for runtime annotations
-TypeFormLike = Any
+type TypeFormLike = TypeForm[Any]
 
 
 class _RangeLike(Protocol):
@@ -535,7 +535,7 @@ class TableIrSpec:
 class ResolvedColType:
     pg_type: str
     nullable: bool
-    py_type: TypeFormLike = None
+    py_type: TypeFormLike | None = None
     enum_type: type[Enum] | None = None
     explicit_int_width: bool = False
     max_length: int | None = None
@@ -551,28 +551,29 @@ def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
     return None
 
 
-_SCALAR_PG_TYPES: dict[type[PgScalar], str] = {
-    bool: "bool",
-    int: "int8",
-    float: "float8",
-    str: "text",
-    bytes: "bytea",
-    UUID: "uuid",
-    date: "date",
-    time: "time",
-    datetime: "timestamptz",
-    timedelta: "interval",
-    Decimal: "numeric",
-    IPv4Address: "inet",
-    IPv6Address: "inet",
-    IPv4Interface: "inet",
-    IPv6Interface: "inet",
-}
+_SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
+    {
+        bool: "bool",
+        int: "int8",
+        float: "float8",
+        str: "text",
+        bytes: "bytea",
+        UUID: "uuid",
+        date: "date",
+        time: "time",
+        datetime: "timestamptz",
+        timedelta: "interval",
+        Decimal: "numeric",
+        IPv4Address: "inet",
+        IPv6Address: "inet",
+        IPv4Interface: "inet",
+        IPv6Interface: "inet",
+    }
+)
 
 
-def get_type_origin(tp: TypeFormLike) -> TypeFormLike:
-    raw: Any = tp  # typing-boundary: mypy overload resolution quirk on TypeAlias-to-Any
-    return get_origin(raw)
+def get_type_origin(tp: object) -> object:
+    return get_origin(tp)
 
 
 def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
@@ -603,7 +604,7 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
     if origin is Annotated:
         ann_args = get_args(annotation)
         base, raw_metadata = ann_args[0], ann_args[1:]
-        metadata: list[TypeFormLike] = []
+        metadata: list[object] = []
         for meta in raw_metadata:
             if get_type_origin(meta) is Annotated:
                 metadata.extend(get_args(meta)[1:])
@@ -664,9 +665,8 @@ def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> Re
     # Opinionated default: plain Python `int` maps to 8-byte BIGINT (`int8`) so entity primary keys
     # never risk 32-bit sequence exhaustion; use `pg.Int4` / `pg.Int2` (or an `IntEnum` TypeTable)
     # when a narrower integer width is intended.
-    if annotation in _SCALAR_PG_TYPES:
-        return ResolvedColType(
-            pg_type=_SCALAR_PG_TYPES[annotation], nullable=False, py_type=annotation
-        )
+    scalar_pg = _SCALAR_PG_TYPES.get(annotation)
+    if scalar_pg is not None:
+        return ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)
 
     raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")

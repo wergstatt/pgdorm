@@ -19,35 +19,35 @@
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm (pool.json)</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="35.4" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">14.0M instr<tspan class="b-sub">  (261.3 KiB peak, 2.97 ms)</tspan></text>
+<rect x="178" y="72" width="31.7" height="18" rx="4" class="b-fast"/>
+<text x="530" y="85.0" class="b-val">13.7M instr<tspan class="b-sub">  (261.5 KiB peak, 3.21 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm (OLTP+Pyd)</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="166.1" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="115.0" class="b-val">65.8M instr<tspan class="b-sub">  (1004.6 KiB peak, 9.97 ms)</tspan></text>
+<rect x="178" y="102" width="156.0" height="18" rx="4" class="b-pgdorm"/>
+<text x="530" y="115.0" class="b-val">67.3M instr<tspan class="b-sub">  (980.8 KiB peak, 9.11 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="206.2" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">81.7M instr<tspan class="b-sub">  (1.80 MiB peak, 11.12 ms)</tspan></text>
+<rect x="178" y="132" width="189.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">81.6M instr<tspan class="b-sub">  (1.78 MiB peak, 11.62 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="225.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">89.5M instr<tspan class="b-sub">  (1.58 MiB peak, 9.97 ms)</tspan></text>
+<rect x="178" y="162" width="209.6" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">90.4M instr<tspan class="b-sub">  (1.56 MiB peak, 10.91 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="238.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">94.3M instr<tspan class="b-sub">  (1.68 MiB peak, 11.01 ms)</tspan></text>
+<rect x="178" y="192" width="218.3" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">94.2M instr<tspan class="b-sub">  (1.71 MiB peak, 10.75 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="277.3" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">109.9M instr<tspan class="b-sub">  (1.74 MiB peak, 12.44 ms)</tspan></text>
+<rect x="178" y="222" width="257.6" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">111.1M instr<tspan class="b-sub">  (1.68 MiB peak, 12.19 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="252" width="282.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">111.8M instr<tspan class="b-sub">  (3.99 MiB peak, 13.90 ms)</tspan></text>
+<rect x="178" y="252" width="278.9" height="18" rx="4" class="b-peer"/>
+<text x="530" y="265.0" class="b-val">120.3M instr<tspan class="b-sub">  (3.97 MiB peak, 13.97 ms)</tspan></text>
 <text x="168" y="295.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">134.8M instr<tspan class="b-sub">  (4.45 MiB peak, 17.49 ms)</tspan></text>
+<text x="530" y="295.0" class="b-val">146.7M instr<tspan class="b-sub">  (4.42 MiB peak, 18.19 ms)</tspan></text>
 <text x="20" y="336" class="b-s">Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).</text>
 </svg>

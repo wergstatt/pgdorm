@@ -45,7 +45,7 @@ fn qualify_table(schema: Option<&str>, table: &str) -> String {
     pgdorm_compiler::ddl::qualify_table(schema, table)
 }
 
-#[pymodule]
+#[pymodule(gil_used = false)]
 fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;

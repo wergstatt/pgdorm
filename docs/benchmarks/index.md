@@ -1,7 +1,7 @@
 # Benchmarks — What Specialization Buys
 
 > [!NOTE]
-> **An openly opinionated benchmark.** These seven workloads were chosen specifically to measure what focusing 100% on **PostgreSQL 18 + Python 3.14 + Rust** unlocks — wire pipelining, `UNNEST` / `= ANY($1)` plan stability, slotted binary hydration, zero-hydration wire JSON, 2-RTT graph loading, zero-copy Arrow/Polars streams, and 1-RTT temp staging with `MERGE … RETURNING`.
+> **An openly opinionated benchmark.** These seven workloads were chosen specifically to measure what focusing 100% on **PostgreSQL 18 + Python 3.15 + Rust** unlocks — wire pipelining, `UNNEST` / `= ANY($1)` plan stability, slotted binary hydration, zero-hydration wire JSON, 2-RTT graph loading, zero-copy Arrow/Polars streams, and 1-RTT temp staging with `MERGE … RETURNING`.
 >
 > **This is not a critique of SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee.** General-purpose ORMs make thoughtful, battle-tested trade-offs to support multiple databases, legacy Python versions, and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL 18 alone, how much work disappears?* And wherever `pgdorm` does *not* win, we report that openly too.
 
@@ -25,10 +25,10 @@ Wall-clock milliseconds fluctuate with background OS load, turbo boost, and Dock
 
 <!-- dorm:bench meta -->
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
-- **Runtime:** Python `3.14.5` · PostgreSQL `18.7` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`)
+- **Runtime:** Python `3.15.2` · PostgreSQL `18.7` · Hardware counters: macOS `proc_pid_rusage` (`ri_instructions` / `ri_cycles` / `ri_phys_footprint`)
 - **Scale (`full`):** 10,000 OLTP/bulk · 2,000 JSON · 200×10 split-load · 50,000 Polars · 1,000u+1,000i merge · warmup=3, repeats=11 (medians)
 - **Libraries:** **pgdorm** `0.1.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.3` (psycopg3) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Peewee** `4.5.3` (psycopg3)
-- **Snapshot:** `2026-11-28T12:46:13+00:00` · rev `yzlxksqnnslr/127a1933a4bf`
+- **Snapshot:** `2026-11-28T14:02:29+00:00` · rev `roklorusqzlo/2aff6b6f0831`
 <!-- /dorm:bench -->
 
 ---
@@ -39,20 +39,20 @@ Wall-clock milliseconds fluctuate with background OS load, turbo boost, and Dock
 | Scenario | Metric | `pgdorm` | Best Peer ORM | Median Peer | Ratio vs Best Peer |
 | :--- | :--- | ---: | ---: | ---: | ---: |
 | 1. Multi-Stmt Transaction | Wire RTTs | **1 RTT** | 4 RTTs (SQLAlchemy 2) | 4 RTTs | 4.0× |
-| 2. Bulk Insert (10k) | Client CPU instr | **554.5M** | 714.8M (SQLModel) | 1.85B | 1.3× |
-| 3. OLTP Read (10k) | Retained heap | **385 B/row** | 532 B/row (Piccolo ORM) | 926 B/row | 1.4× |
-| 4. API JSON (2k) | Client CPU instr | **14.0M** | 81.7M (Django ORM) | 109.9M | 5.8× |
-| 5. Split Load (200+2k) | Client CPU instr | **48.4M** | 112.0M (SQLAlchemy 2) | 129.8M | 2.3× |
-| 6a. PG → Polars (50k) | Client CPU instr | **248.2M** | 1.45B (Django ORM) | 2.26B | 5.9× |
-| 6b. Polars → PG (50k) | Client CPU instr | **257.4M** | 4.60B (SQLModel) | 10.11B | 17.9× |
+| 2. Bulk Insert (10k) | Client CPU instr | **623.6M** | 775.5M (SQLModel) | 2.11B | 1.2× |
+| 3. OLTP Read (10k) | Retained heap | **383 B/row** | 530 B/row (Piccolo ORM) | 923 B/row | 1.4× |
+| 4. API JSON (2k) | Client CPU instr | **13.7M** | 81.6M (Django ORM) | 111.1M | 6.0× |
+| 5. Split Load (200+2k) | Client CPU instr | **50.0M** | 121.6M (SQLAlchemy 2) | 142.4M | 2.4× |
+| 6a. PG → Polars (50k) | Client CPU instr | **245.1M** | 1.53B (Django ORM) | 2.34B | 6.2× |
+| 6b. Polars → PG (50k) | Client CPU instr | **253.8M** | 4.90B (SQLModel) | 11.36B | 19.3× |
 | 7. Nightly Merge (2k) | Wire RTTs | **1 RTT** | 5 RTTs (SQLAlchemy 2) | 6 RTTs | 5.0× |
 <!-- /dorm:bench -->
 
 > [!IMPORTANT]
 > **Honest findings & where `pgdorm` did *not* win:**
 >
-> - **Tiny 4-row transactions on 0 ms localhost (`pipeline_tx`):** Tortoise (`1.62M` instr), Peewee (`1.77M`), and Django (`2.10M`) all retired slightly *fewer* client CPU instructions than `pgdorm` (`2.24M`) on a 4-row checkout! Why? `pgdorm` compiled four fresh typed ASTs per call (without `pg.prepare()`) and crossed the PyO3/Tokio async boundary. The architectural win here is **wire RTTs (`1` vs `4–5`)**, which dominates as soon as your database sits across a network (>0.5 ms ping) — and highlights `pg.prepare()` as the right tool for hot micro-queries.
-> - **Bulk insert SQL shapes (`bulk_insert`):** SQLAlchemy 2, SQLModel, and Tortoise also achieved `1` insert SQL shape across varied batch sizes thanks to `asyncpg`'s pipelined `executemany` (only Django, Peewee, and Piccolo emitted `5` distinct multi-row `VALUES` strings). However, **only `pgdorm`** stayed at `1` shape for `IN` / `= ANY($1)` lookups (`1` vs `5` for every peer), and still retired fewer CPU instructions (`554M` vs `715M+`) in `1` RTT.
+> - **Tiny 4-row transactions on 0 ms localhost (`pipeline_tx`):** Tortoise (`1.70M` instr) and Peewee (`1.92M`) retired slightly *fewer* client CPU instructions than `pgdorm` (`2.37M`) on a 4-row checkout! Why? `pgdorm` compiled four fresh typed ASTs per call (without `pg.prepare()`) and crossed the PyO3/Tokio async boundary. The architectural win here is **wire RTTs (`1` vs `4–5`)**, which dominates as soon as your database sits across a network (>0.5 ms ping) — and highlights `pg.prepare()` as the right tool for hot micro-queries.
+> - **Bulk insert SQL shapes (`bulk_insert`):** SQLAlchemy 2, SQLModel, and Tortoise also achieved `1` insert SQL shape across varied batch sizes thanks to `asyncpg`'s pipelined `executemany` (only Django, Peewee, and Piccolo emitted `5` distinct multi-row `VALUES` strings). However, **only `pgdorm`** stayed at `1` shape for `IN` / `= ANY($1)` lookups (`1` vs `5` for every peer), and still retired fewer CPU instructions (`624M` vs `776M+`) in `1` RTT.
 > - **Native Arrow memory (`arrow_polars`):** `pgdorm`'s `9 KiB` peak Python heap reflects zero Python row allocation; Polars' Arrow column buffers still live in native Rust memory (counted outside `tracemalloc`, though still compact and GC-free).
 
 ---
@@ -66,13 +66,13 @@ Insert **1 booking + 3 charges + commit** atomically. `pgdorm` fuses `BEGIN`, th
 <!-- dorm:bench pipeline_tx -->
 | ORM | Wire RTTs | Client CPU Instr | CPU Cycles | Wire Sent / Recv | Localhost ms |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | 2.2M | 2.3M | 502 B / 495 B | 2.74 ms (±4.43) |
-| Peewee | **4** | 1.8M | 2.0M | 745 B / 234 B | 2.70 ms (±0.88) |
-| Django ORM | **4** | 2.1M | 2.4M | 568 B / 214 B | 4.85 ms (±3.01) |
-| SQLAlchemy 2 | **4** | 3.4M | 4.3M | 395 B / 201 B | 6.36 ms (±2.38) |
-| SQLModel | **4** | 3.9M | 5.0M | 395 B / 201 B | 3.88 ms (±4.05) |
-| Tortoise ORM | **5** | 1.6M | 2.8M | 551 B / 322 B | 5.78 ms (±6.46) |
-| Piccolo ORM | **5** | 2.3M | 2.1M | 465 B / 291 B | 2.79 ms (±0.70) |
+| **pgdorm** | **1** | 2.4M | 2.0M | 502 B / 495 B | 3.30 ms (±1.47) |
+| Peewee | **4** | 1.9M | 2.0M | 745 B / 234 B | 2.79 ms (±1.07) |
+| Django ORM | **4** | 2.4M | 2.6M | 568 B / 214 B | 5.34 ms (±4.92) |
+| SQLAlchemy 2 | **4** | 3.8M | 4.3M | 395 B / 201 B | 6.47 ms (±1.09) |
+| SQLModel | **4** | 4.4M | 4.7M | 395 B / 201 B | 6.59 ms (±1.59) |
+| Tortoise ORM | **5** | 1.7M | 2.0M | 551 B / 322 B | 2.83 ms (±1.95) |
+| Piccolo ORM | **5** | 2.5M | 2.1M | 465 B / 291 B | 2.88 ms (±1.05) |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -91,13 +91,13 @@ Insert **10,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLE
 <!-- dorm:bench bulk_insert -->
 | ORM | CPU Instr | RTTs | Wire Sent | Insert Shapes | IN/ANY Shapes | Localhost ms |
 | :--- | ---: | ---: | ---: | :---: | :---: | ---: |
-| **pgdorm** | 554.5M | 1 | 528.5 KiB | 1 | 1 | 54.02 ms |
-| SQLModel | 714.8M | 3 | 1.03 MiB | 1 | 5 | 89.05 ms |
-| SQLAlchemy 2 | 719.4M | 3 | 1.03 MiB | 1 | 5 | 86.37 ms |
-| Tortoise ORM | 1.23B | 13 | 1.02 MiB | 1 | 5 | 164.8 ms |
-| Django ORM | 1.85B | 12 | 509.8 KiB | 5 | 5 | 168.9 ms |
-| Peewee | 2.09B | 12 | 547.5 KiB | 5 | 5 | 200.9 ms |
-| Piccolo ORM | 3.18B | 13 | 1007.9 KiB | 5 | 5 | 288.3 ms |
+| **pgdorm** | 623.6M | 1 | 528.5 KiB | 1 | 1 | 58.65 ms |
+| SQLModel | 775.5M | 3 | 1.03 MiB | 1 | 5 | 91.97 ms |
+| SQLAlchemy 2 | 781.7M | 3 | 1.03 MiB | 1 | 5 | 90.83 ms |
+| Tortoise ORM | 1.37B | 13 | 1.02 MiB | 1 | 5 | 170.8 ms |
+| Django ORM | 2.11B | 12 | 509.8 KiB | 5 | 5 | 176.9 ms |
+| Peewee | 2.28B | 12 | 547.5 KiB | 5 | 5 | 217.7 ms |
+| Piccolo ORM | 3.68B | 13 | 1007.9 KiB | 5 | 5 | 312.4 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -109,20 +109,20 @@ Insert **10,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLE
 
 ## 3. Bulk OLTP Read & Slotted Memory (`bulk_read_oltp`)
 
-Hydrate **10,000 typed ORM model instances** in order. No pipelining, no Arrow, no wire shortcuts — pure binary decode from PostgreSQL into Python 3.14 `__slots__` models (`pgdorm`) versus peer ORM hydration and identity-map/session machinery.
+Hydrate **10,000 typed ORM model instances** in order. No pipelining, no Arrow, no wire shortcuts — pure binary decode from PostgreSQL into Python 3.15 `__slots__` models (`pgdorm`) versus peer ORM hydration and identity-map/session machinery.
 
 ![Bulk OLTP read CPU instructions and retained memory per row chart](../assets/art/diagrams/bench-oltp-read.svg)
 
 <!-- dorm:bench bulk_read_oltp -->
 | ORM | CPU Instr | Retained (B/row) | Peak Py Heap | RTTs | Wire Recv | Localhost ms |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | 150.1M | 385 B | 3.68 MiB | 1 | 713.9 KiB | 15.58 ms |
-| Django ORM | 406.1M | 535 B | 5.92 MiB | 1 | 770.8 KiB | 34.38 ms |
-| Peewee | 481.9M | 926 B | 8.91 MiB | 1 | 741.5 KiB | 39.70 ms |
-| SQLAlchemy 2 | 482.8M | 1831 B | 19.51 MiB | 3 | 714.0 KiB | 42.73 ms |
-| SQLModel | 563.0M | 2076 B | 21.84 MiB | 3 | 714.0 KiB | 49.06 ms |
-| Tortoise ORM | 669.4M | 553 B | 6.41 MiB | 2 | 714.1 KiB | 50.50 ms |
-| Piccolo ORM | 708.6M | 532 B | 8.43 MiB | 2 | 714.1 KiB | 49.77 ms |
+| **pgdorm** | 139.7M | 383 B | 3.66 MiB | 1 | 713.9 KiB | 12.88 ms |
+| Django ORM | 433.2M | 532 B | 5.89 MiB | 1 | 770.8 KiB | 35.66 ms |
+| SQLAlchemy 2 | 522.2M | 1839 B | 19.59 MiB | 3 | 714.0 KiB | 43.15 ms |
+| Peewee | 544.8M | 923 B | 8.89 MiB | 1 | 741.5 KiB | 44.23 ms |
+| SQLModel | 616.2M | 2082 B | 21.90 MiB | 3 | 714.0 KiB | 53.11 ms |
+| Tortoise ORM | 753.4M | 550 B | 6.39 MiB | 2 | 714.1 KiB | 53.63 ms |
+| Piccolo ORM | 790.5M | 530 B | 8.41 MiB | 2 | 714.1 KiB | 53.59 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -145,14 +145,14 @@ Query **2,000 rows** and return a verified UTF-8 JSON byte payload ready for an 
 <!-- dorm:bench api_json -->
 | ORM / Path | CPU Instr | Peak Py Heap | RTTs | Wire Recv | Localhost ms |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (`pool.json()`)** | 14.0M | 261.3 KiB | 1 | 142.8 KiB | 2.97 ms |
-| **pgdorm (`pool.all()` + Pydantic)** | 65.8M | 1004.6 KiB | 1 | 142.8 KiB | 9.97 ms |
-| Django ORM | 81.7M | 1.80 MiB | 1 | 153.4 KiB | 11.12 ms |
-| Peewee | 89.5M | 1.58 MiB | 1 | 147.6 KiB | 9.97 ms |
-| Piccolo ORM | 94.3M | 1.68 MiB | 2 | 142.9 KiB | 11.01 ms |
-| Tortoise ORM | 109.9M | 1.74 MiB | 2 | 142.9 KiB | 12.44 ms |
-| SQLAlchemy 2 | 111.8M | 3.99 MiB | 3 | 142.8 KiB | 13.90 ms |
-| SQLModel | 134.8M | 4.45 MiB | 3 | 142.8 KiB | 17.49 ms |
+| **pgdorm (`pool.json()`)** | 13.7M | 261.5 KiB | 1 | 142.8 KiB | 3.21 ms |
+| **pgdorm (`pool.all()` + Pydantic)** | 67.3M | 980.8 KiB | 1 | 142.8 KiB | 9.11 ms |
+| Django ORM | 81.6M | 1.78 MiB | 1 | 153.4 KiB | 11.62 ms |
+| Peewee | 90.4M | 1.56 MiB | 1 | 147.6 KiB | 10.91 ms |
+| Piccolo ORM | 94.2M | 1.71 MiB | 2 | 142.9 KiB | 10.75 ms |
+| Tortoise ORM | 111.1M | 1.68 MiB | 2 | 142.9 KiB | 12.19 ms |
+| SQLAlchemy 2 | 120.3M | 3.97 MiB | 3 | 142.8 KiB | 13.97 ms |
+| SQLModel | 146.7M | 4.42 MiB | 3 | 142.8 KiB | 18.19 ms |
 <!-- /dorm:bench -->
 
 ---
@@ -166,13 +166,13 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 <!-- dorm:bench split_load -->
 | ORM | CPU Instr | Wire RTTs | Peak Py Heap | Wire Recv | Localhost ms |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | 48.4M | 2 | 1.00 MiB | 183.7 KiB | 5.70 ms |
-| SQLAlchemy 2 | 112.0M | 4 | 4.43 MiB | 183.7 KiB | 14.67 ms |
-| Peewee | 113.0M | 2 | 1.95 MiB | 142.7 KiB | 12.52 ms |
-| Tortoise ORM | 114.5M | 4 | 1.09 MiB | 183.9 KiB | 13.34 ms |
-| SQLModel | 129.8M | 4 | 4.91 MiB | 183.7 KiB | 17.28 ms |
-| Django ORM | 145.2M | 2 | 2.23 MiB | 142.7 KiB | 15.06 ms |
-| Piccolo ORM | 151.5M | 4 | 1.33 MiB | 183.9 KiB | 14.17 ms |
+| **pgdorm** | 50.0M | 2 | 1005.0 KiB | 183.7 KiB | 5.53 ms |
+| SQLAlchemy 2 | 121.6M | 4 | 4.42 MiB | 183.7 KiB | 14.77 ms |
+| Peewee | 126.3M | 2 | 1.93 MiB | 142.7 KiB | 12.83 ms |
+| Tortoise ORM | 126.8M | 4 | 1.15 MiB | 183.9 KiB | 12.07 ms |
+| SQLModel | 142.4M | 4 | 4.92 MiB | 183.7 KiB | 20.50 ms |
+| Django ORM | 165.9M | 2 | 2.21 MiB | 142.7 KiB | 17.28 ms |
+| Piccolo ORM | 172.1M | 4 | 1.35 MiB | 183.9 KiB | 16.29 ms |
 <!-- /dorm:bench -->
 
 ---
@@ -186,13 +186,13 @@ Export **50,000 rows** from PostgreSQL into a `polars.DataFrame`, and ingest **5
 <!-- dorm:bench arrow_polars -->
 | ORM | Export Instr | Export Peak Py | Export ms | Ingest Instr | Wire Sent | Ingest ms |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | 248.2M | 9.0 KiB | 40.23 ms | 257.4M | 2.68 MiB | 76.13 ms |
-| Django ORM | 1.45B | 31.46 MiB | 131.6 ms | 10.11B | 2.53 MiB | 855.4 ms |
-| Piccolo ORM | 1.76B | 32.25 MiB | 126.8 ms | 16.98B | 4.92 MiB | 1533.3 ms |
-| Peewee | 1.90B | 26.66 MiB | 159.2 ms | 11.45B | 2.76 MiB | 1102.0 ms |
-| SQLAlchemy 2 | 2.26B | 31.16 MiB | 166.6 ms | 4.61B | 5.16 MiB | 511.6 ms |
-| Tortoise ORM | 2.29B | 32.73 MiB | 160.9 ms | 7.05B | 5.16 MiB | 858.9 ms |
-| SQLModel | 5.13B | 110.61 MiB | 473.2 ms | 4.60B | 5.16 MiB | 527.8 ms |
+| **pgdorm** | 245.1M | 9.3 KiB | 39.19 ms | 253.8M | 2.68 MiB | 74.69 ms |
+| Django ORM | 1.53B | 31.44 MiB | 127.7 ms | 11.36B | 2.53 MiB | 909.4 ms |
+| Piccolo ORM | 1.84B | 32.03 MiB | 135.3 ms | 19.45B | 4.92 MiB | 1699.0 ms |
+| Peewee | 2.03B | 26.63 MiB | 162.1 ms | 12.44B | 2.76 MiB | 1240.3 ms |
+| SQLAlchemy 2 | 2.34B | 31.20 MiB | 179.3 ms | 4.94B | 5.16 MiB | 534.7 ms |
+| Tortoise ORM | 2.42B | 32.71 MiB | 169.6 ms | 7.79B | 5.16 MiB | 900.1 ms |
+| SQLModel | 5.66B | 110.63 MiB | 500.2 ms | 4.90B | 5.16 MiB | 533.4 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -211,13 +211,13 @@ Synchronize a **2,000-row partner feed** (1,000 rate updates + 1,000 new SKUs) a
 <!-- dorm:bench staging_merge -->
 | ORM | Wire RTTs | CPU Instr | Peak Py Heap | Wire Sent / Recv | Localhost ms |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **1** | 108.8M | 1.04 MiB | 127.9 KiB / 107.8 KiB | 24.75 ms |
-| SQLAlchemy 2 | **5** | 280.1M | 3.94 MiB | 259.7 KiB / 112.3 KiB | 51.73 ms |
-| SQLModel | **5** | 289.2M | 4.15 MiB | 259.7 KiB / 112.3 KiB | 53.77 ms |
-| Peewee | **6** | 591.5M | 3.36 MiB | 207.9 KiB / 82.0 KiB | 64.93 ms |
-| Piccolo ORM | **6** | 654.7M | 2.66 MiB | 240.6 KiB / 141.8 KiB | 82.00 ms |
-| Tortoise ORM | **7** | 719.1M | 3.86 MiB | 476.8 KiB / 147.6 KiB | 93.86 ms |
-| Django ORM | **6** | 2.34B | 7.99 MiB | 297.3 KiB / 82.0 KiB | 226.1 ms |
+| **pgdorm** | **1** | 116.2M | 1.04 MiB | 127.9 KiB / 107.8 KiB | 24.88 ms |
+| SQLAlchemy 2 | **5** | 304.5M | 3.94 MiB | 259.7 KiB / 112.3 KiB | 53.79 ms |
+| SQLModel | **5** | 316.8M | 4.15 MiB | 259.7 KiB / 112.3 KiB | 53.78 ms |
+| Peewee | **6** | 649.8M | 3.33 MiB | 207.9 KiB / 82.0 KiB | 71.27 ms |
+| Piccolo ORM | **6** | 759.6M | 2.64 MiB | 240.6 KiB / 141.8 KiB | 92.13 ms |
+| Tortoise ORM | **7** | 799.4M | 3.89 MiB | 476.8 KiB / 147.6 KiB | 96.72 ms |
+| Django ORM | **6** | 2.60B | 7.99 MiB | 297.3 KiB / 82.0 KiB | 234.3 ms |
 <!-- /dorm:bench -->
 
 ---

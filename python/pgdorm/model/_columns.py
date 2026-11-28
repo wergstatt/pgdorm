@@ -1,7 +1,7 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Literal, cast, overload
+from typing import Any, Literal, TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
 from pgdorm.model._expr import (
@@ -35,6 +35,7 @@ from pgdorm.model._types import (
 )
 
 
+@disjoint_base
 class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
@@ -73,7 +74,7 @@ class ColBase:
         nullable: bool,
         owner: TableRef,
         spec: _FieldSpec,
-        py_type: TypeFormLike = None,
+        py_type: TypeFormLike | None = None,
         enum_type: type[Enum] | None = None,
         max_length: int | None = None,
         numeric_precision: int | None = None,
@@ -263,7 +264,7 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
         spec: _FieldSpec,
         pg_type: str | None = None,
         nullable: bool | None = None,
-        py_type: TypeFormLike = UNSET,
+        py_type: TypeFormLike | UnsetType | None = UNSET,
         enum_type: type[Enum] | UnsetType | None = UNSET,
     ) -> ColBase:
         resolved_enum: type[Enum] | None = (
@@ -311,18 +312,16 @@ def _coerce_rhs(col: ColBase, other: ExprArg) -> RustExpr:
 
 
 @overload
-def param[T](name: str, py_type: type[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
+def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
 
 
 @overload
 def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
 
 
-@overload
-def param(name: str, py_type: TypeFormLike, *, pg_type: str | None = None) -> ParamRef[PgValue]: ...
-
-
-def param(name: str, py_type: TypeFormLike = None, *, pg_type: str | None = None) -> ParamRefBase:
+def param(
+    name: str, py_type: TypeFormLike | None = None, *, pg_type: str | None = None
+) -> ParamRefBase:
     """Declare a named parameter placeholder for compile-once / bind-many queries (E7)."""
     if not name.strip():
         raise ValueError("param name must be non-empty")

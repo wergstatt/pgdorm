@@ -4,7 +4,7 @@ Thank you for your interest in contributing to `pgdorm`!
 
 ## Development Prerequisites
 
-- **Python 3.14+** managed via [`uv`](https://docs.astral.sh/uv/)
+- **Python 3.15+** managed via [`uv`](https://docs.astral.sh/uv/)
 - **Rust stable** (`rustfmt`, `clippy`)
 - **Docker** (for Testcontainers PostgreSQL 18/19 and PgBouncer integration tests)
 - **Jujutsu (`jj`)** or **Git**

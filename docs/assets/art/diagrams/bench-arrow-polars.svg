@@ -21,52 +21,52 @@
 <text x="468" y="79" class="b-sh">Polars → PG ingest</text>
 <text x="142" y="105.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="152" y="92" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="92" width="9.7" height="18" rx="4" class="b-fast"/>
-<text x="360" y="105.0" class="b-val">248.2M instr</text>
+<rect x="152" y="92" width="8.7" height="18" rx="4" class="b-fast"/>
+<text x="360" y="105.0" class="b-val">245.1M instr</text>
 <rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="92" width="6.0" height="18" rx="4" class="b-fast"/>
-<text x="676" y="105.0" class="b-val">257.4M instr</text>
+<text x="676" y="105.0" class="b-val">253.8M instr</text>
 <text x="142" y="135.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="122" width="56.6" height="18" rx="4" class="b-peer"/>
-<text x="360" y="135.0" class="b-val">1.45B instr</text>
+<rect x="152" y="122" width="53.9" height="18" rx="4" class="b-peer"/>
+<text x="360" y="135.0" class="b-val">1.53B instr</text>
 <rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="122" width="119.0" height="18" rx="4" class="b-peer"/>
-<text x="676" y="135.0" class="b-val">10.11B instr</text>
+<rect x="468" y="122" width="116.8" height="18" rx="4" class="b-peer"/>
+<text x="676" y="135.0" class="b-val">11.36B instr</text>
 <text x="142" y="165.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="152" y="152" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="152" width="68.6" height="18" rx="4" class="b-peer"/>
-<text x="360" y="165.0" class="b-val">1.76B instr</text>
+<rect x="152" y="152" width="65.2" height="18" rx="4" class="b-peer"/>
+<text x="360" y="165.0" class="b-val">1.84B instr</text>
 <rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="152" width="200.0" height="18" rx="4" class="b-peer"/>
-<text x="676" y="165.0" class="b-val">16.98B instr</text>
+<text x="676" y="165.0" class="b-val">19.45B instr</text>
 <text x="142" y="195.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="152" y="182" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="182" width="74.1" height="18" rx="4" class="b-peer"/>
-<text x="360" y="195.0" class="b-val">1.90B instr</text>
+<rect x="152" y="182" width="71.5" height="18" rx="4" class="b-peer"/>
+<text x="360" y="195.0" class="b-val">2.03B instr</text>
 <rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="182" width="134.9" height="18" rx="4" class="b-peer"/>
-<text x="676" y="195.0" class="b-val">11.45B instr</text>
+<rect x="468" y="182" width="128.0" height="18" rx="4" class="b-peer"/>
+<text x="676" y="195.0" class="b-val">12.44B instr</text>
 <text x="142" y="225.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="152" y="212" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="212" width="88.1" height="18" rx="4" class="b-peer"/>
-<text x="360" y="225.0" class="b-val">2.26B instr</text>
+<rect x="152" y="212" width="82.7" height="18" rx="4" class="b-peer"/>
+<text x="360" y="225.0" class="b-val">2.34B instr</text>
 <rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="212" width="54.3" height="18" rx="4" class="b-peer"/>
-<text x="676" y="225.0" class="b-val">4.61B instr</text>
+<rect x="468" y="212" width="50.8" height="18" rx="4" class="b-peer"/>
+<text x="676" y="225.0" class="b-val">4.94B instr</text>
 <text x="142" y="255.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="152" y="242" width="200" height="18" rx="4" class="b-track"/>
-<rect x="152" y="242" width="89.3" height="18" rx="4" class="b-peer"/>
-<text x="360" y="255.0" class="b-val">2.29B instr</text>
+<rect x="152" y="242" width="85.6" height="18" rx="4" class="b-peer"/>
+<text x="360" y="255.0" class="b-val">2.42B instr</text>
 <rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="242" width="83.1" height="18" rx="4" class="b-peer"/>
-<text x="676" y="255.0" class="b-val">7.05B instr</text>
+<rect x="468" y="242" width="80.1" height="18" rx="4" class="b-peer"/>
+<text x="676" y="255.0" class="b-val">7.79B instr</text>
 <text x="142" y="285.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="152" y="272" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="272" width="200.0" height="18" rx="4" class="b-peer"/>
-<text x="360" y="285.0" class="b-val">5.13B instr</text>
+<text x="360" y="285.0" class="b-val">5.66B instr</text>
 <rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="272" width="54.2" height="18" rx="4" class="b-peer"/>
-<text x="676" y="285.0" class="b-val">4.60B instr</text>
+<rect x="468" y="272" width="50.3" height="18" rx="4" class="b-peer"/>
+<text x="676" y="285.0" class="b-val">4.90B instr</text>
 <text x="20" y="326" class="b-s">pgdorm streams binary COPY straight to/from Arrow buffers (zero Python rows).</text>
 </svg>

@@ -7,6 +7,7 @@ from typing import (
     Self,
     cast,
     dataclass_transform,
+    disjoint_base,
     get_type_hints,
 )
 
@@ -62,6 +63,7 @@ from pgdorm.model._types import (
 type TableFilter = Callable[[Any], Expr[bool]]
 
 
+@disjoint_base
 @dataclass_transform(
     kw_only_default=True,
     field_specifiers=(col, pk, fk, generated, discriminator),

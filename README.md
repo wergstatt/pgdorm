@@ -2,7 +2,7 @@
 
 **The PostgreSQL 18 ORM for Python that never takes a night off.**
 
-`pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.14 ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3-py314`). Zero raw SQL escape hatches, 1-RTT pipelines, O(1) `pg_stat_statements` shapes, and zero-copy Apache Arrow integration.
+`pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.15+ ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3t-py315`, supporting both GIL and free-threaded Python). Zero raw SQL escape hatches, 1-RTT pipelines, O(1) `pg_stat_statements` shapes, and zero-copy Apache Arrow integration.
 
 - **Read the illustrated book:** [The Elephant Dormitory](https://jawerg.gitlab.io/pgdorm/) (or browse [`docs/index.md`](docs/index.md) right here in the repo)
 - **Explore the opinionated benchmarks:** [`bench/README.md`](bench/README.md) (7 Python ORMs × 7 PostgreSQL 18 workloads, wire RTTs & CPU instruction counters)
@@ -15,7 +15,7 @@
 
 ## Installation
 
-Requires **Python 3.14+** and **PostgreSQL 18+**.
+Requires **Python 3.15+** (standard or free-threaded `3.15t`) and **PostgreSQL 18+**.
 
 ```bash
 uv add pgdorm

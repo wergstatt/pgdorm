@@ -19,31 +19,31 @@
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="108.6" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="85.0" class="b-val">48.4M instr<tspan class="b-sub">  (2 RTTs, 5.70 ms)</tspan></text>
+<rect x="178" y="72" width="98.7" height="18" rx="4" class="b-pgdorm"/>
+<text x="530" y="85.0" class="b-val">50.0M instr<tspan class="b-sub">  (2 RTTs, 5.53 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="251.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">112.0M instr<tspan class="b-sub">  (4 RTTs, 14.67 ms)</tspan></text>
+<rect x="178" y="102" width="240.2" height="18" rx="4" class="b-peer"/>
+<text x="530" y="115.0" class="b-val">121.6M instr<tspan class="b-sub">  (4 RTTs, 14.77 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="253.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">113.0M instr<tspan class="b-sub">  (2 RTTs, 12.52 ms)</tspan></text>
+<rect x="178" y="132" width="249.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">126.3M instr<tspan class="b-sub">  (2 RTTs, 12.83 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="256.8" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">114.5M instr<tspan class="b-sub">  (4 RTTs, 13.34 ms)</tspan></text>
+<rect x="178" y="162" width="250.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">126.8M instr<tspan class="b-sub">  (4 RTTs, 12.07 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="291.1" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">129.8M instr<tspan class="b-sub">  (4 RTTs, 17.28 ms)</tspan></text>
+<rect x="178" y="192" width="281.2" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">142.4M instr<tspan class="b-sub">  (4 RTTs, 20.50 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="325.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">145.2M instr<tspan class="b-sub">  (2 RTTs, 15.06 ms)</tspan></text>
+<rect x="178" y="222" width="327.7" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">165.9M instr<tspan class="b-sub">  (2 RTTs, 17.28 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">151.5M instr<tspan class="b-sub">  (4 RTTs, 14.17 ms)</tspan></text>
+<text x="530" y="265.0" class="b-val">172.1M instr<tspan class="b-sub">  (4 RTTs, 16.29 ms)</tspan></text>
 <text x="20" y="306" class="b-s">RTT differences come from session BEGIN/ROLLBACK and asyncpg pool RESET ALL.</text>
 </svg>

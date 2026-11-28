@@ -1,6 +1,4 @@
-from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Self
 
 from pgdorm.model._rules import validate_schema_set
@@ -14,7 +12,7 @@ class FrozenRegistry:
 
     tables: tuple[type[Table], ...]
     ir_specs: tuple[TableIrSpec, ...]
-    _by_key: Mapping[tuple[str | None, str], type[Table]]
+    _by_key: frozendict[tuple[str | None, str], type[Table]]
 
     def get(self, name: str, *, schema: str | None = None) -> type[Table]:
         key = (schema, name)
@@ -71,5 +69,5 @@ class Registry:
         return FrozenRegistry(
             tables=tuple(self._tables),
             ir_specs=tuple(ir_specs),
-            _by_key=MappingProxyType(by_key),
+            _by_key=frozendict(by_key),
         )
