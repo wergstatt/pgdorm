@@ -5,7 +5,6 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-import duckdb
 import polars as pl
 import sqlalchemy as sa
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -18,31 +17,20 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
-    delete,
     insert,
     select,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, selectinload
 
-from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
-from bench.dataset import (
-    BookingInput,
-    ChargeInput,
-    EventInput,
-    FeedItemInput,
-    SummaryInput,
-    TenantItemInput,
-    reverse_etl_duckdb_sql,
+from bench.adapters._common import (
+    TA_BOOKINGS_NESTED,
+    duckdb_aggregate_dicts,
+    event_dicts,
 )
-
-_PG_MAX_PARAMS = 60_000
+from bench.adapters._sa_base import PG_MAX_PARAMS, SqlAlchemyFamilyBase
+from bench.base import RLS_ROLE, MergeDelta, SummaryRow
+from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
 
 
 class _Base(DeclarativeBase):
@@ -136,107 +124,22 @@ class _EventOut(BaseModel):
     recorded_at: datetime
 
 
-class _ChargeOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    bench_charge_id: int
-    description: str
-    quantity: int
-    unit_price: Decimal
-
-
-class _BookingNestedOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    bench_booking_id: int
-    reference_code: str
-    guest_name: str
-    nights: int
-    total_eur: Decimal
-    charges: list[_ChargeOut]
-
-
 _TA_EVENTS = TypeAdapter(list[_EventOut])
-_TA_BOOKINGS_NESTED = TypeAdapter(list[_BookingNestedOut])
 
 
-def _asyncpg_dsn(dsn: str) -> str:
-    if dsn.startswith("postgresql://"):
-        return "postgresql+asyncpg://" + dsn.removeprefix("postgresql://")
-    return dsn
-
-
-class SqlAlchemyAdapter(OrmAdapter):
+class SqlAlchemyAdapter(SqlAlchemyFamilyBase):
     name = "sqlalchemy"
     label = "SQLAlchemy 2"
-    driver = "asyncpg"
-
-    def __init__(self) -> None:
-        self._engine: AsyncEngine | None = None
-        self._session_factory: async_sessionmaker[AsyncSession] | None = None
-        self._schema = ""
+    _metadata = _Base.metadata
+    _event_cls = _Event
+    _booking_cls = _Booking
+    _charge_cls = _Charge
+    _feed_item_cls = _FeedItem
+    _tenant_item_cls = _TenantItem
+    _sku_summary_cls = _SkuSummary
 
     def version(self) -> str:
         return sa.__version__
-
-    async def connect(self, dsn: str, schema: str) -> None:
-        self._schema = schema
-        self._engine = create_async_engine(
-            _asyncpg_dsn(dsn),
-            pool_size=4,
-            max_overflow=0,
-            connect_args={"server_settings": {"search_path": schema}},
-        )
-        self._session_factory = async_sessionmaker(self._engine, expire_on_commit=False)
-
-    async def setup_schema(self) -> None:
-        assert self._engine is not None
-        async with self._engine.begin() as conn:
-            await conn.exec_driver_sql(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
-            await conn.exec_driver_sql(f'CREATE SCHEMA "{self._schema}"')
-            await conn.exec_driver_sql(f'SET search_path TO "{self._schema}"')
-            await conn.run_sync(_Base.metadata.create_all)
-            await conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
-            await conn.exec_driver_sql(
-                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
-                f"TO {RLS_ROLE}"
-            )
-            await conn.exec_driver_sql(
-                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
-            )
-            await conn.exec_driver_sql(
-                f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
-            )
-            await conn.exec_driver_sql(
-                f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
-            )
-            await conn.exec_driver_sql(
-                f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
-                "USING (tenant_id = current_setting('app.tenant_id', true)) "
-                "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
-            )
-
-    async def close(self) -> None:
-        if self._engine is not None:
-            await self._engine.dispose()
-            self._engine = None
-            self._session_factory = None
-
-    async def clear_events(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(_Event))
-
-    async def clear_bookings(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(_Charge))
-            await s.execute(delete(_Booking))
-
-    async def clear_feed_items(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(_FeedItem))
 
     async def tx_checkout(
         self, booking: BookingInput, charges: list[ChargeInput]
@@ -264,17 +167,8 @@ class SqlAlchemyAdapter(OrmAdapter):
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._session_factory is not None
-        dicts = [
-            {
-                "category": r.category,
-                "code": r.code,
-                "amount": r.amount,
-                "active": r.active,
-                "recorded_at": r.recorded_at,
-            }
-            for r in rows
-        ]
-        chunk_size = _PG_MAX_PARAMS // 5
+        dicts = event_dicts(rows)
+        chunk_size = PG_MAX_PARAMS // 5
         async with self._session_factory() as s, s.begin():
             for i in range(0, len(dicts), chunk_size):
                 await s.execute(insert(_Event), dicts[i : i + chunk_size])
@@ -298,38 +192,6 @@ class SqlAlchemyAdapter(OrmAdapter):
                 await s.scalars(select(_Event).order_by(_Event.bench_event_id).limit(limit))
             ).all()
         return _TA_EVENTS.dump_json(rows)
-
-    async def seed_bookings_with_charges(
-        self, items: list[tuple[BookingInput, list[ChargeInput]]]
-    ) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            booking_rows = [
-                {
-                    "reference_code": b.reference_code,
-                    "guest_name": b.guest_name,
-                    "nights": b.nights,
-                    "total_eur": b.total_eur,
-                }
-                for b, _ in items
-            ]
-            ids = (
-                await s.scalars(
-                    insert(_Booking).returning(_Booking.bench_booking_id),
-                    booking_rows,
-                )
-            ).all()
-            charge_rows = [
-                {
-                    "bench_booking_id": bid,
-                    "description": c.description,
-                    "quantity": c.quantity,
-                    "unit_price": c.unit_price,
-                }
-                for bid, (_, charges) in zip(ids, items, strict=True)
-                for c in charges
-            ]
-            await s.execute(insert(_Charge), charge_rows)
 
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         assert self._session_factory is not None
@@ -367,17 +229,11 @@ class SqlAlchemyAdapter(OrmAdapter):
     async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
         assert self._session_factory is not None
         dicts = df.to_dicts()
-        chunk_size = _PG_MAX_PARAMS // 5
+        chunk_size = PG_MAX_PARAMS // 5
         async with self._session_factory() as s, s.begin():
             for i in range(0, len(dicts), chunk_size):
                 await s.execute(insert(_Event), dicts[i : i + chunk_size])
         return df.height
-
-    async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
-        assert self._session_factory is not None
-        dicts = [{"sku": r.sku, "label": r.label, "rate": r.rate, "active": r.active} for r in rows]
-        async with self._session_factory() as s, s.begin():
-            await s.execute(insert(_FeedItem), dicts)
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._session_factory is not None
@@ -421,17 +277,6 @@ class SqlAlchemyAdapter(OrmAdapter):
 
         return deltas
 
-    async def clear_tenant_items(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(_TenantItem))
-
-    async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
-        assert self._session_factory is not None
-        dicts = [{"tenant_id": r.tenant_id, "code": r.code, "balance": r.balance} for r in rows]
-        async with self._session_factory() as s, s.begin():
-            await s.execute(insert(_TenantItem), dicts)
-
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal
     ) -> tuple[int, Decimal]:
@@ -465,37 +310,12 @@ class SqlAlchemyAdapter(OrmAdapter):
                     .order_by(_Booking.bench_booking_id)
                 )
             ).all()
-        return _TA_BOOKINGS_NESTED.dump_json(bookings)
-
-    async def clear_summaries(self) -> None:
-        assert self._session_factory is not None
-        async with self._session_factory() as s, s.begin():
-            await s.execute(delete(_SkuSummary))
-
-    async def seed_summaries(self, rows: list[SummaryInput]) -> None:
-        assert self._session_factory is not None
-        dicts = [
-            {
-                "bucket_key": r.bucket_key,
-                "event_count": r.event_count,
-                "total_amount": r.total_amount,
-                "avg_amount": r.avg_amount,
-            }
-            for r in rows
-        ]
-        async with self._session_factory() as s, s.begin():
-            await s.execute(insert(_SkuSummary), dicts)
+        return TA_BOOKINGS_NESTED.dump_json(bookings)
 
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
         assert self._session_factory is not None
         events_df = await self.export_events_to_polars()
-        con = duckdb.connect()
-        try:
-            events_rel = con.from_arrow(events_df.to_arrow())
-            _ = events_rel
-            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-        finally:
-            con.close()
+        dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
         stmt = pg_insert(_SkuSummary).values(dicts)
         upsert = stmt.on_conflict_do_update(
             index_elements=[_SkuSummary.bucket_key],

@@ -82,7 +82,7 @@ async def export_events_to_polars(self) -> pl.DataFrame:
 async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
     assert self._session_factory is not None
     dicts = df.to_dicts()
-    chunk_size = _PG_MAX_PARAMS // 5
+    chunk_size = PG_MAX_PARAMS // 5
     async with self._session_factory() as s, s.begin():
         for i in range(0, len(dicts), chunk_size):
             await s.execute(insert(_Event), dicts[i : i + chunk_size])
@@ -107,7 +107,7 @@ async def export_events_to_polars(self) -> pl.DataFrame:
 async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
     assert self._session_factory is not None
     dicts = df.to_dicts()
-    chunk_size = _PG_MAX_PARAMS // 5
+    chunk_size = PG_MAX_PARAMS // 5
     async with self._session_factory() as s, s.begin():
         for i in range(0, len(dicts), chunk_size):
             await s.execute(insert(_SMEvent), dicts[i : i + chunk_size])

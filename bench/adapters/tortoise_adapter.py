@@ -2,12 +2,10 @@
 
 import json
 from collections.abc import Sequence
-from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
-import duckdb
 import polars as pl
 import tortoise
 from tortoise import Tortoise, fields
@@ -15,6 +13,7 @@ from tortoise.expressions import F
 from tortoise.models import Model
 from tortoise.transactions import in_transaction
 
+from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -23,7 +22,6 @@ from bench.dataset import (
     FeedItemInput,
     SummaryInput,
     TenantItemInput,
-    reverse_etl_duckdb_sql,
 )
 
 
@@ -102,14 +100,6 @@ class _TSkuSummary(Model):
         table = "bench_sku_summary"
 
 
-def _json_default(obj: Any) -> str:
-    if isinstance(obj, Decimal):
-        return str(obj)
-    if isinstance(obj, datetime):
-        return obj.isoformat()
-    raise TypeError(f"Unserializable type: {type(obj)}")
-
-
 class TortoiseAdapter(OrmAdapter):
     name = "tortoise"
     label = "Tortoise ORM"
@@ -158,17 +148,7 @@ class TortoiseAdapter(OrmAdapter):
             f'SET search_path TO "{self._schema}";'
         )
         await Tortoise.generate_schemas()
-        await conn.execute_script(
-            f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}; '
-            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
-            f"TO {RLS_ROLE}; "
-            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}; '
-            f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY; '
-            f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY; '
-            f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
-            "USING (tenant_id = current_setting('app.tenant_id', true)) "
-            "WITH CHECK (tenant_id = current_setting('app.tenant_id', true));"
-        )
+        await conn.execute_script("; ".join(rls_setup_ddl(self._schema)) + ";")
 
     async def close(self) -> None:
         await Tortoise.close_connections()
@@ -235,7 +215,7 @@ class TortoiseAdapter(OrmAdapter):
             .limit(limit)
             .values("bench_event_id", "category", "code", "amount", "active", "recorded_at")
         )
-        return json.dumps(rows, default=_json_default).encode("utf-8")
+        return json.dumps(rows, default=json_default).encode("utf-8")
 
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
@@ -367,7 +347,7 @@ class TortoiseAdapter(OrmAdapter):
             }
             for b in bookings
         ]
-        return json.dumps(payload, default=_json_default).encode("utf-8")
+        return json.dumps(payload, default=json_default).encode("utf-8")
 
     async def clear_summaries(self) -> None:
         await _TSkuSummary.all().delete()
@@ -387,13 +367,7 @@ class TortoiseAdapter(OrmAdapter):
 
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
         events_df = await self.export_events_to_polars()
-        con = duckdb.connect()
-        try:
-            events_rel = con.from_arrow(events_df.to_arrow())
-            _ = events_rel
-            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-        finally:
-            con.close()
+        dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
         objs = [_TSkuSummary(**d) for d in dicts]
         async with in_transaction() as conn:
             await _TSkuSummary.bulk_create(

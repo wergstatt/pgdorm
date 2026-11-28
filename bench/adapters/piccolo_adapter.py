@@ -3,18 +3,17 @@
 import json
 from collections import defaultdict
 from collections.abc import Sequence
-from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
-import duckdb
 import piccolo
 import polars as pl
 from piccolo.columns import BigSerial, Boolean, ForeignKey, Integer, Numeric, Text, Timestamptz
 from piccolo.engine.postgres import PostgresEngine
 from piccolo.table import Table
 
+from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -23,16 +22,7 @@ from bench.dataset import (
     FeedItemInput,
     SummaryInput,
     TenantItemInput,
-    reverse_etl_duckdb_sql,
 )
-
-
-def _json_default(obj: Any) -> str:
-    if isinstance(obj, Decimal):
-        return str(obj)
-    if isinstance(obj, datetime):
-        return obj.isoformat()
-    raise TypeError(f"Unserializable type: {type(obj)}")
 
 
 class PiccoloAdapter(OrmAdapter):
@@ -131,25 +121,8 @@ class PiccoloAdapter(OrmAdapter):
             self._SkuSummary,
         ):
             await tbl.create_table(if_not_exists=True)
-        await self._engine.run_ddl(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
-        await self._engine.run_ddl(
-            f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
-            f"TO {RLS_ROLE}"
-        )
-        await self._engine.run_ddl(
-            f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
-        )
-        await self._engine.run_ddl(
-            f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
-        )
-        await self._engine.run_ddl(
-            f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
-        )
-        await self._engine.run_ddl(
-            f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
-            "USING (tenant_id = current_setting('app.tenant_id', true)) "
-            "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
-        )
+        for stmt in rls_setup_ddl(self._schema):
+            await self._engine.run_ddl(stmt)
 
     async def close(self) -> None:
         if self._engine is not None:
@@ -230,7 +203,7 @@ class PiccoloAdapter(OrmAdapter):
             .order_by(self._Event.bench_event_id)
             .limit(limit)
         )
-        return json.dumps(rows, default=_json_default).encode("utf-8")
+        return json.dumps(rows, default=json_default).encode("utf-8")
 
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
@@ -395,7 +368,7 @@ class PiccoloAdapter(OrmAdapter):
             by_booking[bid].append(ch)
         for b in bookings:
             b["charges"] = by_booking[b["bench_booking_id"]]
-        return json.dumps(bookings, default=_json_default).encode("utf-8")
+        return json.dumps(bookings, default=json_default).encode("utf-8")
 
     async def clear_summaries(self) -> None:
         await self._SkuSummary.delete(force=True)
@@ -417,13 +390,7 @@ class PiccoloAdapter(OrmAdapter):
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
         assert self._engine is not None
         events_df = await self.export_events_to_polars()
-        con = duckdb.connect()
-        try:
-            events_rel = con.from_arrow(events_df.to_arrow())
-            _ = events_rel
-            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-        finally:
-            con.close()
+        dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
         objs = [self._SkuSummary(**d) for d in dicts]
         async with self._engine.transaction():
             rows = (

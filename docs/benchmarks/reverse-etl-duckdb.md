@@ -91,13 +91,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._session_factory is not None
     events_df = await self.export_events_to_polars()
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
+    dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
     stmt = pg_insert(_SkuSummary).values(dicts)
     upsert = stmt.on_conflict_do_update(
         index_elements=[_SkuSummary.bucket_key],
@@ -123,13 +117,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._session_factory is not None
     events_df = await self.export_events_to_polars()
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
+    dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
     stmt = pg_insert(_SMSkuSummary).values(dicts)
     upsert = stmt.on_conflict_do_update(
         index_elements=[col(_SMSkuSummary.bucket_key)],
@@ -159,13 +147,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._SkuSummary is not None
     events_df = await self.export_events_to_polars()
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
+    dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
     objs = [self._SkuSummary(**d) for d in dicts]
     with transaction.atomic():
         self._SkuSummary.objects.bulk_create(
@@ -192,13 +174,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 ```python title="bench/adapters/tortoise_adapter.py"
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     events_df = await self.export_events_to_polars()
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
+    dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
     objs = [_TSkuSummary(**d) for d in dicts]
     async with in_transaction() as conn:
         await _TSkuSummary.bulk_create(
@@ -227,13 +203,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._engine is not None
     events_df = await self.export_events_to_polars()
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
+    dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
     objs = [self._SkuSummary(**d) for d in dicts]
     async with self._engine.transaction():
         rows = (
@@ -269,13 +239,7 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._db is not None
     events_df = await self.export_events_to_polars()
-    con = duckdb.connect()
-    try:
-        events_rel = con.from_arrow(events_df.to_arrow())
-        _ = events_rel
-        dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-    finally:
-        con.close()
+    dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
     with self._db.atomic():
         rows = list(
             _PWSkuSummary.insert_many(dicts)

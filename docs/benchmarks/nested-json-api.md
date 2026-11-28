@@ -81,7 +81,7 @@ async def nested_json_bookings(self) -> bytes:
                 .order_by(_Booking.bench_booking_id)
             )
         ).all()
-    return _TA_BOOKINGS_NESTED.dump_json(bookings)
+    return TA_BOOKINGS_NESTED.dump_json(bookings)
 ```
 
 </details>
@@ -102,7 +102,7 @@ async def nested_json_bookings(self) -> bytes:
                 .order_by(col(_SMBooking.bench_booking_id))
             )
         ).all()
-    return _TA_SM_BOOKINGS_NESTED.dump_json(bookings)
+    return TA_BOOKINGS_NESTED.dump_json(bookings)
 ```
 
 </details>
@@ -137,7 +137,7 @@ async def nested_json_bookings(self) -> bytes:
         }
         for b in bookings
     ]
-    return json.dumps(payload, default=_json_default).encode("utf-8")
+    return json.dumps(payload, default=json_default).encode("utf-8")
 ```
 
 </details>
@@ -169,7 +169,7 @@ async def nested_json_bookings(self) -> bytes:
         }
         for b in bookings
     ]
-    return json.dumps(payload, default=_json_default).encode("utf-8")
+    return json.dumps(payload, default=json_default).encode("utf-8")
 ```
 
 </details>
@@ -206,7 +206,7 @@ async def nested_json_bookings(self) -> bytes:
         by_booking[bid].append(ch)
     for b in bookings:
         b["charges"] = by_booking[b["bench_booking_id"]]
-    return json.dumps(bookings, default=_json_default).encode("utf-8")
+    return json.dumps(bookings, default=json_default).encode("utf-8")
 ```
 
 </details>
@@ -241,7 +241,7 @@ async def nested_json_bookings(self) -> bytes:
         }
         for b in bookings
     ]
-    return json.dumps(payload, default=_json_default).encode("utf-8")
+    return json.dumps(payload, default=json_default).encode("utf-8")
 ```
 
 </details>
