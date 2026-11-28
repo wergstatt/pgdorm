@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Any, Literal, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
-from pgdorm.schema._expr import Expr, OrderSpec, _ExprOpsMixin
+from pgdorm.schema._expr import Expr, OrderSpec, ParamRef, _ExprOpsMixin
 from pgdorm.schema._types import (
     _UNSET,
     DiscriminatorSpec,
@@ -15,6 +15,7 @@ from pgdorm.schema._types import (
     SchemaLintError,
     TableRef,
     _FieldSpec,
+    resolve_pg_type,
 )
 
 
@@ -239,7 +240,9 @@ class Col[T](_ExprOpsMixin):
     def is_not_null(self) -> Expr:
         return Expr(RustExpr.is_not_null(self._rust_col()))
 
-    def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
+    def in_any(self, values: list[Any] | tuple[Any, ...] | ParamRef) -> Expr:
+        if isinstance(values, ParamRef):
+            return Expr(RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type))
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
@@ -277,11 +280,23 @@ class Col[T](_ExprOpsMixin):
 
 
 def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
+    if isinstance(other, ParamRef):
+        return RustExpr.param_slot(other.name, other.pg_type or col.rust_pg_type)
     if isinstance(other, Col):
         return RustExpr.column(other.name, other.qualifier)
     if isinstance(other, Expr):
         return other._rust
     return RustExpr.param(col._bind_value(other), col.rust_pg_type)
+
+
+def param(name: str, py_type: Any = None, *, pg_type: str | None = None) -> ParamRef:
+    """Declare a named parameter placeholder for compile-once / bind-many queries (E7)."""
+    if not name.strip():
+        raise ValueError("param name must be non-empty")
+    resolved_pg: str | None = pg_type
+    if resolved_pg is None and py_type is not None:
+        resolved_pg = resolve_pg_type(py_type, col_origin=Col).pg_type
+    return ParamRef(name=name, pg_type=resolved_pg)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

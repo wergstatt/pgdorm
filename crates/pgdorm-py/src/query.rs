@@ -960,6 +960,44 @@ impl PyCompiledQuery {
             ast: self.ast.clone(),
         }
     }
+
+    #[getter]
+    fn param_slot_names(&self) -> Vec<String> {
+        let mut seen = Vec::new();
+        for name in self.inner.param_slots.iter().flatten() {
+            if !seen.contains(name) {
+                seen.push(name.clone());
+            }
+        }
+        seen
+    }
+
+    fn bind_slots(&self, bound: &Bound<'_, PyDict>) -> PyResult<Self> {
+        let mut inner = self.inner.clone();
+        let mut expected: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        for (idx, slot_opt) in self.inner.param_slots.iter().enumerate() {
+            let Some(name) = slot_opt else {
+                continue;
+            };
+            expected.insert(name.as_str());
+            let py_val = bound.get_item(name)?.ok_or_else(|| {
+                PyValueError::new_err(format!(
+                    "missing bind parameter {name:?} for prepared query"
+                ))
+            })?;
+            inner.params[idx] = py_to_value(&py_val, &inner.param_types[idx])?;
+        }
+        for key in bound.keys() {
+            let k: String = key.extract()?;
+            if !expected.contains(k.as_str()) {
+                return Err(PyValueError::new_err(format!(
+                    "unexpected bind parameter {k:?} for prepared query"
+                )));
+            }
+        }
+        inner.param_slots.clear();
+        Ok(Self { inner, ast: None })
+    }
 }
 
 #[pyclass(name = "RustTraceRecorder", from_py_object)]

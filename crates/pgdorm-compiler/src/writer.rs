@@ -11,6 +11,7 @@ pub struct CompiledQuery {
     pub shape_hash: u64,
     pub param_types: Vec<PgType>,
     pub params: Vec<Value>,
+    pub param_slots: Vec<Option<String>>,
     pub is_safe_to_cache_prepared: bool,
     pub requires_pg19: bool,
     pub temp_init_key: Option<String>,
@@ -23,6 +24,7 @@ pub(crate) struct SqlWriter {
     pub(crate) sql: String,
     param_types: Vec<PgType>,
     params: Vec<Value>,
+    param_slots: Vec<Option<String>>,
     itoa_buf: itoa::Buffer,
     tag: Option<String>,
     cacheable: bool,
@@ -36,6 +38,7 @@ impl SqlWriter {
             sql: String::with_capacity(256),
             param_types: Vec::new(),
             params: Vec::new(),
+            param_slots: Vec::new(),
             itoa_buf: itoa::Buffer::new(),
             tag: tag.map(|t| t.replace("*/", "")),
             cacheable: true,
@@ -56,6 +59,15 @@ impl SqlWriter {
     pub(crate) fn push_param(&mut self, value: Value, pg_type: PgType) {
         self.params.push(value);
         self.param_types.push(pg_type);
+        self.param_slots.push(None);
+        self.sql.push('$');
+        self.sql.push_str(self.itoa_buf.format(self.params.len()));
+    }
+
+    pub(crate) fn push_param_slot(&mut self, name: String, pg_type: PgType) {
+        self.params.push(Value::Null);
+        self.param_types.push(pg_type);
+        self.param_slots.push(Some(name));
         self.sql.push('$');
         self.sql.push_str(self.itoa_buf.format(self.params.len()));
     }
@@ -95,6 +107,9 @@ impl SqlWriter {
                 self.sql.push_str(&quote_ident(name));
             }
             Expr::Param { value, pg_type } => self.push_param(value.clone(), pg_type.clone()),
+            Expr::ParamSlot { name, pg_type } => {
+                self.push_param_slot(name.clone(), pg_type.clone())
+            }
             Expr::Binary { left, op, right } => {
                 let prec = op.precedence();
                 let need_parens = prec < parent_prec;
@@ -135,6 +150,25 @@ impl SqlWriter {
                 self.sql.push_str(" = ANY(");
                 let arr_ty = PgType::Array(Box::new(elem_type.clone()));
                 self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
+                self.sql.push(')');
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::EqAnySlot {
+                expr,
+                name,
+                elem_type,
+            } => {
+                let prec = 4;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec + 1, qualify_tables);
+                self.sql.push_str(" = ANY(");
+                let arr_ty = PgType::Array(Box::new(elem_type.clone()));
+                self.push_param_slot(name.clone(), arr_ty);
                 self.sql.push(')');
                 if need_parens {
                     self.sql.push(')');
@@ -443,6 +477,7 @@ impl SqlWriter {
             shape_hash,
             param_types: self.param_types,
             params: self.params,
+            param_slots: self.param_slots,
             is_safe_to_cache_prepared: self.cacheable,
             requires_pg19: self.requires_pg19,
             temp_init_key: None,

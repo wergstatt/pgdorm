@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, assert_never
+from typing import Any, Literal, Protocol, assert_never, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
@@ -58,8 +58,15 @@ class CompiledQuery:
     op_tag: str | None = None
 
 
+@runtime_checkable
+class _BoundQueryProto(Protocol):
+    def _compile_bound(self, *, search_path: str | None) -> RustCompiledQuery: ...
+    @property
+    def _bound_hydrate_cls(self) -> type[Table] | None: ...
+
+
 def compile(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any] | _BoundQueryProto | SetOp | WithQuery | LateralJsonb,
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -754,9 +761,11 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
 
 
 def hydration_target(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any] | _BoundQueryProto | SetOp | WithQuery | LateralJsonb,
 ) -> type[Table] | None:
     """Pure function returning the `Table` class to hydrate rows into, or `None` for tuple rows."""
+    if isinstance(stmt, _BoundQueryProto):
+        return stmt._bound_hydrate_cls
     match stmt:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             return tbl
@@ -809,10 +818,12 @@ def _attach_custom_result_formats(
 
 
 def compile_statement(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+    stmt: Statement[Any] | _BoundQueryProto | SetOp | WithQuery | LateralJsonb,
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
+    if isinstance(stmt, _BoundQueryProto):
+        return stmt._compile_bound(search_path=search_path)
     match stmt:
         case Select():
             compiled = _compile_select(stmt, search_path=search_path)

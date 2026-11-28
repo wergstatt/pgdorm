@@ -1,6 +1,6 @@
 import asyncio
 import random
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, Literal, Self, overload
 
@@ -10,11 +10,13 @@ from pgdorm._pgdorm import (
     RustCompiledDdl,
     RustCompiledQuery,
     RustPool,
+    RustRowStream,
     RustSession,
     RustTraceRecorder,
     RustTx,
 )
 from pgdorm.query import (
+    BoundQuery,
     CompiledQuery,
     CopyOnError,
     Delete,
@@ -55,6 +57,44 @@ from pgdorm.schema import Col, MultipleResultsError, NoResultError, Table
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 
 
+class RowStream[RetT](AsyncIterator[list[RetT]]):
+    """Incremental async batch stream avoiding PEP 525 lazy generator retention on `break`."""
+
+    __slots__ = ("_close_cb", "_open_fn", "_rust")
+
+    def __init__(
+        self,
+        open_fn: Callable[[], Awaitable[RustRowStream]],
+        *,
+        on_close: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self._open_fn = open_fn
+        self._close_cb = on_close
+        self._rust: RustRowStream | None = None
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> list[RetT]:
+        if self._rust is None:
+            self._rust = await self._open_fn()
+        batch = await self._rust.next_batch()
+        if batch is None:
+            await self.aclose()
+            raise StopAsyncIteration
+        return batch
+
+    async def aclose(self) -> None:
+        rust = self._rust
+        self._rust = None
+        if rust is not None:
+            await rust.close()
+        cb = self._close_cb
+        self._close_cb = None
+        if cb is not None:
+            await cb()
+
+
 class _ReadExecutor:
     """Read-only typed query surface shared by pools and transactions."""
 
@@ -63,11 +103,13 @@ class _ReadExecutor:
     _search_path: str | None
 
     def _compile(
-        self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb
+        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
     ) -> RustCompiledQuery:
         return compile_statement(stmt, search_path=self._search_path)
 
-    def compile(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> CompiledQuery:
+    def compile(
+        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    ) -> CompiledQuery:
         return compile_query(stmt, search_path=self._search_path)
 
     async def _run_read_compiled(
@@ -88,7 +130,7 @@ class _ReadExecutor:
         return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
     @overload
-    async def all[RetT](self, stmt: Select[RetT]) -> list[RetT]: ...
+    async def all[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> list[RetT]: ...
 
     @overload
     async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
@@ -98,7 +140,7 @@ class _ReadExecutor:
         return await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
 
     @overload
-    async def one[RetT](self, stmt: Select[RetT]) -> RetT: ...
+    async def one[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> RetT: ...
 
     @overload
     async def one(self, stmt: SetOp | WithQuery | LateralJsonb) -> tuple[Any, ...]: ...
@@ -111,7 +153,7 @@ class _ReadExecutor:
             raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
         return rows[0]
 
-    async def one_or_none[T: Table](self, stmt: Select[T]) -> T | None:
+    async def one_or_none[T: Table](self, stmt: Select[T] | BoundQuery[T]) -> T | None:
         return await self._one_or_none_impl(stmt)
 
     async def _one_or_none_impl(self, stmt: Any) -> Any:
@@ -120,12 +162,44 @@ class _ReadExecutor:
             raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
 
-    async def json(self, stmt: Select[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
+    def _stream_compiled(
+        self,
+        compiled: RustCompiledQuery,
+        *,
+        batch_size: int,
+        hydrate_cls: type[Table] | None,
+    ) -> RowStream[Any]:
+        return RowStream(
+            lambda: self._rust.open_stream(compiled, batch_size=batch_size, hydrate_cls=hydrate_cls)
+        )
+
+    @overload
+    def stream[RetT](
+        self, stmt: Select[RetT] | BoundQuery[RetT], *, batch_size: int = 1000
+    ) -> RowStream[RetT]: ...
+
+    @overload
+    def stream(
+        self, stmt: SetOp | WithQuery | LateralJsonb, *, batch_size: int = 1000
+    ) -> RowStream[tuple[Any, ...]]: ...
+
+    def stream(self, stmt: Any, *, batch_size: int = 1000) -> RowStream[Any]:
+        """Stream hydrated batches incrementally while preserving `Execute { max_rows: 0 }`."""
+        compiled = self._compile(stmt)
+        return self._stream_compiled(
+            compiled, batch_size=batch_size, hydrate_cls=hydration_target(stmt)
+        )
+
+    async def json(
+        self, stmt: Select[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    ) -> bytes:
         """Encode query results directly from PG binary wire to UTF-8 JSON bytes in Rust."""
         compiled = self._compile(stmt)
         return await self._run_read_json(compiled, single_object=False)
 
-    async def json_one(self, stmt: Select[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
+    async def json_one(
+        self, stmt: Select[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    ) -> bytes:
         """Encode a single-row query result directly from PG binary wire to UTF-8 JSON bytes."""
         compiled = self._compile(stmt)
         return await self._run_read_json(compiled, single_object=True)
@@ -150,7 +224,7 @@ class _WriteExecutor(_ReadExecutor):
     __slots__ = ()
 
     @overload
-    async def all[RetT](self, stmt: Select[RetT]) -> list[RetT]: ...
+    async def all[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> list[RetT]: ...
 
     @overload
     async def all(self, stmt: SetOp | WithQuery | LateralJsonb) -> list[tuple[Any, ...]]: ...
@@ -174,7 +248,7 @@ class _WriteExecutor(_ReadExecutor):
         return rows
 
     @overload
-    async def one[RetT](self, stmt: Select[RetT]) -> RetT: ...
+    async def one[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> RetT: ...
 
     @overload
     async def one(self, stmt: SetOp | WithQuery | LateralJsonb) -> tuple[Any, ...]: ...
@@ -195,14 +269,20 @@ class _WriteExecutor(_ReadExecutor):
     async def one(self, stmt: Any) -> Any:
         return await super().one(stmt)
 
-    async def one_or_none[T: Table](self, stmt: Select[T] | Insert[T, T]) -> T | None:
+    async def one_or_none[T: Table](
+        self, stmt: Select[T] | Insert[T, T] | BoundQuery[T]
+    ) -> T | None:
         return await self._one_or_none_impl(stmt)
 
-    async def json(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
+    async def json(
+        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    ) -> bytes:
         compiled = self._compile(stmt)
         return await self._rust.execute_json(compiled, single_object=False)
 
-    async def json_one(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
+    async def json_one(
+        self, stmt: Statement[Any] | BoundQuery[Any] | SetOp | WithQuery | LateralJsonb
+    ) -> bytes:
         compiled = self._compile(stmt)
         return await self._rust.execute_json(compiled, single_object=True)
 
@@ -429,6 +509,28 @@ class ReadPool(_ReadExecutor):
         async with self.read_transaction() as tx:
             return await tx._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
+    def _stream_compiled(
+        self,
+        compiled: RustCompiledQuery,
+        *,
+        batch_size: int,
+        hydrate_cls: type[Table] | None,
+    ) -> RowStream[Any]:
+        tx_box: list[RustTx] = []
+
+        async def _open() -> RustRowStream:
+            rust_tx = await self._rust.begin(read_only=True)
+            tx_box.append(rust_tx)
+            return await rust_tx.open_stream(
+                compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
+            )
+
+        async def _close() -> None:
+            if tx_box:
+                await tx_box.pop().commit()
+
+        return RowStream(_open, on_close=_close)
+
     def set_telemetry(self, hook: TelemetryHook | None) -> None:
         if hook is None:
             self._rust.set_telemetry_callback(None)
@@ -554,6 +656,17 @@ class Pool(_WriteExecutor, ReadPool):
     """Read-write connection pool; call `pool.read_only()` to obtain a narrowed `ReadPool` view."""
 
     __slots__ = ()
+
+    def _stream_compiled(
+        self,
+        compiled: RustCompiledQuery,
+        *,
+        batch_size: int,
+        hydrate_cls: type[Table] | None,
+    ) -> RowStream[Any]:
+        return _ReadExecutor._stream_compiled(
+            self, compiled, batch_size=batch_size, hydrate_cls=hydrate_cls
+        )
 
     def read_only(self) -> ReadPool:
         """Return a zero-copy `ReadPool` view sharing this pool without closing it on exit."""

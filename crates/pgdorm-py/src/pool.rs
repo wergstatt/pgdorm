@@ -6,8 +6,8 @@ use std::time::Duration;
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
 use pgdorm_wire::{
     query_result_to_json_array, query_result_to_json_object, query_result_to_record_batch,
-    AfterConnectHook, FlushHooks, IsolationLevel, PgConfig, PgConn, PgPool, PgTx, PoolMode,
-    TelemetrySink, TxOptions, WireError,
+    AfterConnectHook, FlushHooks, IsolationLevel, PgConfig, PgConn, PgPool, PgRowStream, PgTx,
+    PoolMode, TelemetrySink, TxOptions, WireError,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
@@ -266,6 +266,30 @@ impl PyPool {
                 .await
                 .map_err(wire_err_to_py)?;
             hydrate_query_result(res, hydrate_cls)
+        })
+    }
+
+    #[pyo3(signature = (query, batch_size=1000, hydrate_cls=None))]
+    fn open_stream<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+        batch_size: usize,
+        hydrate_cls: Option<Py<PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if batch_size == 0 {
+            return Err(PyValueError::new_err("batch_size must be >= 1"));
+        }
+        let pool = self.inner.clone();
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let stream = pool
+                .open_stream(&query.inner, batch_size)
+                .await
+                .map_err(wire_err_to_py)?;
+            Ok(PyRowStream {
+                inner: Arc::new(AsyncMutex::new(RowStreamBackend::Pool(Box::new(stream)))),
+                hydrate_cls,
+            })
         })
     }
 
@@ -607,6 +631,33 @@ impl PyTx {
         })
     }
 
+    #[pyo3(signature = (query, batch_size=1000, hydrate_cls=None))]
+    fn open_stream<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+        batch_size: usize,
+        hydrate_cls: Option<Py<PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        if batch_size == 0 {
+            return Err(PyValueError::new_err("batch_size must be >= 1"));
+        }
+        let tx = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            {
+                let mut guard = tx.lock().await;
+                guard
+                    .start_stream(&query.inner)
+                    .await
+                    .map_err(wire_err_to_py)?;
+            }
+            Ok(PyRowStream {
+                inner: Arc::new(AsyncMutex::new(RowStreamBackend::Tx { tx, batch_size })),
+                hydrate_cls,
+            })
+        })
+    }
+
     fn commit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let tx = Arc::clone(&self.inner);
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
@@ -620,6 +671,80 @@ impl PyTx {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let mut guard = tx.lock().await;
             guard.rollback().await.map_err(wire_err_to_py)
+        })
+    }
+}
+
+enum RowStreamBackend {
+    Pool(Box<PgRowStream>),
+    Tx {
+        tx: Arc<AsyncMutex<PgTx>>,
+        batch_size: usize,
+    },
+    Closed,
+}
+
+#[pyclass(name = "RustRowStream")]
+pub struct PyRowStream {
+    inner: Arc<AsyncMutex<RowStreamBackend>>,
+    hydrate_cls: Option<Py<PyAny>>,
+}
+
+impl Drop for PyRowStream {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.inner.try_lock() {
+            if let RowStreamBackend::Pool(ref mut s) = *guard {
+                s.close();
+            }
+            *guard = RowStreamBackend::Closed;
+        }
+    }
+}
+
+#[pymethods]
+impl PyRowStream {
+    fn next_batch<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        let hydrate_cls = self.hydrate_cls.as_ref().map(|c| c.clone_ref(py));
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut backend = inner.lock().await;
+            let batch_opt = match &mut *backend {
+                RowStreamBackend::Pool(s) => s.next_batch().await.map_err(wire_err_to_py)?,
+                RowStreamBackend::Tx { tx, batch_size } => {
+                    let mut guard = tx.lock().await;
+                    guard
+                        .next_stream_batch(*batch_size)
+                        .await
+                        .map_err(wire_err_to_py)?
+                }
+                RowStreamBackend::Closed => None,
+            };
+            match batch_opt {
+                None => Ok(Python::attach(|py| py.None())),
+                Some(res) => {
+                    let pair = hydrate_query_result(res, hydrate_cls)?;
+                    Python::attach(|py| {
+                        let rows = pair.bind(py).get_item(0)?.unbind();
+                        Ok(rows)
+                    })
+                }
+            }
+        })
+    }
+
+    fn close<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        let inner = Arc::clone(&self.inner);
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut backend = inner.lock().await;
+            match std::mem::replace(&mut *backend, RowStreamBackend::Closed) {
+                RowStreamBackend::Pool(mut s) => s.close(),
+                RowStreamBackend::Tx { tx, .. } => {
+                    let mut guard = tx.lock().await;
+                    let _ = guard.drain_active_stream().await;
+                }
+                RowStreamBackend::Closed => {}
+            }
+            Ok(())
         })
     }
 }

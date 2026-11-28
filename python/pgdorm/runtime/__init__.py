@@ -6,6 +6,7 @@ from pgdorm.runtime._pool import (
     Pool,
     ReadPool,
     ReadTransaction,
+    RowStream,
     Transaction,
 )
 from pgdorm.runtime._split import SplitRelation, SplitResult
@@ -28,6 +29,7 @@ __all__ = [
     "PoolStats",
     "ReadPool",
     "ReadTransaction",
+    "RowStream",
     "SplitRelation",
     "SplitResult",
     "TelemetryHook",

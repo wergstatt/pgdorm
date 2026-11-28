@@ -59,6 +59,7 @@ from pgdorm.query._compose import (
     with_,
 )
 from pgdorm.query._joins import CteTarget, JoinKind, JoinLintError
+from pgdorm.query._prepare import BoundQuery, PreparedQuery, prepare
 from pgdorm.query._statements import (
     CurrvalRef,
     Delete,
@@ -87,6 +88,7 @@ from pgdorm.query._statements import (
 )
 
 __all__ = [
+    "BoundQuery",
     "CompiledQuery",
     "CopyOnError",
     "Cte",
@@ -104,6 +106,7 @@ __all__ = [
     "LockMode",
     "Merge",
     "PoolMode",
+    "PreparedQuery",
     "ReturningRef",
     "RowLockWait",
     "Select",
@@ -154,6 +157,7 @@ __all__ = [
     "not_exists",
     "not_in_subquery",
     "old",
+    "prepare",
     "quote_ident",
     "rank",
     "recursive_cte",

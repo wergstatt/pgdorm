@@ -99,6 +99,26 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn param_slot(name: String, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let ty = extract_pg_type(pg_type)?;
+        Ok(Self {
+            inner: Expr::ParamSlot { name, pg_type: ty },
+        })
+    }
+
+    #[staticmethod]
+    fn eq_any_slot(expr: &PyExpr, name: String, elem_type: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let ty = extract_pg_type(elem_type)?;
+        Ok(Self {
+            inner: Expr::EqAnySlot {
+                expr: Box::new(expr.inner.clone()),
+                name,
+                elem_type: ty,
+            },
+        })
+    }
+
+    #[staticmethod]
     fn binary(left: &PyExpr, op: &str, right: &PyExpr) -> PyResult<Self> {
         let bin_op = match op {
             "=" => BinOp::Eq,

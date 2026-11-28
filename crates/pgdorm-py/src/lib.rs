@@ -20,7 +20,7 @@ use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
 use crate::hydrate::TableHydrationPlan;
 use crate::listen::PyListener;
-use crate::pool::{PyPool, PySession, PyTx};
+use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
 use crate::query::{PyCompiledQuery, PyTraceRecorder};
 use crate::schema::render_svg_erd;
 
@@ -56,6 +56,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyArrowStream>()?;
     m.add_class::<PyListener>()?;
     m.add_class::<PyPool>()?;
+    m.add_class::<PyRowStream>()?;
     m.add_class::<PySession>()?;
     m.add_class::<PyTx>()?;
     m.add_class::<PyExpr>()?;

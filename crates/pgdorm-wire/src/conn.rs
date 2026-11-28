@@ -26,9 +26,9 @@ use crate::transport::{connect_stream, send_cancel_request_to_host, PgStream};
 const STMT_CACHE_CAPACITY: usize = 256;
 
 #[derive(Clone)]
-struct PreparedEntry {
-    name: String,
-    columns: Arc<Vec<ColumnMeta>>,
+pub(crate) struct PreparedEntry {
+    pub(crate) name: String,
+    pub(crate) columns: Arc<Vec<ColumnMeta>>,
 }
 
 pub struct PgConn {
@@ -36,11 +36,11 @@ pub struct PgConn {
     read_buf: BytesMut,
     pub(crate) write_buf: BytesMut,
     capabilities: PgCapabilities,
-    stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
+    pub(crate) stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
     /// Shapes pinned to unnamed `""` after `0A000` under transaction pooling (PgBouncer keeps stale `PGBOUNCER_N`).
-    unnamed_pinned: HashSet<(u64, Vec<u32>)>,
-    next_stmt_id: u64,
-    bytes_read_counter: usize,
+    pub(crate) unnamed_pinned: HashSet<(u64, Vec<u32>)>,
+    pub(crate) next_stmt_id: u64,
+    pub(crate) bytes_read_counter: usize,
     initialized_temp_tables: HashSet<String>,
     /// Last PostgreSQL `ReadyForQuery` transaction status byte: `b'I'` idle, `b'T'` in tx, `b'E'` failed tx.
     pub(crate) tx_status: u8,
@@ -888,7 +888,9 @@ impl PgConn {
     }
 }
 
-fn parse_row_description(desc: &RowDescriptionBody) -> Result<Vec<ColumnMeta>, WireError> {
+pub(crate) fn parse_row_description(
+    desc: &RowDescriptionBody,
+) -> Result<Vec<ColumnMeta>, WireError> {
     let mut cols = Vec::new();
     let mut fields = desc.fields();
     while let Some(field) = fields
