@@ -6,9 +6,9 @@ pub use compose::PyTraceRecorder;
 
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
-    compile_raw, compile_select, compile_update, CompiledQuery, DdlStmt, DeleteStmt, GroupByItem,
-    InsertManyStmt, InsertStmt, JoinClause, JoinCondition, JoinKind, LockMode, QueryAst, RowLock,
-    RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    compile_select, compile_type_table_seed, compile_update, CompiledQuery, DdlStmt, DeleteStmt,
+    GroupByItem, InsertManyStmt, InsertStmt, JoinClause, JoinCondition, JoinKind, LockMode,
+    QueryAst, RowLock, RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
@@ -344,30 +344,18 @@ impl PyCompiledQuery {
         seeds: &Bound<'_, PyList>,
     ) -> PyResult<Self> {
         let pk_ty = extract_pg_type(pk_pg_type)?;
-        let mut vals = Vec::with_capacity(seeds.len() * 2);
-        let mut types = Vec::with_capacity(seeds.len() * 2);
-        let mut placeholders = Vec::with_capacity(seeds.len());
+        let mut parsed_seeds = Vec::with_capacity(seeds.len());
         for item in seeds.iter() {
             let (pk_any, code_str): (Bound<'_, PyAny>, String) = item.extract()?;
-            let pk_val = py_to_value(&pk_any, &pk_ty)?;
-            vals.push(pk_val);
-            types.push(pk_ty.clone());
-            vals.push(Value::Text(code_str));
-            types.push(pgdorm_ir::PgType::Text);
-            let n = vals.len();
-            placeholders.push(format!("(${}, ${n})", n - 1));
+            parsed_seeds.push((py_to_value(&pk_any, &pk_ty)?, code_str));
         }
-        let q_ident = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
-        let q_table = match &schema {
-            Some(s) => format!("{}.{}", q_ident(s), q_ident(&table)),
-            None => q_ident(&table),
-        };
-        let q_pk = q_ident(&pk_column);
-        let sql = format!(
-            "INSERT INTO {q_table} ({q_pk}, \"code\")\nVALUES {}\nON CONFLICT ({q_pk}) DO UPDATE SET \"code\" = EXCLUDED.\"code\"",
-            placeholders.join(", ")
-        );
-        Ok(Self::from_compiled(compile_raw(sql, vals, types, false)))
+        Ok(Self::from_compiled(compile_type_table_seed(
+            schema.as_deref(),
+            &table,
+            &pk_column,
+            &pk_ty,
+            &parsed_seeds,
+        )))
     }
 
     #[staticmethod]
@@ -387,9 +375,7 @@ impl PyCompiledQuery {
             concurrently: false,
             where_sql: None,
         });
-        let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
-        inner.temp_init_key = temp_init_key;
-        Self::from_compiled(inner)
+        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key))
     }
 
     #[staticmethod]
@@ -398,7 +384,7 @@ impl PyCompiledQuery {
             schema: "pg_temp".to_string(),
             table,
         });
-        Self::from_compiled(compile_raw(sql, Vec::new(), Vec::new(), false))
+        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, None))
     }
 
     #[staticmethod]
@@ -411,11 +397,7 @@ impl PyCompiledQuery {
         let stmts = compile_create_table(&table, None);
         Ok(stmts
             .into_iter()
-            .map(|sql| {
-                let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
-                inner.temp_init_key = temp_init_key.clone();
-                Self::from_compiled(inner)
-            })
+            .map(|sql| Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key.clone())))
             .collect())
     }
 

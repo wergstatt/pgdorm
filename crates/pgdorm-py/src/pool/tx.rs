@@ -2,26 +2,25 @@
 
 use std::sync::Arc;
 
-use pgdorm_compiler::CompiledQuery;
-use pgdorm_wire::{
-    query_result_to_json_array, query_result_to_json_object, query_result_to_record_batch,
-    PgRowStream, PgTx,
-};
-use pyo3::exceptions::{PyLookupError, PyValueError};
+use pgdorm_wire::{PgRowStream, PgTx};
 use pyo3::prelude::*;
-use pyo3::types::PyBytes;
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::arrow::{extract_arrow_batches, PyArrowStream};
-use crate::convert::parse_pg_type;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
-use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
+use crate::hydrate::hydrate_query_result;
+use crate::pool::exec::ExecTarget;
 use crate::query::PyCompiledQuery;
 
 #[pyclass(name = "RustTx")]
 pub struct PyTx {
     pub(super) inner: Arc<AsyncMutex<PgTx>>,
+}
+
+impl PyTx {
+    fn target(&self) -> ExecTarget {
+        ExecTarget::Tx(Arc::clone(&self.inner))
+    }
 }
 
 #[pymethods]
@@ -33,15 +32,7 @@ impl PyTx {
         query: PyCompiledQuery,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            let res = guard
-                .query_compiled(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            hydrate_query_result(res, hydrate_cls)
-        })
+        self.target().execute_compiled(py, query, hydrate_cls)
     }
 
     #[pyo3(signature = (query, single_object=false))]
@@ -51,15 +42,7 @@ impl PyTx {
         query: PyCompiledQuery,
         single_object: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            let res = guard
-                .query_compiled(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            encode_json_bytes(res, single_object)
-        })
+        self.target().execute_json(py, query, single_object)
     }
 
     fn execute_arrow<'py>(
@@ -67,16 +50,7 @@ impl PyTx {
         py: Python<'py>,
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            let res = guard
-                .query_compiled(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
-            Ok(PyArrowStream::from_single_batch(batch))
-        })
+        self.target().execute_arrow(py, query)
     }
 
     #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
@@ -87,19 +61,8 @@ impl PyTx {
         columns: Vec<(String, String)>,
         batch_size: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let mut parsed_cols = Vec::with_capacity(columns.len());
-        for (name, ty_str) in columns {
-            parsed_cols.push((name, parse_pg_type(&ty_str)?));
-        }
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            let (schema, batches) = guard
-                .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
-                .await
-                .map_err(wire_err_to_py)?;
-            Ok(PyArrowStream::from_batches(schema, batches))
-        })
+        self.target()
+            .copy_to_arrow(py, copy_sql, columns, batch_size)
     }
 
     #[pyo3(signature = (copy_sql, col_types, source, text_format=false, requires_pg19=false))]
@@ -112,25 +75,8 @@ impl PyTx {
         text_format: bool,
         requires_pg19: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let mut parsed_types = Vec::with_capacity(col_types.len());
-        for ty_str in col_types {
-            parsed_types.push(parse_pg_type(&ty_str)?);
-        }
-        let batches = extract_arrow_batches(source)?;
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            guard
-                .copy_from_arrow(
-                    &copy_sql,
-                    &parsed_types,
-                    &batches,
-                    text_format,
-                    requires_pg19,
-                )
-                .await
-                .map_err(wire_err_to_py)
-        })
+        self.target()
+            .copy_from_arrow(py, copy_sql, col_types, source, text_format, requires_pg19)
     }
 
     #[pyo3(signature = (queries, commit=false, hydrate_classes=None))]
@@ -141,24 +87,12 @@ impl PyTx {
         commit: bool,
         hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            let results = guard
-                .query_pipeline(&compiled, commit)
-                .await
-                .map_err(wire_err_to_py)?;
-            hydrate_pipeline_results(results, hydrate_classes)
-        })
+        self.target()
+            .execute_pipeline(py, queries, commit, hydrate_classes)
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut guard = tx.lock().await;
-            guard.execute_ddl(&ddl.sql).await.map_err(wire_err_to_py)
-        })
+        self.target().execute_ddl(py, ddl)
     }
 
     fn savepoint<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -200,23 +134,8 @@ impl PyTx {
         batch_size: usize,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        if batch_size == 0 {
-            return Err(PyValueError::new_err("batch_size must be >= 1"));
-        }
-        let tx = Arc::clone(&self.inner);
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            {
-                let mut guard = tx.lock().await;
-                guard
-                    .start_stream(&query.inner)
-                    .await
-                    .map_err(wire_err_to_py)?;
-            }
-            Ok(PyRowStream {
-                inner: Arc::new(AsyncMutex::new(RowStreamBackend::Tx { tx, batch_size })),
-                hydrate_cls,
-            })
-        })
+        self.target()
+            .open_stream(py, query, batch_size, hydrate_cls)
     }
 
     fn commit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
@@ -308,22 +227,4 @@ impl PyRowStream {
             Ok(())
         })
     }
-}
-
-pub(super) fn encode_json_bytes(
-    res: pgdorm_wire::QueryResult,
-    single_object: bool,
-) -> PyResult<Py<PyAny>> {
-    if single_object && res.rows.len() != 1 {
-        return Err(PyLookupError::new_err(format!(
-            "Expected exactly 1 row, got {}",
-            res.rows.len()
-        )));
-    }
-    let bytes = if single_object {
-        query_result_to_json_object(&res).map_err(wire_err_to_py)?
-    } else {
-        query_result_to_json_array(&res).map_err(wire_err_to_py)?
-    };
-    Python::attach(|py| Ok(PyBytes::new(py, &bytes).into_any().unbind()))
 }

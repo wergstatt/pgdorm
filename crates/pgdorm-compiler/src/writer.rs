@@ -27,6 +27,25 @@ pub struct CompiledQuery {
     pub statement_timeout_ms: Option<u64>,
 }
 
+impl CompiledQuery {
+    /// Wrap compiler-generated DDL SQL (e.g. temp table creation / index / analyze) for pipeline execution.
+    pub fn from_ddl_sql(sql: String, temp_init_key: Option<String>) -> Self {
+        Self {
+            sql,
+            shape_hash: 0,
+            param_types: Vec::new(),
+            params: Vec::new(),
+            param_slots: Vec::new(),
+            is_safe_to_cache_prepared: false,
+            requires_pg19: false,
+            temp_init_key,
+            op_tag: None,
+            result_formats: Vec::new(),
+            statement_timeout_ms: None,
+        }
+    }
+}
+
 pub(crate) struct SqlWriter {
     pub(crate) sql: String,
     param_types: Vec<PgType>,

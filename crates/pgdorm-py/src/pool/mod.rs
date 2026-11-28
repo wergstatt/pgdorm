@@ -1,27 +1,25 @@
 //! PyO3 async connection pool (`RustPool`), pinned transaction (`RustTx`), and row hydration.
 
+mod exec;
 mod tx;
-use tx::{encode_json_bytes, RowStreamBackend};
+use exec::ExecTarget;
 pub use tx::{PyRowStream, PyTx};
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{
-    query_result_to_record_batch, AfterConnectHook, FlushHooks, IsolationLevel, PasswordProvider,
-    PgConfig, PgConn, PgPool, PoolMode, TelemetrySink, TxOptions, WireError,
+    AfterConnectHook, FlushHooks, IsolationLevel, PasswordProvider, PgConfig, PgConn, PgPool,
+    PoolMode, TelemetrySink, TxOptions, WireError,
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString};
 use tokio::sync::Mutex as AsyncMutex;
 
-use crate::arrow::{extract_arrow_batches, PyArrowStream};
-use crate::convert::parse_pg_type;
 use crate::ddl::PyCompiledDdl;
 use crate::errors::wire_err_to_py;
-use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
+use crate::hydrate::hydrate_query_result;
 use crate::listen::PyListener;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
 
@@ -69,6 +67,12 @@ impl PySession {
 #[pyclass(name = "RustPool")]
 pub struct PyPool {
     inner: PgPool,
+}
+
+impl PyPool {
+    fn target(&self) -> ExecTarget {
+        ExecTarget::Pool(self.inner.clone())
+    }
 }
 
 #[pymethods]
@@ -304,13 +308,7 @@ impl PyPool {
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            pool.execute_simple(&ddl.sql)
-                .await
-                .map_err(wire_err_to_py)?;
-            Ok(())
-        })
+        self.target().execute_ddl(py, ddl)
     }
 
     /// Whitebox test helper: leave a checked-out connection inside an unclosed tx (`tx_status='T'`)
@@ -330,14 +328,7 @@ impl PyPool {
         query: PyCompiledQuery,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let res = pool
-                .query_compiled(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            hydrate_query_result(res, hydrate_cls)
-        })
+        self.target().execute_compiled(py, query, hydrate_cls)
     }
 
     #[pyo3(signature = (query, batch_size=1000, hydrate_cls=None))]
@@ -348,20 +339,8 @@ impl PyPool {
         batch_size: usize,
         hydrate_cls: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        if batch_size == 0 {
-            return Err(PyValueError::new_err("batch_size must be >= 1"));
-        }
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let stream = pool
-                .open_stream(&query.inner, batch_size)
-                .await
-                .map_err(wire_err_to_py)?;
-            Ok(PyRowStream {
-                inner: Arc::new(AsyncMutex::new(RowStreamBackend::Pool(Box::new(stream)))),
-                hydrate_cls,
-            })
-        })
+        self.target()
+            .open_stream(py, query, batch_size, hydrate_cls)
     }
 
     #[pyo3(signature = (query, single_object=false))]
@@ -371,14 +350,7 @@ impl PyPool {
         query: PyCompiledQuery,
         single_object: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let res = pool
-                .query_compiled(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            encode_json_bytes(res, single_object)
-        })
+        self.target().execute_json(py, query, single_object)
     }
 
     fn execute_arrow<'py>(
@@ -386,15 +358,7 @@ impl PyPool {
         py: Python<'py>,
         query: PyCompiledQuery,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let res = pool
-                .query_compiled(&query.inner)
-                .await
-                .map_err(wire_err_to_py)?;
-            let batch = query_result_to_record_batch(&res).map_err(wire_err_to_py)?;
-            Ok(PyArrowStream::from_single_batch(batch))
-        })
+        self.target().execute_arrow(py, query)
     }
 
     #[pyo3(signature = (copy_sql, columns, batch_size=65536))]
@@ -405,18 +369,8 @@ impl PyPool {
         columns: Vec<(String, String)>,
         batch_size: usize,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let mut parsed_cols = Vec::with_capacity(columns.len());
-        for (name, ty_str) in columns {
-            parsed_cols.push((name, parse_pg_type(&ty_str)?));
-        }
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let (schema, batches) = pool
-                .copy_to_arrow(&copy_sql, &parsed_cols, batch_size)
-                .await
-                .map_err(wire_err_to_py)?;
-            Ok(PyArrowStream::from_batches(schema, batches))
-        })
+        self.target()
+            .copy_to_arrow(py, copy_sql, columns, batch_size)
     }
 
     #[pyo3(signature = (copy_sql, col_types, source, text_format=false, requires_pg19=false))]
@@ -429,23 +383,8 @@ impl PyPool {
         text_format: bool,
         requires_pg19: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let mut parsed_types = Vec::with_capacity(col_types.len());
-        for ty_str in col_types {
-            parsed_types.push(parse_pg_type(&ty_str)?);
-        }
-        let batches = extract_arrow_batches(source)?;
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            pool.copy_from_arrow(
-                &copy_sql,
-                &parsed_types,
-                &batches,
-                text_format,
-                requires_pg19,
-            )
-            .await
-            .map_err(wire_err_to_py)
-        })
+        self.target()
+            .copy_from_arrow(py, copy_sql, col_types, source, text_format, requires_pg19)
     }
 
     #[pyo3(signature = (queries, hydrate_classes=None))]
@@ -455,15 +394,8 @@ impl PyPool {
         queries: Vec<PyCompiledQuery>,
         hydrate_classes: Option<Vec<Option<Py<PyAny>>>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let compiled: Vec<CompiledQuery> = queries.into_iter().map(|q| q.inner).collect();
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let results = pool
-                .query_pipeline(&compiled)
-                .await
-                .map_err(wire_err_to_py)?;
-            hydrate_pipeline_results(results, hydrate_classes)
-        })
+        self.target()
+            .execute_pipeline(py, queries, false, hydrate_classes)
     }
 
     #[pyo3(signature = (query, disable_seqscan=true, analyze=false, buffers=false))]
