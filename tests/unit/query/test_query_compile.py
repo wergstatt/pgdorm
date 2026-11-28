@@ -353,7 +353,7 @@ _WRONG_PATCH: Any = pg.Patch(Child, other_id=1)
         ),
         pytest.param(
             lambda: pg.insert_subtype(GoodCti, name="parent_col"),
-            AttributeError,
+            pg.QueryBuildError,
             "Unknown or parent-owned",
             id="cti-insert-subtype-parent-col",
         ),

@@ -300,11 +300,11 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     )
     assert "UPDATE" in compile_statement(upd_patch).sql
 
-    with pytest.raises(AttributeError, match="Unknown columns"):
+    with pytest.raises(pg.QueryBuildError, match="Unknown columns"):
         pg.update(Account).set(no_such_col=1)
-    with pytest.raises(ValueError, match="generated column"):
+    with pytest.raises(pg.QueryBuildError, match="generated column"):
         pg.update(Account).set(upper_name="X")
-    with pytest.raises(ValueError, match="empty Patch"):
+    with pytest.raises(pg.QueryBuildError, match="empty Patch"):
         pg.update(Account).patch(pg.Patch(Account))
     with pytest.raises(pg.UnsafeDmlError):
         compile_statement(pg.update(Account).set(name="x"))
