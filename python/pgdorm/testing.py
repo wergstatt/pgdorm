@@ -55,6 +55,7 @@ class PgContainerInfo:
     password: str
     database: str
     pgbouncer: bool = False
+    container_id: str | None = None
     dsn_override: str | None = None
     pool_mode_override: PoolMode | None = None
 

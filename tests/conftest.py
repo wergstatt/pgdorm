@@ -139,6 +139,8 @@ def _start_pg_container(
             network.remove()
         raise RuntimeError(f"Failed to bootstrap PG {pg_version}: {output.decode()}")
 
+    pg_container_id = str(container.get_wrapped_container().id)
+
     if use_pgbouncer:
         assert network is not None
         bouncer = (
@@ -166,6 +168,7 @@ def _start_pg_container(
             password="pgdorm_test_password",
             database="pgdorm",
             pgbouncer=True,
+            container_id=pg_container_id,
         )
     else:
         info = PgContainerInfo(
@@ -176,6 +179,7 @@ def _start_pg_container(
             password="pgdorm_test_password",
             database="pgdorm",
             pgbouncer=False,
+            container_id=pg_container_id,
         )
 
     def _stop() -> None:
@@ -261,6 +265,7 @@ def pg_info(
                             "password": info.password,
                             "database": info.database,
                             "pgbouncer": info.pgbouncer,
+                            "container_id": info.container_id,
                         },
                     }
                 )

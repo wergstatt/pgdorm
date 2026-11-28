@@ -1,0 +1,6 @@
+expect_migratable = true
+expect_findings = ["FUNCTION_OR_PROC_PRESENT", "TRIGGER_PRESENT", "VIEW_PRESENT", "UNMANAGED_INDEX_PRESENT"]
+expect_tables = ["account"]
+external_tx = true
+pre_ddl_sql = ["DROP VIEW v_active_accounts"]
+post_ddl_sql = ["CREATE VIEW v_active_accounts AS SELECT account_id, email FROM account WHERE active"]
