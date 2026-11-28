@@ -304,6 +304,7 @@ async def _execute_plan(
     lock_retries: int,
     lock_retry_delay: float,
     lease_seconds: int,
+    ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord:
     _enforce_hazards(plan, allow_destructive=allow_destructive, allow_breaking=allow_breaking)
     started = time.monotonic()
@@ -337,7 +338,12 @@ async def _execute_plan(
             else:
                 idx, step = group[0]
                 await _run_non_tx_step(pool, migration_id=migration_id, idx=idx, step=step)
-        live_after = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
+        live_after = await introspect_schema(
+            pool,
+            target_schema,
+            ignore_tables=ignore_tables,
+            type_tables=_type_tables(tables),
+        )
         total_ms = int((time.monotonic() - started) * 1000)
         rec = await complete_migration(
             pool,
@@ -369,11 +375,17 @@ async def check_drift(
     *,
     schema: str | None = None,
     tables: Sequence[type[Table]] = (),
+    ignore_tables: frozenset[str] = frozenset(),
 ) -> DriftReport:
     """Compare last `_pgdorm.migration` snapshot against live `pg_catalog` state."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
-    live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
+    live = await introspect_schema(
+        pool,
+        target_schema,
+        ignore_tables=ignore_tables,
+        type_tables=_type_tables(tables),
+    )
     latest = await latest_applied(pool, target_schema=target_schema)
     if latest is None:
         return DriftReport(
@@ -394,11 +406,17 @@ async def plan_migration(
     name: str = "sync",
     version: str | None = None,
     online: bool = True,
+    ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationPlan:
     """Dry-run diff of `tables` against live `pg_catalog` and compile PG 18 online steps."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
-    live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
+    live = await introspect_schema(
+        pool,
+        target_schema,
+        ignore_tables=ignore_tables,
+        type_tables=_type_tables(tables),
+    )
     raw_desired = snapshot_from_tables(*tables, schema=target_schema)
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
@@ -429,12 +447,15 @@ async def sync_schema(
     allow_breaking: bool = False,
     allow_drift: bool = False,
     lease_seconds: int = 300,
+    ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord | None:
     """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     if not allow_drift:
-        report = await check_drift(pool, schema=target_schema, tables=tables)
+        report = await check_drift(
+            pool, schema=target_schema, tables=tables, ignore_tables=ignore_tables
+        )
         if report.items:
             raise DriftError(
                 f"Out-of-band schema drift detected in {target_schema!r} "
@@ -449,6 +470,7 @@ async def sync_schema(
         name=name,
         version=version,
         online=online,
+        ignore_tables=ignore_tables,
     )
     if plan.is_empty:
         return None
@@ -468,6 +490,7 @@ async def sync_schema(
         lock_retries=lock_retries,
         lock_retry_delay=lock_retry_delay,
         lease_seconds=lease_seconds,
+        ignore_tables=ignore_tables,
     )
 
 
@@ -486,6 +509,7 @@ async def upgrade_schema(
     allow_breaking: bool = False,
     verify_checksums: bool = True,
     lease_seconds: int = 300,
+    ignore_tables: frozenset[str] = frozenset(),
 ) -> list[MigrationRecord]:
     """Mode B: apply ordered `pg.Migration` values with checksum & baseline verification."""
     _require_write_pool(pool)
@@ -552,6 +576,7 @@ async def upgrade_schema(
             lock_retries=lock_retries,
             lock_retry_delay=lock_retry_delay,
             lease_seconds=lease_seconds,
+            ignore_tables=ignore_tables,
         )
         results.append(rec)
         parent_version = rec.version
@@ -565,6 +590,7 @@ async def baseline_schema(
     schema: str | None = None,
     version: str = "0000_baseline",
     name: str = "baseline",
+    ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord:
     """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
     _require_write_pool(pool)
@@ -575,7 +601,12 @@ async def baseline_schema(
             f"Cannot baseline schema {target_schema!r}: already has {len(existing)} applied "
             "migration(s)."
         )
-    live = await introspect_schema(pool, target_schema, type_tables=_type_tables(tables))
+    live = await introspect_schema(
+        pool,
+        target_schema,
+        ignore_tables=ignore_tables,
+        type_tables=_type_tables(tables),
+    )
     checksum = compute_checksum(version, name, ())
     return await record_baseline(
         pool,

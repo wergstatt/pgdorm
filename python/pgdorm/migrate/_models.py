@@ -130,6 +130,9 @@ class CliCommandEnum(IntEnum):
     HISTORY = 7
     RENDER = 8
     AUDIT = 9
+    AUDIT_SCHEMA = 10
+    SCAFFOLD = 11
+    ADOPT_PLAN = 12
 
 
 class CliOutcomeEnum(IntEnum):
@@ -170,6 +173,10 @@ class ChecksumMismatchError(MigrationError):
 
 class HistoryDivergenceError(MigrationError):
     """Raised when local versioned migrations disagree with applied DB migration history."""
+
+
+class AdoptionTargetError(MigrationError):
+    """Raised when an `AdoptionMap` fails exact-target validation against live `pg_catalog`."""
 
 
 _TYPE_ALIASES: dict[str, str] = {
@@ -221,6 +228,8 @@ _SIMPLE_QUOTED_IDENT_RE = re.compile(r'"([a-z_][a-z0-9_]*)"')
 def normalize_pg_type(raw: str) -> str:
     """Normalize PostgreSQL type aliases into the canonical `format_type()` spelling."""
     s = " ".join(raw.strip().lower().split())
+    if s.startswith("custom:"):
+        s = s.removeprefix("custom:").strip()
     if m := _ARRAY_RE.match(s):
         return f"{normalize_pg_type(m.group(1))}[]"
     if s in _TYPE_ALIASES:
@@ -410,6 +419,28 @@ class IndexSnapshot:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class UnmanagedIndexSnapshot:
+    """Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUDE)."""
+
+    name: str
+    access_method: str
+    indexdef: str
+    reason: str
+
+    def to_dict(self) -> JsonObject:
+        return dataclass_to_json_dict(self)
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> UnmanagedIndexSnapshot:
+        return cls(
+            name=str(data["name"]),
+            access_method=str(data["access_method"]),
+            indexdef=str(data["indexdef"]),
+            reason=str(data["reason"]),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionSnapshot:
     strategy: str
     columns: tuple[str, ...]
@@ -431,6 +462,7 @@ class TableSnapshot:
     checks: tuple[CheckSnapshot, ...] = ()
     temporal_constraints: tuple[TemporalSnapshot, ...] = ()
     indexes: tuple[IndexSnapshot, ...] = ()
+    unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
     partition_by: PartitionSnapshot | None = None
     type_seeds: tuple[tuple[str, str], ...] = ()
 
@@ -449,6 +481,7 @@ class TableSnapshot:
         raw_chks = _as_mapping_seq(data.get("checks", ()), "checks")
         raw_tcs = _as_mapping_seq(data.get("temporal_constraints", ()), "temporal_constraints")
         raw_idxs = _as_mapping_seq(data.get("indexes", ()), "indexes")
+        raw_unmanaged = _as_mapping_seq(data.get("unmanaged_indexes", ()), "unmanaged_indexes")
         seeds = _as_str_pairs(data.get("type_seeds", ()), "type_seeds")
         return cls(
             name=str(data["name"]),
@@ -458,6 +491,7 @@ class TableSnapshot:
             checks=tuple(CheckSnapshot.from_dict(c) for c in raw_chks),
             temporal_constraints=tuple(TemporalSnapshot.from_dict(t) for t in raw_tcs),
             indexes=tuple(IndexSnapshot.from_dict(i) for i in raw_idxs),
+            unmanaged_indexes=tuple(UnmanagedIndexSnapshot.from_dict(u) for u in raw_unmanaged),
             partition_by=PartitionSnapshot.from_dict(_as_mapping(part_val, "partition_by"))
             if part_val
             else None,

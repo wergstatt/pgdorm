@@ -161,6 +161,22 @@ class AddUnique:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class AddPrimaryKey:
+    op_kind: ClassVar[str] = "add_primary_key"
+    table: str
+    name: str
+    columns: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RestartIdentity:
+    op_kind: ClassVar[str] = "restart_identity"
+    table: str
+    column: str
+    start_with: int
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class DropConstraint:
     op_kind: ClassVar[str] = "drop_constraint"
     table: str
@@ -276,6 +292,8 @@ type MigrationOp = (
     | AddForeignKey
     | AddCheck
     | AddUnique
+    | AddPrimaryKey
+    | RestartIdentity
     | DropConstraint
     | ValidateConstraint
     | CreateIndex
@@ -317,6 +335,8 @@ def op_target_table(op: MigrationOp) -> str | None:
             | AddForeignKey(table=t)
             | AddCheck(table=t)
             | AddUnique(table=t)
+            | AddPrimaryKey(table=t)
+            | RestartIdentity(table=t)
             | DropConstraint(table=t)
             | ValidateConstraint(table=t)
             | CreateIndex(table=t)
@@ -370,6 +390,7 @@ class MigrationApp:
     tables: tuple[type[Table], ...]
     migrations: tuple[Migration, ...] = ()
     schema: str = "public"
+    ignore_tables: frozenset[str] = frozenset()
     online: bool = True
     lock_timeout: str = "2s"
     statement_timeout: str = "30s"
@@ -469,6 +490,24 @@ def add_unique(
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
     uq_name = name or clamp_pg_ident(f"{tname}_{'_'.join(col_names)}_key")
     return AddUnique(table=tname, unique=UniqueSnapshot(name=uq_name, columns=col_names))
+
+
+def add_primary_key(
+    table: type[Table] | str,
+    *columns: ColBase | str,
+    name: str | None = None,
+) -> AddPrimaryKey:
+    tname = _table_name(table)
+    col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
+    pk_name = name or clamp_pg_ident(f"{tname}_pkey")
+    return AddPrimaryKey(table=tname, name=pk_name, columns=col_names)
+
+
+def restart_identity(
+    table: type[Table] | str, column: ColBase | str, *, start_with: int
+) -> RestartIdentity:
+    cname = column if isinstance(column, str) else column.name
+    return RestartIdentity(table=_table_name(table), column=cname, start_with=start_with)
 
 
 def add_check(table: type[Table] | str, *, name: str, expr_sql: str) -> AddCheck:

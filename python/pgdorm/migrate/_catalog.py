@@ -8,6 +8,13 @@ class PgNamespace(Table, schema="pg_catalog", read_only=True):
     nspname: Col[str] = col()
 
 
+class PgAm(Table, schema="pg_catalog", read_only=True):
+    """Read-only ORM model for `pg_catalog.pg_am`."""
+
+    oid: Col[int] = pk()
+    amname: Col[str] = col()
+
+
 class PgClass(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_class`."""
 
@@ -16,6 +23,8 @@ class PgClass(Table, schema="pg_catalog", read_only=True):
     relnamespace: Col[int] = fk(PgNamespace.oid)
     relkind: Col[str] = col()
     relispartition: Col[bool] = col()
+    relam: Col[int] = fk(PgAm.oid)
+    relrowsecurity: Col[bool] = col()
 
 
 class PgAttribute(Table, schema="pg_catalog", read_only=True):
@@ -62,6 +71,7 @@ class PgIndex(Table, schema="pg_catalog", read_only=True):
 
     indexrelid: Col[int] = fk(PgClass.oid)
     indrelid: Col[int] = fk(PgClass.oid)
+    indnatts: Col[Int2] = col()
     indnkeyatts: Col[Int2] = col()
     indisunique: Col[bool] = col()
     indisprimary: Col[bool] = col()

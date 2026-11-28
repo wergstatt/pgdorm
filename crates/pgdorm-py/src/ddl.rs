@@ -394,6 +394,26 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
+    fn add_primary_key(schema: String, table: String, name: String, columns: Vec<String>) -> Self {
+        Self::from_stmt(&DdlStmt::AddPrimaryKey {
+            schema,
+            table,
+            name,
+            columns,
+        })
+    }
+
+    #[staticmethod]
+    fn restart_identity(schema: String, table: String, column: String, start_with: i64) -> Self {
+        Self::from_stmt(&DdlStmt::RestartIdentity {
+            schema,
+            table,
+            column,
+            start_with,
+        })
+    }
+
+    #[staticmethod]
     fn drop_constraint(schema: String, table: String, name: String) -> Self {
         Self::from_stmt(&DdlStmt::DropConstraint {
             schema,

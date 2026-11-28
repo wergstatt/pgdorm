@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from enum import Enum
 
 from pgdorm.migrate._catalog import (
+    PgAm,
     PgAttrdef,
     PgAttribute,
     PgClass,
@@ -22,6 +23,7 @@ from pgdorm.migrate._models import (
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
+    UnmanagedIndexSnapshot,
     normalize_pg_type,
     normalize_sql_expr,
     quote_ident,
@@ -161,13 +163,17 @@ async def introspect_schema(
                 PgIndex.indexrelid,
                 idx_cls.relname,
                 PgIndex.indkey,
+                PgIndex.indnatts,
                 PgIndex.indnkeyatts,
                 PgIndex.indisunique,
                 PgIndex.indisprimary,
                 PgIndex.indisvalid,
                 func("pg_catalog.pg_get_expr", PgIndex.indpred, PgIndex.indrelid),
+                PgAm.amname,
+                func("pg_catalog.pg_get_indexdef", PgIndex.indexrelid),
             )
             .join(idx_cls, via=PgIndex.indexrelid)
+            .join(PgAm, via=idx_cls.relam)
             .where(PgIndex.indrelid.in_any(table_oids) & (PgIndex.indisprimary == _FALSE))
             .order_by(idx_cls.relname.asc())
         )
@@ -367,10 +373,55 @@ async def introspect_schema(
                 )
 
         indexes: list[IndexSnapshot] = []
-        for _, _, iname, indkey, indnkeyatts, indisunique, _, indisvalid, indpred in idxs_by_rel[
-            relid
-        ]:
-            key_attnums = _as_int_list(indkey)[: as_int(indnkeyatts)]
+        unmanaged_indexes: list[UnmanagedIndexSnapshot] = []
+        for (
+            _,
+            _,
+            iname,
+            indkey,
+            indnatts,
+            indnkeyatts,
+            indisunique,
+            _,
+            indisvalid,
+            indpred,
+            amname,
+            indexdef,
+        ) in idxs_by_rel[relid]:
+            am_str = str(amname)
+            nkey = as_int(indnkeyatts)
+            natts = as_int(indnatts)
+            key_attnums = _as_int_list(indkey)[:nkey]
+            if am_str != "btree":
+                unmanaged_indexes.append(
+                    UnmanagedIndexSnapshot(
+                        name=str(iname),
+                        access_method=am_str,
+                        indexdef=str(indexdef),
+                        reason=f"non_btree:{am_str}",
+                    )
+                )
+                continue
+            if any(n == 0 for n in key_attnums):
+                unmanaged_indexes.append(
+                    UnmanagedIndexSnapshot(
+                        name=str(iname),
+                        access_method=am_str,
+                        indexdef=str(indexdef),
+                        reason="expression_index",
+                    )
+                )
+                continue
+            if natts > nkey:
+                unmanaged_indexes.append(
+                    UnmanagedIndexSnapshot(
+                        name=str(iname),
+                        access_method=am_str,
+                        indexdef=str(indexdef),
+                        reason="include_columns",
+                    )
+                )
+                continue
             icols = tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map)
             indexes.append(
                 IndexSnapshot(
@@ -399,6 +450,7 @@ async def introspect_schema(
             checks=tuple(sorted(checks, key=lambda c: c.name)),
             temporal_constraints=tuple(sorted(temporals, key=lambda t: t.name)),
             indexes=tuple(sorted(indexes, key=lambda i: i.name)),
+            unmanaged_indexes=tuple(sorted(unmanaged_indexes, key=lambda i: i.name)),
             partition_by=part_spec,
             type_seeds=live_seeds.get(rel.relname, ()),
         )

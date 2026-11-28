@@ -293,7 +293,7 @@
   <rect class="panel" x="24" y="660" width="972" height="1230" rx="10"/>
   <path class="panel-hdr" d="M 34 660 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="677" dominant-baseline="central">tests/ — Strict Import Tree (public API + local/ancestor only)</text>
-  <text class="panel-sub" x="982" y="677" text-anchor="end" dominant-baseline="central">32 scopes · 90 modules · 0 cross-branch edges</text>
+  <text class="panel-sub" x="982" y="677" text-anchor="end" dominant-baseline="central">32 scopes · 91 modules · 0 cross-branch edges</text>
   <rect class="tcard" x="24" y="704" width="228" height="86" rx="7"/>
   <path class="tcard-hdr" d="M 31 704 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="34" y="718" dominant-baseline="central">tests (root)</text>
@@ -627,7 +627,7 @@
   <rect x="32" y="1840" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="45" y="1847" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
   <text class="tfile" x="64" y="1847" dominant-baseline="central">test_testing_helpers</text>
-  <rect class="tcard" x="272" y="1762" width="228" height="86" rx="7"/>
+  <rect class="tcard" x="272" y="1762" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 279 1762 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="282" y="1776" dominant-baseline="central">unit.migrate</text>
   <rect x="280" y="1796" width="26" height="14" rx="3" fill="#dcfce7"/>
@@ -636,6 +636,9 @@
   <rect x="280" y="1818" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="293" y="1825" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
   <text class="tfile" x="312" y="1825" dominant-baseline="central">test_migrate_surface</text>
+  <rect x="280" y="1840" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="293" y="1847" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="312" y="1847" dominant-baseline="central">test_prerequisites</text>
   <rect class="tcard" x="520" y="1762" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 527 1762 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="530" y="1776" dominant-baseline="central">unit.model</text>
