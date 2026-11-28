@@ -1,9 +1,72 @@
-# Assimilation — Onboarding Existing PostgreSQL Databases
+# Assimilation — Switching Stacks & Onboarding Existing Databases
 
-Already running a production PostgreSQL database built with **Pure SQL**, **SQLAlchemy**, **SQLModel**, or **Django**? Instead of diluting `pgdorm`'s schema hygiene with permanent legacy overrides, `pgdorm.migrate` takes a deliberate **full-assimilation** route: it audits your live PostgreSQL catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles lock-friendly assimilation DDL, coordinates unmanaged views/triggers/routines atomically, and hands you a clean, drift-free `pgdorm` application.
+Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, or **Django ORM**? Switching stacks usually fails in one of two places: translating your mental model for queries, or migrating an existing production schema without breaking live views, sequences, or indexes.
+
+- **Translating your mental model first?** Start with the 5-minute [Coming From Another ORM?](../guide/coming-from-other-orms.md) vocabulary map (`Session` → `Pool`, `selectinload` → `split_load`, `in_` → `in_any`, Alembic → `pgdorm.migrate`).
+- **Migrating a live PostgreSQL database?** Instead of diluting `pgdorm`'s schema hygiene with permanent legacy overrides, `pgdorm.migrate` takes a deliberate **full-assimilation** route: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles lock-friendly 4-phase DDL, coordinates unmanaged views/triggers/routines atomically, and hands you a clean, drift-free `pgdorm` application.
 
 > [!IMPORTANT]
 > **Built for AI coding agents and DBAs alike.** Nobody wants to hand-translate 60 tables and rewrite every view by memory. Every command below supports `--json` and deterministic 4-phase SQL blueprints so a coding agent can inspect the gap, plan exact renames, wrap view updates in an atomic transaction, and verify `check_drift().in_sync == True` without guesswork.
+
+---
+
+## Pathway A — Start From Your Framework
+
+All four walkthroughs below assimilate the **same Billing & Orders domain** (`order_statuses`, `accounts`, `orders`, `tags`, and a many-to-many join table) expressed in each framework's authentic idioms — opening with a **table-aligned side-by-side Before ↔ After comparison**. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
+
+<!-- dorm:assimilation-mosaic frameworks -->
+<div class="dorm-mosaic dorm-mosaic--four" markdown="1">
+
+<article class="dorm-tile dorm-tile--ok" markdown="1">
+<div class="dorm-tile__kicker">Framework 01 · Hand-Written SQL</div>
+
+### [Pure SQL](frameworks/pure-sql.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">21 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">Atomic external TX</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">Plural tables, BIGSERIAL PKs, composite-PK join table, an unmanaged GIN index, and a live view rewritten atomically via the external transaction bridge.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open Pure SQL walkthrough →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Framework 02 · Declarative + Alembic</div>
+
+### [SQLAlchemy 2](frameworks/sqlalchemy.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">alembic_version ignored</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">Mapped classes + secondary Table('order_tags') composite PK + unindexed FKs + alembic_version preserved untouched via --ignore-table.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open SQLAlchemy walkthrough →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Framework 03 · FastAPI / Pydantic</div>
+
+### [SQLModel](frameworks/sqlmodel.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">INT4 SERIAL preserved</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, VARCHAR lengths, OrderTagLink composite PK, and alembic_version assimilated into slotted pgdorm models with zero Pydantic import overhead.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open SQLModel walkthrough →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Framework 04 · App-Prefixed Models</div>
+
+### [Django ORM](frameworks/django.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">8 TX + 1 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">billing_* app-prefixed tables, django_migrations + django_content_type (_type!) isolated safely, existing FK indexes kept, and M2M table normalized.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open Django walkthrough →</div>
+</article>
+
+</div>
+<!-- /dorm:assimilation-mosaic -->
 
 ---
 
@@ -59,66 +122,6 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP s
 
 > [!TIP]
 > **Why `pgdorm` stays 100% raw-SQL-free even during complex assimilations:** `pgdorm` intentionally exposes no raw SQL execution API (`pg.Pool.connect(dsn, search_path=...)` only accepts typed queries). When unmanaged views or PL/pgSQL functions need custom SQL adjustments alongside table renames, `execute_plan_tx()` feeds `pgdorm`'s compiled transactional DDL into your external driver (`psycopg` or `psql --single-transaction`), and `finalize_external()` runs online `CONCURRENTLY` / `VALIDATE` / `SyncTypeTable` steps afterward and records the verified snapshot in `_pgdorm`. Note that `TypeTable` `code` values preserve exact enum seed casing (e.g. `'paid'`), so verify `WHERE s.code = '...'` predicates when recreating views.
-
----
-
-## Pathway A — Start From Your Framework
-
-All four walkthroughs below assimilate the **same Billing & Orders domain** (`order_statuses`, `accounts`, `orders`, `tags`, and a many-to-many join table) expressed in each framework's authentic idioms. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
-
-<!-- dorm:assimilation-mosaic frameworks -->
-<div class="dorm-mosaic dorm-mosaic--four" markdown="1">
-
-<article class="dorm-tile dorm-tile--ok" markdown="1">
-<div class="dorm-tile__kicker">Framework 01 · Hand-Written SQL</div>
-
-### [Pure SQL](frameworks/pure-sql.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">21 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">Atomic external TX</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Plural tables, BIGSERIAL PKs, composite-PK join table, an unmanaged GIN index, and a live view rewritten atomically via the external transaction bridge.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Pure SQL walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 02 · Declarative + Alembic</div>
-
-### [SQLAlchemy 2](frameworks/sqlalchemy.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">alembic_version ignored</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Mapped classes + secondary Table('order_tags') composite PK + unindexed FKs + alembic_version preserved untouched via --ignore-table.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open SQLAlchemy walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 03 · FastAPI / Pydantic</div>
-
-### [SQLModel](frameworks/sqlmodel.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">13 TX + 6 online steps</span><span class="dorm-pill dorm-pill--ok">INT4 SERIAL preserved</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, VARCHAR lengths, OrderTagLink composite PK, and alembic_version assimilated into slotted pgdorm models with zero Pydantic import overhead.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open SQLModel walkthrough →</div>
-</article>
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Framework 04 · App-Prefixed Models</div>
-
-### [Django ORM](frameworks/django.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">8 TX + 1 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">billing_* app-prefixed tables, django_migrations + django_content_type (_type!) isolated safely, existing FK indexes kept, and M2M table normalized.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open Django walkthrough →</div>
-</article>
-
-</div>
-<!-- /dorm:assimilation-mosaic -->
 
 ---
 
