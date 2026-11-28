@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -406,3 +407,120 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
 
     with pytest.raises(pg.PostgresError):
         await ro.split_load(pg.select(_MissingTable), relations=())
+
+
+async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeouts(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    # 1. Per-statement .timeout(...) validation
+    with pytest.raises(ValueError, match="positive finite"):
+        pg.select(Account).timeout(0)
+    with pytest.raises(ValueError, match="positive finite"):
+        pg.select(Account).timeout(timedelta(milliseconds=-5))
+
+    # 2. Per-statement .timeout(...) fused at 1 RTT on Pool & Transaction
+    fast_q = pg.select_expr(pg.lit(7)).timeout(timedelta(seconds=2))
+    async with pg_db.trace() as tr_fast:
+        assert await pg_db.all(fast_q) == [(7,)]
+    assert tr_fast.rtts == 1
+
+    slow_q = pg.select_expr(pg.func("pg_sleep", 0.5)).timeout(0.05)
+    with pytest.raises(pg.PostgresError) as pool_to:
+        await pg_db.all(slow_q)
+    assert pool_to.value.sqlstate == "57014"
+    # Pool connection recovered cleanly after statement_timeout
+    assert await pg_db.all(pg.select_expr(pg.lit(8))) == [(8,)]
+
+    async with pg_db.trace() as tr_tx_to, pg_db.transaction() as tx:
+        assert await tx.all(pg.select_expr(pg.lit(11)).timeout(1.0)) == [(11,)]
+    assert tr_tx_to.rtts == 2  # query + commit; timeout fused at 0 extra RTT
+
+    with pytest.raises(pg.PostgresError) as tx_to:
+        async with pg_db.transaction() as tx:
+            await tx.all(slow_q)
+    assert tx_to.value.sqlstate == "57014"
+
+    # 3. application_name + after_connect + test_before_acquire + max_lifetime + idle_timeout
+    hook_calls = 0
+
+    async def on_connect(conn: pg.Connection) -> None:
+        nonlocal hook_calls
+        hook_calls += 1
+        rows = await conn.all(pg.select_expr(pg.func("current_setting", "application_name")))
+        assert rows == [("pgdorm-test-app",)]
+        await conn.execute(pg.select_expr(pg.func("set_config", "work_mem", "16MB", False)))
+
+    pool = await pg.Pool.connect(
+        pg_info.dsn,
+        max_size=2,
+        search_path=pg_db.schema,
+        pool_mode=pg_info.pool_mode,
+        application_name="pgdorm-test-app",
+        after_connect=on_connect,
+        test_before_acquire=True,
+        idle_timeout=0.05,
+        max_lifetime=0.15,
+    )
+    try:
+        assert hook_calls == 1
+        [(app_name,)] = await pool.all(
+            pg.select_expr(pg.func("current_setting", "application_name"))
+        )
+        assert app_name == "pgdorm-test-app"
+        if not pg_info.pgbouncer:
+            [(wm,)] = await pool.all(pg.select_expr(pg.func("current_setting", "work_mem")))
+            assert wm == "16MB"
+
+        # Wait past idle_timeout so the next acquire recycles the idle connection & re-runs hook
+        await asyncio.sleep(0.08)
+        [(ok_val,)] = await pool.all(pg.select_expr(pg.lit(1)))
+        assert ok_val == 1
+        assert pool.stats().connections_opened >= 2
+        assert hook_calls >= 2
+    finally:
+        await pool.close()
+
+    # 4. Multi-host DSN failover + target_session_attrs
+    multi_dsn = (
+        f"postgresql://{pg_info.user}:{pg_info.password}"
+        f"@127.0.0.1:1,{pg_info.host}:{pg_info.port}/{pg_info.database}"
+        "?target_session_attrs=read-write"
+    )
+    multi_pool = await pg.Pool.connect(
+        multi_dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
+    try:
+        assert await multi_pool.all(pg.select_expr(pg.lit(123))) == [(123,)]
+    finally:
+        await multi_pool.close()
+
+    ro_dsn = f"{pg_info.dsn}?target_session_attrs=read-only"
+    with pytest.raises(RuntimeError, match="read-only"):
+        await pg.Pool.connect(ro_dsn, max_size=1, pool_mode=pg_info.pool_mode)
+
+    prefer_standby_dsn = f"{pg_info.dsn}?target_session_attrs=prefer-standby"
+    ps_pool = await pg.Pool.connect(
+        prefer_standby_dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
+    try:
+        assert await ps_pool.all(pg.select_expr(pg.lit(456))) == [(456,)]
+    finally:
+        await ps_pool.close()
+
+    # 5. TLS sslmode=prefer (falls back cleanly when test container has ssl=off) & sslmode=require
+    prefer_pool = await pg.Pool.connect(
+        f"{pg_info.dsn}?sslmode=prefer",
+        max_size=1,
+        search_path=pg_db.schema,
+        pool_mode=pg_info.pool_mode,
+    )
+    try:
+        assert await prefer_pool.all(pg.select_expr(pg.lit(1))) == [(1,)]
+    finally:
+        await prefer_pool.close()
+
+    with pytest.raises(RuntimeError, match="SSL"):
+        await pg.Pool.connect(
+            f"{pg_info.dsn}?sslmode=require", max_size=1, pool_mode=pg_info.pool_mode
+        )

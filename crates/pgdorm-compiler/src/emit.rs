@@ -687,6 +687,7 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
         temp_init_key: None,
         op_tag: query.op_tag.clone(),
         result_formats: Vec::new(),
+        statement_timeout_ms: query.statement_timeout_ms,
     }
 }
 
@@ -711,6 +712,7 @@ pub fn compile_raw(
         temp_init_key: None,
         op_tag: None,
         result_formats: Vec::new(),
+        statement_timeout_ms: None,
     }
 }
 

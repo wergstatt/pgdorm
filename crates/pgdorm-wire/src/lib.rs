@@ -11,10 +11,12 @@ pub mod listen;
 pub mod observer;
 pub mod pool;
 pub mod row;
+pub mod transport;
 pub mod tx;
 
 pub use arrow::query_result_to_record_batch;
-pub use config::{PgConfig, PoolMode};
+pub use config::{PgConfig, PgHost, PoolMode, SslMode, SslNegotiation, TargetSessionAttrs};
+pub use conn::PgConn;
 pub use error::WireError;
 pub use json::{civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object};
 pub use listen::{PgListener, PgNotification};
@@ -22,6 +24,6 @@ pub use observer::{
     ExecutedStmt, FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder,
     WireFlushEvent,
 };
-pub use pool::PgPool;
+pub use pool::{AfterConnectHook, PgPool};
 pub use row::{ColumnMeta, PgRow, QueryResult};
 pub use tx::{IsolationLevel, PgTx, TxOptions};

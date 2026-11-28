@@ -1,11 +1,19 @@
 from pgdorm.runtime._listen import Listener, Notification
 from pgdorm.runtime._pipeline import PipeHandle, Pipeline
-from pgdorm.runtime._pool import IsolationLevel, Pool, ReadPool, ReadTransaction, Transaction
+from pgdorm.runtime._pool import (
+    Connection,
+    IsolationLevel,
+    Pool,
+    ReadPool,
+    ReadTransaction,
+    Transaction,
+)
 from pgdorm.runtime._split import SplitRelation, SplitResult
 from pgdorm.runtime._telemetry import LoggingTelemetry, OtelTelemetry, PoolStats, TelemetryHook
 from pgdorm.runtime._trace import ExecutedStmtInfo, ExplainPlan, PlanNode, Trace, WireFlushInfo
 
 __all__ = [
+    "Connection",
     "ExecutedStmtInfo",
     "ExplainPlan",
     "IsolationLevel",

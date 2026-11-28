@@ -1,6 +1,8 @@
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Literal, assert_never, cast, overload
+from datetime import timedelta
+from typing import Any, Literal, Self, assert_never, cast, overload
 
 from pgdorm.query._agg import GroupBySpec, RowLockWait, excluded
 from pgdorm.query._joins import (
@@ -29,6 +31,21 @@ from pgdorm.schema import (
 )
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
+
+
+def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
+    secs = timeout.total_seconds() if isinstance(timeout, timedelta) else float(timeout)
+    if not math.isfinite(secs) or secs <= 0:
+        raise ValueError(f"statement timeout must be a positive finite duration, got {timeout!r}")
+    return max(1, round(secs * 1000))
+
+
+class _TimeoutMixin:
+    __slots__ = ()
+
+    def timeout(self, duration: float | int | timedelta) -> Self:
+        """Apply a per-statement PostgreSQL `statement_timeout` fused at 0 extra RTT."""
+        return cast(Self, replace(cast(Any, self), _timeout_ms=_parse_timeout_ms(duration)))
 
 
 def quote_ident(name: str) -> str:
@@ -123,7 +140,7 @@ def _extract_cte_join_col(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT]:
+class Select[RetT](_TimeoutMixin):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
@@ -135,6 +152,7 @@ class Select[RetT]:
     _limit: int | None = None
     _for_lock: RowLockSpec | None = None
     _tag: str | None = None
+    _timeout_ms: int | None = None
     _allow_seq_scan_reason: str | None = None
 
     def join(
@@ -373,13 +391,14 @@ def _build_on_conflict_do_update(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Insert[T: Table, RetT]:
+class Insert[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _instance: T | None = None
     _on_conflict: OnConflictSpec | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _timeout_ms: int | None = None
 
     def values(self, instance: T | Create[T]) -> Insert[T, RetT]:
         resolved = instance.to_model() if isinstance(instance, Create) else instance
@@ -425,13 +444,14 @@ class Insert[T: Table, RetT]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertMany[T: Table, RetT]:
+class InsertMany[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _instances: tuple[T, ...]
     _on_conflict: OnConflictSpec | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _timeout_ms: int | None = None
 
     def on_conflict_do_nothing(self, *target: Col[Any]) -> InsertMany[T, RetT]:
         return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
@@ -473,12 +493,13 @@ class InsertMany[T: Table, RetT]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertSubtype[T: Table, RetT]:
+class InsertSubtype[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _values: tuple[tuple[str, Any], ...]
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _timeout_ms: int | None = None
 
     @overload
     def returning(self, target: type[T]) -> InsertSubtype[T, T]: ...
@@ -495,13 +516,14 @@ class InsertSubtype[T: Table, RetT]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T: Table, RetT]:
+class Update[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _sets: tuple[tuple[str, Any], ...] = ()
     _filter: Expr | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _timeout_ms: int | None = None
     _allow_full_table_reason: str | None = None
 
     def set(self, **values: Any) -> Update[T, RetT]:
@@ -555,12 +577,13 @@ class Update[T: Table, RetT]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T: Table, RetT]:
+class Delete[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _filter: Expr | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _timeout_ms: int | None = None
     _allow_full_table_reason: str | None = None
 
     def allow_full_table(self, *, reason: str) -> Delete[T, RetT]:
@@ -644,7 +667,7 @@ def _validate_merge_target_cols(table: type[Table], cols: dict[str, Col[Any]], c
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[TargetT: Table, SourceT: Table, RetT]:
+class Merge[TargetT: Table, SourceT: Table, RetT](_TimeoutMixin):
     _table: type[TargetT]
     _source: MergeSourceSpec | None = None
     _on: tuple[tuple[str, str], ...] = ()
@@ -652,6 +675,7 @@ class Merge[TargetT: Table, SourceT: Table, RetT]:
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+    _timeout_ms: int | None = None
 
     @overload
     def using[S: Table](self, source: type[S]) -> Merge[TargetT, S, RetT]: ...

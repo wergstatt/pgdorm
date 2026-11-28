@@ -951,6 +951,15 @@ impl PyCompiledQuery {
             ast: self.ast.clone(),
         }
     }
+
+    fn with_statement_timeout(&self, timeout_ms: u64) -> Self {
+        let mut inner = self.inner.clone();
+        inner.statement_timeout_ms = Some(timeout_ms);
+        Self {
+            inner,
+            ast: self.ast.clone(),
+        }
+    }
 }
 
 #[pyclass(name = "RustTraceRecorder", from_py_object)]

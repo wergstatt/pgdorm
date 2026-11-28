@@ -259,6 +259,7 @@ class RustCompiledQuery:
     @property
     def requires_pg19(self) -> bool: ...
     def with_result_formats(self, formats: list[int]) -> RustCompiledQuery: ...
+    def with_statement_timeout(self, timeout_ms: int) -> RustCompiledQuery: ...
     @property
     def op_tag(self) -> str | None: ...
     @staticmethod
@@ -465,6 +466,11 @@ class RustTraceRecorder:
     def snapshot(self) -> list[dict[str, Any]]: ...
     def clear(self) -> None: ...
 
+class RustSession:
+    def execute_compiled(
+        self, query: RustCompiledQuery, hydrate_cls: Any = None
+    ) -> Awaitable[tuple[list[Any], int]]: ...
+
 class RustPool:
     @staticmethod
     def connect(
@@ -474,6 +480,11 @@ class RustPool:
         pool_mode: str = "direct",
         prepared_statements: bool = True,
         acquire_timeout: float | None = 30.0,
+        max_lifetime: float | None = None,
+        idle_timeout: float | None = None,
+        test_before_acquire: bool = False,
+        application_name: str | None = None,
+        after_connect: Callable[[RustSession], Awaitable[None]] | None = None,
     ) -> Awaitable[RustPool]: ...
     @property
     def server_version_num(self) -> int: ...

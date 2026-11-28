@@ -6,7 +6,8 @@ use std::time::Duration;
 use pgdorm_compiler::{compile_create_table, CompiledQuery};
 use pgdorm_wire::{
     query_result_to_json_array, query_result_to_json_object, query_result_to_record_batch,
-    IsolationLevel, PgConfig, PgPool, PgTx, PoolMode, TelemetrySink, TxOptions,
+    AfterConnectHook, FlushHooks, IsolationLevel, PgConfig, PgConn, PgPool, PgTx, PoolMode,
+    TelemetrySink, TxOptions, WireError,
 };
 use pyo3::exceptions::{PyLookupError, PyValueError};
 use pyo3::prelude::*;
@@ -22,6 +23,47 @@ use crate::listen::PyListener;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
 use crate::schema::parse_table_def;
 
+fn parse_opt_duration(name: &str, secs: Option<f64>) -> PyResult<Option<Duration>> {
+    match secs {
+        None => Ok(None),
+        Some(s) if s.is_finite() && s > 0.0 => Ok(Some(Duration::from_secs_f64(s))),
+        Some(bad) => Err(PyValueError::new_err(format!(
+            "{name} must be a positive finite number or None, got {bad}"
+        ))),
+    }
+}
+
+/// Single physical connection handle exposed transiently to `after_connect` callbacks.
+#[pyclass(name = "RustSession")]
+pub struct PySession {
+    conn: Arc<AsyncMutex<Option<PgConn>>>,
+}
+
+#[pymethods]
+impl PySession {
+    #[pyo3(signature = (query, hydrate_cls=None))]
+    fn execute_compiled<'py>(
+        &self,
+        py: Python<'py>,
+        query: PyCompiledQuery,
+        hydrate_cls: Option<Py<PyAny>>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let slot = Arc::clone(&self.conn);
+        let compiled = query.inner;
+        pyo3_async_runtimes::tokio::future_into_py(py, async move {
+            let mut guard = slot.lock().await;
+            let conn = guard.as_mut().ok_or_else(|| {
+                wire_err_to_py(WireError::Protocol("after_connect session closed".into()))
+            })?;
+            let res = conn
+                .query_compiled(&compiled, &FlushHooks::default())
+                .await
+                .map_err(wire_err_to_py)?;
+            hydrate_query_result(res, hydrate_cls)
+        })
+    }
+}
+
 #[pyclass(name = "RustPool")]
 pub struct PyPool {
     inner: PgPool,
@@ -30,7 +72,8 @@ pub struct PyPool {
 #[pymethods]
 impl PyPool {
     #[staticmethod]
-    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true, acquire_timeout=Some(30.0)))]
+    #[pyo3(signature = (dsn, max_size=8, search_path=None, pool_mode="direct", prepared_statements=true, acquire_timeout=Some(30.0), max_lifetime=None, idle_timeout=None, test_before_acquire=false, application_name=None, after_connect=None))]
+    #[allow(clippy::too_many_arguments)]
     fn connect<'py>(
         py: Python<'py>,
         dsn: String,
@@ -39,6 +82,11 @@ impl PyPool {
         pool_mode: &str,
         prepared_statements: bool,
         acquire_timeout: Option<f64>,
+        max_lifetime: Option<f64>,
+        idle_timeout: Option<f64>,
+        test_before_acquire: bool,
+        application_name: Option<String>,
+        after_connect: Option<Py<PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let mode = match pool_mode {
             "direct" => PoolMode::Direct,
@@ -49,13 +97,38 @@ impl PyPool {
                 )));
             }
         };
-        let timeout_dur = match acquire_timeout {
+        let timeout_dur = parse_opt_duration("acquire_timeout", acquire_timeout)?;
+        let max_lt_dur = parse_opt_duration("max_lifetime", max_lifetime)?;
+        let idle_dur = parse_opt_duration("idle_timeout", idle_timeout)?;
+        let hook: Option<AfterConnectHook> = match after_connect {
             None => None,
-            Some(secs) if secs.is_finite() && secs > 0.0 => Some(Duration::from_secs_f64(secs)),
-            Some(bad) => {
-                return Err(PyValueError::new_err(format!(
-                    "acquire_timeout must be a positive finite number or None, got {bad}"
-                )));
+            Some(cb) => {
+                let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
+                Some(Arc::new(move |conn: PgConn| {
+                    let cb = Python::attach(|py| cb.clone_ref(py));
+                    let locals = locals.clone();
+                    Box::pin(async move {
+                        let slot = Arc::new(AsyncMutex::new(Some(conn)));
+                        let fut = Python::attach(|py| -> PyResult<_> {
+                            let py_sess = Py::new(
+                                py,
+                                PySession {
+                                    conn: Arc::clone(&slot),
+                                },
+                            )?;
+                            let coro = cb.bind(py).call1((py_sess,))?;
+                            pyo3_async_runtimes::into_future_with_locals(&locals, coro)
+                        })
+                        .map_err(|e| WireError::Protocol(format!("after_connect failed: {e}")))?;
+                        fut.await.map_err(|e| {
+                            WireError::Protocol(format!("after_connect failed: {e}"))
+                        })?;
+                        let conn = slot.lock().await.take().ok_or_else(|| {
+                            WireError::Protocol("after_connect dropped connection".into())
+                        })?;
+                        Ok(conn)
+                    })
+                }))
             }
         };
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
@@ -63,8 +136,12 @@ impl PyPool {
                 .map_err(wire_err_to_py)?
                 .with_pool_mode(mode)
                 .with_prepared_statements(prepared_statements)
-                .with_acquire_timeout(timeout_dur);
-            let pool = PgPool::connect(cfg, max_size)
+                .with_acquire_timeout(timeout_dur)
+                .with_max_lifetime(max_lt_dur)
+                .with_idle_timeout(idle_dur)
+                .with_test_before_acquire(test_before_acquire)
+                .with_application_name(application_name);
+            let pool = PgPool::connect_with_hook(cfg, max_size, hook)
                 .await
                 .map_err(wire_err_to_py)?;
             Ok(PyPool { inner: pool })

@@ -211,6 +211,7 @@ from pgdorm.query import (
     with_,
 )
 from pgdorm.runtime import (
+    Connection,
     ExecutedStmtInfo,
     ExplainPlan,
     IsolationLevel,
@@ -314,6 +315,7 @@ __all__ = [
     "Col",
     "ColumnSnapshot",
     "CompiledQuery",
+    "Connection",
     "Create",
     "CreateIndex",
     "CreatePolicy",

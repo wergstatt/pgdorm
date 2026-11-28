@@ -15,13 +15,13 @@ use postgres_protocol::authentication::sasl::{ChannelBinding, ScramSha256, SCRAM
 use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 use crate::codec::encode_value;
-use crate::config::{PgConfig, PoolMode};
+use crate::config::{PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
 use crate::error::{PgError, WireError};
 use crate::observer::{ExecutedStmt, FlushHooks, WireFlushEvent};
 use crate::row::{ColumnMeta, PgRow, QueryResult};
+use crate::transport::{connect_stream, send_cancel_request_to_host, PgStream};
 
 const STMT_CACHE_CAPACITY: usize = 256;
 
@@ -32,7 +32,7 @@ struct PreparedEntry {
 }
 
 pub struct PgConn {
-    stream: TcpStream,
+    stream: PgStream,
     read_buf: BytesMut,
     pub(crate) write_buf: BytesMut,
     capabilities: PgCapabilities,
@@ -49,17 +49,21 @@ pub struct PgConn {
     pub(crate) in_flight: bool,
     /// `(process_id, secret_key)` from `BackendKeyData` for out-of-band `CancelRequest`.
     backend_key: Option<(i32, i32)>,
-    cancel_addr: String,
+    cancel_host: PgHost,
     pool_mode: PoolMode,
     prepared_statements: bool,
+    created_at: Instant,
+    last_used_at: Instant,
 }
 
 impl PgConn {
-    pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
-        let addr = config.addr();
-        let stream = TcpStream::connect(&addr).await?;
-        stream.set_nodelay(true)?;
-
+    async fn connect_single_host(
+        host: &PgHost,
+        config: &PgConfig,
+        force_tls: bool,
+    ) -> Result<Self, WireError> {
+        let stream = connect_stream(host, config, force_tls).await?;
+        let now = Instant::now();
         let mut conn = Self {
             stream,
             read_buf: BytesMut::with_capacity(8192),
@@ -73,12 +77,123 @@ impl PgConn {
             tx_status: b'I',
             in_flight: false,
             backend_key: None,
-            cancel_addr: addr,
+            cancel_host: host.clone(),
             pool_mode: config.pool_mode,
             prepared_statements: config.prepared_statements,
+            created_at: now,
+            last_used_at: now,
         };
         conn.startup(config).await?;
         Ok(conn)
+    }
+
+    async fn check_is_read_only(&mut self) -> Result<bool, WireError> {
+        self.write_buf.clear();
+        frontend::query("SHOW transaction_read_only", &mut self.write_buf)?;
+        self.flush_write().await?;
+        let mut is_ro = false;
+        let mut pg_err: Option<WireError> = None;
+        loop {
+            match self.read_message().await? {
+                Message::DataRow(body) => {
+                    let mut ranges = body.ranges();
+                    if let Some(Some(range)) = ranges
+                        .next()
+                        .map_err(|e| WireError::Protocol(format!("invalid DataRow: {e}")))?
+                    {
+                        let slice = &body.buffer()[range];
+                        if slice.eq_ignore_ascii_case(b"on") {
+                            is_ro = true;
+                        }
+                    }
+                }
+                Message::ErrorResponse(err) if pg_err.is_none() => {
+                    pg_err = Some(parse_pg_error(&err));
+                }
+                Message::ReadyForQuery(rfq) => {
+                    self.mark_ready(rfq.status());
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(err) = pg_err {
+            return Err(err);
+        }
+        Ok(is_ro)
+    }
+
+    pub async fn connect(config: &PgConfig) -> Result<Self, WireError> {
+        let mut last_err: Option<WireError> = None;
+        let mut standby_fallback: Option<Self> = None;
+
+        for host in &config.hosts {
+            let conn_res = match Self::connect_single_host(host, config, false).await {
+                Ok(c) => Ok(c),
+                Err(WireError::Postgres(_)) if config.sslmode == SslMode::Allow => {
+                    Self::connect_single_host(host, config, true).await
+                }
+                Err(e) => Err(e),
+            };
+            let mut conn = match conn_res {
+                Ok(c) => c,
+                Err(e) => {
+                    last_err = Some(e);
+                    continue;
+                }
+            };
+
+            match config.target_session_attrs {
+                TargetSessionAttrs::Any => return Ok(conn),
+                TargetSessionAttrs::ReadWrite => {
+                    if !conn.check_is_read_only().await? {
+                        return Ok(conn);
+                    }
+                    last_err = Some(WireError::Protocol(
+                        "host is read-only; target_session_attrs=read-write".into(),
+                    ));
+                }
+                TargetSessionAttrs::ReadOnly => {
+                    if conn.check_is_read_only().await? {
+                        return Ok(conn);
+                    }
+                    last_err = Some(WireError::Protocol(
+                        "host is read-write; target_session_attrs=read-only".into(),
+                    ));
+                }
+                TargetSessionAttrs::PreferStandby => {
+                    if conn.check_is_read_only().await? {
+                        return Ok(conn);
+                    }
+                    if standby_fallback.is_none() {
+                        standby_fallback = Some(conn);
+                    }
+                }
+            }
+        }
+
+        if let Some(fallback) = standby_fallback {
+            return Ok(fallback);
+        }
+        Err(last_err
+            .unwrap_or_else(|| WireError::Protocol("no PostgreSQL hosts configured".into())))
+    }
+
+    pub const fn created_at(&self) -> Instant {
+        self.created_at
+    }
+
+    pub const fn last_used_at(&self) -> Instant {
+        self.last_used_at
+    }
+
+    pub fn touch_used(&mut self) {
+        self.last_used_at = Instant::now();
+    }
+
+    /// Minimal health-check ping (`""` empty query -> `EmptyQueryResponse` + `ReadyForQuery`).
+    pub async fn ping(&mut self) -> Result<(), WireError> {
+        self.execute_simple("").await
     }
 
     pub const fn capabilities(&self) -> PgCapabilities {
@@ -110,9 +225,9 @@ impl PgConn {
         self.in_flight = false;
     }
 
-    pub(crate) fn cancel_info(&self) -> Option<(String, i32, i32)> {
+    pub(crate) fn cancel_info(&self) -> Option<(PgHost, i32, i32)> {
         self.backend_key
-            .map(|(pid, key)| (self.cancel_addr.clone(), pid, key))
+            .map(|(pid, key)| (self.cancel_host.clone(), pid, key))
     }
 
     pub fn is_temp_initialized(&self, key: &str) -> bool {
@@ -130,6 +245,9 @@ impl PgConn {
             ("client_encoding", "UTF8".to_string()),
             ("TimeZone", "UTC".to_string()),
         ];
+        if let Some(app_name) = &config.application_name {
+            params.push(("application_name", app_name.clone()));
+        }
         // PgBouncer rejects startup `options` by default (08P01); in transaction-pooling mode,
         // pgdorm relies on explicit schema qualification in compiled SQL instead.
         if self.pool_mode == PoolMode::Direct {
@@ -828,17 +946,13 @@ pub(crate) fn parse_command_tag_rows(tag: &str) -> u64 {
 
 /// Fire a best-effort out-of-band PostgreSQL `CancelRequest` on a short-lived socket so a
 /// cancelled query does not keep consuming server resources after the client drops its future.
-pub(crate) fn spawn_cancel_request(addr: String, process_id: i32, secret_key: i32) {
+pub(crate) fn spawn_cancel_request(host: PgHost, process_id: i32, secret_key: i32) {
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         handle.spawn(async move {
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), async {
-                if let Ok(mut stream) = TcpStream::connect(&addr).await {
-                    let mut buf = BytesMut::with_capacity(16);
-                    frontend::cancel_request(process_id, secret_key, &mut buf);
-                    let _ = stream.write_all(&buf).await;
-                    let _ = stream.shutdown().await;
-                }
-            })
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                send_cancel_request_to_host(&host, process_id, secret_key),
+            )
             .await;
         });
     }
