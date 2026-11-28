@@ -1,0 +1,19 @@
+## Summary
+
+<!-- Briefly describe what this MR changes and why. -->
+
+## Type of Change
+
+- [ ] `fix:` Bug fix (patch)
+- [ ] `feat:` New feature (minor)
+- [ ] `!` / `BREAKING CHANGE:` Breaking change
+- [ ] `refactor:` / `perf:` / `docs:` / `ci:` / `chore:`
+
+## Pre-Review Checklist
+
+- [ ] Commits follow Conventional Commits (`uv run --no-sync python tools/release.py check-commits`)
+- [ ] `uv run --no-sync pre-commit run --all-files` passes locally
+- [ ] No raw SQL execution APIs added; architectural tests pass
+- [ ] Scenario `README.md` / `schema.svg` and `CHANGELOG.md` updated if applicable
+
+<!-- Maintainer note: after inspecting the diff, click Play on `approve-and-run-integration` and assign yourself as reviewer. -->

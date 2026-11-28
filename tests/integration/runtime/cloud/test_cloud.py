@@ -211,7 +211,9 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
         .with_env("SRV_KEY_B64", _b64(pki["server_key"]))
         .with_env("HBA_B64", base64.b64encode(pg_hba.encode("utf-8")).decode("ascii"))
         .with_command(["sh", "-c", boot_script])
-        .waiting_for(LogMessageWaitStrategy("database system is ready to accept connections"))
+        .waiting_for(
+            LogMessageWaitStrategy("database system is ready to accept connections", times=2)
+        )
     )
     container.start()
     try:

@@ -1,8 +1,11 @@
 [package]
 name = "pgdorm-py"
+description = "PyO3 abi3-py314 Python bindings for pgdorm."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [lib]
 name = "_pgdorm"

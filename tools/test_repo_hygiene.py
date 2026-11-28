@@ -1,0 +1,62 @@
+from pathlib import Path
+
+from repo_hygiene import MAX_FILE_BYTES, MAX_SVG_BYTES, check_files, is_allowed_path
+
+
+def test_allowlist_accepts_known_and_rejects_binaries() -> None:
+    assert is_allowed_path(Path("python/pgdorm/py.typed"))
+    assert is_allowed_path(Path("LICENSE"))
+    assert is_allowed_path(Path(".gitlab/allowed_signers"))
+    assert is_allowed_path(Path("docs/assets/schema_full.svg"))
+    assert is_allowed_path(Path("docs/assets/fonts/Geist-Variable.woff2"))
+    assert is_allowed_path(Path(".coveragerc.unit"))
+    assert is_allowed_path(Path("tests/quickstart/__snapshots__/test_a.ambr"))
+
+    assert not is_allowed_path(Path("random/font.woff2"))
+    assert not is_allowed_path(Path("dist/pgdorm-0.1.0.whl"))
+    assert not is_allowed_path(Path("python/pgdorm/_pgdorm.abi3.so"))
+    assert not is_allowed_path(Path(".DS_Store"))
+    assert not is_allowed_path(Path("data/sample.parquet"))
+    assert not is_allowed_path(Path("docs/screenshot.png"))
+
+
+def test_size_caps_and_nul_byte_detection(tmp_path: Path) -> None:
+    ok_py = tmp_path / "ok.py"
+    ok_py.write_text("x = 1\n", encoding="utf-8")
+    assert check_files([Path("ok.py")], root=tmp_path) == []
+
+    big_md = tmp_path / "huge.md"
+    big_md.write_bytes(b"a" * (MAX_FILE_BYTES + 1))
+    errs = check_files([Path("huge.md")], root=tmp_path)
+    assert any("single-file cap" in e for e in errs)
+
+    bin_py = tmp_path / "fake.py"
+    bin_py.write_bytes(b"\x00\x01binary")
+    errs_bin = check_files([Path("fake.py")], root=tmp_path)
+    assert any("NUL bytes" in e for e in errs_bin)
+
+
+def test_svg_hygiene_checks(tmp_path: Path) -> None:
+    good = tmp_path / "good.svg"
+    good.write_text('<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>')
+    assert check_files([Path("good.svg")], root=tmp_path) == []
+
+    raster = tmp_path / "raster.svg"
+    raster.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,AA=="/></svg>'
+    )
+    assert any("raster" in e for e in check_files([Path("raster.svg")], root=tmp_path))
+
+    script = tmp_path / "xss.svg"
+    script.write_text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+    assert any("<script>" in e for e in check_files([Path("xss.svg")], root=tmp_path))
+
+    bad_xml = tmp_path / "broken.svg"
+    bad_xml.write_text("<svg><unclosed></svg>")
+    assert any("malformed SVG XML" in e for e in check_files([Path("broken.svg")], root=tmp_path))
+
+    huge_svg = tmp_path / "huge.svg"
+    huge_svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><!-- ' + ("x" * MAX_SVG_BYTES) + " --></svg>"
+    )
+    assert any("SVG exceeds" in e for e in check_files([Path("huge.svg")], root=tmp_path))

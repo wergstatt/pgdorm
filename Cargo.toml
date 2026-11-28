@@ -11,6 +11,14 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://gitlab.com/jawerg/pgdorm"
+homepage = "https://jawerg.gitlab.io/pgdorm/"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
 
 [workspace.dependencies]
 pgdorm-ir = { path = "crates/pgdorm-ir" }

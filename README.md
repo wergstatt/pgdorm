@@ -2,7 +2,7 @@
 
 **The PostgreSQL 18 ORM for Python that never takes a night off.**
 
-`pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.14 ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3-py3.14`). Zero raw SQL escape hatches, 1-RTT pipelines, O(1) `pg_stat_statements` shapes, and zero-copy Apache Arrow integration.
+`pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.14 ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3-py314`). Zero raw SQL escape hatches, 1-RTT pipelines, O(1) `pg_stat_statements` shapes, and zero-copy Apache Arrow integration.
 
 - **Read the illustrated book:** [The Elephant Dormitory](https://jawerg.gitlab.io/pgdorm/) (or browse [`docs/index.md`](docs/index.md) right here in the repo)
 - **Explore the opinionated benchmarks:** [`bench/README.md`](bench/README.md) (7 Python ORMs × 7 PostgreSQL 18 workloads, wire RTTs & CPU instruction counters)
@@ -12,6 +12,18 @@
 <!-- dorm:stats -->
 **20** runnable programs · **116** outputs verified on every test run · **945** SQL statements captured live from PostgreSQL 18
 <!-- /dorm:stats -->
+
+## Installation
+
+Requires **Python 3.14+** and **PostgreSQL 18+**.
+
+```bash
+uv add pgdorm
+# or
+pip install pgdorm
+```
+
+Optional extras: `pgdorm[arrow]`, `pgdorm[otel]`, `pgdorm[testing]`.
 
 ## 30-second taste
 
@@ -69,3 +81,8 @@ uv run --no-sync python examples/_tools.py sync-names
 uv run --no-sync python tools/docsgen check
 uv run --no-sync --group docs mkdocs build --strict
 ```
+
+## Contributing, Security & License
+
+- [Contributing Guide](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security Policy](SECURITY.md)
+- MIT License — see [LICENSE](LICENSE).
