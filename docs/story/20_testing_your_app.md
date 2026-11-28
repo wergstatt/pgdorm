@@ -9,7 +9,7 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lab -->
-> *Launch Day, 18:00. Down in the test lab, Moby the Whale floats happily beside a single PostgreSQL 18 container serving four parallel pytest workers.*
+> *Launch Day, 18:00. Down in the test lab, Moby the Whale floats happily beside a single PostgreSQL container serving four parallel pytest workers.*
 >
 > **🐳 Moby (happy):** One container, one fresh `t_<hex>` schema per test! Real `COMMIT`s, real `SAVEPOINT`s, real connection pools — and zero tests stepping on each other.
 >
@@ -19,7 +19,7 @@
 
 ## The mission
 
-Mocking your database hides every bug that matters: missing indexes, N+1 round trips, broken constraints, and drifted SQL shapes. In the final shift, Maya locks down four production invariants in CI against a live PostgreSQL 18:
+Mocking your database hides every bug that matters: missing indexes, N+1 round trips, broken constraints, and drifted SQL shapes. In the final shift, Maya locks down four production invariants in CI against a live PostgreSQL:
 
 1. **Static SQL shape & tags:** assert `= ANY($1)` and trailing `/* op:... */` comments via `pool.compile(...)` with zero DB cost,
 2. **Hard RTT budgets:** assert `tr.rtts == 1` across a 3-query pipeline with `pool.trace()`,
@@ -29,13 +29,13 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Mock `pool.all()` to return fake dicts, or run tests against an in-memory toy database. Every test stays green while someone deletes `idx_guest_directory`, introduces a 40-RTT loop, or breaks a PostgreSQL 18 `CHECK` constraint — and you find out from users at 03:00.
+> Mock `pool.all()` to return fake dicts, or run tests against an in-memory toy database. Every test stays green while someone deletes `idx_guest_directory`, introduces a 40-RTT loop, or breaks a PostgreSQL `CHECK` constraint — and you find out from users at 03:00.
 
 ## 1. Per-test schema isolation in one container
 
-![One shared PostgreSQL 18 container isolating parallel pytest workers into fresh t_hex schemas](../assets/art/diagrams/test-isolation.svg)
+![One shared PostgreSQL container isolating parallel pytest workers into fresh t_hex schemas](../assets/art/diagrams/test-isolation.svg)
 
-Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL 18 container.
+Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL container.
 
 ## 2. Four invariants every production app should assert
 
@@ -91,7 +91,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 - `pool.compile(lookup_q)` compiles the query locally in Rust — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
 - `async with pool.trace() as tr:` measures the live wire traffic and proves all 3 pipelined statements finished in **1 RTT** (`assert tr.rtts == 1`). If a future refactor accidentally breaks the pipeline into 3 sequential `await`s, CI fails loudly on that exact line.
-- `pool.explain(dir_q, disable_seqscan=True)` proves PostgreSQL 18 *can* satisfy the directory query via `idx_guest_directory` (with zero sequential scans even on a 3-row test table; as [Chapter 9](09_keyset_pagination_plans.md) notes, production plan choice still depends on live table statistics).
+- `pool.explain(dir_q, disable_seqscan=True)` proves PostgreSQL *can* satisfy the directory query via `idx_guest_directory` (with zero sequential scans even on a 3-row test table; as [Chapter 9](09_keyset_pagination_plans.md) notes, production plan choice still depends on live table statistics).
 - `pg.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]
@@ -103,7 +103,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 <!-- dorm:wire testing_your_app -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 8 statements in 5 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 8 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/testing_your_app.sql
@@ -210,12 +210,12 @@ ORDER BY "last_name" ASC, "guest_id" ASC
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Run the entire book's test suite right now against live PostgreSQL 18:
+> Run the entire book's test suite right now against live PostgreSQL:
 > `uv run --no-sync pytest tests/docs/test_examples.py -v`
 > Every single chapter from 1 to 20 executes, verifies its `# =>` outputs, and compares every wire SQL statement against `examples/__wire__/`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) · [`tests/README.md`](../../tests/README.md) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) · [`tests/README.md`](../../tests/README.md) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

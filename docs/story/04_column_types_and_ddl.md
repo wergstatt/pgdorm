@@ -118,8 +118,8 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 - `select(SpeciesType)` shows the seeded rows: `savanna`, `forest`, `pygmy`, `mammoth`. Analysts writing SQL see readable codes, and `species = 7` would be rejected by a real foreign key.
 - `"  Manny.Tundra@Pleistocene.ORG "` was stored as `manny.tundra@pleistocene.org`. `LowerEmail` ran before binding.
 - The same decorator runs on **query parameters** too: searching for `"MANNY.TUNDRA@PLEISTOCENE.ORG"` finds him.
-- `public_id` came from PostgreSQL 18's built-in `uuidv7()`: time-ordered, so it's index-friendly, and safe to show publicly (the test suite masks it as `<UUIDv7>` because it changes on every run).
-- `full_name` is a **virtual generated column** (new in PostgreSQL 18): computed on read, zero bytes on disk.
+- `public_id` came from PostgreSQL's built-in `uuidv7()`: time-ordered, so it's index-friendly, and safe to show publicly (the test suite masks it as `<UUIDv7>` because it changes on every run).
+- `full_name` is a **virtual generated column** (native in PostgreSQL): computed on read, zero bytes on disk.
 - `manny.preferences` is a real `StayPreferences` object, so `manny.preferences.dietary` is a tuple, not a JSON string.
 
 ## 3. Arrays and a partial index for the mud-spa search
@@ -243,7 +243,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
 
 <!-- dorm:wire column_types_and_ddl -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 6 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 6 statements in 6 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/column_types_and_ddl.sql
@@ -320,7 +320,7 @@ ORDER BY "number" ASC;
 >
 > - [x] Generated and seeded lookup tables from Python enums
 > - [x] Normalised values on the way in and out with a `TypeDecorator`
-> - [x] Let PostgreSQL 18 generate UUIDv7 badges and virtual columns
+> - [x] Let PostgreSQL generate UUIDv7 badges and virtual columns
 > - [x] Stored typed preferences in `JSONB` and read them back as dataclasses
 > - [x] Queried arrays and proved a partial index is used
 
@@ -330,7 +330,7 @@ ORDER BY "number" ASC;
 > Add `pillow="cloud"` to Manny's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema.py`. Does the stored JSON change for guests created before the field existed?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/codecs/test_codecs.py`](../../tests/integration/codecs/test_codecs.py) · [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/codecs/test_codecs.py`](../../tests/integration/codecs/test_codecs.py) · [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

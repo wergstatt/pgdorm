@@ -3,16 +3,16 @@
 
 ![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-**pgdorm is the PostgreSQL ORM that never takes a night off.** It's a typed Python ORM built for exactly one database: one-round-trip pipelines, PostgreSQL 18 features on day one, a Rust wire client, and not a single string of raw SQL.
+**pgdorm is the PostgreSQL ORM that never takes a night off.** It's a typed Python ORM built for exactly one database: one-round-trip pipelines, modern PostgreSQL features on day one, a Rust wire client, and not a single string of raw SQL.
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [Set up in 10 minutes](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [Set up in 10 minutes](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Assimilation](assimilation/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
 <!-- /site:skip -->
 
 ## A 30-second taste
 
-Chapter 1, verbatim: check in a five-ton guest and get everything PostgreSQL generated back **in the same round trip**. Highlighted lines are outputs verified against PostgreSQL 18.
+Chapter 1, verbatim: check in a five-ton guest and get everything PostgreSQL generated back **in the same round trip**. Highlighted lines are outputs verified against live PostgreSQL.
 
 <!-- dorm:code hello_dorm#check_in -->
 ```python title="examples/097_hello_dorm.py · check_in" hl_lines="16"
@@ -40,10 +40,10 @@ async def check_in(pool: pg.Pool) -> Guest:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL 18
+**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
-Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL 18, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
+Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
 
 ## Twenty chapters, twenty superpowers
 
@@ -51,9 +51,9 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[First Check-In](story/01_hello_dorm.md)**: Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip.
 - **[Partial Updates & Guardrails](story/02_patch_and_returning.md)**: PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything.
 - **[The 01:00 Herd](story/03_bulk_insert_and_upsert.md)**: Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip.
-- **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns.
+- **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns.
 - **[Group Bookings & Folios](story/05_joins_and_folios.md)**: Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips.
-- **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL 18 makes double bookings impossible inside the primary key itself.
+- **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL makes double bookings impossible inside the primary key itself.
 - **[Payments & Chores](story/07_inheritance_payments_tasks.md)**: Polymorphic models backed by real foreign keys instead of magic strings.
 - **[The 3 AM Task Board](story/08_transactions_locks_queue.md)**: A transactional work queue with no broker: PostgreSQL does the locking and the messaging.
 - **[The Endless Guest List](story/09_keyset_pagination_plans.md)**: Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests.
@@ -64,7 +64,7 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[Lisbon Can't See Porto](story/14_multitenancy_rls.md)**: Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer.
 - **[A Million Door Scans](story/15_partitioning_door_events.md)**: Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped.
 - **[The Polar Bears Arrive](story/16_arrow_polars_analytics.md)**: PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects.
-- **[ETL, Lakehouse & Reverse ETL](story/17_arrow_duckdb_lakehouse.md)**: Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL 18, Polars, and DuckDB.
+- **[ETL, Lakehouse & Reverse ETL](story/17_arrow_duckdb_lakehouse.md)**: Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB.
 - **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust.
 - **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
 - **[Moby's Test Lab](story/20_testing_your_app.md)**: Round-trip budgets, index assertions and SQL shape checks that run in CI.

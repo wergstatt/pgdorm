@@ -239,7 +239,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
 
 <!-- dorm:wire joins_and_folios -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 17 statements in 13 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 17 statements in 13 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/joins_and_folios.sql
@@ -382,7 +382,7 @@ ORDER BY "charge"."charge_id" ASC;
 > In `demonstrate_joins_and_split_load`, remove `via=BookingGuest.guest_id` from `using_q` and run the script. Notice how `pgdorm` stops you with `JoinLintError` before a single byte touches PostgreSQL.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/relations/links/test_links.py`](../../tests/integration/relations/links/test_links.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/relations/links/test_links.py`](../../tests/integration/relations/links/test_links.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

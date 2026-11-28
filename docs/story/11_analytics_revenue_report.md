@@ -189,7 +189,7 @@ Look at the actual `ROLLUP` SQL PostgreSQL received:
 
 <!-- dorm:sql analytics_revenue_report match="ROLLUP" -->
 ```sql
--- captured live from PostgreSQL 18 · examples/__wire__/analytics_revenue_report.sql
+-- captured live from PostgreSQL · examples/__wire__/analytics_revenue_report.sql
 SELECT
   "dormitory"."city",
   GROUPING("dormitory"."city") AS "is_total",
@@ -212,7 +212,7 @@ ORDER BY "is_total" ASC, "dormitory"."city" ASC NULLS LAST;
 
 <!-- dorm:wire analytics_revenue_report -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 10 statements in 9 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 10 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/analytics_revenue_report.sql
@@ -324,7 +324,7 @@ ORDER BY "city" ASC;
 > Change `.qualify(rn == 1)` in `run_revenue_reports` to `.qualify(rn <= 2)` and watch how the running total column (`running`) accumulates across both charges in each city.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/analytics/test_rollup_and_grouping.py`](../../tests/integration/analytics/test_rollup_and_grouping.py) · [`tests/integration/analytics/test_windows_and_qualify.py`](../../tests/integration/analytics/test_windows_and_qualify.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/analytics/test_rollup_and_grouping.py`](../../tests/integration/analytics/test_rollup_and_grouping.py) · [`tests/integration/analytics/test_windows_and_qualify.py`](../../tests/integration/analytics/test_windows_and_qualify.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

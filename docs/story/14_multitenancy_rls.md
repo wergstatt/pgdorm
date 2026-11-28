@@ -154,7 +154,7 @@ async def exercise_tenant_isolation(pool: pg.Pool) -> None:
 
 <!-- dorm:wire multitenancy_rls -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 25 statements in 9 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 25 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/multitenancy_rls.sql
@@ -249,7 +249,7 @@ VALUES ($1, $2, $3);
 > Look at `round trip 1` in the wire transcript above. Notice how `BEGIN`, the `set_config` calls, the `INSERT`, and `COMMIT` all travel in one flush. What would happen if a developer forgot `local_settings={"app.dorm_code": ...}` completely? (Hint: `current_setting('app.dorm_code', true)` returns `NULL`, and `dorm_code = NULL` is never true — fail-closed!)
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/runtime/pgbouncer/test_pgbouncer.py`](../../tests/integration/runtime/pgbouncer/test_pgbouncer.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/runtime/pgbouncer/test_pgbouncer.py`](../../tests/integration/runtime/pgbouncer/test_pgbouncer.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

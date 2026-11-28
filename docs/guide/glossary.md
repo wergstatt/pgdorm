@@ -18,13 +18,13 @@ ETL / ELT / EtLT
 : Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars → `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
 <span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
-: A PostgreSQL 18 temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (requiring `btree_gist` for scalar key columns) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
+: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (requiring `btree_gist` for scalar key columns) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
 
 Keyset pagination
 : Cursor-based pagination using row-value comparisons such as `(last_name, guest_id) > ($1, $2)` so page 10,000 hits a B-tree index in O(log N) time instead of scanning and discarding rows like `OFFSET`. See [Chapter 9](../story/09_keyset_pagination_plans.md).
 
 `MERGE … RETURNING`
-: PostgreSQL statement (`MERGE` from PG 15, `MERGE … RETURNING` + `merge_action()` from PG 17, plus `OLD`/`NEW` in `RETURNING` from PG 18) that atomically updates matching target rows and inserts non-matching rows from a source table (such as a `pg_temp` staging table), returning `merge_action()` (`INSERT`/`UPDATE`) plus `OLD` and `NEW` values in one statement. See [Chapter 13](../story/13_staging_and_merge_import.md).
+: PostgreSQL statement that atomically updates matching target rows and inserts non-matching rows from a source table (such as a `pg_temp` staging table), returning `merge_action()` (`INSERT`/`UPDATE`) plus `OLD` and `NEW` values in one statement. See [Chapter 13](../story/13_staging_and_merge_import.md).
 
 Online migration
 : Schema evolution broken into lock-friendly steps (`CREATE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) guarded by `lock_timeout` / `statement_timeout` so production reads and writes stay unblocked. Provided by `pgdorm.migrate`. See [Chapter 19](../story/19_online_migrations.md).
@@ -39,10 +39,10 @@ Pipeline (`pool.pipeline()` / `tx.pipeline()`)
 : Sending multiple PostgreSQL extended-query messages (`Parse`/`Bind`/`Execute`) in one TCP write before a single `Sync`, completing all statements — including lazy `BEGIN` and `COMMIT` — in **1 RTT**. See [Chapter 10](../story/10_pipelining_prepared_stream.md).
 
 Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
-: Keeping one canonical SQL text regardless of list or batch length so PostgreSQL parses, plans, and caches **one** prepared statement and produces stable log and `pg_stat_statements` entries (including for bulk inserts, which PG 18's `IN`-list squashing does not cover). See [Chapter 3](../story/03_bulk_insert_and_upsert.md).
+: Keeping one canonical SQL text regardless of list or batch length so PostgreSQL parses, plans, and caches **one** prepared statement and produces stable log and `pg_stat_statements` entries (including for bulk inserts, which `IN`-list squashing does not cover). See [Chapter 3](../story/03_bulk_insert_and_upsert.md).
 
 `RETURNING OLD/NEW`
-: PostgreSQL 18 feature allowing `UPDATE`, `DELETE`, and `MERGE` to return both the previous (`pg.old(...)`) and updated (`pg.new(...)`) values of a row in a single round trip. See [Chapter 2](../story/02_patch_and_returning.md).
+: Native PostgreSQL clause allowing `UPDATE`, `DELETE`, and `MERGE` to return both the previous (`pg.old(...)`) and updated (`pg.new(...)`) values of a row in a single round trip. See [Chapter 2](../story/02_patch_and_returning.md).
 
 Reverse ETL
 : Moving curated analytical outputs (audit records, scores, customer segments, pricing tiers) from an analytical engine or lakehouse (DuckDB, Parquet, Polars) *back* into an operational PostgreSQL OLTP database — done zero-CSV in `pgdorm` via `copy_from_arrow()` (append) or `pg_temp` staging + `pg.merge()` (upsert). See [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
@@ -72,10 +72,10 @@ Reverse ETL
 : Sentinel distinguishing "field omitted in PATCH" from `None` (deliberate SQL `NULL`). Prevents partial updates from wiping existing columns. See [Chapter 2](../story/02_patch_and_returning.md).
 
 <span id="uuidv7"></span>`UUIDv7` (`pg.uuidv7()`)
-: Time-ordered UUID built into PostgreSQL 18, combining unguessable public identifiers with B-tree index locality. See [Chapter 4](../story/04_column_types_and_ddl.md).
+: Time-ordered UUID built natively into PostgreSQL, combining unguessable public identifiers with B-tree index locality. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 Virtual generated column
-: PostgreSQL 18 default mode for `GENERATED ALWAYS AS (...) VIRTUAL`, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode="stored"` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
+: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode="stored"` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 <!-- dorm:nav -->
 ---

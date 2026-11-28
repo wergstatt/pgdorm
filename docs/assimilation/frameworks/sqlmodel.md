@@ -334,7 +334,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "accounts"
     },
     {
@@ -346,7 +346,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "orders"
     },
     {
@@ -358,7 +358,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "tags"
     },
     {

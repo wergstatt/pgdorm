@@ -1,11 +1,11 @@
 # Act V — Going Live
 
 <!-- dorm:comic scene=launch -->
-> *Launch Day. Balloons hang over the front desk, the public Booking Desk API is about to open, and Moby the Whale is waiting in the harbour with fresh PostgreSQL 18 containers.*
+> *Launch Day. Balloons hang over the front desk, the public Booking Desk API is about to open, and Moby the Whale is waiting in the harbour with fresh PostgreSQL containers.*
 >
 > **👩‍💻 Maya (happy):** Public API, zero-downtime schema changes at noon, and a test suite that enforces every single invariant in CI.
 >
-> **🐳 Moby (happy):** Say the word and I'll drop a spotless PostgreSQL 18 in front of every pull request.
+> **🐳 Moby (happy):** Say the word and I'll drop a spotless PostgreSQL in front of every pull request.
 
 **Launch Day, 08:00 to 18:00.** Writing great queries is half the job; shipping and evolving them safely in production is the other half. Act V wires `pgdorm` straight into FastAPI with zero duplicate Pydantic schemas, evolves live tables with lock-friendly online migrations, and proves RTT budgets and planner indexes inside CI.
 

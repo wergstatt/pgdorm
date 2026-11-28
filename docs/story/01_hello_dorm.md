@@ -97,7 +97,7 @@ async def check_in(pool: pg.Pool) -> Guest:
 
 **What just happened**
 
-- `.returning(Guest)` asks PostgreSQL to send back the **whole row it just stored**, including everything *it* generated: the identity `guest_id`, a time-ordered UUIDv7 `public_id` badge, the default `loyalty_tier` (`CALF`) and `full_name`, a PostgreSQL 18 **virtual generated column** that is computed on read and never stored.
+- `.returning(Guest)` asks PostgreSQL to send back the **whole row it just stored**, including everything *it* generated: the identity `guest_id`, a time-ordered UUIDv7 `public_id` badge, the default `loyalty_tier` (`CALF`) and `full_name`, a PostgreSQL **virtual generated column** that is computed on read and never stored.
 - All of that arrives **in the same round trip** as the insert. The Panda's second trip simply doesn't exist.
 - `pool.one(...)` means "exactly one row, please", and you get a real `Guest` object back, not a dictionary.
 
@@ -152,11 +152,11 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
 
 ## What PostgreSQL actually received
 
-Every statement this chapter sent was captured from a live PostgreSQL 18 while the test suite ran. Open it up. This is the real SQL, not a hand-written approximation:
+Every statement this chapter sent was captured from a live PostgreSQL while the test suite ran. Open it up. This is the real SQL, not a hand-written approximation:
 
 <!-- dorm:wire hello_dorm -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 6 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 6 statements in 6 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/hello_dorm.sql
@@ -246,7 +246,7 @@ WHERE "guest_id" = $1;
 > Run the script linked at the top of this page. Then change Jumbo's `country="BW"` to `country="BWA"` and run it again. Which error do you get, and which layer raised it? (Hint: look up `Country` in `examples/schema.py`.)
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

@@ -7,7 +7,7 @@
 >
 > **🦀 Ferris (happy):** Good news: PostgreSQL was built for full houses. Let's make the schema carry the weight.
 
-**Week 2, Monday to Sunday.** Act I put guests and rooms on disk. Act II connects them: group bookings and line-item folios, PostgreSQL 18 temporal keys that make double bookings impossible, polymorphic payments and maintenance tasks backed by real foreign keys, and a transactional work queue with zero external brokers.
+**Week 2, Monday to Sunday.** Act I put guests and rooms on disk. Act II connects them: group bookings and line-item folios, PostgreSQL temporal keys that make double bookings impossible, polymorphic payments and maintenance tasks backed by real foreign keys, and a transactional work queue with zero external brokers.
 
 ## This week's shifts
 
@@ -15,7 +15,7 @@
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
 | 5 | [Group Bookings & Folios](../05_joins_and_folios.md) | Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips. | `JOIN … USING` `JoinLintError` `link tables` |
-| 6 | [No Double Bookings](../06_temporal_bookings.md) | PostgreSQL 18 makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
+| 6 | [No Double Bookings](../06_temporal_bookings.md) | PostgreSQL makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
 | 7 | [Payments & Chores](../07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `class-table inheritance` |
 | 8 | [The 3 AM Task Board](../08_transactions_locks_queue.md) | A transactional work queue with no broker: PostgreSQL does the locking and the messaging. | `savepoint()` `advisory_xact_lock()` `retry_transaction()` |
 <!-- /dorm:chapters -->

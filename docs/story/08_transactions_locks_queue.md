@@ -182,7 +182,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
 
 <!-- dorm:wire transactions_locks_queue -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 33 statements in 25 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 33 statements in 25 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
@@ -428,7 +428,7 @@ COMMIT;
 > Remove `skip_locked=True` from `claim_next_task` (leaving `.for_update()`) and think through what happens when `tx_a` and `tx_b` run inside the same coroutine: why would `tx_b` deadlock waiting for `tx_a`?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/runtime/listen/test_listen.py`](../../tests/integration/runtime/listen/test_listen.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/listen/test_listen.py`](../../tests/integration/runtime/listen/test_listen.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

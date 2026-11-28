@@ -1,6 +1,6 @@
 site_name: pgdorm
 site_description: >-
-  The PostgreSQL 18 ORM for Python, taught as a night shift at a hostel for elephants.
+  The PostgreSQL ORM for Python, taught as a night shift at a hostel for elephants.
   Every line of code, output and SQL in this book is verified against a live PostgreSQL.
 site_url: https://wergstatt.gitlab.io/pgdorm/
 repo_url: https://gitlab.com/wergstatt/pgdorm

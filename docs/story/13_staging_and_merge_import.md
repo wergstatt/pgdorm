@@ -130,15 +130,15 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
 **What just happened**
 
 - `pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
-- Immediately after, `pipe.add(merge_stmt)` runs `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` (introduced in PG 15, with `RETURNING` and `merge_action()` added in PG 17) with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`.
-- `.returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL 18's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
+- Immediately after, `pipe.add(merge_stmt)` runs `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`.
+- `.returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
 - Count the network cost: **7 statements (`BEGIN`, `CREATE TEMP TABLE`, `INSERT`, `CREATE INDEX`, `ANALYZE`, `MERGE`, `COMMIT`) in 1 single round trip** (`tr.rtts == 1`)!
 
 Look at the exact `MERGE` statement PostgreSQL executed:
 
 <!-- dorm:sql staging_and_merge_import match="MERGE INTO" -->
 ```sql
--- captured live from PostgreSQL 18 · examples/__wire__/staging_and_merge_import.sql
+-- captured live from PostgreSQL · examples/__wire__/staging_and_merge_import.sql
 MERGE INTO "guest" AS t
 USING "pg_temp"."stage_guest_feed" AS s
 ON t."email" = s."email"
@@ -163,7 +163,7 @@ RETURNING merge_action(), t."email", OLD."last_name", NEW."last_name"
 
 <!-- dorm:wire staging_and_merge_import -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 13 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 13 statements in 6 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/staging_and_merge_import.sql
@@ -244,7 +244,7 @@ FROM "guest";
 > - [x] Declared a typed `pg_temp` staging table with `on_commit="drop"`
 > - [x] Staged, indexed, and analyzed partner rows inside a 1-RTT pipeline with `pipe.stage()`
 > - [x] Reconciled inserts and updates atomically with `pg.merge()`
-> - [x] Audited exact actions (`merge_action()`, PG 17+) and before/after deltas (`OLD`/`NEW`, PG 18+)
+> - [x] Audited exact actions (`merge_action()`) and before/after deltas (`OLD`/`NEW`)
 
 > [!TIP]
 > **🧪 Try it yourself**
@@ -252,7 +252,7 @@ FROM "guest";
 > Add a third `StageGuestFeed` row for Pip (`pip@borneo.org`) updating her `last_name` and run the script. Notice `tr.rtts` stays `1` and `tr.statement_count` stays `7`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/staging/test_staging.py`](../../tests/integration/staging/test_staging.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/staging/test_staging.py`](../../tests/integration/staging/test_staging.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

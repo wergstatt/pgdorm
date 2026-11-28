@@ -205,7 +205,7 @@ Look at the recursive CTE PostgreSQL actually ran:
 
 <!-- dorm:sql hierarchy_regions_cte match="WITH RECURSIVE" -->
 ```sql
--- captured live from PostgreSQL 18 · examples/__wire__/hierarchy_regions_cte.sql
+-- captured live from PostgreSQL · examples/__wire__/hierarchy_regions_cte.sql
 WITH RECURSIVE "region_tree" ("region_id", "code", "name", "parent_region_id") AS (
 SELECT
   "region_id",
@@ -240,7 +240,7 @@ ORDER BY "order_col" ASC;
 
 <!-- dorm:wire hierarchy_regions_cte -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 11 statements in 11 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 11 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/hierarchy_regions_cte.sql
@@ -359,7 +359,7 @@ ORDER BY "name" ASC;
 > Change `search=("depth", ("region_id",), "order_col")` to `search=("breadth", ("region_id",), "order_col")` in `traverse_regions_and_set_ops`. How does the traversal order of `PT-LIS` and `ES` change?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/graph/test_recursive_cte.py`](../../tests/integration/graph/test_recursive_cte.py) · [`tests/integration/graph/test_set_ops.py`](../../tests/integration/graph/test_set_ops.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/graph/test_recursive_cte.py`](../../tests/integration/graph/test_recursive_cte.py) · [`tests/integration/graph/test_set_ops.py`](../../tests/integration/graph/test_set_ops.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

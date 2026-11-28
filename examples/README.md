@@ -1,6 +1,6 @@
 # `pgdorm` Examples — The Elephant Dormitory
 
-Every numbered file in this folder is a standalone, runnable PostgreSQL 18 program, prefixed with its **exact zero-padded line count (`<NNN>_<slug>.py`)** so the folder reads naturally from trivial CRUD up to partitioned Arrow/Polars pipelines.
+Every numbered file in this folder is a standalone, runnable PostgreSQL program, prefixed with its **exact zero-padded line count (`<NNN>_<slug>.py`)** so the folder reads naturally from trivial CRUD up to partitioned Arrow/Polars pipelines.
 
 All examples share one canonical schema in [schema.py](./schema.py) and each one is a chapter of the illustrated tutorial, [The Elephant Dormitory](../docs/index.md).
 
@@ -13,7 +13,7 @@ export DATABASE_URL=postgresql://postgres:dorm@localhost:5432/postgres
 uv run --no-sync python examples/097_hello_dorm.py
 ```
 
-Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments are checked against live PostgreSQL 18 output by [tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement a script sends is snapshotted in [`__wire__/`](./__wire__/).
+Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments are checked against live PostgreSQL output by [tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement a script sends is snapshotted in [`__wire__/`](./__wire__/).
 
 ## Complexity Index
 

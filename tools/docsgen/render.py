@@ -125,7 +125,7 @@ def render_wire(ctx: Ctx, region: Region) -> str:
     body, n_stmts, n_rtts = wire.render_book_sql(slug, flushes)
     summary = (
         f"🔭 What PostgreSQL received: {n_stmts} statements in {n_rtts} round trips "
-        "(captured live on PostgreSQL 18)"
+        "(captured live on PostgreSQL)"
     )
     return "\n".join(
         (
@@ -147,7 +147,7 @@ def render_sql(ctx: Ctx, region: Region) -> str:
     if stmt is None:
         raise KeyError(f"no statement containing {needle!r} in examples/__wire__/{slug}.sql")
     return _fence(
-        "sql", f"-- captured live from PostgreSQL 18 · examples/__wire__/{slug}.sql\n{stmt};"
+        "sql", f"-- captured live from PostgreSQL · examples/__wire__/{slug}.sql\n{stmt};"
     )
 
 
@@ -194,7 +194,7 @@ def render_cast(ctx: Ctx, region: Region) -> str:
 def render_dives(ctx: Ctx, region: Region) -> str:
     assert ctx.page is not None
     links = [f"[`{d}`]({ctx.link_repo(d)})" for d in ctx.page.deep_dives]
-    return "**Go deeper:** " + " · ".join(links) + " (live PostgreSQL 18 test suites & snapshots)"
+    return "**Go deeper:** " + " · ".join(links) + " (live PostgreSQL test suites & snapshots)"
 
 
 def stats() -> tuple[int, int, int]:
@@ -211,7 +211,7 @@ def render_stats(ctx: Ctx, region: Region) -> str:
     n_ex, n_out, n_sql = stats()
     return (
         f"**{n_ex}** runnable programs · **{n_out}** outputs verified on every test run · "
-        f"**{n_sql:,}** SQL statements captured live from PostgreSQL 18"
+        f"**{n_sql:,}** SQL statements captured live from PostgreSQL"
     )
 
 

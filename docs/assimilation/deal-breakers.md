@@ -74,7 +74,7 @@ CREATE TABLE bookings (
       "object_kind": "constraint",
       "object_name": "bookings_room_no_span_excl",
       "severity": "blocker",
-      "suggestion": "Replace range overlaps with PG 18 `WITHOUT OVERLAPS` or pass `--ignore-table`.",
+      "suggestion": "Replace range overlaps with `WITHOUT OVERLAPS` or pass `--ignore-table`.",
       "table": "bookings"
     },
     {
@@ -210,7 +210,7 @@ Handled natively by `pgdorm` models and `pgdorm scaffold` without schema rewrite
 
 | Rule code | Severity | Feature / pattern | Recommended action |
 | :--- | :---: | :--- | :--- |
-| `SERIAL_COLUMN` | `info` | **Legacy SERIAL / sequence `nextval(...)` default** — SMALLSERIAL/SERIAL/BIGSERIAL and custom sequences work via `pg.default_expr()`. | Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY. |
+| `SERIAL_COLUMN` | `info` | **Legacy SERIAL / sequence `nextval(...)` default** — SMALLSERIAL/SERIAL/BIGSERIAL and custom sequences work via `pg.default_expr()`. | Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY. |
 | `PG_NATIVE_ENUM` | `info` | **PostgreSQL native `CREATE TYPE ... AS ENUM`** — Native PG enums work via `Annotated[str, pg.CustomType(pg_type=...)]`. | Use `pg.CustomType` directly, or migrate to an `IntEnum` `pg.TypeTable` later. |
 | `CUSTOM_OR_EXTENSION_TYPE` | `info` | **Extension, domain, or custom column type** — Types like `citext`, `ltree`, `vector`, or PG domains bind via `pg.CustomType`. | Scaffold emits `Annotated[str, pg.CustomType(pg_type=...)]` for review. |
 | `TIMESTAMP_WITHOUT_TZ` | `info` | **`TIMESTAMP WITHOUT TIME ZONE` column** — Supported natively via `pg.Timestamp` (plain `datetime` maps to `TIMESTAMPTZ`). | Scaffold emits `pg.Col[pg.Timestamp]` automatically. |
@@ -257,7 +257,7 @@ Detected as `BLOCKER` findings (`migratable=false`, CLI exit code `3`). Resolve 
 | :--- | :---: | :--- | :--- |
 | `PG_TABLE_INHERITANCE` | `blocker` | **PostgreSQL classical `INHERITS` table inheritance** — Classical `INHERITS` is unsupported; pgdorm uses STI/CTI or partitioning. | Flatten or convert to declarative partitioning / CTI before assimilating. |
 | `FOREIGN_TABLE_PRESENT` | `blocker` | **Foreign table (`FDW` / `relkind = 'f'`)** — Foreign Data Wrapper tables cannot be migrated by `pgdorm.migrate`. | Exclude via `--ignore-table` or access via a separate `read_only=True` model. |
-| `EXCLUSION_CONSTRAINT` | `blocker` | **Exclusion constraint (`EXCLUDE USING ...`)** — Arbitrary `EXCLUDE USING` constraints are not modeled (use `WITHOUT OVERLAPS`). | Replace range overlaps with PG 18 `WITHOUT OVERLAPS` or pass `--ignore-table`. |
+| `EXCLUSION_CONSTRAINT` | `blocker` | **Exclusion constraint (`EXCLUDE USING ...`)** — Arbitrary `EXCLUDE USING` constraints are not modeled (use `WITHOUT OVERLAPS`). | Replace range overlaps with `WITHOUT OVERLAPS` or pass `--ignore-table`. |
 | `COMPOSITE_COLUMN_TYPE` | `blocker` | **User-defined composite column type** — Columns using custom `CREATE TYPE ... AS (...)` row types are not supported. | Normalize into columns or `JSONB` before assimilating. |
 | `MULTIDIM_ARRAY_TYPE` | `blocker` | **Multi-dimensional PostgreSQL array column** — pgdorm binary array codecs support 1-D arrays (`T[]`), not `T[][]`. | Store nested arrays as `JSONB` or normalize into a child table. |
 | `RESERVED_SCHEMA_PGDORM` | `blocker` | **Reserved `_pgdorm` schema** — The `_pgdorm` schema is reserved exclusively for pgdorm's internal ledger. | Move user tables into another schema (e.g. `public` or `app`). |
