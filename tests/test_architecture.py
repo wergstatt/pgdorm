@@ -524,6 +524,23 @@ def test_pgdorm_imports_are_acyclic_and_have_no_type_checking_blocks() -> None:
     assert not tc_hits, f"`if TYPE_CHECKING:` blocks are forbidden in python/pgdorm/: {tc_hits}"
 
 
+def test_pgdorm_stub_has_no_any() -> None:
+    stub_path = PKG_ROOT / "_pgdorm.pyi"
+    tree = ast.parse(stub_path.read_text(encoding="utf-8"), filename=str(stub_path))
+    any_hits: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "Any":
+                    any_hits.append(f"_pgdorm.pyi:{node.lineno} (import Any)")
+        elif isinstance(node, ast.Name) and node.id == "Any":
+            any_hits.append(f"_pgdorm.pyi:{node.lineno} (Any)")
+        elif isinstance(node, ast.Attribute) and node.attr == "Any":
+            any_hits.append(f"_pgdorm.pyi:{node.lineno} (.Any)")
+    assert not any_hits, f"python/pgdorm/_pgdorm.pyi must never use `Any`: {any_hits}"
+    assert (PKG_ROOT / "py.typed").is_file(), "PEP 561 python/pgdorm/py.typed marker must exist"
+
+
 def test_pgdorm_layered_subpackage_boundaries() -> None:
     dag = _collect_pkg_dag()
     violations: list[str] = []
