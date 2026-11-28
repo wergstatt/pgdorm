@@ -1,10 +1,10 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model import ColBase, Expr, OrderSpec, Table
-from pgdorm.query._select import QueryRow, ReadQuery, ResultRow, Select
+from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
+from pgdorm.query._select import ReadQuery, ResultRow, Select
 
 SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
@@ -16,7 +16,16 @@ class CteRef:
     __pg_is_cte__: ClassVar[bool] = True
     name: str
 
-    def col(self, col_name: str) -> Expr:
+    @overload
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> Expr[R]: ...
+
+    @overload
+    def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
+
+    def col[R: PgValue](
+        self, col_name: str, py_type: type[R] | None = None
+    ) -> Expr[R] | Expr[PgValue]:
+        _ = py_type
         return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
@@ -27,12 +36,21 @@ class Cte:
     columns: tuple[str, ...] = ()
     recursive: bool = False
     materialized: bool | None = None
-    base: Select[QueryRow]
-    recursive_step: tuple[bool, Select[QueryRow]] | None = None
+    base: Select[object]
+    recursive_step: tuple[bool, Select[object]] | None = None
     search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
 
-    def col(self, col_name: str) -> Expr:
+    @overload
+    def col[R: PgValue](self, col_name: str, py_type: type[R]) -> Expr[R]: ...
+
+    @overload
+    def col(self, col_name: str, py_type: None = None) -> Expr[PgValue]: ...
+
+    def col[R: PgValue](
+        self, col_name: str, py_type: type[R] | None = None
+    ) -> Expr[R] | Expr[PgValue]:
+        _ = py_type
         return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
@@ -48,7 +66,7 @@ def _ensure_select_only[RetT](query: Select[RetT], fn_name: str) -> Select[RetT]
 
 def cte(
     name: str,
-    query: Select[QueryRow],
+    query: Select[object],
     *,
     materialized: bool | None = None,
     columns: Sequence[str] = (),
@@ -66,8 +84,8 @@ def cte(
 
 def recursive_cte(
     name: str,
-    base: Select[QueryRow],
-    step: Callable[[CteRef], Select[QueryRow]],
+    base: Select[object],
+    step: Callable[[CteRef], Select[object]],
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
@@ -92,63 +110,69 @@ def recursive_cte(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp(ReadQuery[ResultRow]):
+class SetOp[RetT = ResultRow](ReadQuery[RetT]):
     _op: SetOpKind
-    _left: Select[QueryRow] | SetOp
-    _right: Select[QueryRow] | SetOp
+    _left: Select[RetT] | SetOp[RetT]
+    _right: Select[RetT] | SetOp[RetT]
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
 
-    def order_by(self, *specs: OrderSpec) -> SetOp:
+    def order_by(self, *specs: OrderSpec) -> SetOp[RetT]:
         return replace(self, _order_by=(*self._order_by, *specs))
 
-    def limit(self, n: int) -> SetOp:
+    def limit(self, n: int) -> SetOp[RetT]:
         return replace(self, _limit=n)
 
-    def tag(self, op_name: str) -> SetOp:
+    def tag(self, op_name: str) -> SetOp[RetT]:
         return replace(self, _tag=op_name)
 
-    def union(self, other: Select[QueryRow] | SetOp) -> SetOp:
+    def union(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
         return SetOp(_op="union", _left=self, _right=other)
 
-    def union_all(self, other: Select[QueryRow] | SetOp) -> SetOp:
+    def union_all(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
         return SetOp(_op="union_all", _left=self, _right=other)
 
-    def intersect(self, other: Select[QueryRow] | SetOp) -> SetOp:
+    def intersect(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
         return SetOp(_op="intersect", _left=self, _right=other)
 
-    def except_(self, other: Select[QueryRow] | SetOp) -> SetOp:
+    def except_(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
         return SetOp(_op="except", _left=self, _right=other)
 
 
-def union(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
+def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
     return SetOp(_op="union", _left=left, _right=right)
 
 
-def union_all(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
+def union_all[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
     return SetOp(_op="union_all", _left=left, _right=right)
 
 
-def intersect(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
+def intersect[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
     return SetOp(_op="intersect", _left=left, _right=right)
 
 
-def except_(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
+def except_[RetT](
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
+) -> SetOp[RetT]:
     return SetOp(_op="except", _left=left, _right=right)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery(ReadQuery[ResultRow]):
+class WithQuery[RetT = ResultRow](ReadQuery[RetT]):
     _ctes: tuple[Cte, ...]
-    _main: Select[QueryRow] | SetOp
+    _main: Select[RetT] | SetOp[RetT]
     _tag: str | None = None
 
-    def tag(self, op_name: str) -> WithQuery:
+    def tag(self, op_name: str) -> WithQuery[RetT]:
         return replace(self, _tag=op_name)
 
 
-def with_(first: Cte, *rest: Cte, query: Select[QueryRow] | SetOp) -> WithQuery:
+def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> WithQuery[RetT]:
     """Attach one or more SELECT-only CTEs to a main SELECT or SetOp query."""
     if not isinstance(query, (Select, SetOp)):
         raise TypeError("pg.with_(..., query=...) only accepts SELECT or SetOp queries")

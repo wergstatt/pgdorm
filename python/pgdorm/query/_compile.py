@@ -33,7 +33,6 @@ from pgdorm.query._merge import Merge
 from pgdorm.query._select import (
     AllTableCols,
     Executable,
-    QueryRow,
     Returning,
     Select,
     SelectedCols,
@@ -126,7 +125,7 @@ def compile_stage_batch[T: Table](
     return batch
 
 
-def _compile_set_op(stmt: SetOp, *, search_path: str | None) -> RustCompiledQuery:
+def _compile_set_op[RetT](stmt: SetOp[RetT], *, search_path: str | None) -> RustCompiledQuery:
     left_q = _compile_subquery(stmt._left, search_path=search_path)
     right_q = _compile_subquery(stmt._right, search_path=search_path)
     order_spec = (
@@ -144,7 +143,9 @@ def _compile_set_op(stmt: SetOp, *, search_path: str | None) -> RustCompiledQuer
     )
 
 
-def _compile_subquery(q: Select[QueryRow] | SetOp, *, search_path: str | None) -> RustCompiledQuery:
+def _compile_subquery[RetT](
+    q: Select[RetT] | SetOp[RetT], *, search_path: str | None
+) -> RustCompiledQuery:
     match q:
         case Select():
             return compile_select(q, search_path=search_path)
@@ -154,7 +155,9 @@ def _compile_subquery(q: Select[QueryRow] | SetOp, *, search_path: str | None) -
             assert_never(q)
 
 
-def _compile_with_query(stmt: WithQuery, *, search_path: str | None) -> RustCompiledQuery:
+def _compile_with_query[RetT](
+    stmt: WithQuery[RetT], *, search_path: str | None
+) -> RustCompiledQuery:
     cte_specs: list[_CteWireSpec] = []
     for c in stmt._ctes:
         base_q = _compile_subquery(c.base, search_path=search_path)
@@ -283,7 +286,13 @@ def hydration_target(stmt: Executable[object]) -> HydrationTarget:
             return (target._parent, target._child)
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             return tbl
-        case Select() | SetOp() | WithQuery() | LateralJsonb():
+        case SetOp():
+            left_h = hydration_target(target._left)
+            right_h = hydration_target(target._right)
+            return left_h if left_h is not None and left_h == right_h else None
+        case WithQuery():
+            return hydration_target(target._main)
+        case Select() | LateralJsonb():
             return None
         case Insert() | InsertMany() | InsertSubtype() | Update() | Delete() | Merge():
             return target._table if target._hydrate_table else None
