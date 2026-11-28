@@ -39,8 +39,6 @@ def sync_names() -> int:
 
 
 def gen_erds() -> None:
-    if str(EXAMPLES_DIR) not in sys.path:
-        sys.path.insert(0, str(EXAMPLES_DIR))
     import pgdorm as pg
     import schema as dorm_schema
 
