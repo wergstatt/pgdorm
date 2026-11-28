@@ -1,12 +1,11 @@
 //! Direct Python <-> Rust `pgdorm_ir::Value` and `PgType` conversion using `GILOnceCell` caches.
 
-use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
+use pgdorm_ir::{PgNumeric, PgRange, PgType, RangeSubType, Value};
 use pgdorm_wire::civil_from_pg_micros;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 struct PyTypeCache {
@@ -174,10 +173,10 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         }
         PgType::Numeric { .. } => {
             let s: String = obj.str()?.extract()?;
-            let d: Decimal = s
+            let n: PgNumeric = s
                 .parse()
                 .map_err(|e| PyTypeError::new_err(format!("invalid Decimal '{s}': {e}")))?;
-            Ok(Value::Numeric(d))
+            Ok(Value::Numeric(n))
         }
         PgType::Jsonb => {
             let py = obj.py();

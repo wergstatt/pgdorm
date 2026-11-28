@@ -662,7 +662,6 @@ class _Ledger(pg.Table, name="unit_ledger"):
     amount: pg.Col[Decimal] = pg.col()
 
 
-@pytest.mark.xfail(strict=True, reason="F10: NUMERIC is capped at 28 digits by rust_decimal")
 def test_numeric_binds_values_beyond_28_significant_digits() -> None:
     compiled = pg.compile(pg.select(_Ledger).where(_Ledger.amount == Decimal(10**30)))
     assert compiled.param_types == ("NUMERIC",)

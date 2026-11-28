@@ -1,8 +1,8 @@
 //! Runtime bind parameter and decoded row values.
 
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
+use crate::numeric::PgNumeric;
 use crate::types::{PgType, RangeSubType};
 
 /// Seconds between Unix epoch (`1970-01-01`) and PostgreSQL epoch (`2000-01-01`).
@@ -32,7 +32,7 @@ pub enum Value {
     Uuid(Uuid),
     /// Microseconds since PostgreSQL epoch (`2000-01-01T00:00:00Z`).
     TimestamptzMicros(i64),
-    Numeric(Decimal),
+    Numeric(PgNumeric),
     Jsonb(String),
     Range(RangeSubType, PgRange),
     Array(PgType, Vec<Value>),
