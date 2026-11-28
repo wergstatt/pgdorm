@@ -57,60 +57,51 @@ pub mod oid {
     pub const INT8RANGE_ARRAY: u32 = 3927;
 }
 
-/// Element subtype for PostgreSQL built-in range types.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RangeSubType {
-    Int4,
-    Int8,
-    Timestamptz,
-    Date,
+macro_rules! range_subtypes {
+    ($(($var:ident, $sql:literal, $oid:ident, $arr_oid:ident, $elem_oid:ident, $elem_ty:ident)),* $(,)?) => {
+        /// Element subtype for PostgreSQL built-in range types.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum RangeSubType {
+            $($var,)*
+        }
+
+        impl RangeSubType {
+            pub const fn sql_name(self) -> &'static str {
+                match self { $(RangeSubType::$var => $sql,)* }
+            }
+
+            pub const fn pg_oid(self) -> u32 {
+                match self { $(RangeSubType::$var => oid::$oid,)* }
+            }
+
+            pub const fn array_oid(self) -> u32 {
+                match self { $(RangeSubType::$var => oid::$arr_oid,)* }
+            }
+
+            pub const fn elem_oid(self) -> u32 {
+                match self { $(RangeSubType::$var => oid::$elem_oid,)* }
+            }
+
+            pub const fn elem_pg_type(self) -> PgType {
+                match self { $(RangeSubType::$var => PgType::$elem_ty,)* }
+            }
+
+            pub(crate) fn from_oid(pg_oid: u32) -> Option<PgType> {
+                match pg_oid {
+                    $(oid::$oid => Some(PgType::Range(RangeSubType::$var)),)*
+                    $(oid::$arr_oid => Some(PgType::Array(Box::new(PgType::Range(RangeSubType::$var)))),)*
+                    _ => None,
+                }
+            }
+        }
+    };
 }
 
-impl RangeSubType {
-    pub const fn sql_name(self) -> &'static str {
-        match self {
-            RangeSubType::Int4 => "INT4RANGE",
-            RangeSubType::Int8 => "INT8RANGE",
-            RangeSubType::Timestamptz => "TSTZRANGE",
-            RangeSubType::Date => "DATERANGE",
-        }
-    }
-
-    pub const fn pg_oid(self) -> u32 {
-        match self {
-            RangeSubType::Int4 => oid::INT4RANGE,
-            RangeSubType::Int8 => oid::INT8RANGE,
-            RangeSubType::Timestamptz => oid::TSTZRANGE,
-            RangeSubType::Date => oid::DATERANGE,
-        }
-    }
-
-    pub const fn array_oid(self) -> u32 {
-        match self {
-            RangeSubType::Int4 => oid::INT4RANGE_ARRAY,
-            RangeSubType::Int8 => oid::INT8RANGE_ARRAY,
-            RangeSubType::Timestamptz => oid::TSTZRANGE_ARRAY,
-            RangeSubType::Date => oid::DATERANGE_ARRAY,
-        }
-    }
-
-    pub const fn elem_oid(self) -> u32 {
-        match self {
-            RangeSubType::Int4 => oid::INT4,
-            RangeSubType::Int8 => oid::INT8,
-            RangeSubType::Timestamptz => oid::TIMESTAMPTZ,
-            RangeSubType::Date => oid::DATE,
-        }
-    }
-
-    pub const fn elem_pg_type(self) -> PgType {
-        match self {
-            RangeSubType::Int4 => PgType::Int4,
-            RangeSubType::Int8 => PgType::Int8,
-            RangeSubType::Timestamptz => PgType::Timestamptz,
-            RangeSubType::Date => PgType::Date,
-        }
-    }
+range_subtypes! {
+    (Int4, "INT4RANGE", INT4RANGE, INT4RANGE_ARRAY, INT4, Int4),
+    (Int8, "INT8RANGE", INT8RANGE, INT8RANGE_ARRAY, INT8, Int8),
+    (Timestamptz, "TSTZRANGE", TSTZRANGE, TSTZRANGE_ARRAY, TIMESTAMPTZ, Timestamptz),
+    (Date, "DATERANGE", DATERANGE, DATERANGE_ARRAY, DATE, Date),
 }
 
 /// PostgreSQL-native column/parameter types.
@@ -145,167 +136,110 @@ pub enum PgType {
     Custom(String),
 }
 
+macro_rules! for_simple_pg_types {
+    ($macro:ident) => {
+        $macro! {
+            (Bool, "BOOLEAN", BOOL, BOOL_ARRAY),
+            (Int2, "SMALLINT", INT2, INT2_ARRAY),
+            (Int4, "INTEGER", INT4, INT4_ARRAY),
+            (Int8, "BIGINT", INT8, INT8_ARRAY),
+            (Float4, "REAL", FLOAT4, FLOAT4_ARRAY),
+            (Float8, "DOUBLE PRECISION", FLOAT8, FLOAT8_ARRAY),
+            (Text, "TEXT", TEXT, TEXT_ARRAY),
+            (Bytea, "BYTEA", BYTEA, BYTEA_ARRAY),
+            (Uuid, "UUID", UUID, UUID_ARRAY),
+            (Date, "DATE", DATE, DATE_ARRAY),
+            (Time, "TIME", TIME, TIME_ARRAY),
+            (Timestamp, "TIMESTAMP", TIMESTAMP, TIMESTAMP_ARRAY),
+            (Timestamptz, "TIMESTAMPTZ", TIMESTAMPTZ, TIMESTAMPTZ_ARRAY),
+            (Interval, "INTERVAL", INTERVAL, INTERVAL_ARRAY),
+            (Json, "JSON", JSON, JSON_ARRAY),
+            (Jsonb, "JSONB", JSONB, JSONB_ARRAY),
+            (Inet, "INET", INET, INET_ARRAY),
+            (Record, "RECORD", RECORD, RECORD_ARRAY),
+        }
+    };
+}
+
 impl PgType {
     /// Canonical PostgreSQL SQL type name for DDL and explicit casts.
     pub fn sql_name(&self) -> String {
-        match self {
-            PgType::Bool => "BOOLEAN".to_string(),
-            PgType::Int2 => "SMALLINT".to_string(),
-            PgType::Int4 => "INTEGER".to_string(),
-            PgType::Int8 => "BIGINT".to_string(),
-            PgType::Float4 => "REAL".to_string(),
-            PgType::Float8 => "DOUBLE PRECISION".to_string(),
-            PgType::Text => "TEXT".to_string(),
-            PgType::Varchar(n) => format!("VARCHAR({n})"),
-            PgType::Bytea => "BYTEA".to_string(),
-            PgType::Uuid => "UUID".to_string(),
-            PgType::Date => "DATE".to_string(),
-            PgType::Time => "TIME".to_string(),
-            PgType::Timestamp => "TIMESTAMP".to_string(),
-            PgType::Timestamptz => "TIMESTAMPTZ".to_string(),
-            PgType::Interval => "INTERVAL".to_string(),
-            PgType::Numeric {
-                precision: Some(p),
-                scale: Some(s),
-            } => format!("NUMERIC({p}, {s})"),
-            PgType::Numeric {
-                precision: Some(p),
-                scale: None,
-            } => format!("NUMERIC({p})"),
-            PgType::Numeric { .. } => "NUMERIC".to_string(),
-            PgType::Json => "JSON".to_string(),
-            PgType::Jsonb => "JSONB".to_string(),
-            PgType::Inet => "INET".to_string(),
-            PgType::Xid => "XID".to_string(),
-            PgType::Record => "RECORD".to_string(),
-            PgType::Range(sub) => sub.sql_name().to_string(),
-            PgType::Array(inner) => format!("{}[]", inner.sql_name()),
-            PgType::Custom(name) => name.clone(),
+        macro_rules! match_sql {
+            ($(($var:ident, $sql:literal, $oid:ident, $arr:ident)),* $(,)?) => {
+                match self {
+                    $(PgType::$var => $sql.to_string(),)*
+                    PgType::Xid => "XID".to_string(),
+                    PgType::Varchar(n) => format!("VARCHAR({n})"),
+                    PgType::Numeric { precision: Some(p), scale: Some(s) } => {
+                        format!("NUMERIC({p}, {s})")
+                    }
+                    PgType::Numeric { precision: Some(p), scale: None } => format!("NUMERIC({p})"),
+                    PgType::Numeric { .. } => "NUMERIC".to_string(),
+                    PgType::Range(sub) => sub.sql_name().to_string(),
+                    PgType::Array(inner) => format!("{}[]", inner.sql_name()),
+                    PgType::Custom(name) => name.clone(),
+                }
+            };
         }
+        for_simple_pg_types!(match_sql)
     }
 
     /// Built-in PostgreSQL wire OID for this type (`0` = server-inferred for custom/extension types).
     pub fn pg_oid(&self) -> u32 {
-        match self {
-            PgType::Bool => oid::BOOL,
-            PgType::Int2 => oid::INT2,
-            PgType::Int4 => oid::INT4,
-            PgType::Int8 => oid::INT8,
-            PgType::Float4 => oid::FLOAT4,
-            PgType::Float8 => oid::FLOAT8,
-            PgType::Text | PgType::Varchar(_) => oid::TEXT,
-            PgType::Bytea => oid::BYTEA,
-            PgType::Uuid => oid::UUID,
-            PgType::Date => oid::DATE,
-            PgType::Time => oid::TIME,
-            PgType::Timestamp => oid::TIMESTAMP,
-            PgType::Timestamptz => oid::TIMESTAMPTZ,
-            PgType::Interval => oid::INTERVAL,
-            PgType::Numeric { .. } => oid::NUMERIC,
-            PgType::Json => oid::JSON,
-            PgType::Jsonb => oid::JSONB,
-            PgType::Inet => oid::INET,
-            PgType::Xid => oid::XID,
-            PgType::Record => oid::RECORD,
-            PgType::Range(sub) => sub.pg_oid(),
-            PgType::Array(inner) => inner.array_oid(),
-            PgType::Custom(_) => 0,
+        macro_rules! match_oid {
+            ($(($var:ident, $sql:literal, $oid:ident, $arr:ident)),* $(,)?) => {
+                match self {
+                    $(PgType::$var => oid::$oid,)*
+                    PgType::Xid => oid::XID,
+                    PgType::Varchar(_) => oid::TEXT,
+                    PgType::Numeric { .. } => oid::NUMERIC,
+                    PgType::Range(sub) => sub.pg_oid(),
+                    PgType::Array(inner) => inner.array_oid(),
+                    PgType::Custom(_) => 0,
+                }
+            };
         }
+        for_simple_pg_types!(match_oid)
     }
 
     /// Built-in PostgreSQL array OID for `self[]`.
     pub fn array_oid(&self) -> u32 {
-        match self {
-            PgType::Bool => oid::BOOL_ARRAY,
-            PgType::Int2 => oid::INT2_ARRAY,
-            PgType::Int4 => oid::INT4_ARRAY,
-            PgType::Int8 => oid::INT8_ARRAY,
-            PgType::Float4 => oid::FLOAT4_ARRAY,
-            PgType::Float8 => oid::FLOAT8_ARRAY,
-            PgType::Text | PgType::Varchar(_) => oid::TEXT_ARRAY,
-            PgType::Bytea => oid::BYTEA_ARRAY,
-            PgType::Uuid => oid::UUID_ARRAY,
-            PgType::Date => oid::DATE_ARRAY,
-            PgType::Time => oid::TIME_ARRAY,
-            PgType::Timestamp => oid::TIMESTAMP_ARRAY,
-            PgType::Timestamptz => oid::TIMESTAMPTZ_ARRAY,
-            PgType::Interval => oid::INTERVAL_ARRAY,
-            PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
-            PgType::Json => oid::JSON_ARRAY,
-            PgType::Jsonb => oid::JSONB_ARRAY,
-            PgType::Inet => oid::INET_ARRAY,
-            PgType::Xid => oid::INT4_ARRAY,
-            PgType::Record => oid::RECORD_ARRAY,
-            PgType::Range(sub) => sub.array_oid(),
-            PgType::Array(_) | PgType::Custom(_) => oid::TEXT_ARRAY,
+        macro_rules! match_arr {
+            ($(($var:ident, $sql:literal, $oid:ident, $arr:ident)),* $(,)?) => {
+                match self {
+                    $(PgType::$var => oid::$arr,)*
+                    PgType::Xid => oid::INT4_ARRAY,
+                    PgType::Varchar(_) => oid::TEXT_ARRAY,
+                    PgType::Numeric { .. } => oid::NUMERIC_ARRAY,
+                    PgType::Range(sub) => sub.array_oid(),
+                    PgType::Array(_) | PgType::Custom(_) => oid::TEXT_ARRAY,
+                }
+            };
         }
+        for_simple_pg_types!(match_arr)
     }
 
     /// Map a built-in OID back to its `PgType`.
     pub fn from_oid(pg_oid: u32) -> Option<Self> {
-        match pg_oid {
-            oid::BOOL => Some(PgType::Bool),
-            oid::INT2 => Some(PgType::Int2),
-            oid::INT4 => Some(PgType::Int4),
-            oid::INT8 => Some(PgType::Int8),
-            oid::FLOAT4 => Some(PgType::Float4),
-            oid::FLOAT8 => Some(PgType::Float8),
-            oid::TEXT => Some(PgType::Text),
-            oid::BYTEA => Some(PgType::Bytea),
-            oid::UUID => Some(PgType::Uuid),
-            oid::DATE => Some(PgType::Date),
-            oid::TIME => Some(PgType::Time),
-            oid::TIMESTAMP => Some(PgType::Timestamp),
-            oid::TIMESTAMPTZ => Some(PgType::Timestamptz),
-            oid::INTERVAL => Some(PgType::Interval),
-            oid::NUMERIC => Some(PgType::Numeric {
-                precision: None,
-                scale: None,
-            }),
-            oid::JSON => Some(PgType::Json),
-            oid::JSONB => Some(PgType::Jsonb),
-            oid::INET | oid::CIDR => Some(PgType::Inet),
-            oid::XID => Some(PgType::Xid),
-            oid::RECORD => Some(PgType::Record),
-            oid::RECORD_ARRAY => Some(PgType::Array(Box::new(PgType::Record))),
-            oid::INT4RANGE => Some(PgType::Range(RangeSubType::Int4)),
-            oid::INT8RANGE => Some(PgType::Range(RangeSubType::Int8)),
-            oid::TSTZRANGE => Some(PgType::Range(RangeSubType::Timestamptz)),
-            oid::DATERANGE => Some(PgType::Range(RangeSubType::Date)),
-            oid::BOOL_ARRAY => Some(PgType::Array(Box::new(PgType::Bool))),
-            oid::INT2_ARRAY => Some(PgType::Array(Box::new(PgType::Int2))),
-            oid::INT4_ARRAY => Some(PgType::Array(Box::new(PgType::Int4))),
-            oid::INT8_ARRAY => Some(PgType::Array(Box::new(PgType::Int8))),
-            oid::FLOAT4_ARRAY => Some(PgType::Array(Box::new(PgType::Float4))),
-            oid::FLOAT8_ARRAY => Some(PgType::Array(Box::new(PgType::Float8))),
-            oid::TEXT_ARRAY => Some(PgType::Array(Box::new(PgType::Text))),
-            oid::BYTEA_ARRAY => Some(PgType::Array(Box::new(PgType::Bytea))),
-            oid::UUID_ARRAY => Some(PgType::Array(Box::new(PgType::Uuid))),
-            oid::DATE_ARRAY => Some(PgType::Array(Box::new(PgType::Date))),
-            oid::TIME_ARRAY => Some(PgType::Array(Box::new(PgType::Time))),
-            oid::TIMESTAMP_ARRAY => Some(PgType::Array(Box::new(PgType::Timestamp))),
-            oid::TIMESTAMPTZ_ARRAY => Some(PgType::Array(Box::new(PgType::Timestamptz))),
-            oid::INTERVAL_ARRAY => Some(PgType::Array(Box::new(PgType::Interval))),
-            oid::NUMERIC_ARRAY => Some(PgType::Array(Box::new(PgType::Numeric {
-                precision: None,
-                scale: None,
-            }))),
-            oid::JSON_ARRAY => Some(PgType::Array(Box::new(PgType::Json))),
-            oid::JSONB_ARRAY => Some(PgType::Array(Box::new(PgType::Jsonb))),
-            oid::INET_ARRAY => Some(PgType::Array(Box::new(PgType::Inet))),
-            oid::INT4RANGE_ARRAY => {
-                Some(PgType::Array(Box::new(PgType::Range(RangeSubType::Int4))))
-            }
-            oid::INT8RANGE_ARRAY => {
-                Some(PgType::Array(Box::new(PgType::Range(RangeSubType::Int8))))
-            }
-            oid::TSTZRANGE_ARRAY => Some(PgType::Array(Box::new(PgType::Range(
-                RangeSubType::Timestamptz,
-            )))),
-            oid::DATERANGE_ARRAY => {
-                Some(PgType::Array(Box::new(PgType::Range(RangeSubType::Date))))
-            }
-            _ => None,
+        macro_rules! match_from {
+            ($(($var:ident, $sql:literal, $oid:ident, $arr:ident)),* $(,)?) => {
+                match pg_oid {
+                    $(oid::$oid => Some(PgType::$var),)*
+                    $(oid::$arr => Some(PgType::Array(Box::new(PgType::$var))),)*
+                    oid::CIDR => Some(PgType::Inet),
+                    oid::XID => Some(PgType::Xid),
+                    oid::NUMERIC => Some(PgType::Numeric {
+                        precision: None,
+                        scale: None,
+                    }),
+                    oid::NUMERIC_ARRAY => Some(PgType::Array(Box::new(PgType::Numeric {
+                        precision: None,
+                        scale: None,
+                    }))),
+                    other => RangeSubType::from_oid(other),
+                }
+            };
         }
+        for_simple_pg_types!(match_from)
     }
 }

@@ -2,9 +2,7 @@
 
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{
-    DeleteStmt, MergeAction, MergeReturningItem, MergeSource, MergeStmt, UpdateStmt, UpdateValue,
-};
+use crate::ast::{DeleteStmt, MergeAction, MergeReturningItem, MergeSource, MergeStmt, UpdateStmt};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::write_select;
 use crate::writer::{CompiledQuery, SqlWriter};
@@ -14,30 +12,7 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
     w.default_schema = stmt.schema.clone();
     w.push_str("UPDATE ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    if stmt.sets.len() == 1 {
-        let (col, val) = &stmt.sets[0];
-        w.push_str("\nSET ");
-        w.push_str(&quote_ident(col));
-        w.push_str(" = ");
-        match val {
-            UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
-            UpdateValue::Expr(expr) => w.write_expr(expr, 0, false),
-        }
-    } else {
-        w.push_str("\nSET\n");
-        for (i, (col, val)) in stmt.sets.iter().enumerate() {
-            if i > 0 {
-                w.push_str(",\n");
-            }
-            w.push_str("  ");
-            w.push_str(&quote_ident(col));
-            w.push_str(" = ");
-            match val {
-                UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
-                UpdateValue::Expr(expr) => w.write_expr(expr, 0, false),
-            }
-        }
-    }
+    w.write_assignments("\nSET", "  ", &stmt.sets, false);
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
         w.write_expr(filter, 0, false);
@@ -89,13 +64,10 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
             column_arrays,
         } => {
             w.push_str("(\n  SELECT ");
-            for (i, col) in columns.iter().enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
+            w.write_sep(columns, ", ", |w, col| {
                 w.push_str("u.");
                 w.push_str(&quote_ident(col));
-            }
+            });
             w.push_str("\n  FROM unnest(");
             for (i, (ty, arr)) in column_types.iter().zip(column_arrays.iter()).enumerate() {
                 if i > 0 {
@@ -105,12 +77,7 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
                 w.push_param(Value::Array(ty.clone(), arr.clone()), arr_ty);
             }
             w.push_str(") WITH ORDINALITY AS u(");
-            for (i, col) in columns.iter().enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(col));
-            }
+            w.write_idents(columns);
             w.push_str(", ord)\n  ORDER BY u.ord\n)");
         }
         MergeSource::Select(sub) => {
@@ -120,15 +87,12 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         }
     }
     w.push_str(" AS s\nON ");
-    for (i, (tcol, scol)) in stmt.on.iter().enumerate() {
-        if i > 0 {
-            w.push_str(" AND ");
-        }
+    w.write_sep(&stmt.on, " AND ", |w, (tcol, scol)| {
         w.push_str("t.");
         w.push_str(&quote_ident(tcol));
         w.push_str(" = s.");
         w.push_str(&quote_ident(scol));
-    }
+    });
     if let Some(tf) = &stmt.target_filter {
         w.push_str(" AND (");
         w.write_expr(tf, 0, true);
@@ -136,48 +100,27 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
     }
 
     for clause in &stmt.clauses {
-        if clause.matched {
-            w.push_str("\nWHEN MATCHED THEN\n");
+        w.push_str(if clause.matched {
+            "\nWHEN MATCHED THEN\n"
         } else {
-            w.push_str("\nWHEN NOT MATCHED THEN\n");
-        }
+            "\nWHEN NOT MATCHED THEN\n"
+        });
         match &clause.action {
             MergeAction::Update { sets } => {
-                if sets.len() == 1 {
-                    let (tc, sc) = &sets[0];
-                    w.push_str("  UPDATE SET ");
+                w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, sc)| {
                     w.push_str(&quote_ident(tc));
                     w.push_str(" = s.");
                     w.push_str(&quote_ident(sc));
-                } else {
-                    w.push_str("  UPDATE SET\n");
-                    for (i, (tc, sc)) in sets.iter().enumerate() {
-                        if i > 0 {
-                            w.push_str(",\n");
-                        }
-                        w.push_str("    ");
-                        w.push_str(&quote_ident(tc));
-                        w.push_str(" = s.");
-                        w.push_str(&quote_ident(sc));
-                    }
-                }
+                });
             }
             MergeAction::Insert { columns } => {
                 w.push_str("  INSERT (");
-                for (i, (tc, _)) in columns.iter().enumerate() {
-                    if i > 0 {
-                        w.push_str(", ");
-                    }
-                    w.push_str(&quote_ident(tc));
-                }
+                w.write_sep(columns, ", ", |w, (tc, _)| w.push_str(&quote_ident(tc)));
                 w.push_str(")\n  VALUES (");
-                for (i, (_, sc)) in columns.iter().enumerate() {
-                    if i > 0 {
-                        w.push_str(", ");
-                    }
+                w.write_sep(columns, ", ", |w, (_, sc)| {
                     w.push_str("s.");
                     w.push_str(&quote_ident(sc));
-                }
+                });
                 w.push_str(")");
             }
             MergeAction::Delete => w.push_str("  DELETE"),
@@ -187,26 +130,21 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
 
     if !stmt.returning.is_empty() {
         w.push_str("\nRETURNING ");
-        for (i, item) in stmt.returning.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
+        w.write_sep(&stmt.returning, ", ", |w, item| match item {
+            MergeReturningItem::MergeAction => w.push_str("merge_action()"),
+            MergeReturningItem::TargetCol(c) => {
+                w.push_str("t.");
+                w.push_str(&quote_ident(c));
             }
-            match item {
-                MergeReturningItem::MergeAction => w.push_str("merge_action()"),
-                MergeReturningItem::TargetCol(c) => {
-                    w.push_str("t.");
-                    w.push_str(&quote_ident(c));
-                }
-                MergeReturningItem::Old(c) => {
-                    w.push_str("OLD.");
-                    w.push_str(&quote_ident(c));
-                }
-                MergeReturningItem::New(c) => {
-                    w.push_str("NEW.");
-                    w.push_str(&quote_ident(c));
-                }
+            MergeReturningItem::Old(c) => {
+                w.push_str("OLD.");
+                w.push_str(&quote_ident(c));
             }
-        }
+            MergeReturningItem::New(c) => {
+                w.push_str("NEW.");
+                w.push_str(&quote_ident(c));
+            }
+        });
     }
 
     if source_is_temp {

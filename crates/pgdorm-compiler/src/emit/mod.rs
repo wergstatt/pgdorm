@@ -4,10 +4,10 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, OnConflictAction,
-    RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateValue,
+    RowLockWait, SelectColumn, SelectItem, SelectStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
-use crate::writer::{compute_shape_hash, CompiledQuery, SqlWriter};
+use crate::writer::{compute_shape_hash, CompiledQuery, OrderQualify, SqlWriter};
 
 fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
     if qualify {
@@ -36,31 +36,23 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
     let qualify = !stmt.joins.is_empty() || stmt.table_alias.is_some();
     if stmt.items.len() <= 3 {
         w.push_str("SELECT ");
-        for (i, item) in stmt.items.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            write_select_item(w, item, qualify);
-        }
+        w.write_sep(&stmt.items, ", ", |w, item| {
+            write_select_item(w, item, qualify)
+        });
     } else {
         w.push_str("SELECT\n");
-        for (i, item) in stmt.items.iter().enumerate() {
-            if i > 0 {
-                w.push_str(",\n");
-            }
+        w.write_sep(&stmt.items, ",\n", |w, item| {
             w.push_str("  ");
             write_select_item(w, item, qualify);
-        }
+        });
     }
     if !stmt.table.is_empty() {
-        let q = {
-            let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
-                None
-            } else {
-                w.default_schema.as_deref()
-            });
-            qualify_table(eff_schema, &stmt.table)
-        };
+        let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
+            None
+        } else {
+            w.default_schema.as_deref()
+        });
+        let q = qualify_table(eff_schema, &stmt.table);
         w.push_str("\nFROM ");
         w.push_str(&q);
         if let Some(alias) = &stmt.table_alias {
@@ -85,20 +77,12 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
         match &j.condition {
             JoinCondition::Using(cols) => {
                 w.push_str(" USING (");
-                for (i, c) in cols.iter().enumerate() {
-                    if i > 0 {
-                        w.push_str(", ");
-                    }
-                    w.push_str(&quote_ident(c));
-                }
+                w.write_idents(cols);
                 w.push_str(")");
             }
             JoinCondition::On(pairs) => {
                 w.push_str(" ON ");
-                for (i, (lt, lc, rt, rc)) in pairs.iter().enumerate() {
-                    if i > 0 {
-                        w.push_str(" AND ");
-                    }
+                w.write_sep(pairs, " AND ", |w, (lt, lc, rt, rc)| {
                     w.push_str(&quote_ident(lt));
                     w.push_str(".");
                     w.push_str(&quote_ident(lc));
@@ -106,7 +90,7 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
                     w.push_str(&quote_ident(rt));
                     w.push_str(".");
                     w.push_str(&quote_ident(rc));
-                }
+                });
                 if let Some(extra) = &j.extra_filter {
                     w.push_str(" AND ");
                     w.write_expr(extra, 2, true);
@@ -122,24 +106,14 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
 
     if !stmt.group_by.is_empty() {
         w.push_str("\nGROUP BY ");
-        for (i, g) in stmt.group_by.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
+        w.write_sep(&stmt.group_by, ", ", |w, g| match g {
+            GroupByItem::Expr(e) => w.write_expr(e, 0, qualify),
+            GroupByItem::Rollup(exprs) => {
+                w.push_str("ROLLUP (");
+                w.write_sep(exprs, ", ", |w, e| w.write_expr(e, 0, qualify));
+                w.push_str(")");
             }
-            match g {
-                GroupByItem::Expr(e) => w.write_expr(e, 0, qualify),
-                GroupByItem::Rollup(exprs) => {
-                    w.push_str("ROLLUP (");
-                    for (j, e) in exprs.iter().enumerate() {
-                        if j > 0 {
-                            w.push_str(", ");
-                        }
-                        w.write_expr(e, 0, qualify);
-                    }
-                    w.push_str(")");
-                }
-            }
-        }
+        });
     }
 
     if let Some(having) = &stmt.having {
@@ -155,22 +129,12 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
 fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
-        for (i, ob) in stmt.order_by.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            if qualify {
-                if let Some(t) = &ob.table {
-                    w.push_str(&quote_ident(t));
-                    w.push_str(".");
-                }
-            }
-            w.push_str(&quote_ident(&ob.column));
-            w.push_str(if ob.descending { " DESC" } else { " ASC" });
-            if ob.nulls_last {
-                w.push_str(" NULLS LAST");
-            }
-        }
+        let q = if qualify {
+            OrderQualify::Table
+        } else {
+            OrderQualify::None
+        };
+        w.write_order_by(&stmt.order_by, q);
     }
 
     if let Some(limit) = stmt.limit {
@@ -183,12 +147,7 @@ fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
         w.push_str(lock.mode.as_sql());
         if !lock.of_tables.is_empty() {
             w.push_str(" OF ");
-            for (i, t) in lock.of_tables.iter().enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(t));
-            }
+            w.write_idents(&lock.of_tables);
         }
         match lock.wait {
             RowLockWait::Wait => {}
@@ -241,41 +200,13 @@ fn write_on_conflict(w: &mut SqlWriter, oc: &crate::ast::OnConflict) {
     w.push_str("\nON CONFLICT");
     if !oc.target_columns.is_empty() {
         w.push_str(" (");
-        for (i, col) in oc.target_columns.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str(&quote_ident(col));
-        }
+        w.write_idents(&oc.target_columns);
         w.push_str(")");
     }
     match &oc.action {
         OnConflictAction::DoNothing => w.push_str(" DO NOTHING"),
         OnConflictAction::DoUpdate { sets, where_clause } => {
-            if sets.len() == 1 {
-                let (col, val) = &sets[0];
-                w.push_str(" DO UPDATE SET ");
-                w.push_str(&quote_ident(col));
-                w.push_str(" = ");
-                match val {
-                    UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
-                    UpdateValue::Expr(expr) => w.write_expr(expr, 0, true),
-                }
-            } else {
-                w.push_str(" DO UPDATE SET\n");
-                for (i, (col, val)) in sets.iter().enumerate() {
-                    if i > 0 {
-                        w.push_str(",\n");
-                    }
-                    w.push_str("  ");
-                    w.push_str(&quote_ident(col));
-                    w.push_str(" = ");
-                    match val {
-                        UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
-                        UpdateValue::Expr(expr) => w.write_expr(expr, 0, true),
-                    }
-                }
-            }
+            w.write_assignments(" DO UPDATE SET", "  ", sets, true);
             if let Some(cond) = where_clause {
                 w.push_str("\nWHERE ");
                 w.write_expr(cond, 0, true);
@@ -300,19 +231,9 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
         w.push_str("\nDEFAULT VALUES");
     } else {
         w.push_str(" (");
-        for (i, col) in stmt.columns.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str(&quote_ident(col));
-        }
+        w.write_idents(&stmt.columns);
         w.push_str(")\nVALUES (");
-        for (i, item) in stmt.values.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            write_insert_value(&mut w, item);
-        }
+        w.write_sep(&stmt.values, ", ", write_insert_value);
         w.push_str(")");
     }
 
@@ -329,12 +250,7 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     w.push_str(" (");
-    for (i, col) in stmt.columns.iter().enumerate() {
-        if i > 0 {
-            w.push_str(", ");
-        }
-        w.push_str(&quote_ident(col));
-    }
+    w.write_idents(&stmt.columns);
 
     // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
     // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.

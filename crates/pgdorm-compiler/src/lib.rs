@@ -6,6 +6,7 @@ pub mod compose;
 pub mod ddl;
 pub mod ddl_ops;
 pub mod emit;
+mod expr;
 pub mod writer;
 
 pub use ast::{
