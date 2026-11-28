@@ -161,9 +161,9 @@ body {
   font-weight: 450;
   letter-spacing: -0.015em;
   padding: 0.08em 0.34em;
-  border: 1px solid color-mix(in srgb, var(--dorm-line) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dorm-line) 42%, transparent);
   border-radius: 5px;
-  background: var(--dorm-code-chip);
+  background: color-mix(in srgb, var(--dorm-code-chip) 45%, transparent);
   color: var(--dorm-code-ink);
   font-variant-ligatures: none;
   box-decoration-break: clone;
@@ -181,7 +181,7 @@ body {
   margin: 0.1rem 0.22rem 0.1rem 0;
   border: 0;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--dorm-code-chip) 58%, transparent);
+  background: color-mix(in srgb, var(--dorm-code-chip) 40%, transparent);
   color: var(--dorm-ink);
   vertical-align: baseline;
   word-break: normal;
