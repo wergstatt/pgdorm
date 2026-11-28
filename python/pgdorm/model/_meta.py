@@ -19,8 +19,8 @@ def is_column_annotation(name: str, ann: TypeFormLike) -> bool:
     return not name.startswith("_") and get_type_origin(ann) is not ClassVar
 
 
-# typing-boundary: Python class __dict__ mapping holds arbitrary attribute values
 def iter_own_field_specs(
+    # typing-boundary: Python class __dict__ mapping holds arbitrary attribute values
     cls_dict: Mapping[str, Any],
     own_anns: Mapping[str, TypeFormLike],
     all_hints: Mapping[str, TypeFormLike],

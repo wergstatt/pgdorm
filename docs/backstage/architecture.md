@@ -80,18 +80,18 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm` | 1 | `runtime`, `query`, `model`, `_pgdorm` | 1 | 0.80 |
 | `typing` | 1 | `migrate`, `runtime`, `query`, `model`, `_pgdorm` | 0 | 1.00 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog` | 1 | 0.83 |
-| `migrate._cli` | 4 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `model` | 1 | 0.86 |
-| `migrate._assimilate` | 8 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
+| `migrate._cli` | 6 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `model` | 1 | 0.86 |
+| `migrate._assimilate` | 16 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
 | `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 3 | 0.67 |
-| `migrate._plan` | 9 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
+| `migrate._plan` | 15 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
 | `migrate._catalog` | 7 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
 | `runtime` | 9 | `query`, `model`, `_pgdorm` | 7 | 0.30 |
 | `query` | 12 | `model`, `_pgdorm` | 6 | 0.25 |
-| `model` | 11 | `_pgdorm` | 9 | 0.10 |
+| `model` | 14 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.model` (34), `pgdorm._pgdorm` (25), `pgdorm.migrate._catalog` (20), `pgdorm.query` (12), `pgdorm.runtime` (12).
+**Most imported from other packages:** `pgdorm.migrate._catalog` (35), `pgdorm.model` (34), `pgdorm._pgdorm` (30), `pgdorm.migrate._plan` (13), `pgdorm.runtime` (13).
 
-**Widest importers:** `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query` (10), `pgdorm.query._compile` (10), `pgdorm.runtime._pool` (9), `pgdorm.migrate._cli._app` (8).
+**Widest importers:** `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query` (10), `pgdorm.query._compile` (10), `pgdorm.model` (9), `pgdorm.model._table` (9).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -101,10 +101,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 <!-- dorm:arch crates -->
 | Crate | Workspace crates used | External dependencies |
 | :--- | :--- | :--- |
-| `pgdorm-compiler` | `pgdorm-ir` | `itoa` |
-| `pgdorm-ir` | — | `thiserror`, `uuid` |
-| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `pyo3`, `tokio`, `uuid` |
-| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `sha2`, `thiserror`, `tokio`, `uuid` |
+| `pgdorm-compiler` | `pgdorm-ir` | `itoa`, `siphasher` |
+| `pgdorm-ir` | — | `sha2`, `thiserror`, `uuid` |
+| `pgdorm-py` | `pgdorm-compiler`, `pgdorm-ir`, `pgdorm-wire` | `arrow`, `parking_lot`, `pyo3`, `tokio`, `uuid` |
+| `pgdorm-wire` | `pgdorm-compiler`, `pgdorm-ir` | `arrow`, `bytes`, `fallible-iterator`, `itoa`, `lru`, `parking_lot`, `postgres-protocol`, `rustls`, `ryu`, `sha2`, `thiserror`, `tokio`, `uuid` |
 <!-- /dorm:arch -->
 
 `cargo machete` reports no unused dependencies in the workspace.
@@ -146,61 +146,52 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 28 Python modules and 27 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 47 Python functions score over 15.
+- **File size:** 34 Python modules and 24 Rust files are over the 350-line budget.
+- **Cognitive complexity:** 38 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
 
 | Function | Cap |
 | :--- | ---: |
-| `pgdorm/migrate/_assimilate/_codegen.py::scaffold_models` | 171 |
-| `pgdorm/migrate/_assimilate/_audit.py::analyze_onboarding` | 107 |
-| `pgdorm/migrate/_assimilate/_audit_pg.py::introspect_catalog_extras` | 83 |
-| `pgdorm/migrate/_catalog/_from_pg.py::introspect_schema` | 79 |
-| `pgdorm/model/_table.py::Table::__init_subclass__` | 78 |
-| `pgdorm/migrate/_catalog/_from_tables.py::snapshot_from_tables` | 68 |
-| `pgdorm/migrate/_plan/_order.py::op_provides` | 65 |
-| `pgdorm/migrate/_assimilate/_adoption.py::suggest_adoption_map` | 61 |
+| `tools/docsgen/bench.py::chart_files` | 115 |
+| `bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite` | 82 |
+| `tools/docsgen/bench.py::_render_scenario_table` | 82 |
+| `tools/docsgen/assimilation_compare.py::_parse_adoption_map` | 68 |
 | `pgdorm/migrate/_plan/_diff.py::_diff_table_constraints` | 58 |
 | `pgdorm/migrate/_plan/_diff.py::_diff_table_columns` | 57 |
-| `pgdorm/migrate/_plan/_replay.py::apply_op` | 51 |
-| `pgdorm/model/_meta.py::TableMeta::__new__` | 46 |
-| `pgdorm/model/_types.py::resolve_pg_type` | 45 |
-| `pgdorm/migrate/_cli/_app.py::_dispatch` | 44 |
-| `pgdorm/model/_rules.py::resolve_constraints` | 44 |
-| `pgdorm/migrate/_plan/_order.py::op_requires` | 39 |
-| `pgdorm/migrate/_assimilate/_adoption.py::detect_rename_impacts` | 38 |
-| `pgdorm/migrate/_assimilate/_adoption.py::build_adoption_ops` | 37 |
-| `pgdorm/runtime/_doctor.py::doctor` | 37 |
-| `pgdorm/model/_inheritance.py::init_cti_subclass` | 36 |
-| `pgdorm/migrate/_assimilate/_adoption.py::validate_adoption_map` | 34 |
-| `pgdorm/model/_pydantic.py::build_table_core_schema` | 34 |
+| `tools/docsgen/assimilation_compare.py::_class_tablename` | 50 |
+| `tools/docs_a11y_check.py::_audit_site` | 38 |
+| `tools/docsgen/assimilation_compare.py::_split_sql_statements` | 37 |
+| `bench/proxy.py::PgWireProxy::_parse_frontend_frames` | 36 |
+| `tools/docsgen/assimilation_compare.py::_parse_scaffold` | 36 |
 | `pgdorm/query/_joins.py::resolve_join` | 32 |
 | `pgdorm/query/_cti.py::compile_cti_insert` | 31 |
-| `pgdorm/migrate/_assimilate/_audit.py::_detect_type_table_candidates` | 30 |
-| `pgdorm/runtime/_trace.py::ExplainPlan::format_structure` | 27 |
-| `pgdorm/model/_rules.py::validate_schema_set` | 25 |
+| `bench/metrics.py::measure_work` | 27 |
+| `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 25 |
 | `pgdorm/migrate/_assimilate/_external.py::render_phased_sql` | 24 |
+| `tools/docsgen/assimilation.py::render_case_part` | 24 |
+| `tools/docsgen/bench.py::render_value` | 24 |
 | `pgdorm/query/_compile.py::_result_formats_for_stmt` | 23 |
-| `pgdorm/migrate/_assimilate/_codegen.py::_render_adoption_map` | 22 |
-| `pgdorm/query/_compile_select.py::compile_select` | 22 |
+| `tools/docsgen/assimilation_compare.py::_parse_py_source` | 22 |
+| `tools/release.py::_cmd_pre_push` | 22 |
+| `bench/check.py::check_invariants` | 21 |
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
+| `pgdorm/query/_compile_select.py::compile_select` | 21 |
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
-| `pgdorm/migrate/_assimilate/_codegen.py::_project_table` | 20 |
-| `pgdorm/migrate/_assimilate/_codegen.py::_topo_order_tables` | 19 |
+| `tools/release.py::verify_release` | 21 |
+| `tools/archmap/dot.py::modules_dot` | 20 |
 | `pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg` | 19 |
-| `pgdorm/migrate/_plan/_hazards.py::analyze_op_hazards` | 19 |
-| `pgdorm/migrate/_plan/_hazards.py::is_safe_type_widening` | 19 |
-| `pgdorm/model/_rules.py::resolve_type_table_seeds` | 19 |
-| `pgdorm/model/_table.py::Table::_register_mixin` | 19 |
 | `pgdorm/query/_dml.py::_build_on_conflict_do_update` | 19 |
-| `pgdorm/migrate/_assimilate/_codegen.py::_render_type_table_enum` | 17 |
+| `tools/docsgen/assimilation_compare.py::render_compare` | 18 |
+| `tools/docsgen/lint.py::check_markdown` | 18 |
+| `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |
+| `tools/docsgen/wire.py::render_book_sql` | 18 |
 | `pgdorm/migrate/_catalog/_models.py::SchemaSnapshot::unvalidated_constraints` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 17 |
-| `pgdorm/model/_inheritance.py::build_inheritance_checks` | 17 |
-| `pgdorm/migrate/_plan/_diff.py::_topo_sort_tables` | 16 |
+| `tools/docsgen/art.py::_eyes` | 17 |
+| `tools/docsgen/lint.py::check_registry` | 16 |
 
 </details>
 
@@ -209,61 +200,64 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 | File | Cap |
 | :--- | ---: |
-| `crates/pgdorm-ir/src/erd.rs` | 1216 |
-| `python/pgdorm/migrate/_assimilate/_audit.py` | 976 |
-| `crates/pgdorm-compiler/src/ddl_ops.rs` | 787 |
-| `crates/pgdorm-compiler/src/compose.rs` | 775 |
-| `python/pgdorm/migrate/_assimilate/_codegen.py` | 745 |
+| `tools/docsgen/bench.py` | 1093 |
+| `tools/docsgen/story.py` | 883 |
+| `bench/worker.py` | 755 |
+| `crates/pgdorm-compiler/src/ddl_ops.rs` | 724 |
 | `crates/pgdorm-wire/src/config.rs` | 714 |
-| `python/pgdorm/runtime/_pool.py` | 711 |
-| `crates/pgdorm-compiler/src/emit/mod.rs` | 703 |
-| `python/pgdorm/migrate/_catalog/_models.py` | 680 |
-| `crates/pgdorm-py/src/query/mod.rs` | 678 |
-| `python/pgdorm/migrate/_assimilate/_adoption.py` | 678 |
-| `python/pgdorm/model/_types.py` | 678 |
+| `tools/release.py` | 706 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 672 |
+| `python/pgdorm/runtime/_pool.py` | 665 |
+| `python/pgdorm/migrate/_catalog/_models.py` | 657 |
+| `crates/pgdorm-compiler/src/emit/mod.rs` | 642 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
-| `python/pgdorm/model/_table.py` | 622 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
-| `python/pgdorm/model/_expr.py` | 614 |
-| `python/pgdorm/query/_select.py` | 613 |
-| `crates/pgdorm-py/src/query/compose.rs` | 607 |
-| `crates/pgdorm-py/src/hydrate.rs` | 598 |
-| `python/pgdorm/migrate/_plan/_ops.py` | 596 |
-| `crates/pgdorm-compiler/src/writer.rs` | 592 |
-| `crates/pgdorm-compiler/src/ast.rs` | 572 |
-| `python/pgdorm/migrate/_plan/_order.py` | 569 |
-| `crates/pgdorm-py/src/pool/mod.rs` | 549 |
-| `crates/pgdorm-wire/src/pool.rs` | 542 |
-| `python/pgdorm/model/_rules.py` | 535 |
-| `crates/pgdorm-wire/src/json.rs` | 530 |
-| `python/pgdorm/model/_columns.py` | 525 |
-| `python/pgdorm/migrate/_plan/_diff.py` | 523 |
-| `crates/pgdorm-py/src/ddl.rs` | 522 |
-| `python/pgdorm/migrate/_cli/_app.py` | 522 |
-| `crates/pgdorm-wire/src/conn/pipeline.rs` | 520 |
-| `crates/pgdorm-py/src/convert.rs` | 510 |
-| `python/pgdorm/runtime/_executors.py` | 509 |
+| `python/pgdorm/query/_select.py` | 605 |
+| `tools/docsgen/assimilation_compare.py` | 589 |
+| `python/pgdorm/model/_expr.py` | 576 |
+| `crates/pgdorm-compiler/src/compose.rs` | 559 |
+| `python/pgdorm/model/_table.py` | 541 |
+| `crates/pgdorm-wire/src/pool.rs` | 535 |
+| `crates/pgdorm-wire/src/json.rs` | 529 |
+| `python/pgdorm/model/_columns.py` | 522 |
+| `python/pgdorm/migrate/_plan/_diff.py` | 521 |
+| `tools/docsgen/assimilation.py` | 510 |
+| `crates/pgdorm-py/src/convert.rs` | 506 |
+| `python/pgdorm/runtime/_executors.py` | 506 |
+| `bench/adapters/pgdorm_adapter.py` | 504 |
+| `crates/pgdorm-compiler/src/ast.rs` | 499 |
+| `crates/pgdorm-py/src/query/compose.rs` | 499 |
+| `crates/pgdorm-py/src/hydrate.rs` | 494 |
+| `crates/pgdorm-wire/src/conn/pipeline.rs` | 492 |
+| `crates/pgdorm-py/src/pool/mod.rs` | 479 |
+| `tools/docsgen/bench_code.py` | 474 |
+| `bench/adapters/django_adapter.py` | 473 |
+| `crates/pgdorm-py/src/ddl.rs` | 467 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 467 |
-| `python/pgdorm/migrate/_catalog/_from_pg.py` | 459 |
-| `python/pgdorm/migrate/_exec/_ledger.py` | 454 |
+| `python/pgdorm/migrate/_catalog/_from_pg.py` | 458 |
+| `crates/pgdorm-py/src/query/mod.rs` | 444 |
 | `crates/pgdorm-ir/src/schema.rs` | 442 |
-| `python/pgdorm/migrate/_plan/_ddl_ops.py` | 440 |
-| `python/pgdorm/migrate/_plan/_ddl.py` | 435 |
-| `crates/pgdorm-wire/src/stream.rs` | 425 |
 | `crates/pgdorm-wire/src/tx.rs` | 425 |
-| `crates/pgdorm-wire/src/codec/mod.rs` | 424 |
-| `python/pgdorm/migrate/_plan/_replay.py` | 412 |
+| `crates/pgdorm-wire/src/codec/mod.rs` | 421 |
+| `bench/adapters/piccolo_adapter.py` | 415 |
+| `python/pgdorm/model/_types.py` | 409 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 407 |
-| `crates/pgdorm-py/src/expr.rs` | 406 |
+| `bench/orm_benchmarks/pgdorm_bench.py` | 405 |
+| `python/pgdorm/migrate/_plan/_ops.py` | 405 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 404 |
 | `python/pgdorm/migrate/_assimilate/_rules.py` | 397 |
-| `python/pgdorm/__init__.py` | 396 |
-| `python/pgdorm/query/_compile.py` | 390 |
-| `python/pgdorm/migrate/__init__.py` | 387 |
-| `python/pgdorm/runtime/_doctor.py` | 384 |
-| `crates/pgdorm-wire/src/copy.rs` | 381 |
+| `bench/adapters/tortoise_adapter.py` | 385 |
+| `python/pgdorm/__init__.py` | 382 |
+| `bench/orm_benchmarks/run.py` | 381 |
+| `tools/docsgen/bench_orm.py` | 379 |
+| `bench/adapters/peewee_adapter.py` | 378 |
+| `crates/pgdorm-wire/src/copy.rs` | 378 |
+| `tools/docsgen/render.py` | 375 |
+| `python/pgdorm/migrate/__init__.py` | 373 |
+| `crates/pgdorm-py/src/expr.rs` | 367 |
 | `crates/pgdorm-ir/src/numeric.rs` | 366 |
+| `python/pgdorm/migrate/_exec/_ledger.py` | 359 |
+| `python/pgdorm/runtime/_doctor.py` | 358 |
 
 </details>
 <!-- /dorm:arch -->

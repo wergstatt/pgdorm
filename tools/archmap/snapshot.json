@@ -2,7 +2,8 @@
   "crates": [
     {
       "external": [
-        "itoa"
+        "itoa",
+        "siphasher"
       ],
       "internal": [
         "pgdorm-ir"
@@ -11,6 +12,7 @@
     },
     {
       "external": [
+        "sha2",
         "thiserror",
         "uuid"
       ],
@@ -20,6 +22,7 @@
     {
       "external": [
         "arrow",
+        "parking_lot",
         "pyo3",
         "tokio",
         "uuid"
@@ -41,6 +44,7 @@
         "parking_lot",
         "postgres-protocol",
         "rustls",
+        "ryu",
         "sha2",
         "thiserror",
         "tokio",
@@ -56,24 +60,24 @@
   "python": {
     "fan_in": [
       [
+        "pgdorm.migrate._catalog",
+        35
+      ],
+      [
         "pgdorm.model",
         34
       ],
       [
         "pgdorm._pgdorm",
-        25
+        30
       ],
       [
-        "pgdorm.migrate._catalog",
-        20
-      ],
-      [
-        "pgdorm.query",
-        12
+        "pgdorm.migrate._plan",
+        13
       ],
       [
         "pgdorm.runtime",
-        12
+        13
       ]
     ],
     "fan_out": [
@@ -90,12 +94,12 @@
         10
       ],
       [
-        "pgdorm.runtime._pool",
+        "pgdorm.model",
         9
       ],
       [
-        "pgdorm.migrate._cli._app",
-        8
+        "pgdorm.model._table",
+        9
       ]
     ],
     "group_edges": [
@@ -152,7 +156,7 @@
       [
         "pgdorm.migrate._assimilate",
         "pgdorm.migrate._catalog",
-        6
+        14
       ],
       [
         "pgdorm.migrate._assimilate",
@@ -162,7 +166,7 @@
       [
         "pgdorm.migrate._assimilate",
         "pgdorm.migrate._plan",
-        3
+        5
       ],
       [
         "pgdorm.migrate._assimilate",
@@ -202,7 +206,7 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._assimilate",
-        2
+        4
       ],
       [
         "pgdorm.migrate._cli",
@@ -217,17 +221,17 @@
       [
         "pgdorm.migrate._cli",
         "pgdorm.migrate._plan",
-        3
+        5
       ],
       [
         "pgdorm.migrate._cli",
         "pgdorm.model",
-        3
+        4
       ],
       [
         "pgdorm.migrate._cli",
         "pgdorm.runtime",
-        1
+        2
       ],
       [
         "pgdorm.migrate._exec",
@@ -247,7 +251,7 @@
       [
         "pgdorm.migrate._exec",
         "pgdorm.model",
-        3
+        2
       ],
       [
         "pgdorm.migrate._exec",
@@ -262,12 +266,12 @@
       [
         "pgdorm.migrate._plan",
         "pgdorm._pgdorm",
-        2
-      ],
-      [
-        "pgdorm.migrate._plan",
-        "pgdorm.migrate._catalog",
         7
+      ],
+      [
+        "pgdorm.migrate._plan",
+        "pgdorm.migrate._catalog",
+        14
       ],
       [
         "pgdorm.migrate._plan",
@@ -344,12 +348,12 @@
       "pgdorm": 1,
       "pgdorm._pgdorm": 0,
       "pgdorm.migrate": 2,
-      "pgdorm.migrate._assimilate": 8,
+      "pgdorm.migrate._assimilate": 16,
       "pgdorm.migrate._catalog": 7,
-      "pgdorm.migrate._cli": 4,
+      "pgdorm.migrate._cli": 6,
       "pgdorm.migrate._exec": 4,
-      "pgdorm.migrate._plan": 9,
-      "pgdorm.model": 11,
+      "pgdorm.migrate._plan": 15,
+      "pgdorm.model": 14,
       "pgdorm.query": 12,
       "pgdorm.runtime": 9,
       "pgdorm.testing": 1,

@@ -36,8 +36,8 @@ from pgdorm.runtime import PipeHandle, Pool, Transaction
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
 _FALSE = False
-_PART_STRATEGIES: frozendict[str, str] = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
-_FK_ACTIONS: frozendict[str, str] = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
+_PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
+_FK_ACTIONS = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
 
 
 def strip_check_wrapper(condef: str) -> str:
@@ -414,9 +414,7 @@ async def introspect_schema(
 
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
 
-    pk_attnum_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(
-        con_rows
-    )
+    pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(con_rows)
     idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
     for row in h_idxs.all():
         if as_int(row[1]) not in con_idx_oids:
@@ -428,7 +426,7 @@ async def introspect_schema(
     for rel in target_rels:
         relid = rel.oid
         col_map = attname_by_rel[relid]
-        pk_nums = pk_attnum_order.get(relid, ())
+        pk_nums = pk_order.get(relid, ())
         fks, uniques, temporals, checks = _build_table_constraints(
             cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel
         )
@@ -447,7 +445,7 @@ async def introspect_schema(
                 relid, attrs_by_rel[relid], def_map, set(pk_nums), nn_by_col
             ),
             primary_key_columns=tuple(col_map[n] for n in pk_nums if n in col_map),
-            primary_key_name=pk_name_by_rel.get(relid),
+            primary_key_name=pk_names.get(relid),
             foreign_keys=fks,
             unique_constraints=uniques,
             checks=checks,
