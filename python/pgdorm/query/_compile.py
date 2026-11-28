@@ -128,16 +128,11 @@ def compile_stage_batch[T: Table](
 def _compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
     left_q = _compile_subquery(stmt._left, search_path=search_path)
     right_q = _compile_subquery(stmt._right, search_path=search_path)
-    order_spec = (
-        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
-        if stmt._order_by
-        else None
-    )
     return RustCompiledQuery.compile_set_op(
         stmt._op,
         left_q,
         right_q,
-        order_by=order_spec,
+        order_by=stmt._order_by or None,
         limit=stmt._limit,
         tag=stmt._tag,
     )
@@ -187,18 +182,6 @@ def _compile_with_query[RetT](
 
 
 def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
-    p_schema = resolve_schema(stmt._parent, search_path)
-    c_schema = resolve_schema(stmt._child, search_path)
-    child_order = (
-        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._child_order_by]
-        if stmt._child_order_by
-        else None
-    )
-    order_by = (
-        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
-        if stmt._order_by
-        else None
-    )
     use_user_filters = stmt._unfiltered_reason is None
     eff_parent_filter = and_filter(
         relation_filter(stmt._parent, include_user_filters=use_user_filters),
@@ -208,21 +191,23 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
         stmt._child, qualifier="_c", include_user_filters=use_user_filters
     )
     return RustCompiledQuery.compile_lateral_jsonb(
-        p_schema,
-        stmt._parent.__pg_table__,
-        [c.name for c in stmt._parent_cols],
-        stmt._parent_key.name,
-        c_schema,
-        stmt._child.__pg_table__,
-        stmt._child_fk.name,
-        list(stmt._json_fields),
-        stmt._alias,
-        child_order_by=child_order,
-        parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
-        child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
-        order_by=order_by,
-        limit=stmt._limit,
-        tag=stmt._tag,
+        {
+            "parent_schema": resolve_schema(stmt._parent, search_path),
+            "parent_table": stmt._parent.__pg_table__,
+            "parent_cols": [c.name for c in stmt._parent_cols],
+            "parent_key": stmt._parent_key.name,
+            "child_schema": resolve_schema(stmt._child, search_path),
+            "child_table": stmt._child.__pg_table__,
+            "child_fk": stmt._child_fk.name,
+            "json_fields": list(stmt._json_fields),
+            "alias": stmt._alias,
+            "child_order_by": stmt._child_order_by or None,
+            "parent_filter": eff_parent_filter._rust if eff_parent_filter is not None else None,
+            "child_filter": eff_child_filter._rust if eff_child_filter is not None else None,
+            "order_by": stmt._order_by or None,
+            "limit": stmt._limit,
+            "tag": stmt._tag,
+        }
     )
 
 

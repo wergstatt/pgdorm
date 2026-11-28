@@ -105,15 +105,17 @@ def compile_cti_insert[T: Table](
 
     returning = _returning_pairs(cls, stmt._returning, owner_to_alias) if stmt._returning else []
     return RustCompiledQuery.compile_cti_insert(
-        root_schema,
-        root.__pg_table__,
-        root_cols,
-        root_vals,
-        root_types,
-        list(root.__pg_own_columns__),
-        steps,
-        returning,
-        tag=stmt._tag,
+        {
+            "root_schema": root_schema,
+            "root_table": root.__pg_table__,
+            "root_cols": root_cols,
+            "root_values": root_vals,
+            "root_types": root_types,
+            "root_returning_cols": list(root.__pg_own_columns__),
+            "steps": steps,
+            "returning": returning,
+            "tag": stmt._tag,
+        }
     )
 
 
@@ -172,15 +174,17 @@ def compile_insert_subtype[T: Table](
         returning = [("", r.column) for r in stmt._returning]
 
     return RustCompiledQuery.compile_insert_subtype(
-        schema,
-        cls.__pg_table__,
-        pk_name,
-        ins_cols,
-        vals,
-        types,
-        list(cls.__pg_own_columns__),
-        ancestors,
-        stmt._hydrate_table,
-        returning,
-        tag=stmt._tag,
+        {
+            "schema": schema,
+            "table": cls.__pg_table__,
+            "pk_name": pk_name,
+            "columns": ins_cols,
+            "values": vals,
+            "value_types": types,
+            "sub_returning_cols": list(cls.__pg_own_columns__),
+            "ancestors": ancestors,
+            "hydrate_table": stmt._hydrate_table,
+            "returning": returning,
+            "tag": stmt._tag,
+        }
     )

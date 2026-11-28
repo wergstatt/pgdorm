@@ -154,10 +154,18 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
         ins_cols.append(c.name)
         vals.append(c._bind_value(val))
         types.append(c.rust_pg_type)
-    returning = [(r.kind, r.column) for r in stmt._returning]
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
-        schema, tbl.__pg_table__, ins_cols, vals, types, returning, on_conflict, stmt._tag
+        {
+            "schema": schema,
+            "table": tbl.__pg_table__,
+            "columns": ins_cols,
+            "values": vals,
+            "value_types": types,
+            "returning": stmt._returning,
+            "on_conflict": on_conflict,
+            "tag": stmt._tag,
+        }
     )
 
 
@@ -193,18 +201,19 @@ def compile_insert_many[T: Table](
             col_defaults.append(([not flag for flag in omitted], def_expr))
         else:
             col_defaults.append(None)
-    returning = [(r.kind, r.column) for r in stmt._returning]
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert_many(
-        schema,
-        tbl.__pg_table__,
-        im_cols,
-        col_types,
-        col_arrays,
-        returning,
-        stmt._tag,
-        col_defaults if has_mixed_default else None,
-        on_conflict,
+        {
+            "schema": schema,
+            "table": tbl.__pg_table__,
+            "columns": im_cols,
+            "column_types": col_types,
+            "column_arrays": col_arrays,
+            "returning": stmt._returning,
+            "tag": stmt._tag,
+            "column_defaults": col_defaults if has_mixed_default else None,
+            "on_conflict": on_conflict,
+        }
     )
 
 
@@ -238,16 +247,17 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
     eff_filter = and_filter(
         relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
     )
-    returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_update(
-        resolve_schema(tbl, search_path),
-        tbl.__pg_table__,
-        set_cols,
-        set_vals,
-        set_types,
-        eff_filter._rust if eff_filter is not None else None,
-        returning,
-        stmt._tag,
+        {
+            "schema": resolve_schema(tbl, search_path),
+            "table": tbl.__pg_table__,
+            "set_columns": set_cols,
+            "set_values": set_vals,
+            "set_types": set_types,
+            "filter": eff_filter._rust if eff_filter is not None else None,
+            "returning": stmt._returning or None,
+            "tag": stmt._tag,
+        }
     )
 
 
@@ -262,12 +272,11 @@ def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> Rus
     eff_filter = and_filter(
         relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
     )
-    returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_delete(
         resolve_schema(tbl, search_path),
         tbl.__pg_table__,
         eff_filter._rust if eff_filter is not None else None,
-        returning,
+        stmt._returning or None,
         stmt._tag,
     )
 
@@ -305,17 +314,18 @@ def compile_merge[TargetT: Table, SourceT: Table](
             src_schema = None if src_is_temp else (src_tbl.__pg_schema__ or search_path)
             source_spec = ("table", (src_schema, src_tbl.__pg_table__, src_is_temp))
     clauses = [_compile_merge_clause(c) for c in stmt._clauses]
-    returning = [(r.kind, r.column) for r in stmt._returning]
     target_rel_f = relation_filter(
         tbl, qualifier="t", include_user_filters=(stmt._unfiltered_reason is None)
     )
     return RustCompiledQuery.compile_merge(
-        resolve_schema(tbl, search_path),
-        tbl.__pg_table__,
-        source_spec,
-        list(stmt._on),
-        clauses,
-        returning,
-        target_filter=target_rel_f._rust if target_rel_f is not None else None,
-        tag=stmt._tag,
+        {
+            "target_schema": resolve_schema(tbl, search_path),
+            "target_table": tbl.__pg_table__,
+            "source": source_spec,
+            "on_pairs": list(stmt._on),
+            "clauses": clauses,
+            "returning": stmt._returning,
+            "target_filter": target_rel_f._rust if target_rel_f is not None else None,
+            "tag": stmt._tag,
+        }
     )

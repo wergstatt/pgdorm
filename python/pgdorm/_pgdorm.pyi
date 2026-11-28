@@ -480,6 +480,154 @@ class RustCompiledDdl:
     @staticmethod
     def deallocate_all() -> RustCompiledDdl: ...
 
+class _OrderBySpecProto(Protocol):
+    @property
+    def table(self) -> str | None: ...
+    @property
+    def column(self) -> str: ...
+    @property
+    def descending(self) -> bool: ...
+    @property
+    def nulls_last(self) -> bool: ...
+
+class _GroupBySpecProto(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def sets(self) -> Sequence[Sequence[RustExpr]]: ...
+
+class _RowLockSpecProto(Protocol):
+    @property
+    def mode(self) -> str: ...
+    @property
+    def of_tables(self) -> Sequence[str]: ...
+    @property
+    def wait(self) -> str: ...
+
+class _ReturningSpecProto(Protocol):
+    @property
+    def kind(self) -> str: ...
+    @property
+    def column(self) -> str: ...
+
+type _JoinWireSpec = tuple[
+    str,
+    str | None,
+    str,
+    str | None,
+    list[str] | None,
+    list[tuple[str, str, str, str]] | None,
+    RustExpr | None,
+]
+
+class _SelectCompileSpec(TypedDict, total=False):
+    schema: str | None
+    table: str
+    columns: list[tuple[str | None, str]]
+    joins: Sequence[_JoinWireSpec] | None
+    filter: RustExpr | None
+    order_by: Sequence[_OrderBySpecProto] | None
+    limit: int | None
+    tag: str | None
+    table_alias: str | None
+    select_exprs: list[tuple[RustExpr, str | None]] | None
+    group_by: Sequence[_GroupBySpecProto] | None
+    having: RustExpr | None
+    qualify: RustExpr | None
+    for_lock: _RowLockSpecProto | None
+    is_cte_ref: bool
+
+class _InsertCompileSpec(TypedDict, total=False):
+    schema: str | None
+    table: str
+    columns: list[str]
+    values: Sequence[_InsertParam]
+    value_types: Sequence[RustPgType | str]
+    returning: Sequence[_ReturningSpecProto]
+    on_conflict: _OnConflictSpec | None
+    tag: str | None
+
+class _InsertManyCompileSpec(TypedDict, total=False):
+    schema: str | None
+    table: str
+    columns: list[str]
+    column_types: Sequence[RustPgType | str]
+    column_arrays: Sequence[Sequence[_PgValue]]
+    returning: Sequence[_ReturningSpecProto]
+    tag: str | None
+    column_defaults: list[tuple[list[bool], str | None] | None] | None
+    on_conflict: _OnConflictSpec | None
+
+class _UpdateCompileSpec(TypedDict, total=False):
+    schema: str | None
+    table: str
+    set_columns: list[str]
+    set_values: Sequence[_UpdateParam]
+    set_types: Sequence[RustPgType | str]
+    filter: RustExpr | None
+    returning: Sequence[_ReturningSpecProto] | None
+    tag: str | None
+
+class _MergeCompileSpec(TypedDict, total=False):
+    target_schema: str | None
+    target_table: str
+    source: _MergeSourceSpec
+    on_pairs: list[tuple[str, str]]
+    clauses: list[tuple[bool, str, list[tuple[str, str]]]]
+    returning: Sequence[_ReturningSpecProto]
+    target_filter: RustExpr | None
+    tag: str | None
+
+class _LateralJsonbCompileSpec(TypedDict, total=False):
+    parent_schema: str | None
+    parent_table: str
+    parent_cols: list[str]
+    parent_key: str
+    child_schema: str | None
+    child_table: str
+    child_fk: str
+    json_fields: list[tuple[str, str]]
+    alias: str
+    child_order_by: Sequence[_OrderBySpecProto] | None
+    parent_filter: RustExpr | None
+    child_filter: RustExpr | None
+    order_by: Sequence[_OrderBySpecProto] | None
+    limit: int | None
+    tag: str | None
+
+class _CtiInsertCompileSpec(TypedDict, total=False):
+    root_schema: str | None
+    root_table: str
+    root_cols: list[str]
+    root_values: Sequence[_InsertParam]
+    root_types: Sequence[RustPgType | str]
+    root_returning_cols: list[str]
+    steps: list[
+        tuple[
+            str | None,
+            str,
+            str,
+            str | None,
+            list[tuple[str, _PgValue, RustPgType | str]],
+            list[str],
+        ]
+    ]
+    returning: list[tuple[str, str]]
+    tag: str | None
+
+class _InsertSubtypeCompileSpec(TypedDict, total=False):
+    schema: str | None
+    table: str
+    pk_name: str
+    columns: list[str]
+    values: Sequence[_PgValue]
+    value_types: Sequence[RustPgType | str]
+    sub_returning_cols: list[str]
+    ancestors: list[tuple[str | None, str]]
+    hydrate_table: bool
+    returning: list[tuple[str, str]]
+    tag: str | None
+
 class RustCompiledQuery:
     @property
     def sql(self) -> str: ...
@@ -499,74 +647,19 @@ class RustCompiledQuery:
     @property
     def op_tag(self) -> str | None: ...
     @staticmethod
-    def compile_select(
-        schema: str | None,
-        table: str,
-        columns: list[tuple[str | None, str]],
-        joins: Sequence[
-            tuple[
-                str,
-                str | None,
-                str,
-                str | None,
-                list[str] | None,
-                list[tuple[str, str, str, str]] | None,
-                RustExpr | None,
-            ]
-        ]
-        | None = None,
-        filter: RustExpr | None = None,
-        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        limit: int | None = None,
-        tag: str | None = None,
-        table_alias: str | None = None,
-        select_exprs: list[tuple[RustExpr, str | None]] | None = None,
-        group_by: list[tuple[str, list[list[RustExpr]]]] | None = None,
-        having: RustExpr | None = None,
-        qualify: RustExpr | None = None,
-        for_lock: tuple[str, list[str], str] | None = None,
-        is_cte_ref: bool = False,
-    ) -> RustCompiledQuery: ...
+    def compile_select(spec: _SelectCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_insert(
-        schema: str | None,
-        table: str,
-        columns: list[str],
-        values: Sequence[_InsertParam],
-        value_types: Sequence[RustPgType | str],
-        returning: Sequence[tuple[str, str]],
-        on_conflict: _OnConflictSpec | None = None,
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_insert(spec: _InsertCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_insert_many(
-        schema: str | None,
-        table: str,
-        columns: list[str],
-        column_types: Sequence[RustPgType | str],
-        column_arrays: Sequence[Sequence[_PgValue]],
-        returning: Sequence[tuple[str, str]],
-        tag: str | None = None,
-        column_defaults: list[tuple[list[bool], str | None] | None] | None = None,
-        on_conflict: _OnConflictSpec | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_insert_many(spec: _InsertManyCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_update(
-        schema: str | None,
-        table: str,
-        set_columns: list[str],
-        set_values: Sequence[_UpdateParam],
-        set_types: Sequence[RustPgType | str],
-        filter: RustExpr | None = None,
-        returning: Sequence[tuple[str, str]] | None = None,
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_update(spec: _UpdateCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
     def compile_delete(
         schema: str | None,
         table: str,
         filter: RustExpr | None = None,
-        returning: Sequence[tuple[str, str]] | None = None,
+        returning: Sequence[_ReturningSpecProto] | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -592,22 +685,13 @@ class RustCompiledQuery:
         temp_init_key: str | None = None,
     ) -> list[RustCompiledQuery]: ...
     @staticmethod
-    def compile_merge(
-        target_schema: str | None,
-        target_table: str,
-        source: _MergeSourceSpec,
-        on_pairs: list[tuple[str, str]],
-        clauses: list[tuple[bool, str, list[tuple[str, str]]]],
-        returning: Sequence[tuple[str, str]],
-        target_filter: RustExpr | None = None,
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_merge(spec: _MergeCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
     def compile_set_op(
         op: str,
         left: RustCompiledQuery,
         right: RustCompiledQuery,
-        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        order_by: Sequence[_OrderBySpecProto] | None = None,
         limit: int | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
@@ -629,58 +713,11 @@ class RustCompiledQuery:
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_lateral_jsonb(
-        parent_schema: str | None,
-        parent_table: str,
-        parent_cols: list[str],
-        parent_key: str,
-        child_schema: str | None,
-        child_table: str,
-        child_fk: str,
-        json_fields: list[tuple[str, str]],
-        alias: str,
-        child_order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        parent_filter: RustExpr | None = None,
-        child_filter: RustExpr | None = None,
-        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        limit: int | None = None,
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_lateral_jsonb(spec: _LateralJsonbCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_cti_insert(
-        root_schema: str | None,
-        root_table: str,
-        root_cols: list[str],
-        root_values: Sequence[_InsertParam],
-        root_types: Sequence[RustPgType | str],
-        root_returning_cols: list[str],
-        steps: list[
-            tuple[
-                str | None,
-                str,
-                str,
-                str | None,
-                list[tuple[str, _PgValue, RustPgType | str]],
-                list[str],
-            ]
-        ],
-        returning: list[tuple[str, str]],
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_cti_insert(spec: _CtiInsertCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_insert_subtype(
-        schema: str | None,
-        table: str,
-        pk_name: str,
-        columns: list[str],
-        values: Sequence[_PgValue],
-        value_types: Sequence[RustPgType | str],
-        sub_returning_cols: list[str],
-        ancestors: list[tuple[str | None, str]],
-        hydrate_table: bool,
-        returning: list[tuple[str, str]],
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
+    def compile_insert_subtype(spec: _InsertSubtypeCompileSpec) -> RustCompiledQuery: ...
 
 class RustListener:
     def recv(self, timeout_ms: int | None = None) -> Awaitable[tuple[int, str, str] | None]: ...
