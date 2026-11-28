@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from docsgen.assimilation_compare import render_compare
 from docsgen.paths import DOCS_DIR, REPO_ROOT, rel_link
 
 ONBOARDING_ROOT = REPO_ROOT / "tests" / "integration" / "migrations" / "onboarding"
@@ -257,10 +258,20 @@ def _tab_block(label: str, body: str) -> str:
     )
 
 
+def _before_label(case_rel: str) -> str:
+    for tile in FRAMEWORK_TILES:
+        if tile.case_rel == case_rel:
+            return tile.title
+    return "Pure SQL DDL"
+
+
 def render_case_part(src: Path, case_rel: str, part: str) -> str:
-    """Render a live-verified onboarding case artifact (`source`, `audit`, `scaffold`, `plan`)."""
+    """Render a live onboarding case part (`compare`, `source`, `audit`, `scaffold`, `plan`)."""
     cdir = _case_dir(case_rel)
     captured = cdir / "__captured__"
+
+    if part == "compare":
+        return render_compare(cdir, _before_label(case_rel))
 
     if part == "source":
         blocks: list[str] = []

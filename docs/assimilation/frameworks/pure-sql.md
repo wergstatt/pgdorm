@@ -4,9 +4,272 @@
 
 Hand-written PostgreSQL schemas often combine everything at once: plural table names, bare `id BIGSERIAL` primary keys, unindexed foreign keys, composite-PK join tables, specialized `GIN` indexes on `JSONB`, and reporting views. Here is how `pgdorm` assimilates our shared **Billing & Orders** schema while keeping the `GIN` index intact and updating `v_open_orders` atomically inside one transaction.
 
-## 1. Original schema & seed data
+## 1. Before & After — Table-by-Table Schema Comparison
 
-<!-- dorm:assimilation-case frameworks/01_pure_sql source -->
+Running `pgdorm --dsn "$DATABASE_URL" scaffold --type-table order_statuses` reads the live `(id, code)` rows from `order_statuses` over a zero-raw-SQL query and emits compliant Python models, `ADOPTION_MAP`, and `APP`. Every original PostgreSQL table lines up directly beside its scaffolded `pgdorm` class below:
+
+<!-- dorm:assimilation-case frameworks/01_pure_sql compare -->
+<div class="dorm-compare" markdown="1">
+<div class="dorm-compare__head" aria-hidden="true">
+<div class="dorm-compare__col-head dorm-compare__col-head--before">Before · Pure SQL</div>
+<div class="dorm-compare__col-head dorm-compare__col-head--after">After · pgdorm (scaffolded)</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_statuses</code> → <code>order_status_type</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">TypeTable + IntEnum</span><span class="dorm-pill dorm-pill--primary">id → order_status_type_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL</div>
+
+```sql
+CREATE TABLE order_statuses (
+    id INTEGER PRIMARY KEY,
+    code VARCHAR(32) NOT NULL UNIQUE
+);
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class OrderStatusKind(IntEnum):
+    PENDING = 1
+    PAID = 2
+    CANCELLED = 3
+
+
+class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
+    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> → <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL</div>
+
+```sql
+CREATE TABLE accounts (
+    id BIGSERIAL PRIMARY KEY,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Account(pg.Table):
+    account_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
+    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
+    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Unique('email', name='accounts_email_key'),
+    )
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL</div>
+
+```sql
+CREATE TABLE orders (
+    id BIGSERIAL PRIMARY KEY,
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    status_id INTEGER NOT NULL REFERENCES order_statuses(id),
+    total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+    placed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_orders_meta_gin ON orders USING gin (meta);
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Order(pg.Table):
+    order_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
+    account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
+    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default=pg.default_literal('{}'))
+    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tags</code> → <code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL</div>
+
+```sql
+CREATE TABLE tags (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(64) NOT NULL UNIQUE
+);
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Tag(pg.Table):
+    tag_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
+    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+    __constraints__ = (
+        pg.Unique('name', name='tags_name_key'),
+    )
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_tags</code> → <code>order_tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ order_tag_id IDENTITY</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · Pure SQL</div>
+
+```sql
+CREATE TABLE order_tags (
+    order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    tag_id BIGINT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (order_id, tag_id)
+);
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class OrderTag(pg.Table):
+    order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+    order_id: pg.Col[int] = pg.fk(Order.order_id, on_delete='cascade')
+    tag_id: pg.Col[int] = pg.fk(Tag.tag_id, on_delete='cascade')
+    __constraints__ = (
+        pg.Unique('order_id', 'tag_id'),
+    )
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title">Unmanaged PostgreSQL objects</span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--warn">Preserved outside pgdorm</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · PostgreSQL DDL</div>
+
+```sql
+CREATE VIEW v_open_orders AS
+SELECT o.id, a.email, o.total_eur
+FROM orders o
+JOIN accounts a ON a.id = o.account_id
+JOIN order_statuses s ON s.id = o.status_id
+WHERE s.code = 'pending';
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+<div class="dorm-compare__note dorm-compare__note--warn"><p><strong>Preserved untouched</strong> outside <code>_pgdorm</code>. Live definitions are exported in <code>audit-schema --json</code>; views referencing renamed tables are dropped and recreated atomically inside Phase 3 via <code>execute_plan_tx()</code>.</p></div>
+
+</div>
+</div>
+
+</div>
+
+<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
+<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
+
+```python title="Generated by pgdorm scaffold · tests/integration/migrations/onboarding/frameworks/01_pure_sql/__captured__/scaffold.py.txt"
+from datetime import datetime
+from decimal import Decimal
+from enum import IntEnum
+from typing import Annotated
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+class OrderStatusKind(IntEnum):
+    PENDING = 1
+    PAID = 2
+    CANCELLED = 3
+
+
+class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
+    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
+
+
+class Account(pg.Table):
+    account_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
+    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
+    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Unique('email', name='accounts_email_key'),
+    )
+
+
+class Order(pg.Table):
+    order_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
+    account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
+    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default=pg.default_literal('{}'))
+    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+
+class Tag(pg.Table):
+    tag_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
+    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+    __constraints__ = (
+        pg.Unique('name', name='tags_name_key'),
+    )
+
+
+class OrderTag(pg.Table):
+    order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+    order_id: pg.Col[int] = pg.fk(Order.order_id, on_delete='cascade')
+    tag_id: pg.Col[int] = pg.fk(Tag.tag_id, on_delete='cascade')
+    __constraints__ = (
+        pg.Unique('order_id', 'tag_id'),
+    )
+
+
+ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
+        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
+        'order_tags': pgm.TableMapping(target='order_tag', pk_strategy='add_surrogate'),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
+        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
+    },
+)
+
+
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, Tag, OrderTag))
+```
+
+</details>
+
 <details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
 <summary>PostgreSQL DDL (schema.sql)</summary>
 
@@ -467,83 +730,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
 </details>
 <!-- /dorm:assimilation-case -->
 
-## 3. Scaffolded `pgdorm` models (`pgdorm scaffold`)
-
-Running `pgdorm --dsn "$DATABASE_URL" scaffold --type-table order_statuses` reads the live `(id, code)` rows from `order_statuses` over a zero-raw-SQL query and emits compliant Python models, `ADOPTION_MAP`, and `APP`:
-
-<!-- dorm:assimilation-case frameworks/01_pure_sql scaffold -->
-```python title="Generated by pgdorm scaffold · tests/integration/migrations/onboarding/frameworks/01_pure_sql/__captured__/scaffold.py.txt"
-from datetime import datetime
-from decimal import Decimal
-from enum import IntEnum
-from typing import Annotated
-
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-
-class OrderStatusKind(IntEnum):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
-
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
-    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
-
-
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='accounts_email_key'),
-    )
-
-
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
-    account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
-    meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default=pg.default_literal('{}'))
-    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
-
-
-class Tag(pg.Table):
-    tag_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tags_name_key'),
-    )
-
-
-class OrderTag(pg.Table):
-    order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(Order.order_id, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(Tag.tag_id, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-    )
-
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
-        'order_tags': pgm.TableMapping(target='order_tag', pk_strategy='add_surrogate'),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
-    },
-)
-
-
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, Tag, OrderTag))
-```
-<!-- /dorm:assimilation-case -->
-
-## 4. Compiled 4-phase assimilation SQL (`pgdorm adopt-plan --format sql`)
+## 3. Compiled 4-phase assimilation SQL (`pgdorm adopt-plan --format sql`)
 
 Look closely at the 4 phases:
 
@@ -635,7 +822,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_tag_tag_id" ON "public"."orde
 ```
 <!-- /dorm:assimilation-case -->
 
-## 5. Atomic execution with the external transaction bridge
+## 4. Atomic execution with the external transaction bridge
 
 Run `plan_adoption()` **once** before executing Phase 2 DDL, then execute Phases 1–3 atomically via either `psycopg` or `psql --single-transaction` (zero extra Python dependencies) and pass that **same** `ap.plan` into `finalize_external()`:
 

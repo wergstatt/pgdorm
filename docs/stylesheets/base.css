@@ -73,6 +73,9 @@ body {
   body:has(.dorm-mosaic) .md-grid {
     max-width: min(96vw, 108rem);
   }
+  body:has(.dorm-compare) .md-grid {
+    max-width: min(96vw, 96rem);
+  }
 }
 .md-content__inner > :where(p, ul, ol, dl, h1, h2, h3, h4, blockquote, hr, .admonition, details:not(.wire)) {
   max-width: 36rem;
