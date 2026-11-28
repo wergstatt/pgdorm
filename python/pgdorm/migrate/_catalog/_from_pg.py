@@ -36,8 +36,8 @@ from pgdorm.runtime import PipeHandle, Pool, Transaction
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
 _FALSE = False
-_PART_STRATEGIES: dict[str, str] = {"r": "RANGE", "l": "LIST", "h": "HASH"}
-_FK_ACTIONS: dict[str, str] = {"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"}
+_PART_STRATEGIES: frozendict[str, str] = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
+_FK_ACTIONS: frozendict[str, str] = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
 
 
 def strip_check_wrapper(condef: str) -> str:
@@ -63,13 +63,227 @@ def _decode_confdeltype(
     code: str, setnull_attnums: Sequence[int] | None, col_by_attnum: dict[int, str]
 ) -> str | None:
     if code == "n":
-        if setnull_attnums:
-            names = ", ".join(
-                quote_ident(col_by_attnum[n]) for n in setnull_attnums if n in col_by_attnum
-            )
-            return f"SET NULL ({names})"
-        return "SET NULL"
+        if not setnull_attnums:
+            return "SET NULL"
+        names = ", ".join(
+            quote_ident(col_by_attnum[n]) for n in setnull_attnums if n in col_by_attnum
+        )
+        return f"SET NULL ({names})"
     return _FK_ACTIONS.get(code)  # `a` (NO ACTION) is PostgreSQL's default: no clause
+
+
+async def _resolve_external_fk_targets(
+    conn: Pool | Transaction,
+    con_rows: Sequence[ResultRow],
+    rel_name_by_oid: dict[int, tuple[str, str]],
+    attname_by_rel: dict[int, dict[int, str]],
+) -> None:
+    """Resolve cross-schema FK targets in 1 optional pipelined wave (0 RTTs if same-schema)."""
+    ext_ref_oids = sorted(
+        {
+            as_int(row[5])
+            for row in con_rows
+            if row[2] == "f" and as_int(row[5]) > 0 and as_int(row[5]) not in rel_name_by_oid
+        }
+    )
+    if not ext_ref_oids:
+        return
+    async with conn.pipeline() as ext_pipe:
+        h_ext_rels = ext_pipe.add(
+            select(PgClass)
+            .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname)
+            .join(PgNamespace)
+            .where(PgClass.oid.in_any(ext_ref_oids))
+        )
+        h_ext_attrs = ext_pipe.add(
+            select(PgAttribute)
+            .columns(PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attname)
+            .where(
+                PgAttribute.attrelid.in_any(ext_ref_oids)
+                & (PgAttribute.attnum > 0)
+                & (PgAttribute.attisdropped == _FALSE)
+            )
+        )
+    for oid_val, nsp, rname in h_ext_rels.all():
+        rel_name_by_oid[oid_val] = (nsp, rname)
+    for ext_relid, ext_attnum, ext_attname in h_ext_attrs.all():
+        attname_by_rel[ext_relid][ext_attnum] = ext_attname
+
+
+type _IndexedConstraints = tuple[
+    dict[int, tuple[int, ...]],
+    dict[int, str],
+    dict[tuple[int, int], tuple[str, bool]],
+    dict[int, list[ResultRow]],
+    set[int],
+]
+type _TableConstraints = tuple[
+    tuple[FkSnapshot, ...],
+    tuple[UniqueSnapshot, ...],
+    tuple[TemporalSnapshot, ...],
+    tuple[CheckSnapshot, ...],
+]
+
+
+def _index_constraints(con_rows: Sequence[ResultRow]) -> _IndexedConstraints:
+    pk_order: dict[int, tuple[int, ...]] = {}
+    pk_name_by_rel: dict[int, str] = {}
+    nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
+    cons_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
+    con_idx_oids: set[int] = set()
+    for row in con_rows:
+        relid, conname, contype = as_int(row[0]), str(row[1]), str(row[2])
+        conkey, conindid = _as_int_list(row[4]), as_int(row[9])
+        if conindid > 0:
+            con_idx_oids.add(conindid)
+        if contype == "p":
+            pk_order[relid], pk_name_by_rel[relid] = tuple(conkey), conname
+        elif contype == "n" and len(conkey) == 1:
+            nn_by_col[(relid, conkey[0])] = (conname, bool(row[3]))
+        cons_by_rel[relid].append(row)
+    return pk_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids
+
+
+def _extract_live_seeds(
+    seed_handles: Sequence[tuple[str, str, PipeHandle[Table]]],
+) -> dict[str, tuple[tuple[str, str], ...]]:
+    code_attr = "code"
+    return {
+        tname: tuple(
+            sorted(
+                (
+                    str(raw_pk.value)
+                    if isinstance((raw_pk := getattr(inst, pk_name)), Enum)
+                    else str(raw_pk),
+                    str(getattr(inst, code_attr)),
+                )
+                for inst in handle.all()
+            )
+        )
+        for tname, pk_name, handle in seed_handles
+    }
+
+
+def _build_table_columns(
+    relid: int,
+    attr_rows: Sequence[ResultRow],
+    def_map: dict[tuple[int, int], str],
+    pk_nums: set[int],
+    nn_by_col: dict[tuple[int, int], tuple[str, bool]],
+) -> tuple[ColumnSnapshot, ...]:
+    return tuple(
+        ColumnSnapshot(
+            name=str(row[2]),
+            pg_type=normalize_pg_type(str(row[3])),
+            nullable=not bool(row[4]),
+            not_null_constraint=nn_info[0] if nn_info else None,
+            not_null_validated=nn_info[1] if nn_info else True,
+            primary_key=attnum_i in pk_nums,
+            identity=is_id,
+            default_sql=normalize_sql_expr(expr_raw) if (not is_gen and not is_id) else None,
+            generated_expr=normalize_sql_expr(expr_raw) if is_gen else None,
+            generated_stored=(row[6] == "s"),
+        )
+        for row in attr_rows
+        for attnum_i, is_id, is_gen in ((as_int(row[1]), bool(row[5]), bool(row[6])),)
+        for expr_raw, nn_info in (
+            (def_map.get((relid, attnum_i)), nn_by_col.get((relid, attnum_i))),
+        )
+    )
+
+
+def _build_table_constraints(
+    con_rows: Sequence[ResultRow],
+    col_map: dict[int, str],
+    rel_name_by_oid: dict[int, tuple[str, str]],
+    attname_by_rel: dict[int, dict[int, str]],
+) -> _TableConstraints:
+    fks: list[FkSnapshot] = []
+    uniques: list[UniqueSnapshot] = []
+    temporals: list[TemporalSnapshot] = []
+    checks: list[CheckSnapshot] = []
+    for row in con_rows:
+        conname, contype, convalidated = str(row[1]), str(row[2]), bool(row[3])
+        key_cols = tuple(col_map[n] for n in _as_int_list(row[4]) if n in col_map)
+        if contype == "f":
+            ref_oid = as_int(row[5])
+            ref_schema, ref_table = rel_name_by_oid[ref_oid]
+            ref_col_map = attname_by_rel[ref_oid]
+            ref_cols = tuple(ref_col_map[n] for n in _as_int_list(row[6]) if n in ref_col_map)
+            setnull_cols = _as_int_list(row[8]) if row[8] is not None else None
+            fks.append(
+                FkSnapshot(
+                    name=conname,
+                    columns=key_cols,
+                    ref_schema=ref_schema,
+                    ref_table=ref_table,
+                    ref_columns=ref_cols,
+                    on_delete=_decode_confdeltype(str(row[7]), setnull_cols, col_map),
+                    validated=convalidated,
+                )
+            )
+        elif contype in ("u", "p"):
+            if _WITHOUT_OVERLAPS_RE.search(str(row[10])) and key_cols:
+                temporals.append(
+                    TemporalSnapshot(
+                        name=conname,
+                        columns=key_cols[:-1],
+                        range_column=key_cols[-1],
+                        is_primary_key=(contype == "p"),
+                    )
+                )
+            elif contype == "u":
+                uniques.append(UniqueSnapshot(name=conname, columns=key_cols))
+        elif contype == "c":
+            checks.append(
+                CheckSnapshot(
+                    name=conname, expr_sql=strip_check_wrapper(str(row[10])), validated=convalidated
+                )
+            )
+    return (
+        tuple(sorted(fks, key=lambda f: f.name)),
+        tuple(sorted(uniques, key=lambda u: u.name)),
+        tuple(sorted(temporals, key=lambda t: t.name)),
+        tuple(sorted(checks, key=lambda c: c.name)),
+    )
+
+
+def _classify_table_indexes(
+    idx_rows: Sequence[ResultRow], col_map: dict[int, str]
+) -> tuple[tuple[IndexSnapshot, ...], tuple[UnmanagedIndexSnapshot, ...]]:
+    indexes: list[IndexSnapshot] = []
+    unmanaged: list[UnmanagedIndexSnapshot] = []
+    for row in idx_rows:
+        iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
+        key_attnums = _as_int_list(row[3])[:nkey]
+        if am_str != "btree":
+            reason: str | None = f"non_btree:{am_str}"
+        elif any(n == 0 for n in key_attnums):
+            reason = "expression_index"
+        elif natts > nkey:
+            reason = "include_columns"
+        else:
+            reason = None
+        if reason is not None:
+            unmanaged.append(
+                UnmanagedIndexSnapshot(
+                    name=iname, access_method=am_str, indexdef=str(row[11]), reason=reason
+                )
+            )
+            continue
+        indexes.append(
+            IndexSnapshot(
+                name=iname,
+                columns=tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map),
+                unique=bool(row[6]),
+                where_sql=normalize_sql_expr(str(row[9]) if row[9] is not None else None),
+                valid=bool(row[8]),
+            )
+        )
+    return (
+        tuple(sorted(indexes, key=lambda i: i.name)),
+        tuple(sorted(unmanaged, key=lambda i: i.name)),
+    )
 
 
 async def introspect_schema(
@@ -189,270 +403,57 @@ async def introspect_schema(
                     (tbl.__pg_table__, pk_name, pipe.add(select(tbl).order_by(pk_col.asc())))
                 )
 
-    attr_rows = h_attrs.all()
-    def_map: dict[tuple[int, int], str] = {
-        (as_int(relid), as_int(attnum)): str(expr) for relid, attnum, expr in h_defs.all()
-    }
+    def_map = {(as_int(r[0]), as_int(r[1])): str(r[2]) for r in h_defs.all()}
     con_rows = h_cons.all()
-    idx_rows = h_idxs.all()
-    part_rows = h_parts.all()
-
     attname_by_rel: dict[int, dict[int, str]] = defaultdict(dict)
     attrs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    for row in attr_rows:
-        relid, attnum, attname = as_int(row[0]), as_int(row[1]), str(row[2])
-        attname_by_rel[relid][attnum] = attname
+    for row in h_attrs.all():
+        relid = as_int(row[0])
+        attname_by_rel[relid][as_int(row[1])] = str(row[2])
         attrs_by_rel[relid].append(row)
 
-    # Resolve any cross-schema FK targets in 1 optional pipelined wave (0 RTTs if same-schema!).
-    ext_ref_oids = sorted(
-        {
-            as_int(row[5])
-            for row in con_rows
-            if row[2] == "f" and as_int(row[5]) > 0 and as_int(row[5]) not in rel_name_by_oid
-        }
+    await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
+
+    pk_attnum_order, pk_name_by_rel, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(
+        con_rows
     )
-    if ext_ref_oids:
-        async with conn.pipeline() as ext_pipe:
-            h_ext_rels = ext_pipe.add(
-                select(PgClass)
-                .columns(PgClass.oid, PgNamespace.nspname, PgClass.relname)
-                .join(PgNamespace)
-                .where(PgClass.oid.in_any(ext_ref_oids))
-            )
-            h_ext_attrs = ext_pipe.add(
-                select(PgAttribute)
-                .columns(PgAttribute.attrelid, PgAttribute.attnum, PgAttribute.attname)
-                .where(
-                    PgAttribute.attrelid.in_any(ext_ref_oids)
-                    & (PgAttribute.attnum > 0)
-                    & (PgAttribute.attisdropped == _FALSE)
-                )
-            )
-        for oid_val, nsp, rname in h_ext_rels.all():
-            rel_name_by_oid[oid_val] = (nsp, rname)
-        for ext_relid, ext_attnum, ext_attname in h_ext_attrs.all():
-            attname_by_rel[ext_relid][ext_attnum] = ext_attname
-
-    pk_attnums: dict[int, set[int]] = defaultdict(set)
-    pk_attnum_order: dict[int, tuple[int, ...]] = {}
-    pk_name_by_rel: dict[int, str] = {}
-    nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
-    cons_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    constraint_index_oids: set[int] = set()
-
-    for row in con_rows:
-        relid = as_int(row[0])
-        conname = str(row[1])
-        contype = str(row[2])
-        convalidated = bool(row[3])
-        conkey = _as_int_list(row[4])
-        conindid = as_int(row[9])
-        if conindid > 0:
-            constraint_index_oids.add(conindid)
-        if contype == "p":
-            pk_attnums[relid].update(conkey)
-            pk_attnum_order[relid] = tuple(conkey)
-            pk_name_by_rel[relid] = conname
-        elif contype == "n" and len(conkey) == 1:
-            nn_by_col[(relid, conkey[0])] = (conname, convalidated)
-        cons_by_rel[relid].append(row)
-
     idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    for row in idx_rows:
-        if as_int(row[1]) not in constraint_index_oids:
+    for row in h_idxs.all():
+        if as_int(row[1]) not in con_idx_oids:
             idxs_by_rel[as_int(row[0])].append(row)
-
-    part_by_rel: dict[int, tuple[str, list[int]]] = {
-        relid: (strat, list(attrs)) for relid, strat, attrs in part_rows
-    }
-
-    code_attr = "code"
-    live_seeds: dict[str, tuple[tuple[str, str], ...]] = {}
-    for tname, pk_name, handle in seed_handles:
-        pairs: list[tuple[str, str]] = []
-        for inst in handle.all():
-            raw_pk = getattr(inst, pk_name)
-            pk_str = str(raw_pk.value) if isinstance(raw_pk, Enum) else str(raw_pk)
-            pairs.append((pk_str, str(getattr(inst, code_attr))))
-        live_seeds[tname] = tuple(sorted(pairs))
+    part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
+    live_seeds = _extract_live_seeds(seed_handles)
 
     tables: dict[str, TableSnapshot] = {}
     for rel in target_rels:
         relid = rel.oid
         col_map = attname_by_rel[relid]
-
-        cols: list[ColumnSnapshot] = []
-        for (
-            _,
-            raw_attnum,
-            raw_attname,
-            fmt_type,
-            attnotnull,
-            attidentity,
-            attgenerated,
-        ) in attrs_by_rel[relid]:
-            attnum_i = as_int(raw_attnum)
-            is_gen = bool(attgenerated)
-            is_id = bool(attidentity)
-            expr_raw = def_map.get((relid, attnum_i))
-            nn_info = nn_by_col.get((relid, attnum_i))
-            cols.append(
-                ColumnSnapshot(
-                    name=str(raw_attname),
-                    pg_type=normalize_pg_type(str(fmt_type)),
-                    nullable=not bool(attnotnull),
-                    not_null_constraint=nn_info[0] if nn_info else None,
-                    not_null_validated=nn_info[1] if nn_info else True,
-                    primary_key=attnum_i in pk_attnums[relid],
-                    identity=is_id,
-                    default_sql=(
-                        normalize_sql_expr(expr_raw) if (not is_gen and not is_id) else None
-                    ),
-                    generated_expr=normalize_sql_expr(expr_raw) if is_gen else None,
-                    generated_stored=(attgenerated == "s"),
-                )
+        pk_nums = pk_attnum_order.get(relid, ())
+        fks, uniques, temporals, checks = _build_table_constraints(
+            cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel
+        )
+        indexes, unmanaged = _classify_table_indexes(idxs_by_rel[relid], col_map)
+        part_spec = (
+            PartitionSnapshot(
+                strategy=_PART_STRATEGIES.get(part_by_rel[relid][0], part_by_rel[relid][0].upper()),
+                columns=tuple(col_map[n] for n in part_by_rel[relid][1] if n > 0 and n in col_map),
             )
-
-        fks: list[FkSnapshot] = []
-        uniques: list[UniqueSnapshot] = []
-        temporals: list[TemporalSnapshot] = []
-        checks: list[CheckSnapshot] = []
-
-        for (
-            _,
-            raw_conname,
-            raw_contype,
-            raw_convalidated,
-            raw_conkey,
-            confrelid,
-            confkey,
-            confdeltype,
-            confdelsetcols,
-            _,
-            condef,
-        ) in cons_by_rel[relid]:
-            key_cols = tuple(col_map[n] for n in _as_int_list(raw_conkey) if n in col_map)
-            if raw_contype == "f":
-                ref_oid = as_int(confrelid)
-                ref_schema, ref_table = rel_name_by_oid[ref_oid]
-                ref_col_map = attname_by_rel[ref_oid]
-                ref_cols = tuple(ref_col_map[n] for n in _as_int_list(confkey) if n in ref_col_map)
-                setnull_cols = _as_int_list(confdelsetcols) if confdelsetcols is not None else None
-                fks.append(
-                    FkSnapshot(
-                        name=str(raw_conname),
-                        columns=key_cols,
-                        ref_schema=ref_schema,
-                        ref_table=ref_table,
-                        ref_columns=ref_cols,
-                        on_delete=_decode_confdeltype(str(confdeltype), setnull_cols, col_map),
-                        validated=bool(raw_convalidated),
-                    )
-                )
-            elif raw_contype in ("u", "p"):
-                if _WITHOUT_OVERLAPS_RE.search(str(condef)) and key_cols:
-                    temporals.append(
-                        TemporalSnapshot(
-                            name=str(raw_conname),
-                            columns=key_cols[:-1],
-                            range_column=key_cols[-1],
-                            is_primary_key=(raw_contype == "p"),
-                        )
-                    )
-                elif raw_contype == "u":
-                    uniques.append(UniqueSnapshot(name=str(raw_conname), columns=key_cols))
-            elif raw_contype == "c":
-                checks.append(
-                    CheckSnapshot(
-                        name=str(raw_conname),
-                        expr_sql=strip_check_wrapper(str(condef)),
-                        validated=bool(raw_convalidated),
-                    )
-                )
-
-        indexes: list[IndexSnapshot] = []
-        unmanaged_indexes: list[UnmanagedIndexSnapshot] = []
-        for (
-            _,
-            _,
-            iname,
-            indkey,
-            indnatts,
-            indnkeyatts,
-            indisunique,
-            _,
-            indisvalid,
-            indpred,
-            amname,
-            indexdef,
-        ) in idxs_by_rel[relid]:
-            am_str = str(amname)
-            nkey = as_int(indnkeyatts)
-            natts = as_int(indnatts)
-            key_attnums = _as_int_list(indkey)[:nkey]
-            if am_str != "btree":
-                unmanaged_indexes.append(
-                    UnmanagedIndexSnapshot(
-                        name=str(iname),
-                        access_method=am_str,
-                        indexdef=str(indexdef),
-                        reason=f"non_btree:{am_str}",
-                    )
-                )
-                continue
-            if any(n == 0 for n in key_attnums):
-                unmanaged_indexes.append(
-                    UnmanagedIndexSnapshot(
-                        name=str(iname),
-                        access_method=am_str,
-                        indexdef=str(indexdef),
-                        reason="expression_index",
-                    )
-                )
-                continue
-            if natts > nkey:
-                unmanaged_indexes.append(
-                    UnmanagedIndexSnapshot(
-                        name=str(iname),
-                        access_method=am_str,
-                        indexdef=str(indexdef),
-                        reason="include_columns",
-                    )
-                )
-                continue
-            icols = tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map)
-            indexes.append(
-                IndexSnapshot(
-                    name=str(iname),
-                    columns=icols,
-                    unique=bool(indisunique),
-                    where_sql=normalize_sql_expr(str(indpred) if indpred is not None else None),
-                    valid=bool(indisvalid),
-                )
-            )
-
-        part_spec: PartitionSnapshot | None = None
-        if relid in part_by_rel:
-            pstrat, pattrs = part_by_rel[relid]
-            pcols = tuple(col_map[n] for n in pattrs if n > 0 and n in col_map)
-            part_spec = PartitionSnapshot(
-                strategy=_PART_STRATEGIES.get(pstrat, pstrat.upper()),
-                columns=pcols,
-            )
-
-        ordered_pk_cols = tuple(col_map[n] for n in pk_attnum_order.get(relid, ()) if n in col_map)
+            if relid in part_by_rel
+            else None
+        )
         tables[rel.relname] = TableSnapshot(
             name=rel.relname,
-            columns=tuple(cols),
-            primary_key_columns=ordered_pk_cols,
+            columns=_build_table_columns(
+                relid, attrs_by_rel[relid], def_map, set(pk_nums), nn_by_col
+            ),
+            primary_key_columns=tuple(col_map[n] for n in pk_nums if n in col_map),
             primary_key_name=pk_name_by_rel.get(relid),
-            foreign_keys=tuple(sorted(fks, key=lambda f: f.name)),
-            unique_constraints=tuple(sorted(uniques, key=lambda u: u.name)),
-            checks=tuple(sorted(checks, key=lambda c: c.name)),
-            temporal_constraints=tuple(sorted(temporals, key=lambda t: t.name)),
-            indexes=tuple(sorted(indexes, key=lambda i: i.name)),
-            unmanaged_indexes=tuple(sorted(unmanaged_indexes, key=lambda i: i.name)),
+            foreign_keys=fks,
+            unique_constraints=uniques,
+            checks=checks,
+            temporal_constraints=temporals,
+            indexes=indexes,
+            unmanaged_indexes=unmanaged,
             partition_by=part_spec,
             type_seeds=live_seeds.get(rel.relname, ()),
         )
