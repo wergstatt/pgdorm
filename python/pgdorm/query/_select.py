@@ -93,20 +93,37 @@ def _require_unfiltered_reason(reason: str) -> str:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class _FilterableMixin(_TimeoutMixin):
-    _unfiltered_reason: str | None = None
-
-    def unfiltered(self, *, reason: str) -> Self:
-        """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
-        return replace(self, _unfiltered_reason=_require_unfiltered_reason(reason))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class _TaggableMixin(_TimeoutMixin):
     _tag: str | None = None
 
     def tag(self, op_name: str) -> Self:
         return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _OrderLimitMixin(_TaggableMixin):
+    _order_by: tuple[OrderSpec, ...] = ()
+    _limit: int | None = None
+
+    def order_by(self, *specs: OrderSpec) -> Self:
+        return replace(self, _order_by=(*self._order_by, *specs))
+
+    def limit(self, n: int) -> Self:
+        return replace(self, _limit=n)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _WhereOrderLimitMixin(_OrderLimitMixin):
+    _filter: Expr[bool] | None = None
+    _unfiltered_reason: str | None = None
+
+    def where(self, predicate: Expr[bool]) -> Self:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    def unfiltered(self, *, reason: str) -> Self:
+        """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
+        return replace(self, _unfiltered_reason=_require_unfiltered_reason(reason))
 
 
 def row_model_fields(model: type[object]) -> tuple[str, ...]:
@@ -303,18 +320,14 @@ def _extract_cte_join_col(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
+class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
-    _filter: Expr[bool] | None = None
     _group_by: tuple[GroupBySpec, ...] = ()
     _having: Expr[bool] | None = None
     _qualify: Expr[bool] | None = None
-    _order_by: tuple[OrderSpec, ...] = ()
-    _limit: int | None = None
     _for_lock: RowLockSpec | None = None
-    _tag: str | None = None
     _allow_seq_scan_reason: str | None = None
     _into: type[object] | None = None
 
@@ -534,19 +547,6 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
         if not reason.strip():
             raise ValueError("allow_seq_scan requires a non-empty reason")
         return replace(self, _allow_seq_scan_reason=reason)
-
-    def where(self, predicate: Expr[bool]) -> Select[RetT]:
-        combined = predicate if self._filter is None else (self._filter & predicate)
-        return replace(self, _filter=combined)
-
-    def order_by(self, *specs: OrderSpec) -> Select[RetT]:
-        return replace(self, _order_by=(*self._order_by, *specs))
-
-    def limit(self, n: int) -> Select[RetT]:
-        return replace(self, _limit=n)
-
-    def tag(self, op_name: str) -> Select[RetT]:
-        return replace(self, _tag=op_name)
 
 
 @overload

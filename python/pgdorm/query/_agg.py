@@ -219,19 +219,28 @@ def dense_rank() -> Expr[int]:
     return make_func_expr("DENSE_RANK", (), pg_type="int8")
 
 
+def _offset_window_fn[T: PgValue](
+    fn_name: str,
+    col: ValueExpr[T],
+    offset: int | None,
+    default: TypedOperand[T] | None,
+) -> Expr[T | None]:
+    args: list[ExprArg] = [col]
+    if offset is not None or default is not None:
+        # PostgreSQL's lag/lead(anycompatible, integer [, anycompatible]) requires int4 offset.
+        args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
+    if default is not None:
+        args.append(default)
+    pg_ty = col.pg_type if isinstance(col, ColBase) else None
+    return make_func_expr(fn_name, args, pg_type=pg_ty)
+
+
 def lag[T: PgValue](
     col: ValueExpr[T],
     offset: int | None = None,
     default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]:
-    args: list[ExprArg] = [col]
-    if offset is not None or default is not None:
-        # PostgreSQL's lag(anycompatible, integer [, anycompatible]) requires int4 offset.
-        args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
-    if default is not None:
-        args.append(default)
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("LAG", args, pg_type=pg_ty)
+    return _offset_window_fn("LAG", col, offset, default)
 
 
 def lead[T: PgValue](
@@ -239,14 +248,7 @@ def lead[T: PgValue](
     offset: int | None = None,
     default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]:
-    args: list[ExprArg] = [col]
-    if offset is not None or default is not None:
-        # PostgreSQL's lead(anycompatible, integer [, anycompatible]) requires int4 offset.
-        args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
-    if default is not None:
-        args.append(default)
-    pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("LEAD", args, pg_type=pg_ty)
+    return _offset_window_fn("LEAD", col, offset, default)
 
 
 def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
