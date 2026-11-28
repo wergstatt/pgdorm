@@ -31,15 +31,15 @@
         <div class="dorm-home__strip" aria-label="Comic teaser">
           <div class="dorm-mini">
             <img src="{{ 'assets/art/cast/jumbo-happy.svg' | url }}" alt="">
-            <p><b>Jumbo:</b> A herd of 40 is arriving at 01:00. Can you check them all in?</p>
+            <p><b>Jumbo:</b> Tonight's partner feed has updates, newcomers, and needs an old → new audit log!</p>
           </div>
           <div class="dorm-mini dorm-mini--panda">
             <img src="{{ 'assets/art/cast/panda-smug.svg' | url }}" alt="">
-            <p><b>Panda:</b> Easy! Loop over the herd and INSERT them one by one.</p>
+            <p><b>Panda:</b> Easy! SELECT every row, diff in Python, then loop UPDATE and INSERT.</p>
           </div>
           <div class="dorm-mini dorm-mini--ferris">
             <img src="{{ 'assets/art/cast/ferris-smug.svg' | url }}" alt="">
-            <p><b>Ferris:</b> Or send all 40 in <em>one</em> statement and one round trip.</p>
+            <p><b>Ferris:</b> Or stage in <code>pg_temp</code>, <code>MERGE … RETURNING OLD/NEW</code>, and commit in <em>1 RTT</em>.</p>
           </div>
         </div>
         <div class="dorm-home__code md-typeset">
