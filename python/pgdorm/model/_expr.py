@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
-from typing import Literal, Protocol, Self, cast, overload, runtime_checkable
+from typing import Literal, Protocol, Self, cast, disjoint_base, overload, runtime_checkable
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
@@ -418,6 +418,7 @@ class _ExprOpsMixin[T]:
         return Expr(RustExpr.at_time_zone(self._lhs_rust(), rhs))
 
 
+@disjoint_base
 class ExprBase:
     """Non-generic expression base so heterogeneous expression lists avoid `Expr[Any]`."""
 

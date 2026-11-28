@@ -2,7 +2,7 @@
 
 ## Core Architecture
 - **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; PG 19+ features (`>= 190_000`) are additive and capability-gated before hitting the wire.
-- **Rust core, thin Python surface**: Schema IR (`pgdorm-ir`), SQL compiler (`pgdorm-compiler`), and Tokio PG v3 binary wire client (`pgdorm-wire`) live in Rust; `pgdorm-py` exposes PyO3 `abi3-py3.14` bindings to Python 3.14+.
+- **Rust core, thin Python surface**: Schema IR (`pgdorm-ir`), SQL compiler (`pgdorm-compiler`), and Tokio PG v3 binary wire client (`pgdorm-wire`) live in Rust; `pgdorm-py` exposes PyO3 `abi3t-py315` bindings (`#[pymodule(gil_used = false)]`) to Python 3.15+ (standard and free-threaded `3.15t`).
 - **Vertical slices only**: Never land unused Rust code without an immediate Python API and live PostgreSQL integration test exercising it.
 - **1-RTT & O(1) `pg_stat_statements` invariants**:
   - Always emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`).
@@ -20,8 +20,8 @@
   - Auto-emit `JOIN ... USING (...)` whenever FK and referenced columns share symmetric names; fall back to `ON` for role-named FKs; fail loudly via `JoinLintError` on ambiguous FKs, violated `require_using=True`, or unindexed FKs without `.allow_seq_scan(reason=...)`.
 
 ## Code Style & Module Hygiene
-- **Python 3.14 native & zero raw SQL**:
-  - Do **not** add `from __future__ import annotations` (PEP 649 is native).
+- **Python 3.15+ native & zero raw SQL**:
+  - Do **not** add `from __future__ import annotations` (PEP 649 is native). Use Python 3.15+ primitives directly: `lazy import` / `lazy from` (PEP 810) to keep cold-start lean (`pydantic` stays unloaded on `import pgdorm`), `typing.TypeForm` (PEP 747), built-in `frozendict` (PEP 814), and `@typing.disjoint_base` (PEP 800).
   - **Zero raw SQL execution**: `pgdorm` intentionally forbids public raw SQL execution (`query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql` do not exist; AST-enforced in `tests/architecture/test_layers.py`). Express all queries, catalog introspection, scalar expressions (`pg.select_expr`, `pg.func`, `pg.cast`, `pg.lit`), recursive CTEs, and migrations through typed Python ORM primitives.
   - Keep `pg.Table` models slot-backed (`__slots__`, zero `__dict__` bloat) and `ty`-clean with zero `# type: ignore` workarounds in user code (only allowed in negative compile-fail `tests/typing/typecheck_errors.py`).
 - **Minimal comments**: Skip boilerplate file-top or class docstrings. Write comments/docstrings only when explaining *why*, a non-obvious invariant, or a PostgreSQL protocol/planner quirk.
@@ -47,7 +47,7 @@
   - Do not create per-folder `tests/**/README.md` or `tests/**/schema.svg` files; *The Elephant Dormitory* book covers tutorials, and only `tests/README.md` + `tests/imports.svg` are maintained as the test architecture map (`--update-readmes` / `--check-readmes`).
 - **Capability markers & parallel container isolation**:
   - Use `@pytest.mark.pg("==18")` / `@pytest.mark.pg(">=19")` and `@pytest.mark.pool_mode("direct" | "transaction")` instead of ad-hoc skips.
-  - Default local runs target **Python 3.14 × PostgreSQL 18** (`--pg=18`). Pass `--pg=18,19` for PG 19 and `--pgbouncer` for PgBouncer transaction pooling. Never mutate global cluster state inside individual tests.
+  - Default local runs target **Python 3.15 × PostgreSQL 18** (`--pg=18`). Pass `--pg=18,19` for PG 19 and `--pgbouncer` for PgBouncer transaction pooling. Never mutate global cluster state inside individual tests.
 - **Decoupled coverage gates & Rust `cargo-llvm-cov` ratchet**:
   - Pure unit gate: `pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100`
   - Core gate: `pytest -n 4 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100`

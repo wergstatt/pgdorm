@@ -15,6 +15,7 @@ def test_allowlist_accepts_known_and_rejects_binaries() -> None:
     assert not is_allowed_path(Path("random/font.woff2"))
     assert not is_allowed_path(Path("dist/pgdorm-0.1.0.whl"))
     assert not is_allowed_path(Path("python/pgdorm/_pgdorm.abi3.so"))
+    assert not is_allowed_path(Path("python/pgdorm/_pgdorm.abi3t.so"))
     assert not is_allowed_path(Path(".DS_Store"))
     assert not is_allowed_path(Path("data/sample.parquet"))
     assert not is_allowed_path(Path("docs/screenshot.png"))

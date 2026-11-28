@@ -1,0 +1,292 @@
+"""Opt-in Python 3.15 Tachyon (`profiling.sampling`, PEP 799) profiling helper.
+
+Profiles either a built-in `bench` workload (against `--dsn` or a disposable PG 18 container)
+or any user Python script/module with `pgdorm`-friendly defaults (`--native`, `--mode`,
+`--async-aware`, `--opcodes`, flamegraph/heatmap/diff-flamegraph outputs).
+
+Examples:
+    # Profile pgdorm's bulk_read_oltp workload into an interactive flamegraph:
+    uv run --no-sync python -m bench.profile --orm pgdorm --scenario bulk_read_oltp \\
+        --format flamegraph -o /tmp/pgdorm-read.html
+
+    # Profile any user script with native Rust frames & GIL contention mode:
+    uv run --no-sync python -m bench.profile --mode gil --format heatmap \\
+        -o /tmp/app-heatmap -- my_service.py
+
+Note:
+    On macOS, out-of-process sampling requires elevated permissions (`sudo -E`) unless
+    your Python binary carries the `com.apple.security.cs.debugger` entitlement.
+    Use `--dry-run` to inspect or copy the exact `profiling.sampling` command.
+"""
+
+import argparse
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Literal
+
+from bench.adapters import ADAPTER_ORDER
+from bench.dataset import SCALES
+from bench.worker import ALL_SCENARIOS
+
+FormatKind = Literal[
+    "pstats",
+    "flamegraph",
+    "heatmap",
+    "collapsed",
+    "gecko",
+    "jsonl",
+    "binary",
+]
+
+
+def build_tachyon_command(
+    target_args: list[str],
+    *,
+    python: str = sys.executable,
+    is_module: bool = False,
+    mode: str = "cpu",
+    rate: str = "2khz",
+    fmt: FormatKind = "flamegraph",
+    output: str | None = None,
+    diff_baseline: str | None = None,
+    native: bool = True,
+    async_aware: bool = False,
+    opcodes: bool = False,
+    all_threads: bool = False,
+    live: bool = False,
+) -> list[str]:
+    """Build the `python -m profiling.sampling run ...` command line."""
+    cmd: list[str] = [python, "-m", "profiling.sampling", "run", "-r", rate]
+    if live:
+        cmd.append("--live")
+    if native:
+        cmd.append("--native")
+    if opcodes:
+        cmd.append("--opcodes")
+    if all_threads:
+        cmd.append("--all-threads")
+    if async_aware:
+        cmd.append("--async-aware")
+    else:
+        cmd.extend(["--mode", mode])
+
+    if diff_baseline is not None:
+        cmd.extend(["--diff-flamegraph", diff_baseline])
+    elif not live:
+        cmd.append(f"--{fmt}")
+
+    if output is not None:
+        cmd.extend(["-o", output])
+    if is_module:
+        cmd.append("-m")
+    cmd.extend(target_args)
+    return cmd
+
+
+def _run_tachyon(cmd: list[str], *, dry_run: bool) -> int:
+    quoted = shlex.join(cmd)
+    if dry_run:
+        print(quoted)
+        return 0
+    print(f"[tachyon] {quoted}", file=sys.stderr)
+    res = subprocess.run(cmd, check=False)
+    if res.returncode != 0 and sys.platform == "darwin":
+        print(
+            "\n[tachyon] Tip: on macOS, out-of-process sampling requires elevated privileges.\n"
+            f"Run with: sudo -E {quoted}",
+            file=sys.stderr,
+        )
+    return res.returncode
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m bench.profile",
+        description="Profile a pgdorm benchmark workload or user script with Python 3.15 Tachyon.",
+    )
+    parser.add_argument(
+        "--orm",
+        choices=ADAPTER_ORDER,
+        default="pgdorm",
+        help="ORM adapter to profile when no custom script target is passed (default: pgdorm).",
+    )
+    parser.add_argument(
+        "--scenario",
+        choices=ALL_SCENARIOS,
+        default="bulk_read_oltp",
+        help="Benchmark scenario to profile (default: bulk_read_oltp).",
+    )
+    parser.add_argument(
+        "--scale",
+        choices=tuple(SCALES),
+        default="quick",
+        help="Dataset scale for benchmark profiling (default: quick).",
+    )
+    parser.add_argument(
+        "--dsn",
+        default=None,
+        help="Existing PostgreSQL 18+ DSN (spawns a disposable PG 18 container if omitted).",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("wall", "cpu", "gil", "exception"),
+        default="cpu",
+        help="Tachyon sampling mode (default: cpu; ignored with --async-aware).",
+    )
+    parser.add_argument(
+        "--rate",
+        default="2khz",
+        help="Sampling frequency passed to Tachyon -r (default: 2khz).",
+    )
+    parser.add_argument(
+        "--format",
+        dest="fmt",
+        choices=("pstats", "flamegraph", "heatmap", "collapsed", "gecko", "jsonl", "binary"),
+        default="flamegraph",
+        help="Output visualization format (default: flamegraph).",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        default=None,
+        help="Output path (file or heatmap directory; auto-generated by Tachyon if omitted).",
+    )
+    parser.add_argument(
+        "--diff-flamegraph",
+        default=None,
+        help="Path to a baseline Tachyon --binary profile to generate a differential flamegraph.",
+    )
+    parser.add_argument(
+        "--no-native",
+        action="store_true",
+        help="Disable synthetic <native> Rust/C boundary frames.",
+    )
+    parser.add_argument(
+        "--async-aware",
+        action="store_true",
+        help="Reconstruct asyncio call stacks across await boundaries.",
+    )
+    parser.add_argument(
+        "--opcodes",
+        action="store_true",
+        help="Include CPython 3.15 bytecode specialization opcodes.",
+    )
+    parser.add_argument(
+        "--all-threads",
+        action="store_true",
+        help="Sample all threads (useful with free-threaded Python 3.15t).",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Open Tachyon's interactive TUI instead of writing a file.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the exact Tachyon command without executing it.",
+    )
+    parser.add_argument(
+        "target",
+        nargs="*",
+        help="Optional custom script + args to profile instead of a built-in bench scenario.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+
+    if args.target:
+        cmd = build_tachyon_command(
+            args.target,
+            is_module=False,
+            mode=args.mode,
+            rate=args.rate,
+            fmt=args.fmt,
+            output=args.output,
+            diff_baseline=args.diff_flamegraph,
+            native=not args.no_native,
+            async_aware=args.async_aware,
+            opcodes=args.opcodes,
+            all_threads=args.all_threads,
+            live=args.live,
+        )
+        return _run_tachyon(cmd, dry_run=args.dry_run)
+
+    with tempfile.TemporaryDirectory(prefix="pgdorm-tachyon-") as tmp_dir:
+        out_json = str(Path(tmp_dir) / "worker.json")
+        if args.dsn or args.dry_run:
+            dsn = args.dsn or "postgresql://postgres:postgres@127.0.0.1:5432/postgres"
+            worker_args = [
+                "bench.worker",
+                "--adapter",
+                args.orm,
+                "--dsn",
+                dsn,
+                "--schema",
+                f"prof_{args.orm}",
+                "--scale",
+                args.scale,
+                "--scenarios",
+                args.scenario,
+                "--out",
+                out_json,
+            ]
+            cmd = build_tachyon_command(
+                worker_args,
+                is_module=True,
+                mode=args.mode,
+                rate=args.rate,
+                fmt=args.fmt,
+                output=args.output,
+                diff_baseline=args.diff_flamegraph,
+                native=not args.no_native,
+                async_aware=args.async_aware,
+                opcodes=args.opcodes,
+                all_threads=args.all_threads,
+                live=args.live,
+            )
+            return _run_tachyon(cmd, dry_run=args.dry_run)
+
+        from testcontainers.community.postgres import PostgresContainer
+
+        with PostgresContainer("postgres:18-alpine") as pg_box:
+            dsn = pg_box.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+            worker_args = [
+                "bench.worker",
+                "--adapter",
+                args.orm,
+                "--dsn",
+                dsn,
+                "--schema",
+                f"prof_{args.orm}",
+                "--scale",
+                args.scale,
+                "--scenarios",
+                args.scenario,
+                "--out",
+                out_json,
+            ]
+            cmd = build_tachyon_command(
+                worker_args,
+                is_module=True,
+                mode=args.mode,
+                rate=args.rate,
+                fmt=args.fmt,
+                output=args.output,
+                diff_baseline=args.diff_flamegraph,
+                native=not args.no_native,
+                async_aware=args.async_aware,
+                opcodes=args.opcodes,
+                all_threads=args.all_threads,
+                live=args.live,
+            )
+            return _run_tachyon(cmd, dry_run=False)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

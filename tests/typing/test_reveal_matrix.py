@@ -36,6 +36,13 @@ def check_positive_type_reveals(
     p_gid = pg.param("gid", int)
     assert_type(p_gid, pg.ParamRef[int])
 
+    # PEP 747 TypeForm: unions and generics preserve exact ParamRef[T] static types
+    p_opt = pg.param("maybe_id", int | None)
+    assert_type(p_opt, pg.ParamRef[int | None])
+
+    p_tags = pg.param("tags", list[str])
+    assert_type(p_tags, pg.ParamRef[list[str]])
+
     assign = Guest.first_name.to("Kofi")
     assert_type(assign, pg.Assign)
 

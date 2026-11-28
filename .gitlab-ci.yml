@@ -7,7 +7,7 @@
 #                   clean-venv wheel smoke test, and manual benchmark check.
 # Tier 2 (main):    Auto-runs full integration suite, cargo audit, and GitLab Pages deploy.
 # Tier 3 (v* tags): Verifies SemVer + CHANGELOG + SSH tag signature (.gitlab/allowed_signers),
-#                   builds sdist + Linux x86_64 & aarch64 abi3-py314 wheels, enforces size
+#                   builds sdist + Linux x86_64 & aarch64 abi3t-py315 wheels, enforces size
 #                   budgets, smoke-tests, and publishes via PyPI Trusted Publishing (OIDC).
 
 workflow:
@@ -34,7 +34,7 @@ stages:
   - docs
 
 variables:
-  UV_IMAGE: "ghcr.io/astral-sh/uv:python3.14-bookworm-slim"
+  UV_IMAGE: "ghcr.io/astral-sh/uv:python3.15-trixie-slim"
   RUST_IMAGE: "rust:1-slim-bookworm"
   MATURIN_IMAGE: "ghcr.io/pyo3/maturin:latest"
   CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
@@ -195,7 +195,7 @@ rust-checks:
   script:
     - cargo fmt --all -- --check
     - cargo clippy --workspace --exclude pgdorm-py --all-targets -- -D warnings
-    - PYO3_CROSS_PYTHON_VERSION=3.14 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy -p pgdorm-py --lib -- -D warnings
+    - PYO3_CROSS_PYTHON_VERSION=3.15 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy -p pgdorm-py --lib -- -D warnings
     - cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 55 --cobertura --output-path rust-coverage.xml
   artifacts:
     when: always
@@ -249,10 +249,10 @@ build-dev-wheel:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.14
+    - uv python install 3.15
   script:
     - export PATH="$HOME/.local/bin:$PATH"
-    - uvx --python 3.14 maturin build --out dist
+    - uvx --python 3.15 maturin build --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-dev-wheel-${CI_COMMIT_SHORT_SHA}"
@@ -267,7 +267,7 @@ build-dev-wheel:
       when: manual
       allow_failure: true
 
-# --- Release Tag Verification & Multi-Platform abi3-py314 Builds ---
+# --- Release Tag Verification & Multi-Platform abi3t-py315 Builds ---
 
 verify-release:
   image: "${UV_IMAGE}"
@@ -336,10 +336,10 @@ build-wheel-linux-aarch64:
     - rustup target add aarch64-unknown-linux-gnu
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.14
+    - uv python install 3.15
   script:
     - export PATH="$HOME/.local/bin:$PATH"
-    - uvx --python 3.14 --with ziglang maturin build --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 --out dist
+    - uvx --python 3.15 --with ziglang maturin build --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-wheel-linux-aarch64-${CI_COMMIT_TAG}"
@@ -355,7 +355,7 @@ build-wheel-linux-aarch64:
 #   tags: [saas-macos-medium-m1]
 #   needs: [verify-release]
 #   script:
-#     - uvx --python 3.14 maturin build --release --strip --target aarch64-apple-darwin --out dist
+#     - uvx --python 3.15 maturin build --release --strip --target aarch64-apple-darwin --out dist
 #   artifacts:
 #     paths: [dist/*.whl]
 #     expire_in: 1 month
@@ -412,10 +412,13 @@ wheel-smoke-test:
       print(f"dev wheel size: {size_mb:.2f} MiB ({wheels[0].name})")
       assert size_mb <= 40.0, f"Dev wheel unexpectedly large: {size_mb:.2f} MiB > 40 MiB"
       PY
-    - uv venv /tmp/smoke --python 3.14
+    - uv venv /tmp/smoke --python 3.15
     - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
-    - /tmp/smoke/bin/python -c "import pathlib, pgdorm; print('pgdorm', pgdorm.__version__); assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+    - /tmp/smoke/bin/python -c "import pathlib, sys, pgdorm; print('pgdorm', pgdorm.__version__); assert 'pydantic' not in sys.modules; assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
     - /tmp/smoke/bin/pgdorm --help
+    - uv venv /tmp/smoke-ft --python 3.15t
+    - uv pip install --python /tmp/smoke-ft/bin/python dist/pgdorm-*.whl
+    - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
     - *is-release-branch
@@ -456,10 +459,13 @@ release-smoke-test:
           print(f"release wheel size: {mb:.2f} MiB ({whl.name})")
           assert mb <= 5.0, f"{whl.name} exceeds 5.0 MiB release wheel budget ({mb:.2f} MiB)"
       PY
-    - uv venv /tmp/rel-smoke --python 3.14
+    - uv venv /tmp/rel-smoke --python 3.15
     - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
-    - /tmp/rel-smoke/bin/python -c "import os, pgdorm; expected = os.environ['CI_COMMIT_TAG'].lstrip('v'); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected)"
+    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm; expected = os.environ['CI_COMMIT_TAG'].lstrip('v'); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules"
     - /tmp/rel-smoke/bin/pgdorm --help
+    - uv venv /tmp/rel-smoke-ft --python 3.15t
+    - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*x86_64.whl
+    - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
     - *is-release-tag
 

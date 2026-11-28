@@ -284,7 +284,7 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
             "cpu": "Apple M1 Pro",
             "cpu_cores": 10,
             "ram_gb": 32,
-            "python": "3.14.5",
+            "python": "3.15.2",
             "postgresql": "18.7",
             "hw_counters": True,
             "vcs_revision": "abc/123",

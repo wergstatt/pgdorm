@@ -2,7 +2,6 @@ import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from enum import IntEnum
-from types import MappingProxyType
 from typing import assert_never, cast
 
 from pgdorm._pgdorm import (
@@ -440,8 +439,8 @@ class SchemaSnapshot:
     tables: Mapping[str, TableSnapshot]
 
     def __post_init__(self) -> None:
-        if not isinstance(self.tables, MappingProxyType):
-            object.__setattr__(self, "tables", MappingProxyType(dict(self.tables)))
+        if not isinstance(self.tables, frozendict):
+            object.__setattr__(self, "tables", frozendict(self.tables))
 
     @property
     def invalid_indexes(self) -> tuple[tuple[str, str], ...]:

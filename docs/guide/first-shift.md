@@ -4,7 +4,7 @@ Never run PostgreSQL 18 or `pgdorm` on your machine before? Ten minutes from now
 
 ## What you need
 
-- **Python 3.14+** (pgdorm targets modern Python 3.14 with native PEP 649 annotations)
+- **Python 3.15+** (pgdorm targets Python 3.15+ with free-threaded `abi3t` wheels, native `lazy import`, `TypeForm`, and `frozendict`)
 - **PostgreSQL 18+** (easiest via Docker, OrbStack, or Colima — or a local Homebrew/native install)
 - **`uv`** (recommended Python package manager) or `pip`
 

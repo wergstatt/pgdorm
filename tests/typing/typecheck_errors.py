@@ -44,3 +44,9 @@ async def check_compile_fail_guardrails(
     # 10. Write BoundQuery rejected by ReadPool
     pq_del = pg.prepare(pg.delete(Guest).where(Guest.guest_id == pg.param("gid", int)))
     await read_pool.all(pq_del.bind(1))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+    # 11. Non-TypeForm runtime value rejected by PEP 747 pg.param(...)
+    _bad_param = pg.param("bad", 123)  # type: ignore[call-overload]  # ty: ignore[invalid-type-form]
+
+    # 12. Union ParamRef[int | None] preserves exact type (cannot bind to ParamRef[str])
+    _bad_opt_param: pg.ParamRef[str] = pg.param("maybe_id", int | None)  # type: ignore[arg-type]  # ty: ignore[invalid-assignment]

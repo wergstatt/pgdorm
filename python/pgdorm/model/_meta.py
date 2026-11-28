@@ -1,6 +1,6 @@
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Mapping
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Protocol, cast
 
 from pgdorm.model._columns import ColBase
 from pgdorm.model._types import TypeFormLike, get_type_origin
@@ -17,7 +17,7 @@ class _AliasTargetCls(Protocol):
 def extract_class_annotations(ns: Mapping[str, Any]) -> dict[str, TypeFormLike]:
     annotate = get_annotate_from_class_namespace(ns)
     if annotate is not None:
-        return call_annotate_function(annotate, Format.FORWARDREF)
+        return cast(dict[str, TypeFormLike], call_annotate_function(annotate, Format.FORWARDREF))
     raw = ns.get("__annotations__", {})
     return dict(raw) if isinstance(raw, Mapping) else {}
 

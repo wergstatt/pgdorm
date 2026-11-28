@@ -1,15 +1,15 @@
 [build-system]
-requires = ["maturin>=1.7,<2.0"]
+requires = ["maturin>=1.14,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "pgdorm"
 dynamic = ["version"]
-description = "A 100%-PostgreSQL (18+) Python ORM powered by Rust, PyO3, wire pipelining, and Arrow."
+description = "A 100%-PostgreSQL (18+) typed Python 3.15+ ORM powered by Rust, PyO3 (abi3t), wire pipelining, and Arrow."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 authors = [
     { name = "Jan Wergula", email = "jan.wergula@posteo.de" },
 ]
@@ -28,7 +28,7 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Rust",
     "Topic :: Database",
@@ -60,7 +60,7 @@ dev = [
     "fastapi>=0.115",
     "filelock>=3.16",
     "httpx>=0.28",
-    "maturin>=1.7,<2.0",
+    "maturin>=1.14,<2.0",
     "mypy>=1.15",
     "polars>=1.25",
     "pre-commit>=4.0",
@@ -113,7 +113,7 @@ exclude = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py315"
 src = ["python", "tests", "examples", "tools", "bench"]
 
 [tool.ruff.lint]
@@ -136,7 +136,7 @@ known-first-party = [
 extra-paths = ["examples", "tools"]
 
 [tool.mypy]
-python_version = "3.14"
+python_version = "3.15"
 mypy_path = "python,tools,examples"
 explicit_package_bases = true
 namespace_packages = true

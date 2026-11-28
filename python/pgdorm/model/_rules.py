@@ -28,7 +28,6 @@ from pgdorm.model._types import (
     TableRef,
     TemporalPrimaryKey,
     TemporalUnique,
-    TypeFormLike,
     Unique,
     is_plain_int,
 )
@@ -121,7 +120,7 @@ def resolve_type_table_seeds[E: Enum](
     code_fn: Callable[[E], str] | None,
     codes: Mapping[E, str] | None,
 ) -> tuple[tuple[Enum, str], ...]:
-    raw_enum: TypeFormLike = enum_cls
+    raw_enum: object = enum_cls
     if not (isinstance(raw_enum, type) and issubclass(raw_enum, Enum)):
         raise SchemaLintError(f"TypeTable {cls_name!r} `enum=` must be an Enum subclass")
     members = list(enum_cls)
@@ -150,7 +149,7 @@ def resolve_type_table_seeds[E: Enum](
     seeds: list[tuple[Enum, str]] = []
     for member in members:
         if codes is not None and member in codes:
-            raw_code: TypeFormLike = codes[member]
+            raw_code: object = codes[member]
         elif code_fn is not None:
             raw_code = code_fn(member)
         else:

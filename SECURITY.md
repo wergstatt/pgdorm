@@ -7,7 +7,7 @@ During `0.x` pre-1.0 development, security fixes target the latest minor release
 | Requirement | Supported |
 | :--- | :--- |
 | PostgreSQL | 18+ (19+ capability-gated) |
-| Python | 3.14+ |
+| Python | 3.15+ (standard & free-threaded `3.15t`) |
 
 ## Reporting a Vulnerability
 

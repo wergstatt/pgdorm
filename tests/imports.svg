@@ -273,7 +273,7 @@
   <rect class="panel" x="24" y="660" width="972" height="1208" rx="10"/>
   <path class="panel-hdr" d="M 34 660 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="677" dominant-baseline="central">tests/ — Strict Import Tree (public API + local/ancestor only)</text>
-  <text class="panel-sub" x="982" y="677" text-anchor="end" dominant-baseline="central">32 scopes · 87 modules · 0 cross-branch edges</text>
+  <text class="panel-sub" x="982" y="677" text-anchor="end" dominant-baseline="central">32 scopes · 88 modules · 0 cross-branch edges</text>
   <rect class="tcard" x="24" y="704" width="228" height="86" rx="7"/>
   <path class="tcard-hdr" d="M 31 704 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="34" y="718" dominant-baseline="central">tests (root)</text>
@@ -592,7 +592,7 @@
   <rect x="776" y="1670" width="26" height="14" rx="3" fill="#f1f5f9"/>
   <text class="tbadge" x="789" y="1677" text-anchor="middle" dominant-baseline="central" fill="#475569">CFG</text>
   <text class="tfile" x="808" y="1677" dominant-baseline="central">typecheck_errors → dorm</text>
-  <rect class="tcard" x="24" y="1740" width="228" height="86" rx="7"/>
+  <rect class="tcard" x="24" y="1740" width="228" height="108" rx="7"/>
   <path class="tcard-hdr" d="M 31 1740 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="34" y="1754" dominant-baseline="central">unit</text>
   <rect x="32" y="1774" width="26" height="14" rx="3" fill="#dcfce7"/>
@@ -600,7 +600,10 @@
   <text class="tfile" x="64" y="1781" dominant-baseline="central">test_public_submodules</text>
   <rect x="32" y="1796" width="26" height="14" rx="3" fill="#dcfce7"/>
   <text class="tbadge" x="45" y="1803" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
-  <text class="tfile" x="64" y="1803" dominant-baseline="central">test_testing_helpers</text>
+  <text class="tfile" x="64" y="1803" dominant-baseline="central">test_py315_features</text>
+  <rect x="32" y="1818" width="26" height="14" rx="3" fill="#dcfce7"/>
+  <text class="tbadge" x="45" y="1825" text-anchor="middle" dominant-baseline="central" fill="#15803d">TST</text>
+  <text class="tfile" x="64" y="1825" dominant-baseline="central">test_testing_helpers</text>
   <rect class="tcard" x="272" y="1740" width="228" height="86" rx="7"/>
   <path class="tcard-hdr" d="M 279 1740 h 214 a 7 7 0 0 1 7 7 v 19 h -228 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="282" y="1754" dominant-baseline="central">unit.migrate</text>

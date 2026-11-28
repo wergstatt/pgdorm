@@ -1,6 +1,6 @@
 [package]
 name = "pgdorm-py"
-description = "PyO3 abi3-py314 Python bindings for pgdorm."
+description = "PyO3 abi3t-py315 Python bindings for pgdorm (GIL & free-threaded)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

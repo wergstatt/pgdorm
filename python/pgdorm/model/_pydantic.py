@@ -2,7 +2,9 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from enum import Enum
 from operator import attrgetter
-from typing import Any, Protocol, cast
+from typing import Protocol, cast
+
+lazy from pydantic_core import core_schema
 
 from pgdorm.model._columns import ColBase
 from pgdorm.model._types import (
@@ -14,12 +16,11 @@ from pgdorm.model._types import (
     fixed_variant,
 )
 
-# typing-boundary: optional pydantic_core.CoreSchema kept lazy (zero runtime dep, no TYPE_CHECKING)
-type PydanticCoreSchema = Any
+type PydanticCoreSchema = core_schema.CoreSchema
 
 
 class PydanticSchemaHandler(Protocol):
-    def generate_schema(self, source_type: TypeFormLike) -> PydanticCoreSchema: ...
+    def generate_schema(self, source_type: TypeFormLike | None) -> PydanticCoreSchema: ...
 
 
 class _PydanticMetaCls(Protocol):
@@ -49,8 +50,6 @@ class _DtoToValuesProto(Protocol):
 
 
 def _col_schema(col: ColBase, handler: PydanticSchemaHandler) -> PydanticCoreSchema:
-    from pydantic_core import core_schema
-
     inner: core_schema.CoreSchema
     if col.py_type is str and col.max_length is not None:
         inner = core_schema.str_schema(max_length=col.max_length)
@@ -83,8 +82,6 @@ def build_table_core_schema[T](
     construct: Callable[[type[T], dict[str, PgValue]], T],
 ) -> PydanticCoreSchema:
     """Lazy Pydantic v2 core schema for a slotted `pg.Table` (zero runtime dependency)."""
-    from pydantic_core import core_schema
-
     inh = table_cls.__pg_inheritance__
     fv = fixed_variant(inh)
     fixed_disc_col = fv[0] if fv is not None else None
@@ -201,8 +198,6 @@ def build_create_core_schema[DtoT: _DtoToDictProto](
     from_validated: Callable[[dict[str, PgValue]], DtoT],
 ) -> PydanticCoreSchema:
     """Lazy Pydantic v2 core schema for `pg.Create[T]`."""
-    from pydantic_core import core_schema
-
     fields: dict[str, core_schema.TypedDictField] = {}
     for name in create_fields:
         c: ColBase = target.__pg_columns__[name]
@@ -248,8 +243,6 @@ def build_patch_core_schema[DtoT: _DtoToValuesProto](
     from_validated: Callable[[dict[str, PgValue]], DtoT],
 ) -> PydanticCoreSchema:
     """Lazy Pydantic v2 core schema for 3-state `pg.Patch[T]` (`UNSET` vs `None` vs value)."""
-    from pydantic_core import core_schema
-
     fields: dict[str, core_schema.TypedDictField] = {}
     for name in patch_fields:
         c: ColBase = target.__pg_columns__[name]
