@@ -1,8 +1,10 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-use pgdorm_compiler::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
+use pgdorm_compiler::{compile_create_table, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+
+use crate::schema::parse_table_def;
 
 type PyDdlColSpec = (
     String,
@@ -67,6 +69,19 @@ impl PyCompiledDdl {
     #[getter]
     fn sql(&self) -> &str {
         &self.sql
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (table_spec, default_schema=None))]
+    fn create_table_from_ir(
+        table_spec: &Bound<'_, PyAny>,
+        default_schema: Option<String>,
+    ) -> PyResult<Vec<Self>> {
+        let table = parse_table_def(table_spec)?;
+        Ok(compile_create_table(&table, default_schema.as_deref())
+            .into_iter()
+            .map(|sql| Self { sql })
+            .collect())
     }
 
     #[staticmethod]

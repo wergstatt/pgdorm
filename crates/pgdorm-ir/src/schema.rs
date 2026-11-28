@@ -1,5 +1,6 @@
 //! Schema IR: tables, columns, foreign keys, and smart `auto_index_fk` resolution.
 
+use crate::ident::clamp_pg_ident;
 use crate::types::PgType;
 
 /// Referential action for `ON DELETE` / `ON UPDATE` (including PG 15 `SET NULL (col, ...)`).
@@ -219,7 +220,7 @@ impl TableDef {
                 None
             };
 
-            let idx_name = format!("idx_{}_{}", self.name, fk.columns.join("_"));
+            let idx_name = clamp_pg_ident(&format!("idx_{}_{}", self.name, fk.columns.join("_")));
             out.push(IndexDef {
                 name: idx_name,
                 columns: fk.columns.clone(),

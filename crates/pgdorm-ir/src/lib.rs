@@ -1,12 +1,14 @@
 //! PostgreSQL 18+ Schema IR, PG-native type system, value representation, and capabilities.
 
 pub mod erd;
+pub mod ident;
 pub mod numeric;
 pub mod schema;
 pub mod types;
 pub mod value;
 
 pub use erd::to_svg_erd;
+pub use ident::{clamp_pg_ident, PG_MAX_IDENT_BYTES};
 pub use numeric::{PgNumeric, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF, NUMERIC_POS};
 pub use schema::{
     CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,

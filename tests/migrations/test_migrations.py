@@ -1220,10 +1220,6 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     assert any(e.migration_event_type_id is pg.MigrationEventTypeEnum.STEP_FAIL for e in events)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="F9: create_all qualifies unqualified FK targets with referencing table's schema",
-)
 async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
     pg_db: TestDB,
 ) -> None:
@@ -1245,5 +1241,18 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
             pg.insert(Pet).values(Pet(mig_fk_owner_id=owner.mig_fk_owner_id)).returning(Pet)
         )
         assert pet.mig_fk_owner_id == owner.mig_fk_owner_id
+
+        # O9: transactional create_all rolls back earlier tables if a later table fails DDL
+        class GoodRollbackTbl(pg.Table, name="mig_atomic_good"):
+            mig_atomic_good_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+        class BadRollbackTbl(pg.Table, name="mig_atomic_bad"):
+            mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
+            __constraints__ = (pg.Check(expr_sql="nonexistent_col > 0", name="chk_bad_col"),)
+
+        with pytest.raises(pg.PostgresError):
+            await pg_db.create_all(GoodRollbackTbl, BadRollbackTbl)
+        live = await pg.introspect_schema(pg_db, pg_db.schema)
+        assert "mig_atomic_good" not in live.tables
     finally:
         await pg_db.drop_schema(other, cascade=True)

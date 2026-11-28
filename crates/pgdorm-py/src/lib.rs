@@ -33,10 +33,16 @@ fn min_postgres_version() -> u32 {
     pgdorm_ir::MIN_POSTGRES_VERSION
 }
 
+#[pyfunction]
+fn clamp_pg_ident(name: &str) -> String {
+    pgdorm_ir::clamp_pg_ident(name)
+}
+
 #[pymodule]
 fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;
+    m.add_function(wrap_pyfunction!(clamp_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;
     m.add_class::<PyArrowStream>()?;
