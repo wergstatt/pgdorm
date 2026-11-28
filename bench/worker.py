@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import importlib
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -68,7 +69,7 @@ class _ServerTimeReader:
     def __init__(self, dsn: str) -> None:
         self._conn: Any = None
         try:
-            import psycopg
+            psycopg = importlib.import_module("psycopg")
 
             conn = psycopg.connect(dsn, autocommit=True)
             with conn.cursor() as cur:

@@ -149,7 +149,17 @@ warn_unused_ignores = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [[tool.mypy.overrides]]
-module = ["docker", "docker.*", "testcontainers.*"]
+module = [
+    "docker",
+    "docker.*",
+    "duckdb",
+    "duckdb.*",
+    "polars",
+    "polars.*",
+    "pyarrow",
+    "pyarrow.*",
+    "testcontainers.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -6,6 +6,7 @@ Usage:
 """
 
 import argparse
+import importlib
 import json
 import os
 import platform
@@ -16,7 +17,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import psycopg
 from testcontainers.community.postgres import PostgresContainer
 
 from bench.adapters import ADAPTER_ORDER
@@ -75,7 +75,12 @@ def _vcs_revision() -> str:
     return "unknown"
 
 
+def _psycopg() -> Any:
+    return importlib.import_module("psycopg")
+
+
 def _pg_server_version(dsn: str) -> str:
+    psycopg = _psycopg()
     with psycopg.connect(dsn) as conn, conn.cursor() as cur:
         cur.execute("SHOW server_version")
         row = cur.fetchone()
@@ -84,6 +89,7 @@ def _pg_server_version(dsn: str) -> str:
 
 def _snapshot_pg_stat_statements(dsn: str) -> dict[int, tuple[int, str]]:
     """Return {queryid: (calls, query)} from pg_stat_statements (never resets global stats)."""
+    psycopg = _psycopg()
     try:
         with psycopg.connect(dsn) as conn, conn.cursor() as cur:
             cur.execute(
@@ -95,6 +101,7 @@ def _snapshot_pg_stat_statements(dsn: str) -> dict[int, tuple[int, str]]:
 
 
 def _ensure_rls_role(dsn: str) -> None:
+    psycopg = _psycopg()
     with psycopg.connect(dsn, autocommit=True) as conn, conn.cursor() as cur:
         cur.execute(
             "DO $$ BEGIN "
@@ -300,7 +307,7 @@ def main() -> None:
                 f"postgresql://postgres:pgdorm_bench_password@"
                 f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
             )
-            with psycopg.connect(dsn, autocommit=True) as conn:
+            with _psycopg().connect(dsn, autocommit=True) as conn:
                 conn.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
             report = _run_suite(dsn, adapters, scenarios, args.scale, args.repeats, args.warmup)
 
