@@ -80,10 +80,10 @@ def check_positive_type_reveals(
     assert_type(upd_diff, pg.Returning[tuple[str, str]])
 
     # Create / Patch DTOs
-    c_dto = pg.Create.of(Guest, first_name="Kofi", last_name="Mensah", email="k@dorm.io")
+    c_dto = pg.Create(Guest, first_name="Kofi", last_name="Mensah", email="k@dorm.io")
     assert_type(c_dto, pg.Create[Guest])
 
-    p_dto = pg.Patch.of(Guest).set(Guest.first_name, "Kofi III")
+    p_dto = pg.Patch(Guest).set(Guest.first_name, "Kofi III")
     assert_type(p_dto, pg.Patch[Guest])
 
     assert_type(pg.select(Room), pg.Select[Room])

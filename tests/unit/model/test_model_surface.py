@@ -158,7 +158,7 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     assert bool(pg.UNSET) is False
     assert isinstance(pg.UNSET, UnsetType)
 
-    c1 = pg.Create.of(PlainWidget, title="Hammer")
+    c1 = pg.Create(PlainWidget, title="Hammer")
     c2 = pg.Create(PlainWidget, title="Hammer")
     assert c1.target is PlainWidget
     assert c1.title == "Hammer"
@@ -171,7 +171,7 @@ def test_create_and_patch_dtos_and_pydantic_integration() -> None:
     with pytest.raises(AttributeError):
         _ = c1.does_not_exist
 
-    p0 = pg.Patch.of(PlainWidget)
+    p0 = pg.Patch(PlainWidget)
     assert not p0
     assert p0.get(PlainWidget.title) is pg.UNSET
     assert p0.set(PlainWidget.title, pg.UNSET) is p0

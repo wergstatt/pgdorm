@@ -24,11 +24,11 @@ def test_secret_column_redacts_table_create_and_patch_repr() -> None:
     assert "api_token='<redacted>'" in repr(row)
     assert "email='maya@dorm.pt'" in repr(row)
 
-    create_dto = pg.Create.of(Credential, email="maya@dorm.pt", api_token="sk-create-secret")
+    create_dto = pg.Create(Credential, email="maya@dorm.pt", api_token="sk-create-secret")
     assert "sk-create-secret" not in repr(create_dto)
     assert "api_token='<redacted>'" in repr(create_dto)
 
-    patch_dto = pg.Patch.of(Credential).set(Credential.api_token, "sk-patch-secret")
+    patch_dto = pg.Patch(Credential).set(Credential.api_token, "sk-patch-secret")
     assert "sk-patch-secret" not in repr(patch_dto)
     assert "api_token='<redacted>'" in repr(patch_dto)
 

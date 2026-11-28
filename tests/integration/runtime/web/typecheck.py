@@ -5,12 +5,12 @@ from tests.integration.runtime.web.schema import Invoice
 
 
 def check_dto_static_types() -> None:
-    create_dto: pg.Create[Invoice] = pg.Create.of(Invoice, code="INV-1", amount=Decimal("10.00"))
+    create_dto: pg.Create[Invoice] = pg.Create(Invoice, code="INV-1", amount=Decimal("10.00"))
     model: Invoice = create_dto.to_model()
     ins_stmt: pg.Returning[Invoice] = pg.insert(Invoice).values(create_dto).returning(Invoice)
 
     patch: pg.Patch[Invoice] = (
-        pg.Patch.of(Invoice)
+        pg.Patch(Invoice)
         .set(Invoice.amount, Decimal("20.00"))
         .set(Invoice.discount, 0)
         .set(Invoice.note, None)

@@ -207,7 +207,7 @@ def _decl_disc_table(ann: Any, target: Any) -> None:
 
 _RAW_STR_COL: Any = "kind"
 _GOOD_STI_ANY: Any = GoodSti
-_PATCH_PLAIN_ANY: Any = pg.Patch.of(Plain)
+_PATCH_PLAIN_ANY: Any = pg.Patch(Plain)
 
 
 @pytest.mark.parametrize(
@@ -421,43 +421,43 @@ def test_abstract_mixin_diamond_and_private_fields() -> None:
             id="empty-alias",
         ),
         pytest.param(
-            lambda: pg.Create.of(AbsMixin, tag="x"),
+            lambda: pg.Create(AbsMixin, tag="x"),
             TypeError,
             "abstract mixin",
             id="create-abstract",
         ),
         pytest.param(
-            lambda: pg.Patch.of(AbsMixin),
+            lambda: pg.Patch(AbsMixin),
             TypeError,
             "abstract mixin",
             id="patch-abstract",
         ),
         pytest.param(
-            lambda: pg.Create.of(Plain, plain_id=1, label="hi").nonexistent_field,
+            lambda: pg.Create(Plain, plain_id=1, label="hi").nonexistent_field,
             AttributeError,
             "nonexistent_field",
             id="create-bad-getattr",
         ),
         pytest.param(
-            lambda: pg.Create.of(Plain, plain_id=1, label="hi", bogus=1),
+            lambda: pg.Create(Plain, plain_id=1, label="hi", bogus=1),
             AttributeError,
             "bogus",
             id="create-unknown-kwarg",
         ),
         pytest.param(
-            lambda: pg.Create.of(Plain, plain_id=1, label=None),
+            lambda: pg.Create(Plain, plain_id=1, label=None),
             TypeError,
             "NOT NULL",
             id="create-null-for-not-null",
         ),
         pytest.param(
-            lambda: pg.Create.of(Plain, plain_id=1).to_model(),
+            lambda: pg.Create(Plain, plain_id=1).to_model(),
             TypeError,
             "missing required",
             id="create-missing-required",
         ),
         pytest.param(
-            lambda: pg.Patch.of(Plain).nonexistent_field,
+            lambda: pg.Patch(Plain).nonexistent_field,
             AttributeError,
             "nonexistent_field",
             id="patch-bad-getattr",
@@ -469,7 +469,7 @@ def test_abstract_mixin_diamond_and_private_fields() -> None:
             id="patch-unknown-kwarg",
         ),
         pytest.param(
-            lambda: pg.Patch.of(Plain).set(GoodSti.amount, 1),
+            lambda: pg.Patch(Plain).set(GoodSti.amount, 1),
             TypeError,
             "does not belong to",
             id="patch-wrong-table-col",
@@ -506,10 +506,10 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
         uuid_pk_model_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7(client_generated=True))
         title: pg.Col[str] = pg.col()
 
-    assert "uuid_pk_model_id" not in pg.Create.of(UuidPkModel, title="ok").to_dict()
+    assert "uuid_pk_model_id" not in pg.Create(UuidPkModel, title="ok").to_dict()
     assert pg.Patch(Plain, label=pg.UNSET).dirty_mask == 0
     assert pg.Patch(UuidSti, note="ok").to_values() == {"note": "ok"}
-    assert "note" in pg.Create.of(UuidVarA, note="hi").to_dict()
+    assert "note" in pg.Create(UuidVarA, note="hi").to_dict()
 
     inst_sti = TypeAdapter(UuidSti).validate_python(
         {
@@ -552,7 +552,7 @@ def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
             amount: pg.Col[str] = pg.col()
 
     # Same type redeclaration on another STI variant is allowed & updates DTO cache (O12)
-    before_create = pg.Create.of(UnitFee, good_type_id=Kind.A, amount=10).to_dict()
+    before_create = pg.Create(UnitFee, good_type_id=Kind.A, amount=10).to_dict()
     assert before_create["amount"] == 10
 
     class BonusFee(UnitFee, variant=Kind.B):
@@ -560,7 +560,7 @@ def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
         bonus_code: pg.Col[str | None] = pg.col()
 
     assert BonusFee is not None
-    after_create = pg.Create.of(UnitFee, good_type_id=Kind.B, amount=10, bonus_code="VIP").to_dict()
+    after_create = pg.Create(UnitFee, good_type_id=Kind.B, amount=10, bonus_code="VIP").to_dict()
     assert after_create["bonus_code"] == "VIP"
     assert pg.Patch(UnitFee, bonus_code="X").to_values() == {"bonus_code": "X"}
 
