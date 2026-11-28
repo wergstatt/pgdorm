@@ -10,3 +10,4 @@ homepage.workspace = true
 [dependencies]
 itoa.workspace = true
 pgdorm-ir.workspace = true
+siphasher.workspace = true

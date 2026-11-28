@@ -14,6 +14,7 @@ crate-type = ["cdylib"]
 [dependencies]
 arrow-array.workspace = true
 arrow-schema.workspace = true
+parking_lot.workspace = true
 pgdorm-compiler.workspace = true
 pgdorm-ir.workspace = true
 pgdorm-wire.workspace = true
