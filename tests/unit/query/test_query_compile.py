@@ -613,7 +613,7 @@ def test_typed_window_frame_and_operator_precedence() -> None:
         pg.sum(Parent.parent_id)
         .over(
             order_by=[Parent.parent_id.asc()],
-            frame=pg.rows_between((2, "preceding"), (1, "following"), exclude="ties"),
+            frame=pg.rows_between((2, "preceding"), (1, "following")),
         )
         .alias("s1"),
         pg.sum(Parent.parent_id)
@@ -625,14 +625,14 @@ def test_typed_window_frame_and_operator_precedence() -> None:
         pg.sum(Parent.parent_id)
         .over(
             order_by=[Parent.parent_id.asc()],
-            frame=pg.groups_between("current_row", "unbounded_following", exclude="no_others"),
+            frame=pg.groups_between("current_row", "unbounded_following"),
         )
         .alias("s3"),
     )
     compiled = pg.compile(q)
-    assert "ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING EXCLUDE TIES" in compiled.sql
+    assert "ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING" in compiled.sql
     assert "RANGE UNBOUNDED PRECEDING" in compiled.sql
-    assert "GROUPS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING EXCLUDE NO OTHERS" in compiled.sql
+    assert "GROUPS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING" in compiled.sql
 
     # Raw string frame is rejected as a SQL-injection vector
     raw_frame: Any = "ROWS UNBOUNDED PRECEDING) --"

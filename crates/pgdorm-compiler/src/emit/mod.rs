@@ -138,33 +138,6 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
                     }
                     w.push_str(")");
                 }
-                GroupByItem::Cube(exprs) => {
-                    w.push_str("CUBE (");
-                    for (j, e) in exprs.iter().enumerate() {
-                        if j > 0 {
-                            w.push_str(", ");
-                        }
-                        w.write_expr(e, 0, qualify);
-                    }
-                    w.push_str(")");
-                }
-                GroupByItem::GroupingSets(sets) => {
-                    w.push_str("GROUPING SETS (");
-                    for (j, set) in sets.iter().enumerate() {
-                        if j > 0 {
-                            w.push_str(", ");
-                        }
-                        w.push_str("(");
-                        for (k, e) in set.iter().enumerate() {
-                            if k > 0 {
-                                w.push_str(", ");
-                            }
-                            w.write_expr(e, 0, qualify);
-                        }
-                        w.push_str(")");
-                    }
-                    w.push_str(")");
-                }
             }
         }
     }

@@ -163,17 +163,6 @@ impl PyCompiledQuery {
                     let exprs = sets.into_iter().flatten().map(|e| e.inner).collect();
                     group_items.push(GroupByItem::Rollup(exprs));
                 }
-                "cube" => {
-                    let exprs = sets.into_iter().flatten().map(|e| e.inner).collect();
-                    group_items.push(GroupByItem::Cube(exprs));
-                }
-                "grouping_sets" => {
-                    let gsets = sets
-                        .into_iter()
-                        .map(|s| s.into_iter().map(|e| e.inner).collect())
-                        .collect();
-                    group_items.push(GroupByItem::GroupingSets(gsets));
-                }
                 other => {
                     return Err(PyValueError::new_err(format!(
                         "unknown group_by kind: {other}"

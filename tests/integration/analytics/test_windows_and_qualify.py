@@ -1,9 +1,7 @@
 from decimal import Decimal
 
-import pytest
-
 import pgdorm as pg
-from tests.test_support.dorm import Charge, Guest
+from tests.test_support.dorm import Charge
 from tests.test_support.factories import DormSeededEnv
 
 
@@ -40,7 +38,7 @@ async def test_window_frames_and_qualify_top_n_per_booking(dorm_seeded: DormSeed
     ]
 
 
-async def test_rank_lag_lead_first_last_value_and_pg19_ignore_nulls_guard(
+async def test_rank_lag_lead_first_last_value(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     b1 = dorm_seeded.seed.bookings[0].booking_id
@@ -72,25 +70,3 @@ async def test_rank_lag_lead_first_last_value_and_pg19_ignore_nulls_guard(
         (Decimal("140.00"), 2, 2, Decimal("12.50"), Decimal("0.00"), Decimal("12.50")),
         (Decimal("12.50"), 1, 1, Decimal("0.00"), Decimal("140.00"), Decimal("12.50")),
     ]
-
-    # PG 19 `IGNORE NULLS` capability-gating
-    prev_phone = (
-        pg.lag(Guest.phone, ignore_nulls=True)
-        .over(order_by=[Guest.guest_id.asc()])
-        .alias("prev_phone")
-    )
-    q_pg19 = (
-        pg.select(Guest)
-        .columns(Guest.guest_id, prev_phone)
-        .order_by(Guest.guest_id.asc())
-        .tag("analytics.pg19_ignore_nulls")
-    )
-    compiled_19 = dorm_seeded.pool.compile(q_pg19)
-    assert compiled_19.requires_pg19 is True
-    assert "IGNORE NULLS" in compiled_19.sql
-    if not dorm_seeded.pool.is_pg19:
-        with pytest.raises(RuntimeError, match="PostgreSQL 19"):
-            await dorm_seeded.pool.all(q_pg19)
-    else:
-        rows_19 = await dorm_seeded.pool.all(q_pg19)
-        assert len(rows_19) == 6

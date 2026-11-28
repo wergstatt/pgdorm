@@ -353,7 +353,6 @@ impl SqlWriter {
                 args,
                 distinct,
                 filter,
-                null_treatment,
                 over,
             } => {
                 debug_assert!(
@@ -372,11 +371,6 @@ impl SqlWriter {
                     self.write_expr(arg, 0, qualify_tables);
                 }
                 self.sql.push(')');
-                if let Some(nt) = null_treatment {
-                    self.requires_pg19 = true;
-                    self.sql.push(' ');
-                    self.sql.push_str(nt.as_sql());
-                }
                 if let Some(pred) = filter {
                     self.sql.push_str(" FILTER (WHERE ");
                     self.write_expr(pred, 0, qualify_tables);
@@ -457,10 +451,6 @@ impl SqlWriter {
         } else {
             self.sql.push(' ');
             self.write_frame_bound(frame.start);
-        }
-        if let Some(ex) = frame.exclude {
-            self.sql.push(' ');
-            self.sql.push_str(ex.as_sql());
         }
     }
 

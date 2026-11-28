@@ -1,9 +1,9 @@
 use pgdorm_compiler::{
     compile_explain, compile_lateral_jsonb, compile_select, compile_set_op, compile_with_ctes,
     validate_func_name, BinOp, CteCycle, CteDef, CteMaterialized, CteSearch, Expr, FrameBound,
-    FrameExclude, FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind, LateralJsonbStmt,
-    LockMode, NullTreatment, OrderBy, QueryAst, RowLock, RowLockWait, SearchOrder, SelectColumn,
-    SelectItem, SelectStmt, SetOpKind, SetOpStmt, WindowFrame, WindowSpec, WithStmt,
+    FrameUnits, GroupByItem, JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode,
+    OrderBy, QueryAst, RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt,
+    SetOpKind, SetOpStmt, WindowFrame, WindowSpec, WithStmt,
 };
 use pgdorm_ir::{PgType, Value};
 
@@ -138,13 +138,12 @@ fn golden_select_joins_predicates_and_row_locks() {
 }
 
 #[test]
-fn golden_select_rollup_windows_qualify_and_pg19_ignore_nulls() {
+fn golden_select_rollup_windows_and_qualify() {
     let win = Expr::Func {
         name: "LAG".into(),
         args: vec![col(Some("charge"), "amount")],
         distinct: false,
         filter: None,
-        null_treatment: Some(NullTreatment::IgnoreNulls),
         over: Some(WindowSpec {
             partition_by: vec![col(Some("charge"), "booking_id")],
             order_by: vec![OrderBy {
@@ -157,7 +156,6 @@ fn golden_select_rollup_windows_qualify_and_pg19_ignore_nulls() {
                 units: FrameUnits::Rows,
                 start: FrameBound::UnboundedPreceding,
                 end: Some(FrameBound::CurrentRow),
-                exclude: Some(FrameExclude::Ties),
             }),
         }),
     };
@@ -170,7 +168,6 @@ fn golden_select_rollup_windows_qualify_and_pg19_ignore_nulls() {
             expected: true,
             negated: false,
         })),
-        null_treatment: None,
         over: None,
     };
 
@@ -195,18 +192,13 @@ fn golden_select_rollup_windows_qualify_and_pg19_ignore_nulls() {
         ],
         joins: vec![],
         filter: None,
-        group_by: vec![
-            GroupByItem::Rollup(vec![col(Some("charge"), "booking_id")]),
-            GroupByItem::Cube(vec![col(Some("charge"), "kind")]),
-            GroupByItem::GroupingSets(vec![vec![col(Some("charge"), "booking_id")], vec![]]),
-        ],
+        group_by: vec![GroupByItem::Rollup(vec![col(Some("charge"), "booking_id")])],
         having: Some(Expr::Binary {
             left: Box::new(Expr::Func {
                 name: "COUNT".into(),
                 args: vec![Expr::Star],
                 distinct: false,
                 filter: None,
-                null_treatment: None,
                 over: None,
             }),
             op: BinOp::Ge,
@@ -230,16 +222,14 @@ fn golden_select_rollup_windows_qualify_and_pg19_ignore_nulls() {
     };
 
     let compiled = compile_select(&stmt);
-    assert!(compiled.requires_pg19);
+    assert!(!compiled.requires_pg19);
     assert!(compiled.sql.starts_with("SELECT *\nFROM (\nSELECT "));
     assert!(compiled.sql.contains("FILTER (WHERE \"paid\" IS TRUE)"));
-    assert!(compiled.sql.contains("IGNORE NULLS OVER (PARTITION BY"));
+    assert!(compiled.sql.contains("OVER (PARTITION BY"));
     assert!(compiled
         .sql
-        .contains("ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE TIES"));
-    assert!(compiled.sql.contains(
-        "GROUP BY ROLLUP (\"booking_id\"), CUBE (\"kind\"), GROUPING SETS ((\"booking_id\"), ())"
-    ));
+        .contains("ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"));
+    assert!(compiled.sql.contains("GROUP BY ROLLUP (\"booking_id\")"));
     assert!(compiled.sql.ends_with("\nWHERE \"prev_amt\" > $2"));
 }
 

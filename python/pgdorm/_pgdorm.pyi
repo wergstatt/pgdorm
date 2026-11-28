@@ -318,11 +318,9 @@ class RustExpr:
         args: list[RustExpr],
         distinct: bool = False,
         filter: RustExpr | None = None,
-        null_treatment: str | None = None,
         partition_by: list[RustExpr] | None = None,
         order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None, str | None]
-        | None = None,
+        frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None = None,
     ) -> RustExpr: ...
 
 class RustCompiledDdl:
