@@ -172,7 +172,21 @@ def make_func_expr(
     return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ParamRef:
+    """Named parameter placeholder for compile-once / bind-many prepared queries (E7)."""
+
+    name: str
+    pg_type: str | None = None
+
+
 def _to_rust_arg(item: Any) -> RustExpr:
+    if isinstance(item, ParamRef):
+        if item.pg_type is None:
+            raise TypeError(
+                f"pg.param({item.name!r}) requires an explicit Python or PG type in this position"
+            )
+        return RustExpr.param_slot(item.name, item.pg_type)
     if isinstance(item, Expr):
         return item._rust
     if hasattr(item, "_rust_col"):

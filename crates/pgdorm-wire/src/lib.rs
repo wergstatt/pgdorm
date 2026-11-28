@@ -11,6 +11,7 @@ pub mod listen;
 pub mod observer;
 pub mod pool;
 pub mod row;
+pub mod stream;
 pub mod transport;
 pub mod tx;
 
@@ -26,4 +27,5 @@ pub use observer::{
 };
 pub use pool::{AfterConnectHook, PgPool};
 pub use row::{ColumnMeta, PgRow, QueryResult};
+pub use stream::{PgRowStream, PgStreamState};
 pub use tx::{IsolationLevel, PgTx, TxOptions};

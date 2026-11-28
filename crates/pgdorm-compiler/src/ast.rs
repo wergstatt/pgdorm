@@ -221,6 +221,11 @@ pub enum Expr {
         value: Value,
         pg_type: PgType,
     },
+    /// Named placeholder for compile-once / bind-many prepared queries (E7).
+    ParamSlot {
+        name: String,
+        pg_type: PgType,
+    },
     Binary {
         left: Box<Expr>,
         op: BinOp,
@@ -231,6 +236,12 @@ pub enum Expr {
         expr: Box<Expr>,
         elem_type: PgType,
         values: Vec<Value>,
+    },
+    /// Named placeholder variant of `EqAny` for prepared queries (`expr = ANY($N::T[])`).
+    EqAnySlot {
+        expr: Box<Expr>,
+        name: String,
+        elem_type: PgType,
     },
     /// PostgreSQL-native `expr <> ALL($N::T[])` (O(1) `pg_stat_statements` cardinality!).
     NeAll {

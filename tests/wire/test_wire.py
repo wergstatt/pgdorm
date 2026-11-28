@@ -524,3 +524,121 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         await pg.Pool.connect(
             f"{pg_info.dsn}?sslmode=require", max_size=1, pool_mode=pg_info.pool_mode
         )
+
+
+async def test_incremental_streaming_and_prepared_queries(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    await pg_db.create_all(Account)
+    await pg_db.execute(
+        pg.insert_many(
+            Account,
+            [Account(code=f"ACC-{i:02d}", balance=i * 10) for i in range(1, 11)],
+        )
+    )
+
+    # 1. E6: pool.stream(stmt, batch_size=3) yields incremental hydrated batches in 1 RTT
+    async with pg_db.trace() as tr_stream:
+        batches = [
+            batch
+            async for batch in pg_db.stream(
+                pg.select(Account).order_by(Account.balance.asc()), batch_size=3
+            )
+        ]
+    assert [len(b) for b in batches] == [3, 3, 3, 1]
+    assert [a.code for b in batches for a in b] == [f"ACC-{i:02d}" for i in range(1, 11)]
+    assert tr_stream.rtts == 1
+
+    # Closing an unopened stream (Pool and ReadPool) is a clean no-op
+    unopened = pg_db.stream(pg.select(Account), batch_size=2)
+    await unopened.aclose()
+    unopened_ro = pg_db.read_only().stream(pg.select(Account), batch_size=2)
+    await unopened_ro.aclose()
+
+    # Early break on Pool.stream cleanly closes/discards without poisoning a max_size=1 pool
+    small_pool = await pg.Pool.connect(
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
+    )
+    try:
+        seen_early: list[Account] = []
+        async for batch in small_pool.stream(
+            pg.select(Account).order_by(Account.balance.asc()), batch_size=2
+        ):
+            seen_early.extend(batch)
+            break
+        assert len(seen_early) == 2
+        assert await small_pool.all(pg.select_expr(pg.lit(77))) == [(77,)]
+    finally:
+        await small_pool.close()
+
+    # ReadPool.stream runs under BEGIN READ ONLY
+    ro_batches = [
+        batch
+        async for batch in pg_db.read_only().stream(
+            pg.select(Account).order_by(Account.balance.asc()), batch_size=4
+        )
+    ]
+    assert [len(b) for b in ro_batches] == [4, 4, 2]
+
+    # Transaction.stream supports full exhaustion AND early break while keeping tx healthy
+    async with pg_db.transaction() as tx:
+        tx_batches = [
+            batch
+            async for batch in tx.stream(
+                pg.select(Account).order_by(Account.balance.asc()), batch_size=5
+            )
+        ]
+        assert [len(b) for b in tx_batches] == [5, 5]
+
+        async for batch in tx.stream(
+            pg.select(Account).order_by(Account.balance.asc()), batch_size=2
+        ):
+            assert len(batch) == 2
+            break
+        # Transaction remains synced & usable after early break
+        assert await tx.all(pg.select_expr(pg.lit(88))) == [(88,)]
+
+    # 2. E7: compile-once / bind-many with lambda factory AND explicit pg.param(...)
+    by_code = pg.prepare(lambda code: pg.select(Account).where(Account.code == code))
+    assert by_code.param_names == ("code",)
+    assert "$1" in by_code.sql
+
+    acc1 = await pg_db.one(by_code.bind("ACC-01"))
+    acc5 = await pg_db.one(by_code.bind(code="ACC-05"))
+    assert acc1.balance == 10 and acc5.balance == 50
+
+    # Explicit pg.param with type + in_any + func + pipeline + compile()
+    min_bal = pg.param("min_bal", int)
+    codes = pg.param("codes")
+    filtered = pg.prepare(
+        pg.select(Account)
+        .where((Account.balance >= min_bal) & Account.code.in_any(codes))
+        .order_by(Account.balance.asc())
+    )
+    assert filtered.param_names == ("min_bal", "codes")
+    rows = await pg_db.all(filtered.bind(min_bal=30, codes=["ACC-02", "ACC-04", "ACC-06"]))
+    assert [r.code for r in rows] == ["ACC-04", "ACC-06"]
+
+    # pg.param inside pg.func(...) + pg.compile(bound) + pipeline
+    fn_q = pg.prepare(pg.select_expr(pg.func("upper", pg.param("s", str))))
+    assert pg.compile(fn_q.bind("ok")).param_types == ("TEXT",)
+    async with pg_db.pipeline() as p:
+        h = p.add(fn_q.bind("hello"))
+    assert h.one() == ("HELLO",)
+
+    # Guardrails for E7
+    with pytest.raises(ValueError, match="non-empty"):
+        pg.param("  ")
+    with pytest.raises(TypeError, match="explicit Python or PG type"):
+        pg.select_expr(pg.func("upper", pg.param("untyped")))
+    with pytest.raises(TypeError, match="\\*args or \\*\\*kwargs"):
+        pg.prepare(lambda *xs: pg.select(Account))
+    with pytest.raises(TypeError, match="at most 1 positional"):
+        by_code.bind("ACC-01", "extra")
+    with pytest.raises(TypeError, match="multiple values"):
+        by_code.bind("ACC-01", code="ACC-02")
+    with pytest.raises(ValueError, match="missing bind parameter"):
+        pg.compile(by_code.bind())
+    with pytest.raises(ValueError, match="unexpected bind parameter"):
+        pg.compile(by_code.bind(code="ACC-01", bogus=1))

@@ -3,6 +3,7 @@ from typing import Any, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
 from pgdorm.query import (
+    BoundQuery,
     Delete,
     Insert,
     InsertMany,
@@ -67,7 +68,7 @@ class Pipeline:
         self._waves: list[Callable[[Pipeline], None]] = []
 
     @overload
-    def add[RetT](self, stmt: Select[RetT]) -> PipeHandle[RetT]: ...
+    def add[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> PipeHandle[RetT]: ...
 
     @overload
     def add[RetT](

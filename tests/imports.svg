@@ -33,7 +33,7 @@
   <rect class="panel" x="24" y="24" width="972" height="572" rx="10"/>
   <path class="panel-hdr" d="M 34 24 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="41" dominant-baseline="central">python/pgdorm — Layered Subpackages (facade-only · 0 cycles)</text>
-  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">4 subpackages · 11 layer edges · 39 modules</text>
+  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">4 subpackages · 11 layer edges · 40 modules</text>
   <path class="edge" d="M 190 134 L 160 134" marker-end="url(#arr)"/>
   <path class="edge" d="M 376 120 C 376 84, 114 84, 114 120" marker-end="url(#arr)"/>
   <path class="edge" d="M 324 134 L 294 134" marker-end="url(#arr)"/>
@@ -106,27 +106,32 @@
   <rect class="tcard" x="279" y="214" width="221" height="362" rx="7"/>
   <path class="tcard-hdr" d="M 286 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="289" y="228" dominant-baseline="central">pgdorm.query/</text>
-  <text class="tcard-sub" x="490" y="228" text-anchor="end" dominant-baseline="central">6 files · 8 edges</text>
-  <path class="edge-local" d="M 389 360 C 389 368, 341 368, 341 376" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 389 360 C 389 368, 437 368, 437 376" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 432 348 C 484 348, 484 468, 480 468" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 432 348 C 484 348, 484 428, 432 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 341 400 C 341 408, 389 408, 389 416" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 437 400 C 437 408, 389 408, 389 416" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 389 440 C 389 448, 341 448, 341 456" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 389 440 C 389 448, 437 448, 437 456" marker-end="url(#arr)"/>
-  <rect class="mod-node" x="298" y="456" width="86" height="24" rx="5"/>
-  <text class="mod-lbl" x="341" y="468" text-anchor="middle" dominant-baseline="central">_agg</text>
-  <rect class="mod-node" x="346" y="336" width="86" height="24" rx="5"/>
-  <text class="mod-lbl" x="389" y="348" text-anchor="middle" dominant-baseline="central">_compile</text>
-  <rect class="mod-node" x="298" y="376" width="86" height="24" rx="5"/>
-  <text class="mod-lbl" x="341" y="388" text-anchor="middle" dominant-baseline="central">_compose</text>
-  <rect class="mod-node" x="394" y="376" width="86" height="24" rx="5"/>
-  <text class="mod-lbl" x="437" y="388" text-anchor="middle" dominant-baseline="central">_cti</text>
-  <rect class="mod-node" x="394" y="456" width="86" height="24" rx="5"/>
-  <text class="mod-lbl" x="437" y="468" text-anchor="middle" dominant-baseline="central">_joins</text>
-  <rect class="mod-node" x="346" y="416" width="86" height="24" rx="5"/>
-  <text class="mod-lbl" x="389" y="428" text-anchor="middle" dominant-baseline="central">_statements</text>
+  <text class="tcard-sub" x="490" y="228" text-anchor="end" dominant-baseline="central">7 files · 11 edges</text>
+  <path class="edge-local" d="M 389 380 C 389 388, 341 388, 341 396" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 389 380 C 389 388, 437 388, 437 396" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 432 368 C 484 368, 484 488, 480 488" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 432 368 C 484 368, 484 448, 432 448" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 341 420 C 341 428, 389 428, 389 436" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 437 420 C 437 428, 389 428, 389 436" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 389 340 C 389 348, 389 348, 389 356" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 346 328 C 287 328, 287 408, 298 408" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 432 328 C 492 328, 492 448, 432 448" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 389 460 C 389 468, 341 468, 341 476" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 389 460 C 389 468, 437 468, 437 476" marker-end="url(#arr)"/>
+  <rect class="mod-node" x="298" y="476" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="341" y="488" text-anchor="middle" dominant-baseline="central">_agg</text>
+  <rect class="mod-node" x="346" y="356" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="389" y="368" text-anchor="middle" dominant-baseline="central">_compile</text>
+  <rect class="mod-node" x="298" y="396" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="341" y="408" text-anchor="middle" dominant-baseline="central">_compose</text>
+  <rect class="mod-node" x="394" y="396" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="437" y="408" text-anchor="middle" dominant-baseline="central">_cti</text>
+  <rect class="mod-node" x="394" y="476" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="437" y="488" text-anchor="middle" dominant-baseline="central">_joins</text>
+  <rect class="mod-node" x="346" y="316" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="389" y="328" text-anchor="middle" dominant-baseline="central">_prepare</text>
+  <rect class="mod-node" x="346" y="436" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="389" y="448" text-anchor="middle" dominant-baseline="central">_statements</text>
   <rect class="tcard" x="518" y="214" width="221" height="362" rx="7"/>
   <path class="tcard-hdr" d="M 525 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="528" y="228" dominant-baseline="central">pgdorm.runtime/</text>

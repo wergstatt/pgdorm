@@ -63,6 +63,7 @@ pub(crate) fn control_query(sql: String) -> CompiledQuery {
         shape_hash: 0,
         param_types: Vec::new(),
         params: Vec::new(),
+        param_slots: Vec::new(),
         is_safe_to_cache_prepared: false,
         requires_pg19: false,
         temp_init_key: None,
@@ -78,6 +79,7 @@ pub(crate) fn set_local_statement_timeout_query(ms: u64) -> CompiledQuery {
         shape_hash: 0x5E7_71AE_0070_0001,
         param_types: vec![PgType::Text],
         params: vec![Value::Text(format!("{ms}ms"))],
+        param_slots: Vec::new(),
         is_safe_to_cache_prepared: true,
         requires_pg19: false,
         temp_init_key: None,
@@ -97,6 +99,8 @@ pub struct PgTx {
     savepoint_counter: usize,
     /// Temp table init keys created inside this tx; committed to `PgConn` only on `COMMIT`.
     pending_temp_inits: HashSet<String>,
+    /// Active incremental stream (`E6`) on this tx; auto-drained before any subsequent command.
+    pub(crate) active_stream: Option<(Box<crate::stream::PgStreamState>, FlushHooks)>,
 }
 
 impl PgTx {
@@ -109,10 +113,11 @@ impl PgTx {
             finished: false,
             savepoint_counter: 0,
             pending_temp_inits: HashSet::new(),
+            active_stream: None,
         }
     }
 
-    fn take_hooks(&mut self) -> FlushHooks {
+    pub(crate) fn take_hooks(&mut self) -> FlushHooks {
         let h = self.hooks.clone();
         self.hooks.pool_wait_us = 0;
         h
@@ -139,6 +144,7 @@ impl PgTx {
                 shape_hash: 0x5E7_C0AF_1600_0001,
                 param_types: vec![PgType::Text, PgType::Text],
                 params: vec![Value::Text(k.clone()), Value::Text(v.clone())],
+                param_slots: Vec::new(),
                 is_safe_to_cache_prepared: true,
                 requires_pg19: false,
                 temp_init_key: None,
@@ -150,7 +156,7 @@ impl PgTx {
         preamble
     }
 
-    async fn ensure_started(&mut self) -> Result<(), WireError> {
+    pub(crate) async fn ensure_started(&mut self) -> Result<(), WireError> {
         if self.started {
             return Ok(());
         }
@@ -162,7 +168,7 @@ impl PgTx {
         Ok(())
     }
 
-    fn conn_mut(&mut self) -> Result<&mut crate::conn::PgConn, WireError> {
+    pub(crate) fn conn_mut(&mut self) -> Result<&mut crate::conn::PgConn, WireError> {
         self.conn
             .as_mut()
             .and_then(|c| c.conn_mut())
@@ -180,6 +186,7 @@ impl PgTx {
         queries: &[CompiledQuery],
         commit: bool,
     ) -> Result<Vec<QueryResult>, WireError> {
+        self.drain_active_stream().await?;
         if queries.is_empty() && !commit {
             return Ok(Vec::new());
         }
@@ -367,6 +374,7 @@ impl PgTx {
     }
 
     pub async fn commit(&mut self) -> Result<(), WireError> {
+        self.drain_active_stream().await?;
         if self.finished {
             return Ok(());
         }
@@ -386,6 +394,7 @@ impl PgTx {
     }
 
     pub async fn rollback(&mut self) -> Result<(), WireError> {
+        self.drain_active_stream().await?;
         if self.finished {
             return Ok(());
         }
