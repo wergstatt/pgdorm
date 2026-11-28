@@ -16,8 +16,8 @@ repos:
         types: [python]
 
       - id: ty-check
-        name: ty typecheck
-        entry: uv run --no-sync ty check python tests examples tools
+        name: ty typecheck (strict unused-ignore-comment)
+        entry: uv run --no-sync ty check --error unused-ignore-comment python tests examples tools
         language: system
         pass_filenames: false
         types: [python]
@@ -42,6 +42,7 @@ repos:
         language: system
         pass_filenames: false
         files: ^(docs/|tools/docsgen/|mkdocs\.yml)
+
       - id: cargo-fmt
         name: cargo fmt --check
         entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo fmt --all -- --check'
@@ -57,7 +58,7 @@ repos:
         types: [rust]
 
       - id: cargo-test
-        name: cargo test (Rust unit tests)
+        name: cargo test (Rust unit, golden & TCP fault tests)
         entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --workspace --exclude pgdorm-py'
         language: system
         pass_filenames: false
@@ -70,9 +71,23 @@ repos:
         pass_filenames: false
         types: [rust]
 
-      - id: pytest
-        name: pytest (PostgreSQL 18 integration tests + 100% coverage)
-        entry: uv run --no-sync pytest --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100
+      - id: pytest-unit
+        name: pytest unit (0 Docker, 100% pure-layer branch coverage)
+        entry: uv run --no-sync pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: pytest-core
+        name: pytest core (PG 18 integration + architecture + typing, 100% branch coverage)
+        entry: uv run --no-sync pytest -n 4 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: pytest-docs
+        name: pytest docs (live Elephant Dormitory examples & docsgen)
+        entry: uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0
         language: system
         pass_filenames: false
         always_run: true
