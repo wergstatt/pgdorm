@@ -30,7 +30,7 @@ async def test_crud_convenience_verbs_live(pg_db: TestDB) -> None:
     assert first.qty == 3
 
     # 2. db.insert(Create[T]) -> hydrated model in 1 RTT
-    create_dto = pg.Create.of(CrudItem, name="gadget", qty=5)
+    create_dto = pg.Create(CrudItem, name="gadget", qty=5)
     second = await pg_db.insert(create_dto)
     assert_type(second, CrudItem)
     assert second.name == "gadget"

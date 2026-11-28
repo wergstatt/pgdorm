@@ -133,10 +133,6 @@ class Create[T: Table = Table]:
         return inst
 
     @classmethod
-    def of[M: Table](cls, target: type[M], **values: PgValue) -> Create[M]:
-        return Create(target, **values)
-
-    @classmethod
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
@@ -239,10 +235,6 @@ class Patch[T: Table = Table]:
         object.__setattr__(inst, "_values", values)
         object.__setattr__(inst, "_dirty_mask", mask)
         return inst
-
-    @classmethod
-    def of[M: Table](cls, target: type[M]) -> Patch[M]:
-        return Patch(target)
 
     @classmethod
     def __get_pydantic_core_schema__(

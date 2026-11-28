@@ -36,7 +36,7 @@ async def check_compile_fail_guardrails(
     await read_tx.all(pg.insert(Guest).values(g_row))  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
     # 8. Mismatched column value type in Patch.set(...)
-    _bad_patch = pg.Patch.of(Guest).set(Guest.first_name, 42)  # type: ignore[misc]  # ty: ignore[no-matching-overload]
+    _bad_patch = pg.Patch(Guest).set(Guest.first_name, 42)  # type: ignore[misc]  # ty: ignore[no-matching-overload]
 
     # 9. Non-boolean expression passed to Select.where(...)
     _bad_where = pg.select(Guest).where(Guest.guest_id)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]

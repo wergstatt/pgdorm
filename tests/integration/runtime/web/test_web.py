@@ -269,7 +269,7 @@ async def test_fastapi_pydantic_protocol_end_to_end(
 
 def test_pure_python_patch_and_create_dto_invariants() -> None:
     # Fluent Col[V]-typed Patch builder (works with zero Pydantic installed)
-    p0 = pg.Patch.of(Invoice)
+    p0 = pg.Patch(Invoice)
     assert not p0
     assert p0.dirty_mask == 0
     assert p0.get(Invoice.amount) is pg.UNSET
@@ -302,7 +302,7 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
         pg.Patch(Invoice, amount=None)
 
     # Create[T] excludes identity, generated, and server_managed columns
-    c = pg.Create.of(Invoice, code="INV-LOCAL", amount=Decimal("10.00"))
+    c = pg.Create(Invoice, code="INV-LOCAL", amount=Decimal("10.00"))
     model = c.to_model()
     assert isinstance(model, Invoice)
     assert model.code == "INV-LOCAL"
@@ -312,7 +312,7 @@ def test_pure_python_patch_and_create_dto_invariants() -> None:
     assert c.code == "INV-LOCAL"
     assert c.note is pg.UNSET
     assert "Create[Invoice]" in repr(c)
-    assert c == pg.Create.of(Invoice, code="INV-LOCAL", amount=Decimal("10.00"))
+    assert c == pg.Create(Invoice, code="INV-LOCAL", amount=Decimal("10.00"))
     assert c != "not-a-create"
 
     assert p1.amount == Decimal("42.50")
@@ -384,7 +384,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     assert pay_ta.dump_python(card)["last4"] == "4242"
 
     # Create[CardPay] & Patch[CardPay] exclude the discriminator automatically
-    c_card = pg.Create.of(CardPay, amount=Decimal("10.00"), last4="1234")
+    c_card = pg.Create(CardPay, amount=Decimal("10.00"), last4="1234")
     assert "pay_kind_id" not in c_card.to_dict()
     p_card = pg.Patch(CardPay, last4="9999")
     assert p_card.dirty_fields() == ("last4",)
