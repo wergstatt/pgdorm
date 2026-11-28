@@ -68,6 +68,18 @@ impl PooledConn {
         self.conn.as_mut()
     }
 
+    fn conn_mut_checked(&mut self) -> Result<&mut PgConn, WireError> {
+        self.conn
+            .as_mut()
+            .ok_or_else(|| WireError::Protocol("pooled connection already discarded".into()))
+    }
+
+    fn discard_on_err<T>(&mut self, res: &Result<T, WireError>) {
+        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
+            self.discard();
+        }
+    }
+
     pub(crate) fn discard(&mut self) {
         if let Some(conn) = self.conn.take() {
             if conn.is_in_flight() {
@@ -369,23 +381,18 @@ impl PgPool {
     pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
         let mut guard = self.acquire().await?;
         let was_reused = guard.reused;
-        let conn = guard.conn.as_mut().unwrap();
+        let conn = guard.conn_mut_checked()?;
         let bytes_before = conn.bytes_read_counter;
         let res = conn.execute_simple(sql).await;
         if let Err(ref err) = res {
             let safe_retry =
                 was_reused && err.is_transport_closed() && conn.bytes_read_counter == bytes_before;
-            if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
-                guard.discard();
-            }
+            guard.discard_on_err(&res);
             if safe_retry {
                 drop(guard);
                 let mut fresh = self.acquire_fresh().await?;
-                let conn2 = fresh.conn.as_mut().unwrap();
-                let res2 = conn2.execute_simple(sql).await;
-                if matches!(res2, Err(WireError::Io(_) | WireError::Protocol(_))) {
-                    fresh.discard();
-                }
+                let res2 = fresh.conn_mut_checked()?.execute_simple(sql).await;
+                fresh.discard_on_err(&res2);
                 return res2;
             }
         }
@@ -398,7 +405,7 @@ impl PgPool {
         query: &CompiledQuery,
     ) -> Result<QueryResult, WireError> {
         let hooks = self.flush_hooks(guard.take_wait_us());
-        let conn = guard.conn.as_mut().unwrap();
+        let conn = guard.conn_mut_checked()?;
         let res = if let Some(ms) = query.statement_timeout_ms {
             let batch = [
                 control_query("BEGIN".to_string()),
@@ -419,9 +426,7 @@ impl PgPool {
         } else {
             conn.query_compiled(query, &hooks).await
         };
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
-        }
+        guard.discard_on_err(&res);
         res
     }
 
@@ -452,22 +457,20 @@ impl PgPool {
         let was_reused = guard.reused;
         let bytes_before = guard.conn.as_ref().map_or(0, |c| c.bytes_read_counter);
         let hooks = self.flush_hooks(guard.take_wait_us());
-        let conn = guard.conn.as_mut().unwrap();
+        let conn = guard.conn_mut_checked()?;
         let res = conn.query_pipeline(queries, &hooks).await;
         if let Err(ref err) = res {
             let no_reply = conn.bytes_read_counter == bytes_before;
-            if matches!(err, WireError::Io(_) | WireError::Protocol(_)) {
-                guard.discard();
-            }
+            guard.discard_on_err(&res);
             if was_reused && err.is_transport_closed() && no_reply {
                 drop(guard);
                 let mut fresh = self.acquire_fresh().await?;
                 let hooks2 = self.flush_hooks(fresh.take_wait_us());
-                let conn2 = fresh.conn.as_mut().unwrap();
-                let res2 = conn2.query_pipeline(queries, &hooks2).await;
-                if matches!(res2, Err(WireError::Io(_) | WireError::Protocol(_))) {
-                    fresh.discard();
-                }
+                let res2 = fresh
+                    .conn_mut_checked()?
+                    .query_pipeline(queries, &hooks2)
+                    .await;
+                fresh.discard_on_err(&res2);
                 return res2;
             }
         }
@@ -482,13 +485,11 @@ impl PgPool {
         buffers: bool,
     ) -> Result<String, WireError> {
         let mut guard = self.acquire().await?;
-        let conn = guard.conn.as_mut().unwrap();
-        let res = conn
+        let res = guard
+            .conn_mut_checked()?
             .explain_compiled(query, disable_seqscan, analyze, buffers)
             .await;
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
-        }
+        guard.discard_on_err(&res);
         res
     }
 
@@ -500,11 +501,11 @@ impl PgPool {
         batch_size: usize,
     ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
         let mut guard = self.acquire().await?;
-        let conn = guard.conn.as_mut().unwrap();
-        let res = conn.copy_to_arrow(copy_sql, columns, batch_size).await;
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
-        }
+        let res = guard
+            .conn_mut_checked()?
+            .copy_to_arrow(copy_sql, columns, batch_size)
+            .await;
+        guard.discard_on_err(&res);
         res
     }
 
@@ -518,13 +519,11 @@ impl PgPool {
         requires_pg19: bool,
     ) -> Result<u64, WireError> {
         let mut guard = self.acquire().await?;
-        let conn = guard.conn.as_mut().unwrap();
-        let res = conn
+        let res = guard
+            .conn_mut_checked()?
             .copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
             .await;
-        if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
-            guard.discard();
-        }
+        guard.discard_on_err(&res);
         res
     }
 

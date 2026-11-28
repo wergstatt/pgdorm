@@ -178,12 +178,30 @@ pub(super) fn encode_array(
     Ok(())
 }
 
+fn read_be_i32(bytes: &[u8], offset: usize, err: &'static str) -> Result<i32, WireError> {
+    let arr: [u8; 4] = bytes
+        .get(offset..offset + 4)
+        .ok_or_else(|| WireError::Codec(err.into()))?
+        .try_into()
+        .map_err(|_| WireError::Codec(err.into()))?;
+    Ok(i32::from_be_bytes(arr))
+}
+
+fn read_be_u32(bytes: &[u8], offset: usize, err: &'static str) -> Result<u32, WireError> {
+    let arr: [u8; 4] = bytes
+        .get(offset..offset + 4)
+        .ok_or_else(|| WireError::Codec(err.into()))?
+        .try_into()
+        .map_err(|_| WireError::Codec(err.into()))?;
+    Ok(u32::from_be_bytes(arr))
+}
+
 pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
     if bytes.len() < 12 {
         return Err(WireError::Codec("array header truncated".into()));
     }
-    let ndim = i32::from_be_bytes(bytes[0..4].try_into().unwrap());
-    let elem_oid = u32::from_be_bytes(bytes[8..12].try_into().unwrap());
+    let ndim = read_be_i32(bytes, 0, "array header truncated")?;
+    let elem_oid = read_be_u32(bytes, 8, "array header truncated")?;
     let elem_ty = PgType::from_oid(elem_oid)
         .ok_or_else(|| WireError::Codec(format!("unsupported array element OID {elem_oid}")))?;
 
@@ -198,14 +216,11 @@ pub(super) fn decode_array(bytes: &[u8]) -> Result<Value, WireError> {
     if bytes.len() < 20 {
         return Err(WireError::Codec("array dim header truncated".into()));
     }
-    let len = i32::from_be_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let len = read_be_i32(bytes, 12, "array dim header truncated")? as usize;
     let mut pos = 20;
     let mut items = Vec::with_capacity(len);
     for _ in 0..len {
-        if pos + 4 > bytes.len() {
-            return Err(WireError::Codec("array element length truncated".into()));
-        }
-        let elen = i32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap());
+        let elen = read_be_i32(bytes, pos, "array element length truncated")?;
         pos += 4;
         if elen < 0 {
             items.push(Value::Null);
@@ -275,10 +290,7 @@ pub(super) fn decode_range(bytes: &[u8], sub: RangeSubType) -> Result<Value, Wir
     let mut pos = 1usize;
     let elem_oid = sub.elem_oid();
     let lower = if (flags & RANGE_LB_INF) == 0 {
-        if pos + 4 > bytes.len() {
-            return Err(WireError::Codec("range lower len truncated".into()));
-        }
-        let len = i32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let len = read_be_i32(bytes, pos, "range lower len truncated")? as usize;
         pos += 4;
         if pos + len > bytes.len() {
             return Err(WireError::Codec("range lower value truncated".into()));
@@ -290,10 +302,7 @@ pub(super) fn decode_range(bytes: &[u8], sub: RangeSubType) -> Result<Value, Wir
         None
     };
     let upper = if (flags & RANGE_UB_INF) == 0 {
-        if pos + 4 > bytes.len() {
-            return Err(WireError::Codec("range upper len truncated".into()));
-        }
-        let len = i32::from_be_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
+        let len = read_be_i32(bytes, pos, "range upper len truncated")? as usize;
         pos += 4;
         if pos + len > bytes.len() {
             return Err(WireError::Codec("range upper value truncated".into()));

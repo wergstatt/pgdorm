@@ -1,4 +1,5 @@
 //! Deterministic PostgreSQL SQL compiler, AST, and `ShapeHash` cache keys.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 
 pub mod ast;
 pub mod compose;

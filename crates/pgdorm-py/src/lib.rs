@@ -1,4 +1,5 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 
 mod arrow;
 mod convert;

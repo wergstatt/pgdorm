@@ -79,7 +79,7 @@ impl PgConn {
             server_version_str: String::new(),
             tls_active,
             channel_binding_used: false,
-            stmt_cache: LruCache::new(NonZeroUsize::new(STMT_CACHE_CAPACITY).unwrap()),
+            stmt_cache: LruCache::new(NonZeroUsize::MIN.saturating_add(STMT_CACHE_CAPACITY - 1)),
             unnamed_pinned: HashSet::new(),
             next_stmt_id: 0,
             bytes_read_counter: 0,

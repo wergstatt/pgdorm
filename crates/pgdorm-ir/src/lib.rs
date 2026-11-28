@@ -1,4 +1,5 @@
 //! PostgreSQL 18+ Schema IR, PG-native type system, value representation, and capabilities.
+#![cfg_attr(test, allow(clippy::unwrap_used))]
 
 pub mod erd;
 pub mod ident;
