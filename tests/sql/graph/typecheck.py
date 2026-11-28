@@ -7,13 +7,18 @@ from tests.sql.graph.schema import OrgNode, Project
 async def _check_graph_types(pool: pg.Pool) -> None:
     c = pg.cte("roots", pg.select(OrgNode).where(OrgNode.parent_id.is_null()))
     assert_type(c, pg.Cte)
-    assert_type(c.col("name"), pg.Expr)
+    assert_type(c.col("name"), pg.Expr[pg.PgValue])
+    assert_type(c.col("name", str), pg.Expr[str])
 
     wq = pg.with_(c, query=pg.select(OrgNode))
-    assert_type(wq, pg.WithQuery)
+    assert_type(wq, pg.WithQuery[OrgNode])
+    wq_rows = await pool.all(wq)
+    assert_type(wq_rows, list[OrgNode])
 
     u = pg.union_all(pg.select(OrgNode), pg.select(OrgNode))
-    assert_type(u, pg.SetOp)
+    assert_type(u, pg.SetOp[OrgNode])
+    u_rows = await pool.all(u)
+    assert_type(u_rows, list[OrgNode])
 
     projects_rel = pg.SplitRelation(
         name="projects",

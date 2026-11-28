@@ -245,10 +245,22 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     ]
     assert [r[0] for r in await pg_db.all(pg.union(q_all, q_eng).except_(q_eng))] == ["Sales"]
 
-    # Non-recursive pg.cte() + pg.with_(..., query=SetOp)
+    # Non-recursive pg.cte() + pg.with_(..., query=SetOp) and hydrated WithQuery/SetOp[OrgNode]
     c_nodes = pg.cte("c_nodes", pg.select(OrgNode).columns(OrgNode.name))
     w_q = pg.with_(c_nodes, query=pg.union(q_eng, q_all).limit(1))
     assert len(await pg_db.all(w_q)) == 1
+    assert c_nodes.col("name", str)._col_ref == ("c_nodes", "name")
+    hydrated_with = await pg_db.all(
+        pg.with_(c_nodes, query=pg.select(OrgNode).where(OrgNode.name == "Engineering"))
+    )
+    assert [n.name for n in hydrated_with] == ["Engineering"]
+    hydrated_union = await pg_db.all(
+        pg.union_all(
+            pg.select(OrgNode).where(OrgNode.name == "Engineering"),
+            pg.select(OrgNode).where(OrgNode.name == "Sales"),
+        )
+    )
+    assert sorted(n.name for n in hydrated_union) == ["Engineering", "Sales"]
 
     # lateral_jsonb with bare Col field, limit=1, and tag(...)
     lat = (
