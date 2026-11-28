@@ -3,7 +3,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from enum import Enum
-from typing import Any
+from typing import cast
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
@@ -30,9 +30,18 @@ from pgdorm.migrate._models import (
     normalize_sql_expr,
     quote_ident,
 )
-from pgdorm.query import func, select
-from pgdorm.runtime import Pool, Transaction
-from pgdorm.schema import StiVariantInfo, Table
+from pgdorm.query import ResultRow, func, select
+from pgdorm.runtime import PipeHandle, Pool, Transaction
+from pgdorm.schema import PgValue, StiVariantInfo, Table
+
+
+def _as_int(v: PgValue) -> int:
+    return int(cast(int | str, v))
+
+
+def _as_int_list(v: PgValue) -> list[int]:
+    return [int(cast(int | str, n)) for n in cast(Sequence[PgValue], v or ())]
+
 
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
@@ -280,7 +289,7 @@ async def introspect_schema(
     idx_cls = PgClass.alias("idx_cls")
 
     # Wave 2: fuse ALL pg_catalog reads + TypeTable seed reads into ONE pipelined RTT!
-    seed_handles: list[tuple[str, str, Any]] = []
+    seed_handles: list[tuple[str, str, PipeHandle[Table]]] = []
     async with conn.pipeline() as pipe:
         h_attrs = pipe.add(
             select(PgAttribute)
@@ -366,7 +375,7 @@ async def introspect_schema(
 
     attr_rows = h_attrs.all()
     def_map: dict[tuple[int, int], str] = {
-        (int(relid), int(attnum)): str(expr) for relid, attnum, expr in h_defs.all()
+        (_as_int(relid), _as_int(attnum)): str(expr) for relid, attnum, expr in h_defs.all()
     }
     con_rows = h_cons.all()
     idx_rows = h_idxs.all()
@@ -374,18 +383,18 @@ async def introspect_schema(
 
     # Build attnum -> attname map for local tables.
     attname_by_rel: dict[int, dict[int, str]] = defaultdict(dict)
-    attrs_by_rel: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    attrs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
     for row in attr_rows:
-        relid, attnum, attname = int(row[0]), int(row[1]), str(row[2])
+        relid, attnum, attname = _as_int(row[0]), _as_int(row[1]), str(row[2])
         attname_by_rel[relid][attnum] = attname
         attrs_by_rel[relid].append(row)
 
     # Resolve any cross-schema FK targets in 1 optional pipelined wave (0 RTTs if same-schema!).
     ext_ref_oids = sorted(
         {
-            int(row[5])
+            _as_int(row[5])
             for row in con_rows
-            if row[2] == "f" and int(row[5]) > 0 and int(row[5]) not in rel_name_by_oid
+            if row[2] == "f" and _as_int(row[5]) > 0 and _as_int(row[5]) not in rel_name_by_oid
         }
     )
     if ext_ref_oids:
@@ -406,48 +415,48 @@ async def introspect_schema(
                 )
             )
         for oid_val, nsp, rname in h_ext_rels.all():
-            rel_name_by_oid[int(oid_val)] = (str(nsp), str(rname))
-        for relid, attnum, attname in h_ext_attrs.all():
-            attname_by_rel[int(relid)][int(attnum)] = str(attname)
+            rel_name_by_oid[oid_val] = (nsp, rname)
+        for ext_relid, ext_attnum, ext_attname in h_ext_attrs.all():
+            attname_by_rel[ext_relid][ext_attnum] = ext_attname
 
     # Group constraints, constraint-backing index OIDs, indexes, partitions, and seeds.
     pk_attnums: dict[int, set[int]] = defaultdict(set)
     nn_by_col: dict[tuple[int, int], tuple[str, bool]] = {}
-    cons_by_rel: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    cons_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
     constraint_index_oids: set[int] = set()
 
     for row in con_rows:
-        relid = int(row[0])
+        relid = _as_int(row[0])
         conname = str(row[1])
         contype = str(row[2])
         convalidated = bool(row[3])
-        conkey = list(row[4] or ())
-        conindid = int(row[9])
+        conkey = _as_int_list(row[4])
+        conindid = _as_int(row[9])
         if conindid > 0:
             constraint_index_oids.add(conindid)
         if contype == "p":
-            pk_attnums[relid].update(int(n) for n in conkey)
+            pk_attnums[relid].update(conkey)
         elif contype == "n" and len(conkey) == 1:
-            nn_by_col[(relid, int(conkey[0]))] = (conname, convalidated)
+            nn_by_col[(relid, conkey[0])] = (conname, convalidated)
         cons_by_rel[relid].append(row)
 
-    idxs_by_rel: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+    idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
     for row in idx_rows:
-        if int(row[1]) not in constraint_index_oids:
-            idxs_by_rel[int(row[0])].append(row)
+        if _as_int(row[1]) not in constraint_index_oids:
+            idxs_by_rel[_as_int(row[0])].append(row)
 
     part_by_rel: dict[int, tuple[str, list[int]]] = {
-        int(relid): (str(strat), [int(n) for n in (attrs or ())])
-        for relid, strat, attrs in part_rows
+        relid: (strat, list(attrs)) for relid, strat, attrs in part_rows
     }
 
+    code_attr = "code"
     live_seeds: dict[str, tuple[tuple[str, str], ...]] = {}
     for tname, pk_name, handle in seed_handles:
         pairs: list[tuple[str, str]] = []
         for inst in handle.all():
             raw_pk = getattr(inst, pk_name)
             pk_str = str(raw_pk.value) if isinstance(raw_pk, Enum) else str(raw_pk)
-            pairs.append((pk_str, str(inst.code)))
+            pairs.append((pk_str, str(getattr(inst, code_attr))))
         live_seeds[tname] = tuple(sorted(pairs))
 
     # Assemble canonical TableSnapshots in pure Python.
@@ -457,17 +466,23 @@ async def introspect_schema(
         col_map = attname_by_rel[relid]
 
         cols: list[ColumnSnapshot] = []
-        for _, attnum, attname, fmt_type, attnotnull, attidentity, attgenerated in attrs_by_rel[
-            relid
-        ]:
-            attnum_i = int(attnum)
+        for (
+            _,
+            raw_attnum,
+            raw_attname,
+            fmt_type,
+            attnotnull,
+            attidentity,
+            attgenerated,
+        ) in attrs_by_rel[relid]:
+            attnum_i = _as_int(raw_attnum)
             is_gen = bool(attgenerated)
             is_id = bool(attidentity)
             expr_raw = def_map.get((relid, attnum_i))
             nn_info = nn_by_col.get((relid, attnum_i))
             cols.append(
                 ColumnSnapshot(
-                    name=str(attname),
+                    name=str(raw_attname),
                     pg_type=normalize_pg_type(str(fmt_type)),
                     nullable=not bool(attnotnull),
                     not_null_constraint=nn_info[0] if nn_info else None,
@@ -489,10 +504,10 @@ async def introspect_schema(
 
         for (
             _,
-            conname,
-            contype,
-            convalidated,
-            conkey,
+            raw_conname,
+            raw_contype,
+            raw_convalidated,
+            raw_conkey,
             confrelid,
             confkey,
             confdeltype,
@@ -500,43 +515,42 @@ async def introspect_schema(
             _,
             condef,
         ) in cons_by_rel[relid]:
-            key_cols = tuple(col_map[int(n)] for n in (conkey or ()) if int(n) in col_map)
-            if contype == "f":
-                ref_oid = int(confrelid)
+            key_cols = tuple(col_map[n] for n in _as_int_list(raw_conkey) if n in col_map)
+            if raw_contype == "f":
+                ref_oid = _as_int(confrelid)
                 ref_schema, ref_table = rel_name_by_oid[ref_oid]
                 ref_col_map = attname_by_rel[ref_oid]
-                ref_cols = tuple(
-                    ref_col_map[int(n)] for n in (confkey or ()) if int(n) in ref_col_map
-                )
+                ref_cols = tuple(ref_col_map[n] for n in _as_int_list(confkey) if n in ref_col_map)
+                setnull_cols = _as_int_list(confdelsetcols) if confdelsetcols is not None else None
                 fks.append(
                     FkSnapshot(
-                        name=str(conname),
+                        name=str(raw_conname),
                         columns=key_cols,
                         ref_schema=ref_schema,
                         ref_table=ref_table,
                         ref_columns=ref_cols,
-                        on_delete=_decode_confdeltype(str(confdeltype), confdelsetcols, col_map),
-                        validated=bool(convalidated),
+                        on_delete=_decode_confdeltype(str(confdeltype), setnull_cols, col_map),
+                        validated=bool(raw_convalidated),
                     )
                 )
-            elif contype in ("u", "p"):
+            elif raw_contype in ("u", "p"):
                 if _WITHOUT_OVERLAPS_RE.search(str(condef)) and key_cols:
                     temporals.append(
                         TemporalSnapshot(
-                            name=str(conname),
+                            name=str(raw_conname),
                             columns=key_cols[:-1],
                             range_column=key_cols[-1],
-                            is_primary_key=(contype == "p"),
+                            is_primary_key=(raw_contype == "p"),
                         )
                     )
-                elif contype == "u":
-                    uniques.append(UniqueSnapshot(name=str(conname), columns=key_cols))
-            elif contype == "c":
+                elif raw_contype == "u":
+                    uniques.append(UniqueSnapshot(name=str(raw_conname), columns=key_cols))
+            elif raw_contype == "c":
                 checks.append(
                     CheckSnapshot(
-                        name=str(conname),
+                        name=str(raw_conname),
                         expr_sql=_strip_check_wrapper(str(condef)),
-                        validated=bool(convalidated),
+                        validated=bool(raw_convalidated),
                     )
                 )
 
@@ -544,14 +558,14 @@ async def introspect_schema(
         for _, _, iname, indkey, indnkeyatts, indisunique, _, indisvalid, indpred in idxs_by_rel[
             relid
         ]:
-            key_attnums = list(indkey or ())[: int(indnkeyatts)]
-            icols = tuple(col_map[int(n)] for n in key_attnums if int(n) > 0 and int(n) in col_map)
+            key_attnums = _as_int_list(indkey)[: _as_int(indnkeyatts)]
+            icols = tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map)
             indexes.append(
                 IndexSnapshot(
                     name=str(iname),
                     columns=icols,
                     unique=bool(indisunique),
-                    where_sql=normalize_sql_expr(indpred),
+                    where_sql=normalize_sql_expr(str(indpred) if indpred is not None else None),
                     valid=bool(indisvalid),
                 )
             )
@@ -637,7 +651,7 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
                         & (PgAttribute.attisdropped == _FALSE)
                     )
                 )
-                attname = {(int(r), int(n)): str(name) for r, n, name in attr_rows}
+                attname = {(r, n): name for r, n, name in attr_rows}
                 def_rows = await tx.all(
                     select(PgAttrdef)
                     .columns(
@@ -647,9 +661,9 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
                     )
                     .where(PgAttrdef.adrelid.in_any(rel_oids))
                 )
-                for r, n, expr in def_rows:
-                    tname = oid_to_orig[int(r)]
-                    cname = attname[(int(r), int(n))]
+                for r_raw, n_raw, expr in def_rows:
+                    tname = oid_to_orig[_as_int(r_raw)]
+                    cname = attname[(_as_int(r_raw), _as_int(n_raw))]
                     norm = normalize_sql_expr(str(expr))
                     if norm is not None:  # pragma: no branch
                         canon_defs[(tname, cname)] = norm
@@ -663,8 +677,8 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
                     )
                     .where(PgConstraint.conrelid.in_any(rel_oids) & (PgConstraint.contype == "c"))
                 )
-                for r, conname, condef in chk_rows:
-                    tname = oid_to_orig[int(r)]
+                for r_raw, conname, condef in chk_rows:
+                    tname = oid_to_orig[_as_int(r_raw)]
                     canon_checks[(tname, str(conname))] = _strip_check_wrapper(str(condef))
             raise _RollbackScratch
     except _RollbackScratch:

@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Any
 
 from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
@@ -11,7 +10,20 @@ from pgdorm.migrate._models import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.schema import Col, Index, Jsonb, Table, TypeTable, Unique, col, fk, identity, now, pk
+from pgdorm.schema import (
+    Col,
+    Index,
+    Jsonb,
+    JsonObject,
+    Table,
+    TypeTable,
+    Unique,
+    col,
+    fk,
+    identity,
+    now,
+    pk,
+)
 
 
 class MigrationMode(
@@ -88,8 +100,8 @@ class MigrationRecord(Table, schema=PGDORM_SCHEMA, name="migration"):
     migration_mode_id: Col[MigrationModeEnum] = fk(MigrationMode.migration_mode_id)
     migration_status_id: Col[MigrationStatusEnum] = fk(MigrationStatus.migration_status_id)
     checksum: Col[str] = col()
-    ops_json: Col[Jsonb[list[dict[str, Any]]]] = col()
-    schema_snapshot: Col[Jsonb[dict[str, Any]]] = col()
+    ops_json: Col[Jsonb[list[JsonObject]]] = col()
+    schema_snapshot: Col[Jsonb[JsonObject]] = col()
     locked_by: Col[str | None] = col(default=None)
     lease_expires_at: Col[datetime | None] = col(default=None)
     started_at: Col[datetime] = col(default=now(), server_managed=True)
@@ -175,10 +187,10 @@ class CliInvocationRecord(Table, schema=PGDORM_SCHEMA, name="cli_invocation"):
     target_schema: Col[str] = col()
     app_target: Col[str] = col()
     argv_json: Col[Jsonb[list[str]]] = col()
-    flags_json: Col[Jsonb[dict[str, Any]]] = col()
+    flags_json: Col[Jsonb[JsonObject]] = col()
     actor_host: Col[str] = col()
     exit_code: Col[int | None] = col(default=None)
-    summary_json: Col[Jsonb[dict[str, Any]]] = col()
+    summary_json: Col[Jsonb[JsonObject]] = col()
     error_detail: Col[str | None] = col(default=None)
     started_at: Col[datetime] = col(default=now(), server_managed=True)
     finished_at: Col[datetime | None] = col(default=None)

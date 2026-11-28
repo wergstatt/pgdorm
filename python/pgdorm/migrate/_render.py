@@ -1,7 +1,6 @@
 import re
 from typing import assert_never
 
-from pgdorm.migrate._models import MigrationPlan
 from pgdorm.migrate._ops import (
     AddCheck,
     AddColumn,
@@ -27,6 +26,7 @@ from pgdorm.migrate._ops import (
     EnableRls,
     GrantSchema,
     MigrationOp,
+    MigrationPlan,
     RenameColumn,
     RenameTable,
     RunPython,

@@ -1,4 +1,3 @@
-from typing import Any
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
@@ -65,7 +64,7 @@ def fk_spec(
     )
 
 
-def _parse_seed_pk(raw: str, pg_type: str) -> Any:
+def _parse_seed_pk(raw: str, pg_type: str) -> int | UUID | str:
     if pg_type in ("smallint", "integer", "bigint"):
         return int(raw)
     if pg_type == "uuid":

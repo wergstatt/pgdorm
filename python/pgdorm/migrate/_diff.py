@@ -79,7 +79,9 @@ def _topo_sort_tables(
     return ordered, {k: tuple(sorted(set(v))) for k, v in deferred_fks.items()}
 
 
-def _fk_sig(fk: FkSnapshot, default_schema: str) -> tuple[object, ...]:
+def _fk_sig(
+    fk: FkSnapshot, default_schema: str
+) -> tuple[tuple[str, ...], str, str, tuple[str, ...], str | None]:
     return (
         fk.columns,
         fk.ref_schema or default_schema,
@@ -97,11 +99,11 @@ def _check_sig(chk: CheckSnapshot) -> str:
     return (normalize_sql_expr(chk.expr_sql) or chk.expr_sql).lower()
 
 
-def _temporal_sig(tc: TemporalSnapshot) -> tuple[object, ...]:
+def _temporal_sig(tc: TemporalSnapshot) -> tuple[tuple[str, ...], str, bool]:
     return (tc.columns, tc.range_column, tc.is_primary_key)
 
 
-def _index_sig(idx: IndexSnapshot) -> tuple[object, ...]:
+def _index_sig(idx: IndexSnapshot) -> tuple[tuple[str, ...], bool, str | None]:
     where_norm = normalize_sql_expr(idx.where_sql)
     return (idx.columns, idx.unique, where_norm.lower() if where_norm else None)
 
@@ -247,22 +249,22 @@ def _diff_table_constraints(
     ops: list[MigrationOp] = []
     cur_fk_by_sig = {_fk_sig(f, schema): f for f in cur.foreign_keys}
     des_fk_by_sig = {_fk_sig(f, schema): f for f in des.foreign_keys}
-    for sig, fk in cur_fk_by_sig.items():
-        if sig not in des_fk_by_sig:
+    for fk_sig, fk in cur_fk_by_sig.items():
+        if fk_sig not in des_fk_by_sig:
             ops.append(DropConstraint(table=tname, name=fk.name))
         elif not fk.validated:
             ops.append(ValidateConstraint(table=tname, name=fk.name))
-    for sig, fk in des_fk_by_sig.items():
-        if sig not in cur_fk_by_sig:
+    for fk_sig, fk in des_fk_by_sig.items():
+        if fk_sig not in cur_fk_by_sig:
             ops.append(AddForeignKey(table=tname, fk=fk))
 
     cur_uq_by_sig = {_unique_sig(u): u for u in cur.unique_constraints}
     des_uq_by_sig = {_unique_sig(u): u for u in des.unique_constraints}
-    for sig, uq in cur_uq_by_sig.items():
-        if sig not in des_uq_by_sig:
+    for uq_sig, uq in cur_uq_by_sig.items():
+        if uq_sig not in des_uq_by_sig:
             ops.append(DropConstraint(table=tname, name=uq.name))
-    for sig, uq in des_uq_by_sig.items():
-        if sig not in cur_uq_by_sig:
+    for uq_sig, uq in des_uq_by_sig.items():
+        if uq_sig not in cur_uq_by_sig:
             ops.append(AddUnique(table=tname, unique=uq))
 
     # Match CHECKs by name first so expression edits with a stable name (including STI
@@ -301,11 +303,11 @@ def _diff_table_constraints(
     # Temporal constraints diff (E11)
     cur_tc_by_sig = {_temporal_sig(t): t for t in cur.temporal_constraints}
     des_tc_by_sig = {_temporal_sig(t): t for t in des.temporal_constraints}
-    for sig, tc in cur_tc_by_sig.items():
-        if sig not in des_tc_by_sig:
+    for tc_sig, tc in cur_tc_by_sig.items():
+        if tc_sig not in des_tc_by_sig:
             ops.append(DropConstraint(table=tname, name=tc.name))
-    for sig, tc in des_tc_by_sig.items():
-        if sig not in cur_tc_by_sig:
+    for tc_sig, tc in des_tc_by_sig.items():
+        if tc_sig not in cur_tc_by_sig:
             ops.append(AddTemporalConstraint(table=tname, temporal=tc))
     return ops
 
