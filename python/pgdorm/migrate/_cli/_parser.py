@@ -178,46 +178,48 @@ def _parse_adopt_format(val: str) -> AdoptOutputFormat:
     return "text"
 
 
-_CMD_PARSERS: dict[str, Callable[[argparse.Namespace], CliCmd]] = {
-    "status": lambda _ns: StatusCmd(),
-    "plan": lambda ns: PlanCmd(name=str(ns.name)),
-    "sync": lambda ns: SyncCmd(
-        name=str(ns.name),
-        allow_destructive=bool(ns.allow_destructive),
-        allow_breaking=bool(ns.allow_breaking),
-        allow_drift=bool(ns.allow_drift),
-    ),
-    "upgrade": lambda ns: UpgradeCmd(
-        allow_destructive=bool(ns.allow_destructive),
-        allow_breaking=bool(ns.allow_breaking),
-    ),
-    "drift": lambda _ns: DriftCmd(),
-    "baseline": lambda ns: BaselineCmd(version=str(ns.version), name=str(ns.name)),
-    "history": lambda _ns: HistoryCmd(),
-    "render": lambda ns: RenderCmd(
-        version=str(ns.version),
-        name=str(ns.name),
-        var_name=str(ns.var_name) if ns.var_name is not None else None,
-    ),
-    "doctor": lambda ns: DoctorCmd(
-        write_probe=bool(ns.write_probe),
-        prepared_statements=bool(ns.prepared_statements),
-    ),
-    "audit-schema": lambda ns: AuditSchemaCmd(include_definitions=bool(ns.include_definitions)),
-    "scaffold": lambda ns: ScaffoldCmd(
-        mode=_parse_scaffold_mode(str(ns.mode)),
-        type_tables=tuple(str(x) for x in ns.type_tables),
-        modernize=bool(ns.modernize),
-        surrogate_pk=_parse_surrogate_pk(str(ns.surrogate_pk)),
-        out=ns.out if isinstance(ns.out, Path) else None,
-    ),
-    "adopt-plan": lambda ns: AdoptPlanCmd(
-        adoption=str(ns.adoption),
-        version=str(ns.version),
-        name=str(ns.name),
-        output_format=_parse_adopt_format(str(ns.output_format)),
-    ),
-}
+_CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendict(
+    {
+        "status": lambda _ns: StatusCmd(),
+        "plan": lambda ns: PlanCmd(name=str(ns.name)),
+        "sync": lambda ns: SyncCmd(
+            name=str(ns.name),
+            allow_destructive=bool(ns.allow_destructive),
+            allow_breaking=bool(ns.allow_breaking),
+            allow_drift=bool(ns.allow_drift),
+        ),
+        "upgrade": lambda ns: UpgradeCmd(
+            allow_destructive=bool(ns.allow_destructive),
+            allow_breaking=bool(ns.allow_breaking),
+        ),
+        "drift": lambda _ns: DriftCmd(),
+        "baseline": lambda ns: BaselineCmd(version=str(ns.version), name=str(ns.name)),
+        "history": lambda _ns: HistoryCmd(),
+        "render": lambda ns: RenderCmd(
+            version=str(ns.version),
+            name=str(ns.name),
+            var_name=str(ns.var_name) if ns.var_name is not None else None,
+        ),
+        "doctor": lambda ns: DoctorCmd(
+            write_probe=bool(ns.write_probe),
+            prepared_statements=bool(ns.prepared_statements),
+        ),
+        "audit-schema": lambda ns: AuditSchemaCmd(include_definitions=bool(ns.include_definitions)),
+        "scaffold": lambda ns: ScaffoldCmd(
+            mode=_parse_scaffold_mode(str(ns.mode)),
+            type_tables=tuple(str(x) for x in ns.type_tables),
+            modernize=bool(ns.modernize),
+            surrogate_pk=_parse_surrogate_pk(str(ns.surrogate_pk)),
+            out=ns.out if isinstance(ns.out, Path) else None,
+        ),
+        "adopt-plan": lambda ns: AdoptPlanCmd(
+            adoption=str(ns.adoption),
+            version=str(ns.version),
+            name=str(ns.name),
+            output_format=_parse_adopt_format(str(ns.output_format)),
+        ),
+    }
+)
 
 
 def parse_cli_args(raw_argv: Sequence[str]) -> tuple[CommonOptions, CliCmd]:

@@ -31,13 +31,15 @@ _VOLATILE_FN_RE = re.compile(
 _VARCHAR_LEN_RE = re.compile(r"^character varying\((\d+)\)$")
 _NUMERIC_PREC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
 
-NORM_TO_WIRE_TYPE = {
-    "smallint": "int2",
-    "integer": "int4",
-    "bigint": "int8",
-    "uuid": "uuid",
-    "text": "text",
-}
+NORM_TO_WIRE_TYPE: frozendict[str, str] = frozendict(
+    {
+        "smallint": "int2",
+        "integer": "int4",
+        "bigint": "int8",
+        "uuid": "uuid",
+        "text": "text",
+    }
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

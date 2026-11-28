@@ -8,7 +8,7 @@ from archmap.paths import DIAGRAMS_DIR
 from archmap.pygraph import python_graph
 from archmap.rustgraph import crates, rust_modules
 
-Source = Literal["python", "cargo", "cargo-modules"]
+type Source = Literal["python", "cargo", "cargo-modules"]
 MIGRATE = tuple(
     f"pgdorm.migrate.{n}" for n in ("_catalog", "_plan", "_exec", "_assimilate", "_cli")
 )

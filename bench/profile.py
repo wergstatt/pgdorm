@@ -31,7 +31,7 @@ from bench.adapters import ADAPTER_ORDER
 from bench.dataset import SCALES
 from bench.worker import ALL_SCENARIOS
 
-FormatKind = Literal[
+type FormatKind = Literal[
     "pstats",
     "flamegraph",
     "heatmap",

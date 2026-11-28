@@ -25,7 +25,7 @@ from typing import Any
 import psycopg
 from testcontainers.community.postgres import PostgresContainer
 
-from bench.run import _cpu_model, _pg_server_version, _ram_gb, _vcs_revision
+from bench.run import cpu_model, pg_server_version, ram_gb, vcs_revision
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "bench" / "orm_benchmarks_results.json"
@@ -249,13 +249,13 @@ def _run_suite(
         bench_dir = repo_dir / "benchmarks"
         pg_port = str(pg.get_exposed_port(5432))
         admin_dsn = f"postgresql://postgres:{password}@127.0.0.1:{pg_port}/{pg.dbname}"
-        pg_version = _pg_server_version(admin_dsn)
+        pg_version = pg_server_version(admin_dsn)
 
         print(
             f"Running upstream tortoise/orm-benchmarks ({upstream_commit}) + pgdorm "
             f"on PostgreSQL {pg_version}"
         )
-        print(f"  iterations={iterations}  concurrents={concurrents}  cpu={_cpu_model()}")
+        print(f"  iterations={iterations}  concurrents={concurrents}  cpu={cpu_model()}")
 
         results: dict[str, Any] = {}
         for key in contenders:
@@ -327,12 +327,12 @@ def _run_suite(
         "environment": {
             "os": f"{platform.system()} {platform.release()}",
             "arch": platform.machine(),
-            "cpu": _cpu_model(),
+            "cpu": cpu_model(),
             "cpu_cores": os.cpu_count(),
-            "ram_gb": _ram_gb(),
+            "ram_gb": ram_gb(),
             "python": platform.python_version(),
             "postgresql": pg_version,
-            "vcs_revision": _vcs_revision(),
+            "vcs_revision": vcs_revision(),
         },
         "config": {
             "iterations": iterations,

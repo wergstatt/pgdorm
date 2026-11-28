@@ -91,13 +91,13 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     out: dict[Path, str] = {}
 
     # 1. Hero chart: Overall Geometric Mean across all 33 workloads (Test 1 + Test 2 + Test 3)
-    rows_overall: list[bench._BarRow] = []
+    rows_overall: list[bench.BarRow] = []
     for name, info in contenders:
         gm = float(info["overall_geomean_rows_per_sec"])
         t1 = float(info["tests"]["test_1"]["geomean_rows_per_sec"])
         t3 = float(info["tests"]["test_3"]["geomean_rows_per_sec"])
         rows_overall.append(
-            bench._BarRow(
+            bench.BarRow(
                 label=_short_label(name, info),
                 value=gm,
                 value_text=f"{_fmt_rate(gm)} rows/s",
@@ -108,7 +108,7 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     rows_overall.sort(key=lambda r: -r.value)
     pg_p = float(loaded["contenders"]["pgdorm_prepared"]["overall_geomean_rows_per_sec"])
     pg_s = float(loaded["contenders"]["pgdorm"]["overall_geomean_rows_per_sec"])
-    out[DIAGRAMS_DIR / "bench-orm-benchmarks.svg"] = bench._render_single_chart(
+    out[DIAGRAMS_DIR / "bench-orm-benchmarks.svg"] = bench.render_single_chart(
         aria_label=(
             f"tortoise/orm-benchmarks overall geometric mean rows/sec (higher is better): "
             f"pgdorm prepared+pipe {_fmt_rate(pg_p)}, pgdorm standard {_fmt_rate(pg_s)}"
@@ -122,12 +122,12 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     )
 
     # 2. Dual chart: Test 1 Simple (4 cols) vs Test 3 Wide (35 cols)
-    rows_models: list[bench._DualBarRow] = []
+    rows_models: list[bench.DualBarRow] = []
     for name, info in contenders:
         t1 = float(info["tests"]["test_1"]["geomean_rows_per_sec"])
         t3 = float(info["tests"]["test_3"]["geomean_rows_per_sec"])
         rows_models.append(
-            bench._DualBarRow(
+            bench.DualBarRow(
                 label=_short_label(name, info),
                 left_value=t1,
                 left_text=f"{_fmt_rate(t1)}/s",
@@ -137,7 +137,7 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_models.sort(key=lambda r: -r.left_value)
-    out[DIAGRAMS_DIR / "bench-orm-models.svg"] = bench._render_dual_chart(
+    out[DIAGRAMS_DIR / "bench-orm-models.svg"] = bench.render_dual_chart(
         aria_label=(
             "Geometric mean rows/sec by model width: Test 1 Simple (4 columns) vs "
             "Test 3 Wide (35 columns with JSONB and Numeric), higher is better"
@@ -151,13 +151,13 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     )
 
     # 3. Dual chart: Writes (A-C) vs Reads (D-F)
-    rows_wr: list[bench._DualBarRow] = []
+    rows_wr: list[bench.DualBarRow] = []
     for name, info in contenders:
         fam = info["family_geomean_rows_per_sec"]
         wr = float(fam["writes"])
         rd = float(fam["reads"])
         rows_wr.append(
-            bench._DualBarRow(
+            bench.DualBarRow(
                 label=_short_label(name, info),
                 left_value=wr,
                 left_text=f"{_fmt_rate(wr)}/s",
@@ -167,7 +167,7 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_wr.sort(key=lambda r: -r.right_value)
-    out[DIAGRAMS_DIR / "bench-orm-writes-reads.svg"] = bench._render_dual_chart(
+    out[DIAGRAMS_DIR / "bench-orm-writes-reads.svg"] = bench.render_dual_chart(
         aria_label=(
             "Geometric mean rows/sec for Writes (ops A-C) and Reads (ops D-F), higher is better"
         ),
@@ -180,13 +180,13 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     )
 
     # 4. Dual chart: Raw Projections (G-H) vs In-Tx Mutations (I-K)
-    rows_pm: list[bench._DualBarRow] = []
+    rows_pm: list[bench.DualBarRow] = []
     for name, info in contenders:
         fam = info["family_geomean_rows_per_sec"]
         pr = float(fam["projections"])
         mu = float(fam["mutations"])
         rows_pm.append(
-            bench._DualBarRow(
+            bench.DualBarRow(
                 label=_short_label(name, info),
                 left_value=pr,
                 left_text=f"{_fmt_rate(pr)}/s",
@@ -196,7 +196,7 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_pm.sort(key=lambda r: -r.right_value)
-    out[DIAGRAMS_DIR / "bench-orm-proj-mut.svg"] = bench._render_dual_chart(
+    out[DIAGRAMS_DIR / "bench-orm-proj-mut.svg"] = bench.render_dual_chart(
         aria_label=(
             "Geometric mean rows/sec for Projections (ops G-H) and Mutations (ops I-K), "
             "higher is better"

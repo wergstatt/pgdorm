@@ -154,11 +154,13 @@ def count(col: ColBase | ExprBase | None = None, *, distinct: bool = False) -> E
     return make_func_expr("COUNT", [col], pg_type="int8", distinct=distinct)
 
 
-_SUM_RESULT_TYPES: dict[str, str] = {
-    "int2": "int8",
-    "int4": "int8",
-    "int8": "numeric",
-}
+_SUM_RESULT_TYPES: frozendict[str, str] = frozendict(
+    {
+        "int2": "int8",
+        "int4": "int8",
+        "int8": "numeric",
+    }
+)
 
 
 @overload

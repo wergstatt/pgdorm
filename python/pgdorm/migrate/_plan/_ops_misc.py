@@ -24,7 +24,7 @@ from pgdorm.migrate._plan._op_base import (
 )
 from pgdorm.runtime import Transaction
 
-GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
+type GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
