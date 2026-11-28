@@ -175,8 +175,8 @@ python-typecheck:
   stage: lint
   # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
   script:
-    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools
-    - uv run --no-sync mypy python tests tools
+    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/run.py bench/worker.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/metrics.py bench/adapters/pgdorm_adapter.py bench/orm_benchmarks/pgdorm_bench.py
+    - uv run --no-sync mypy python tests tools examples
   rules:
     - *is-mr
     - *is-default-or-release-branch
@@ -239,7 +239,7 @@ verify-release:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
   script:
     - git fetch --tags || true
-    - python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env
+    - uv run --no-project --with packaging python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env
     - cat release.env
     - cat release_notes.md
   artifacts:
