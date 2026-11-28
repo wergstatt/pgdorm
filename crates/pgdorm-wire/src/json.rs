@@ -388,8 +388,8 @@ impl std::fmt::Write for ByteWriter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pgdorm_ir::PgNumeric;
     use pgdorm_ir::{PgType, RangeSubType};
-    use rust_decimal::Decimal;
 
     #[test]
     fn civil_date_matches_known_utc_timestamps() {
@@ -425,7 +425,11 @@ mod tests {
         );
 
         let mut num_out = Vec::new();
-        write_json_value(&Value::Numeric(Decimal::new(15000, 2)), &mut num_out).unwrap();
+        write_json_value(
+            &Value::Numeric("150.00".parse::<PgNumeric>().unwrap()),
+            &mut num_out,
+        )
+        .unwrap();
         assert_eq!(std::str::from_utf8(&num_out).unwrap(), "\"150.00\"");
 
         let mut arr_out = Vec::new();

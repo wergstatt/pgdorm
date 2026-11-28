@@ -28,7 +28,6 @@ parking_lot = "0.12"
 postgres-protocol = "0.6"
 pyo3 = { version = "0.30", features = ["abi3-py314"] }
 pyo3-async-runtimes = { version = "0.30", features = ["tokio-runtime"] }
-rust_decimal = "1.37"
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 uuid = { version = "1.16", features = ["v4", "v7"] }

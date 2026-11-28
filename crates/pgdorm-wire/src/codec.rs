@@ -2,9 +2,11 @@
 
 use bytes::{BufMut, BytesMut};
 use pgdorm_ir::types::oid;
-use pgdorm_ir::{PgRange, PgType, RangeSubType, Value};
+use pgdorm_ir::{
+    PgNumeric, PgRange, PgType, RangeSubType, Value, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF,
+    NUMERIC_PINF, NUMERIC_POS,
+};
 use postgres_protocol::IsNull;
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::error::WireError;
@@ -55,8 +57,8 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
             buf.put_i64(*us);
             Ok(IsNull::No)
         }
-        Value::Numeric(d) => {
-            encode_numeric(*d, buf);
+        Value::Numeric(n) => {
+            encode_numeric(n, buf);
             Ok(IsNull::No)
         }
         Value::Jsonb(s) => {
@@ -176,52 +178,51 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
     }
 }
 
-/// Encode `rust_decimal::Decimal` into PostgreSQL binary `NUMERIC` (base-10000 digits).
-fn encode_numeric(d: Decimal, buf: &mut BytesMut) {
-    if d.is_zero() {
-        buf.put_u16(0); // ndigits
-        buf.put_i16(0); // weight
-        buf.put_u16(0x0000); // sign = pos
-        buf.put_u16(d.scale() as u16); // dscale
-        return;
-    }
-
-    let sign: u16 = if d.is_sign_negative() { 0x4000 } else { 0x0000 };
-    let scale = d.scale() as usize;
-    let mut mantissa = d.mantissa().unsigned_abs();
-
-    // Pad fractional digits so scale is a multiple of 4 (base-10000 alignment)
-    let frac_rem = scale % 4;
-    let pad = if frac_rem == 0 { 0 } else { 4 - frac_rem };
-    for _ in 0..pad {
-        mantissa *= 10;
-    }
-    let frac_groups = (scale + pad) / 4;
-
-    let mut digits_rev: Vec<u16> = Vec::new();
-    while mantissa > 0 {
-        digits_rev.push((mantissa % 10_000) as u16);
-        mantissa /= 10_000;
-    }
-    let weight = (digits_rev.len() as i16) - (frac_groups as i16) - 1;
-    digits_rev.reverse();
-
-    // Strip trailing zero base-10000 groups (PostgreSQL canonical form)
-    while digits_rev.last() == Some(&0) {
-        digits_rev.pop();
-    }
-
-    buf.put_u16(digits_rev.len() as u16);
-    buf.put_i16(weight);
-    buf.put_u16(sign);
-    buf.put_u16(scale as u16);
-    for digit in digits_rev {
-        buf.put_u16(digit);
+/// Encode arbitrary-precision `PgNumeric` into PostgreSQL binary `NUMERIC` (base-10000 digits).
+fn encode_numeric(n: &PgNumeric, buf: &mut BytesMut) {
+    match n {
+        PgNumeric::NaN => {
+            buf.put_u16(0);
+            buf.put_i16(0);
+            buf.put_u16(NUMERIC_NAN);
+            buf.put_u16(0);
+        }
+        PgNumeric::PosInfinity => {
+            buf.put_u16(0);
+            buf.put_i16(0);
+            buf.put_u16(NUMERIC_PINF);
+            buf.put_u16(0);
+        }
+        PgNumeric::NegInfinity => {
+            buf.put_u16(0);
+            buf.put_i16(0);
+            buf.put_u16(NUMERIC_NINF);
+            buf.put_u16(0);
+        }
+        PgNumeric::Finite {
+            negative,
+            weight,
+            dscale,
+            digits,
+        } => {
+            let sign = if *negative && !digits.is_empty() {
+                NUMERIC_NEG
+            } else {
+                NUMERIC_POS
+            };
+            buf.put_u16(digits.len() as u16);
+            buf.put_i16(if digits.is_empty() { 0 } else { *weight });
+            buf.put_u16(sign);
+            buf.put_u16(*dscale);
+            for &digit in digits {
+                buf.put_u16(digit);
+            }
+        }
     }
 }
 
-/// Decode PostgreSQL binary `NUMERIC` into `rust_decimal::Decimal`.
-fn decode_numeric(bytes: &[u8]) -> Result<Decimal, WireError> {
+/// Decode PostgreSQL binary `NUMERIC` directly into arbitrary-precision `PgNumeric`.
+fn decode_numeric(bytes: &[u8]) -> Result<PgNumeric, WireError> {
     if bytes.len() < 8 {
         return Err(WireError::Codec("numeric header truncated".into()));
     }
@@ -230,82 +231,39 @@ fn decode_numeric(bytes: &[u8]) -> Result<Decimal, WireError> {
     let sign = u16::from_be_bytes([bytes[4], bytes[5]]);
     let dscale = u16::from_be_bytes([bytes[6], bytes[7]]);
 
-    match sign {
-        0x0000 | 0x4000 => {}
-        0xC000 => {
-            return Err(WireError::Codec(
-                "NaN NUMERIC cannot be represented in Decimal".into(),
-            ));
-        }
-        0xD000 => {
-            return Err(WireError::Codec(
-                "+Infinity NUMERIC cannot be represented in Decimal".into(),
-            ));
-        }
-        0xF000 => {
-            return Err(WireError::Codec(
-                "-Infinity NUMERIC cannot be represented in Decimal".into(),
-            ));
-        }
-        other => {
-            return Err(WireError::Codec(format!(
-                "unknown PostgreSQL NUMERIC sign 0x{other:04X}"
-            )));
-        }
-    }
     if bytes.len() != 8 + ndigits * 2 {
         return Err(WireError::Codec("numeric body length mismatch".into()));
     }
-    if ndigits == 0 {
-        return Ok(Decimal::new(0, u32::from(dscale)));
-    }
 
-    // Reconstruct decimal string cleanly from base-10000 groups
-    let mut s = String::new();
-    if sign == 0x4000 {
-        s.push('-');
-    }
-
-    let int_groups = (weight + 1).max(0) as usize;
-    if int_groups == 0 {
-        s.push('0');
-    } else {
-        for i in 0..int_groups {
-            let group = if i < ndigits {
-                u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]])
-            } else {
-                0
-            };
-            if i == 0 {
-                s.push_str(&group.to_string());
-            } else {
-                s.push_str(&format!("{group:04}"));
+    match sign {
+        NUMERIC_NAN => Ok(PgNumeric::NaN),
+        NUMERIC_PINF => Ok(PgNumeric::PosInfinity),
+        NUMERIC_NINF => Ok(PgNumeric::NegInfinity),
+        NUMERIC_POS | NUMERIC_NEG => {
+            if ndigits == 0 {
+                return Ok(PgNumeric::zero(dscale));
             }
-        }
-    }
-
-    if dscale > 0 {
-        s.push('.');
-        let mut frac = String::new();
-        if weight < -1 {
-            for _ in 0..((-weight - 1) as usize) {
-                frac.push_str("0000");
+            let mut digits = Vec::with_capacity(ndigits);
+            for i in 0..ndigits {
+                let d = u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]]);
+                if d >= 10_000 {
+                    return Err(WireError::Codec(format!(
+                        "invalid NUMERIC base-10000 digit {d}"
+                    )));
+                }
+                digits.push(d);
             }
+            Ok(PgNumeric::Finite {
+                negative: sign == NUMERIC_NEG,
+                weight,
+                dscale,
+                digits,
+            })
         }
-        let frac_start = int_groups;
-        for i in frac_start..ndigits {
-            let group = u16::from_be_bytes([bytes[8 + i * 2], bytes[9 + i * 2]]);
-            frac.push_str(&format!("{group:04}"));
-        }
-        while frac.len() < usize::from(dscale) {
-            frac.push('0');
-        }
-        frac.truncate(usize::from(dscale));
-        s.push_str(&frac);
+        other => Err(WireError::Codec(format!(
+            "unknown PostgreSQL NUMERIC sign 0x{other:04X}"
+        ))),
     }
-
-    s.parse::<Decimal>()
-        .map_err(|e| WireError::Codec(format!("failed to parse numeric '{s}': {e}")))
 }
 
 fn encode_array(elem_ty: &PgType, items: &[Value], buf: &mut BytesMut) -> Result<(), WireError> {
@@ -508,33 +466,17 @@ mod tests {
             "0.00001234",
             "99999999.99",
             "1000000000000.00000001",
-            "100000000000000000000",
+            "1000000000000000000000000000000",
+            "-1234567890123456789012345678901234567890.0000000000000001",
+            "NaN",
+            "Infinity",
+            "-Infinity",
         ] {
-            let d: Decimal = raw.parse().unwrap();
+            let n: PgNumeric = raw.parse().unwrap();
             let mut buf = BytesMut::new();
-            encode_value(&Value::Numeric(d), &mut buf).unwrap();
+            encode_value(&Value::Numeric(n.clone()), &mut buf).unwrap();
             let decoded = decode_value(&buf, oid::NUMERIC).unwrap();
-            assert_eq!(decoded, Value::Numeric(d));
-        }
-    }
-
-    #[test]
-    fn numeric_rejects_nan_and_infinities() {
-        for (sign, expected_substr) in [
-            (0xC000u16, "NaN"),
-            (0xD000u16, "+Infinity"),
-            (0xF000u16, "-Infinity"),
-        ] {
-            let mut buf = BytesMut::new();
-            buf.put_u16(0); // ndigits
-            buf.put_i16(0); // weight
-            buf.put_u16(sign);
-            buf.put_u16(0); // dscale
-            let err = decode_value(&buf, oid::NUMERIC).unwrap_err();
-            assert!(
-                err.to_string().contains(expected_substr),
-                "expected {expected_substr} in {err}"
-            );
+            assert_eq!(decoded, Value::Numeric(n));
         }
     }
 

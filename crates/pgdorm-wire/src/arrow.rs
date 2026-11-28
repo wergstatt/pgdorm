@@ -15,9 +15,8 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use bytes::{BufMut, BytesMut};
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::{PgNumeric, PgType, Value};
 use postgres_protocol::IsNull;
-use rust_decimal::Decimal;
 use uuid::Uuid;
 
 use crate::codec::encode_value;
@@ -96,10 +95,10 @@ pub fn rows_to_record_batch(
     let mut numeric_scales = vec![0u8; columns.len()];
     for (col_idx, (_, ty)) in columns.iter().enumerate() {
         if let PgType::Numeric { scale: None, .. } = ty {
-            let mut max_scale = 0u32;
+            let mut max_scale = 0u16;
             for row in rows {
-                if let Value::Numeric(d) = &row[col_idx] {
-                    max_scale = max_scale.max(d.scale());
+                if let Value::Numeric(n) = &row[col_idx] {
+                    max_scale = max_scale.max(n.dscale());
                 }
             }
             numeric_scales[col_idx] = max_scale.min(28) as u8;
@@ -233,10 +232,9 @@ fn build_column_array(
             for r in rows {
                 match &r[col_idx] {
                     Value::Null => b.append_null(),
-                    Value::Numeric(d) => {
-                        let mut rescaled = *d;
-                        rescaled.rescale(eff_scale);
-                        b.append_value(rescaled.mantissa());
+                    Value::Numeric(n) => {
+                        let mantissa = n.to_i128_rescaled(eff_scale).map_err(WireError::Codec)?;
+                        b.append_value(mantissa);
                     }
                     other => return Err(unexpected_val("NUMERIC", other)),
                 }
@@ -400,15 +398,15 @@ pub fn arrow_cell_to_value(
                         "negative Decimal128 scale unsupported".into(),
                     ));
                 }
-                let d = Decimal::from_i128_with_scale(a.value(row_idx), *scale as u32);
-                Ok(Value::Numeric(d))
+                let n = PgNumeric::from_i128_with_scale(a.value(row_idx), *scale as u32);
+                Ok(Value::Numeric(n))
             } else if let Ok(s) = extract_str(array, row_idx) {
-                let d: Decimal = s
+                let n: PgNumeric = s
                     .parse()
                     .map_err(|e| WireError::Codec(format!("invalid Decimal '{s}': {e}")))?;
-                Ok(Value::Numeric(d))
+                Ok(Value::Numeric(n))
             } else if let Ok(i) = extract_i64(array, row_idx) {
-                Ok(Value::Numeric(Decimal::from(i)))
+                Ok(Value::Numeric(PgNumeric::from_i64(i)))
             } else {
                 Err(arrow_type_err("Decimal128/String", array))
             }

@@ -199,15 +199,19 @@ async def test_unrepresentable_numeric_and_timestamptz_rejected(pg_db: TestDB) -
             )
         )
 
-    # PostgreSQL NUMERIC NaN / +Infinity / -Infinity fail cleanly (never silently decode as 0!)
-    with pytest.raises(RuntimeError, match="NaN NUMERIC"):
-        await pg_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), "numeric")))
+    # PostgreSQL arbitrary-precision NUMERIC (>28 digits) and NaN / ±Infinity round-trip losslessly
+    huge = Decimal(10**30) + Decimal("0.0000000000000001")
+    [(got_huge,)] = await pg_db.all(pg.select_expr(pg.lit(huge, pg_type="numeric")))
+    assert got_huge == huge
 
-    with pytest.raises(RuntimeError, match=r"\+Infinity NUMERIC"):
-        await pg_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), "numeric")))
+    [(got_nan,)] = await pg_db.all(pg.select_expr(pg.cast(pg.lit("NaN"), "numeric")))
+    assert isinstance(got_nan, Decimal) and got_nan.is_nan()
 
-    with pytest.raises(RuntimeError, match="-Infinity NUMERIC"):
-        await pg_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
+    [(got_pinf,)] = await pg_db.all(pg.select_expr(pg.cast(pg.lit("Infinity"), "numeric")))
+    assert got_pinf == Decimal("Infinity")
+
+    [(got_ninf,)] = await pg_db.all(pg.select_expr(pg.cast(pg.lit("-Infinity"), "numeric")))
+    assert got_ninf == Decimal("-Infinity")
 
     # PostgreSQL TIMESTAMPTZ 'infinity' / '-infinity' raise ValueError cleanly (no overflow panic)
     with pytest.raises(ValueError, match="infinity"):
