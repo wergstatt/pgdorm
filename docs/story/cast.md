@@ -3,7 +3,7 @@
 Meet the elephants, engineers, poolers, and data animals keeping **The Elephant Dormitory** running around the clock. Every avatar below is generated from code in `tools/docsgen/art.py` with four expressions (`neutral`, `happy`, `worried`, `smug`).
 
 <!-- dorm:cast -->
-| | Who | Role | Stands for |
+| <span class="sr-only">Portrait</span> | Who | Role | Stands for |
 | :---: | :--- | :--- | :--- |
 | <img src="../assets/art/cast/maya-neutral.svg" alt="Maya" width="56"> | 👩‍💻 **Maya** | Night-shift backend developer, two weeks out of university | You, the reader |
 | <img src="../assets/art/cast/jumbo-neutral.svg" alt="Jumbo" width="56"> | 🐘 **Jumbo** | Jumbo Kalahari, a polite five-ton Savanna elephant with a brass suitcase | Your first real user |

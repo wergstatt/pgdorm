@@ -2,7 +2,7 @@
 
 **The PostgreSQL 18 ORM for Python that never takes a night off.**
 
-`pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.15+ ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3t-py315`, supporting both GIL and free-threaded Python). Zero raw SQL escape hatches, 1-RTT pipelines, O(1) `pg_stat_statements` shapes, and zero-copy Apache Arrow integration.
+`pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.15+ ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3t-py315`, supporting both GIL and free-threaded Python). Zero raw SQL escape hatches, 1-RTT pipelines, constant-shape prepared SQL (`= ANY($1)` / `UNNEST`), and zero-copy Apache Arrow handoff.
 
 - **Read the illustrated book:** [The Elephant Dormitory](https://wergstatt.gitlab.io/pgdorm/) (or browse [`docs/index.md`](docs/index.md) right here in the repo)
 - **Explore the opinionated benchmarks:** [`bench/README.md`](bench/README.md) (7 Python ORMs × 7 PostgreSQL 18 workloads, wire RTTs & CPU instruction counters)
@@ -53,20 +53,30 @@ async def check_in(pool: pg.Pool) -> Guest:
 
 ## Why `pgdorm`?
 
-- **1-RTT & O(1) `pg_stat_statements`:** `= ANY($1)` instead of variable-length `IN (...)`, `UNNEST WITH ORDINALITY` bulk inserts, lazy `BEGIN`, `tx.pipeline(commit=True)` with `pg.currval()`, and 2-RTT `pool.split_load()`.
-- **PostgreSQL 18 on day one:** `RETURNING OLD/NEW`, `PRIMARY KEY (… WITHOUT OVERLAPS)` temporal keys, `MERGE … RETURNING`, `uuidv7()`, `VIRTUAL` generated columns, and `COPY (ON_ERROR ignore)`.
+- **1-RTT & constant SQL shapes:** `= ANY($1)` instead of variable-length `IN (...)`, `UNNEST WITH ORDINALITY` bulk inserts (one SQL text → one prepared statement and cached plan regardless of batch size), lazy `BEGIN`, `tx.pipeline(commit=True)` with `pg.currval()`, and 2-RTT `pool.split_load()`.
+- **Modern PostgreSQL & PG 18 on day one:** PG 18 `RETURNING OLD/NEW`, `PRIMARY KEY (… WITHOUT OVERLAPS)` temporal keys, `uuidv7()`, `VIRTUAL` generated columns, plus `MERGE … RETURNING` (PG 17+ with PG 18 `OLD`/`NEW`) and `COPY (ON_ERROR ignore)` (PG 17+).
 - **Strict, typed & zero raw SQL:** `pg.Table` models are slot-backed (`__slots__`), `ty` and `mypy --strict` clean, with `TypeTable` lookups, `pg.UNSET` PATCH semantics, FastAPI `pg.Create[T]` / `pg.Patch[T]`, `JoinLintError`, and `UnsafeDmlError`.
-- **Production-ready plumbing:** PgBouncer transaction-pooling hygiene (`local_settings=` via `set_config(..., true)`, `ON COMMIT DROP` staging), online lock-friendly migrations (`pgdorm.migrate`), and zero-copy Arrow relays to Polars and DuckDB.
+- **Production-ready plumbing:** PgBouncer transaction-pooling hygiene (`local_settings=` via `set_config(..., true)`, `ON COMMIT DROP` staging), online lock-friendly migrations (`pgdorm.migrate`), and Apache Arrow relays to Polars and DuckDB with zero Python row objects.
 
-## Quickstart
+## Run the book's examples (from a clone)
+
+Running the 20 standalone scripts in `examples/` requires a local checkout and a Rust toolchain (to compile the native PyO3 extension):
 
 ```bash
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18
+docker exec -i dorm-pg psql -U postgres -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
 uv sync --group dev --group docs
 uv run --no-sync maturin develop
+```
+
+Then run Chapter 1:
+
+<!-- dorm:run hello_dorm -->
+```bash
 uv run --no-sync python examples/097_hello_dorm.py
 ```
+<!-- /dorm:run -->
 
 ## Development & checks
 

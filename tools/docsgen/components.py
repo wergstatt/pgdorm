@@ -23,6 +23,32 @@ _DIAGRAM_IMG_RE = re.compile(
 )
 _ALT_RE = re.compile(r'alt="(?P<alt>[^"]*)"')
 _SVG_ROOT_RE = re.compile(r"<svg\b")
+_REPORT_BOX_RE = re.compile(r'<div class="admonition report">.*?</div>', re.DOTALL)
+_TASK_ITEM_RE = re.compile(
+    r'<li class="task-list-item">\s*<label class="task-list-control">.*?</label>\s*',
+    re.DOTALL,
+)
+_TABLE_BLOCK_RE = re.compile(r"<table(?:\s[^>]*)?>.*?</table>", re.DOTALL)
+_HEADING_RE = re.compile(r"<h[1-6][^>]*>(?P<text>.*?)</h[1-6]>", re.DOTALL)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_ABBR_TOKEN_RE = re.compile(
+    r"(?P<skip><(?:a|h[1-6]|summary|code|pre)\b[^>]*>.*?</(?:a|h[1-6]|summary|code|pre)>)"
+    r"|(?P<abbr><abbr\b[^>]*>(?P<term>[^<]+)</abbr>)",
+    re.DOTALL,
+)
+
+# Abbreviations in docs/includes/abbreviations.md that map to anchors in docs/guide/glossary.md.
+GLOSSARY_ABBR_ANCHORS: dict[str, str] = {
+    "RTT": "rtt",
+    "RTTs": "rtt",
+    "CTE": "cte",
+    "CTEs": "cte",
+    "RLS": "rls",
+    "STI": "sti",
+    "CTI": "cti",
+    "UUIDv7": "uuidv7",
+    "GiST": "gist",
+}
 
 
 def strip_site_skip(text: str) -> str:
@@ -81,10 +107,13 @@ def hero_html(page: Page, region_body: str, repo_url: str | None) -> str:
         '<div class="dorm-hero">'
         '<div class="dorm-hero__meta">'
         f'<span class="dorm-chip dorm-chip--act">{act.label} · Chapter {page.chapter}</span>'
-        f'<span class="dorm-hero__clock">🕛 {html.escape(page.clock)}</span>'
-        f'<span class="dorm-hero__time">⏱ {minutes} min read</span>'
-        f'<span class="dorm-hero__level" '
-        f'title="Difficulty {page.difficulty} of 5">{peanuts(page.difficulty)}</span>'
+        f'<span class="dorm-hero__clock">'
+        f'<span aria-hidden="true">🕛</span> {html.escape(page.clock)}</span>'
+        f'<span class="dorm-hero__time">'
+        f'<span aria-hidden="true">⏱</span> {minutes} min read</span>'
+        f'<span class="dorm-hero__level">'
+        f'<span aria-hidden="true">{peanuts(page.difficulty)}</span>'
+        f'<span class="sr-only">Difficulty {page.difficulty} of 5</span></span>'
         "</div>"
         f'<p class="dorm-hero__pitch">{html.escape(page.pitch)}</p>'
         f'<div class="dorm-hero__chips">{chips}</div>'
@@ -157,6 +186,73 @@ def inline_diagrams(page_html: str) -> str:
         return svg
 
     return _DIAGRAM_IMG_RE.sub(_sub, page_html)
+
+
+def upgrade_report_checklists(page_html: str) -> str:
+    """Replace unlabelled disabled task-list checkboxes inside Shift Reports with a done-list."""
+
+    def _rewrite_box(m: re.Match[str]) -> str:
+        box = m.group(0).replace('<ul class="task-list">', '<ul class="dorm-done-list">')
+        return _TASK_ITEM_RE.sub("<li>", box)
+
+    return _REPORT_BOX_RE.sub(_rewrite_box, page_html)
+
+
+def make_scrollwraps_focusable(page_html: str) -> str:
+    """Wrap tables in focusable scroll regions and ensure code blocks carry tabindex."""
+    out: list[str] = []
+    last = 0
+    for m in _TABLE_BLOCK_RE.finditer(page_html):
+        prefix = page_html[: m.start()]
+        if "md-typeset__table" in prefix[-80:]:
+            continue
+        headings = _HEADING_RE.findall(prefix)
+        label = "Data table"
+        if headings:
+            raw = _HTML_TAG_RE.sub("", headings[-1]).rstrip("#").strip()
+            if raw:
+                label = f"{raw} table"
+        out.append(page_html[last : m.start()])
+        out.append(
+            f'<div class="md-typeset__scrollwrap" tabindex="0" role="region" '
+            f'aria-label="{html.escape(label)}">'
+            f'<div class="md-typeset__table">{m.group(0)}</div></div>'
+        )
+        last = m.end()
+    out.append(page_html[last:])
+    text = "".join(out)
+    return text.replace("<pre><span></span><code>", '<pre><span></span><code tabindex="0">')
+
+
+def link_first_glossary_abbrs(page_html: str, page_url: str, base: str) -> str:
+    """Link the first use of each glossary abbreviation per page for keyboard & touch users."""
+    if "guide/glossary" in page_url:
+        return page_html
+    seen: set[str] = set()
+
+    def _sub(m: re.Match[str]) -> str:
+        if m.group("skip") is not None:
+            return m.group(0)
+        term = m.group("term")
+        anchor = GLOSSARY_ABBR_ANCHORS.get(term)
+        if anchor is None or anchor in seen:
+            return m.group(0)
+        seen.add(anchor)
+        return f'<a href="{base}guide/glossary/#{anchor}">{m.group("abbr")}</a>'
+
+    return _ABBR_TOKEN_RE.sub(_sub, page_html)
+
+
+def patch_material_a11y(output_html: str) -> str:
+    """Add accessible names to Material upstream progress bar and search dialog."""
+    text = output_html.replace(
+        'data-md-component="progress" role="progressbar">',
+        'data-md-component="progress" role="progressbar" aria-label="Page loading">',
+    )
+    return text.replace(
+        'data-md-component="search" role="dialog">',
+        'data-md-component="search" role="dialog" aria-label="Search">',
+    )
 
 
 def docs_rel(src: Path) -> str:

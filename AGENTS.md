@@ -4,9 +4,9 @@
 - **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; PG 19+ features (`>= 190_000`) are additive and capability-gated before hitting the wire.
 - **Rust core, thin Python surface**: Schema IR (`pgdorm-ir`), SQL compiler (`pgdorm-compiler`), and Tokio PG v3 binary wire client (`pgdorm-wire`) live in Rust; `pgdorm-py` exposes PyO3 `abi3t-py315` bindings (`#[pymodule(gil_used = false)]`) to Python 3.15+ (standard and free-threaded `3.15t`).
 - **Vertical slices only**: Never land unused Rust code without an immediate Python API and live PostgreSQL integration test exercising it.
-- **1-RTT & O(1) `pg_stat_statements` invariants**:
-  - Always emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`).
-  - Always bulk-insert via `UNNEST(...) WITH ORDINALITY ORDER BY u.ord`.
+- **1-RTT & constant SQL shape invariants**:
+  - Always emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`) so PostgreSQL parses, plans, and caches **one** prepared statement regardless of list length (PG 18 also squashes `IN` lists in `pg_stat_statements`, while `= ANY($1)` stabilizes protocol-level prepared statements and logs too).
+  - Always bulk-insert via `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` (one SQL text, one prepared statement, and one `pg_stat_statements` entry regardless of batch size).
   - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)` (RLS), `pg_temp` staging (`ON COMMIT DELETE ROWS` with per-connection init tracking on direct pools, `ON COMMIT DROP` on transaction poolers), and `COMMIT` into single-`Sync` pipelines.
   - **PgBouncer / transaction-pooling hygiene**: `Pool.connect(..., pool_mode="transaction")` omits startup `options` (`08P01`), fails loudly if a staging table uses `on_commit="delete_rows"`, and supports `prepared_statements=False` (unnamed `""` statements) for `max_prepared_statements = 0` proxies.
   - Send `Execute { max_rows: 0 }` (preserves PG parallel query workers) and eager `Close(Portal)` before `Sync`.

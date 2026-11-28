@@ -9,7 +9,7 @@ Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust,
 
 ---
 
-## Verify Your Database in 1 Second (`pgdorm doctor`)
+## Verify Your Database in One Command (`pgdorm doctor`)
 
 Before migrating any application code, point `pgdorm doctor` at your cloud database (read-only by default; add `--write-probe` to also test `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside an immediately rolled-back transaction):
 
@@ -29,9 +29,9 @@ For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure)
 
 ## Compatibility Matrix (3 Architectural Tiers)
 
-### Tier 1 — Fully Supported (Upstream PostgreSQL 18+)
+### Tier 1 — Compatible (Upstream PostgreSQL 18+)
 
-All of these run genuine PostgreSQL 18+ backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers):
+All of these run genuine upstream PostgreSQL 18+ backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream `postgres:18` and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify provider-specific extension allow-lists (such as `btree_gist`):
 
 | Provider | Notes & Connection Profile |
 | :--- | :--- |
@@ -42,8 +42,8 @@ All of these run genuine PostgreSQL 18+ backends (some with decoupled storage, s
 | **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL 18+; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
 | **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode="transaction"`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
 | **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode="transaction"` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
-| **Snowflake Postgres (Crunchy Data)** | Day-1 PostgreSQL 18 support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
-| **ClickHouse Managed Postgres (Xata)** | Genuine Postgres + NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
+| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL 18 support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
+| **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
 | **Supabase** | Direct port `5432` (`pool_mode="direct"`) or Supavisor port `6543` (`pool_mode="transaction", prepared_statements=False`) |
 | **TigerData (formerly Timescale)** | PG 18 + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
 | **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
@@ -61,7 +61,7 @@ All of these run genuine PostgreSQL 18+ backends (some with decoupled storage, s
 > [!WARNING]
 > **All-in on PostgreSQL 18+**
 >
-> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`), `pg_temp` staging + `MERGE`, binary `COPY` Arrow streaming, `pg_catalog` online migrations, and PostgreSQL 18 `RETURNING OLD/NEW`.
+> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`, which also requires `btree_gist` to be installable/allow-listed on managed services), `pg_temp` staging + `MERGE`, binary `COPY` Arrow transfers, `pg_catalog` online migrations, and PostgreSQL 18 `RETURNING OLD/NEW`.
 
 ---
 
@@ -168,7 +168,7 @@ pool = await pg.Pool.connect(
 )
 ```
 
-### Snowflake Postgres (Crunchy Data) & ClickHouse Managed Postgres (Xata)
+### Snowflake Postgres (Crunchy Data) & ClickHouse Managed Postgres (Ubicloud)
 
 ```python
 pool = await pg.Pool.connect(

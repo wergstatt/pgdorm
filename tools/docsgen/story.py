@@ -245,8 +245,7 @@ PAGES: tuple[Page, ...] = (
             "on_conflict_do_update()",
         ),
         pitch=(
-            "Insert 3 or 3,000 rows with one statement, one round trip "
-            "and one pg_stat_statements entry."
+            "Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip."
         ),
         scene="lobby",
         deep_dives=("tests/integration/crud/test_quickstart.py",),
@@ -536,7 +535,7 @@ PAGES: tuple[Page, ...] = (
         features=("pg.Create[T]", "pg.Patch[T]", "pool.json()", "pool.stats()", ".tag()"),
         pitch=(
             "FastAPI request models derived from your tables, "
-            "and JSON serialized by PostgreSQL itself."
+            "and JSON encoded directly from wire bytes in Rust."
         ),
         scene="launch",
         deep_dives=(

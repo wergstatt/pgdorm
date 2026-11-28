@@ -35,7 +35,7 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 
 ![One shared PostgreSQL 18 container isolating parallel pytest workers into fresh t_hex schemas](../assets/art/diagrams/test-isolation.svg)
 
-Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT`, `SAVEPOINT`, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL 18 container.
+Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL 18 container.
 
 ## 2. Four invariants every production app should assert
 
@@ -89,9 +89,9 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
 
 **What just happened**
 
-- `pool.compile(lookup_q)` compiles the query locally in Rust — proving `= ANY($1)` (O(1) `pg_stat_statements`) and the exact trailing `/* op:desk.lookup_herd */` tag.
+- `pool.compile(lookup_q)` compiles the query locally in Rust — proving constant-shape `= ANY($1)` (one prepared statement regardless of list length) and the exact trailing `/* op:desk.lookup_herd */` tag.
 - `async with pool.trace() as tr:` measures the live wire traffic and proves all 3 pipelined statements finished in **1 RTT** (`assert tr.rtts == 1`). If a future refactor accidentally breaks the pipeline into 3 sequential `await`s, CI fails loudly on that exact line.
-- `pool.explain(dir_q, disable_seqscan=True)` proves PostgreSQL 18 executes the directory query using `idx_guest_directory` with zero sequential scans.
+- `pool.explain(dir_q, disable_seqscan=True)` proves PostgreSQL 18 *can* satisfy the directory query via `idx_guest_directory` (with zero sequential scans even on a 3-row test table; as [Chapter 9](09_keyset_pagination_plans.md) notes, production plan choice still depends on live table statistics).
 - `pg.to_svg_erd(*ACT1_TABLES)` generates a deterministic SVG entity-relationship diagram directly from your models in Rust — zero Graphviz installation needed, and zero stale hand-drawn diagrams.
 
 > [!TIP]

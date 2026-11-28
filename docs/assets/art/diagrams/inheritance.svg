@@ -12,7 +12,7 @@
 .d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
-.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-m{font:500 12px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
 .d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
 </style>

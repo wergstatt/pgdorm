@@ -18,6 +18,77 @@ _SVG_ID_RE = re.compile(r'\bid="([^"]+)"')
 _FENCED_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
 _MD_TARGET_RE = re.compile(r"\]\(([^)\s]+)\)")
 _SRC_RE = re.compile(r'\ssrc="([^"]+)"')
+_CSS_BLOCK_RE = re.compile(
+    r'(?P<sel>\[data-md-color-scheme="(?P<scheme>default|slate)"\])\s*\{(?P<body>[^}]*)\}',
+    re.DOTALL,
+)
+_CSS_HEX_VAR_RE = re.compile(r"(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,6})\s*;")
+_CONTRAST_PAIRS: tuple[tuple[str, str, str], ...] = (
+    ("default", "--dorm-ink", "--dorm-paper"),
+    ("default", "--dorm-text", "--dorm-paper"),
+    ("default", "--dorm-muted", "--dorm-paper"),
+    ("default", "--dorm-primary", "--dorm-paper"),
+    ("default", "--dorm-primary", "--dorm-primary-soft"),
+    ("default", "--dorm-ok", "--dorm-ok-soft"),
+    ("default", "--dorm-panda", "--dorm-panda-soft"),
+    ("default", "--dorm-rust", "--dorm-rust-soft"),
+    ("default", "--dorm-rose-ink", "--dorm-surface"),
+    ("default", "--dorm-code-ink", "--dorm-code-chip"),
+    ("slate", "--dorm-ink", "--dorm-paper"),
+    ("slate", "--dorm-text", "--dorm-paper"),
+    ("slate", "--dorm-muted", "--dorm-paper"),
+    ("slate", "--dorm-primary", "--dorm-paper"),
+    ("slate", "--dorm-ok", "--dorm-surface"),
+    ("slate", "--dorm-panda", "--dorm-surface"),
+    ("slate", "--dorm-rust", "--dorm-surface"),
+    ("slate", "--dorm-rose-ink", "--dorm-surface"),
+    ("slate", "--dorm-code-ink", "--dorm-code-chip"),
+)
+
+
+def _srgb_channel(byte: int) -> float:
+    c = byte / 255.0
+    return c / 12.92 if c <= 0.04045 else float(((c + 0.055) / 1.055) ** 2.4)
+
+
+def _contrast_ratio(fg_hex: str, bg_hex: str) -> float:
+    def _lum(h: str) -> float:
+        raw = h.lstrip("#")
+        if len(raw) == 3:
+            raw = "".join(ch * 2 for ch in raw)
+        r, g, b = (int(raw[i : i + 2], 16) for i in (0, 2, 4))
+        return 0.2126 * _srgb_channel(r) + 0.7152 * _srgb_channel(g) + 0.0722 * _srgb_channel(b)
+
+    l1, l2 = _lum(fg_hex), _lum(bg_hex)
+    hi, lo = (l1, l2) if l1 >= l2 else (l2, l1)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def check_token_contrast(tokens_path: Path | None = None) -> list[str]:
+    """Verify every documented `--dorm-*` fg/bg pair passes WCAG AA (>= 4.5:1) in both schemes."""
+    path = tokens_path or (DOCS_DIR / "stylesheets" / "tokens.css")
+    if not path.is_file():
+        return []
+    css = path.read_text(encoding="utf-8")
+    tokens: dict[str, dict[str, str]] = {"default": {}, "slate": {}}
+    for m in _CSS_BLOCK_RE.finditer(css):
+        scheme = m.group("scheme")
+        for var, color in _CSS_HEX_VAR_RE.findall(m.group("body")):
+            tokens[scheme][var] = color
+    errors: list[str] = []
+    for scheme, fg_var, bg_var in _CONTRAST_PAIRS:
+        fg = tokens[scheme].get(fg_var)
+        bg = tokens[scheme].get(bg_var)
+        if not fg or not bg:
+            errors.append(f"{_rel(path)}: missing {fg_var} or {bg_var} in scheme {scheme!r}")
+            continue
+        ratio = _contrast_ratio(fg, bg)
+        if ratio < 4.5:
+            errors.append(
+                f"{_rel(path)} [{scheme}]: {fg_var} ({fg}) on {bg_var} ({bg}) "
+                f"is {ratio:.2f}:1 (< 4.5:1 WCAG AA)"
+            )
+    return errors
 
 
 def _rel(p: Path) -> str:
@@ -68,8 +139,8 @@ def check_markdown(src: Path, text: str) -> list[str]:
         for r in find_regions(text)
         if r.kind not in REGION_KINDS
     ]
-    prose = _FENCED_RE.sub("", strip_regions(text, REGION_KINDS))
-    for hit in sorted(set(_HARDCODED_EXAMPLE_RE.findall(prose))):
+    outside_regions = strip_regions(text, REGION_KINDS)
+    for hit in sorted(set(_HARDCODED_EXAMPLE_RE.findall(outside_regions))):
         if EXAMPLE_FILE_RE.match(hit):
             errors.append(f"{rel}: hardcoded example filename {hit} (use a region or the slug)")
     if _EMPTY_ALT_MD_RE.search(text):
@@ -157,6 +228,7 @@ def check_all() -> list[str]:
     for src, text in texts.items():
         errors += check_markdown(src, text)
     errors += check_assets(texts)
+    errors += check_token_contrast()
     if not errors:
         errors += check_freshness()
     return errors

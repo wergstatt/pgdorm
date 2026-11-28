@@ -1,7 +1,7 @@
 # Chapter 3 — The 01:00 Herd
 
 <!-- dorm:hero -->
-**Act I · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 7 min read · 🥜🥜◌◌◌
+**Act I · Chapter 3** · 🕛 Night 1 · 01:00 · ⏱ 8 min read · 🥜🥜◌◌◌
 
 `insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
 
@@ -32,7 +32,7 @@ Two jobs before the herd reaches the door:
 >     await pool.execute(pg.insert(Guest).values(guest))
 > ```
 >
-> Forty elephants means forty statements and forty round trips. The lookup is worse: building `WHERE email IN ($1, $2, …, $40)` creates a different SQL text for every list length, so PostgreSQL's `pg_stat_statements` fills up with near-identical entries and prepared statements can't be reused.
+> Forty elephants means forty statements and forty round trips. The lookup is worse: building `WHERE email IN ($1, $2, …, $40)` creates a different SQL text for every list length, so client prepared statements can't be reused across sizes, query logs split across variants, and multi-row `VALUES` inserts still create distinct entries in `pg_stat_statements`.
 
 <!-- dorm:comic scene=lobby -->
 > **🦀 Ferris (happy):** Here's the trick. Instead of forty rows, send PostgreSQL a few *arrays*: every email, every name, every species. One per column.
@@ -173,19 +173,25 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
 Here's the upsert exactly as PostgreSQL received it, captured during the last test run:
 
-<!-- dorm:sql bulk_insert_and_upsert match="ON CONFLICT" -->
+<!-- dorm:sql bulk_insert_and_upsert match='ON CONFLICT ("email")' -->
 ```sql
 -- captured live from PostgreSQL 18 · examples/__wire__/bulk_insert_and_upsert.sql
-INSERT INTO "species_type" ("species_type_id", "code")
-VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
-ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
+FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
+ORDER BY u.ord
+ON CONFLICT ("email") DO UPDATE SET
+  "first_name" = EXCLUDED."first_name",
+  "last_name" = EXCLUDED."last_name",
+  "phone" = EXCLUDED."phone"
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 ```
 <!-- /dorm:sql -->
 
 > [!TIP]
 > **🦀 Ferris' basement: one SQL text, forever**
 >
-> PostgreSQL identifies a query by its *text shape*. `pg_stat_statements` groups statistics by that shape, and pgdorm caches prepared statements by it. Because `insert_many` and `in_any` produce the same text for any number of rows, the herd of 3 in this example and a herd of 3,000 next month share **one** cached plan and **one** line in your monitoring. This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
+> One SQL text means **one client-side prepared statement** and **one cached plan** per query, so PostgreSQL runs `Parse` once regardless of list or batch length. (PostgreSQL 18 also squashes variable `IN` lists inside `pg_stat_statements`; `pgdorm` gives you the same shape stability at the wire protocol level, in query logs, and for bulk `UNNEST` inserts too — which `IN`-list squashing doesn't cover.) This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
 
 ## What PostgreSQL actually received
 

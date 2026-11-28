@@ -19,6 +19,8 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> st
     if story_page is not None and story_page.kind == "home":
         page.meta.setdefault("template", "home.html")
         page.meta.setdefault("hide", ["navigation", "toc", "path"])
+    if src_path == "benchmarks/index.md":
+        page.meta.setdefault("hide", ["toc"])
     if story_page is not None and story_page.kind in {"chapter", "act", "prologue", "epilogue"}:
         page.meta.setdefault("dorm_kind", story_page.kind)
     base = components.site_base(page.url)
@@ -31,8 +33,17 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> st
 
 
 def on_page_content(html: str, *, page: Any, config: Any, files: Any) -> str:
-    _ = (page, config, files)
-    return components.inline_diagrams(html)
+    _ = (config, files)
+    base = components.site_base(page.url)
+    out = components.inline_diagrams(html)
+    out = components.upgrade_report_checklists(out)
+    out = components.make_scrollwraps_focusable(out)
+    return components.link_first_glossary_abbrs(out, page.url, base)
+
+
+def on_post_page(output: str, *, page: Any, config: Any) -> str:
+    _ = (page, config)
+    return components.patch_material_a11y(output)
 
 
 def _site_url(doc_path: str) -> str:

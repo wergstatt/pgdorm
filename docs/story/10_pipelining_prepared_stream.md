@@ -36,7 +36,7 @@ Network latency multiplies every sequential `await`. Over a 15 ms link, four rou
 >                                               # RTT 4: COMMIT
 > ```
 >
-> Four sequential network round trips for two tiny inserts — and on a busy API server, holding a connection open across four network waits cuts throughput by 4×.
+> Four sequential network round trips for two tiny inserts — and on a busy API server, holding a pooled connection idle across four network waits ties up pool capacity for ~4× as long per request when network latency dominates.
 
 ## 1. Three queries, one network trip
 
@@ -167,7 +167,7 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 
 ## What PostgreSQL actually received
 
-Open the transcript and notice `round trip 2 · 4 statements pipelined` — `BEGIN`, both `INSERT`s, and `COMMIT` riding inside a single flush:
+Open the transcript and notice `round trip 6 · 4 statements pipelined` — `BEGIN`, both `INSERT`s, and `COMMIT` riding inside a single flush:
 
 <!-- dorm:wire pipelining_prepared_stream -->
 <details class="wire" markdown="1">

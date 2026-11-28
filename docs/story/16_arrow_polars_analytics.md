@@ -19,11 +19,11 @@
 
 ## The mission
 
-Moving analytical datasets between PostgreSQL and Polars through Python dicts or CSVs throws away 10×–50× performance in serialization overhead. Maya connects PostgreSQL 18 and Polars directly through **Apache Arrow**:
+Moving analytical datasets between PostgreSQL and Polars through Python dicts or CSVs burns client CPU and Python heap on per-row serialization (see our [Benchmarks](../benchmarks/index.md#6-postgresql-polars-bridge-arrow_polars) for measured numbers). Maya connects PostgreSQL 18 and Polars directly through **Apache Arrow**:
 
-1. **Columnar ingest (`pool.copy_from_arrow()`):** stream a Polars DataFrame straight into PostgreSQL's binary `COPY FROM STDIN`, routing across monthly partitions automatically,
-2. **Fault-tolerant ingest (`on_error="ignore"`):** keep valid sensor rows even when a flaky door scanner sends `"not-a-timestamp"`,
-3. **Zero-copy analytical reads (`pool.arrow()` & `pool.copy_to_arrow()`):** materialize parameterized queries and bulk `COPY TO STDOUT (FORMAT binary)` exports directly as Polars DataFrames via `__arrow_c_stream__`.
+1. **Columnar ingest (`pool.copy_from_arrow()`):** feed a Polars DataFrame into Rust and ship it via PostgreSQL `COPY FROM STDIN (FORMAT binary)` without Python row objects, routing across monthly partitions automatically,
+2. **Fault-tolerant ingest (`on_error="ignore"`):** keep valid sensor rows even when a flaky door scanner sends `"not-a-timestamp"` (using PG 17+ `COPY … ON_ERROR ignore`, where `pgdorm` switches from binary to text `COPY` automatically because PostgreSQL restricts `ON_ERROR` to text/CSV),
+3. **Zero-Python-row analytical reads (`pool.arrow()` & `pool.copy_to_arrow()`):** decode parameterized queries and bulk `COPY TO STDOUT (FORMAT binary)` payloads inside Rust into Arrow `RecordBatch`es and hand them off zero-copy to Polars via `__arrow_c_stream__`.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -122,11 +122,11 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
 **What just happened**
 
 - `scans_df` carries `Datetime("us", "UTC")`, `Int64`, `Decimal(10, 2)`, booleans, floats, and `list[str]` tags — all encoded directly to PostgreSQL binary wire format in Rust without creating a single Python row object.
-- When a noisy sensor sends `"not-a-timestamp"` alongside a good row, `on_error="ignore"` uses PostgreSQL 17/18's native `COPY … (ON_ERROR ignore)` to drop only the malformed row and load the valid one (`kept 1/2 valid rows`) instead of aborting the whole batch!
+- When a noisy sensor sends `"not-a-timestamp"` alongside a good row, `on_error="ignore"` uses PostgreSQL 17+'s native `COPY … (FORMAT text, ON_ERROR ignore)` — `pgdorm` switches from binary to text `COPY` automatically when `on_error` is set, dropping only the malformed row and loading the valid one (`kept 1/2 valid rows`) instead of aborting the whole batch!
 
-## 3. Zero-copy queries and binary `COPY` export into Polars
+## 3. Arrow queries and binary `COPY` export into Polars
 
-Reading back into Polars works two ways: `pool.arrow(query)` for parameterized queries (1 RTT over the extended query protocol), and `pool.copy_to_arrow(query, batch_size=...)` for maximum-throughput bulk exports over `COPY TO STDOUT (FORMAT binary)`:
+Reading back into Polars works two ways: `pool.arrow(query)` for parameterized queries (1 RTT over the extended query protocol), and `pool.copy_to_arrow(query, batch_size=...)` for bulk exports over `COPY TO STDOUT (FORMAT binary)` (decoded in Rust into fixed-size Arrow batches with zero Python row objects):
 
 <!-- dorm:code arrow_polars_analytics#analyze_with_polars -->
 ```python title="examples/156_arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 25 26 27 38"
@@ -176,8 +176,8 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
 
 **What just happened**
 
-- `stream = await pool.arrow(june_granted)` runs the parameterized query in **1 RTT** and returns an Arrow C Stream object implementing `__arrow_c_stream__`. Passing `stream` straight to `pl.DataFrame(stream)` transfers the buffers to Polars with zero copy and zero Python per-row overhead.
-- `pool.copy_to_arrow(..., batch_size=3)` streams 6 rows across 2 Arrow `RecordBatch`es over PostgreSQL binary `COPY`, preserving exact types (`Decimal`, timestamps, booleans, lists) all the way into Polars.
+- `stream = await pool.arrow(june_granted)` runs the parameterized query in **1 RTT**, decodes the binary rows directly into Arrow columnar buffers in Rust (zero Python row objects), and returns an `ArrowStream` implementing `__arrow_c_stream__`. Passing `stream` to `pl.DataFrame(stream)` hands those Arrow buffers to Polars zero-copy.
+- `pool.copy_to_arrow(..., batch_size=3)` decodes 6 rows from PostgreSQL binary `COPY` into 2 Arrow `RecordBatch`es in Rust and hands them off zero-copy into Polars, preserving exact types (`Decimal`, timestamps, booleans, lists).
 
 > [!TIP]
 > **🦀 Ferris' basement: when to use `pool.arrow()` vs `pool.copy_to_arrow()`**
@@ -255,7 +255,7 @@ ORDER BY "scanned_at" ASC
 > **📋 Shift report**
 >
 > - [x] Loaded a Polars DataFrame directly into partitioned `DoorEvent` via `copy_from_arrow()`
-> - [x] Survived corrupted IoT rows using PostgreSQL 18 `on_error="ignore"`
+> - [x] Survived corrupted IoT rows using `on_error="ignore"` (PG 17+ text `COPY`)
 > - [x] Queried parameterized results straight into Polars in 1 RTT via `pool.arrow()`
 > - [x] Exported bulk RecordBatches over binary `COPY` via `pool.copy_to_arrow()`
 

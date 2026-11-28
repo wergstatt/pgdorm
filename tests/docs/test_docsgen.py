@@ -72,6 +72,9 @@ def test_comics_parse_validate_inline_md_and_html() -> None:
 
     html_out = comics.render_all(md, "../")
     assert 'class="dorm-comic dorm-comic--n2"' in html_out
+    assert '<figcaption class="sr-only">00:05. Lobby opens.</figcaption>' in html_out
+    assert '<span class="sr-only">Jumbo: </span>Hello <code>pgdorm</code>' in html_out
+    assert 'class="dorm-comic__speaker" aria-hidden="true"' in html_out
     assert "<code>pgdorm</code>" in html_out
     assert "<strong>world</strong>" in html_out
     assert "<em>friends</em>" in html_out
@@ -169,6 +172,44 @@ def test_components_helpers() -> None:
     assert "https://gitlab.com/wergstatt/pgdorm/-/blob/main/examples/schema.py" in rewritten
     assert "(02_patch_and_returning.md)" in rewritten
 
+    # Shift report checklist rewrite (A4), scrollwraps (A7), glossary links (A8), Material a11y (A9)
+    report_html = (
+        '<div class="admonition report"><p class="admonition-title">Shift report</p>'
+        '<ul class="task-list"><li class="task-list-item">'
+        '<label class="task-list-control"><input type="checkbox" disabled checked/>'
+        '<span class="task-list-indicator"></span></label> Done</li></ul></div>'
+    )
+    upgraded = components.upgrade_report_checklists(report_html)
+    assert 'class="dorm-done-list"' in upgraded
+    assert 'type="checkbox"' not in upgraded
+
+    wrapped = components.make_scrollwraps_focusable(
+        '<h2>Summary<a class="headerlink">#</a></h2><table><tr><td>1</td></tr></table>'
+        "<pre><span></span><code>x</code></pre>"
+    )
+    assert 'role="region" aria-label="Summary table"' in wrapped
+    assert '<code tabindex="0">' in wrapped
+
+    linked = components.link_first_glossary_abbrs(
+        '<p>First <abbr title="x">RTT</abbr> and second <abbr title="x">RTTs</abbr>.</p>',
+        "story/01_hello_dorm/",
+        "../../",
+    )
+    assert linked.count('href="../../guide/glossary/#rtt"') == 1
+    assert (
+        components.link_first_glossary_abbrs(
+            '<p><abbr title="x">RTT</abbr></p>', "guide/glossary/", "../../"
+        )
+        == '<p><abbr title="x">RTT</abbr></p>'
+    )
+
+    patched = components.patch_material_a11y(
+        '<div data-md-component="progress" role="progressbar"></div>'
+        '<div data-md-component="search" role="dialog"></div>'
+    )
+    assert 'aria-label="Page loading"' in patched
+    assert 'aria-label="Search"' in patched
+
 
 def test_story_registry_and_cast_invariants() -> None:
     paths = [p.path for p in story.PAGES]
@@ -223,6 +264,17 @@ def test_lint_catches_markdown_and_svg_defects(tmp_path: Path) -> None:
     assert any('needs role="img"' in e for e in svg_errors)
     assert any("must be prefixed" in e for e in svg_errors)
     assert any("external font import" in e for e in svg_errors)
+
+    # Token contrast lint catches low-contrast custom pairs and passes on repo tokens.css
+    assert lint.check_token_contrast() == []
+    bad_css = tmp_path / "tokens.css"
+    bad_css.write_text(
+        '[data-md-color-scheme="default"] { --dorm-ink: #cccccc; --dorm-paper: #ffffff; }\n'
+        '[data-md-color-scheme="slate"] { --dorm-ink: #222222; --dorm-paper: #0b0e17; }\n',
+        encoding="utf-8",
+    )
+    contrast_errors = lint.check_token_contrast(bad_css)
+    assert any("WCAG AA" in e for e in contrast_errors)
 
 
 def test_docsgen_cli_invalid_command() -> None:

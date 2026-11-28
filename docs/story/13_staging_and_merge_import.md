@@ -15,7 +15,7 @@
 >
 > **🦏 Rocco (neutral):** If you create a session-scoped temp table behind my transaction pooler, it's going to collide with the next tenant. Use `ON COMMIT DROP` or stay outside.
 >
-> **🦀 Ferris (happy):** Stage the whole feed in a `pg_temp` table with `ON COMMIT DROP`, index it, analyze it, and run PostgreSQL 18 `MERGE … RETURNING` — all inside **one round trip**.
+> **🦀 Ferris (happy):** Stage the whole feed in a `pg_temp` table with `ON COMMIT DROP`, index it, analyze it, and run `MERGE … RETURNING OLD/NEW` — all inside **one round trip**.
 
 ## The mission
 
@@ -129,9 +129,9 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pipe.stage(GuestFeedStage, feed_rows, index_on=(GuestFeedStage.email,), analyze=True)` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
-- Immediately after, `pipe.add(merge_stmt)` runs PostgreSQL 18's `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`.
-- `.returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))` uses PostgreSQL 18's `MERGE … RETURNING OLD/NEW` so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
+- `pipe.stage(StageGuestFeed, feed_rows, index_on=(StageGuestFeed.email,), analyze=True)` queues `CREATE TEMP TABLE … ON COMMIT DROP`, bulk `UNNEST` insert, `CREATE INDEX`, and `ANALYZE` directly into the pipeline.
+- Immediately after, `pipe.add(merge_stmt)` runs `MERGE INTO "guest" USING "pg_temp"."stage_guest_feed"` (introduced in PG 15, with `RETURNING` and `merge_action()` added in PG 17) with `WHEN MATCHED THEN UPDATE` and `WHEN NOT MATCHED THEN INSERT`.
+- `.returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))` pairs `merge_action()` with PostgreSQL 18's `OLD`/`NEW` `RETURNING` aliases so you know both the exact action (`UPDATE` vs `INSERT`) and the before/after surname (`Kalahari -> Kalahari-Okavango`, `None -> Serengeti`).
 - Count the network cost: **7 statements (`BEGIN`, `CREATE TEMP TABLE`, `INSERT`, `CREATE INDEX`, `ANALYZE`, `MERGE`, `COMMIT`) in 1 single round trip** (`tr.rtts == 1`)!
 
 Look at the exact `MERGE` statement PostgreSQL executed:
@@ -244,12 +244,12 @@ FROM "guest";
 > - [x] Declared a typed `pg_temp` staging table with `on_commit="drop"`
 > - [x] Staged, indexed, and analyzed partner rows inside a 1-RTT pipeline with `pipe.stage()`
 > - [x] Reconciled inserts and updates atomically with `pg.merge()`
-> - [x] Audited exact actions and deltas with PostgreSQL 18 `pg.merge_action()` and `OLD/NEW`
+> - [x] Audited exact actions (`merge_action()`, PG 17+) and before/after deltas (`OLD`/`NEW`, PG 18+)
 
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add a third `GuestFeedStage` row for Pip (`pip@borneo.org`) updating her `last_name` and run the script. Notice `tr.rtts` stays `1` and `tr.statement_count` stays `7`.
+> Add a third `StageGuestFeed` row for Pip (`pip@borneo.org`) updating her `last_name` and run the script. Notice `tr.rtts` stays `1` and `tr.statement_count` stays `7`.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/staging/test_staging.py`](../../tests/integration/staging/test_staging.py) (live PostgreSQL 18 test suites & snapshots)

@@ -137,10 +137,11 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 - `pgm.sync_schema(pool, (V1.DormBadge,), ...)` creates `dorm_badge` and tracks `0001_init` in pgdorm's internal migration ledger (`status=APPLIED`).
 - Immediately re-planning against `V1.DormBadge` returns `is_empty=True`, and `pgm.check_drift(...)` confirms `in_sync=True` — the golden rule of trustworthy schema diffing.
 - When planning `V1.DormBadge` → `V2.DormBadge`, `pgm.plan_migration(...)` automatically breaks the changes into PostgreSQL's zero-downtime choreography:
-  1. `ADD COLUMN` for nullable columns (instant metadata-only change),
+  1. `ADD COLUMN` for nullable columns (metadata-only, though it still acquires a brief `ACCESS EXCLUSIVE` lock),
   2. `CREATE UNIQUE INDEX CONCURRENTLY` (builds the index without blocking reads or writes),
-  3. `ADD CONSTRAINT "badge_tusk_positive" CHECK (...) NOT VALID` (instant metadata lock; enforces for all *new* writes immediately),
+  3. `ADD CONSTRAINT "badge_tusk_positive" CHECK (...) NOT VALID` (metadata-only brief `ACCESS EXCLUSIVE` lock; enforces for all *new* writes immediately without scanning existing rows),
   4. `VALIDATE CONSTRAINT "badge_tusk_positive"` (scans existing rows under a lighter `SHARE UPDATE EXCLUSIVE` lock so live traffic keeps flowing!).
+- Because even brief `ACCESS EXCLUSIVE` locks queue behind long-running queries, `pgdorm.migrate` guards DDL execution with built-in `lock_timeout="2s"`, `statement_timeout="30s"`, and automatic lock-timeout retries (`lock_retries=3` on `MigrationApp`) so a migration never stalls your lobby.
 - Jumbo's live `BADGE-01` row survives intact and immediately accepts `rfid_tag="RFID-JUMBO"` and `tusk_span_cm=185`.
 
 > [!TIP]

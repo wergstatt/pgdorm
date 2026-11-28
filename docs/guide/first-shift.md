@@ -7,6 +7,7 @@ Never run PostgreSQL 18 or `pgdorm` on your machine before? Ten minutes from now
 - **Python 3.15+** (pgdorm targets Python 3.15+ with free-threaded `abi3t` wheels, native `lazy import`, `TypeForm`, and `frozendict`)
 - **PostgreSQL 18+** (easiest via Docker, OrbStack, or Colima — or a local Homebrew/native install)
 - **`uv`** (recommended Python package manager) or `pip`
+- **Rust toolchain** (`rustup` / `cargo`) — only if you clone this repository to build from source and run the book's `examples/`
 
 ## 1. Start PostgreSQL 18
 
@@ -20,43 +21,52 @@ docker run -d \
   postgres:18
 ```
 
+Enable `btree_gist` once (required by PostgreSQL 18 for `PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` in Chapters 5–8 and 10–11) and create the non-superuser role used by Chapter 14's Row-Level Security demo:
+
+```bash
+docker exec -i dorm-pg psql -U postgres \
+  -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" \
+  -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
+```
+
 Point `DATABASE_URL` at it:
 
 ```bash
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
 ```
 
-> [!TIP]
-> **💡 Chapter 14 (Row-Level Security) note**
->
-> Chapter 14 uses a non-superuser role (`pgdorm_rls_user`) so PostgreSQL enforces RLS policies instead of bypassing them. Create it once if you want to run Chapter 14 standalone:
->
-> ```bash
-> docker exec -it dorm-pg psql -U postgres -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
-> ```
-
 ## 2. Install `pgdorm`
 
-In your own project:
+### Path A — Use `pgdorm` in your own project
 
 ```bash
 uv add pgdorm
+# or
+pip install pgdorm
 ```
 
-Or if you cloned this repository to run the book's examples directly (requires a Rust toolchain for the native PyO3 extension):
+Optional extras: `pgdorm[arrow]`, `pgdorm[otel]`, `pgdorm[testing]`.
+
+### Path B — Clone this repository to run the book's examples
+
+The 20 standalone chapter scripts live in this repository's [`examples/`](../../examples/README.md) folder. Clone the repo and compile the Rust extension once:
 
 ```bash
+git clone https://gitlab.com/wergstatt/pgdorm.git
+cd pgdorm
 uv sync --group dev --group docs
 uv run --no-sync maturin develop
 ```
 
-## 3. Run Chapter 1 live
+## 3. Run Chapter 1 live (from your clone)
 
 Every chapter in **The Elephant Dormitory** is a standalone Python file in [`examples/`](../../examples/README.md). Each script drops and recreates only its own `ex_<slug>` schema, so running it repeatedly is always clean:
 
+<!-- dorm:run hello_dorm -->
 ```bash
 uv run --no-sync python examples/097_hello_dorm.py
 ```
+<!-- /dorm:run -->
 
 You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and check out — matching every highlighted `# =>` line in [Chapter 1](../story/01_hello_dorm.md).
 

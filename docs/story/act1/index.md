@@ -16,7 +16,7 @@
 | :---: | :--- | :--- | :--- |
 | 1 | [First Check-In](../01_hello_dorm.md) | Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip. | `create_all()` `insert().returning()` `one_or_none()` |
 | 2 | [Partial Updates & Guardrails](../02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pg.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
-| 3 | [The 01:00 Herd](../03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one statement, one round trip and one pg_stat_statements entry. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
+| 3 | [The 01:00 Herd](../03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
 | 4 | [A Mammoth at the Kiosk](../04_column_types_and_ddl.md) | Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns. | `TypeTable` `TypeDecorator` `uuidv7()` |
 <!-- /dorm:chapters -->
 

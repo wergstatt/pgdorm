@@ -1,7 +1,7 @@
 # Chapter 18 — The Booking Desk API
 
 <!-- dorm:hero -->
-**Act V · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 6 min read · 🥜🥜◌◌◌
+**Act V · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 7 min read · 🥜🥜◌◌◌
 
 `pg.Create[T]` · `pg.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
 
@@ -13,14 +13,14 @@
 >
 > **🐼 Panda (smug):** Easy! Copy-paste every `Guest` column into `GuestCreate`, `GuestPatch`, and `GuestResponse` Pydantic classes! Then fetch every row as a Python object, convert it to a dict, and serialize it to JSON!
 >
-> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pg.Create[Guest]` and `pg.Patch[Guest]` derive themselves — and PostgreSQL can serialize `/guests-raw` straight to JSON bytes?
+> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pg.Create[Guest]` and `pg.Patch[Guest]` derive themselves — and Ferris can encode `/guests-raw` from wire bytes straight to JSON in Rust?
 
 ## The mission
 
 Glue code between an ORM and a web framework is where subtle drift hides: add a column to your table, forget to add it to `GuestPatch`, and the API silently ignores it. Maya wires FastAPI directly to `pgdorm` with zero boilerplate:
 
 1. derive validated `POST` and `PATCH` Pydantic payloads straight from `Guest` using `pg.Create[Guest]` and `pg.Patch[Guest]`,
-2. stream read-heavy JSON endpoints directly from PostgreSQL via `pool.json()` with zero Python object hydration,
+2. encode read-heavy JSON endpoints directly from PG binary wire tuples in Rust via `pool.json()` with zero Python object hydration,
 3. observe live query counts and open connections through `pool.stats()` and `.tag(...)`.
 
 > [!WARNING]
@@ -71,7 +71,7 @@ def build_app(pool: pg.Pool) -> FastAPI:
 
     @app.get("/guests-raw")
     async def list_guests_raw() -> Response:
-        # Streams JSON bytes directly from PostgreSQL without Python object hydration.
+        # Encodes PG binary wire rows straight to UTF-8 JSON bytes in Rust (zero Python hydration).
         payload = await pool.json(
             pg.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
         )
@@ -85,7 +85,7 @@ def build_app(pool: pg.Pool) -> FastAPI:
 
 - `body: pg.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
 - `body: pg.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `pg.update(Guest).patch(body)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
-- `await pool.json(pg.select(Guest)...)` asks PostgreSQL to aggregate and serialize the JSON array on the server (`coalesce(json_agg(...), '[]')`) and returns ready-to-send UTF-8 bytes directly to `Response(content=payload, media_type="application/json")`.
+- `await pool.json(pg.select(Guest)...)` executes the normal typed `SELECT`, reads PostgreSQL's binary wire rows inside Rust, and encodes them directly into ready-to-send UTF-8 JSON `bytes` for `Response(content=payload, media_type="application/json")` — skipping Python model hydration and Pydantic serialization altogether.
 
 ## 2. Exercise the API and inspect `pool.stats()`
 
@@ -126,7 +126,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
         print(f"PATCH /guests -> dirty={patched['dirty_fields']} phone={patched['phone']}")
         # => PATCH /guests -> dirty=['phone'] phone=+255 754 000 111
 
-        # 3. GET /guests-raw -> zero-hydration JSON bytes straight from PG 18.
+        # 3. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
         r_raw = await client.get("/guests-raw")
         raw_rows = r_raw.json()
         print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")
@@ -142,7 +142,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 
 - `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL 18 `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge.
 - `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, leaving every other column untouched.
-- `GET /guests-raw` returned valid JSON straight from PostgreSQL without constructing a single Python `Guest` object.
+- `GET /guests-raw` returned valid UTF-8 JSON encoded in Rust directly from PostgreSQL's binary wire rows without constructing a single Python `Guest` object.
 - `pool.stats()` confirmed `+3 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
 
 > [!TIP]
@@ -205,7 +205,7 @@ ORDER BY "guest_id" ASC
 >
 > - [x] Derived FastAPI request schemas automatically with `pg.Create[T]` and `pg.Patch[T]`
 > - [x] Applied dirty-only updates safely with `pg.update(T).patch(body)`
-> - [x] Streamed JSON bytes straight from PostgreSQL with `pool.json()`
+> - [x] Encoded JSON bytes directly in Rust from PG binary rows with `pool.json()`
 > - [x] Monitored query counts and open connections with `pool.stats()` and `.tag()`
 
 > [!TIP]
