@@ -321,15 +321,12 @@ async def introspect_catalog_extras(
     view_def_by_oid: dict[int, str] = {}
     if h_view_defs is not None:
         for void_r, vdef_r in h_view_defs.all():
-            if vdef_r is not None:
-                view_def_by_oid[as_int(void_r)] = str(vdef_r)
+            view_def_by_oid[as_int(void_r)] = str(vdef_r)
 
     view_dep_tables: dict[int, set[str]] = defaultdict(set)
     if h_view_deps is not None:
         for void_r, ref_oid_r in h_view_deps.all():
-            ref_t = table_name_by_oid.get(as_int(ref_oid_r))
-            if ref_t is not None:
-                view_dep_tables[as_int(void_r)].add(ref_t)
+            view_dep_tables[as_int(void_r)].add(table_name_by_oid[as_int(ref_oid_r)])
 
     for void_i, vname_s, is_mat in view_info_seed:
         views.append(
@@ -352,11 +349,8 @@ async def introspect_catalog_extras(
 
     if h_serial_deps is not None:
         for rel_r, sub_r in h_serial_deps.all():
-            key = (as_int(rel_r), as_int(sub_r))
-            cname = attname_map.get(key)
-            tname_o = table_name_by_oid.get(as_int(rel_r))
-            if cname is not None and tname_o is not None:
-                serial_owned.add((tname_o, cname))
+            rel_i = as_int(rel_r)
+            serial_owned.add((table_name_by_oid[rel_i], attname_map[(rel_i, as_int(sub_r))]))
 
     return CatalogExtras(
         views=tuple(views),

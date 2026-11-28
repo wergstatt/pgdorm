@@ -9,12 +9,11 @@ Already running a production PostgreSQL 18+ database built with SQLAlchemy, Djan
 
 ```bash
 # 1. Inspect the live schema (read-only, no --app needed). Exit 0 = migratable, 3 = blockers.
-pgdorm --dsn "$DATABASE_URL" --schema public audit-schema --ignore-table django_migrations
+pgdorm --dsn "$DATABASE_URL" --schema public --ignore-table django_migrations audit-schema
 
 # 2. Scaffold compliant Python 3.15+ models + paired AdoptionMap + MigrationApp.
-pgdorm --dsn "$DATABASE_URL" --schema public scaffold \
+pgdorm --dsn "$DATABASE_URL" --schema public --ignore-table django_migrations scaffold \
   --type-table order_statuses \
-  --ignore-table django_migrations \
   --out app/models.py
 
 # 3. Validate the AdoptionMap and preview the exact PG 18 assimilation plan + impact warnings.

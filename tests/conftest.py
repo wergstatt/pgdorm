@@ -29,6 +29,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'pgdorm_rls_user') THEN
         CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_foreign_data_wrapper WHERE fdwname = 'pgdorm_noop_fdw') THEN
+        CREATE FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_foreign_server WHERE srvname = 'pgdorm_noop_srv') THEN
+        CREATE SERVER pgdorm_noop_srv FOREIGN DATA WRAPPER pgdorm_noop_fdw;
+    END IF;
 END $$;
 """.strip()
 
