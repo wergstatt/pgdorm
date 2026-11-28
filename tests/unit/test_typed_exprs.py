@@ -205,3 +205,17 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
         pg.merge(_Widget).using(_Stage).on(_Widget.name).when_matched_update(
             _Widget.price.to(Decimal("1.00"))
         )
+
+
+def test_col_hash_and_expr_param_rhs() -> None:
+    col_set = {_Widget.name, _Widget.qty}
+    assert _Widget.name in col_set
+    assert hash(_Widget.qty) == object.__hash__(_Widget.qty)
+
+    # Typed param on Expr RHS compiles cleanly
+    q = pg.select(_Widget).where((_Widget.qty + 1) == pg.param("target", int))
+    assert "$2" in pg.compile(q).sql
+
+    # Untyped param on untyped Expr RHS raises TypeError
+    with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
+        _ = pg.func("abs", _Widget.qty) == pg.param("target")
