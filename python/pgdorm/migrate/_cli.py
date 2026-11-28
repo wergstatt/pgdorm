@@ -1,15 +1,26 @@
 import argparse
 import asyncio
-import importlib
 import json
 import os
 import sys
 import time
-import tomllib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
+from pgdorm.migrate._cli_format import (
+    format_audit,
+    format_drift,
+    format_history,
+    format_plan,
+)
+from pgdorm.migrate._cli_parser import (
+    CMD_ENUM,
+    build_parser,
+    extract_flags,
+    import_migration_app,
+    load_pyproject_config,
+    sanitize_argv,
+)
 from pgdorm.migrate._ledger import (
     cli_audit_log,
     finish_cli_invocation,
@@ -19,14 +30,12 @@ from pgdorm.migrate._ledger import (
 )
 from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
-    CliCommandEnum,
     CliOutcomeEnum,
     DriftError,
-    DriftReport,
     MigrationError,
     UnsafeMigrationError,
 )
-from pgdorm.migrate._ops import MigrationApp, MigrationPlan
+from pgdorm.migrate._ops import MigrationApp
 from pgdorm.migrate._render import render_python_migration
 from pgdorm.migrate._runner import (
     baseline_schema,
@@ -35,154 +44,8 @@ from pgdorm.migrate._runner import (
     sync_schema,
     upgrade_schema,
 )
-from pgdorm.migrate._schema import CliInvocationRecord, MigrationRecord
 from pgdorm.model import JsonObject, JsonValue
 from pgdorm.runtime import Pool, doctor
-
-_CMD_ENUM: dict[str, CliCommandEnum] = {
-    "status": CliCommandEnum.STATUS,
-    "plan": CliCommandEnum.PLAN,
-    "sync": CliCommandEnum.SYNC,
-    "upgrade": CliCommandEnum.UPGRADE,
-    "drift": CliCommandEnum.DRIFT,
-    "baseline": CliCommandEnum.BASELINE,
-    "history": CliCommandEnum.HISTORY,
-    "render": CliCommandEnum.RENDER,
-    "audit": CliCommandEnum.AUDIT,
-}
-
-
-def _sanitize_argv(raw_argv: Sequence[str]) -> list[str]:
-    """Redact `--dsn` values before persisting CLI invocations in `_pgdorm.cli_invocation`."""
-    out: list[str] = []
-    redact_next = False
-    for tok in raw_argv:
-        if redact_next:
-            out.append("<redacted>")
-            redact_next = False
-        elif tok == "--dsn":
-            out.append(tok)
-            redact_next = True
-        elif tok.startswith("--dsn="):
-            out.append("--dsn=<redacted>")
-        else:
-            out.append(tok)
-    return out
-
-
-def _load_pyproject_config(config_path: Path | None = None) -> JsonObject:
-    path = config_path or Path.cwd() / "pyproject.toml"
-    if not path.is_file():
-        return {}
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
-    tool = data.get("tool", {})
-    pgdorm_cfg = tool.get("pgdorm", {}) if isinstance(tool, dict) else {}
-    return pgdorm_cfg if isinstance(pgdorm_cfg, dict) else {}
-
-
-def _import_migration_app(target: str) -> MigrationApp:
-    if ":" not in target:
-        raise ValueError(f"Invalid app target {target!r}: expected 'module.path:attr'")
-    mod_name, attr_name = target.split(":", 1)
-    mod = importlib.import_module(mod_name)
-    obj = getattr(mod, attr_name)
-    if not isinstance(obj, MigrationApp):
-        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pg.MigrationApp")
-    return obj
-
-
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="pgdorm",
-        description="PostgreSQL 18+ self-hosted (_pgdorm) migration CLI for pgdorm.",
-    )
-    parser.add_argument(
-        "--app",
-        help="Dotted Python target 'module:attr' pointing to a `pg.MigrationApp` "
-        "(default: [tool.pgdorm].app in pyproject.toml).",
-    )
-    parser.add_argument(
-        "--config",
-        type=Path,
-        help="Path to pyproject.toml containing [tool.pgdorm].",
-    )
-    parser.add_argument(
-        "--dsn",
-        help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn).",
-    )
-    parser.add_argument("--schema", help="Override target PostgreSQL schema.")
-    parser.add_argument(
-        "--pool-mode",
-        choices=("direct", "transaction"),
-        default="direct",
-        help="Connection pool mode (use 'transaction' for PgBouncer).",
-    )
-    parser.add_argument(
-        "--json",
-        dest="as_json",
-        action="store_true",
-        help="Emit machine-readable JSON output.",
-    )
-
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("status", help="Show latest applied migration, drift, and pending op count.")
-
-    p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PG 18 compiled steps.")
-    p_plan.add_argument("--name", default="sync")
-
-    p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in _pgdorm.")
-    p_sync.add_argument("--name", default="sync")
-    p_sync.add_argument("--allow-destructive", action="store_true")
-    p_sync.add_argument("--allow-breaking", action="store_true")
-    p_sync.add_argument("--allow-drift", action="store_true")
-
-    p_up = sub.add_parser("upgrade", help="Apply code-defined `pg.Migration` values.")
-    p_up.add_argument("--allow-destructive", action="store_true")
-    p_up.add_argument("--allow-breaking", action="store_true")
-
-    sub.add_parser(
-        "drift", help="Check live pg_catalog against last recorded snapshot (exit 2 on drift)."
-    )
-
-    p_base = sub.add_parser("baseline", help="Adopt an existing schema into _pgdorm.")
-    p_base.add_argument("--version", default="0000_baseline")
-    p_base.add_argument("--name", default="baseline")
-
-    sub.add_parser("history", help="Print DB-stored migration history.")
-
-    p_ren = sub.add_parser("render", help="Render a `pg.Migration` Python value from current diff.")
-    p_ren.add_argument("--version", default="0001")
-    p_ren.add_argument("--name", default="auto")
-    p_ren.add_argument("--var-name", default=None)
-
-    sub.add_parser("audit", help="Print full DB-stored CLI invocation audit log.")
-
-    p_doc = sub.add_parser(
-        "doctor", help="Probe live PostgreSQL 18+ compatibility (works without --app)."
-    )
-    p_doc.add_argument(
-        "--write-probe",
-        action="store_true",
-        help="Also exercise pg_temp, UNNEST, and RETURNING OLD/NEW inside a rolled-back tx.",
-    )
-    p_doc.add_argument(
-        "--no-prepared-statements",
-        dest="prepared_statements",
-        action="store_false",
-        default=True,
-        help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
-    )
-    return parser
-
-
-def _extract_flags(args: argparse.Namespace) -> JsonObject:
-    return {
-        "pool_mode": args.pool_mode,
-        "as_json": bool(args.as_json),
-        "allow_destructive": bool(getattr(args, "allow_destructive", False)),
-        "allow_breaking": bool(getattr(args, "allow_breaking", False)),
-        "allow_drift": bool(getattr(args, "allow_drift", False)),
-    }
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -193,109 +56,6 @@ class _CmdResult:
     exit_code: int = 0
     linked_migration_ids: tuple[int, ...] = ()
     trailing_newline: bool = True
-
-
-def _format_audit(entries: Sequence[CliInvocationRecord], *, as_json: bool) -> str:
-    if as_json:
-        return json.dumps(
-            [
-                {
-                    "cli_invocation_id": e.cli_invocation_id,
-                    "command": e.cli_command_id.name.lower(),
-                    "outcome": e.cli_outcome_id.name.lower(),
-                    "exit_code": e.exit_code,
-                    "target_schema": e.target_schema,
-                    "app_target": e.app_target,
-                    "argv": e.argv_json,
-                    "flags": e.flags_json,
-                    "actor_host": e.actor_host,
-                    "summary": e.summary_json,
-                    "error_detail": e.error_detail,
-                    "duration_ms": e.duration_ms,
-                }
-                for e in entries
-            ],
-            indent=2,
-        )
-    return "\n".join(
-        f"#{e.cli_invocation_id:<4} {e.cli_command_id.name:<8} "
-        f"{e.cli_outcome_id.name:<9} exit={e.exit_code} "
-        f"({e.duration_ms}ms) {e.actor_host}"
-        for e in entries
-    )
-
-
-def _format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
-    if as_json:
-        return json.dumps(
-            {
-                "version": plan.version,
-                "name": plan.name,
-                "checksum": plan.checksum,
-                "steps": [
-                    {
-                        "description": s.description,
-                        "sql": s.sql,
-                        "lock_mode": s.lock_mode.label,
-                        "transactional": s.transactional,
-                        "separate_tx": s.separate_tx,
-                    }
-                    for s in plan.steps
-                ],
-                "hazards": [
-                    {"level": h.level.label, "code": h.code, "message": h.message}
-                    for h in plan.hazards
-                ],
-            },
-            indent=2,
-        )
-    if plan.is_empty:
-        return "Schema is up to date (0 steps)."
-    lines: list[str] = []
-    for i, s in enumerate(plan.steps, start=1):
-        tx_tag = "tx" if s.transactional else "non-tx"
-        lines.append(f"[{i}] ({tx_tag}, {s.lock_mode.label}) {s.description}")
-        if s.sql:  # pragma: no branch - declarative plan_migration emits SQL steps
-            lines.append(f"    {s.sql};")
-    for h in plan.hazards:
-        lines.append(f"HAZARD [{h.level.label.upper()}] {h.code}: {h.message}")
-    return "\n".join(lines)
-
-
-def _format_drift(
-    report: DriftReport,
-    target_schema: str,
-    summary: JsonObject,
-    *,
-    as_json: bool,
-) -> str:
-    if as_json:
-        return json.dumps(summary, indent=2)
-    if report.in_sync:
-        return f"Schema {target_schema!r} is in sync with recorded snapshot."
-    lines = [f"Drift detected in schema {target_schema!r}:"]
-    for item in report.items:
-        lines.append(f"  - {item.kind} ({item.table}): {item.detail}")
-    for tname, iname in report.invalid_indexes:  # pragma: no cover - interrupted CONCURRENTLY
-        lines.append(f"  - invalid_index ({tname}): {iname}")
-    for tname, cname in report.unvalidated_constraints:
-        lines.append(f"  - unvalidated_constraint ({tname}): {cname}")
-    return "\n".join(lines)
-
-
-def _format_history(
-    hist: Sequence[MigrationRecord],
-    rows_payload: list[JsonObject],
-    *,
-    as_json: bool,
-) -> str:
-    if as_json:
-        return json.dumps(rows_payload, indent=2)
-    return "\n".join(
-        f"{r.version}  {r.migration_mode_id.name:<9}  "
-        f"{r.migration_status_id.name:<11}  {r.name} ({r.duration_ms}ms)"
-        for r in hist
-    )
 
 
 async def _cmd_status(
@@ -339,7 +99,7 @@ async def _cmd_plan(
         "step_count": len(plan.steps),
         "hazard_codes": [h.code for h in plan.hazards],
     }
-    return _CmdResult(output=_format_plan(plan, as_json=args.as_json), summary=summary)
+    return _CmdResult(output=format_plan(plan, as_json=args.as_json), summary=summary)
 
 
 async def _cmd_sync(
@@ -420,7 +180,7 @@ async def _cmd_drift(
         "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
     }
     return _CmdResult(
-        output=_format_drift(report, target_schema, summary, as_json=args.as_json),
+        output=format_drift(report, target_schema, summary, as_json=args.as_json),
         summary=summary,
         outcome=CliOutcomeEnum.SUCCEEDED if report.in_sync else CliOutcomeEnum.DRIFTED,
         exit_code=0 if report.in_sync else 2,
@@ -461,7 +221,7 @@ async def _cmd_history(
         for r in hist
     ]
     return _CmdResult(
-        output=_format_history(hist, rows_payload, as_json=args.as_json),
+        output=format_history(hist, rows_payload, as_json=args.as_json),
         summary={"count": len(rows_payload)},
     )
 
@@ -499,7 +259,7 @@ _HANDLERS: dict[str, _CmdHandler] = {
 
 
 async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
-    cfg = _load_pyproject_config(args.config)
+    cfg = load_pyproject_config(args.config)
     cmd = str(args.command)
     dsn = args.dsn or os.environ.get("DATABASE_URL") or cfg.get("dsn")
     if cmd == "doctor":
@@ -529,7 +289,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
         return 1
 
-    app = _import_migration_app(str(app_target))
+    app = import_migration_app(str(app_target))
     target_schema = args.schema or app.schema
 
     async with await Pool.connect(
@@ -540,7 +300,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
     ) as pool:
         if cmd == "audit":
             entries = await cli_audit_log(pool, schema=target_schema)
-            text = _format_audit(entries, as_json=args.as_json)
+            text = format_audit(entries, as_json=args.as_json)
             if text:  # pragma: no branch - non-empty audit log prints lines
                 print(text)
             return 0
@@ -548,11 +308,11 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         t0 = time.monotonic()
         inv = await start_cli_invocation(
             pool,
-            command=_CMD_ENUM[cmd],
+            command=CMD_ENUM[cmd],
             target_schema=target_schema,
             app_target=str(app_target),
-            argv=_sanitize_argv(raw_argv),
-            flags=_extract_flags(args),
+            argv=sanitize_argv(raw_argv),
+            flags=extract_flags(args),
         )
         exit_code = 0
         outcome = CliOutcomeEnum.SUCCEEDED
@@ -609,7 +369,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
 
 async def run_cli(argv: Sequence[str]) -> int:
     raw_argv = list(argv)
-    parser = _build_parser()
+    parser = build_parser()
     args = parser.parse_args(raw_argv)
     return await _dispatch(args, raw_argv)
 

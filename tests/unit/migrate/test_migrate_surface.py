@@ -1,3 +1,4 @@
+from datetime import date
 from enum import Enum, IntEnum
 from typing import Any
 from uuid import UUID
@@ -373,3 +374,78 @@ def test_snapshot_from_dict_and_to_dict_reject_malformed_types() -> None:
 
     with pytest.raises(TypeError, match=r"Expected mapping for \"tables\['t'\]\""):
         pgm.SchemaSnapshot.from_dict({"schema": "public", "tables": {"t": "bad"}})
+
+
+def test_snapshot_from_tables_covers_all_table_shapes() -> None:
+    class MixinSkip(pg.Table, abstract=True):
+        pass
+
+    class ReadOnlySkip(pg.Table, read_only=True):
+        ro_id: pg.Col[int] = pg.pk()
+
+    class TempSkip(pg.Table, temp=True):
+        tmp_id: pg.Col[int] = pg.pk()
+
+    class NoPkTbl(pg.Table, strict_pk=False):
+        val: pg.Col[str] = pg.col()
+
+    class PolyRoot(pg.Table):
+        poly_root_id: pg.Col[int] = pg.pk(default=pg.identity())
+        tag_enum_type_id: pg.Col[TagEnum] = pg.discriminator(TagEnumType.tag_enum_type_id)
+
+    class PolyVariant(PolyRoot, variant=TagEnum.ONE):
+        extra: pg.Col[str | None] = pg.col(default=None)
+
+    class FullFeatures(pg.Table, strict_pk=False):
+        full_features_id: pg.Col[int] = pg.pk(default=pg.identity())
+        code: pg.Col[str] = pg.col(unique=True)
+        span: pg.Col[pg.Range[date]] = pg.col()
+        parent_restrict_id: pg.Col[int] = pg.fk(SampleEntity.sample_entity_id, on_delete="restrict")
+        parent_set_null_id: pg.Col[int | None] = pg.fk(
+            SampleEntity.sample_entity_id, on_delete="set_null", default=None
+        )
+        parent_covered_id: pg.Col[int] = pg.fk(
+            SampleEntity.sample_entity_id, on_delete="no_action", auto_index=True
+        )
+        parent_no_idx_id: pg.Col[int] = pg.fk(
+            SampleEntity.sample_entity_id, on_delete="cascade", auto_index=False
+        )
+        __constraints__ = (
+            pg.Unique("code", "parent_covered_id"),
+            pg.TemporalPrimaryKey("full_features_id", "span"),
+            pg.Index("parent_covered_id", name="idx_ff_cov"),
+            pg.Index("code", name="idx_ff_partial", where="code <> ''"),
+        )
+
+    snap = pgm.snapshot_from_tables(
+        MixinSkip,
+        ReadOnlySkip,
+        TempSkip,
+        NoPkTbl,
+        TagEnumType,
+        SampleEntity,
+        PolyRoot,
+        PolyVariant,
+        FullFeatures,
+        schema="app",
+    )
+    assert set(snap.tables) == {
+        "no_pk_tbl",
+        "tag_enum_type",
+        "sample_entity",
+        "poly_root",
+        "full_features",
+    }
+    ff = snap.tables["full_features"]
+    on_dels = {fk.columns[0]: fk.on_delete for fk in ff.foreign_keys}
+    assert on_dels["parent_restrict_id"] == "RESTRICT"
+    assert on_dels["parent_set_null_id"] == "SET NULL"
+    assert on_dels["parent_covered_id"] is None
+    assert on_dels["parent_no_idx_id"] == "CASCADE"
+    assert len(ff.temporal_constraints) == 1
+    assert any(i.name == "idx_ff_partial" and i.where_sql is not None for i in ff.indexes)
+    assert not any(i.name == "idx_full_features_parent_covered_id" for i in ff.indexes)
+    assert any(
+        i.name == "idx_full_features_parent_set_null_id" and i.where_sql is not None
+        for i in ff.indexes
+    )

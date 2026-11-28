@@ -7,7 +7,10 @@ source =
     pgdorm.typing
 omit =
     */pgdorm/migrate/_cli.py
-    */pgdorm/migrate/_introspect.py
+    */pgdorm/migrate/_cli_format.py
+    */pgdorm/migrate/_cli_parser.py
+    */pgdorm/migrate/_introspect_canon.py
+    */pgdorm/migrate/_introspect_catalog.py
     */pgdorm/migrate/_ledger.py
     */pgdorm/migrate/_runner.py
     */pgdorm/migrate/__main__.py

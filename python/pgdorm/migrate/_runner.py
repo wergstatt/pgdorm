@@ -7,11 +7,9 @@ from typing import assert_never
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, diff_snapshots
-from pgdorm.migrate._introspect import (
-    canonicalize_snapshot_with_pg,
-    introspect_schema,
-    snapshot_from_tables,
-)
+from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
+from pgdorm.migrate._introspect_catalog import introspect_schema
+from pgdorm.migrate._introspect_tables import snapshot_from_tables
 from pgdorm.migrate._ledger import (
     acquire_running,
     complete_migration,

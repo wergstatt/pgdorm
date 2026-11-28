@@ -33,7 +33,7 @@
   <rect class="panel" x="24" y="24" width="972" height="612" rx="10"/>
   <path class="panel-hdr" d="M 34 24 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="41" dominant-baseline="central">python/pgdorm — Layered Subpackages (facade-only · 0 cycles)</text>
-  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">4 subpackages · 16 layer edges · 50 modules</text>
+  <text class="panel-sub" x="982" y="41" text-anchor="end" dominant-baseline="central">4 subpackages · 16 layer edges · 54 modules</text>
   <path class="edge" d="M 179 134 L 157 134" marker-end="url(#arr)"/>
   <path class="edge" d="M 339 120 C 339 84, 117 84, 117 120" marker-end="url(#arr)"/>
   <path class="edge" d="M 293 134 L 271 134" marker-end="url(#arr)"/>
@@ -203,72 +203,93 @@
   <rect class="tcard" x="757" y="214" width="221" height="402" rx="7"/>
   <path class="tcard-hdr" d="M 764 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="767" y="228" dominant-baseline="central">pgdorm.migrate/</text>
-  <text class="tcard-sub" x="968" y="228" text-anchor="end" dominant-baseline="central">14 files · 37 edges</text>
+  <text class="tcard-sub" x="968" y="228" text-anchor="end" dominant-baseline="central">18 files · 50 edges</text>
   <path class="edge-local" d="M 867 280 C 867 288, 867 288, 867 296" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 308 C 773 308, 773 388, 831 388" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 308 C 962 308, 962 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 308 C 765 308, 765 548, 831 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 308 C 970 308, 970 508, 985 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 308 C 773 308, 773 508, 626 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 308 C 773 308, 773 508, 708 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 308 C 765 308, 765 388, 831 388" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 308 C 970 308, 970 588, 944 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 308 C 970 308, 970 548, 944 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 308 C 970 308, 970 508, 1108 508" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 867 320 C 867 328, 867 328, 867 336" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 308 C 970 308, 970 548, 985 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 698 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 662 520 C 662 528, 908 528, 908 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 662 520 C 662 528, 990 528, 990 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 780 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 744 520 C 744 528, 908 528, 908 536" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 867 440 C 867 448, 867 448, 867 456" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 428 C 970 428, 970 508, 903 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 428 C 970 428, 970 508, 944 508" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 903 428 C 970 428, 970 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 428 C 970 428, 970 548, 903 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 867 480 C 867 488, 867 488, 867 496" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 428 C 970 428, 970 548, 944 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 867 480 C 867 488, 908 488, 908 496" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 903 468 C 970 468, 970 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 468 C 970 468, 970 548, 903 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 821 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 785 520 C 785 528, 867 528, 867 536" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 867 520 C 867 528, 867 528, 867 536" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 785 560 C 785 568, 826 568, 826 576" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 785 560 C 785 568, 908 568, 908 576" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 468 C 970 468, 970 548, 944 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 862 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 826 520 C 826 528, 908 528, 908 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 944 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 908 520 C 908 528, 908 528, 908 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 954 508 C 765 508, 765 588, 790 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 990 520 C 990 528, 744 528, 744 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 1026 508 C 970 508, 970 588, 944 588" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 744 560 C 744 568, 826 568, 826 576" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 744 560 C 744 568, 908 568, 908 576" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 826 560 C 826 568, 908 568, 908 576" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 831 388 C 765 388, 765 588, 790 588" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 867 400 C 867 408, 867 408, 867 416" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 388 C 765 388, 765 508, 749 508" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 388 C 765 388, 765 548, 749 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 388 C 765 388, 765 508, 790 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 388 C 765 388, 765 548, 708 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 388 C 765 388, 765 548, 790 548" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 903 388 C 970 388, 970 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 388 C 765 388, 765 548, 831 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 388 C 970 388, 970 548, 985 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 867 560 C 867 568, 908 568, 908 576" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 949 520 C 949 528, 867 528, 867 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 388 C 970 388, 970 548, 944 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 388 C 970 388, 970 548, 1026 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 908 560 C 908 568, 908 568, 908 576" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 1072 520 C 1072 528, 908 528, 908 536" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 831 348 C 765 348, 765 428, 831 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 348 C 765 348, 765 508, 749 508" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 348 C 765 348, 765 548, 749 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 348 C 765 348, 765 508, 790 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 348 C 970 348, 970 508, 1026 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 348 C 765 348, 765 548, 708 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 831 348 C 765 348, 765 548, 790 548" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 867 360 C 867 368, 867 368, 867 376" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 903 348 C 970 348, 970 588, 944 588" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 831 348 C 765 348, 765 548, 831 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 903 348 C 970 348, 970 548, 985 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 949 560 C 949 568, 908 568, 908 576" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 348 C 970 348, 970 548, 944 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 903 348 C 970 348, 970 548, 1026 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 990 560 C 990 568, 908 568, 908 576" marker-end="url(#arr)"/>
   <rect class="mod-node" x="831" y="256" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="867" y="268" text-anchor="middle" dominant-baseline="central">__main__</text>
   <rect class="mod-node" x="790" y="576" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="826" y="588" text-anchor="middle" dominant-baseline="central">_catalog</text>
   <rect class="mod-node" x="831" y="296" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="867" y="308" text-anchor="middle" dominant-baseline="central">_cli</text>
+  <rect class="mod-node" x="626" y="496" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="662" y="508" text-anchor="middle" dominant-baseline="central">_cli_format</text>
+  <rect class="mod-node" x="708" y="496" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="744" y="508" text-anchor="middle" dominant-baseline="central">_cli_parser</text>
   <rect class="mod-node" x="831" y="416" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="867" y="428" text-anchor="middle" dominant-baseline="central">_ddl</text>
   <rect class="mod-node" x="831" y="456" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="867" y="468" text-anchor="middle" dominant-baseline="central">_ddl_ops</text>
-  <rect class="mod-node" x="749" y="496" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="785" y="508" text-anchor="middle" dominant-baseline="central">_diff</text>
-  <rect class="mod-node" x="831" y="496" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="867" y="508" text-anchor="middle" dominant-baseline="central">_hazards</text>
-  <rect class="mod-node" x="749" y="536" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="785" y="548" text-anchor="middle" dominant-baseline="central">_introspect</text>
+  <rect class="mod-node" x="790" y="496" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="826" y="508" text-anchor="middle" dominant-baseline="central">_diff</text>
+  <rect class="mod-node" x="872" y="496" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="908" y="508" text-anchor="middle" dominant-baseline="central">_hazards</text>
+  <rect class="mod-node" x="954" y="496" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="990" y="508" text-anchor="middle" dominant-baseline="central">_introspect_canon</text>
+  <rect class="mod-node" x="708" y="536" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="744" y="548" text-anchor="middle" dominant-baseline="central">_introspect_catalog</text>
+  <rect class="mod-node" x="790" y="536" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="826" y="548" text-anchor="middle" dominant-baseline="central">_introspect_tables</text>
   <rect class="mod-node" x="831" y="376" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="867" y="388" text-anchor="middle" dominant-baseline="central">_ledger</text>
   <rect class="mod-node" x="872" y="576" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="908" y="588" text-anchor="middle" dominant-baseline="central">_models</text>
-  <rect class="mod-node" x="831" y="536" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="867" y="548" text-anchor="middle" dominant-baseline="central">_ops</text>
-  <rect class="mod-node" x="913" y="496" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="949" y="508" text-anchor="middle" dominant-baseline="central">_render</text>
+  <rect class="mod-node" x="872" y="536" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="908" y="548" text-anchor="middle" dominant-baseline="central">_ops</text>
+  <rect class="mod-node" x="1036" y="496" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="1072" y="508" text-anchor="middle" dominant-baseline="central">_render</text>
   <rect class="mod-node" x="831" y="336" width="72" height="24" rx="5"/>
   <text class="mod-lbl" x="867" y="348" text-anchor="middle" dominant-baseline="central">_runner</text>
-  <rect class="mod-node" x="913" y="536" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="949" y="548" text-anchor="middle" dominant-baseline="central">_schema</text>
+  <rect class="mod-node" x="954" y="536" width="72" height="24" rx="5"/>
+  <text class="mod-lbl" x="990" y="548" text-anchor="middle" dominant-baseline="central">_schema</text>
   <rect class="panel" x="24" y="660" width="972" height="1230" rx="10"/>
   <path class="panel-hdr" d="M 34 660 h 952 a 10 10 0 0 1 10 10 v 22 h -972 v -22 a 10 10 0 0 1 10 -10 z"/>
   <text class="panel-title" x="38" y="677" dominant-baseline="central">tests/ — Strict Import Tree (public API + local/ancestor only)</text>
