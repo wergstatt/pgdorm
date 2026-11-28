@@ -13,10 +13,13 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.model import (
     ColBase,
+    Create,
     MultipleResultsError,
     NoResultError,
     OptimisticLockError,
     Patch,
+    PgValue,
+    QueryBuildError,
     SchemaLintError,
     Table,
     xmin,
@@ -40,6 +43,9 @@ from pgdorm.query import (
     update,
 )
 from pgdorm.query import compile as compile_query
+from pgdorm.query import insert as build_insert
+from pgdorm.query import insert_many as build_insert_many
+from pgdorm.query import select as build_select
 from pgdorm.runtime._pipeline import Pipeline
 
 
@@ -142,6 +148,16 @@ class _ReadExecutor:
             raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
 
+    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
+        """Fetch a single row by its single-column primary key in 1 RTT (ER3)."""
+        pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
+        if len(pk_cols) != 1:
+            raise QueryBuildError(
+                f"{table.__name__} has {len(pk_cols)} primary key columns; "
+                "get() requires a single-column primary key"
+            )
+        return await self.one_or_none(build_select(table).where(pk_cols[0]._eq_raw(pk_value)))
+
     def _stream_compiled[RetT](
         self,
         compiled: RustCompiledQuery,
@@ -223,6 +239,18 @@ class _WriteExecutor(_ReadExecutor):
         compiled = self._compile(stmt)
         _, rows_affected = await self._rust.execute_compiled(compiled)
         return rows_affected
+
+    async def insert[T: Table](self, row: T | Create[T]) -> T:
+        """Insert a single row and return the hydrated model via `RETURNING` in 1 RTT (ER3)."""
+        tbl: type[T] = row.target if isinstance(row, Create) else type(row)
+        return await self.one(build_insert(tbl).values(row).returning(tbl))
+
+    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]:
+        """Bulk-insert rows via `UNNEST ... WITH ORDINALITY` and return hydrated models in 1 RTT."""
+        if not rows:
+            return []
+        tbl = type(rows[0])
+        return await self.all(build_insert_many(tbl, rows).returning(tbl))
 
     async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T:
         """Apply a `Patch[T]` guarded by PostgreSQL `xmin` optimistic concurrency in 1 RTT (E9)."""
