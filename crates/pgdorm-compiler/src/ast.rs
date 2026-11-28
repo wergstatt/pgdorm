@@ -531,13 +531,27 @@ pub enum MergeReturningItem {
     New(String),
 }
 
+/// Source relation for PostgreSQL `MERGE ... USING <source> AS s` (O5).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MergeSource {
+    Table {
+        schema: Option<String>,
+        table: String,
+        is_temp: bool,
+    },
+    Unnest {
+        columns: Vec<String>,
+        column_types: Vec<PgType>,
+        column_arrays: Vec<Vec<Value>>,
+    },
+    Select(Box<SelectStmt>),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MergeStmt {
     pub target_schema: Option<String>,
     pub target_table: String,
-    pub source_schema: Option<String>,
-    pub source_table: String,
-    pub source_is_temp: bool,
+    pub source: MergeSource,
     pub on: Vec<(String, String)>,
     pub clauses: Vec<MergeClause>,
     pub returning: Vec<MergeReturningItem>,

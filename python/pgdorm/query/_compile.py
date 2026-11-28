@@ -27,6 +27,8 @@ from pgdorm.query._statements import (
     MergeMatchedUpdate,
     MergeNotMatchedDoNothing,
     MergeNotMatchedInsert,
+    MergeSelectSource,
+    MergeUnnestSource,
     OnConflictDoNothing,
     OnConflictDoSelect,
     OnConflictDoUpdate,
@@ -625,17 +627,36 @@ def _compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Ru
     if not stmt._on:
         raise ValueError("Merge statement requires .on(...) join columns")
     tbl = stmt._table
-    src = stmt._source
-    src_is_temp = src.__pg_temp_mode__ is not None
-    src_schema = None if src_is_temp else (src.__pg_schema__ or search_path)
+    match stmt._source:
+        case MergeUnnestSource(table=src_tbl, rows=rows):
+            src_cols: list[str] = []
+            src_types: list[Any] = []
+            src_arrays: list[list[Any]] = []
+            for col_idx, name in enumerate(src_tbl.__pg_column_order__):
+                c = src_tbl.__pg_columns__[name]
+                if c.generated is not None:
+                    continue
+                col_vals = [getattr(r, c.slot_name) for r in rows]
+                if all(
+                    _is_col_omitted(r, col_idx, c, v) for r, v in zip(rows, col_vals, strict=True)
+                ):
+                    continue
+                src_cols.append(c.name)
+                src_types.append(c.rust_pg_type)
+                src_arrays.append(col_vals)
+            source_spec: tuple[str, Any] = ("unnest", (src_cols, src_types, src_arrays))
+        case MergeSelectSource(stmt=sub_sel):
+            source_spec = ("select", _compile_select(sub_sel, search_path=search_path))
+        case src_tbl:
+            src_is_temp = src_tbl.__pg_temp_mode__ is not None
+            src_schema = None if src_is_temp else (src_tbl.__pg_schema__ or search_path)
+            source_spec = ("table", (src_schema, src_tbl.__pg_table__, src_is_temp))
     clauses = [_compile_merge_clause(c) for c in stmt._clauses]
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_merge(
         _resolve_schema(tbl, search_path),
         tbl.__pg_table__,
-        src_schema,
-        src.__pg_table__,
-        src_is_temp,
+        source_spec,
         list(stmt._on),
         clauses,
         returning,
