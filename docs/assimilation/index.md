@@ -14,7 +14,8 @@ Give this 5-step loop to any coding agent (or run it yourself) against a staging
 ```bash
 # 1. Inspect the live catalog (read-only, no --app required).
 #    Exit 0 = migratable, Exit 3 = blockers present.
-#    Note: global options (--dsn, --schema, --ignore-table, --json) precede the subcommand.
+#    Note: global flags (--dsn, --schema, --ignore-table, --json) precede the subcommand;
+#    subcommand flags (--type-table, --out, --adoption, --format) follow it.
 pgdorm --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
   --json audit-schema > audit.json
@@ -27,27 +28,33 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 # 3. Scaffold compliant Python models + ADOPTION_MAP + APP directly from PostgreSQL.
 pgdorm --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version \
-  --type-table order_statuses \
-  scaffold --out app/models.py
+  scaffold --type-table order_statuses --out app/models.py
 
 # 4. Preview the exact 4-phase SQL plan + rename impact warnings (read-only).
-pgdorm --dsn "$DATABASE_URL" --schema public \
+#    Include PYTHONPATH=. when app/models.py is not installed as a package yet.
+PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
   --app app.models:APP adopt-plan \
   --adoption app.models:ADOPTION_MAP \
   --format sql > assimilation.sql
 
-# 5. Execute and verify:
-#    - Zero impact warnings? Apply directly with `pgdorm migrate` / `upgrade_schema()`.
-#    - Views/matviews/triggers reference renamed tables? Wrap Phase 1 (DROP VIEW) +
-#      `await pgm.execute_plan_tx(ap.plan, ext_conn.execute)` + Phase 3 (CREATE VIEW)
-#      in one atomic external transaction (e.g. psycopg3), then call
-#      `await pgm.finalize_external(pool, ap.plan, tables=APP.tables, ignore_tables=...)`.
-#    - Finally assert zero drift:
-pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP check-drift
+# 5. Execute and verify BOTH zero drift AND zero pending model diffs:
+#    - Zero impact warnings? Apply directly with `pgdorm.migrate.upgrade_schema()`
+#      (or add the migration to APP.migrations and run `pgdorm ... upgrade`).
+#    - Views/matviews/triggers reference renamed tables? Call `plan_adoption()` ONCE
+#      *before* running Phase 2 DDL, wrap Phase 1 (DROP VIEW) +
+#      `execute_plan_tx(ap.plan, ...)` + Phase 3 (CREATE VIEW) in one atomic external
+#      transaction (`psycopg` or `psql --single-transaction`), then pass that SAME
+#      `ap.plan` into `finalize_external(pool, ap.plan, tables=APP.tables, ...)`.
+#    - Finally assert BOTH zero drift (`drift`) AND zero pending ops (`status`):
+PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP drift
+PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP status
 ```
 
+> [!WARNING]
+> **Critical invariant for external transactions:** Always call `plan_adoption(pool, APP.tables, adoption=ADOPTION_MAP, schema=...)` **once before** executing Phase 2 renames, and pass that **same** `ap.plan` to `finalize_external()`. Never re-run `plan_adoption()` after tables have already been renamed — otherwise Phase 4 post-commit steps (`CREATE INDEX CONCURRENTLY`, `UNIQUE USING INDEX`, `SyncTypeTable`) will be skipped! Always run `pgdorm ... status` afterward to verify `pending_ops == 0` in addition to `drift`.
+
 > [!TIP]
-> **Why `pgdorm` stays 100% raw-SQL-free even during complex assimilations:** `pgdorm` intentionally exposes no raw SQL execution API. When unmanaged views or PL/pgSQL functions need custom SQL adjustments alongside table renames, `execute_plan_tx()` feeds `pgdorm`'s compiled transactional DDL straight into your external driver's transaction (`psycopg3`, `psql --single-transaction`), and `finalize_external()` runs online `CONCURRENTLY` / `VALIDATE` / `SyncTypeTable` steps afterward and records the verified snapshot in `_pgdorm`.
+> **Why `pgdorm` stays 100% raw-SQL-free even during complex assimilations:** `pgdorm` intentionally exposes no raw SQL execution API (`pg.Pool.connect(dsn, search_path=...)` only accepts typed queries). When unmanaged views or PL/pgSQL functions need custom SQL adjustments alongside table renames, `execute_plan_tx()` feeds `pgdorm`'s compiled transactional DDL into your external driver (`psycopg` or `psql --single-transaction`), and `finalize_external()` runs online `CONCURRENTLY` / `VALIDATE` / `SyncTypeTable` steps afterward and records the verified snapshot in `_pgdorm`. Note that `TypeTable` `code` values preserve exact enum seed casing (e.g. `'paid'`), so verify `WHERE s.code = '...'` predicates when recreating views.
 
 ---
 
