@@ -1,0 +1,18 @@
+CREATE TABLE django_migrations (
+    id BIGSERIAL PRIMARY KEY,
+    app TEXT NOT NULL,
+    name TEXT NOT NULL
+);
+
+CREATE TABLE accounts (
+    id BIGSERIAL PRIMARY KEY,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE orders (
+    id BIGSERIAL PRIMARY KEY,
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    total NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    paid BOOLEAN NOT NULL DEFAULT false
+);
