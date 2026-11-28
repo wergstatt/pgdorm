@@ -383,6 +383,36 @@ pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> C
     }
 }
 
+/// Compile an idempotent `TypeTable` seed upsert (`INSERT ... VALUES ... ON CONFLICT DO UPDATE`).
+pub fn compile_type_table_seed(
+    schema: Option<&str>,
+    table: &str,
+    pk_column: &str,
+    pk_type: &PgType,
+    seeds: &[(Value, String)],
+) -> CompiledQuery {
+    let mut w = SqlWriter::new(None);
+    w.mark_uncacheable();
+    let q_pk = quote_ident(pk_column);
+    w.push_str("INSERT INTO ");
+    w.push_str(&qualify_table(schema, table));
+    w.push_str(" (");
+    w.push_str(&q_pk);
+    w.push_str(", \"code\")\nVALUES ");
+    w.write_sep(seeds, ", ", |w, (pk_val, code)| {
+        w.push_str("(");
+        w.push_param(pk_val.clone(), pk_type.clone());
+        w.push_str(", ");
+        w.push_param(Value::Text(code.clone()), PgType::Text);
+        w.push_str(")");
+    });
+    w.push_str("\nON CONFLICT (");
+    w.push_str(&q_pk);
+    w.push_str(") DO UPDATE SET \"code\" = EXCLUDED.\"code\"");
+    w.finish()
+}
+
+#[doc(hidden)]
 pub fn compile_raw(
     sql: String,
     params: Vec<Value>,
@@ -413,6 +443,26 @@ pub fn compile_raw(
 mod tests {
     use super::*;
     use crate::ast::{BinOp, Expr, LockMode, OnConflict, OrderBy, ReturningItem};
+
+    #[test]
+    fn emits_type_table_seed_upsert() {
+        let q = compile_type_table_seed(
+            Some("dorm"),
+            "room_type",
+            "room_type_id",
+            &PgType::Int4,
+            &[
+                (Value::Int4(1), "suite".into()),
+                (Value::Int4(2), "loft".into()),
+            ],
+        );
+        assert!(!q.is_safe_to_cache_prepared);
+        assert_eq!(
+            q.sql,
+            "INSERT INTO \"dorm\".\"room_type\" (\"room_type_id\", \"code\")\nVALUES ($1, $2), ($3, $4)\nON CONFLICT (\"room_type_id\") DO UPDATE SET \"code\" = EXCLUDED.\"code\""
+        );
+        assert_eq!(q.params.len(), 4);
+    }
 
     #[test]
     fn shape_hash_is_invariant_across_bind_values() {

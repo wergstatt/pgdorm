@@ -26,6 +26,6 @@ pub use ddl::compile_create_table;
 pub use ddl_ops::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_many, compile_merge,
-    compile_raw, compile_select, compile_update,
+    compile_raw, compile_select, compile_type_table_seed, compile_update,
 };
 pub use writer::CompiledQuery;
