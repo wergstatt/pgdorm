@@ -1,24 +1,36 @@
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
-from typing import Any, ClassVar, get_origin
+from collections.abc import Mapping
+from typing import Any, ClassVar, Protocol
 
-from pgdorm.schema._columns import Col
+from pgdorm.schema._columns import ColBase
+from pgdorm.schema._types import TypeFormLike, get_type_origin
 
 
-def extract_class_annotations(ns: dict[str, Any]) -> dict[str, Any]:
+class _AliasTargetCls(Protocol):
+    @property
+    def __name__(self) -> str: ...
+    @property
+    def __pg_columns__(self) -> Mapping[str, ColBase]: ...
+
+
+# typing-boundary: Python metaclass class-namespace mapping holds arbitrary attribute values
+def extract_class_annotations(ns: Mapping[str, Any]) -> dict[str, TypeFormLike]:
     annotate = get_annotate_from_class_namespace(ns)
     if annotate is not None:
         return call_annotate_function(annotate, Format.FORWARDREF)
-    return ns.get("__annotations__", {})
+    raw = ns.get("__annotations__", {})
+    return dict(raw) if isinstance(raw, Mapping) else {}
 
 
 class TableMeta(type):
+    # typing-boundary: Python metaclass __new__ accepts arbitrary class namespace dicts & kwargs
     def __new__(
         mcs,
         cls_name: str,
         bases: tuple[type, ...],
         namespace: dict[str, Any],
         **kwargs: Any,
-    ) -> Any:
+    ) -> TableMeta:
         if bases and "__slots__" not in namespace:
             if kwargs.get("abstract", False):
                 # Abstract mixins stay slot-free so multiple mixins never cause layout conflicts.
@@ -42,7 +54,7 @@ class TableMeta(type):
                     name
                     for name, ann in anns.items()
                     if not name.startswith("_")
-                    and get_origin(ann) is not ClassVar
+                    and get_type_origin(ann) is not ClassVar
                     and not str(ann).startswith("ClassVar")
                 ]
                 slot_names: list[str] = []
@@ -59,10 +71,10 @@ class TableAlias:
 
     __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
 
-    def __init__(self, target: Any, alias_name: str) -> None:
+    def __init__(self, target: _AliasTargetCls, alias_name: str) -> None:
         self.__pg_alias__ = alias_name
         self.__pg_alias_target__ = target
-        self._aliased_cols: dict[str, Col[Any]] = {
+        self._aliased_cols: dict[str, ColBase] = {
             col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
         }
 
@@ -71,10 +83,10 @@ class TableAlias:
         return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
 
     @property
-    def __pg_columns__(self) -> dict[str, Col[Any]]:
+    def __pg_columns__(self) -> dict[str, ColBase]:
         return self._aliased_cols
 
-    def __getattr__(self, item: str) -> Any:
+    def __getattr__(self, item: str) -> Any:  # typing-boundary: dynamic proxy to aliased Table cls
         if item in self._aliased_cols:
             return self._aliased_cols[item]
         return getattr(self.__pg_alias_target__, item)

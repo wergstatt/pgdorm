@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -12,6 +12,7 @@ from typing import (
     Literal,
     Protocol,
     Union,
+    cast,
     get_args,
     get_origin,
     runtime_checkable,
@@ -20,24 +21,82 @@ from uuid import UUID
 
 from pydantic import TypeAdapter
 
+type JsonScalar = bool | int | float | str | None
+type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
+type JsonObject = dict[str, JsonValue]
 
-def _json_default(obj: Any) -> Any:
+# typing-boundary: PEP 747 TypeForm is not yet in stdlib; centralized alias for runtime annotations
+TypeFormLike = Any
+
+
+class _RangeLike(Protocol):
+    @property
+    def lower(self) -> int | date | datetime | None: ...
+    @property
+    def upper(self) -> int | date | datetime | None: ...
+    @property
+    def lower_inc(self) -> bool: ...
+    @property
+    def upper_inc(self) -> bool: ...
+    @property
+    def empty(self) -> bool: ...
+
+
+@runtime_checkable
+class _ModelDumpable(Protocol):
+    def model_dump(self, *, mode: str = ...) -> object: ...
+
+
+class _DataclassLike(Protocol):
+    @property
+    def __dataclass_fields__(self) -> Mapping[str, object]: ...
+
+
+type PgScalar = (
+    bool
+    | int
+    | float
+    | str
+    | bytes
+    | bytearray
+    | UUID
+    | date
+    | time
+    | datetime
+    | timedelta
+    | Decimal
+    | IPv4Address
+    | IPv6Address
+    | IPv4Interface
+    | IPv6Interface
+    | Enum
+    | _RangeLike
+    | _ModelDumpable
+    | _DataclassLike
+    | None
+)
+type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
+
+
+# typing-boundary: json.dumps default hook accepts arbitrary Pydantic/dataclass/scalar values
+def _json_default(obj: object) -> JsonValue:
     if isinstance(obj, (datetime, date, time)):
         return obj.isoformat()
     if isinstance(obj, (UUID, Decimal, IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
         return str(obj)
     if isinstance(obj, Enum):
-        return obj.value
-    if hasattr(obj, "model_dump"):
-        return obj.model_dump(mode="json")
+        return cast(JsonValue, obj.value)
+    if isinstance(obj, _ModelDumpable):
+        return cast(JsonValue, obj.model_dump(mode="json"))
     if is_dataclass(obj) and not isinstance(obj, type):
         return asdict(obj)
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
-def dump_json(obj: Any) -> str:
+# typing-boundary: accepts arbitrary Pydantic models, dataclasses, or JSON-serializable values
+def dump_json(obj: object) -> str:
     """Serialize Python values to strict RFC 8259 JSON (rejecting NaN/Infinity, O8)."""
-    if hasattr(obj, "model_dump"):
+    if isinstance(obj, _ModelDumpable):
         obj = obj.model_dump(mode="json")
     elif is_dataclass(obj) and not isinstance(obj, type):
         obj = asdict(obj)
@@ -57,15 +116,22 @@ class UnsetType:
 
 
 UNSET = UnsetType()
-_UNSET: Any = UNSET
 
 ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null"]
 
 
 class TableRef(Protocol):
-    __name__: str
-    __pg_table__: str
-    __pg_schema__: str | None
+    @property
+    def __name__(self) -> str: ...
+    @property
+    def __pg_table__(self) -> str: ...
+    @property
+    def __pg_schema__(self) -> str | None: ...
+
+
+class _NamedCol(Protocol):
+    @property
+    def name(self) -> str: ...
 
 
 class PgdormError(Exception):
@@ -92,12 +158,12 @@ class OptimisticLockError(PgdormError, RuntimeError):
     """Raised when an `xmin`-versioned update detects a concurrent modification (E9)."""
 
 
-def is_plain_int(value: object) -> bool:
+def is_plain_int(value: PgValue) -> bool:
     """True for `int` values excluding `bool` (since `isinstance(True, int)` is True)."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def _col_names(columns: tuple[str | Any, ...]) -> tuple[str, ...]:
+def _col_names(columns: tuple[str | _NamedCol, ...]) -> tuple[str, ...]:
     return tuple(c if isinstance(c, str) else c.name for c in columns)
 
 
@@ -140,7 +206,17 @@ class CustomType:
         return replace(inner, pg_type=f"custom:{self.pg_type.strip()}")
 
 
-class TypeDecorator[PyT, WireT]:
+class BindParamProto(Protocol):
+    # typing-boundary: TypeDecorator adapts arbitrary user Python types to PG wire values
+    def process_bind_param(self, value: Any) -> PgValue: ...
+
+
+class JsonAdapterProto(Protocol):
+    # typing-boundary: Pydantic TypeAdapter validates arbitrary JSONB target types
+    def validate_python(self, value: object, /) -> object: ...
+
+
+class TypeDecorator[PyT, WireT: PgValue]:
     """App-level Python <-> PostgreSQL type adapter attached via `Annotated[PyT, MyDecorator()]`."""
 
     impl: str = "text"
@@ -209,30 +285,47 @@ class PartitionBy:
     columns: tuple[str, ...]
 
     @classmethod
-    def range(cls, *columns: str | Any) -> PartitionBy:
+    def range(cls, *columns: str | _NamedCol) -> PartitionBy:
         return cls(strategy="range", columns=_col_names(columns))
 
     @classmethod
-    def list(cls, *columns: str | Any) -> PartitionBy:
+    def list(cls, *columns: str | _NamedCol) -> PartitionBy:
         return cls(strategy="list", columns=_col_names(columns))
 
     @classmethod
-    def hash(cls, *columns: str | Any) -> PartitionBy:
+    def hash(cls, *columns: str | _NamedCol) -> PartitionBy:
         return cls(strategy="hash", columns=_col_names(columns))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetNull:
-    col_refs: tuple[Any, ...]
+class _FieldSpec:
+    primary_key: bool = False
+    identity: bool = False
+    unique: bool = False
+    server_managed: bool = False
+    default: PgValue | UnsetType = UNSET
+    default_factory: Callable[[], PgValue] | None = None
+    default_sql: str | None = None
+    fk: ForeignKeySpec | None = None
+    generated: GeneratedSpec | None = None
+    discriminator: DiscriminatorSpec | None = None
 
-    def __init__(self, *cols: Any) -> None:
+
+type ColRefArg = str | _NamedCol | _FieldSpec
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetNull:
+    col_refs: tuple[ColRefArg, ...]
+
+    def __init__(self, *cols: ColRefArg) -> None:
         object.__setattr__(self, "col_refs", cols)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ForeignKey:
-    local_refs: tuple[Any, ...]
-    ref_cols: tuple[Any, ...]
+    local_refs: tuple[ColRefArg, ...]
+    ref_cols: tuple[ColRefArg, ...]
     on_delete: ReferentialAction | SetNull | None = None
     auto_index: bool = True
     name: str | None = None
@@ -240,18 +333,18 @@ class ForeignKey:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PrimaryKey:
-    col_refs: tuple[Any, ...]
+    col_refs: tuple[ColRefArg, ...]
 
-    def __init__(self, first: Any, *rest: Any) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Unique:
-    col_refs: tuple[Any, ...]
+    col_refs: tuple[ColRefArg, ...]
     name: str | None = None
 
-    def __init__(self, first: Any, *rest: Any, name: str | None = None) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
 
@@ -260,15 +353,15 @@ class Unique:
 class Index:
     """Declarative table-level B-tree index (supports composite, unique, and partial `where=`)."""
 
-    col_refs: tuple[Any, ...]
+    col_refs: tuple[ColRefArg, ...]
     name: str | None = None
     unique: bool = False
     where_sql: str | None = None
 
     def __init__(
         self,
-        first: Any,
-        *rest: Any,
+        first: ColRefArg,
+        *rest: ColRefArg,
         name: str | None = None,
         unique: bool = False,
         where: str | None = None,
@@ -281,22 +374,27 @@ class Index:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalPrimaryKey:
-    col_refs: tuple[Any, ...]
+    col_refs: tuple[ColRefArg, ...]
     name: str | None = None
 
-    def __init__(self, first: Any, *rest: Any, name: str | None = None) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TemporalUnique:
-    col_refs: tuple[Any, ...]
+    col_refs: tuple[ColRefArg, ...]
     name: str | None = None
 
-    def __init__(self, first: Any, *rest: Any, name: str | None = None) -> None:
+    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
         object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "name", name)
+
+
+type TableConstraint = (
+    PrimaryKey | Unique | Index | Check | ForeignKey | TemporalPrimaryKey | TemporalUnique
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -328,8 +426,8 @@ class DiscriminatedRootInfo:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class StiVariantInfo:
-    root: type[Any]
+class StiVariantInfo[TableClsT]:
+    root: TableClsT
     variant: Enum
     discriminator_col: str
 
@@ -342,18 +440,20 @@ class CtiDisjointSpec:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CtiSubtypeInfo:
-    parent: type[Any]
+class CtiSubtypeInfo[TableClsT]:
+    parent: TableClsT
     pk_name: str
     disjoint: CtiDisjointSpec | None = None
 
 
-type InheritanceInfo = PlainInheritance | DiscriminatedRootInfo | StiVariantInfo | CtiSubtypeInfo
+type InheritanceInfo[TableClsT] = (
+    PlainInheritance | DiscriminatedRootInfo | StiVariantInfo[TableClsT] | CtiSubtypeInfo[TableClsT]
+)
 
 PLAIN_INHERITANCE = PlainInheritance()
 
 
-def fixed_variant(info: InheritanceInfo) -> tuple[str, Enum] | None:
+def fixed_variant[TableT](info: InheritanceInfo[TableT]) -> tuple[str, Enum] | None:
     """Return `(discriminator_col, variant)` if this table fixes a single variant."""
     match info:
         case StiVariantInfo(discriminator_col=d, variant=v):
@@ -362,20 +462,6 @@ def fixed_variant(info: InheritanceInfo) -> tuple[str, Enum] | None:
             return (d, v)
         case _:
             return None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _FieldSpec:
-    primary_key: bool = False
-    identity: bool = False
-    unique: bool = False
-    server_managed: bool = False
-    default: Any = _UNSET
-    default_factory: Callable[[], Any] | None = None
-    default_sql: str | None = None
-    fk: ForeignKeySpec | None = None
-    generated: GeneratedSpec | None = None
-    discriminator: DiscriminatorSpec | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -449,33 +535,57 @@ class TableIrSpec:
 class ResolvedColType:
     pg_type: str
     nullable: bool
-    py_type: Any = Any
+    py_type: TypeFormLike = None
     enum_type: type[Enum] | None = None
     explicit_int_width: bool = False
     max_length: int | None = None
     numeric_precision: int | None = None
     numeric_scale: int | None = None
-    type_decorator: TypeDecorator[Any, Any] | None = None
-    json_adapter: Any | None = None
+    type_decorator: BindParamProto | None = None
+    json_adapter: JsonAdapterProto | None = None
 
 
-def _build_json_adapter(elem: Any) -> Any | None:
+def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
     if isinstance(elem, type) and (is_dataclass(elem) or hasattr(elem, "model_validate")):
         return TypeAdapter(elem)
     return None
 
 
-def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
-    origin = get_origin(annotation)
+_SCALAR_PG_TYPES: dict[type[PgScalar], str] = {
+    bool: "bool",
+    int: "int8",
+    float: "float8",
+    str: "text",
+    bytes: "bytea",
+    UUID: "uuid",
+    date: "date",
+    time: "time",
+    datetime: "timestamptz",
+    timedelta: "interval",
+    Decimal: "numeric",
+    IPv4Address: "inet",
+    IPv6Address: "inet",
+    IPv4Interface: "inet",
+    IPv6Interface: "inet",
+}
+
+
+def get_type_origin(tp: TypeFormLike) -> TypeFormLike:
+    raw: Any = tp  # typing-boundary: mypy overload resolution quirk on TypeAlias-to-Any
+    return get_origin(raw)
+
+
+def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    origin = get_type_origin(annotation)
 
     if origin is col_origin:
         return resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
 
     if origin is Union or origin is UnionType:
-        args = [a for a in get_args(annotation) if a is not type(None)]
-        if len(args) != 1:
+        union_args = [a for a in get_args(annotation) if a is not type(None)]
+        if len(union_args) != 1:
             raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
-        inner = resolve_pg_type(args[0], col_origin=col_origin)
+        inner = resolve_pg_type(union_args[0], col_origin=col_origin)
         return replace(inner, nullable=True)
 
     if origin is Jsonb:
@@ -491,11 +601,11 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
         )
 
     if origin is Annotated:
-        args = get_args(annotation)
-        base, raw_metadata = args[0], args[1:]
-        metadata: list[Any] = []
+        ann_args = get_args(annotation)
+        base, raw_metadata = ann_args[0], ann_args[1:]
+        metadata: list[TypeFormLike] = []
         for meta in raw_metadata:
-            if get_origin(meta) is Annotated:
+            if get_type_origin(meta) is Annotated:
                 metadata.extend(get_args(meta)[1:])
             else:
                 metadata.append(meta)
@@ -554,24 +664,9 @@ def resolve_pg_type(annotation: Any, *, col_origin: Any) -> ResolvedColType:
     # Opinionated default: plain Python `int` maps to 8-byte BIGINT (`int8`) so entity primary keys
     # never risk 32-bit sequence exhaustion; use `pg.Int4` / `pg.Int2` (or an `IntEnum` TypeTable)
     # when a narrower integer width is intended.
-    scalar_map: dict[Any, str] = {
-        bool: "bool",
-        int: "int8",
-        float: "float8",
-        str: "text",
-        bytes: "bytea",
-        UUID: "uuid",
-        date: "date",
-        time: "time",
-        datetime: "timestamptz",
-        timedelta: "interval",
-        Decimal: "numeric",
-        IPv4Address: "inet",
-        IPv6Address: "inet",
-        IPv4Interface: "inet",
-        IPv6Interface: "inet",
-    }
-    if annotation in scalar_map:
-        return ResolvedColType(pg_type=scalar_map[annotation], nullable=False, py_type=annotation)
+    if annotation in _SCALAR_PG_TYPES:
+        return ResolvedColType(
+            pg_type=_SCALAR_PG_TYPES[annotation], nullable=False, py_type=annotation
+        )
 
     raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")

@@ -5,11 +5,11 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
-from typing import Any, Literal
+from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.schema._types import _UNSET
+from pgdorm.schema._types import UNSET, PgValue, UnsetType, is_plain_int
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
 
@@ -20,10 +20,26 @@ FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 FrameExclude = Literal["current_row", "group", "ties", "no_others"]
 
 
+@runtime_checkable
+class HasRustCol(Protocol):
+    def _rust_col(self) -> RustExpr: ...
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ParamRef:
+    """Named parameter placeholder for compile-once / bind-many prepared queries (E7)."""
+
+    name: str
+    pg_type: str | None = None
+
+
+type ExprArg = Expr | HasRustCol | ParamRef | PgValue
+
+
 def _encode_frame_bound(bound: FrameBound) -> tuple[str, int | None]:
     if isinstance(bound, tuple):
         offset, direction = bound
-        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        if not is_plain_int(offset) or offset < 0:
             raise ValueError(f"Window frame offset must be a non-negative integer, got {offset!r}")
         if direction not in ("preceding", "following"):
             raise ValueError(
@@ -83,7 +99,7 @@ def groups_between(
     return WindowFrame(units="groups", start=start, end=end, exclude=exclude)
 
 
-def _infer_scalar_pg_type(value: Any) -> str:
+def _infer_scalar_pg_type(value: PgValue) -> str:
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, Enum):
@@ -153,7 +169,7 @@ class _FuncCallSpec:
 
 def make_func_expr(
     name: str,
-    args: Sequence[Any],
+    args: Sequence[ExprArg],
     *,
     pg_type: str | None = None,
     distinct: bool = False,
@@ -172,15 +188,7 @@ def make_func_expr(
     return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ParamRef:
-    """Named parameter placeholder for compile-once / bind-many prepared queries (E7)."""
-
-    name: str
-    pg_type: str | None = None
-
-
-def _to_rust_arg(item: Any) -> RustExpr:
+def _to_rust_arg(item: ExprArg) -> RustExpr:
     if isinstance(item, ParamRef):
         if item.pg_type is None:
             raise TypeError(
@@ -189,22 +197,26 @@ def _to_rust_arg(item: Any) -> RustExpr:
         return RustExpr.param_slot(item.name, item.pg_type)
     if isinstance(item, Expr):
         return item._rust
-    if hasattr(item, "_rust_col"):
+    if isinstance(item, HasRustCol):
         return item._rust_col()
     return RustExpr.param(item, _infer_scalar_pg_type(item))
 
 
-def make_lit_expr(value: Any, *, pg_type: str | None = None) -> Expr:
+def make_lit_expr(value: PgValue, *, pg_type: str | None = None) -> Expr:
     ty = pg_type or _infer_scalar_pg_type(value)
     return Expr(RustExpr.param(value, ty), pg_type=ty)
 
 
-def case(*whens: tuple[Expr, Any], else_: Any = _UNSET, pg_type: str | None = None) -> Expr:
+def case(
+    *whens: tuple[Expr, ExprArg],
+    else_: ExprArg | UnsetType = UNSET,
+    pg_type: str | None = None,
+) -> Expr:
     """Build a typed PostgreSQL `CASE WHEN cond THEN val ... [ELSE ...] END` expression (E2)."""
     if not whens:
         raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
     rust_whens = [(cond._rust, _to_rust_arg(val)) for cond, val in whens]
-    rust_else = None if else_ is _UNSET else _to_rust_arg(else_)
+    rust_else = None if isinstance(else_, UnsetType) else _to_rust_arg(else_)
     return Expr(RustExpr.case(rust_whens, rust_else), pg_type=pg_type)
 
 
@@ -216,54 +228,54 @@ class _ExprOpsMixin:
     def _lhs_rust(self) -> RustExpr:
         raise NotImplementedError  # pragma: no cover
 
-    def _rhs_rust(self, other: Any) -> RustExpr:
+    def _rhs_rust(self, other: ExprArg) -> RustExpr:
         raise NotImplementedError  # pragma: no cover
 
     def _expr_pg_type(self) -> str | None:
         raise NotImplementedError  # pragma: no cover
 
-    def __add__(self, other: Any) -> Expr:
+    def __add__(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "+", self._rhs_rust(other)),
             pg_type=self._expr_pg_type(),
         )
 
-    def __sub__(self, other: Any) -> Expr:
+    def __sub__(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "-", self._rhs_rust(other)),
             pg_type=self._expr_pg_type(),
         )
 
-    def __mul__(self, other: Any) -> Expr:
+    def __mul__(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "*", self._rhs_rust(other)),
             pg_type=self._expr_pg_type(),
         )
 
-    def __truediv__(self, other: Any) -> Expr:
+    def __truediv__(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "/", self._rhs_rust(other)),
             pg_type=self._expr_pg_type(),
         )
 
-    def __mod__(self, other: Any) -> Expr:
+    def __mod__(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "%", self._rhs_rust(other)),
             pg_type=self._expr_pg_type(),
         )
 
-    def concat(self, other: Any) -> Expr:
+    def concat(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._lhs_rust(), "||", self._rhs_rust(other)),
             pg_type=self._expr_pg_type(),
         )
 
-    def between(self, low: Any, high: Any) -> Expr:
+    def between(self, low: ExprArg, high: ExprArg) -> Expr:
         return Expr(
             RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), False)
         )
 
-    def not_between(self, low: Any, high: Any) -> Expr:
+    def not_between(self, low: ExprArg, high: ExprArg) -> Expr:
         return Expr(
             RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), True)
         )
@@ -312,7 +324,7 @@ class Expr(_ExprOpsMixin):
     def _lhs_rust(self) -> RustExpr:
         return self._cmp_lhs()
 
-    def _rhs_rust(self, other: Any) -> RustExpr:
+    def _rhs_rust(self, other: ExprArg) -> RustExpr:
         return self._coerce_rhs(other)
 
     def _expr_pg_type(self) -> str | None:
@@ -342,10 +354,10 @@ class Expr(_ExprOpsMixin):
             return RustExpr.column(self._alias, None)
         return self._rust
 
-    def _coerce_rhs(self, other: Any) -> RustExpr:
+    def _coerce_rhs(self, other: ExprArg) -> RustExpr:
         if isinstance(other, Expr):
             return other._cmp_lhs()
-        if hasattr(other, "_rust_col"):
+        if isinstance(other, HasRustCol):
             return other._rust_col()
         if self._tuple_types is not None and isinstance(other, tuple):
             if len(other) != len(self._tuple_types):
@@ -391,7 +403,7 @@ class Expr(_ExprOpsMixin):
     def over(
         self,
         *,
-        partition_by: Sequence[Any] = (),
+        partition_by: Sequence[ExprArg] = (),
         order_by: Sequence[OrderSpec] = (),
         frame: WindowFrame | None = None,
     ) -> Expr:
@@ -435,7 +447,7 @@ class Expr(_ExprOpsMixin):
     def __invert__(self) -> Expr:
         return Expr(RustExpr.not_(self._rust))
 
-    def __eq__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+    def __eq__(self, other: ExprArg) -> Expr:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
         if other is None:
             raise TypeError(
                 "Comparing Expr == None is forbidden; "
@@ -443,7 +455,7 @@ class Expr(_ExprOpsMixin):
             )
         return Expr(RustExpr.binary(self._cmp_lhs(), "=", self._coerce_rhs(other)))
 
-    def __ne__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+    def __ne__(self, other: ExprArg) -> Expr:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
         if other is None:
             raise TypeError(
                 "Comparing Expr != None is forbidden; "
@@ -451,16 +463,16 @@ class Expr(_ExprOpsMixin):
             )
         return Expr(RustExpr.binary(self._cmp_lhs(), "<>", self._coerce_rhs(other)))
 
-    def __lt__(self, other: Any) -> Expr:
+    def __lt__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._cmp_lhs(), "<", self._coerce_rhs(other)))
 
-    def __le__(self, other: Any) -> Expr:
+    def __le__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._cmp_lhs(), "<=", self._coerce_rhs(other)))
 
-    def __gt__(self, other: Any) -> Expr:
+    def __gt__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._cmp_lhs(), ">", self._coerce_rhs(other)))
 
-    def __ge__(self, other: Any) -> Expr:
+    def __ge__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._cmp_lhs(), ">=", self._coerce_rhs(other)))
 
     def is_null(self) -> Expr:
@@ -469,10 +481,10 @@ class Expr(_ExprOpsMixin):
     def is_not_null(self) -> Expr:
         return Expr(RustExpr.is_not_null(self._cmp_lhs()))
 
-    def is_distinct_from(self, other: Any) -> Expr:
+    def is_distinct_from(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._cmp_lhs(), "IS DISTINCT FROM", self._coerce_rhs(other)))
 
-    def is_not_distinct_from(self, other: Any) -> Expr:
+    def is_not_distinct_from(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._cmp_lhs(), "IS NOT DISTINCT FROM", self._coerce_rhs(other))
         )

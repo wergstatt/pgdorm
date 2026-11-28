@@ -1,15 +1,19 @@
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Any
+from typing import Literal, Protocol
 from uuid import UUID
 
-from pgdorm.schema._columns import Col
+from pgdorm.schema._columns import ColBase
 from pgdorm.schema._types import (
     Check,
+    ColRefArg,
     DiscriminatorSpec,
     ForeignKey,
     Index,
+    InheritanceInfo,
+    PartitionBy,
+    PgValue,
     PrimaryKey,
     ResolvedCheck,
     ResolvedColType,
@@ -19,8 +23,11 @@ from pgdorm.schema._types import (
     ResolvedUnique,
     SchemaLintError,
     SetNull,
+    TableConstraint,
+    TableRef,
     TemporalPrimaryKey,
     TemporalUnique,
+    TypeFormLike,
     Unique,
     is_plain_int,
 )
@@ -29,13 +36,39 @@ _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 _VALID_TYPE_TABLE_PK_TYPES = frozenset({"int2", "int4", "int8", "uuid"})
 
 
+class SchemaTableCls(Protocol):
+    __name__: str
+    __pg_schema__: str | None
+    __pg_table__: str
+    __pg_temp_mode__: Literal["delete_rows", "drop"] | None
+    __pg_columns__: dict[str, ColBase]
+    __pg_column_order__: tuple[str, ...]
+    __pg_own_columns__: tuple[str, ...]
+    __pg_resolved_fks__: tuple[ResolvedForeignKey, ...]
+    __pg_resolved_uniques__: tuple[ResolvedUnique, ...]
+    __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
+    __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
+    __pg_resolved_checks__: list[ResolvedCheck]
+    __pg_partition_by__: PartitionBy | None
+    __constraints__: Sequence[TableConstraint]
+
+
+class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
+    __pg_frozen__: bool
+    __pg_inheritance__: InheritanceInfo[TableClsT]
+    __pg_variants__: dict[Enum, TableClsT]
+    __pg_variant_own_cols__: dict[Enum, tuple[str, ...]]
+    __pg_variant_required_cols__: dict[Enum, tuple[str, ...]]
+    __pg_cti_variants__: dict[Enum, TableClsT]
+
+
 def camel_to_snake(name: str) -> str:
     s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
     return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
 
 
-def format_sql_literal(value: Any, pg_type: str) -> str:
-    raw = value.value if isinstance(value, Enum) else value
+def format_sql_literal(value: Enum | int | UUID, pg_type: str) -> str:
+    raw: PgValue = value.value if isinstance(value, Enum) else value
     if pg_type in _INT_PG_TYPES:
         if not is_plain_int(
             raw
@@ -51,14 +84,15 @@ def format_sql_literal(value: Any, pg_type: str) -> str:
     )
 
 
-def resolve_type_table_seeds(
+def resolve_type_table_seeds[E: Enum](
     cls_name: str,
-    enum_cls: type[Enum],
+    enum_cls: type[E],
     *,
-    code_fn: Callable[[Any], str] | None,
-    codes: Mapping[Any, str] | None,
+    code_fn: Callable[[E], str] | None,
+    codes: Mapping[E, str] | None,
 ) -> tuple[tuple[Enum, str], ...]:
-    if not (isinstance(enum_cls, type) and issubclass(enum_cls, Enum)):
+    raw_enum: TypeFormLike = enum_cls
+    if not (isinstance(raw_enum, type) and issubclass(raw_enum, Enum)):
         raise SchemaLintError(f"TypeTable {cls_name!r} `enum=` must be an Enum subclass")
     members = list(enum_cls)
     if not members:
@@ -86,28 +120,28 @@ def resolve_type_table_seeds(
     seeds: list[tuple[Enum, str]] = []
     for member in members:
         if codes is not None and member in codes:
-            code_str = codes[member]
+            raw_code: TypeFormLike = codes[member]
         elif code_fn is not None:
-            code_str = code_fn(member)
+            raw_code = code_fn(member)
         else:
-            code_str = member.name.lower()
-        if not isinstance(code_str, str) or not code_str.strip():
+            raw_code = member.name.lower()
+        if not isinstance(raw_code, str) or not raw_code.strip():
             raise SchemaLintError(
-                f"TypeTable {cls_name!r} produced empty/invalid code for {member!r}: {code_str!r}"
+                f"TypeTable {cls_name!r} produced empty/invalid code for {member!r}: {raw_code!r}"
             )
-        if code_str in seen_codes:
+        if raw_code in seen_codes:
             raise SchemaLintError(
-                f"TypeTable {cls_name!r} has duplicate seeded code {code_str!r} for {member!r}"
+                f"TypeTable {cls_name!r} has duplicate seeded code {raw_code!r} for {member!r}"
             )
-        seen_codes.add(code_str)
-        seeds.append((member, code_str))
+        seen_codes.add(raw_code)
+        seeds.append((member, raw_code))
     return tuple(seeds)
 
 
 def validate_type_table_pk(
     cls_name: str,
     table_name: str,
-    pk_col: Col[Any],
+    pk_col: ColBase,
     enum_cls: type[Enum],
 ) -> None:
     if pk_col.pg_type not in _VALID_TYPE_TABLE_PK_TYPES:
@@ -163,9 +197,9 @@ def resolve_discriminator_pg_type(
 
 def validate_variant_member(
     cls_name: str,
-    variant: Any,
+    variant: Enum | PgValue,
     disc_spec: DiscriminatorSpec,
-    existing_variants: Mapping[Any, Any],
+    existing_variants: Mapping[Enum, TableRef],
 ) -> Enum:
     expected_enum = disc_spec.enum_type
     if not isinstance(variant, expected_enum):
@@ -182,7 +216,9 @@ def validate_variant_member(
     return variant
 
 
-def validate_primary_key(cls: Any, columns: dict[str, Col[Any]], order: list[str]) -> None:
+def validate_primary_key(
+    cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]
+) -> None:
     if any(tc.is_primary_key for tc in cls.__pg_resolved_temporal__):
         return
     expected_pk = f"{cls.__pg_table__}_id"
@@ -217,16 +253,16 @@ def validate_primary_key(cls: Any, columns: dict[str, Col[Any]], order: list[str
 
 
 def resolve_constraints(
-    cls: Any,
-    columns: dict[str, Col[Any]],
+    cls: SchemaTableCls,
+    columns: dict[str, ColBase],
     order: list[str],
     spec_id_to_name: dict[int, str],
 ) -> None:
-    def _resolve_ref(ref: Any) -> str:
+    def _resolve_ref(ref: ColRefArg) -> str:
         match ref:
             case str():
                 name = ref
-            case Col():
+            case ColBase():
                 name = ref.name
             case _ if id(ref) in spec_id_to_name:
                 name = spec_id_to_name[id(ref)]
@@ -256,7 +292,8 @@ def resolve_constraints(
     resolved_uniques: list[ResolvedUnique] = []
     resolved_indexes: list[ResolvedIndex] = []
     resolved_temporal: list[ResolvedTemporal] = []
-    for constraint in cls.__dict__.get("__constraints__", ()):
+    raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
+    for constraint in raw_constraints:
         match constraint:
             case PrimaryKey(col_refs=refs):
                 for ref in refs:
@@ -289,9 +326,12 @@ def resolve_constraints(
                     raise ValueError("ForeignKey requires referenced columns")
                 if len(local_cols) != len(fk_ref_cols):
                     raise ValueError("ForeignKey local and referenced column counts must match")
-                if isinstance(fk_ref_cols[0], Col):
-                    ref_owner = fk_ref_cols[0].owner
-                    ref_cols = tuple(c.name for c in fk_ref_cols)
+                first_ref = fk_ref_cols[0]
+                if isinstance(first_ref, ColBase):
+                    ref_owner: TableRef = first_ref.owner
+                    ref_cols = tuple(
+                        c.name if isinstance(c, ColBase) else _resolve_ref(c) for c in fk_ref_cols
+                    )
                 else:
                     ref_owner = cls
                     ref_cols = tuple(_resolve_ref(r) for r in fk_ref_cols)

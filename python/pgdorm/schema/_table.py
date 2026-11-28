@@ -7,16 +7,19 @@ from typing import (
     Self,
     cast,
     dataclass_transform,
-    get_origin,
     get_type_hints,
 )
 
 from pgdorm._pgdorm import render_svg_erd
-from pgdorm.schema._columns import Col, col, discriminator, fk, generated, pk
+from pgdorm.schema._columns import Col, ColBase, col, discriminator, fk, generated, pk
 from pgdorm.schema._expr import Expr
 from pgdorm.schema._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.schema._meta import TableAlias, TableMeta, extract_class_annotations
-from pgdorm.schema._pydantic import build_table_core_schema
+from pgdorm.schema._pydantic import (
+    PydanticCoreSchema,
+    PydanticSchemaHandler,
+    build_table_core_schema,
+)
 from pgdorm.schema._rules import (
     camel_to_snake,
     resolve_constraints,
@@ -27,14 +30,15 @@ from pgdorm.schema._rules import (
     validate_variant_member,
 )
 from pgdorm.schema._types import (
-    _UNSET,
     PLAIN_INHERITANCE,
+    UNSET,
     ColumnIrSpec,
     CtiDisjointSpec,
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
     InheritanceInfo,
     PartitionBy,
+    PgValue,
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedIndex,
@@ -42,11 +46,18 @@ from pgdorm.schema._types import (
     ResolvedUnique,
     SchemaLintError,
     StiVariantInfo,
+    TableConstraint,
     TableIrSpec,
+    TypeFormLike,
+    UnsetType,
     _FieldSpec,
     fixed_variant,
+    get_type_origin,
     resolve_pg_type,
 )
+
+# typing-boundary: class-header default_filter lambda receives cls before the Table class exists
+type TableFilter = Callable[[Any], Expr]
 
 
 @dataclass_transform(
@@ -57,6 +68,8 @@ class Table(metaclass=TableMeta):
     __slots__ = ("_pg_omitted_mask", "_pg_xmin")
     _pg_omitted_mask: int
     _pg_xmin: int | None
+    __name__: ClassVar[str]
+    __qualname__: ClassVar[str]
     __pg_schema__: ClassVar[str | None] = None
     __pg_table__: ClassVar[str] = ""
     __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
@@ -67,15 +80,15 @@ class Table(metaclass=TableMeta):
     __pg_is_type_table__: ClassVar[bool] = False
     __pg_type_enum__: ClassVar[type[Enum] | None] = None
     __pg_type_seeds__: ClassVar[tuple[tuple[Enum, str], ...]] = ()
-    __pg_mixin_specs__: ClassVar[dict[str, tuple[Any, _FieldSpec]]] = {}
+    __pg_mixin_specs__: ClassVar[dict[str, tuple[TypeFormLike, _FieldSpec]]] = {}
     __pg_mixin_order__: ClassVar[tuple[str, ...]] = ()
-    __pg_inheritance__: ClassVar[InheritanceInfo] = PLAIN_INHERITANCE
+    __pg_inheritance__: ClassVar[InheritanceInfo[type[Table]]] = PLAIN_INHERITANCE
     __pg_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_variant_own_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
-    __pg_filters__: ClassVar[tuple[Callable[[Any], Expr], ...]] = ()
+    __pg_filters__: ClassVar[tuple[TableFilter, ...]] = ()
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_cti_variants__: ClassVar[dict[Enum, type[Table]]] = {}
-    __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
+    __pg_columns__: ClassVar[dict[str, ColBase]] = {}
     __pg_column_order__: ClassVar[tuple[str, ...]] = ()
     __pg_own_columns__: ClassVar[tuple[str, ...]] = ()
     __pg_resolved_fks__: ClassVar[tuple[ResolvedForeignKey, ...]] = ()
@@ -84,9 +97,9 @@ class Table(metaclass=TableMeta):
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
-    __constraints__: ClassVar[Sequence[Any]] = ()
+    __constraints__: ClassVar[Sequence[TableConstraint]] = ()
 
-    def __init_subclass__(
+    def __init_subclass__[E: Enum](
         cls,
         *,
         schema: str | None = None,
@@ -95,16 +108,16 @@ class Table(metaclass=TableMeta):
         on_commit: Literal["delete_rows", "drop"] = "delete_rows",
         abstract: bool = False,
         read_only: bool = False,
-        variant: Any = None,
+        variant: Enum | PgValue | None = None,
         joined: bool = False,
         partition_by: PartitionBy | None = None,
         strict_pk: bool = True,
-        enum: type[Enum] | None = None,
-        code_fn: Callable[[Any], str] | None = None,
-        codes: Mapping[Any, str] | None = None,
-        default_filter: Callable[[Any], Expr] | Sequence[Callable[[Any], Expr]] | None = None,
+        enum: type[E] | None = None,
+        code_fn: Callable[[E], str] | None = None,
+        codes: Mapping[E, str] | None = None,
+        default_filter: TableFilter | Sequence[TableFilter] | None = None,
         optimistic_lock: bool = False,
-        **kwargs: Any,
+        **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
         super().__init_subclass__(**kwargs)
         cls.__pg_abstract__ = abstract
@@ -124,7 +137,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_cti_variants__ = {}
         cls.__pg_resolved_checks__ = []
 
-        inherited_filters: list[Callable[[Any], Expr]] = list(
+        inherited_filters: list[TableFilter] = list(
             dict.fromkeys(
                 fn
                 for base in reversed(cls.__mro__[1:])
@@ -133,8 +146,8 @@ class Table(metaclass=TableMeta):
             )
         )
         if default_filter is not None:
-            extras: tuple[Any, ...] = (
-                (default_filter,) if callable(default_filter) else tuple(default_filter)
+            extras: tuple[TableFilter, ...] = (
+                tuple(default_filter) if isinstance(default_filter, Sequence) else (default_filter,)
             )
             for fn in extras:
                 if not callable(fn):
@@ -215,7 +228,7 @@ class Table(metaclass=TableMeta):
             cls.__pg_table__ = name or camel_to_snake(cls.__name__)
             cls.__pg_temp_mode__ = on_commit if temp else None
 
-        columns: dict[str, Col[Any]] = {}
+        columns: dict[str, ColBase] = {}
         order: list[str] = []
         spec_id_to_name: dict[int, str] = {}
 
@@ -231,9 +244,9 @@ class Table(metaclass=TableMeta):
         own_variant_required_cols: list[str] = []
         for field_name in own_anns:
             ann = all_hints[field_name]
-            if field_name.startswith("_") or get_origin(ann) is ClassVar:
+            if field_name.startswith("_") or get_type_origin(ann) is ClassVar:
                 continue
-            raw_spec = cls.__dict__.get(field_name, _UNSET)
+            raw_spec = cls.__dict__.get(field_name, UNSET)
             if isinstance(raw_spec, _FieldSpec):
                 spec_id_to_name[id(raw_spec)] = field_name
                 spec = raw_spec
@@ -252,7 +265,7 @@ class Table(metaclass=TableMeta):
                     discriminator_col=field_name,
                     discriminator_spec=spec.discriminator,
                 )
-            descriptor: Col[Any] = Col.from_resolved(
+            descriptor: ColBase = Col.from_resolved(
                 name=field_name,
                 resolved=resolved,
                 owner=cls,
@@ -272,7 +285,7 @@ class Table(metaclass=TableMeta):
                     own_variant_required_cols.append(field_name)
                 existing = sti_root.__pg_columns__.get(field_name)
                 if existing is None:
-                    root_desc: Col[Any] = Col.from_resolved(
+                    root_desc: ColBase = Col.from_resolved(
                         name=field_name,
                         resolved=resolved,
                         owner=sti_root,
@@ -343,9 +356,9 @@ class Table(metaclass=TableMeta):
     @classmethod
     def _apply_abstract_mixins(
         cls,
-        columns: dict[str, Col[Any]],
+        columns: dict[str, ColBase],
         order: list[str],
-        own_anns: dict[str, Any],
+        own_anns: dict[str, TypeFormLike],
     ) -> None:
         for base in reversed(cls.__mro__[1:]):
             if issubclass(base, Table) and base.__pg_abstract__:
@@ -354,7 +367,7 @@ class Table(metaclass=TableMeta):
                         continue
                     m_ann, m_spec = base.__pg_mixin_specs__[m_name]
                     resolved = resolve_pg_type(m_ann, col_origin=Col)
-                    desc: Col[Any] = Col.from_resolved(
+                    desc: ColBase = Col.from_resolved(
                         name=m_name,
                         resolved=resolved,
                         owner=cls,
@@ -372,8 +385,10 @@ class Table(metaclass=TableMeta):
         return None
 
     @classmethod
-    def _register_mixin(cls, all_hints: dict[str, Any], own_anns: dict[str, Any]) -> None:
-        mixin_specs: dict[str, tuple[Any, _FieldSpec]] = {}
+    def _register_mixin(
+        cls, all_hints: dict[str, TypeFormLike], own_anns: dict[str, TypeFormLike]
+    ) -> None:
+        mixin_specs: dict[str, tuple[TypeFormLike, _FieldSpec]] = {}
         mixin_order: list[str] = []
         for base in reversed(cls.__mro__[1:]):
             if issubclass(base, Table) and base.__pg_abstract__:
@@ -382,9 +397,9 @@ class Table(metaclass=TableMeta):
                         mixin_specs[m_name] = base.__pg_mixin_specs__[m_name]
                         mixin_order.append(m_name)
         for field_name in own_anns:
-            if field_name.startswith("_") or get_origin(all_hints[field_name]) is ClassVar:
+            if field_name.startswith("_") or get_type_origin(all_hints[field_name]) is ClassVar:
                 continue
-            raw_spec = cls.__dict__.get(field_name, _UNSET)
+            raw_spec = cls.__dict__.get(field_name, UNSET)
             spec = raw_spec if isinstance(raw_spec, _FieldSpec) else _FieldSpec(default=raw_spec)
             mixin_specs[field_name] = (all_hints[field_name], spec)
             if field_name not in mixin_order:
@@ -393,7 +408,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_mixin_order__ = tuple(mixin_order)
 
     @classmethod
-    def _find_sti_root(cls, variant: Any) -> tuple[type[Table], DiscriminatedRootInfo]:
+    def _find_sti_root(cls, variant: Enum | PgValue) -> tuple[type[Table], DiscriminatedRootInfo]:
         for base in cls.__mro__[1:]:
             if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
                 root: type[Table] = (
@@ -408,7 +423,7 @@ class Table(metaclass=TableMeta):
             "declaring a TypeTable-backed `pg.discriminator(...)` column"
         )
 
-    def __init__(self, **kwargs: Any) -> None:
+    def __init__(self, **kwargs: PgValue | UnsetType) -> None:
         cls = type(self)
         unknown = [k for k in kwargs if k not in self.__pg_columns__]
         if unknown:
@@ -420,13 +435,13 @@ class Table(metaclass=TableMeta):
         omitted_mask = 0
         for idx, name in enumerate(self.__pg_column_order__):
             c = self.__pg_columns__[name]
-            if name in kwargs and kwargs[name] is not _UNSET:
+            if name in kwargs and kwargs[name] is not UNSET:
                 if c.generated is not None:
                     raise ValueError(f"Cannot manually assign generated column {name!r}")
                 object.__setattr__(self, c.slot_name, kwargs[name])
             elif c.default_factory is not None:
                 object.__setattr__(self, c.slot_name, c.default_factory())
-            elif c.default is not _UNSET:
+            elif c.default is not UNSET:
                 object.__setattr__(self, c.slot_name, c.default)
             elif (
                 c.identity
@@ -498,8 +513,14 @@ class Table(metaclass=TableMeta):
         return cast(type[Self], TableAlias(cls, name))
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
-        return build_table_core_schema(cls, handler)
+    def _construct_from_dict(cls, target_cls: type[Table], data: dict[str, PgValue]) -> Table:
+        return target_cls(**data)
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
+    ) -> PydanticCoreSchema:
+        return build_table_core_schema(cls, handler, construct=cls._construct_from_dict)
 
     def __repr__(self) -> str:
         fields = ", ".join(
