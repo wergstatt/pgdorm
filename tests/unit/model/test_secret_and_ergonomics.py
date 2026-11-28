@@ -117,7 +117,9 @@ def test_trace_n_plus_1_detection_unit() -> None:
 
     found = tr.n_plus_1_patterns(threshold=3)
     assert len(found) == 1
-    assert found[0][0] == 3 and found[0][1] == 111 and found[0][2] == "orders.load_one"
+    assert found[0][0] == 3
+    assert found[0][1] == 111
+    assert found[0][2] == "orders.load_one"
 
     with pytest.raises(AssertionError, match=r"3x orders\.load_one"):
         tr.assert_no_n_plus_1(threshold=3)

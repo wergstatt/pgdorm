@@ -64,7 +64,8 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     )
 
     applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
-    assert len(applied2) == 1 and applied2[0].version == "0002"
+    assert len(applied2) == 1
+    assert applied2[0].version == "0002"
 
     rows = await pg_db.all(pg.select(AccountRenamed).columns(AccountRenamed.display_name))
     assert rows == [("GRACE",)]
@@ -534,7 +535,8 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     sq = await pg_db.one(
         pg.insert(V2.Square).values(V2.Square(net=10, side=4)).returning(V2.Square)
     )
-    assert sq.gross == 30 and sq.side == 4
+    assert sq.gross == 30
+    assert sq.side == 4
 
     # Convergence invariant: planning again on live PG 18 yields ZERO ops (PG canonicalization)!
     plan_after = await pgm.plan_migration(pg_db, (EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity))

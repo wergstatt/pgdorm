@@ -369,7 +369,8 @@ def test_apply_op_renames_validations_noops_and_precondition_errors() -> None:
             pgm.RunPython(name="noop", fn=_noop_py),
         ),
     )
-    assert "app_user" in s1.tables and "users" not in s1.tables
+    assert "app_user" in s1.tables
+    assert "users" not in s1.tables
     assert s1.tables["app_user"].partition_by is not None
     assert s1.tables["app_user"].partition_by.columns == ("app_user_id",)
     assert s1.tables["app_user"].temporal_constraints[0].range_column == "active_span"

@@ -325,11 +325,14 @@ def test_analyze_onboarding_covers_all_finding_categories_and_blockers() -> None
     no_defs = rep.to_dict(include_definitions=False)
     unm_with = with_defs["unmanaged_objects"]
     unm_no = no_defs["unmanaged_objects"]
-    assert isinstance(unm_with, dict) and isinstance(unm_no, dict)
+    assert isinstance(unm_with, dict)
+    assert isinstance(unm_no, dict)
     views_with = unm_with["views"]
     views_no = unm_no["views"]
-    assert isinstance(views_with, list) and isinstance(views_no, list)
-    assert isinstance(views_with[0], dict) and isinstance(views_no[0], dict)
+    assert isinstance(views_with, list)
+    assert isinstance(views_no, list)
+    assert isinstance(views_with[0], dict)
+    assert isinstance(views_no[0], dict)
     assert views_with[0]["definition"] == "SELECT id FROM users"
     assert views_no[0]["definition"] is None
 

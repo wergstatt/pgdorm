@@ -208,7 +208,8 @@ async def test_onboarding_sql_case(
             captured_tx_sql.append(sql)
 
         tx_count = await pgm.execute_plan_tx(ap.plan, _collect)
-        assert tx_count == len(captured_tx_sql) and tx_count > 0
+        assert tx_count == len(captured_tx_sql)
+        assert tx_count > 0
         pre_sql = [str(s) for s in cfg.get("pre_ddl_sql", ())]
         post_sql = [str(s) for s in cfg.get("post_ddl_sql", ())]
         run_external_sql_tx(pg_db, pg_info, [*pre_sql, *captured_tx_sql, *post_sql])

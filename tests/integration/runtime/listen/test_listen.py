@@ -33,10 +33,13 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
         assert note.pid > 0
 
         # 2. Transactional NOTIFY is only delivered on COMMIT (never on ROLLBACK!)
-        with pytest.raises(RuntimeError, match="abort-notify"):
+        async def _abort_notify() -> None:
             async with pg_db.transaction() as tx:
                 await tx.notify(channel, "rolled-back")
                 raise RuntimeError("abort-notify")
+
+        with pytest.raises(RuntimeError, match="abort-notify"):
+            await _abort_notify()
 
         assert await listener.recv(timeout=0.1) is None
 

@@ -134,7 +134,8 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
             lock_retry_delay=0.08,
         )
         await asyncio.gather(task, rel_task)
-        assert rec is not None and rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
+        assert rec is not None
+        assert rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
     finally:
         await blocker_pool.close()
 
@@ -184,7 +185,8 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
         )
     )
     rec = await pgm.sync_schema(pg_db, (AccountNext,), version="0002_reclaimed")
-    assert rec is not None and rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
+    assert rec is not None
+    assert rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
 
 
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
@@ -231,7 +233,8 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         ops=(pgm.analyze_table(Account),),
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
-    assert len(applied) == 1 and applied[0].migration_status_id is pgm.MigrationStatusEnum.APPLIED
+    assert len(applied) == 1
+    assert applied[0].migration_status_id is pgm.MigrationStatusEnum.APPLIED
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +252,8 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
 
     await pg_db.create_all(Account)
     partial_intro = await pgm.introspect_schema(pg_db, pg_db.schema, type_tables=(OrderStatusType,))
-    assert "account" in partial_intro.tables and "order_status" not in partial_intro.tables
+    assert "account" in partial_intro.tables
+    assert "order_status" not in partial_intro.tables
 
     # Runtime ReadPool rejection on write migration function
     ro_any: Any = pg_db.read_only()

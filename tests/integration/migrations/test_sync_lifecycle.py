@@ -106,8 +106,10 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
     uniq_idx = [s for s in plan_v2.steps if s.sql and "CREATE UNIQUE INDEX CONCURRENTLY" in s.sql]
     uniq_attach = [s for s in plan_v2.steps if s.sql and "UNIQUE USING INDEX" in s.sql]
-    assert len(uniq_idx) == 1 and not uniq_idx[0].transactional
-    assert len(uniq_attach) == 1 and uniq_attach[0].transactional
+    assert len(uniq_idx) == 1
+    assert not uniq_idx[0].transactional
+    assert len(uniq_attach) == 1
+    assert uniq_attach[0].transactional
 
     chk_add = [
         i
@@ -119,7 +121,8 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
         for i, s in enumerate(plan_v2.steps)
         if s.sql and "VALIDATE CONSTRAINT" in s.sql and "chk_order_amount_nonneg" in s.sql
     ]
-    assert len(chk_add) == 1 and len(chk_val) == 1
+    assert len(chk_add) == 1
+    assert len(chk_val) == 1
     assert chk_val[0] > chk_add[0]
     assert plan_v2.steps[chk_val[0]].separate_tx is True
 

@@ -215,7 +215,7 @@ def topo_order_tables(
     remaining = set(projected)
     while remaining:
         ready = [t for t in remaining if not (deps[t] & remaining)]
-        pool = ready if ready else list(remaining)
+        pool = ready or list(remaining)
         # Emit TypeTables before regular tables; break ties/cycles deterministically by name.
         pick = min(pool, key=lambda t: (0 if t in type_table_targets else 1, t))
         ordered.append(pick)

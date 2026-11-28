@@ -374,7 +374,8 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     copy_sel_cols, _ = compile_copy_to(
         pg.select(Account).unfiltered(reason="export").columns(Account.account_id, Account.name)
     )
-    assert "COPY (" in copy_sel_all and "COPY (" in copy_sel_cols
+    assert "COPY (" in copy_sel_all
+    assert "COPY (" in copy_sel_cols
     with pytest.raises(ValueError, match="parameter-free Select"):
         compile_copy_to(pg.select(Account).where(Account.account_id == 1))
     with pytest.raises(ValueError, match="Table-backed Select"):

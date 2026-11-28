@@ -120,7 +120,33 @@ target-version = "py315"
 src = ["python", "tests", "examples", "tools", "bench"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+select = [
+    "E",
+    "F",
+    "I",
+    "UP",
+    "B",
+    "SIM",
+    "RUF",
+    "PIE",
+    "C4",
+    "RSE",
+    "RET",
+    "PT",
+    "TID252",
+    "FURB",
+    "PGH",
+    "SLOT",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# `PT` (flake8-pytest-style) targets pytest suites (`tests/`, `tools/test_*.py`), not
+# non-test narrowing assertions (and `examples/<NNN>_*.py` must preserve exact LOC prefixes).
+"python/**" = ["PT"]
+"examples/**" = ["PT"]
+"bench/**" = ["PT"]
+"tools/docsgen/**" = ["PT"]
+"tools/archmap/**" = ["PT"]
 
 [tool.ruff.lint.isort]
 known-first-party = [

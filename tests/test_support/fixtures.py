@@ -49,7 +49,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.typing)
         elif top == "architecture":
             item.add_marker(pytest.mark.architecture)
-        elif top not in ("test_support",):
+        elif top != "test_support":
             item.add_marker(pytest.mark.integration)
 
 
@@ -136,7 +136,7 @@ async def _dorm_rw_pool(pg_info: PgContainerInfo, _worker_tag: str) -> AsyncIter
 
 
 @pytest.fixture
-async def dorm_db(_dorm_rw_pool: TestDB) -> AsyncIterator[TestDB]:
+async def dorm_db(_dorm_rw_pool: TestDB) -> TestDB:
     """Fast-reset Elephant Dormitory DB (~1-2ms 1-RTT cleanup; keeps DDL & TypeTables intact)."""
     await reset_dorm_tables(_dorm_rw_pool)
-    yield _dorm_rw_pool
+    return _dorm_rw_pool

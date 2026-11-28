@@ -287,7 +287,8 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
         )
     assert tr_one.rtts == 1
     assert updated.quickstart_catalog_item_id == created.quickstart_catalog_item_id
-    assert updated.label == "Renamed 1" and updated.qty == 25
+    assert updated.label == "Renamed 1"
+    assert updated.qty == 25
 
     # Bulk UNNEST upsert preserves O(1) shape_hash across batch sizes + supports WHERE filter
     q_bulk_1 = (
@@ -318,7 +319,8 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
         .returning(CatalogItem)
     )
     c1, c2 = pg.compile(q_bulk_1), pg.compile(q_bulk_2)
-    assert "FROM unnest(" in c1.sql and c1.cacheable
+    assert "FROM unnest(" in c1.sql
+    assert c1.cacheable
     assert c1.shape_hash == c2.shape_hash
 
     async with pg_db.trace() as tr_bulk:
@@ -327,7 +329,8 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     # SKU-1 matched conflict but WHERE blocked update; SKU-2 was inserted!
     assert [r.sku for r in upserted] == ["SKU-2"]
     row1 = await pg_db.one(pg.select(CatalogItem).where(CatalogItem.sku == "SKU-1"))
-    assert row1.label == "Renamed 1" and row1.qty == 25
+    assert row1.label == "Renamed 1"
+    assert row1.qty == 25
 
 
 async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(

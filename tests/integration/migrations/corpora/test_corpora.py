@@ -119,10 +119,14 @@ async def test_benchmark_corpus_bind_ladder(
         tellers = ns["PgbenchTellers"]
         accounts = ns["PgbenchAccounts"]
         history = ns["PgbenchHistory"]
-        assert isinstance(branches, type) and issubclass(branches, pg.Table)
-        assert isinstance(tellers, type) and issubclass(tellers, pg.Table)
-        assert isinstance(accounts, type) and issubclass(accounts, pg.Table)
-        assert isinstance(history, type) and issubclass(history, pg.Table)
+        assert isinstance(branches, type)
+        assert issubclass(branches, pg.Table)
+        assert isinstance(tellers, type)
+        assert issubclass(tellers, pg.Table)
+        assert isinstance(accounts, type)
+        assert issubclass(accounts, pg.Table)
+        assert isinstance(history, type)
+        assert issubclass(history, pg.Table)
 
         # Seed 1 branch, 1 teller, 1 account via typed ORM, then run a 1-RTT TPC-B-like tx.
         await pg_db.execute(pg.insert(branches).values(branches(bid=1, bbalance=0, filler="b")))

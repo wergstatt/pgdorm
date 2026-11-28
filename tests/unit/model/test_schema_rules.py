@@ -367,7 +367,8 @@ def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
         )
 
     assert StrRefPk.k_id.primary_key
-    assert CompositePkParent.a_id.primary_key and CompositePkParent.b_id.primary_key
+    assert CompositePkParent.a_id.primary_key
+    assert CompositePkParent.b_id.primary_key
 
     plain_five: Any = 5
 
@@ -520,7 +521,8 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
             "other": None,
         }
     )
-    assert isinstance(inst_sti, UuidVarA) and isinstance(UuidVarC(note="x"), UuidVarC)
+    assert isinstance(inst_sti, UuidVarA)
+    assert isinstance(UuidVarC(note="x"), UuidVarC)
 
     class WithGenPyd(pg.Table):
         with_gen_pyd_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -528,7 +530,8 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
         b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
 
     g_inst = TypeAdapter(WithGenPyd).validate_python({"with_gen_pyd_id": 1, "a": 5})
-    assert g_inst.a == 5 and g_inst.b is None
+    assert g_inst.a == 5
+    assert g_inst.b is None
 
 
 def test_table_init_rejects_unknown_keyword_arguments() -> None:

@@ -479,9 +479,12 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
     AccountRole = ns["AccountRole"]
     assert isinstance(app, pgm.MigrationApp)
     assert isinstance(adoption, pgm.AdoptionMap)
-    assert isinstance(Account, type) and issubclass(Account, pg.Table)
-    assert isinstance(Session, type) and issubclass(Session, pg.Table)
-    assert isinstance(AccountRole, type) and issubclass(AccountRole, pg.Table)
+    assert isinstance(Account, type)
+    assert issubclass(Account, pg.Table)
+    assert isinstance(Session, type)
+    assert issubclass(Session, pg.Table)
+    assert isinstance(AccountRole, type)
+    assert issubclass(AccountRole, pg.Table)
 
     ap = await pgm.plan_adoption(
         pg_db,
@@ -523,7 +526,8 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
         .values(Session(account_id=3, label="modern-v7"))
         .returning(Session.__pg_columns__["session_id"])
     )
-    assert isinstance(new_sid, UUID) and new_sid.version == 7
+    assert isinstance(new_sid, UUID)
+    assert new_sid.version == 7
 
     session_ids = await pg_db.all(
         pg.select(Session)

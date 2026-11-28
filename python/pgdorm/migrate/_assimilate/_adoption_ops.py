@@ -239,4 +239,4 @@ def build_adoption_ops(
         schema=desired.schema,
         current=projected,
     )
-    return tuple([*rename_ops, *post_rename])
+    return (*rename_ops, *post_rename)

@@ -598,13 +598,14 @@ class UnitCtiDog(UnitCtiAnimal, joined=True):
 def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
     compiled = pg.compile(pg.insert_subtype(UnitCtiDog, unit_cti_animal_id=1))
     assert compiled.sql.startswith('INSERT INTO "unit_cti_dog"')
-    assert '"good_boy"' in compiled.sql and '"tags"' in compiled.sql
+    assert '"good_boy"' in compiled.sql
+    assert '"tags"' in compiled.sql
     assert '"nickname"' not in compiled.sql
 
 
 def test_func_name_cannot_smuggle_raw_sql() -> None:
     for bad in ("now() --", "a.b.c", "1bad", "", "pg_sleep(1); SELECT 1", "a."):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid SQL function name"):
             pg.func(bad)
 
 
@@ -718,7 +719,9 @@ def test_shape_hash_is_stable_across_processes() -> None:
     assert len(hashes) == 1, hashes
     # M8 / O14: pre-resolved RustPgType on every Col unifies SQL/canonical/OID vocabularies
     rt = Parent.parent_id.rust_pg_type
-    assert rt.sql == "BIGINT" and rt.canonical == "bigint" and rt.oid == 20
+    assert rt.sql == "BIGINT"
+    assert rt.canonical == "bigint"
+    assert rt.oid == 20
 
 
 def test_on_conflict_do_update_compile_and_guardrails() -> None:
@@ -814,7 +817,8 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
     assert '"n" - ("n" - $6)' in q_math.sql
     assert 'COLLATE "C"' in q_math.sql
     assert "AT TIME ZONE" in q_math.sql
-    assert "CASE WHEN" in q_math.sql and "ELSE" in q_math.sql
+    assert "CASE WHEN" in q_math.sql
+    assert "ELSE" in q_math.sql
 
     # Predicates: between, is_true/false, ne_all, JSONB ops, and subqueries
     sub = pg.select(Parent).columns(Parent.parent_id).where(Parent.parent_id == ExprRow.n)
@@ -896,5 +900,6 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
         .when_matched_update(qty=MTarget.qty)
         .when_not_matched_insert(sku=MTarget.sku, qty=MTarget.qty)
     )
-    assert "FROM unnest(" in c1.sql and c1.cacheable
+    assert "FROM unnest(" in c1.sql
+    assert c1.cacheable
     assert c1.shape_hash == c2.shape_hash
