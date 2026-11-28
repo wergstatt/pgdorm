@@ -3,7 +3,8 @@
 Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, **Django**, **Tortoise**, **Piccolo**, or **Peewee**? Switching stacks usually fails in one of two places: translating your mental model for queries, or migrating an existing production schema without breaking live views, sequences, or indexes.
 
 - **Translating your mental model first?** Start with the 5-minute [Coming From Another ORM?](../guide/coming-from-other-orms.md) vocabulary map (`Session` → `Pool`, `selectinload` → `split_load`, `in_` → `in_any`, Alembic → `pgdorm.migrate`).
-- **Migrating a live PostgreSQL database?** Instead of diluting `pgdorm`'s schema hygiene with permanent legacy overrides, `pgdorm.migrate` takes a deliberate **full-assimilation** route: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles lock-friendly 4-phase DDL, coordinates unmanaged views/triggers/routines atomically, and hands you a clean, drift-free `pgdorm` application.
+- **Shared database or external SQL contract?** Start with **Zero-DDL Bind (`pgdorm scaffold --mode bind`)**: it generates typed `pgdorm` models that bind directly to your untouched PostgreSQL tables (`strict_pk=False`, exact `pk_order`, `preserved_constraints`, zero renames, zero DDL, `plan_migration().ops == ()`).
+- **Ready to normalize onto full `pgdorm` conventions?** Use the default **Full Assimilation (`pgdorm scaffold --mode assimilate`)**: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles atomic transactional DDL + online `CONCURRENTLY` steps, coordinates unmanaged views/triggers/routines atomically, and verifies zero drift and zero FK loss.
 
 > [!IMPORTANT]
 > **Built for AI coding agents and DBAs alike.** Nobody wants to hand-translate 60 tables and rewrite every view by memory. Every command below supports `--json` and deterministic 4-phase SQL blueprints so a coding agent can inspect the gap, plan exact renames, wrap view updates in an atomic transaction, and verify `check_drift().in_sync == True` without guesswork.
@@ -124,11 +125,21 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 #    - Inspect type_table_candidates and decide which lookup tables to promote.
 #    - Inspect unmanaged_objects (views, matviews, triggers, routines, special indexes).
 
-# 3. Scaffold compliant Python models + ADOPTION_MAP + APP directly from PostgreSQL.
+# 3. Scaffold Python models + APP directly from PostgreSQL.
 #    Repeat the same --ignore-table flags you passed to audit-schema.
-#    Optional zero-rewrite cleanup flags:
-#      --modernize              Upgrade SERIAL/BIGSERIAL PKs -> IDENTITY and gen_random_uuid() -> uuidv7()
-#      --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
+#
+#    Option A — Zero-DDL Bind (shared DBs, external SQL, or phased adoption):
+#      Generates models bound to your exact existing tables/columns with ZERO DDL
+#      (plan_migration().ops == () on the live database immediately).
+pgdorm --dsn "$DATABASE_URL" --schema public \
+  --ignore-table alembic_version --ignore-table django_migrations \
+  scaffold --mode bind --out app/models.py
+
+#    Option B — Full Assimilation (default: --mode assimilate):
+#      Normalizes plural tables, bare id PKs, TypeTables, and missing FK indexes.
+#      Optional zero-rewrite cleanup flags:
+#        --modernize              Upgrade SERIAL/BIGSERIAL PKs -> IDENTITY and gen_random_uuid() -> uuidv7()
+#        --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
 pgdorm --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
   scaffold --type-table order_statuses --modernize --out app/models.py
@@ -142,10 +153,13 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
   --format sql > assimilation.sql
 
 # 5. Execute and verify BOTH zero drift AND zero pending model diffs:
+#    - Review every hazard in assimilation.sql first! Never pass blanket
+#      `allow_destructive=True` blindly: table/column renames and constraint swaps
+#      require `allow_breaking=True`; only enable `allow_destructive=True` if you
+#      explicitly intend to drop a table or column.
 #    - Zero impact warnings? Wrap `ap.plan.ops` in `pgm.Migration(...)` and call
 #      `pgm.upgrade_schema(pool, (mig,), tables=APP.tables, allow_breaking=True,
-#      allow_destructive=True, ignore_tables=APP.ignore_tables)` (table/column renames
-#      are classified as BREAKING hazards and require explicit opt-in).
+#      ignore_tables=APP.ignore_tables)`.
 #    - Views/matviews/triggers reference renamed tables? Call `plan_adoption()` ONCE
 #      *before* running Phase 2 DDL, wrap Phase 1 (DROP VIEW) +
 #      `execute_plan_tx(ap.plan, ...)` + Phase 3 (CREATE VIEW) in one atomic external
@@ -241,6 +255,66 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 <p class="dorm-tile__blurb" markdown="span">INHERITS table inheritance, foreign tables (FDW), non-temporal EXCLUDE constraints, multi-dimensional arrays, and composite types — plus the full rule matrix.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Review deal breakers & matrix →</div>
+</article>
+
+</div>
+<!-- /dorm:assimilation-mosaic -->
+
+---
+
+## Pathway C — Real-World Benchmark Schemas
+
+Real databases don't look like toy tutorials. Every schema below is audited and tested live against PostgreSQL 18 in CI (`tests/integration/migrations/corpora/`) — verifying zero-DDL `--mode bind` (`plan_migration().ops == ()`) on all four corpora plus full atomic assimilation with zero FK loss where no unmanaged views block renames:
+
+<!-- dorm:assimilation-mosaic corpora -->
+<div class="dorm-mosaic dorm-mosaic--four" markdown="1">
+
+<article class="dorm-tile dorm-tile--ok" markdown="1">
+<div class="dorm-tile__kicker">Corpus 01 · PostgreSQL Built-In</div>
+
+### [pgbench (TPC-B-Like)](corpora/pgbench.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">13 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">Bind + Assimilate</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">4 tables, fixed-width character(84) filler columns, keyless pgbench_history. Zero-DDL bind keeps external pgbench SQL compatible while running 1-RTT pipelines.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Inspect pgbench audit & bind models →</div>
+</article>
+
+<article class="dorm-tile dorm-tile--ok" markdown="1">
+<div class="dorm-tile__kicker">Corpus 02 · Order-Entry OLTP</div>
+
+### [Derived from TPC-C](corpora/tpcc-derived.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">19 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">0 FK drops · Atomic</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">9 tables, ordered 2- and 3-column composite PKs and composite FKs, keyless history. Zero false UNINDEXED_FK findings and atomic 1-tx assimilation with zero FK loss.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Inspect TPC-C-derived audit & bind →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Corpus 03 · Rich PG Sample</div>
+
+### [Pagila (DVD Rental)](corpora/pagila.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">40 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">Zero-DDL Bind</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">15 tables, partitioned payment table, native enum, domain, aggregate, triggers, tsvector, text[], and 7 views — audited safely and bound with zero DDL.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Inspect Pagila audit & bind models →</div>
+</article>
+
+<article class="dorm-tile dorm-tile--ok" markdown="1">
+<div class="dorm-tile__kicker">Corpus 04 · Media Store</div>
+
+### [Chinook](corpora/chinook.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">5 audit findings</span><span class="dorm-pill dorm-pill--ok">0-DDL bind</span><span class="dorm-pill dorm-pill--ok">media_type safe</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">11 tables including media_type (_type suffix!), self-FK employee hierarchy, and composite-PK playlist_track — bound with zero DDL and full-assimilated cleanly.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Inspect Chinook audit & bind models →</div>
 </article>
 
 </div>

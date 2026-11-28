@@ -34,5 +34,5 @@ Throughout the book, cast members jump into the margins with branded callouts:
 
 | Previous | Next |
 | :--- | ---: |
-| [← Deal Breakers & Matrix](../assimilation/deal-breakers.md) | [Schema Reference →](schema_reference.md) |
+| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [Schema Reference →](schema_reference.md) |
 <!-- /dorm:nav -->
