@@ -11,11 +11,305 @@ SQLModel combines SQLAlchemy and Pydantic — which means existing SQLModel data
 
 `pgdorm scaffold` preserves your existing `INT4` (`pg.Int4`) PK width and `SERIAL` `nextval(...)` defaults so zero table rewrites occur, while freeing your hot OLTP paths from Pydantic model allocation (and letting you keep `pg.Create[T]` / `pg.Patch[T]` strictly at FastAPI edges — see [Chapter 18](../../story/18_web_api_and_telemetry.md)).
 
-## 1. Original SQLModel definitions & PostgreSQL DDL
+## 1. Before & After — Table-by-Table Schema Comparison
 
-<!-- dorm:assimilation-case frameworks/03_sqlmodel source -->
-<details class="contender" data-label="Original Models" markdown="1">
-<summary>Original Models</summary>
+Notice that `Account.account_id`, `Order.order_id`, and `Tag.tag_id` accurately keep `pg.Int4` + `pg.default_expr("nextval(...)")` so existing 32-bit foreign keys stay binary-compatible without an invasive `INT4` → `BIGINT` table rewrite:
+
+<!-- dorm:assimilation-case frameworks/03_sqlmodel compare -->
+<div class="dorm-compare" markdown="1">
+<div class="dorm-compare__head" aria-hidden="true">
+<div class="dorm-compare__col-head dorm-compare__col-head--before">Before · SQLModel</div>
+<div class="dorm-compare__col-head dorm-compare__col-head--after">After · pgdorm (scaffolded)</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title">Imports &amp; base setup</span></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+from datetime import datetime
+from decimal import Decimal
+from sqlalchemy import Column, DateTime, Numeric, func, text
+from sqlmodel import Field, SQLModel
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+from datetime import datetime
+from decimal import Decimal
+from enum import IntEnum
+from typing import Annotated
+import pgdorm as pg
+import pgdorm.migrate as pgm
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_statuses</code> → <code>order_status_type</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">TypeTable + IntEnum</span><span class="dorm-pill dorm-pill--primary">id → order_status_type_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+class OrderStatus(SQLModel, table=True):
+    __tablename__ = "order_statuses"
+
+    id: int = Field(primary_key=True)
+    code: str = Field(max_length=32, unique=True)
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class OrderStatusKind(IntEnum):
+    PENDING = 1
+    PAID = 2
+    CANCELLED = 3
+
+
+class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
+    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> → <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+class Account(SQLModel, table=True):
+    __tablename__ = "accounts"
+
+    id: int | None = Field(default=None, primary_key=True)
+    email: str = Field(max_length=120, unique=True)
+    is_active: bool = Field(default=True, sa_column_kwargs={"server_default": text("true")})
+    created_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    )
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Account(pg.Table):
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
+    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
+    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Unique('email', name='accounts_email_key'),
+    )
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+class Order(SQLModel, table=True):
+    __tablename__ = "orders"
+
+    id: int | None = Field(default=None, primary_key=True)
+    account_id: int = Field(foreign_key="accounts.id")
+    status_id: int = Field(foreign_key="order_statuses.id")
+    total_eur: Decimal = Field(
+        sa_column=Column(Numeric(10, 2), server_default=text("0.00"), nullable=False)
+    )
+    placed_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    )
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Order(pg.Table):
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
+    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
+    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tags</code> → <code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+class Tag(SQLModel, table=True):
+    __tablename__ = "tags"
+
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(max_length=64, unique=True)
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class Tag(pg.Table):
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
+    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+    __constraints__ = (
+        pg.Unique('name', name='tags_name_key'),
+    )
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_tag_links</code> → <code>order_tag_link</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ order_tag_link_id IDENTITY</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
+
+```python
+class OrderTagLink(SQLModel, table=True):
+    __tablename__ = "order_tag_links"
+
+    order_id: int = Field(foreign_key="orders.id", primary_key=True)
+    tag_id: int = Field(foreign_key="tags.id", primary_key=True)
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+```python
+class OrderTagLink(pg.Table):
+    order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
+    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id)
+    __constraints__ = (
+        pg.Unique('order_id', 'tag_id'),
+    )
+```
+
+</div>
+</div>
+
+<div class="dorm-compare__row" markdown="1">
+<div class="dorm-compare__bar"><span class="dorm-compare__title">Ignored framework tables</span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">--ignore-table</span><span class="dorm-pill dorm-pill--ok">Preserved untouched</span></div></div>
+<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">Before · PostgreSQL DDL</div>
+
+```sql
+CREATE TABLE alembic_version (
+    version_num VARCHAR(32) NOT NULL PRIMARY KEY
+);
+```
+
+</div>
+<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
+<div class="dorm-compare__pane-label" aria-hidden="true">After · pgdorm (scaffolded)</div>
+
+<div class="dorm-compare__note"><p><strong>Left completely untouched</strong> via <code>ignore_tables</code> (<code>alembic_version</code>). Never audited, renamed, or dropped by <code>pgdorm.migrate</code> — even when a legacy table name ends in <code>_type</code>.</p></div>
+
+</div>
+</div>
+
+</div>
+
+<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
+<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
+
+```python title="Generated by pgdorm scaffold · tests/integration/migrations/onboarding/frameworks/03_sqlmodel/__captured__/scaffold.py.txt"
+from datetime import datetime
+from decimal import Decimal
+from enum import IntEnum
+from typing import Annotated
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+class OrderStatusKind(IntEnum):
+    PENDING = 1
+    PAID = 2
+    CANCELLED = 3
+
+
+class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
+    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
+
+
+class Account(pg.Table):
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
+    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
+    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Unique('email', name='accounts_email_key'),
+    )
+
+
+class Order(pg.Table):
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
+    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
+    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+
+class Tag(pg.Table):
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
+    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+    __constraints__ = (
+        pg.Unique('name', name='tags_name_key'),
+    )
+
+
+class OrderTagLink(pg.Table):
+    order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
+    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id)
+    __constraints__ = (
+        pg.Unique('order_id', 'tag_id'),
+    )
+
+
+ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
+        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
+        'order_tag_links': pgm.TableMapping(target='order_tag_link', pk_strategy='add_surrogate'),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
+        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
+    },
+    ignore_tables=frozenset({'alembic_version'}),
+)
+
+
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, Tag, OrderTagLink), ignore_tables=frozenset({'alembic_version'}))
+```
+
+</details>
+
+<details class="contender" data-label="Complete Original Models (SQLModel)" markdown="1">
+<summary>Complete Original Models (SQLModel)</summary>
 
 ```python title="tests/integration/migrations/onboarding/frameworks/03_sqlmodel/source.py.txt"
 from datetime import datetime
@@ -470,83 +764,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
 </details>
 <!-- /dorm:assimilation-case -->
 
-## 3. Scaffolded `pgdorm` models
-
-Notice that `Account.account_id`, `Order.order_id`, and `Tag.tag_id` accurately keep `pg.Int4` + `pg.default_expr("nextval(...)")` so existing 32-bit foreign keys stay binary-compatible without an invasive `INT4` → `BIGINT` table rewrite.
-
-<!-- dorm:assimilation-case frameworks/03_sqlmodel scaffold -->
-```python title="Generated by pgdorm scaffold · tests/integration/migrations/onboarding/frameworks/03_sqlmodel/__captured__/scaffold.py.txt"
-from datetime import datetime
-from decimal import Decimal
-from enum import IntEnum
-from typing import Annotated
-
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-
-class OrderStatusKind(IntEnum):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
-
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
-    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
-
-
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='accounts_email_key'),
-    )
-
-
-class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
-    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
-    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
-
-
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tags_name_key'),
-    )
-
-
-class OrderTagLink(pg.Table):
-    order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id)
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-    )
-
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
-        'order_tag_links': pgm.TableMapping(target='order_tag_link', pk_strategy='add_surrogate'),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
-    },
-    ignore_tables=frozenset({'alembic_version'}),
-)
-
-
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, Tag, OrderTagLink), ignore_tables=frozenset({'alembic_version'}))
-```
-<!-- /dorm:assimilation-case -->
-
-## 4. Compiled assimilation SQL
+## 3. Compiled assimilation SQL
 
 <!-- dorm:assimilation-case frameworks/03_sqlmodel plan -->
 ```sql title="Generated by pgdorm adopt-plan --format sql · tests/integration/migrations/onboarding/frameworks/03_sqlmodel/__captured__/plan.sql"
@@ -613,9 +831,9 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_tag_link_tag_id" ON "public".
 ```
 <!-- /dorm:assimilation-case -->
 
-## 5. Apply directly with `upgrade_schema()`
+## 4. Apply directly with `upgrade_schema()`
 
-With zero unmanaged view dependencies, apply `ap.plan.ops` directly via `pgm.Migration` + `pgm.upgrade_schema(..., allow_breaking=True, allow_destructive=True, ignore_tables=APP.ignore_tables)` (same pattern as [SQLAlchemy Step 5](sqlalchemy.md#5-apply-directly-with-upgrade_schema)), then confirm zero drift with `pgdorm ... status`.
+With zero unmanaged view dependencies, apply `ap.plan.ops` directly via `pgm.Migration` + `pgm.upgrade_schema(..., allow_breaking=True, allow_destructive=True, ignore_tables=APP.ignore_tables)` (same pattern as [SQLAlchemy Step 4](sqlalchemy.md#4-apply-directly-with-upgrade_schema)), then confirm zero drift with `pgdorm ... status`.
 
 <!-- dorm:nav -->
 ---
