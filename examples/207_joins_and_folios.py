@@ -25,7 +25,7 @@ SCHEMA = "ex_joins_and_folios"
 async def create_group_bookings(
     pool: pg.Pool, dorm: Dormitory, guests: list[Guest]
 ) -> list[Booking]:
-    jumbo, pip, manny = guests
+    jumbo, pip, bram = guests
     calf = await pool.one(
         pg.insert(Guest)
         .values(
@@ -52,14 +52,14 @@ async def create_group_bookings(
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=manny.guest_id,
+                    primary_guest_id=bram.guest_id,
                     stay=pg.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
                     reference_code="HERD-102",
                 ),
             ],
         ).returning(Booking)
     )
-    b_jumbo, b_manny = bookings
+    b_jumbo, b_bram = bookings
 
     # Link table (`booking_guest`) tracks co-travellers with its own PK + UNIQUE(booking, guest).
     await pool.execute(
@@ -68,8 +68,8 @@ async def create_group_bookings(
             [
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=jumbo.guest_id),
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=calf.guest_id),
-                BookingGuest(booking_id=b_manny.booking_id, guest_id=manny.guest_id),
-                BookingGuest(booking_id=b_manny.booking_id, guest_id=pip.guest_id),
+                BookingGuest(booking_id=b_bram.booking_id, guest_id=bram.guest_id),
+                BookingGuest(booking_id=b_bram.booking_id, guest_id=pip.guest_id),
             ],
         )
     )
@@ -94,7 +94,7 @@ async def create_group_bookings(
                     unit_price=Decimal("7.50"),
                 ),
                 Charge(
-                    booking_id=b_manny.booking_id,
+                    booking_id=b_bram.booking_id,
                     kind=ChargeKind.MUD_SPA,
                     description="Glacier mud soak",
                     quantity=1,
@@ -122,7 +122,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         print(f"  {ref} -> {full_name}")
         # =>   HERD-101 -> Jumbo Kalahari
         # =>   HERD-101 -> Nala Kalahari
-        # =>   HERD-102 -> Manny Pleistocene
+        # =>   HERD-102 -> Bram Pleistocene
         # =>   HERD-102 -> Pip Kinabatangan
 
     # Role-named FK (`primary_guest_id` != `guest_id`) falls back to `ON`; `require_using=True`
@@ -140,7 +140,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         .order_by(Booking.reference_code.asc())
     )
     print("primary guests:", await pool.all(primary_q))
-    # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Manny Pleistocene')]
+    # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Bram Pleistocene')]
 
     # Load bookings + charges + co-travellers under REPEATABLE READ in 2 RTTs, zero Cartesian bloat.
     charges_rel = pg.SplitRelation(

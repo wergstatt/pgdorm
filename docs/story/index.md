@@ -3,7 +3,7 @@
 Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL script in [`examples/`](../../examples/README.md). Read straight through from Friday night to sunrise, or jump straight to the superpower your app needs today.
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **946** SQL statements captured live from PostgreSQL
+**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-chapters="20"></div>
@@ -79,5 +79,5 @@ And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](e
 
 | Previous | Next |
 | :--- | ---: |
-| [← Cloud & Managed Postgres](../guide/cloud-postgres.md) | [Prologue →](00_prologue.md) |
+| [← Cloud & Managed Postgres](../guide/cloud-postgres.md) | [Cast →](cast.md) |
 <!-- /dorm:nav -->

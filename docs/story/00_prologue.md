@@ -45,7 +45,7 @@ Four species check into Lisbon every week, and each one brings its own operation
 | Savanna | Jumbo Kalahari, five tons, impeccable manners | Heavy. Needs reinforced floors. |
 | Forest | Koko Odzala, from Congo | Travels with family, so group bookings. |
 | Pygmy | Pip Kinabatangan, from Borneo | Small, chatty, edits her profile constantly. |
-| Mammoth | Manny Pleistocene, eight tons of optimism | Wants the top bunk. Breaks every rule. |
+| Mammoth | Bram Pleistocene, eight tons of optimism | Wants the top bunk. Breaks every rule. |
 
 In the database, species won't be free-text strings that someone eventually misspells. They become a lookup table that PostgreSQL itself enforces. You'll see how in [Chapter 4](04_column_types_and_ddl.md).
 
@@ -68,5 +68,5 @@ pgdorm is a typed Python ORM that targets exactly one database, PostgreSQL, and 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Story Map](index.md) | [Act I · The First Night →](act1/index.md) |
+| [← Cast](cast.md) | [Act I · The First Night →](act1/index.md) |
 <!-- /dorm:nav -->

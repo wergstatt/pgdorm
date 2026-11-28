@@ -5,13 +5,13 @@
 
 `TypeTable` · `TypeDecorator` · `uuidv7()` · `VIRTUAL columns` · `Jsonb[T]` · `partial indexes`
 
-▶ Run it yourself: [`examples/158_column_types_and_ddl.py`](../../examples/158_column_types_and_ddl.py)
+▶ Run it yourself: [`examples/156_column_types_and_ddl.py`](../../examples/156_column_types_and_ddl.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
 > *02:30. The kiosk screen has a trunk print on it.*
 >
-> **🦣 Manny (happy):** Email: `  Manny.Tundra@Pleistocene.ORG `. Species: mammoth. Pillow: glacier foam. Diet: hay, and apples on Sundays!
+> **🦣 Bram (happy):** Email: `  Bram.Tundra@Pleistocene.ORG `. Species: mammoth. Pillow: glacier foam. Diet: hay, and apples on Sundays!
 >
 > **🐼 Panda (smug):** Store it all as text. Species `"mamoth"`, a JSON string for the pillow, and we'll `.lower()` the email… somewhere.
 >
@@ -64,10 +64,10 @@ class StayPreferences:
 
 `LowerEmail` is a **TypeDecorator**: a tiny class that transforms values on their way into and out of PostgreSQL. `StayPreferences` is a frozen dataclass that pgdorm stores as typed `JSONB`.
 
-## 2. Check Manny in, messy input and all
+## 2. Check Bram in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
-```python title="examples/158_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36"
+```python title="examples/156_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36"
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
     species_rows = await pool.all(
@@ -78,12 +78,12 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
 
     # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL 18 fills
     # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
-    manny = await pool.one(
+    bram = await pool.one(
         pg.insert(Guest)
         .values(
             Guest(
-                email="  Manny.Tundra@Pleistocene.ORG ",
-                first_name="Manny",
+                email="  Bram.Tundra@Pleistocene.ORG ",
+                first_name="Bram",
                 last_name="Pleistocene",
                 species=Species.MAMMOTH,
                 birth_date=date(1998, 12, 1),
@@ -97,30 +97,28 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
         )
         .returning(Guest)
     )
-    print(f"guest {manny.full_name}: email={manny.email} badge={manny.public_id}")
-    # => guest Manny Pleistocene: email=manny.tundra@pleistocene.org badge=<UUIDv7>
+    print(f"guest {bram.full_name}: email={bram.email} badge={bram.public_id}")
+    # => guest Bram Pleistocene: email=bram.tundra@pleistocene.org badge=<UUIDv7>
     print(
-        f"prefs: reinforced={manny.preferences.reinforced_floor}, "
-        f"pillow={manny.preferences.pillow}, dietary={manny.preferences.dietary}"
+        f"prefs: reinforced={bram.preferences.reinforced_floor}, "
+        f"pillow={bram.preferences.pillow}, dietary={bram.preferences.dietary}"
     )
     # => prefs: reinforced=True, pillow=glacier-foam, dietary=('hay', 'apples')
 
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
-    looked_up = await pool.one(
-        pg.select(Guest).where(Guest.email == "MANNY.TUNDRA@PLEISTOCENE.ORG")
-    )
-    print(f"case-insensitive email hit: {looked_up.guest_id == manny.guest_id}")
+    looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
+    print(f"case-insensitive email hit: {looked_up.guest_id == bram.guest_id}")
 ```
 <!-- /dorm:code -->
 
 **What just happened**
 
 - `select(SpeciesType)` shows the seeded rows: `savanna`, `forest`, `pygmy`, `mammoth`. Analysts writing SQL see readable codes, and `species = 7` would be rejected by a real foreign key.
-- `"  Manny.Tundra@Pleistocene.ORG "` was stored as `manny.tundra@pleistocene.org`. `LowerEmail` ran before binding.
-- The same decorator runs on **query parameters** too: searching for `"MANNY.TUNDRA@PLEISTOCENE.ORG"` finds him.
+- `"  Bram.Tundra@Pleistocene.ORG "` was stored as `bram.tundra@pleistocene.org`. `LowerEmail` ran before binding.
+- The same decorator runs on **query parameters** too: searching for `"BRAM.TUNDRA@PLEISTOCENE.ORG"` finds him.
 - `public_id` came from PostgreSQL's built-in `uuidv7()`: time-ordered, so it's index-friendly, and safe to show publicly (the test suite masks it as `<UUIDv7>` because it changes on every run).
 - `full_name` is a **virtual generated column** (native in PostgreSQL): computed on read, zero bytes on disk.
-- `manny.preferences` is a real `StayPreferences` object, so `manny.preferences.dietary` is a tuple, not a JSON string.
+- `bram.preferences` is a real `StayPreferences` object, so `bram.preferences.dietary` is a tuple, not a JSON string.
 
 ## 3. Arrays and a partial index for the mud-spa search
 
@@ -154,7 +152,7 @@ class Room(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
-```python title="examples/158_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66"
+```python title="examples/156_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66"
 async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     dorm = await pool.one(
         pg.insert(Dormitory)
@@ -327,7 +325,7 @@ ORDER BY "number" ASC;
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Add `pillow="cloud"` to Manny's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema.py`. Does the stored JSON change for guests created before the field existed?
+> Add `pillow="cloud"` to Bram's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema.py`. Does the stored JSON change for guests created before the field existed?
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/codecs/test_codecs.py`](../../tests/integration/codecs/test_codecs.py) · [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)

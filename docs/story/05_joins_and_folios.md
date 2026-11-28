@@ -9,7 +9,7 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
-> *Week 2, Monday 21:00. Jumbo is back at the desk, and this time he brought his niece Nala. Behind them, Manny is negotiating a mud-spa package for Pip.*
+> *Week 2, Monday 21:00. Jumbo is back at the desk, and this time he brought his niece Nala. Behind them, Bram is negotiating a mud-spa package for Pip.*
 >
 > **🐘 Jumbo (happy):** Two suites, four elephants, one shared bill per group, please!
 >
@@ -42,7 +42,7 @@ Notice `BookingGuest` in [`examples/schema.py`](../../examples/schema.py): even 
 async def create_group_bookings(
     pool: pg.Pool, dorm: Dormitory, guests: list[Guest]
 ) -> list[Booking]:
-    jumbo, pip, manny = guests
+    jumbo, pip, bram = guests
     calf = await pool.one(
         pg.insert(Guest)
         .values(
@@ -69,14 +69,14 @@ async def create_group_bookings(
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=manny.guest_id,
+                    primary_guest_id=bram.guest_id,
                     stay=pg.Range(lower=date(2026, 7, 11), upper=date(2026, 7, 14)),
                     reference_code="HERD-102",
                 ),
             ],
         ).returning(Booking)
     )
-    b_jumbo, b_manny = bookings
+    b_jumbo, b_bram = bookings
 
     # Link table (`booking_guest`) tracks co-travellers with its own PK + UNIQUE(booking, guest).
     await pool.execute(
@@ -85,8 +85,8 @@ async def create_group_bookings(
             [
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=jumbo.guest_id),
                 BookingGuest(booking_id=b_jumbo.booking_id, guest_id=calf.guest_id),
-                BookingGuest(booking_id=b_manny.booking_id, guest_id=manny.guest_id),
-                BookingGuest(booking_id=b_manny.booking_id, guest_id=pip.guest_id),
+                BookingGuest(booking_id=b_bram.booking_id, guest_id=bram.guest_id),
+                BookingGuest(booking_id=b_bram.booking_id, guest_id=pip.guest_id),
             ],
         )
     )
@@ -111,7 +111,7 @@ async def create_group_bookings(
                     unit_price=Decimal("7.50"),
                 ),
                 Charge(
-                    booking_id=b_manny.booking_id,
+                    booking_id=b_bram.booking_id,
                     kind=ChargeKind.MUD_SPA,
                     description="Glacier mud soak",
                     quantity=1,
@@ -127,7 +127,7 @@ async def create_group_bookings(
 **What just happened**
 
 - `Booking` carries `primary_guest_id` (a role-named foreign key to `Guest.guest_id`) alongside `stay`, a PostgreSQL date range (`pg.Range`).
-- `BookingGuest` links each booking to every elephant in the party — Jumbo and Nala on `HERD-101`, Manny and Pip on `HERD-102`.
+- `BookingGuest` links each booking to every elephant in the party — Jumbo and Nala on `HERD-101`, Bram and Pip on `HERD-102`.
 - `Charge` rows never pass `amount`: PostgreSQL calculates `quantity * unit_price` on insert (`3 × 120.00 = 360.00`, `4 × 7.50 = 30.00`, `1 × 85.00 = 85.00`).
 
 ## 2. Joins that write themselves, and `split_load()`
@@ -154,7 +154,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         print(f"  {ref} -> {full_name}")
         # =>   HERD-101 -> Jumbo Kalahari
         # =>   HERD-101 -> Nala Kalahari
-        # =>   HERD-102 -> Manny Pleistocene
+        # =>   HERD-102 -> Bram Pleistocene
         # =>   HERD-102 -> Pip Kinabatangan
 
     # Role-named FK (`primary_guest_id` != `guest_id`) falls back to `ON`; `require_using=True`
@@ -172,7 +172,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         .order_by(Booking.reference_code.asc())
     )
     print("primary guests:", await pool.all(primary_q))
-    # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Manny Pleistocene')]
+    # => primary guests: [('HERD-101', 'Jumbo Kalahari'), ('HERD-102', 'Bram Pleistocene')]
 
     # Load bookings + charges + co-travellers under REPEATABLE READ in 2 RTTs, zero Cartesian bloat.
     charges_rel = pg.SplitRelation(
@@ -388,7 +388,7 @@ ORDER BY "charge"."charge_id" ASC;
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"EMERGENCY. Room 304 (the penthouse) is booked by Jumbo AND Manny for Saturday night. Neither of them will fit on the sofa. Make double bookings IMPOSSIBLE."*
+> *"EMERGENCY. Room 304 (the penthouse) is booked by Jumbo AND Bram for Saturday night. Neither of them will fit on the sofa. Make double bookings IMPOSSIBLE."*
 
 <!-- dorm:nav -->
 ---

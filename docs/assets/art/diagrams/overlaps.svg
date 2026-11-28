@@ -30,7 +30,7 @@
 <path d="M656 60 V250" class="d-stroke"/><text x="656" y="270" class="d-s" text-anchor="middle">Jul 17</text>
 <rect x="152" y="80" width="216" height="36" rx="8" class="d-ok"/><text x="164" y="103" class="d-tw" text-anchor="start">Jumbo [10, 13) ✓</text>
 <rect x="368" y="130" width="216" height="36" rx="8" class="d-ok"/><text x="380" y="153" class="d-tw" text-anchor="start">Pip [13, 16) ✓</text>
-<rect x="296" y="190" width="144" height="36" rx="8" class="d-bad" opacity="0.9"/><text x="308" y="213" class="d-tw" text-anchor="start">Manny [12, 14) ✗</text>
+<rect x="296" y="190" width="144" height="36" rx="8" class="d-bad" opacity="0.9"/><text x="308" y="213" class="d-tw" text-anchor="start">Bram [12, 14) ✗</text>
 <text x="452" y="205" class="d-s" text-anchor="start">overlaps both stays:</text><text x="452" y="222" class="d-s" text-anchor="start">23P01, rejected by the primary key</text>
 <text x="596" y="152" class="d-s" text-anchor="start">turnover day is shared</text>
 </svg>

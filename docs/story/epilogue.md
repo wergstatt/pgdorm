@@ -7,7 +7,7 @@
 >
 > **🦀 Ferris (happy):** Twenty shifts, zero raw SQL strings, and look at `pg_stat_statements` — spotless.
 >
-> **👩‍💻 Maya (happy):** Remember when the spreadsheet crashed under Manny? We've come a long way since 23:45.
+> **👩‍💻 Maya (happy):** Remember when the spreadsheet crashed under Bram? We've come a long way since 23:45.
 >
 > **🐼 Panda (happy):** Okay, okay — I deleted my `for`-loop script. Mostly.
 

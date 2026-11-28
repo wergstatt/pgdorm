@@ -186,7 +186,7 @@ def render_cast(ctx: Ctx, region: Region) -> str:
         "| :---: | :--- | :--- | :--- |",
     ]
     for c in CAST:
-        img = f'<img src="{ctx.link_asset(c.avatar())}" alt="{c.name}" width="56">'
+        img = f'<img src="{ctx.link_asset(c.avatar())}" alt="" width="56">'
         rows.append(f"| {img} | {c.emoji} **{c.name}** | {c.role} | {c.represents} |")
     return "\n".join(rows)
 

@@ -69,8 +69,8 @@ async def seed_lisbon_dorm(pool: pg.Pool) -> tuple[Dormitory, list[Room], list[G
                         preferences=StayPreferences(pillow="bamboo"),
                     ),
                     Guest(
-                        email="manny@tundra.org",
-                        first_name="Manny",
+                        email="bram@tundra.org",
+                        first_name="Bram",
                         last_name="Pleistocene",
                         species=Species.MAMMOTH,
                         country="IS",

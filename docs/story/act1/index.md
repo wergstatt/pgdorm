@@ -5,7 +5,7 @@
 >
 > **👩‍💻 Maya (worried):** Okay. Tables, rows, a guest list. How hard can it be?
 >
-> **🦣 Manny (happy):** HELLO! Is the top bunk free? It's always free for me!
+> **🦣 Bram (happy):** HELLO! Is the top bunk free? It's always free for me!
 
 **Friday 23:45 to Saturday 03:00.** Four chapters, one night, and by dawn the hostel runs on PostgreSQL. You'll create tables from Python classes, insert and read rows, update them without wiping anything by accident, load a whole herd in one statement, and teach the database which species exist.
 

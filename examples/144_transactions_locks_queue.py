@@ -112,13 +112,13 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
     # Two keepers hold open transactions simultaneously: keeper B skips keeper A's locked row.
     async with pool.transaction() as tx_a, pool.transaction() as tx_b:
         claimed_a = await claim_next_task(tx_a, "maya")
-        claimed_b = await claim_next_task(tx_b, "bruno")
+        claimed_b = await claim_next_task(tx_b, "oskar")
         claimed_c = await claim_next_task(tx_b, "sofia")
         assert claimed_a is not None and claimed_b is not None
         print(f"maya claimed: {claimed_a.summary}")
         # => maya claimed: Sweep peanut shells in 101
-        print(f"bruno skipped locked row and claimed: {claimed_b.summary}")
-        # => bruno skipped locked row and claimed: Refill mud tub in 104
+        print(f"oskar skipped locked row and claimed: {claimed_b.summary}")
+        # => oskar skipped locked row and claimed: Refill mud tub in 104
         print(f"sofia saw remaining unclaimed task: {claimed_c}")
         # => sofia saw remaining unclaimed task: None
 

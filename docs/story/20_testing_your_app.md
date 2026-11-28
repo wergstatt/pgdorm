@@ -45,7 +45,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
         pg.select(Guest)
-        .where(Guest.email.in_any(["jumbo@savanna.org", "manny@tundra.org"]))
+        .where(Guest.email.in_any(["jumbo@savanna.org", "bram@tundra.org"]))
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .tag("desk.lookup_herd")
     )

@@ -152,7 +152,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 23 rows
 SELECT
@@ -304,7 +304,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 1 row
 SELECT
@@ -394,7 +394,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 1 row
 SELECT
@@ -466,7 +466,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 1 row
 SELECT
@@ -574,7 +574,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 1 row
 SELECT
@@ -683,7 +683,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 1 row
 SELECT
@@ -786,7 +786,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 1 row
 SELECT
@@ -938,7 +938,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 23 rows
 SELECT
@@ -1036,39 +1036,53 @@ ALTER TABLE "dorm_badge" ADD COLUMN "tusk_span_cm" BIGINT
 
 -- flush 62 · 1 RTT
 -- [1]
-COMMIT
+ALTER TABLE "dorm_badge" ADD CONSTRAINT "badge_tusk_positive" CHECK (tusk_span_cm IS NULL OR tusk_span_cm > 0) NOT VALID
 
 -- flush 63 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+-- [1]
+COMMIT
 
 -- flush 64 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 65 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
+VALUES ($1, $2, $3, $4, $5)
 
 -- flush 66 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
 -- flush 67 · 1 RTT
 -- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
+VALUES ($1, $2, $3, $4, $5)
 
 -- flush 68 · 1 RTT
 -- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+
+-- flush 69 · 1 RTT
+-- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 69 · 1 RTT
+-- flush 70 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+
+-- flush 71 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
+VALUES ($1, $2, $3, $4, $5)
+
+-- flush 72 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1078,53 +1092,25 @@ SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 70 · 1 RTT
+-- flush 73 · 1 RTT
 -- [1]
 ALTER TABLE "dorm_badge" ADD CONSTRAINT "dorm_badge_rfid_tag_key" UNIQUE USING INDEX "dorm_badge_rfid_tag_key"
 
--- flush 71 · 1 RTT
--- [1]
-COMMIT
-
--- flush 72 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 73 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5)
-
 -- flush 74 · 1 RTT
 -- [1]
-BEGIN
--- [2] → 1 row
-SELECT set_config($1, $2, true)
--- [3] → 1 row
-SELECT set_config($1, $2, true)
--- [4] → 1 row
-SELECT pg_advisory_xact_lock(hashtext($1))
-
--- flush 75 · 1 RTT
--- [1]
-ALTER TABLE "dorm_badge" ADD CONSTRAINT "badge_tusk_positive" CHECK (tusk_span_cm IS NULL OR tusk_span_cm > 0) NOT VALID
-
--- flush 76 · 1 RTT
--- [1]
 COMMIT
 
--- flush 77 · 1 RTT
+-- flush 75 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 78 · 1 RTT
+-- flush 76 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 79 · 1 RTT
+-- flush 77 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1134,25 +1120,25 @@ SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 80 · 1 RTT
+-- flush 78 · 1 RTT
 -- [1]
 ALTER TABLE "dorm_badge" VALIDATE CONSTRAINT "badge_tusk_positive"
 
--- flush 81 · 1 RTT
+-- flush 79 · 1 RTT
 -- [1]
 COMMIT
 
--- flush 82 · 1 RTT
+-- flush 80 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 
--- flush 83 · 1 RTT
+-- flush 81 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 84 · 1 RTT
+-- flush 82 · 1 RTT
 -- [1] → 1 row
 SELECT
   "pg_class"."oid",
@@ -1167,7 +1153,7 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC
 
--- flush 85 · 1 RTT
+-- flush 83 · 1 RTT
 -- [1] → 5 rows
 SELECT
   "attrelid",
@@ -1198,7 +1184,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 2 rows
 SELECT
@@ -1224,7 +1210,7 @@ SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
 
--- flush 86 · 1 RTT
+-- flush 84 · 1 RTT
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
@@ -1237,12 +1223,12 @@ SET
 WHERE "migration_id" = $7
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
--- flush 87 · 1 RTT
+-- flush 85 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 88 · 1 RTT
+-- flush 86 · 1 RTT
 -- [1] → 1 row
 SELECT
   "pg_class"."oid",
@@ -1257,7 +1243,7 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC
 
--- flush 89 · 1 RTT
+-- flush 87 · 1 RTT
 -- [1] → 5 rows
 SELECT
   "attrelid",
@@ -1288,7 +1274,7 @@ SELECT
   "conindid",
   pg_catalog.pg_get_constraintdef("oid")
 FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "contype" = ANY($2)
+WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
 -- [4] → 2 rows
 SELECT
@@ -1314,14 +1300,14 @@ SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
 
--- flush 90 · 1 RTT
+-- flush 88 · 1 RTT
 -- [1] → 1 row
 SELECT "pg_class"."relname"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2
 
--- flush 91 · 1 RTT
+-- flush 89 · 1 RTT
 -- [1] → 1 row
 SELECT
   "migration_id",
@@ -1345,7 +1331,7 @@ WHERE "target_schema" = $1 AND "migration_status_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3
 
--- flush 92 · 1 RTT
+-- flush 90 · 1 RTT
 -- [1] → 1 row
 UPDATE "dorm_badge"
 SET

@@ -24,7 +24,7 @@ SCHEMA = "ex_temporal_bookings"
 async def guard_room_assignments(
     pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
-    jumbo, pip, manny = guests
+    jumbo, pip, bram = guests
     # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
     july_10_to_13 = pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
     july_13_to_16 = pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
@@ -48,7 +48,7 @@ async def guard_room_assignments(
                 ),
                 Booking(
                     dormitory_id=dorm.dormitory_id,
-                    primary_guest_id=manny.guest_id,
+                    primary_guest_id=bram.guest_id,
                     stay=july_12_to_14,
                     reference_code="TMP-003",
                 ),
@@ -70,7 +70,7 @@ async def guard_room_assignments(
     print(f"room {penthouse.number} booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)")
     # => room 304 booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)
 
-    # Manny tries to book [Jul 12, Jul 14) on the same room — rejected by PG 18 WITHOUT OVERLAPS.
+    # Bram tries to book [Jul 12, Jul 14) on the same room — rejected by PG 18 WITHOUT OVERLAPS.
     try:
         await pool.execute(
             pg.insert(RoomAssignment).values(
