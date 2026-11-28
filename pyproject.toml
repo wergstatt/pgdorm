@@ -18,6 +18,7 @@ dev = [
     "filelock>=3.16",
     "httpx>=0.28",
     "maturin>=1.7,<2.0",
+    "mypy>=1.15",
     "polars>=1.25",
     "pre-commit>=4.0",
     "pydantic>=2.10",
@@ -47,6 +48,20 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["pgdorm", "tests"]
+
+[tool.mypy]
+python_version = "3.14"
+mypy_path = "python"
+explicit_package_bases = true
+namespace_packages = true
+strict = true
+warn_unreachable = true
+warn_unused_ignores = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+[[tool.mypy.overrides]]
+module = ["testcontainers.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
