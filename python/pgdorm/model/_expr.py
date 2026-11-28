@@ -46,10 +46,10 @@ def _check_session_safe_func(name: str, args: Sequence[ExprArg]) -> None:
         )
 
 
-FrameUnits = Literal["rows", "range", "groups"]
-FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
-FrameOffsetDir = Literal["preceding", "following"]
-FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
+type FrameUnits = Literal["rows", "range", "groups"]
+type FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
+type FrameOffsetDir = Literal["preceding", "following"]
+type FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 
 
 class ValueExpr[T]:

@@ -274,7 +274,7 @@ async def _cmd_adopt_plan(
     return _CmdResult(output=out)
 
 
-_CmdHandler = Callable[[Pool, MigrationApp, str, argparse.Namespace], Awaitable[_CmdResult]]
+type _CmdHandler = Callable[[Pool, MigrationApp, str, argparse.Namespace], Awaitable[_CmdResult]]
 
 _HANDLERS: dict[str, _CmdHandler] = {
     "status": _cmd_status,

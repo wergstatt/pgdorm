@@ -21,8 +21,8 @@ from pgdorm.query._select import (
     quote_ident,
 )
 
-PoolMode = Literal["direct", "transaction"]
-CopyOnError = Literal["stop", "ignore", "set_null"]
+type PoolMode = Literal["direct", "transaction"]
+type CopyOnError = Literal["stop", "ignore", "set_null"]
 
 
 def resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
