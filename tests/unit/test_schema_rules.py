@@ -660,3 +660,62 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
             pg.select(Plain).join_cte(cte, Plain.plain_id, cte.col("plain_id")).columns(Plain.label)
         ).sql
     )
+
+
+def test_registry_freeze_locks_sti_and_cti_against_late_registration() -> None:
+    class RegRoot(pg.Table, name="reg_root"):
+        reg_root_id: pg.Col[int] = pg.pk(default=pg.identity())
+        good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
+
+    class RegVarA(RegRoot, variant=Kind.A):
+        val_a: pg.Col[int] = pg.col()
+
+    class RegCtiBase(pg.Table, name="reg_cti_base"):
+        reg_cti_base_id: pg.Col[int] = pg.pk(default=pg.identity())
+        name: pg.Col[str] = pg.col()
+
+    class RegCtiSub(RegCtiBase, name="reg_cti_sub", joined=True):
+        extra: pg.Col[str] = pg.col()
+
+    class RegRo(pg.Table, name="reg_ro", read_only=True):
+        id: pg.Col[int] = pg.col()
+
+    class RegAbs(pg.Table, abstract=True):
+        x: pg.Col[int] = pg.col()
+
+    reg = pg.Registry(GoodType, RegVarA, RegRoot).register(RegCtiBase, RegCtiSub, RegRo)
+    frozen = reg.freeze()
+    assert isinstance(frozen, pg.FrozenRegistry)
+    assert frozen.get("reg_root") is RegRoot
+    assert frozen.get("reg_cti_sub") is RegCtiSub
+    assert len(frozen.ir_specs) == 4  # RegRo is read_only so omitted from DDL IR
+    assert "<svg" in frozen.to_svg_erd()
+
+    with pytest.raises(KeyError, match="missing_tbl"):
+        frozen.get("missing_tbl")
+
+    # Late STI variant & CTI subtype registration MUST fail loudly after freeze()
+    with pytest.raises(pg.SchemaLintError, match="frozen table"):
+
+        class RegVarB(RegRoot, variant=Kind.B):
+            val_b: pg.Col[int] = pg.col()
+
+    with pytest.raises(pg.SchemaLintError, match="frozen table"):
+
+        class RegCtiSub2(RegCtiBase, name="reg_cti_sub2", joined=True):
+            other: pg.Col[str] = pg.col()
+
+    # Registering after freeze, abstract mixin, or duplicate physical table name rejected
+    with pytest.raises(pg.SchemaLintError, match="already-frozen"):
+        reg.register(Plain)
+    with pytest.raises(pg.SchemaLintError, match="concrete"):
+        pg.Registry().register(RegAbs)
+
+    class DupA(pg.Table, name="reg_dup"):
+        reg_dup_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    class DupB(pg.Table, name="reg_dup"):
+        reg_dup_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    with pytest.raises(pg.SchemaLintError, match="Duplicate physical table"):
+        pg.Registry(DupA, DupB).freeze()
