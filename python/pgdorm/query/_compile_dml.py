@@ -1,7 +1,7 @@
 from collections.abc import Sequence
-from typing import Any, assert_never
+from typing import Literal, assert_never
 
-from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.query._compile_select import (
     and_filter,
     compile_select,
@@ -30,21 +30,41 @@ from pgdorm.query._merge import (
     MergeUnnestSource,
     UnsafeDmlError,
 )
-from pgdorm.query._select import CurrvalRef
-from pgdorm.schema import Col, CtiSubtypeInfo, Expr, Table
+from pgdorm.query._select import CurrvalRef, UpdateValue
+from pgdorm.schema import ColBase, CtiSubtypeInfo, Expr, PgValue, Table
+
+type _InsertParam = PgValue | tuple[str | None, str, str]
+type _UpdateParam = PgValue | RustExpr
+type _OnConflictWire = (
+    tuple[Literal["do_nothing"], list[str], None]
+    | tuple[
+        Literal["do_update"],
+        list[str],
+        tuple[list[str], list[_UpdateParam], list[RustPgType | str], RustExpr | None],
+    ]
+    | tuple[Literal["do_select"], list[str], str | None]
+)
+type _MergeSourceWire = (
+    tuple[Literal["table"], tuple[str | None, str, bool]]
+    | tuple[Literal["select"], RustCompiledQuery]
+    | tuple[
+        Literal["unnest"],
+        tuple[list[str], list[RustPgType | str], list[list[PgValue]]],
+    ]
+)
 
 
 def _encode_set_pairs(
-    tbl: type[Table], pairs: Sequence[tuple[str, Any]]
-) -> tuple[list[str], list[Any], list[Any]]:
+    tbl: type[Table], pairs: Sequence[tuple[str, UpdateValue]]
+) -> tuple[list[str], list[_UpdateParam], list[RustPgType | str]]:
     set_cols = [k for k, _ in pairs]
-    set_vals: list[Any] = []
-    set_types: list[Any] = []
+    set_vals: list[_UpdateParam] = []
+    set_types: list[RustPgType | str] = []
     for k, v in pairs:
         if isinstance(v, Expr):
             set_vals.append(v._rust)
             set_types.append("__expr__")
-        elif isinstance(v, Col):
+        elif isinstance(v, ColBase):
             set_vals.append(v._rust_col())
             set_types.append("__expr__")
         else:
@@ -57,7 +77,7 @@ def _encode_set_pairs(
 def _compile_on_conflict(
     tbl: type[Table],
     spec: OnConflictSpec | None,
-) -> tuple[str, list[str], Any] | None:
+) -> _OnConflictWire | None:
     match spec:
         case None:
             return None
@@ -89,7 +109,7 @@ def _compile_merge_clause(
             assert_never(clause)
 
 
-def _is_col_omitted(inst: Table, col_idx: int, c: Col[Any], val: Any) -> bool:
+def _is_col_omitted(inst: Table, col_idx: int, c: ColBase, val: PgValue) -> bool:
     if (inst._pg_omitted_mask >> col_idx) & 1:
         return True
     return (
@@ -99,7 +119,9 @@ def _is_col_omitted(inst: Table, col_idx: int, c: Col[Any], val: Any) -> bool:
     )
 
 
-def compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustCompiledQuery:
+def compile_insert[T: Table, RetT](
+    stmt: Insert[T, RetT], *, search_path: str | None
+) -> RustCompiledQuery:
     tbl = stmt._table
     if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
         return compile_cti_insert(stmt, search_path=search_path)
@@ -108,13 +130,13 @@ def compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustCo
         raise ValueError("Insert statement has no .values(...) attached")
     schema = resolve_schema(tbl, search_path)
     ins_cols: list[str] = []
-    vals: list[Any] = []
-    types: list[Any] = []
+    vals: list[_InsertParam] = []
+    types: list[RustPgType | str] = []
     for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
-        val = getattr(inst, c.slot_name)
+        val: PgValue | CurrvalRef = getattr(inst, c.slot_name)
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
             ins_cols.append(c.name)
@@ -133,23 +155,23 @@ def compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustCo
     )
 
 
-def compile_insert_many(
-    stmt: InsertMany[Any, Any], *, search_path: str | None
+def compile_insert_many[T: Table, RetT](
+    stmt: InsertMany[T, RetT], *, search_path: str | None
 ) -> RustCompiledQuery:
     if not stmt._instances:
         raise ValueError("insert_many requires at least 1 row")
     tbl = stmt._table
     schema = resolve_schema(tbl, search_path)
     im_cols: list[str] = []
-    col_types: list[Any] = []
-    col_arrays: list[list[Any]] = []
+    col_types: list[RustPgType | str] = []
+    col_arrays: list[list[PgValue]] = []
     col_defaults: list[tuple[list[bool], str | None] | None] = []
     has_mixed_default = False
     for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
-        col_vals = [getattr(inst, c.slot_name) for inst in stmt._instances]
+        col_vals: list[PgValue] = [getattr(inst, c.slot_name) for inst in stmt._instances]
         omitted = [
             _is_col_omitted(inst, col_idx, c, v)
             for inst, v in zip(stmt._instances, col_vals, strict=True)
@@ -180,7 +202,9 @@ def compile_insert_many(
     )
 
 
-def compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustCompiledQuery:
+def compile_update[T: Table, RetT](
+    stmt: Update[T, RetT], *, search_path: str | None
+) -> RustCompiledQuery:
     tbl = stmt._table
     if not stmt._sets:
         raise ValueError("Update statement requires at least one .set(...) field")
@@ -223,7 +247,9 @@ def compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustCo
     )
 
 
-def compile_delete(stmt: Delete[Any, Any], *, search_path: str | None) -> RustCompiledQuery:
+def compile_delete[T: Table, RetT](
+    stmt: Delete[T, RetT], *, search_path: str | None
+) -> RustCompiledQuery:
     tbl = stmt._table
     if stmt._filter is None and stmt._allow_full_table_reason is None:
         raise UnsafeDmlError(
@@ -244,7 +270,9 @@ def compile_delete(stmt: Delete[Any, Any], *, search_path: str | None) -> RustCo
     )
 
 
-def compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> RustCompiledQuery:
+def compile_merge[TargetT: Table, SourceT: Table, RetT](
+    stmt: Merge[TargetT, SourceT, RetT], *, search_path: str | None
+) -> RustCompiledQuery:
     if stmt._source is None:
         raise ValueError("Merge statement requires .using(SourceTable)")
     if not stmt._on:
@@ -253,13 +281,13 @@ def compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Rus
     match stmt._source:
         case MergeUnnestSource(table=src_tbl, rows=rows):
             src_cols: list[str] = []
-            src_types: list[Any] = []
-            src_arrays: list[list[Any]] = []
+            src_types: list[RustPgType | str] = []
+            src_arrays: list[list[PgValue]] = []
             for col_idx, name in enumerate(src_tbl.__pg_column_order__):
                 c = src_tbl.__pg_columns__[name]
                 if c.generated is not None:
                     continue
-                col_vals = [getattr(r, c.slot_name) for r in rows]
+                col_vals: list[PgValue] = [getattr(r, c.slot_name) for r in rows]
                 if all(
                     _is_col_omitted(r, col_idx, c, v) for r, v in zip(rows, col_vals, strict=True)
                 ):
@@ -267,7 +295,7 @@ def compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Rus
                 src_cols.append(c.name)
                 src_types.append(c.rust_pg_type)
                 src_arrays.append([c._bind_value(v) for v in col_vals])
-            source_spec: tuple[str, Any] = ("unnest", (src_cols, src_types, src_arrays))
+            source_spec: _MergeSourceWire = ("unnest", (src_cols, src_types, src_arrays))
         case MergeSelectSource(stmt=sub_sel):
             source_spec = ("select", compile_select(sub_sel, search_path=search_path))
         case src_tbl:

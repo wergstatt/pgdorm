@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Any, Literal, assert_never
+from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
 from pgdorm.query._joins import (
@@ -13,12 +13,13 @@ from pgdorm.query._joins import (
 )
 from pgdorm.query._select import (
     AllTableCols,
+    QueryRow,
     Select,
     SelectedCols,
     SelectedExprs,
     quote_ident,
 )
-from pgdorm.schema import Col, Expr, StiVariantInfo, Table
+from pgdorm.schema import ColBase, Expr, StiVariantInfo, Table
 
 PoolMode = Literal["direct", "transaction"]
 CopyOnError = Literal["stop", "ignore", "set_null"]
@@ -67,7 +68,7 @@ def compile_create_partition(
 
 
 def compile_copy_to(
-    source: type[Table] | Select[Any],
+    source: type[Table] | Select[QueryRow],
     *,
     search_path: str | None = None,
 ) -> tuple[str, list[tuple[str, str]]]:
@@ -114,7 +115,7 @@ def compile_copy_to(
 def compile_copy_from(
     table: type[Table],
     *,
-    columns: Sequence[Col[Any]] | None = None,
+    columns: Sequence[ColBase] | None = None,
     on_error: CopyOnError = "stop",
     search_path: str | None = None,
 ) -> tuple[str, list[str], bool, bool]:
@@ -183,7 +184,7 @@ def relation_filter(
             col = col._with_alias(qualifier)
         combined = col == sti_info.variant
     if include_user_filters and tbl.__pg_filters__:
-        target: Any = tbl.alias(qualifier) if qualifier is not None else tbl
+        target: type[Table] = tbl.alias(qualifier) if qualifier is not None else tbl
         for fn in tbl.__pg_filters__:
             combined = and_filter(combined, fn(target))
     return combined
@@ -198,7 +199,7 @@ def _compile_join_spec(
     str | None,
     list[str] | None,
     list[tuple[str, str, str, str]] | None,
-    Any,
+    RustExpr | None,
 ]:
     match j.target:
         case TableSource(table=j_tbl, alias=j_alias):
@@ -227,7 +228,7 @@ def _compile_join_spec(
     return (j.kind, j_schema, j_name, j_alias, using_cols, on_pairs, extra_filter)
 
 
-def compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompiledQuery:
+def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
     if stmt._allow_seq_scan_reason is None:
         for j in stmt._joins:
             if j.lint_warning is not None:
@@ -235,8 +236,10 @@ def compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompile
 
     use_user_filters = stmt._unfiltered_reason is None
     eff_filter = stmt._filter
+    tbl: type[Table] | None = None
     match stmt._source:
-        case TableSource(table=tbl, alias=table_alias):
+        case TableSource(table=src_tbl, alias=table_alias):
+            tbl = src_tbl
             schema = resolve_schema(tbl, search_path)
             table_name = tbl.__pg_table__
             eff_filter = and_filter(
@@ -244,12 +247,10 @@ def compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompile
                 eff_filter,
             )
         case CteSource(name=cte_name):
-            tbl = None
             schema = None
             table_name = cte_name
             table_alias = None
         case ScalarSource():
-            tbl = None
             schema = None
             table_name = ""
             table_alias = None
@@ -268,7 +269,7 @@ def compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompile
             )
             if tbl is not None and tbl.__pg_optimistic_lock__:
                 cols.append((table_alias or tbl.__pg_table__, "xmin"))
-            select_exprs: list[tuple[Any, str | None]] | None = None
+            select_exprs: list[tuple[RustExpr, str | None]] | None = None
         case SelectedCols(cols=proj_cols):
             cols = list(proj_cols)
             select_exprs = None
@@ -286,7 +287,7 @@ def compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompile
         if stmt._joins
         else None
     )
-    group_by_spec: list[tuple[str, list[list[Any]]]] | None = (
+    group_by_spec: list[tuple[str, list[list[RustExpr]]]] | None = (
         [(str(g.kind), [list(s) for s in g.sets]) for g in stmt._group_by]
         if stmt._group_by
         else None
@@ -317,28 +318,28 @@ def compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompile
     )
 
 
-def exists(sub: Select[Any]) -> Expr:
+def exists[RetT](sub: Select[RetT]) -> Expr:
     """Build a typed PostgreSQL `EXISTS (SELECT ...)` predicate (E2)."""
     return Expr(RustExpr.exists(compile_select(sub, search_path=None), False))
 
 
-def not_exists(sub: Select[Any]) -> Expr:
+def not_exists[RetT](sub: Select[RetT]) -> Expr:
     """Build a typed PostgreSQL `NOT EXISTS (SELECT ...)` predicate (E2)."""
     return Expr(RustExpr.exists(compile_select(sub, search_path=None), True))
 
 
-def subquery(sub: Select[Any], *, pg_type: str | None = None) -> Expr:
+def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr:
     """Build a typed PostgreSQL scalar subquery `(SELECT ...)` expression (E2)."""
     return Expr(RustExpr.scalar_subquery(compile_select(sub, search_path=None)), pg_type=pg_type)
 
 
-def in_subquery(lhs: Col[Any] | Expr, sub: Select[Any]) -> Expr:
+def in_subquery[RetT](lhs: ColBase | Expr, sub: Select[RetT]) -> Expr:
     """Build a typed PostgreSQL `lhs IN (SELECT ...)` predicate (E2)."""
-    lhs_rust = lhs._rust_col() if isinstance(lhs, Col) else lhs._rust
+    lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), False))
 
 
-def not_in_subquery(lhs: Col[Any] | Expr, sub: Select[Any]) -> Expr:
+def not_in_subquery[RetT](lhs: ColBase | Expr, sub: Select[RetT]) -> Expr:
     """Build a typed PostgreSQL `lhs NOT IN (SELECT ...)` predicate (E2)."""
-    lhs_rust = lhs._rust_col() if isinstance(lhs, Col) else lhs._rust
+    lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), True))

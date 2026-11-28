@@ -1,10 +1,10 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, ClassVar, Literal
+from typing import ClassVar, Literal
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.query._select import Select
-from pgdorm.schema import Col, Expr, OrderSpec, Table
+from pgdorm.query._select import QueryRow, Select
+from pgdorm.schema import ColBase, Expr, OrderSpec, Table
 
 SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
@@ -27,8 +27,8 @@ class Cte:
     columns: tuple[str, ...] = ()
     recursive: bool = False
     materialized: bool | None = None
-    base: Select[Any]
-    recursive_step: tuple[bool, Select[Any]] | None = None
+    base: Select[QueryRow]
+    recursive_step: tuple[bool, Select[QueryRow]] | None = None
     search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
 
@@ -36,10 +36,10 @@ class Cte:
         return Expr(RustExpr.column(col_name, self.name), col_ref=(self.name, col_name))
 
 
-def _ensure_select_only(query: Any, fn_name: str) -> Select[Any]:
+def _ensure_select_only[RetT](query: Select[RetT], fn_name: str) -> Select[RetT]:
     if isinstance(query, Select):
         return query
-    raise TypeError(
+    raise TypeError(  # pragma: no cover - runtime guard for untyped callers
         f"{fn_name} only supports SELECT queries (got {type(query).__name__}); "
         "use tx.pipeline() + pg_temp staging tables for multi-statement writes so every "
         "DML keeps its own pg_stat_statements shape and avoids writable-CTE snapshot surprises."
@@ -48,7 +48,7 @@ def _ensure_select_only(query: Any, fn_name: str) -> Select[Any]:
 
 def cte(
     name: str,
-    query: Select[Any],
+    query: Select[QueryRow],
     *,
     materialized: bool | None = None,
     columns: Sequence[str] = (),
@@ -66,8 +66,8 @@ def cte(
 
 def recursive_cte(
     name: str,
-    base: Select[Any],
-    step: Callable[[CteRef], Select[Any]],
+    base: Select[QueryRow],
+    step: Callable[[CteRef], Select[QueryRow]],
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
@@ -94,8 +94,8 @@ def recursive_cte(
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SetOp:
     _op: SetOpKind
-    _left: Select[Any] | SetOp
-    _right: Select[Any] | SetOp
+    _left: Select[QueryRow] | SetOp
+    _right: Select[QueryRow] | SetOp
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
@@ -109,46 +109,46 @@ class SetOp:
     def tag(self, op_name: str) -> SetOp:
         return replace(self, _tag=op_name)
 
-    def union(self, other: Select[Any] | SetOp) -> SetOp:
+    def union(self, other: Select[QueryRow] | SetOp) -> SetOp:
         return SetOp(_op="union", _left=self, _right=other)
 
-    def union_all(self, other: Select[Any] | SetOp) -> SetOp:
+    def union_all(self, other: Select[QueryRow] | SetOp) -> SetOp:
         return SetOp(_op="union_all", _left=self, _right=other)
 
-    def intersect(self, other: Select[Any] | SetOp) -> SetOp:
+    def intersect(self, other: Select[QueryRow] | SetOp) -> SetOp:
         return SetOp(_op="intersect", _left=self, _right=other)
 
-    def except_(self, other: Select[Any] | SetOp) -> SetOp:
+    def except_(self, other: Select[QueryRow] | SetOp) -> SetOp:
         return SetOp(_op="except", _left=self, _right=other)
 
 
-def union(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+def union(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
     return SetOp(_op="union", _left=left, _right=right)
 
 
-def union_all(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+def union_all(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
     return SetOp(_op="union_all", _left=left, _right=right)
 
 
-def intersect(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+def intersect(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
     return SetOp(_op="intersect", _left=left, _right=right)
 
 
-def except_(left: Select[Any] | SetOp, right: Select[Any] | SetOp) -> SetOp:
+def except_(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> SetOp:
     return SetOp(_op="except", _left=left, _right=right)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WithQuery:
     _ctes: tuple[Cte, ...]
-    _main: Select[Any] | SetOp
+    _main: Select[QueryRow] | SetOp
     _tag: str | None = None
 
     def tag(self, op_name: str) -> WithQuery:
         return replace(self, _tag=op_name)
 
 
-def with_(first: Cte, *rest: Cte, query: Select[Any] | SetOp) -> WithQuery:
+def with_(first: Cte, *rest: Cte, query: Select[QueryRow] | SetOp) -> WithQuery:
     """Attach one or more SELECT-only CTEs to a main SELECT or SetOp query."""
     if not isinstance(query, (Select, SetOp)):
         raise TypeError("pg.with_(..., query=...) only accepts SELECT or SetOp queries")
@@ -161,9 +161,9 @@ class LateralJsonb:
 
     _parent: type[Table]
     _child: type[Table]
-    _parent_key: Col[Any]
-    _child_fk: Col[Any]
-    _parent_cols: tuple[Col[Any], ...]
+    _parent_key: ColBase
+    _child_fk: ColBase
+    _parent_cols: tuple[ColBase, ...]
     _json_fields: tuple[tuple[str, str], ...]
     _alias: str
     _filter: Expr | None = None
@@ -196,10 +196,10 @@ def lateral_jsonb(
     parent: type[Table],
     child: type[Table],
     *,
-    on: tuple[Col[Any], Col[Any]],
-    fields: Sequence[Col[Any] | tuple[str, str]],
+    on: tuple[ColBase, ColBase],
+    fields: Sequence[ColBase | tuple[str, str]],
     alias: str,
-    parent_cols: Sequence[Col[Any]] | None = None,
+    parent_cols: Sequence[ColBase] | None = None,
     child_order_by: Sequence[OrderSpec] = (),
 ) -> LateralJsonb:
     """Build a 1-query `LEFT JOIN LATERAL` JSONB array load (auto-chunked at 50 fields)."""
@@ -212,7 +212,7 @@ def lateral_jsonb(
     field_pairs: list[tuple[str, str]] = []
     for item in fields:
         match item:
-            case Col():
+            case ColBase():
                 field_pairs.append((item.name, item.name))
             case (str() as key, str() as col_name):
                 field_pairs.append((key, col_name))
@@ -236,8 +236,8 @@ class NestedRecords[ParentT: Table, ChildT: Table]:
 
     _parent: type[ParentT]
     _child: type[ChildT]
-    _parent_key: Col[Any]
-    _child_fk: Col[Any]
+    _parent_key: ColBase
+    _child_fk: ColBase
     _alias: str = "children"
     _filter: Expr | None = None
     _order_by: tuple[OrderSpec, ...] = ()
@@ -269,7 +269,7 @@ def nested_records[ParentT: Table, ChildT: Table](
     parent: type[ParentT],
     child: type[ChildT],
     *,
-    on: tuple[Col[Any], Col[Any]],
+    on: tuple[ColBase, ColBase],
     alias: str = "children",
     child_order_by: Sequence[OrderSpec] = (),
 ) -> NestedRecords[ParentT, ChildT]:

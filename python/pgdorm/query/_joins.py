@@ -1,7 +1,14 @@
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Literal, Protocol, cast
 
-from pgdorm.schema import Col, Expr, QueryBuildError, ResolvedForeignKey, StiVariantInfo, Table
+from pgdorm.schema import (
+    ColBase,
+    Expr,
+    QueryBuildError,
+    ResolvedForeignKey,
+    StiVariantInfo,
+    Table,
+)
 
 JoinKind = Literal["inner", "left"]
 
@@ -109,8 +116,8 @@ def _qualifier_of(table_like: type[Table]) -> str:
     return getattr(table_like, "__pg_alias__", None) or table_like.__pg_table__
 
 
-def _base_table(table_like: Any) -> type[Table]:
-    return getattr(table_like, "__pg_alias_target__", table_like)
+def _base_table(table_like: type[Table]) -> type[Table]:
+    return cast(type[Table], getattr(table_like, "__pg_alias_target__", table_like))
 
 
 def resolve_join(
@@ -118,7 +125,7 @@ def resolve_join(
     target: type[Table],
     *,
     kind: JoinKind,
-    via: Col[Any] | tuple[Col[Any], ...] | None = None,
+    via: ColBase | tuple[ColBase, ...] | None = None,
     require_using: bool,
 ) -> JoinSpec:
     target_alias: str | None = getattr(target, "__pg_alias__", None)
@@ -170,8 +177,8 @@ def resolve_join(
                 )
 
     if via is not None:
-        via_cols = (via,) if isinstance(via, Col) else tuple(via)
-        if not via_cols or not all(isinstance(c, Col) for c in via_cols):
+        via_cols = (via,) if isinstance(via, ColBase) else tuple(via)
+        if not via_cols or not all(isinstance(c, ColBase) for c in via_cols):
             raise TypeError("join(via=...) expects a Col or non-empty tuple of Col references")
         qualifiers = {c.qualifier for c in via_cols}
         if len(qualifiers) != 1:
