@@ -188,6 +188,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Legacy lookup table to promote into a pg.TypeTable + Enum (repeatable).",
     )
     p_scaf.add_argument(
+        "--modernize",
+        action="store_true",
+        help=(
+            "Apply zero-rewrite metadata-only modernizations: upgrade SERIAL/BIGSERIAL PKs "
+            "to IDENTITY and legacy UUID defaults (gen_random_uuid) to uuidv7()."
+        ),
+    )
+    p_scaf.add_argument(
+        "--surrogate-pk",
+        choices=("bigint", "uuidv7"),
+        default="bigint",
+        help=(
+            "PK type for newly added surrogate primary keys on composite/keyless/natural-PK "
+            "tables (default: bigint)."
+        ),
+    )
+    p_scaf.add_argument(
         "--out",
         type=Path,
         default=None,

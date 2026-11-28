@@ -3,7 +3,12 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._adoption import AdoptionMap, TableMapping, suggest_adoption_map
+from pgdorm.migrate._adoption import (
+    AdoptionMap,
+    TableMapping,
+    is_legacy_uuid_default,
+    suggest_adoption_map,
+)
 from pgdorm.migrate._models import (
     ColumnSnapshot,
     FkSnapshot,
@@ -116,6 +121,7 @@ def _render_default_arg(
     col: ColumnSnapshot,
     *,
     migrate_serial_to_identity: bool,
+    migrate_uuid_to_uuidv7: bool = False,
     imports: set[str],
 ) -> str | None:
     if col.identity:
@@ -126,6 +132,8 @@ def _render_default_arg(
     low = raw.lower()
     if migrate_serial_to_identity and col.primary_key and low.startswith("nextval("):
         return "pg.identity()"
+    if migrate_uuid_to_uuidv7 and col.primary_key and is_legacy_uuid_default(raw):
+        return "pg.uuidv7()"
     if low in ("now()", "current_timestamp"):
         return "pg.now()"
     if low == "uuidv7()":
@@ -164,15 +172,27 @@ def _project_table(
     if mapping.pk_strategy == "add_surrogate":
         old_pk = tuple(c_map.get(c.name, c.name) for c in tbl.columns if c.primary_key)
         demoted_pk_cols = old_pk
-        cols.append(
-            ColumnSnapshot(
-                name=f"{target_name}_id",
-                pg_type="bigint",
-                nullable=False,
-                primary_key=True,
-                identity=True,
+        if mapping.surrogate_pk == "uuidv7":
+            cols.append(
+                ColumnSnapshot(
+                    name=f"{target_name}_id",
+                    pg_type="uuid",
+                    nullable=False,
+                    primary_key=True,
+                    identity=False,
+                    default_sql="uuidv7()",
+                )
             )
-        )
+        else:
+            cols.append(
+                ColumnSnapshot(
+                    name=f"{target_name}_id",
+                    pg_type="bigint",
+                    nullable=False,
+                    primary_key=True,
+                    identity=True,
+                )
+            )
         for c in tbl.columns:
             cols.append(
                 ColumnSnapshot(
@@ -378,6 +398,10 @@ def _render_adoption_map(adoption: AdoptionMap) -> str:
                 parts.append(f"pk_strategy={m.pk_strategy!r}")
             if m.migrate_serial_to_identity:
                 parts.append("migrate_serial_to_identity=True")
+            if m.migrate_uuid_to_uuidv7:
+                parts.append("migrate_uuid_to_uuidv7=True")
+            if m.surrogate_pk != "bigint":
+                parts.append(f"surrogate_pk={m.surrogate_pk!r}")
             lines.append(f"        {src!r}: pgm.TableMapping({', '.join(parts)}),")
         lines.append("    },")
     if adoption.ignore_tables:
@@ -539,6 +563,7 @@ def scaffold_models(
                 def_arg = _render_default_arg(
                     col,
                     migrate_serial_to_identity=mapping.migrate_serial_to_identity,
+                    migrate_uuid_to_uuidv7=mapping.migrate_uuid_to_uuidv7,
                     imports=imports,
                 )
                 rhs = f"pg.pk(default={def_arg})" if def_arg else "pg.pk()"

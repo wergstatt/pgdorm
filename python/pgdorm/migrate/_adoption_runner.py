@@ -7,6 +7,7 @@ from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._adoption import (
     AdoptionMap,
     AdoptionPlan,
+    SurrogatePkType,
     build_adoption_ops,
     detect_rename_impacts,
     suggest_adoption_map,
@@ -281,6 +282,8 @@ async def scaffold_from_db(
     adoption: AdoptionMap | None = None,
     type_tables: frozenset[str] = frozenset(),
     ignore_tables: frozenset[str] = frozenset(),
+    modernize: bool = False,
+    surrogate_pk: SurrogatePkType = "bigint",
     emit_app: bool = True,
 ) -> ScaffoldResult:
     """Introspect live PostgreSQL schema and scaffold compliant Python 3.15+ models."""
@@ -296,6 +299,8 @@ async def scaffold_from_db(
             candidates=report.type_table_candidates,
             type_tables=type_tables,
             ignore_tables=ignore_tables,
+            modernize=modernize,
+            surrogate_pk=surrogate_pk,
         )
     )
     cand_by_table = {c.table: c for c in report.type_table_candidates}

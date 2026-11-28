@@ -412,3 +412,128 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
         ignore_tables=frozenset({"child_meta", "log_part", "ext_ft"}),
     )
     assert rec.version == "0001_post_ext"
+
+
+@pytest.mark.integration
+async def test_onboarding_modernize_and_uuidv7_surrogate_live(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Zero-rewrite --modernize + --surrogate-pk uuidv7 executes cleanly on live PG 18."""
+    from uuid import UUID
+
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        """
+        CREATE TABLE accounts (
+            id BIGSERIAL PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE
+        );
+        INSERT INTO accounts (email) VALUES ('ada@example.org'), ('grace@example.org');
+
+        CREATE TABLE sessions (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            label TEXT NOT NULL
+        );
+        INSERT INTO sessions (id, account_id, label)
+        VALUES ('11111111-1111-4111-8111-111111111111', 1, 'legacy-v4');
+
+        CREATE TABLE account_roles (
+            account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            role_name TEXT NOT NULL,
+            PRIMARY KEY (account_id, role_name)
+        );
+        INSERT INTO account_roles (account_id, role_name) VALUES (1, 'admin'), (2, 'viewer');
+        """,
+    )
+
+    out_file = tmp_path / "modern_models.py"
+    rc = await pgm.run_cli(
+        [
+            "--dsn",
+            pg_info.dsn,
+            "--schema",
+            pg_db.schema,
+            "scaffold",
+            "--modernize",
+            "--surrogate-pk",
+            "uuidv7",
+            "--out",
+            str(out_file),
+        ]
+    )
+    assert rc == 0
+    capsys.readouterr()
+
+    code = out_file.read_text(encoding="utf-8")
+    ns: dict[str, object] = {}
+    exec(compile(code, str(out_file), "exec"), ns)
+    app = ns["APP"]
+    adoption = ns["ADOPTION_MAP"]
+    Account = ns["Account"]
+    Session = ns["Session"]
+    AccountRole = ns["AccountRole"]
+    assert isinstance(app, pgm.MigrationApp)
+    assert isinstance(adoption, pgm.AdoptionMap)
+    assert isinstance(Account, type) and issubclass(Account, pg.Table)
+    assert isinstance(Session, type) and issubclass(Session, pg.Table)
+    assert isinstance(AccountRole, type) and issubclass(AccountRole, pg.Table)
+
+    ap = await pgm.plan_adoption(
+        pg_db,
+        app.tables,
+        adoption=adoption,
+        schema=pg_db.schema,
+        version="0001_modernize",
+        name="modernize",
+    )
+    mig = pgm.Migration(version="0001_modernize", name="modernize", ops=ap.plan.ops)
+    await pgm.upgrade_schema(
+        pg_db,
+        (mig,),
+        schema=pg_db.schema,
+        tables=app.tables,
+        online=True,
+        allow_breaking=True,
+        allow_destructive=True,
+    )
+    next_id = await pgm.sync_identity_from_max(pg_db, Account, "account_id", schema=pg_db.schema)
+    assert next_id == 3
+
+    # Verify zero drift and zero pending ops after zero-rewrite modernization.
+    drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=app.tables)
+    assert drift.in_sync
+    followup = await pgm.plan_migration(pg_db, app.tables, schema=pg_db.schema)
+    assert followup.ops == ()
+
+    # Verify live inserts: IDENTITY continues at 3, new Session gets UUIDv7, old v4 preserved.
+    (new_acct_id,) = await pg_db.one(
+        pg.insert(Account)
+        .values(Account(email="linus@example.org"))
+        .returning(Account.__pg_columns__["account_id"])
+    )
+    assert new_acct_id == 3
+
+    (new_sid,) = await pg_db.one(
+        pg.insert(Session)
+        .values(Session(account_id=3, label="modern-v7"))
+        .returning(Session.__pg_columns__["session_id"])
+    )
+    assert isinstance(new_sid, UUID) and new_sid.version == 7
+
+    session_ids = await pg_db.all(
+        pg.select(Session)
+        .columns(Session.__pg_columns__["session_id"])
+        .order_by(Session.__pg_columns__["label"].asc())
+    )
+    assert str(session_ids[0][0]) == "11111111-1111-4111-8111-111111111111"
+
+    role_ids = await pg_db.all(
+        pg.select(AccountRole).columns(AccountRole.__pg_columns__["account_role_id"])
+    )
+    assert len(role_ids) == 2
+    assert all(isinstance(r[0], UUID) and r[0].version == 7 for r in role_ids)

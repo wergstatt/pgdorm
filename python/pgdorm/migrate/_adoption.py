@@ -27,8 +27,42 @@ from pgdorm.migrate._replay import apply_ops
 from pgdorm.model import JsonObject
 
 type PkStrategy = Literal["rename", "add_surrogate", "keep"]
+type SurrogatePkType = Literal["bigint", "uuidv7"]
 
 _SURROGATE_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
+_LEGACY_UUID_FN_PREFIXES: tuple[str, ...] = (
+    "gen_random_uuid(",
+    "uuid_generate_v4(",
+    "uuid_generate_v1(",
+    "uuid_generate_v1mc(",
+)
+
+
+def is_legacy_uuid_default(default_sql: str | None) -> bool:
+    """Return True when `default_sql` invokes a pre-UUIDv7 UUID generator function."""
+    if default_sql is None:
+        return False
+    low = default_sql.strip().lower()
+    if "." in low.split("(", 1)[0]:
+        low = low.split(".", 1)[1]
+    return low.startswith(_LEGACY_UUID_FN_PREFIXES)
+
+
+def _is_serial_pk(tbl: TableSnapshot) -> bool:
+    pks = [c for c in tbl.columns if c.primary_key]
+    return (
+        len(pks) == 1
+        and not pks[0].identity
+        and pks[0].default_sql is not None
+        and pks[0].default_sql.strip().lower().startswith("nextval(")
+    )
+
+
+def _is_legacy_uuid_pk(tbl: TableSnapshot) -> bool:
+    pks = [c for c in tbl.columns if c.primary_key]
+    return len(pks) == 1 and pks[0].pg_type == "uuid" and is_legacy_uuid_default(pks[0].default_sql)
+
+
 _CAMEL_1 = re.compile(r"(.)([A-Z][a-z]+)")
 _CAMEL_2 = re.compile(r"([a-z0-9])([A-Z])")
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9_]+")
@@ -100,6 +134,8 @@ class TableMapping:
     as_type_table: bool = False
     pk_strategy: PkStrategy = "rename"
     migrate_serial_to_identity: bool = False
+    migrate_uuid_to_uuidv7: bool = False
+    surrogate_pk: SurrogatePkType = "bigint"
 
     def __post_init__(self) -> None:
         if not isinstance(self.columns, frozendict):
@@ -195,6 +231,8 @@ def suggest_adoption_map(
     candidates: Sequence[TypeTableCandidate] = (),
     type_tables: frozenset[str] = frozenset(),
     ignore_tables: frozenset[str] = frozenset(),
+    modernize: bool = False,
+    surrogate_pk: SurrogatePkType = "bigint",
 ) -> AdoptionMap:
     """Propose a full-assimilation `AdoptionMap` for review by a user or AI agent."""
     auto_ignore = set(ignore_tables)
@@ -265,15 +303,22 @@ def suggest_adoption_map(
 
     mappings: dict[str, TableMapping] = {}
     for src, target in target_by_src.items():
+        tbl = snapshot.tables[src]
         strat = pk_strategy_by_src[src]
         is_tt = src in type_tables
         cmap = col_maps[src]
-        if target != src or cmap or is_tt or strat == "add_surrogate":
+        mig_serial = modernize and not is_tt and strat == "rename" and _is_serial_pk(tbl)
+        mig_uuid = modernize and not is_tt and strat == "rename" and _is_legacy_uuid_pk(tbl)
+        eff_surrogate: SurrogatePkType = surrogate_pk if strat == "add_surrogate" else "bigint"
+        if target != src or cmap or is_tt or strat == "add_surrogate" or mig_serial or mig_uuid:
             mappings[src] = TableMapping(
                 target=target,
                 columns=cmap,
                 as_type_table=is_tt,
                 pk_strategy=strat,
+                migrate_serial_to_identity=mig_serial,
+                migrate_uuid_to_uuidv7=mig_uuid,
+                surrogate_pk=eff_surrogate,
             )
 
     return AdoptionMap(tables=mappings, ignore_tables=frozenset(auto_ignore))
