@@ -47,6 +47,7 @@ theme:
     - announce.dismiss
     - content.action.edit
     - content.code.copy
+    - content.tabs.link
     - content.tooltips
     - navigation.indexes
     - navigation.instant
@@ -86,6 +87,8 @@ markdown_extensions:
       pygments_lang_class: true
   - pymdownx.inlinehilite
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.tasklist:
       custom_checkbox: true
   - pymdownx.snippets:
@@ -137,6 +140,16 @@ nav:
       - "Epilogue": story/epilogue.md
   - "Benchmarks":
       - benchmarks/index.md
+      - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
+      - "2 · Bulk Insert": benchmarks/bulk-insert.md
+      - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
+      - "4 · API JSON": benchmarks/api-json.md
+      - "5 · Split Load": benchmarks/split-load.md
+      - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
+      - "7 · Nightly Merge": benchmarks/staging-merge.md
+      - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
+      - "9 · Nested JSON API": benchmarks/nested-json-api.md
+      - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
   - "Reference":
       - "Cast": story/cast.md
       - "Schema Reference": story/schema_reference.md

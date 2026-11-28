@@ -19,7 +19,7 @@
 
 ## The mission
 
-Moving analytical datasets between PostgreSQL and Polars through Python dicts or CSVs burns client CPU and Python heap on per-row serialization (see our [Benchmarks](../benchmarks/index.md#6-postgresql-polars-bridge-arrow_polars) for measured numbers). Maya connects PostgreSQL 18 and Polars directly through **Apache Arrow**:
+Moving analytical datasets between PostgreSQL and Polars through Python dicts or CSVs burns client CPU and Python heap on per-row serialization (see our [PG ↔ Polars benchmark](../benchmarks/arrow-polars.md) for measured numbers). Maya connects PostgreSQL and Polars directly through **Apache Arrow**:
 
 1. **Columnar ingest (`pool.copy_from_arrow()`):** feed a Polars DataFrame into Rust and ship it via PostgreSQL `COPY FROM STDIN (FORMAT binary)` without Python row objects, routing across monthly partitions automatically,
 2. **Fault-tolerant ingest (`on_error="ignore"`):** keep valid sensor rows even when a flaky door scanner sends `"not-a-timestamp"` (using PG 17+ `COPY … ON_ERROR ignore`, where `pgdorm` switches from binary to text `COPY` automatically because PostgreSQL restricts `ON_ERROR` to text/CSV),

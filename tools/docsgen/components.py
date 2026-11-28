@@ -16,6 +16,11 @@ _WIRE_RE = re.compile(
     r"<summary>(?P<summary>.*?)</summary>\n\n(?P<body>.*?)\n\n</details>",
     re.DOTALL,
 )
+_CONTENDER_RE = re.compile(
+    r'<details class="contender" data-label="(?P<label>[^"]+)" markdown="1">\n'
+    r"<summary>.*?</summary>\n\n(?P<body>.*?)\n\n</details>",
+    re.DOTALL,
+)
 _RAW_IMG_RE = re.compile(r'(<img[^>]*\ssrc=")(?:\.\./)*assets/')
 _MD_LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]\n]+)\]\((?P<href>[^)\s]+)\)")
 _DIAGRAM_IMG_RE = re.compile(
@@ -152,6 +157,16 @@ def wire_to_details(text: str) -> str:
     return _WIRE_RE.sub(_sub, text)
 
 
+def contenders_to_tabs(text: str) -> str:
+    """Upgrade GitLab-friendly `<details class="contender">` blocks into Material tabs."""
+
+    def _sub(m: re.Match[str]) -> str:
+        body = "\n".join(("    " + ln) if ln.strip() else "" for ln in m.group("body").splitlines())
+        return f'=== "{m.group("label")}"\n\n{body}'
+
+    return _CONTENDER_RE.sub(_sub, text)
+
+
 def upgrade_regions(text: str, page: Page | None, repo_url: str | None) -> str:
     def _sub(m: re.Match[str]) -> str:
         kind, body = m.group("kind"), m.group("body")
@@ -161,9 +176,11 @@ def upgrade_regions(text: str, page: Page | None, repo_url: str | None) -> str:
             return pager_md(page)
         if kind == "wire":
             return wire_to_details(body)
+        if kind == "bench-code":
+            return contenders_to_tabs(body)
         return body
 
-    return REGION_RE.sub(_sub, text)
+    return contenders_to_tabs(REGION_RE.sub(_sub, text))
 
 
 def inline_diagrams(page_html: str) -> str:

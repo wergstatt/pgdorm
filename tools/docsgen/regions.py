@@ -7,10 +7,11 @@ from dataclasses import dataclass
 # HTML comments are invisible on GitLab, GitHub, IDE previews and MkDocs, so the generated
 # body is the only thing a reader sees in every renderer.
 REGION_RE = re.compile(
-    r"<!-- dorm:(?P<kind>[a-z]+)(?P<arg>(?: [^\n]*?)?) -->\n?(?P<body>.*?)<!-- /dorm:(?P=kind) -->",
+    r"<!-- dorm:(?P<kind>[a-z][a-z0-9-]*)(?P<arg>(?: [^\n]*?)?) -->\n?"
+    r"(?P<body>.*?)<!-- /dorm:(?P=kind) -->",
     re.DOTALL,
 )
-OPEN_RE = re.compile(r"<!-- dorm:(?P<kind>[a-z]+)(?P<arg>(?: [^\n]*?)?) -->")
+OPEN_RE = re.compile(r"<!-- dorm:(?P<kind>[a-z][a-z0-9-]*)(?P<arg>(?: [^\n]*?)?) -->")
 
 INLINE_KINDS = frozenset({"benchval"})
 REGION_KINDS = frozenset(
@@ -28,8 +29,11 @@ REGION_KINDS = frozenset(
         "features",
         "dives",
         "bench",
+        "bench-mosaic",
+        "bench-code",
         "benchval",
         "run",
+        "onboarding-matrix",
     }
 )
 MARKER_KINDS = frozenset({"comic"})

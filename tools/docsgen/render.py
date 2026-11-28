@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from docsgen import bench, wire
+from docsgen import bench, bench_code, wire
 from docsgen.cast import CAST
 from docsgen.examples import (
     EXPECT_RE,
@@ -216,9 +216,17 @@ def render_stats(ctx: Ctx, region: Region) -> str:
 
 
 def render_bench(ctx: Ctx, region: Region) -> str:
-    _ = ctx
     section = region.positional[0] if region.positional else "summary"
-    return bench.render_section(section)
+    return bench.render_section(section, src=ctx.src)
+
+
+def render_bench_mosaic(ctx: Ctx, region: Region) -> str:
+    _ = region
+    return bench_code.render_mosaic(ctx.src)
+
+
+def render_bench_code(ctx: Ctx, region: Region) -> str:
+    return bench_code.render_contender_code(ctx.src, region.positional[0])
 
 
 def render_benchval(ctx: Ctx, region: Region) -> str:
@@ -298,6 +306,8 @@ RENDERERS = {
     "stats": render_stats,
     "dives": render_dives,
     "bench": render_bench,
+    "bench-mosaic": render_bench_mosaic,
+    "bench-code": render_bench_code,
     "benchval": render_benchval,
     "run": render_run,
     "onboarding-matrix": render_onboarding_matrix,
