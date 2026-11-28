@@ -7,6 +7,8 @@
 use std::fmt;
 use std::str::FromStr;
 
+use crate::IrError;
+
 pub const NUMERIC_POS: u16 = 0x0000;
 pub const NUMERIC_NEG: u16 = 0x4000;
 pub const NUMERIC_NAN: u16 = 0xC000;
@@ -72,7 +74,7 @@ impl PgNumeric {
     }
 
     /// Convert a finite `PgNumeric` to an `i128` scaled by `10^target_scale` for Arrow `Decimal128`.
-    pub fn to_i128_rescaled(&self, target_scale: u32) -> Result<i128, String> {
+    pub fn to_i128_rescaled(&self, target_scale: u32) -> Result<i128, IrError> {
         let Self::Finite {
             negative,
             weight,
@@ -80,9 +82,9 @@ impl PgNumeric {
             ..
         } = self
         else {
-            return Err(format!(
-                "Arrow Decimal128 cannot represent non-finite NUMERIC {self}"
-            ));
+            return Err(IrError::NonFiniteNumeric {
+                value: self.to_string(),
+            });
         };
         if digits.is_empty() {
             return Ok(0);
@@ -104,26 +106,7 @@ impl PgNumeric {
         }
         let scale = target_scale as usize;
         if scale > 0 {
-            let mut frac = String::new();
-            if *weight < -1 {
-                for _ in 0..((-i32::from(*weight) - 1) as usize) {
-                    frac.push_str("0000");
-                    if frac.len() >= scale {
-                        break;
-                    }
-                }
-            }
-            for &g in digits.iter().skip(int_groups) {
-                if frac.len() >= scale {
-                    break;
-                }
-                let _ = std::fmt::Write::write_fmt(&mut frac, format_args!("{g:04}"));
-            }
-            while frac.len() < scale {
-                frac.push('0');
-            }
-            frac.truncate(scale);
-            dec.push_str(&frac);
+            dec.push_str(&format_frac_digits(*weight, digits, int_groups, scale));
         }
 
         let mut acc: i128 = 0;
@@ -138,8 +121,9 @@ impl PgNumeric {
                         v.checked_add(d)
                     }
                 })
-                .ok_or_else(|| {
-                    format!("NUMERIC {self} overflows Arrow Decimal128 at scale {target_scale}")
+                .ok_or_else(|| IrError::NumericOverflow {
+                    value: self.to_string(),
+                    scale: target_scale,
                 })?;
         }
         Ok(acc)
@@ -147,12 +131,16 @@ impl PgNumeric {
 }
 
 impl FromStr for PgNumeric {
-    type Err = String;
+    type Err = IrError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        let err = |reason| IrError::InvalidNumeric {
+            raw: raw.to_owned(),
+            reason,
+        };
         let s = raw.trim();
         if s.is_empty() {
-            return Err("empty NUMERIC string".into());
+            return Err(err("empty string"));
         }
         let lower = s.to_ascii_lowercase();
         match lower.as_str() {
@@ -174,7 +162,7 @@ impl FromStr for PgNumeric {
             Some(pos) => {
                 let e = unsigned[pos + 1..]
                     .parse::<i64>()
-                    .map_err(|_| format!("invalid exponent in NUMERIC '{raw}'"))?;
+                    .map_err(|_| err("invalid exponent"))?;
                 (&unsigned[..pos], e)
             }
             None => (unsigned, 0i64),
@@ -183,7 +171,7 @@ impl FromStr for PgNumeric {
         let (int_part, frac_part) = match mantissa.split_once('.') {
             Some((i, f)) => {
                 if f.contains('.') {
-                    return Err(format!("multiple decimal points in NUMERIC '{raw}'"));
+                    return Err(err("multiple decimal points"));
                 }
                 (i, f)
             }
@@ -191,26 +179,27 @@ impl FromStr for PgNumeric {
         };
 
         if int_part.is_empty() && frac_part.is_empty() {
-            return Err(format!("no digits in NUMERIC '{raw}'"));
+            return Err(err("no digits"));
         }
         if !int_part.bytes().all(|b| b.is_ascii_digit())
             || !frac_part.bytes().all(|b| b.is_ascii_digit())
         {
-            return Err(format!("invalid character in NUMERIC '{raw}'"));
+            return Err(err("invalid character"));
         }
 
         let dec_exp = exp
             .checked_sub(frac_part.len() as i64)
-            .ok_or_else(|| format!("exponent overflow in NUMERIC '{raw}'"))?;
+            .ok_or_else(|| err("exponent overflow"))?;
         let dscale_usize = if dec_exp < 0 {
-            usize::try_from(-dec_exp).map_err(|_| format!("scale overflow in NUMERIC '{raw}'"))?
+            usize::try_from(-dec_exp).map_err(|_| err("scale overflow"))?
         } else {
             0
         };
         if dscale_usize > MAX_DSCALE {
-            return Err(format!(
-                "NUMERIC display scale {dscale_usize} exceeds PostgreSQL limit {MAX_DSCALE}"
-            ));
+            return Err(IrError::NumericScaleOverflow {
+                actual: dscale_usize,
+                max: MAX_DSCALE,
+            });
         }
         let dscale = dscale_usize as u16;
 
@@ -224,10 +213,10 @@ impl FromStr for PgNumeric {
 
         let msd_pow10 = dec_exp
             .checked_add((trimmed.len() as i64) - 1)
-            .ok_or_else(|| format!("exponent overflow in NUMERIC '{raw}'"))?;
+            .ok_or_else(|| err("exponent overflow"))?;
         let weight_i64 = msd_pow10.div_euclid(4);
         let weight = i16::try_from(weight_i64)
-            .map_err(|_| format!("NUMERIC weight {weight_i64} out of range"))?;
+            .map_err(|_| IrError::NumericWeightOutOfRange { weight: weight_i64 })?;
 
         let left_pad = (3 - msd_pow10.rem_euclid(4)) as usize;
         let right_pad = dec_exp.rem_euclid(4) as usize;
@@ -299,32 +288,40 @@ impl fmt::Display for PgNumeric {
 
                 if *dscale > 0 {
                     f.write_str(".")?;
-                    let scale = usize::from(*dscale);
-                    let mut frac = String::with_capacity(scale + 4);
-                    if *weight < -1 {
-                        for _ in 0..((-i32::from(*weight) - 1) as usize) {
-                            frac.push_str("0000");
-                            if frac.len() >= scale {
-                                break;
-                            }
-                        }
-                    }
-                    for &g in digits.iter().skip(int_groups) {
-                        if frac.len() >= scale {
-                            break;
-                        }
-                        let _ = std::fmt::Write::write_fmt(&mut frac, format_args!("{g:04}"));
-                    }
-                    while frac.len() < scale {
-                        frac.push('0');
-                    }
-                    frac.truncate(scale);
-                    f.write_str(&frac)?;
+                    f.write_str(&format_frac_digits(
+                        *weight,
+                        digits,
+                        int_groups,
+                        usize::from(*dscale),
+                    ))?;
                 }
                 Ok(())
             }
         }
     }
+}
+
+fn format_frac_digits(weight: i16, digits: &[u16], int_groups: usize, scale: usize) -> String {
+    let mut frac = String::with_capacity(scale + 4);
+    if weight < -1 {
+        for _ in 0..((-i32::from(weight) - 1) as usize) {
+            frac.push_str("0000");
+            if frac.len() >= scale {
+                break;
+            }
+        }
+    }
+    for &g in digits.iter().skip(int_groups) {
+        if frac.len() >= scale {
+            break;
+        }
+        let _ = std::fmt::Write::write_fmt(&mut frac, format_args!("{g:04}"));
+    }
+    while frac.len() < scale {
+        frac.push('0');
+    }
+    frac.truncate(scale);
+    frac
 }
 
 #[cfg(test)]

@@ -2,20 +2,8 @@
 
 use std::fmt::Write as _;
 
+pub(crate) use pgdorm_ir::quote_ident;
 use pgdorm_ir::{TableDef, TempMode};
-
-pub(crate) fn quote_ident(ident: &str) -> String {
-    let mut out = String::with_capacity(ident.len() + 2);
-    out.push('"');
-    for ch in ident.chars() {
-        if ch == '"' {
-            out.push('"');
-        }
-        out.push(ch);
-    }
-    out.push('"');
-    out
-}
 
 pub fn qualify_table(schema: Option<&str>, table: &str) -> String {
     match schema {

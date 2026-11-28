@@ -9,7 +9,7 @@ pub mod types;
 pub mod value;
 
 pub use erd::to_svg_erd;
-pub use ident::{clamp_pg_ident, PG_MAX_IDENT_BYTES};
+pub use ident::{clamp_pg_ident, push_quoted_ident, quote_ident, PG_MAX_IDENT_BYTES};
 pub use numeric::{PgNumeric, NUMERIC_NAN, NUMERIC_NEG, NUMERIC_NINF, NUMERIC_PINF, NUMERIC_POS};
 pub use schema::{
     CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
@@ -26,11 +26,26 @@ pub const MIN_POSTGRES_VERSION: u32 = 180_000;
 /// PostgreSQL 19.0 `server_version_num`.
 pub const POSTGRES_19_VERSION: u32 = 190_000;
 
-/// Errors raised during IR construction or server capability validation.
-#[derive(Debug, Error)]
+/// Errors raised during IR construction, numeric conversion, or server capability validation.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum IrError {
     #[error("pgdorm requires PostgreSQL 18+ (server_version_num >= {MIN_POSTGRES_VERSION}), connected to {actual}")]
     UnsupportedServerVersion { actual: u32 },
+
+    #[error("invalid NUMERIC '{raw}': {reason}")]
+    InvalidNumeric { raw: String, reason: &'static str },
+
+    #[error("NUMERIC display scale {actual} exceeds PostgreSQL limit {max}")]
+    NumericScaleOverflow { actual: usize, max: usize },
+
+    #[error("NUMERIC weight {weight} out of range")]
+    NumericWeightOutOfRange { weight: i64 },
+
+    #[error("Arrow Decimal128 cannot represent non-finite NUMERIC {value}")]
+    NonFiniteNumeric { value: String },
+
+    #[error("NUMERIC {value} overflows Arrow Decimal128 at scale {scale}")]
+    NumericOverflow { value: String, scale: u32 },
 }
 
 /// Server version capabilities negotiated during PostgreSQL startup handshake.
@@ -70,5 +85,21 @@ mod tests {
         assert!(!pg18.is_pg19_or_newer());
         let pg19 = PgCapabilities::from_version_num(190_000).unwrap();
         assert!(pg19.is_pg19_or_newer());
+    }
+
+    #[test]
+    fn numeric_errors_are_typed_ir_errors() {
+        assert!(matches!(
+            "".parse::<PgNumeric>(),
+            Err(IrError::InvalidNumeric { .. })
+        ));
+        assert!(matches!(
+            "1.2.3".parse::<PgNumeric>(),
+            Err(IrError::InvalidNumeric { .. })
+        ));
+        assert!(matches!(
+            PgNumeric::NaN.to_i128_rescaled(0),
+            Err(IrError::NonFiniteNumeric { .. })
+        ));
     }
 }
