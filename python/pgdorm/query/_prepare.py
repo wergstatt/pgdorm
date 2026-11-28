@@ -6,7 +6,7 @@ from typing import Any, overload
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._compile import compile_statement, hydration_target
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
-from pgdorm.query._statements import Statement
+from pgdorm.query._dml import Statement
 from pgdorm.schema import ParamRef
 
 

@@ -1,0 +1,616 @@
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Any, overload
+
+from pgdorm.query._agg import excluded
+from pgdorm.query._merge import Merge, ensure_writable
+from pgdorm.query._select import (
+    LockMode,
+    ReturningRef,
+    Select,
+    _FilterableMixin,
+    _TimeoutMixin,
+    normalize_returning,
+)
+from pgdorm.schema import (
+    UNSET,
+    Col,
+    Create,
+    CtiSubtypeInfo,
+    Expr,
+    Patch,
+    QueryBuildError,
+    Table,
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OnConflictDoNothing:
+    target: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OnConflictDoUpdate:
+    target: tuple[str, ...]
+    sets: tuple[tuple[str, Any], ...]
+    where: Expr | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OnConflictDoSelect:
+    target: tuple[str, ...]
+    lock: LockMode | None = None
+
+
+type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSelect
+
+
+def _build_on_conflict_do_update(
+    table: type[Table],
+    target: tuple[Col[Any], ...],
+    *,
+    update_cols: Sequence[Col[Any]] | None,
+    where: Expr | None,
+    sets: dict[str, Any],
+) -> OnConflictDoUpdate:
+    if not target:
+        raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
+    target_names = tuple(c.name for c in target)
+    merged: dict[str, Any] = {}
+    if update_cols is not None:
+        for c in update_cols:
+            if c.name not in table.__pg_columns__:
+                raise QueryBuildError(
+                    f"Unknown column {c.name!r} in update_cols for {table.__name__}"
+                )
+            merged[c.name] = excluded(c)
+    unknown = set(sets) - set(table.__pg_columns__)
+    if unknown:
+        raise QueryBuildError(
+            f"Unknown columns in on_conflict_do_update for {table.__name__}: {sorted(unknown)}"
+        )
+    for col_name, val in sets.items():
+        if val is not UNSET:
+            merged[col_name] = val
+    for col_name in merged:
+        if table.__pg_columns__[col_name].generated is not None:
+            raise QueryBuildError(
+                f"Cannot UPDATE generated column {col_name!r} in on_conflict_do_update"
+            )
+    if not merged:
+        raise QueryBuildError(
+            "on_conflict_do_update requires update_cols=... or at least one column assignment"
+        )
+    ordered = tuple((name, merged[name]) for name in table.__pg_column_order__ if name in merged)
+    return OnConflictDoUpdate(target=target_names, sets=ordered, where=where)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Insert[T: Table, RetT](_TimeoutMixin):
+    _table: type[T]
+    _instance: T | None = None
+    _on_conflict: OnConflictSpec | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+    _timeout_ms: int | None = None
+
+    def values(self, instance: T | Create[T]) -> Insert[T, RetT]:
+        resolved = instance.to_model() if isinstance(instance, Create) else instance
+        return replace(self, _instance=resolved)
+
+    def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
+        return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
+
+    def on_conflict_do_update(
+        self,
+        *target: Col[Any],
+        update_cols: Sequence[Col[Any]] | None = None,
+        where: Expr | None = None,
+        **sets: Any,
+    ) -> Insert[T, RetT]:
+        spec = _build_on_conflict_do_update(
+            self._table, target, update_cols=update_cols, where=where, sets=sets
+        )
+        return replace(self, _on_conflict=spec)
+
+    def on_conflict_do_select(
+        self,
+        *target: Col[Any],
+        for_lock: LockMode | None = None,
+    ) -> Insert[T, RetT]:
+        return replace(
+            self,
+            _on_conflict=OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock),
+        )
+
+    @overload
+    def returning(self, target: type[T]) -> Insert[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> Insert[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Insert[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Insert[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Insert[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Insert[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Insert[T, Any]:
+        hydrate_table, refs = normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Insert[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertMany[T: Table, RetT](_TimeoutMixin):
+    _table: type[T]
+    _instances: tuple[T, ...]
+    _on_conflict: OnConflictSpec | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+    _timeout_ms: int | None = None
+
+    def on_conflict_do_nothing(self, *target: Col[Any]) -> InsertMany[T, RetT]:
+        return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
+
+    def on_conflict_do_update(
+        self,
+        *target: Col[Any],
+        update_cols: Sequence[Col[Any]] | None = None,
+        where: Expr | None = None,
+        **sets: Any,
+    ) -> InsertMany[T, RetT]:
+        spec = _build_on_conflict_do_update(
+            self._table, target, update_cols=update_cols, where=where, sets=sets
+        )
+        return replace(self, _on_conflict=spec)
+
+    def on_conflict_do_select(
+        self,
+        *target: Col[Any],
+        for_lock: LockMode | None = None,
+    ) -> InsertMany[T, RetT]:
+        return replace(
+            self,
+            _on_conflict=OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock),
+        )
+
+    @overload
+    def returning(self, target: type[T]) -> InsertMany[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> InsertMany[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> InsertMany[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> InsertMany[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertMany[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> InsertMany[T, Any]:
+        hydrate_table, refs = normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> InsertMany[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertSubtype[T: Table, RetT](_TimeoutMixin):
+    _table: type[T]
+    _values: tuple[tuple[str, Any], ...]
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+    _timeout_ms: int | None = None
+
+    @overload
+    def returning(self, target: type[T]) -> InsertSubtype[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> InsertSubtype[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> InsertSubtype[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertSubtype[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> InsertSubtype[T, Any]:
+        hydrate_table, refs = normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> InsertSubtype[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Update[T: Table, RetT](_FilterableMixin):
+    _table: type[T]
+    _sets: tuple[tuple[str, Any], ...] = ()
+    _filter: Expr | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+    _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
+    _allow_full_table_reason: str | None = None
+
+    def set(self, **values: Any) -> Update[T, RetT]:
+        unknown = set(values) - set(self._table.__pg_columns__)
+        if unknown:
+            raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
+        for col_name in values:
+            if self._table.__pg_columns__[col_name].generated is not None:
+                raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
+        merged = dict(self._sets)
+        for col_name, val in values.items():
+            if val is not UNSET:
+                merged[col_name] = val
+        ordered = tuple(
+            (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
+        )
+        return replace(self, _sets=ordered)
+
+    def patch(self, patch: Patch[T]) -> Update[T, RetT]:
+        if patch.target is not self._table:
+            raise TypeError(
+                f"Cannot apply Patch[{patch.target.__name__}] to update({self._table.__name__})"
+            )
+        if not patch:
+            raise ValueError(
+                f"Cannot apply empty Patch[{self._table.__name__}] with no dirty fields"
+            )
+        return self.set(**patch.to_values())
+
+    def allow_full_table(self, *, reason: str) -> Update[T, RetT]:
+        if not reason.strip():
+            raise ValueError("allow_full_table requires a non-empty reason")
+        return replace(self, _allow_full_table_reason=reason)
+
+    def where(self, predicate: Expr) -> Update[T, RetT]:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    @overload
+    def returning(self, target: type[T]) -> Update[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> Update[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Update[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Update[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Update[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Update[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Update[T, Any]:
+        hydrate_table, refs = normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Update[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Delete[T: Table, RetT](_FilterableMixin):
+    _table: type[T]
+    _filter: Expr | None = None
+    _returning: tuple[ReturningRef, ...] = ()
+    _hydrate_table: bool = False
+    _tag: str | None = None
+    _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
+    _allow_full_table_reason: str | None = None
+
+    def allow_full_table(self, *, reason: str) -> Delete[T, RetT]:
+        if not reason.strip():
+            raise ValueError("allow_full_table requires a non-empty reason")
+        return replace(self, _allow_full_table_reason=reason)
+
+    def where(self, predicate: Expr) -> Delete[T, RetT]:
+        combined = predicate if self._filter is None else (self._filter & predicate)
+        return replace(self, _filter=combined)
+
+    @overload
+    def returning(self, target: type[T]) -> Delete[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> Delete[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Delete[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Delete[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Delete[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def returning(self, *targets: Col[Any] | ReturningRef) -> Delete[T, tuple[Any, ...]]: ...
+
+    def returning(self, *targets: Any) -> Delete[T, Any]:
+        hydrate_table, refs = normalize_returning(self._table, targets)
+        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+
+    def tag(self, op_name: str) -> Delete[T, RetT]:
+        return replace(self, _tag=op_name)
+
+
+type Statement[RetT] = (
+    Select[RetT]
+    | Insert[Any, RetT]
+    | InsertMany[Any, RetT]
+    | InsertSubtype[Any, RetT]
+    | Update[Any, RetT]
+    | Delete[Any, RetT]
+    | Merge[Any, Any, RetT]
+)
+
+
+def insert[T: Table](table: type[T]) -> Insert[T, T]:
+    ensure_writable(table, "INSERT into")
+    return Insert(_table=table)
+
+
+def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, T]:
+    ensure_writable(table, "INSERT into")
+    if not isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
+        raise ValueError(f"{table.__name__} is not a joined=True CTI subtype")
+    allowed = set(table.__pg_own_columns__)
+    unknown = set(values) - allowed
+    if unknown:
+        raise AttributeError(
+            f"Unknown or parent-owned columns for insert_subtype({table.__name__}): "
+            f"{sorted(unknown)}"
+        )
+    return InsertSubtype(_table=table, _values=tuple(values.items()))
+
+
+def insert_many[T: Table](table: type[T], instances: Sequence[T]) -> InsertMany[T, T]:
+    ensure_writable(table, "INSERT into")
+    return InsertMany(_table=table, _instances=tuple(instances))
+
+
+def update[T: Table](table: type[T]) -> Update[T, T]:
+    ensure_writable(table, "UPDATE")
+    return Update(_table=table)
+
+
+def delete[T: Table](table: type[T]) -> Delete[T, T]:
+    ensure_writable(table, "DELETE from")
+    return Delete(_table=table)

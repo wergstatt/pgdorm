@@ -1,4 +1,3 @@
-from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
 from typing import (
@@ -16,6 +15,7 @@ from pgdorm._pgdorm import render_svg_erd
 from pgdorm.schema._columns import Col, col, discriminator, fk, generated, pk
 from pgdorm.schema._expr import Expr
 from pgdorm.schema._inheritance import build_inheritance_checks, init_cti_subclass
+from pgdorm.schema._meta import TableAlias, TableMeta, extract_class_annotations
 from pgdorm.schema._pydantic import build_table_core_schema
 from pgdorm.schema._rules import (
     camel_to_snake,
@@ -47,56 +47,6 @@ from pgdorm.schema._types import (
     fixed_variant,
     resolve_pg_type,
 )
-
-
-def _extract_class_annotations(ns: dict[str, Any]) -> dict[str, Any]:
-    annotate = get_annotate_from_class_namespace(ns)
-    if annotate is not None:
-        return call_annotate_function(annotate, Format.FORWARDREF)
-    return ns.get("__annotations__", {})
-
-
-class TableMeta(type):
-    def __new__(
-        mcs,
-        cls_name: str,
-        bases: tuple[type, ...],
-        namespace: dict[str, Any],
-        **kwargs: Any,
-    ) -> Any:
-        if bases and "__slots__" not in namespace:
-            if kwargs.get("abstract", False):
-                # Abstract mixins stay slot-free so multiple mixins never cause layout conflicts.
-                namespace["__slots__"] = ()
-            else:
-                inherited_slots: set[str] = set()
-                mixin_cols: list[str] = []
-                for base in bases:
-                    for anc in reversed(base.__mro__):
-                        if anc is object or anc.__name__ == "Table":
-                            continue
-                        if getattr(anc, "__pg_abstract__", False):
-                            for col_name in getattr(anc, "__pg_mixin_order__", ()):
-                                if col_name not in mixin_cols:
-                                    mixin_cols.append(col_name)
-                        else:
-                            inherited_slots.update(getattr(anc, "__slots__", ()))
-
-                anns = _extract_class_annotations(namespace)
-                own_cols = [
-                    name
-                    for name, ann in anns.items()
-                    if not name.startswith("_")
-                    and get_origin(ann) is not ClassVar
-                    and not str(ann).startswith("ClassVar")
-                ]
-                slot_names: list[str] = []
-                for name in (*mixin_cols, *own_cols):
-                    slot = f"_col_{name}"
-                    if slot not in inherited_slots and slot not in slot_names:
-                        slot_names.append(slot)
-                namespace["__slots__"] = tuple(slot_names)
-        return super().__new__(mcs, cls_name, bases, namespace, **kwargs)
 
 
 @dataclass_transform(
@@ -196,7 +146,7 @@ class Table(metaclass=TableMeta):
         cls.__pg_filters__ = tuple(inherited_filters)
 
         all_hints = get_type_hints(cls, include_extras=True)
-        own_anns = _extract_class_annotations(dict(cls.__dict__))
+        own_anns = extract_class_annotations(dict(cls.__dict__))
 
         if abstract:
             cls._register_mixin(all_hints, own_anns)
@@ -545,7 +495,7 @@ class Table(metaclass=TableMeta):
         """Return a typed table alias handle (`mgr = Employee.alias('mgr')`) for self-joins."""
         if not name or not name.strip():
             raise ValueError("Table alias must be a non-empty string")
-        return cast(type[Self], _TableAlias(cls, name))
+        return cast(type[Self], TableAlias(cls, name))
 
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
@@ -566,32 +516,6 @@ class Table(metaclass=TableMeta):
             == getattr(other, self.__pg_columns__[n].slot_name)
             for n in self.__pg_column_order__
         )
-
-
-class _TableAlias:
-    """Lightweight typed alias proxy returned by `Table.alias('name')`."""
-
-    __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
-
-    def __init__(self, target: type[Table], alias_name: str) -> None:
-        self.__pg_alias__ = alias_name
-        self.__pg_alias_target__ = target
-        self._aliased_cols = {
-            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
-        }
-
-    @property
-    def __name__(self) -> str:
-        return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
-
-    @property
-    def __pg_columns__(self) -> dict[str, Col[Any]]:
-        return self._aliased_cols
-
-    def __getattr__(self, item: str) -> Any:
-        if item in self._aliased_cols:
-            return self._aliased_cols[item]
-        return getattr(self.__pg_alias_target__, item)
 
 
 class TypeTable(Table, abstract=True):
