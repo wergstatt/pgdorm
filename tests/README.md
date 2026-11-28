@@ -10,7 +10,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | [`tests/integration/`](./integration/) | `integration` | 25 | 74 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
 | [`tests/docs/`](./docs/) | `docs` | 1 | 2 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
 | [`tests/typing/`](./typing/) | `typing` | 1 | 2 | Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`) |
-| [`tests/architecture/`](./architecture/) | `architecture` | 1 | 2 | import-linter contracts, size & complexity ratchet, fresh architecture maps, and AST invariants |
+| [`tests/architecture/`](./architecture/) | `architecture` | 1 | 7 | import-linter contracts, size & complexity ratchet, fresh architecture maps, and AST invariants |
 | [`tests/test_support/`](./test_support/) | `—` | 2 | 6 | Root `conftest.py`, shared Elephant Dormitory re-exports, seed factories & 3-tier DB fixtures |
 
 ## Enforced Invariants
@@ -22,7 +22,9 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | Architecture diagrams and `tools/archmap/snapshot.json` match the live code | [`test_archmap.py`](./architecture/test_archmap.py) |
 | `_`-prefixed private modules, no import of an enclosing package facade, no `if TYPE_CHECKING:` | [`test_layers.py`](./architecture/test_layers.py) |
 | Tests import only public facades and form a strict tree (siblings, ancestors, or `tests.test_support`) | [`test_layers.py`](./architecture/test_layers.py) |
-| Zero mocking, zero raw SQL, frozen/kw-only/slotted dataclasses | [`test_layers.py`](./architecture/test_layers.py) |
+| Zero mocking, zero raw SQL, frozen/kw-only/slotted dataclasses, FFI arity & executor/CLI boundaries | [`test_invariants.py`](./architecture/test_invariants.py) |
+| Zero-`Any`/dead-stub `.pyi`, typing-boundary comments & facade `__all__` hygiene | [`test_typing_invariants.py`](./architecture/test_typing_invariants.py) |
+| Native PEP 649 (no `from __future__ import annotations`) & CI/hook typecheck parity | [`test_ci_parity.py`](./architecture/test_ci_parity.py) |
 
 ## Test Suite Inventory
 
@@ -90,11 +92,11 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
-<summary><strong><code>tests/architecture/</code></strong> — 1 scope · 2 modules</summary>
+<summary><strong><code>tests/architecture/</code></strong> — 1 scope · 7 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/architecture/`](./architecture/) | `test_archmap`, `test_layers` | — |
+| [`tests/architecture/`](./architecture/) | `_common`, `test_archmap`, `test_ci_parity`, `test_invariants`, `test_layers`, `test_readme`, `test_typing_invariants` | — |
 
 </details>
 
@@ -108,4 +110,4 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (103 test modules across 34 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (108 test modules across 34 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
