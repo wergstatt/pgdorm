@@ -59,6 +59,11 @@ def col_ref(name: str, *, table: str | None = None) -> Expr:
     return Expr(RustExpr.column(name, table), alias=name)
 
 
+def excluded(col: Col[Any]) -> Expr:
+    """Reference the proposed `EXCLUDED.<col>` row inside `ON CONFLICT DO UPDATE` (E3)."""
+    return Expr(RustExpr.excluded(col.name), pg_type=col.pg_type)
+
+
 def count(col: Col[Any] | Expr | None = None, *, distinct: bool = False) -> Expr:
     if col is None:
         return make_func_expr("COUNT", [Expr(RustExpr.star())], pg_type="int8")

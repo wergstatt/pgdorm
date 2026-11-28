@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, assert_never, cast, overload
 
-from pgdorm.query._agg import GroupBySpec, RowLockWait
+from pgdorm.query._agg import GroupBySpec, RowLockWait, excluded
 from pgdorm.query._joins import (
     CteSource,
     CteTarget,
@@ -317,12 +317,59 @@ class OnConflictDoNothing:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class OnConflictDoUpdate:
+    target: tuple[str, ...]
+    sets: tuple[tuple[str, Any], ...]
+    where: Expr | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class OnConflictDoSelect:
     target: tuple[str, ...]
     lock: LockMode | None = None
 
 
-type OnConflictSpec = OnConflictDoNothing | OnConflictDoSelect
+type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSelect
+
+
+def _build_on_conflict_do_update(
+    table: type[Table],
+    target: tuple[Col[Any], ...],
+    *,
+    update_cols: Sequence[Col[Any]] | None,
+    where: Expr | None,
+    sets: dict[str, Any],
+) -> OnConflictDoUpdate:
+    if not target:
+        raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
+    target_names = tuple(c.name for c in target)
+    merged: dict[str, Any] = {}
+    if update_cols is not None:
+        for c in update_cols:
+            if c.name not in table.__pg_columns__:
+                raise QueryBuildError(
+                    f"Unknown column {c.name!r} in update_cols for {table.__name__}"
+                )
+            merged[c.name] = excluded(c)
+    unknown = set(sets) - set(table.__pg_columns__)
+    if unknown:
+        raise QueryBuildError(
+            f"Unknown columns in on_conflict_do_update for {table.__name__}: {sorted(unknown)}"
+        )
+    for col_name, val in sets.items():
+        if val is not UNSET:
+            merged[col_name] = val
+    for col_name in merged:
+        if table.__pg_columns__[col_name].generated is not None:
+            raise QueryBuildError(
+                f"Cannot UPDATE generated column {col_name!r} in on_conflict_do_update"
+            )
+    if not merged:
+        raise QueryBuildError(
+            "on_conflict_do_update requires update_cols=... or at least one column assignment"
+        )
+    ordered = tuple((name, merged[name]) for name in table.__pg_column_order__ if name in merged)
+    return OnConflictDoUpdate(target=target_names, sets=ordered, where=where)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -340,6 +387,18 @@ class Insert[T: Table, RetT]:
 
     def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
         return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
+
+    def on_conflict_do_update(
+        self,
+        *target: Col[Any],
+        update_cols: Sequence[Col[Any]] | None = None,
+        where: Expr | None = None,
+        **sets: Any,
+    ) -> Insert[T, RetT]:
+        spec = _build_on_conflict_do_update(
+            self._table, target, update_cols=update_cols, where=where, sets=sets
+        )
+        return replace(self, _on_conflict=spec)
 
     def on_conflict_do_select(
         self,
@@ -369,9 +428,35 @@ class Insert[T: Table, RetT]:
 class InsertMany[T: Table, RetT]:
     _table: type[T]
     _instances: tuple[T, ...]
+    _on_conflict: OnConflictSpec | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
+
+    def on_conflict_do_nothing(self, *target: Col[Any]) -> InsertMany[T, RetT]:
+        return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
+
+    def on_conflict_do_update(
+        self,
+        *target: Col[Any],
+        update_cols: Sequence[Col[Any]] | None = None,
+        where: Expr | None = None,
+        **sets: Any,
+    ) -> InsertMany[T, RetT]:
+        spec = _build_on_conflict_do_update(
+            self._table, target, update_cols=update_cols, where=where, sets=sets
+        )
+        return replace(self, _on_conflict=spec)
+
+    def on_conflict_do_select(
+        self,
+        *target: Col[Any],
+        for_lock: LockMode | None = None,
+    ) -> InsertMany[T, RetT]:
+        return replace(
+            self,
+            _on_conflict=OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock),
+        )
 
     @overload
     def returning(self, target: type[T]) -> InsertMany[T, T]: ...

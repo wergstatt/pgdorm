@@ -707,3 +707,63 @@ def test_shape_hash_is_stable_across_processes() -> None:
     # M8 / O14: pre-resolved RustPgType on every Col unifies SQL/canonical/OID vocabularies
     rt = Parent.parent_id.rust_pg_type
     assert rt.sql == "BIGINT" and rt.canonical == "bigint" and rt.oid == 20
+
+
+def test_on_conflict_do_update_compile_and_guardrails() -> None:
+    class UpItem(pg.Table, name="unit_up_item"):
+        unit_up_item_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[str] = pg.col(unique=True)
+        label: pg.Col[str] = pg.col()
+        qty: pg.Col[int] = pg.col()
+        doubled: pg.Col[int] = pg.generated("qty * 2", mode="virtual")
+
+    q1 = pg.compile(
+        pg.insert(UpItem)
+        .values(UpItem(sku="A", label="Alpha", qty=5))
+        .on_conflict_do_update(
+            UpItem.sku,
+            update_cols=(UpItem.label,),
+            qty=pg.excluded(UpItem.qty),
+            where=UpItem.qty < 100,
+        )
+        .returning(UpItem)
+    )
+    assert 'ON CONFLICT ("sku") DO UPDATE SET\n' in q1.sql
+    assert '"label" = EXCLUDED."label"' in q1.sql
+    assert '"qty" = EXCLUDED."qty"' in q1.sql
+    assert 'WHERE "unit_up_item"."qty" < $' in q1.sql
+
+    # Single-column DO UPDATE + UNSET skip + InsertMany ON CONFLICT DO NOTHING / DO SELECT
+    q_single = pg.compile(
+        pg.insert(UpItem)
+        .values(UpItem(sku="A", label="Alpha", qty=5))
+        .on_conflict_do_update(UpItem.sku, label="Fixed", qty=pg.UNSET)
+    )
+    assert 'ON CONFLICT ("sku") DO UPDATE SET "label" = $4' in q_single.sql
+
+    q_many_dn = pg.compile(
+        pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_nothing(
+            UpItem.sku
+        )
+    )
+    assert 'ON CONFLICT ("sku") DO NOTHING' in q_many_dn.sql
+
+    q_many_ds = pg.compile(
+        pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_select(
+            UpItem.sku, for_lock="update"
+        )
+    )
+    assert 'ON CONFLICT ("sku") DO SELECT FOR UPDATE' in q_many_ds.sql
+    assert q_many_ds.requires_pg19
+
+    # Guardrails
+    with pytest.raises(pg.QueryBuildError, match="at least one conflict target"):
+        pg.insert(UpItem).on_conflict_do_update(label="x")
+    with pytest.raises(pg.QueryBuildError, match="Unknown column"):
+        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, update_cols=(Parent.name,))
+    with pytest.raises(pg.QueryBuildError, match="Unknown columns"):
+        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, bogus=1)
+    with pytest.raises(pg.QueryBuildError, match="generated column"):
+        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, doubled=1)
+    with pytest.raises(pg.QueryBuildError, match="at least one column assignment"):
+        pg.insert(UpItem).on_conflict_do_update(UpItem.sku, label=pg.UNSET)

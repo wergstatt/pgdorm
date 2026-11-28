@@ -45,6 +45,8 @@ class RustExpr:
     @staticmethod
     def column(name: str, table: str | None = None) -> RustExpr: ...
     @staticmethod
+    def excluded(name: str) -> RustExpr: ...
+    @staticmethod
     def param(value: Any, pg_type: RustPgType | str) -> RustExpr: ...
     @staticmethod
     def binary(left: RustExpr, op: str, right: RustExpr) -> RustExpr: ...
@@ -270,7 +272,7 @@ class RustCompiledQuery:
         values: list[Any],
         value_types: list[RustPgType | str],
         returning: Sequence[tuple[str, str]],
-        on_conflict: tuple[str, list[str], str | None] | None = None,
+        on_conflict: tuple[str, list[str], Any] | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -283,6 +285,7 @@ class RustCompiledQuery:
         returning: Sequence[tuple[str, str]],
         tag: str | None = None,
         column_defaults: list[tuple[list[bool], str | None] | None] | None = None,
+        on_conflict: tuple[str, list[str], Any] | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_update(
