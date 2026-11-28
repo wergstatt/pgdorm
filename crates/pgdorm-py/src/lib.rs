@@ -18,7 +18,6 @@ use crate::convert::{new_uuidv7, PyPgType};
 use crate::ddl::PyCompiledDdl;
 use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
-use crate::hydrate::TableHydrationPlan;
 use crate::listen::PyListener;
 use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
 use crate::query::{PyCompiledQuery, PyTraceRecorder};
@@ -61,7 +60,6 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTx>()?;
     m.add_class::<PyExpr>()?;
     m.add_class::<PyPgType>()?;
-    m.add_class::<TableHydrationPlan>()?;
     m.add_class::<PyCompiledDdl>()?;
     m.add_class::<PyCompiledQuery>()?;
     m.add_class::<PyTraceRecorder>()?;

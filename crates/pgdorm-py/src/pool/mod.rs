@@ -7,7 +7,7 @@ pub use tx::{PyRowStream, PyTx};
 use std::sync::Arc;
 use std::time::Duration;
 
-use pgdorm_compiler::{compile_create_table, CompiledQuery};
+use pgdorm_compiler::CompiledQuery;
 use pgdorm_wire::{
     query_result_to_record_batch, AfterConnectHook, FlushHooks, IsolationLevel, PasswordProvider,
     PgConfig, PgConn, PgPool, PoolMode, TelemetrySink, TxOptions, WireError,
@@ -24,7 +24,6 @@ use crate::errors::wire_err_to_py;
 use crate::hydrate::{hydrate_pipeline_results, hydrate_query_result};
 use crate::listen::PyListener;
 use crate::query::{flush_event_to_py, PyCompiledQuery, PyTraceRecorder};
-use crate::schema::parse_table_def;
 
 fn parse_opt_duration(name: &str, secs: Option<f64>) -> PyResult<Option<Duration>> {
     match secs {
@@ -302,24 +301,6 @@ impl PyPool {
         d.set_item("errors_total", s.errors_total)?;
         d.set_item("acquire_wait_us_total", s.acquire_wait_us_total)?;
         Ok(d.into_any().unbind())
-    }
-
-    #[pyo3(signature = (table_spec, schema_override=None))]
-    fn create_table<'py>(
-        &self,
-        py: Python<'py>,
-        table_spec: &Bound<'py, PyAny>,
-        schema_override: Option<String>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let table = parse_table_def(table_spec)?;
-        let stmts = compile_create_table(&table, schema_override.as_deref());
-        let pool = self.inner.clone();
-        pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            for sql in &stmts {
-                pool.execute_simple(sql).await.map_err(wire_err_to_py)?;
-            }
-            Ok(stmts)
-        })
     }
 
     fn execute_ddl<'py>(&self, py: Python<'py>, ddl: PyCompiledDdl) -> PyResult<Bound<'py, PyAny>> {
