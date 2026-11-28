@@ -1,6 +1,6 @@
 //! Schema IR: tables, columns, foreign keys, and smart `auto_index_fk` resolution.
 
-use crate::ident::clamp_pg_ident;
+use crate::ident::{clamp_pg_ident, quote_ident};
 use crate::types::PgType;
 
 /// Referential action for `ON DELETE` / `ON UPDATE` (including PG 15 `SET NULL (col, ...)`).
@@ -23,10 +23,7 @@ impl ReferentialAction {
             ReferentialAction::SetDefault => "SET DEFAULT".to_string(),
             ReferentialAction::SetNull(cols) if cols.is_empty() => "SET NULL".to_string(),
             ReferentialAction::SetNull(cols) => {
-                let quoted: Vec<String> = cols
-                    .iter()
-                    .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
-                    .collect();
+                let quoted: Vec<String> = cols.iter().map(|c| quote_ident(c)).collect();
                 format!("SET NULL ({})", quoted.join(", "))
             }
         }
@@ -222,7 +219,7 @@ impl TableDef {
                 self.columns
                     .iter()
                     .find(|c| c.name == fk.columns[0] && c.nullable)
-                    .map(|c| format!("\"{}\" IS NOT NULL", c.name))
+                    .map(|c| format!("{} IS NOT NULL", quote_ident(&c.name)))
             } else {
                 None
             };

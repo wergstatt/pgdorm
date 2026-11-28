@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use pgdorm_ir::quote_ident;
 use postgres_protocol::message::backend::Message;
 use tokio::time::timeout;
 
@@ -31,19 +32,19 @@ impl PgListener {
         }
         let mut conn = PgConn::connect(config).await?;
         for ch in channels {
-            let quoted = quote_channel_ident(ch);
+            let quoted = quote_ident(ch);
             conn.execute_simple(&format!("LISTEN {quoted}")).await?;
         }
         Ok(Self { conn })
     }
 
     pub async fn listen(&mut self, channel: &str) -> Result<(), WireError> {
-        let quoted = quote_channel_ident(channel);
+        let quoted = quote_ident(channel);
         self.conn.execute_simple(&format!("LISTEN {quoted}")).await
     }
 
     pub async fn unlisten(&mut self, channel: &str) -> Result<(), WireError> {
-        let quoted = quote_channel_ident(channel);
+        let quoted = quote_ident(channel);
         self.conn
             .execute_simple(&format!("UNLISTEN {quoted}"))
             .await
@@ -88,8 +89,4 @@ impl PgListener {
             }
         }
     }
-}
-
-fn quote_channel_ident(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
 }
