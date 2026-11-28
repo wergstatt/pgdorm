@@ -20,6 +20,7 @@ use crate::expr::PyExpr;
 use crate::schema::parse_table_def;
 
 type PyMergeClause = (bool, String, Vec<(String, String)>);
+type PyColDefault = Option<(Vec<bool>, Option<String>)>;
 type PyOrderBySpec = (Option<String>, String, bool, bool);
 type PyJoinSpec = (
     String,
@@ -331,7 +332,8 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, columns, column_types, column_arrays, returning, tag=None))]
+    #[pyo3(signature = (schema, table, columns, column_types, column_arrays, returning, tag=None, column_defaults=None))]
+    #[allow(clippy::too_many_arguments)]
     fn compile_insert_many(
         schema: Option<String>,
         table: String,
@@ -340,6 +342,7 @@ impl PyCompiledQuery {
         column_arrays: &Bound<'_, PyList>,
         returning: Vec<(String, String)>,
         tag: Option<String>,
+        column_defaults: Option<Vec<PyColDefault>>,
     ) -> PyResult<Self> {
         if columns.len() != column_types.len() || columns.len() != column_arrays.len() {
             return Err(PyValueError::new_err(
@@ -365,6 +368,7 @@ impl PyCompiledQuery {
                 columns,
                 column_types: parsed_types,
                 column_arrays: parsed_arrays,
+                column_defaults: column_defaults.unwrap_or_default(),
                 returning: parse_returning_items(returning)?,
                 tag,
             }),

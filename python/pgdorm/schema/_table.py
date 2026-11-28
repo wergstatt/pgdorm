@@ -103,7 +103,8 @@ class TableMeta(type):
     field_specifiers=(col, pk, fk, generated, discriminator),
 )
 class Table(metaclass=TableMeta):
-    __slots__ = ()
+    __slots__ = ("_pg_omitted_mask",)
+    _pg_omitted_mask: int
     __pg_schema__: ClassVar[str | None] = None
     __pg_table__: ClassVar[str] = ""
     __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
@@ -412,9 +413,10 @@ class Table(metaclass=TableMeta):
         fv = fixed_variant(cls.__pg_inheritance__)
         if fv is not None and fv[0] not in kwargs:
             kwargs[fv[0]] = fv[1]
-        for name in self.__pg_column_order__:
+        omitted_mask = 0
+        for idx, name in enumerate(self.__pg_column_order__):
             c = self.__pg_columns__[name]
-            if name in kwargs:
+            if name in kwargs and kwargs[name] is not _UNSET:
                 if c.generated is not None:
                     raise ValueError(f"Cannot manually assign generated column {name!r}")
                 object.__setattr__(self, c.slot_name, kwargs[name])
@@ -429,8 +431,10 @@ class Table(metaclass=TableMeta):
                 or c.server_managed
             ):
                 object.__setattr__(self, c.slot_name, None)
+                omitted_mask |= 1 << idx
             else:
                 raise TypeError(f"{cls.__name__}() missing required argument: {name!r}")
+        object.__setattr__(self, "_pg_omitted_mask", omitted_mask)
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:

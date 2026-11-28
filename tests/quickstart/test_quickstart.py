@@ -292,10 +292,6 @@ async def test_auto_fk_index_is_used_by_pg_planner(
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="F8: insert_many binds NULL instead of DEFAULT for rows omitting a defaulted column",
-)
 async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(
     pg_db: TestDB,
 ) -> None:
@@ -303,13 +299,31 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
         quickstart_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         title: pg.Col[str] = pg.col()
         created_at: pg.Col[datetime] = pg.col(default=pg.now())
+        updated_at: pg.Col[datetime | None] = pg.col(default=pg.now())
 
     await pg_db.create_all(Event)
     explicit = datetime(2020, 1, 1, tzinfo=UTC)
+    unset_kw: dict[str, Any] = {"title": "c", "created_at": pg.UNSET, "updated_at": explicit}
     rows = await pg_db.all(
-        pg.insert_many(Event, [Event(title="a"), Event(title="b", created_at=explicit)]).returning(
-            Event
-        )
+        pg.insert_many(
+            Event,
+            [
+                Event(title="a"),
+                Event(title="b", created_at=explicit, updated_at=None),
+                Event(**unset_kw),
+            ],
+        ).returning(Event)
     )
-    assert rows[0].created_at is not None
-    assert rows[1].created_at == explicit
+    assert rows[0].created_at is not None and rows[0].updated_at is not None
+    assert rows[1].created_at == explicit and rows[1].updated_at is None
+    assert rows[2].created_at is not None and rows[2].updated_at == explicit
+
+    # Mixed explicit vs omitted identity falls back cleanly to VALUES with literal DEFAULT
+    id_rows = await pg_db.all(
+        pg.insert_many(
+            Event,
+            [Event(title="auto-id"), Event(quickstart_event_id=999, title="explicit-id")],
+        ).returning(Event)
+    )
+    assert id_rows[0].quickstart_event_id > 0
+    assert id_rows[1].quickstart_event_id == 999

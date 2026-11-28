@@ -387,6 +387,9 @@ pub struct InsertManyStmt {
     pub column_types: Vec<PgType>,
     /// Columnar arrays: `column_arrays[col_idx][row_idx]`.
     pub column_arrays: Vec<Vec<Value>>,
+    /// Optional per-column mixed-default info: `Some((provided_per_row, default_sql_expr))`.
+    /// When empty, every cell is explicitly provided.
+    pub column_defaults: Vec<Option<(Vec<bool>, Option<String>)>>,
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }

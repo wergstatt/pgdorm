@@ -575,17 +575,17 @@ class _CtiAnimal(pg.Table, name="unit_cti_animal"):
     name: pg.Col[str] = pg.col()
 
 
-class _CtiDog(_CtiAnimal, joined=True):
+class _CtiDog(_CtiAnimal, joined=True, name="unit_cti_dog"):
     nickname: pg.Col[str | None] = pg.col()
     good_boy: pg.Col[bool] = pg.col(default=True)
+    tags: pg.Col[list[str]] = pg.col(default_factory=list)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F17: insert_subtype rejects omitted nullable and Python-defaulted columns"
-)
 def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
     compiled = pg.compile(pg.insert_subtype(_CtiDog, unit_cti_animal_id=1))
-    assert compiled.sql.startswith('INSERT INTO "_cti_dog"')
+    assert compiled.sql.startswith('INSERT INTO "unit_cti_dog"')
+    assert '"good_boy"' in compiled.sql and '"tags"' in compiled.sql
+    assert '"nickname"' not in compiled.sql
 
 
 def test_func_name_cannot_smuggle_raw_sql() -> None:
