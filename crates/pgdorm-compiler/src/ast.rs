@@ -360,12 +360,16 @@ pub struct SelectStmt {
     pub tag: Option<String>,
 }
 
-/// Value bound in an `INSERT` column: either a binary bind parameter or a raw server SQL expression
-/// such as `currval(pg_get_serial_sequence(...))` for 1-RTT pipelined parent->child inserts.
+/// Value bound in an `INSERT` column: either a binary bind parameter or a typed `currval(...)`
+/// reference for 1-RTT pipelined parent->child inserts.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InsertValue {
     Param(Value, PgType),
-    SqlExpr(String),
+    Currval {
+        schema: Option<String>,
+        table: String,
+        column: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]

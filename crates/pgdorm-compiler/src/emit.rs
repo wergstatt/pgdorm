@@ -214,18 +214,41 @@ fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
     }
 }
 
-pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
+pub(crate) fn write_select(w: &mut SqlWriter, stmt: &SelectStmt) {
     if let Some(qualify_expr) = &stmt.qualify {
         w.push_str("SELECT *\nFROM (\n");
-        write_select_body(&mut w, stmt, false);
+        write_select_body(w, stmt, false);
         w.push_str("\n) AS \"_q\"\nWHERE ");
         w.write_expr(qualify_expr, 0, false);
-        write_select_tail(&mut w, stmt, false);
+        write_select_tail(w, stmt, false);
     } else {
-        write_select_body(&mut w, stmt, true);
+        write_select_body(w, stmt, true);
     }
+}
+
+pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_select(&mut w, stmt);
     w.finish()
+}
+
+pub(crate) fn write_insert_value(w: &mut SqlWriter, item: &InsertValue) {
+    match item {
+        InsertValue::Param(val, ty) => w.push_param(val.clone(), ty.clone()),
+        InsertValue::Currval {
+            schema,
+            table,
+            column,
+        } => {
+            let rel = qualify_table(schema.as_deref(), table).replace('\'', "''");
+            let col = column.replace('\'', "''");
+            w.push_str("currval(pg_get_serial_sequence('");
+            w.push_str(&rel);
+            w.push_str("', '");
+            w.push_str(&col);
+            w.push_str("'))");
+        }
+    }
 }
 
 pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
@@ -247,10 +270,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
             if i > 0 {
                 w.push_str(", ");
             }
-            match item {
-                InsertValue::Param(val, ty) => w.push_param(val.clone(), ty.clone()),
-                InsertValue::SqlExpr(sql) => w.push_str(sql),
-            }
+            write_insert_value(&mut w, item);
         }
         w.push_str(")");
     }

@@ -15,7 +15,7 @@ pub(crate) fn quote_ident(ident: &str) -> String {
     out
 }
 
-pub(crate) fn qualify_table(schema: Option<&str>, table: &str) -> String {
+pub fn qualify_table(schema: Option<&str>, table: &str) -> String {
     match schema {
         Some(s) => format!("{}.{}", quote_ident(s), quote_ident(table)),
         None => quote_ident(table),

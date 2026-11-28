@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, overload
 
-from pgdorm._pgdorm import RustExpr, new_uuidv7
+from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
 from pgdorm.schema._expr import Expr, OrderSpec
 from pgdorm.schema._types import (
     _UNSET,
@@ -38,6 +38,7 @@ class Col[T]:
         "pg_type",
         "primary_key",
         "py_type",
+        "rust_pg_type",
         "server_managed",
         "slot_name",
         "unique",
@@ -61,6 +62,7 @@ class Col[T]:
         self.name = name
         self.slot_name = f"_col_{name}"
         self.pg_type = pg_type
+        self.rust_pg_type = RustPgType.parse(pg_type)
         self.nullable = nullable
         self.owner = owner
         self.alias = alias
@@ -214,7 +216,7 @@ class Col[T]:
         return Expr(RustExpr.is_not_null(self._rust_col()))
 
     def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
-        return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.pg_type))
+        return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.rust_pg_type))
 
     def like(self, pattern: str) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "LIKE", RustExpr.param(pattern, "text")))
@@ -250,7 +252,7 @@ def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
         return RustExpr.column(other.name, other.qualifier)
     if isinstance(other, Expr):
         return other._rust
-    return RustExpr.param(other, col.pg_type)
+    return RustExpr.param(other, col.rust_pg_type)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

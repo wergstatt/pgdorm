@@ -5,6 +5,7 @@ from uuid import UUID
 def engine_version() -> str: ...
 def min_postgres_version() -> int: ...
 def clamp_pg_ident(name: str) -> str: ...
+def qualify_table(schema: str | None, table: str) -> str: ...
 def render_svg_erd(table_specs: Sequence[Any]) -> str: ...
 def new_uuidv7() -> UUID: ...
 
@@ -28,15 +29,27 @@ class CheckViolationError(IntegrityError): ...
 class ExclusionViolationError(IntegrityError): ...
 class RetryablePgError(PostgresError): ...
 
+class RustPgType:
+    @staticmethod
+    def parse(spec: str) -> RustPgType: ...
+    @property
+    def sql(self) -> str: ...
+    @property
+    def canonical(self) -> str: ...
+    @property
+    def oid(self) -> int: ...
+
+class RustHydrationPlan: ...
+
 class RustExpr:
     @staticmethod
     def column(name: str, table: str | None = None) -> RustExpr: ...
     @staticmethod
-    def param(value: Any, pg_type: str) -> RustExpr: ...
+    def param(value: Any, pg_type: RustPgType | str) -> RustExpr: ...
     @staticmethod
     def binary(left: RustExpr, op: str, right: RustExpr) -> RustExpr: ...
     @staticmethod
-    def eq_any(expr: RustExpr, values: list[Any], elem_type: str) -> RustExpr: ...
+    def eq_any(expr: RustExpr, values: list[Any], elem_type: RustPgType | str) -> RustExpr: ...
     @staticmethod
     def is_null(inner: RustExpr) -> RustExpr: ...
     @staticmethod
@@ -48,7 +61,7 @@ class RustExpr:
     @staticmethod
     def tuple_(items: list[RustExpr]) -> RustExpr: ...
     @staticmethod
-    def cast(inner: RustExpr, pg_type: str) -> RustExpr: ...
+    def cast(inner: RustExpr, pg_type: RustPgType | str) -> RustExpr: ...
     @staticmethod
     def func(
         name: str,
@@ -255,7 +268,7 @@ class RustCompiledQuery:
         table: str,
         columns: list[str],
         values: list[Any],
-        value_types: list[str],
+        value_types: list[RustPgType | str],
         returning: Sequence[tuple[str, str]],
         on_conflict: tuple[str, list[str], str | None] | None = None,
         tag: str | None = None,
@@ -265,7 +278,7 @@ class RustCompiledQuery:
         schema: str | None,
         table: str,
         columns: list[str],
-        column_types: list[str],
+        column_types: list[RustPgType | str],
         column_arrays: list[list[Any]],
         returning: Sequence[tuple[str, str]],
         tag: str | None = None,
@@ -277,7 +290,7 @@ class RustCompiledQuery:
         table: str,
         set_columns: list[str],
         set_values: list[Any],
-        set_types: list[str],
+        set_types: list[RustPgType | str],
         filter: RustExpr | None = None,
         returning: Sequence[tuple[str, str]] | None = None,
         tag: str | None = None,
@@ -291,19 +304,11 @@ class RustCompiledQuery:
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
-    def compile_raw(
-        sql: str,
-        values: list[Any],
-        value_types: list[str],
-        cache_prepared: bool = True,
-        temp_init_key: str | None = None,
-    ) -> RustCompiledQuery: ...
-    @staticmethod
     def compile_type_table_seed(
         schema: str | None,
         table: str,
         pk_column: str,
-        pk_pg_type: str,
+        pk_pg_type: RustPgType | str,
         seeds: list[tuple[Any, str]],
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -356,6 +361,58 @@ class RustCompiledQuery:
             ]
         ],
         main: RustCompiledQuery,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_lateral_jsonb(
+        parent_schema: str | None,
+        parent_table: str,
+        parent_cols: list[str],
+        parent_key: str,
+        child_schema: str | None,
+        child_table: str,
+        child_fk: str,
+        json_fields: list[tuple[str, str]],
+        alias: str,
+        child_order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        parent_filter: RustExpr | None = None,
+        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        limit: int | None = None,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_cti_insert(
+        root_schema: str | None,
+        root_table: str,
+        root_cols: list[str],
+        root_values: list[Any],
+        root_types: list[RustPgType | str],
+        root_returning_cols: list[str],
+        steps: list[
+            tuple[
+                str | None,
+                str,
+                str,
+                str | None,
+                list[tuple[str, Any, RustPgType | str]],
+                list[str],
+            ]
+        ],
+        returning: list[tuple[str, str]],
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
+    def compile_insert_subtype(
+        schema: str | None,
+        table: str,
+        pk_name: str,
+        columns: list[str],
+        values: list[Any],
+        value_types: list[RustPgType | str],
+        sub_returning_cols: list[str],
+        ancestors: list[tuple[str | None, str]],
+        hydrate_table: bool,
+        returning: list[tuple[str, str]],
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod

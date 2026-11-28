@@ -685,15 +685,19 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
         hits
     )
 
-    migrate_hits: list[str] = []
-    for p in sorted((PKG_ROOT / "migrate").rglob("*.py")):
+    assert not hasattr(rust_mod.RustCompiledQuery, "compile_raw"), (
+        "RustCompiledQuery must not expose compile_raw to Python (M1)"
+    )
+
+    raw_compile_hits: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         for node in ast.walk(tree):
             if isinstance(node, ast.Attribute) and node.attr == "compile_raw":
-                migrate_hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} (.compile_raw)")
-    assert not migrate_hits, (
-        "python/pgdorm/migrate/ must use typed ORM queries (no compile_raw):\n  "
-        + "\n  ".join(migrate_hits)
+                raw_compile_hits.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno} (.compile_raw)")
+    assert not raw_compile_hits, (
+        "python/pgdorm/ must use typed Rust ASTs (zero compile_raw anywhere):\n  "
+        + "\n  ".join(raw_compile_hits)
     )
 
     # Verify sealed FFI: `RustCompiledDdl` cannot be constructed directly from a raw string!

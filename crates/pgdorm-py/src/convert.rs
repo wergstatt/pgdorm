@@ -63,6 +63,51 @@ pub fn new_uuidv7(py: Python<'_>) -> PyResult<Py<PyAny>> {
     Ok(obj.unbind())
 }
 
+/// Frozen PyO3 PostgreSQL type handle resolved once per `Col` (M8 / O11 / O14).
+#[pyclass(name = "RustPgType", frozen, eq, hash, from_py_object)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PyPgType {
+    pub inner: PgType,
+}
+
+#[pymethods]
+impl PyPgType {
+    #[staticmethod]
+    fn parse(spec: &str) -> PyResult<Self> {
+        Ok(Self {
+            inner: parse_pg_type(spec)?,
+        })
+    }
+
+    #[getter]
+    fn sql(&self) -> String {
+        self.inner.sql_name()
+    }
+
+    #[getter]
+    fn canonical(&self) -> String {
+        self.inner.sql_name().to_lowercase()
+    }
+
+    #[getter]
+    fn oid(&self) -> u32 {
+        self.inner.pg_oid()
+    }
+
+    fn __repr__(&self) -> String {
+        format!("RustPgType({:?})", self.inner.sql_name())
+    }
+}
+
+/// Extract a `PgType` from either a pre-resolved `RustPgType` (zero parse) or a `str` spec.
+pub fn extract_pg_type(obj: &Bound<'_, PyAny>) -> PyResult<PgType> {
+    if let Ok(r) = obj.extract::<PyRef<'_, PyPgType>>() {
+        return Ok(r.inner.clone());
+    }
+    let s: &str = obj.extract()?;
+    parse_pg_type(s)
+}
+
 /// Parse a canonical type descriptor string passed from Python's table registration.
 pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
     if let Some(inner) = spec.strip_suffix("[]") {
