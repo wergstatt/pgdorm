@@ -46,7 +46,7 @@ class _SnapshotExtensionProto(Protocol):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PgContainerInfo:
-    """Connection metadata for a running PostgreSQL (optionally via PgBouncer) test container."""
+    """Connection metadata for a running PostgreSQL test container or external `--dsn`."""
 
     major_version: int
     host: str
@@ -55,14 +55,24 @@ class PgContainerInfo:
     password: str
     database: str
     pgbouncer: bool = False
+    dsn_override: str | None = None
+    pool_mode_override: PoolMode | None = None
 
     @property
     def dsn(self) -> str:
+        if self.dsn_override is not None:
+            return self.dsn_override
         return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
 
     @property
     def pool_mode(self) -> PoolMode:
+        if self.pool_mode_override is not None:
+            return self.pool_mode_override
         return "transaction" if self.pgbouncer else "direct"
+
+    @property
+    def is_external(self) -> bool:
+        return self.dsn_override is not None
 
 
 class TestDB(Pool):

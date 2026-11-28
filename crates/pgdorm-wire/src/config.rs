@@ -1,5 +1,9 @@
 //! PostgreSQL DSN parser (`postgresql://user:pass@host1:port1,host2:port2/db[?params]`).
 
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::error::WireError;
@@ -7,14 +11,21 @@ use crate::error::WireError;
 /// Default connection-pool acquire timeout (prevents silent deadlocks on nested checkout).
 pub const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Default per-host TCP + TLS connect timeout (prevents 60–120s blackhole stalls on cloud failover).
+pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Dynamic async password/token factory invoked on each new connection (e.g. cloud IAM tokens).
+pub type PasswordProvider =
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<String, WireError>> + Send>> + Send + Sync>;
+
 /// Connection pooling mode governing session-state assumptions (e.g. direct PG vs PgBouncer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PoolMode {
     /// Direct PostgreSQL or session-level pooling (startup `options` & `ON COMMIT DELETE ROWS` allowed).
     #[default]
     Direct,
-    /// Transaction-level pooler (e.g. PgBouncer `pool_mode = transaction`): omits startup `options`
-    /// and disallows cross-transaction temp-table caching.
+    /// Transaction-level pooler (e.g. PgBouncer `pool_mode = transaction`): omits auto-injected
+    /// `search_path` startup `options` and disallows cross-transaction temp-table caching.
     Transaction,
 }
 
@@ -27,16 +38,25 @@ impl PoolMode {
     }
 }
 
-/// PostgreSQL `sslmode` parameter (matches libpq semantics).
+/// PostgreSQL `sslmode` parameter (matches libpq semantics; defaults to `prefer`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SslMode {
-    #[default]
     Disable,
     Allow,
+    #[default]
     Prefer,
     Require,
     VerifyCa,
     VerifyFull,
+}
+
+/// PostgreSQL `sslrootcert` trust source (bundled WebPKI roots, OS `system` store, or PEM file).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SslRootCert {
+    #[default]
+    WebPki,
+    System,
+    File(String),
 }
 
 /// PostgreSQL 17/18 `sslnegotiation` parameter (`postgres` SSLRequest vs `direct` ALPN TLS).
@@ -45,6 +65,15 @@ pub enum SslNegotiation {
     #[default]
     Postgres,
     Direct,
+}
+
+/// PostgreSQL `channel_binding` parameter for `SCRAM-SHA-256-PLUS` (`tls-server-end-point`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChannelBindingMode {
+    Disable,
+    #[default]
+    Prefer,
+    Require,
 }
 
 /// Multi-host session attribute selector (`target_session_attrs`).
@@ -64,24 +93,59 @@ pub enum PgHost {
     Unix { dir: String, port: u16 },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct PgConfig {
     pub hosts: Vec<PgHost>,
     pub user: String,
     pub password: String,
+    pub password_provider: Option<PasswordProvider>,
     pub database: String,
     pub search_path: Option<String>,
+    pub options: Option<String>,
     pub application_name: Option<String>,
     pub sslmode: SslMode,
-    pub sslrootcert: Option<String>,
+    pub sslrootcert: SslRootCert,
+    pub sslcert: Option<String>,
+    pub sslkey: Option<String>,
     pub sslnegotiation: SslNegotiation,
+    pub channel_binding: ChannelBindingMode,
     pub target_session_attrs: TargetSessionAttrs,
     pub pool_mode: PoolMode,
     pub prepared_statements: bool,
+    pub connect_timeout: Option<Duration>,
     pub acquire_timeout: Option<Duration>,
     pub max_lifetime: Option<Duration>,
     pub idle_timeout: Option<Duration>,
     pub test_before_acquire: bool,
+}
+
+impl fmt::Debug for PgConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PgConfig")
+            .field("hosts", &self.hosts)
+            .field("user", &self.user)
+            .field("password", &"<redacted>")
+            .field("password_provider", &self.password_provider.is_some())
+            .field("database", &self.database)
+            .field("search_path", &self.search_path)
+            .field("options", &self.options)
+            .field("application_name", &self.application_name)
+            .field("sslmode", &self.sslmode)
+            .field("sslrootcert", &self.sslrootcert)
+            .field("sslcert", &self.sslcert)
+            .field("sslkey", &self.sslkey.as_ref().map(|_| "<redacted>"))
+            .field("sslnegotiation", &self.sslnegotiation)
+            .field("channel_binding", &self.channel_binding)
+            .field("target_session_attrs", &self.target_session_attrs)
+            .field("pool_mode", &self.pool_mode)
+            .field("prepared_statements", &self.prepared_statements)
+            .field("connect_timeout", &self.connect_timeout)
+            .field("acquire_timeout", &self.acquire_timeout)
+            .field("max_lifetime", &self.max_lifetime)
+            .field("idle_timeout", &self.idle_timeout)
+            .field("test_before_acquire", &self.test_before_acquire)
+            .finish()
+    }
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -160,24 +224,40 @@ fn parse_single_host_port(host_port: &str, default_port: u16) -> Result<PgHost, 
 
 struct ParsedQueryParams {
     sslmode: SslMode,
-    sslrootcert: Option<String>,
+    sslrootcert: SslRootCert,
+    sslcert: Option<String>,
+    sslkey: Option<String>,
     sslnegotiation: SslNegotiation,
+    channel_binding: ChannelBindingMode,
     target_session_attrs: TargetSessionAttrs,
     application_name: Option<String>,
+    options: Option<String>,
+    connect_timeout: Option<Duration>,
     host_override: Option<String>,
     port_override: Option<u16>,
 }
 
+impl Default for ParsedQueryParams {
+    fn default() -> Self {
+        Self {
+            sslmode: SslMode::Prefer,
+            sslrootcert: SslRootCert::WebPki,
+            sslcert: None,
+            sslkey: None,
+            sslnegotiation: SslNegotiation::Postgres,
+            channel_binding: ChannelBindingMode::Prefer,
+            target_session_attrs: TargetSessionAttrs::Any,
+            application_name: None,
+            options: None,
+            connect_timeout: Some(DEFAULT_CONNECT_TIMEOUT),
+            host_override: None,
+            port_override: None,
+        }
+    }
+}
+
 fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
-    let mut parsed = ParsedQueryParams {
-        sslmode: SslMode::Disable,
-        sslrootcert: None,
-        sslnegotiation: SslNegotiation::Postgres,
-        target_session_attrs: TargetSessionAttrs::Any,
-        application_name: None,
-        host_override: None,
-        port_override: None,
-    };
+    let mut parsed = ParsedQueryParams::default();
     for pair in query.split('&') {
         if pair.is_empty() {
             continue;
@@ -206,10 +286,30 @@ fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
             "sslrootcert" => {
                 if val.is_empty() {
                     return Err(WireError::InvalidDsn(
-                        "sslrootcert must be a non-empty file path".into(),
+                        "sslrootcert must be 'system' or a non-empty file path".into(),
                     ));
                 }
-                parsed.sslrootcert = Some(val);
+                parsed.sslrootcert = if val == "system" {
+                    SslRootCert::System
+                } else {
+                    SslRootCert::File(val)
+                };
+            }
+            "sslcert" => {
+                if val.is_empty() {
+                    return Err(WireError::InvalidDsn(
+                        "sslcert must be a non-empty file path".into(),
+                    ));
+                }
+                parsed.sslcert = Some(val);
+            }
+            "sslkey" => {
+                if val.is_empty() {
+                    return Err(WireError::InvalidDsn(
+                        "sslkey must be a non-empty file path".into(),
+                    ));
+                }
+                parsed.sslkey = Some(val);
             }
             "sslnegotiation" => {
                 parsed.sslnegotiation = match val.as_str() {
@@ -218,6 +318,18 @@ fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
                     _ => {
                         return Err(WireError::InvalidDsn(format!(
                             "unknown sslnegotiation value: {val:?} (expected 'postgres' or 'direct')"
+                        )));
+                    }
+                };
+            }
+            "channel_binding" => {
+                parsed.channel_binding = match val.as_str() {
+                    "disable" => ChannelBindingMode::Disable,
+                    "prefer" => ChannelBindingMode::Prefer,
+                    "require" => ChannelBindingMode::Require,
+                    _ => {
+                        return Err(WireError::InvalidDsn(format!(
+                            "unknown channel_binding value: {val:?} (expected 'disable', 'prefer', or 'require')"
                         )));
                     }
                 };
@@ -237,6 +349,23 @@ fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
             }
             "application_name" => {
                 parsed.application_name = Some(val);
+            }
+            "options" => {
+                if !val.is_empty() {
+                    parsed.options = Some(val);
+                }
+            }
+            "connect_timeout" => {
+                let secs = val.parse::<u64>().map_err(|_| {
+                    WireError::InvalidDsn(format!(
+                        "invalid connect_timeout value: {val:?} (expected non-negative integer seconds)"
+                    ))
+                })?;
+                parsed.connect_timeout = if secs == 0 {
+                    None
+                } else {
+                    Some(Duration::from_secs(secs))
+                };
             }
             "host" => {
                 if val.is_empty() {
@@ -266,6 +395,17 @@ fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
             "sslnegotiation=direct requires sslmode=prefer|require|verify-ca|verify-full".into(),
         ));
     }
+    if parsed.channel_binding == ChannelBindingMode::Require && parsed.sslmode == SslMode::Disable {
+        return Err(WireError::InvalidDsn(
+            "channel_binding=require requires TLS (cannot be combined with sslmode=disable)".into(),
+        ));
+    }
+    if parsed.sslcert.is_some() != parsed.sslkey.is_some() {
+        return Err(WireError::InvalidDsn(
+            "sslcert and sslkey must both be specified together for mTLS client authentication"
+                .into(),
+        ));
+    }
     Ok(parsed)
 }
 
@@ -287,15 +427,7 @@ impl PgConfig {
         };
         let qp = match query_opt {
             Some(q) => parse_query_params(q)?,
-            None => ParsedQueryParams {
-                sslmode: SslMode::Disable,
-                sslrootcert: None,
-                sslnegotiation: SslNegotiation::Postgres,
-                target_session_attrs: TargetSessionAttrs::Any,
-                application_name: None,
-                host_override: None,
-                port_override: None,
-            },
+            None => ParsedQueryParams::default(),
         };
         let database = percent_decode(db_raw.trim())?;
         if database.is_empty() {
@@ -335,20 +467,36 @@ impl PgConfig {
             hosts,
             user,
             password,
+            password_provider: None,
             database,
             search_path,
+            options: qp.options,
             application_name: qp.application_name,
             sslmode: qp.sslmode,
             sslrootcert: qp.sslrootcert,
+            sslcert: qp.sslcert,
+            sslkey: qp.sslkey,
             sslnegotiation: qp.sslnegotiation,
+            channel_binding: qp.channel_binding,
             target_session_attrs: qp.target_session_attrs,
             pool_mode: PoolMode::Direct,
             prepared_statements: true,
+            connect_timeout: qp.connect_timeout,
             acquire_timeout: Some(DEFAULT_ACQUIRE_TIMEOUT),
             max_lifetime: None,
             idle_timeout: None,
             test_before_acquire: false,
         })
+    }
+
+    pub fn with_password(mut self, password: String) -> Self {
+        self.password = password;
+        self
+    }
+
+    pub fn with_password_provider(mut self, provider: Option<PasswordProvider>) -> Self {
+        self.password_provider = provider;
+        self
     }
 
     pub const fn with_pool_mode(mut self, pool_mode: PoolMode) -> Self {
@@ -358,6 +506,11 @@ impl PgConfig {
 
     pub const fn with_prepared_statements(mut self, enabled: bool) -> Self {
         self.prepared_statements = enabled;
+        self
+    }
+
+    pub const fn with_connect_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.connect_timeout = timeout;
         self
     }
 
@@ -398,10 +551,15 @@ impl PgConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::{PgConfig, PgHost, SslMode, SslNegotiation, TargetSessionAttrs};
+    use std::time::Duration;
+
+    use super::{
+        ChannelBindingMode, PgConfig, PgHost, SslMode, SslNegotiation, SslRootCert,
+        TargetSessionAttrs, DEFAULT_CONNECT_TIMEOUT,
+    };
 
     #[test]
-    fn percent_encoded_credentials_are_decoded() {
+    fn percent_encoded_credentials_and_defaults() {
         let cfg = PgConfig::from_dsn(
             "postgresql://app%2Duser:p%40ss%3Aword@db.internal:5432/app%5Fdb",
             None,
@@ -410,13 +568,50 @@ mod tests {
         assert_eq!(cfg.user, "app-user");
         assert_eq!(cfg.password, "p@ss:word");
         assert_eq!(cfg.database, "app_db");
+        assert_eq!(cfg.sslmode, SslMode::Prefer);
+        assert_eq!(cfg.sslrootcert, SslRootCert::WebPki);
+        assert_eq!(cfg.channel_binding, ChannelBindingMode::Prefer);
+        assert_eq!(cfg.connect_timeout, Some(DEFAULT_CONNECT_TIMEOUT));
     }
 
     #[test]
-    fn unsupported_query_parameters_are_not_silently_dropped() {
+    fn cloud_dsn_parameters_parse_cleanly() {
+        let neon = PgConfig::from_dsn(
+            "postgresql://alex:secret@ep-cool-pooler.us-east-2.aws.neon.tech/neondb\
+             ?sslmode=require&channel_binding=require&options=endpoint%3Dep-cool&connect_timeout=5",
+            None,
+        )
+        .expect("valid Neon DSN");
+        assert_eq!(neon.sslmode, SslMode::Require);
+        assert_eq!(neon.channel_binding, ChannelBindingMode::Require);
+        assert_eq!(neon.options.as_deref(), Some("endpoint=ep-cool"));
+        assert_eq!(neon.connect_timeout, Some(Duration::from_secs(5)));
+
+        let mtls = PgConfig::from_dsn(
+            "postgresql://app:pw@pg.cloud:5432/app\
+             ?sslmode=verify-full&sslrootcert=system&sslcert=/tmp/c.crt&sslkey=/tmp/c.key\
+             &sslnegotiation=direct&connect_timeout=0",
+            None,
+        )
+        .expect("valid mTLS system-cert DSN");
+        assert_eq!(mtls.sslmode, SslMode::VerifyFull);
+        assert_eq!(mtls.sslrootcert, SslRootCert::System);
+        assert_eq!(mtls.sslcert.as_deref(), Some("/tmp/c.crt"));
+        assert_eq!(mtls.sslkey.as_deref(), Some("/tmp/c.key"));
+        assert_eq!(mtls.sslnegotiation, SslNegotiation::Direct);
+        assert_eq!(mtls.connect_timeout, None);
+    }
+
+    #[test]
+    fn unsupported_or_conflicting_query_parameters_are_rejected() {
         for bad in [
             "postgresql://app:secret@db.internal/app?sslmode=bogus",
             "postgresql://app:secret@db.internal/app?sslnegotiation=direct&sslmode=disable",
+            "postgresql://app:secret@db.internal/app?channel_binding=require&sslmode=disable",
+            "postgresql://app:secret@db.internal/app?channel_binding=bogus",
+            "postgresql://app:secret@db.internal/app?sslcert=/tmp/only.crt",
+            "postgresql://app:secret@db.internal/app?sslkey=/tmp/only.key",
+            "postgresql://app:secret@db.internal/app?connect_timeout=abc",
             "postgresql://app:secret@db.internal/app?target_session_attrs=bogus",
             "postgresql://app:secret@db.internal/app?unknown_param=1",
             "postgresql://app:secret@db.internal/app?malformed",
@@ -433,7 +628,7 @@ mod tests {
         .expect("valid TLS DSN");
         assert_eq!(ok.sslmode, SslMode::VerifyFull);
         assert_eq!(ok.sslnegotiation, SslNegotiation::Direct);
-        assert_eq!(ok.sslrootcert.as_deref(), Some("/tmp/ca.pem"));
+        assert_eq!(ok.sslrootcert, SslRootCert::File("/tmp/ca.pem".into()));
         assert_eq!(ok.application_name.as_deref(), Some("svc"));
     }
 

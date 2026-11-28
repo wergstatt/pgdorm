@@ -48,6 +48,9 @@ pub enum WireError {
 
     #[error("timed out waiting for a pool connection after {0:?}")]
     AcquireTimeout(std::time::Duration),
+
+    #[error("timed out connecting to PostgreSQL after {0:?}")]
+    ConnectTimeout(std::time::Duration),
 }
 
 impl WireError {

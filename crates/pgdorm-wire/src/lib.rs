@@ -16,7 +16,10 @@ pub mod transport;
 pub mod tx;
 
 pub use arrow::query_result_to_record_batch;
-pub use config::{PgConfig, PgHost, PoolMode, SslMode, SslNegotiation, TargetSessionAttrs};
+pub use config::{
+    ChannelBindingMode, PasswordProvider, PgConfig, PgHost, PoolMode, SslMode, SslNegotiation,
+    SslRootCert, TargetSessionAttrs,
+};
 pub use conn::PgConn;
 pub use error::WireError;
 pub use json::{civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object};

@@ -1,0 +1,226 @@
+# Cloud & Managed Postgres
+
+`pgdorm` is **all-in on PostgreSQL 18+**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL 18+ works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
+
+Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
+
+1. **Engine reality** — does the service run real PostgreSQL 18+ underneath, or is it a wire-protocol rewrite?
+2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
+
+---
+
+## Verify Your Database in 1 Second (`pgdorm doctor`)
+
+Before migrating any application code, point `pgdorm doctor` at your cloud database (read-only by default; add `--write-probe` to also test `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside an immediately rolled-back transaction):
+
+```bash
+uv run pgdorm --dsn "$DATABASE_URL" doctor --write-probe
+```
+
+Behind a transaction pooler (Neon `-pooler`, Supabase Supavisor, AWS RDS Proxy, Azure PgBouncer):
+
+```bash
+uv run pgdorm --dsn "$DATABASE_URL" --pool-mode transaction doctor --write-probe
+```
+
+For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure) or call `await pg.doctor(pool, write_probe=True)` from Python.
+
+---
+
+## Compatibility Matrix (3 Architectural Tiers)
+
+### Tier 1 — Fully Supported (Upstream PostgreSQL 18+)
+
+All of these run genuine PostgreSQL 18+ backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers):
+
+| Provider | Notes & Connection Profile |
+| :--- | :--- |
+| **AWS RDS for PostgreSQL** | Direct (`pool_mode="direct"`), `?sslmode=verify-full&sslrootcert=<rds-ca.pem>`, optional IAM `password=` factory |
+| **Amazon Aurora PostgreSQL** | Same as RDS; multi-host `writer,reader?target_session_attrs=read-write` or `prefer-standby` + `connect_timeout=5` |
+| **AWS RDS Proxy** | `pool_mode="transaction"`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
+| **Google Cloud SQL** | Cloud SQL Auth Proxy (Unix socket `?host=/cloudsql/...` or localhost TCP), or direct mTLS (`sslcert`/`sslkey`) + IAM |
+| **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL 18+; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
+| **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode="transaction"`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
+| **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode="transaction"` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
+| **Snowflake Postgres (Crunchy Data)** | Day-1 PostgreSQL 18 support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
+| **ClickHouse Managed Postgres (Xata)** | Genuine Postgres + NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
+| **Supabase** | Direct port `5432` (`pool_mode="direct"`) or Supavisor port `6543` (`pool_mode="transaction", prepared_statements=False`) |
+| **TigerData (formerly Timescale)** | PG 18 + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
+| **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
+| **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PG 18+ DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |
+
+### Tier 2 — PG-Forked Distributed Engines (Tracks Upstream PG)
+
+| Engine | Status |
+| :--- | :--- |
+| **YugabyteDB (YSQL)** | Reuses a forked PostgreSQL query layer, but tracks an older upstream PG major version (`server_version_num < 180000`). `pgdorm` rejects `< 18` at handshake; support unlocks once YSQL rebases onto PostgreSQL 18+. |
+| **Citus** | Sharded PostgreSQL extension; supported on PostgreSQL 18+ builds (note distributed-table FK/DDL rules from Citus apply). |
+
+### Tier 3 — Wire-Protocol Rewrites (Explicitly Unsupported)
+
+> [!WARNING]
+> **All-in on PostgreSQL 18+**
+>
+> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`), `pg_temp` staging + `MERGE`, binary `COPY` Arrow streaming, `pg_catalog` online migrations, and PostgreSQL 18 `RETURNING OLD/NEW`.
+
+---
+
+## Provider Connection Recipes
+
+### Neon & Databricks Lakebase
+
+Neon's default connection string (including `channel_binding=require` and `SCRAM-SHA-256-PLUS`) works unmodified:
+
+```python
+import pgdorm as pg
+
+# Pooled serverless endpoint (`-pooler` hostname)
+pool = await pg.Pool.connect(
+    "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
+    "?sslmode=require&channel_binding=require",
+    pool_mode="transaction",
+)
+```
+
+For **Databricks Lakebase** OAuth token rotation, pass an async `password=` factory paired with `max_lifetime`:
+
+```python
+async def lakebase_oauth_token() -> str:
+    # Call your Databricks SDK credential helper to mint a fresh OAuth token
+    return await fetch_databricks_pg_token()
+
+pool = await pg.Pool.connect(
+    "postgresql://service_principal@instance.database.azuredatabricks.net/app"
+    "?sslmode=verify-full&sslrootcert=system",
+    password=lakebase_oauth_token,
+    max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
+)
+```
+
+### AWS RDS, Aurora & RDS Proxy (with IAM Auth)
+
+`Pool.connect(..., password=callable)` invokes your sync or async token generator every time a new physical connection is opened — no AWS SDK dependency is required inside `pgdorm`:
+
+```python
+import boto3
+import pgdorm as pg
+
+rds = boto3.client("rds", region_name="eu-central-1")
+
+def rds_iam_token() -> str:
+    return rds.generate_db_auth_token(
+        DBHostname="dorm-cluster.cluster-abc.eu-central-1.rds.amazonaws.com",
+        Port=5432,
+        DBUsername="app_iam",
+    )
+
+# Direct Aurora writer/reader failover with RDS Global CA bundle
+pool = await pg.Pool.connect(
+    "postgresql://app_iam@writer.rds.amazonaws.com,reader.rds.amazonaws.com/dorm"
+    "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem"
+    "&target_session_attrs=read-write&connect_timeout=5",
+    password=rds_iam_token,
+    max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
+)
+
+# Behind AWS RDS Proxy: avoid backend pinning by disabling named prepared statements
+proxy_pool = await pg.Pool.connect(
+    "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
+    "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
+    password=rds_iam_token,
+    pool_mode="transaction",
+    prepared_statements=False,
+    max_lifetime=600.0,
+)
+```
+
+### Google Cloud SQL & AlloyDB
+
+- **Via Cloud SQL Auth Proxy (Unix socket):**
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app_user:secret@/dorm?host=/cloudsql/my-proj:europe-west1:dorm-pg",
+)
+```
+
+- **Direct mTLS + IAM token:**
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app@10.20.0.5:5432/dorm"
+    "?sslmode=verify-ca&sslrootcert=/certs/server-ca.pem"
+    "&sslcert=/certs/client-cert.pem&sslkey=/certs/client-key.pem",
+    password=fetch_gcp_iam_token,
+    max_lifetime=2700.0,
+)
+```
+
+### Azure Database for PostgreSQL (Flexible Server)
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
+    "?sslmode=verify-full&sslrootcert=system",
+    password=fetch_entra_id_token,
+    pool_mode="transaction",  # when using built-in PgBouncer on port 6432
+    max_lifetime=2700.0,
+)
+```
+
+### Snowflake Postgres (Crunchy Data) & ClickHouse Managed Postgres (Xata)
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
+    "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
+    pool_mode="direct",  # switch to "transaction" on pooled endpoints
+)
+```
+
+### Supabase (Direct vs Supavisor)
+
+```python
+# Direct connection (port 5432): full session features + LISTEN/NOTIFY
+direct = await pg.Pool.connect(
+    "postgresql://postgres:secret@db.projectref.supabase.co:5432/postgres"
+    "?sslmode=verify-full&sslrootcert=system",
+)
+
+# Supavisor transaction pooler (port 6543)
+pooled = await pg.Pool.connect(
+    "postgresql://postgres.projectref:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
+    "?sslmode=require",
+    pool_mode="transaction",
+    prepared_statements=False,
+)
+```
+
+---
+
+## Running the Conformance Suite Against Your Own Cloud DB
+
+`pgdorm` ships a portable `@pytest.mark.cloud_smoke` conformance suite that isolates every test inside a temporary `t_<hex>` schema and requires zero superuser privileges:
+
+```bash
+uv run --no-sync pytest -m cloud_smoke \
+  --dsn "$DATABASE_URL" \
+  --pool-mode transaction \
+  -v
+```
+
+You can also run the local Docker suite against any vendor-packaged PostgreSQL 18 Docker image using `--pg-image`:
+
+```bash
+uv run --no-sync pytest -m cloud_smoke \
+  --pg-image=timescale/timescaledb:latest-pg18 \
+  -v
+```
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Coming From Another ORM?](coming-from-other-orms.md) | [Story Map →](../story/index.md) |
+<!-- /dorm:nav -->

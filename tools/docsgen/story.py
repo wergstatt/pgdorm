@@ -169,6 +169,13 @@ PAGES: tuple[Page, ...] = (
         section="Get Started",
     ),
     Page(
+        path="guide/cloud-postgres.md",
+        title="Cloud & Managed Postgres",
+        nav="Cloud & Managed Postgres",
+        kind="guide",
+        section="Get Started",
+    ),
+    Page(
         path="story/index.md",
         title="Story Map",
         nav="Story Map",

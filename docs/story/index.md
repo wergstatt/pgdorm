@@ -79,5 +79,5 @@ And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](e
 
 | Previous | Next |
 | :--- | ---: |
-| [← Coming From Another ORM?](../guide/coming-from-other-orms.md) | [Prologue →](00_prologue.md) |
+| [← Cloud & Managed Postgres](../guide/cloud-postgres.md) | [Prologue →](00_prologue.md) |
 <!-- /dorm:nav -->

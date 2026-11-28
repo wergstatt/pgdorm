@@ -1,9 +1,10 @@
+import asyncio
 import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 import pytest
 from filelock import FileLock
@@ -46,6 +47,25 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Route tests through a PgBouncer container (pool_mode=transaction, SCRAM-SHA-256).",
     )
     parser.addoption(
+        "--dsn",
+        action="store",
+        default=None,
+        help="Run tests against an external PostgreSQL 18+ DSN instead of starting Docker.",
+    )
+    parser.addoption(
+        "--pool-mode",
+        action="store",
+        choices=("direct", "transaction"),
+        default="direct",
+        help="Pool mode when using --dsn (use 'transaction' for cloud poolers).",
+    )
+    parser.addoption(
+        "--pg-image",
+        action="store",
+        default=None,
+        help="Override Docker image for PostgreSQL (e.g. 'timescale/timescaledb:latest-pg18').",
+    )
+    parser.addoption(
         "--update-readmes",
         action="store_true",
         default=False,
@@ -67,6 +87,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if "pg_version" in metafunc.fixturenames:
+        if metafunc.config.getoption("--dsn"):
+            metafunc.parametrize("pg_version", [0], scope="session", ids=["external"])
+            return
         raw = str(metafunc.config.getoption("--pg"))
         versions = [int(v.strip()) for v in raw.split(",") if v.strip()]
         metafunc.parametrize(
@@ -75,13 +98,14 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 
 def _start_pg_container(
-    pg_version: int, *, use_pgbouncer: bool
+    pg_version: int, *, use_pgbouncer: bool, image_override: str | None = None
 ) -> tuple[Callable[[], None], PgContainerInfo]:
     network: Network | None = None
     bouncer: DockerContainer | None = None
 
+    image = image_override or f"postgres:{pg_version}-alpine"
     container = PostgresContainer(
-        image=f"postgres:{pg_version}-alpine",
+        image=image,
         username="postgres",
         password="pgdorm_test_password",
         dbname="pgdorm",
@@ -164,17 +188,43 @@ def _start_pg_container(
     return _stop, info
 
 
+async def _probe_external_major(dsn: str, pool_mode: Literal["direct", "transaction"]) -> int:
+    async with await pg.Pool.connect(dsn, max_size=1, pool_mode=pool_mode) as pool:
+        return pool.server_version_num // 10_000
+
+
 @pytest.fixture(scope="session")
 def pg_info(
     pg_version: int,
     tmp_path_factory: pytest.TempPathFactory,
     request: pytest.FixtureRequest,
 ) -> Iterator[PgContainerInfo]:
-    """Start ONE PG (+ optional PgBouncer) container per major version, even under xdist."""
+    """Start ONE PG (+ optional PgBouncer) container per major version, or reuse `--dsn`."""
+    external_dsn = request.config.getoption("--dsn")
+    if external_dsn:
+        pool_mode = cast(Literal["direct", "transaction"], request.config.getoption("--pool-mode"))
+        major = asyncio.run(_probe_external_major(str(external_dsn), pool_mode))
+        yield PgContainerInfo(
+            major_version=major,
+            host="",
+            port=0,
+            user="",
+            password="",
+            database="",
+            pgbouncer=(pool_mode == "transaction"),
+            dsn_override=str(external_dsn),
+            pool_mode_override=pool_mode,
+        )
+        return
+
     use_pgbouncer = bool(request.config.getoption("--pgbouncer"))
+    image_override = request.config.getoption("--pg-image")
+    image_str = str(image_override) if image_override else None
     worker_id = getattr(request.config, "workerinput", {}).get("workerid", "master")
     if worker_id == "master":
-        stop_fn, info = _start_pg_container(pg_version, use_pgbouncer=use_pgbouncer)
+        stop_fn, info = _start_pg_container(
+            pg_version, use_pgbouncer=use_pgbouncer, image_override=image_str
+        )
         try:
             yield info
         finally:
@@ -196,7 +246,9 @@ def pg_info(
             state_file.write_text(json.dumps(state))
             info = PgContainerInfo(**state["info"])
         else:
-            owner_stop, info = _start_pg_container(pg_version, use_pgbouncer=use_pgbouncer)
+            owner_stop, info = _start_pg_container(
+                pg_version, use_pgbouncer=use_pgbouncer, image_override=image_str
+            )
             state_file.write_text(
                 json.dumps(
                     {
