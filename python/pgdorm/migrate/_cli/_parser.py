@@ -1,9 +1,28 @@
 import argparse
 import importlib
 import tomllib
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from pgdorm.migrate._assimilate import AdoptionMap
+from pgdorm.migrate._assimilate import AdoptionMap, ScaffoldMode, SurrogatePkType
+from pgdorm.migrate._cli._types import (
+    AdoptOutputFormat,
+    AdoptPlanCmd,
+    AuditSchemaCmd,
+    BaselineCmd,
+    CliCmd,
+    CommonOptions,
+    DoctorCmd,
+    DriftCmd,
+    HistoryCmd,
+    PlanCmd,
+    PoolMode,
+    RenderCmd,
+    ScaffoldCmd,
+    StatusCmd,
+    SyncCmd,
+    UpgradeCmd,
+)
 from pgdorm.migrate._plan import MigrationApp
 from pgdorm.model import JsonObject
 
@@ -18,26 +37,22 @@ def load_pyproject_config(config_path: Path | None = None) -> JsonObject:
     return pgdorm_cfg if isinstance(pgdorm_cfg, dict) else {}
 
 
-def import_migration_app(target: str) -> MigrationApp:
+def _import_attr[T](target: str, expected: type[T], *, kind: str, label: str) -> T:
     if ":" not in target:
-        raise ValueError(f"Invalid app target {target!r}: expected 'module.path:attr'")
+        raise ValueError(f"Invalid {kind} target {target!r}: expected 'module.path:attr'")
     mod_name, attr_name = target.split(":", 1)
-    mod = importlib.import_module(mod_name)
-    obj = getattr(mod, attr_name)
-    if not isinstance(obj, MigrationApp):
-        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pg.MigrationApp")
+    obj = getattr(importlib.import_module(mod_name), attr_name)
+    if not isinstance(obj, expected):
+        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected {label}")
     return obj
+
+
+def import_migration_app(target: str) -> MigrationApp:
+    return _import_attr(target, MigrationApp, kind="app", label="pg.MigrationApp")
 
 
 def import_adoption_map(target: str) -> AdoptionMap:
-    if ":" not in target:
-        raise ValueError(f"Invalid adoption target {target!r}: expected 'module.path:attr'")
-    mod_name, attr_name = target.split(":", 1)
-    mod = importlib.import_module(mod_name)
-    obj = getattr(mod, attr_name)
-    if not isinstance(obj, AdoptionMap):
-        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pgm.AdoptionMap")
-    return obj
+    return _import_attr(target, AdoptionMap, kind="adoption", label="pgm.AdoptionMap")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -51,13 +66,10 @@ def build_parser() -> argparse.ArgumentParser:
         "(default: [tool.pgdorm].app in pyproject.toml).",
     )
     parser.add_argument(
-        "--config",
-        type=Path,
-        help="Path to pyproject.toml containing [tool.pgdorm].",
+        "--config", type=Path, help="Path to pyproject.toml containing [tool.pgdorm]."
     )
     parser.add_argument(
-        "--dsn",
-        help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn).",
+        "--dsn", help="PostgreSQL DSN (default: $DATABASE_URL or [tool.pgdorm].dsn)."
     )
     parser.add_argument("--schema", help="Override target PostgreSQL schema.")
     parser.add_argument(
@@ -73,12 +85,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="direct",
         help="Connection pool mode (use 'transaction' for PgBouncer).",
     )
-    parser.add_argument(
-        "--json",
-        dest="as_json",
-        action="store_true",
-        help="Emit machine-readable JSON output.",
-    )
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output.")
 
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("status", help="Show latest applied migration, drift, and pending op count.")
@@ -96,9 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--allow-destructive", action="store_true")
     p_up.add_argument("--allow-breaking", action="store_true")
 
-    sub.add_parser(
-        "drift", help="Check live pg_catalog against last recorded snapshot (exit 2 on drift)."
-    )
+    sub.add_parser("drift", help="Check live pg_catalog against last snapshot (exit 2 on drift).")
 
     p_base = sub.add_parser("baseline", help="Adopt an existing schema into _pgdorm.")
     p_base.add_argument("--version", default="0000_baseline")
@@ -127,10 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
     )
 
-    p_as = sub.add_parser(
-        "audit-schema",
-        help="Audit an existing PG 18+ schema for assimilation readiness (works without --app).",
-    )
+    p_as = sub.add_parser("audit-schema", help="Audit a PG 18+ schema for assimilation readiness.")
     p_as.add_argument(
         "--no-definitions",
         dest="include_definitions",
@@ -139,66 +141,94 @@ def build_parser() -> argparse.ArgumentParser:
         help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
     )
 
-    p_scaf = sub.add_parser(
-        "scaffold",
-        help="Generate compliant Python 3.15+ pgdorm models + AdoptionMap (works without --app).",
-    )
-    p_scaf.add_argument(
-        "--mode",
-        choices=("assimilate", "bind"),
-        default="assimilate",
-        help=(
-            "Scaffolding mode: 'assimilate' (default) normalizes names/PKs to pgdorm conventions; "
-            "'bind' binds to the live schema with zero DDL (preserving existing contracts)."
-        ),
-    )
-    p_scaf.add_argument(
-        "--type-table",
-        dest="type_tables",
-        action="append",
-        default=[],
-        help="Legacy lookup table to promote into a pg.TypeTable + Enum (repeatable).",
-    )
-    p_scaf.add_argument(
-        "--modernize",
-        action="store_true",
-        help=(
-            "Apply zero-rewrite metadata-only modernizations: upgrade SERIAL/BIGSERIAL PKs "
-            "to IDENTITY and legacy UUID defaults (gen_random_uuid) to uuidv7()."
-        ),
-    )
-    p_scaf.add_argument(
-        "--surrogate-pk",
-        choices=("bigint", "uuidv7"),
-        default="bigint",
-        help=(
-            "PK type for newly added surrogate primary keys on composite/keyless/natural-PK "
-            "tables (default: bigint)."
-        ),
-    )
-    p_scaf.add_argument(
-        "--out",
-        type=Path,
-        default=None,
-        help="Write generated Python module to this file path (default: stdout).",
-    )
+    p_scaf = sub.add_parser("scaffold", help="Generate Python 3.15+ pgdorm models + AdoptionMap.")
+    p_scaf.add_argument("--mode", choices=("assimilate", "bind"), default="assimilate")
+    p_scaf.add_argument("--type-table", dest="type_tables", action="append", default=[])
+    p_scaf.add_argument("--modernize", action="store_true")
+    p_scaf.add_argument("--surrogate-pk", choices=("bigint", "uuidv7"), default="bigint")
+    p_scaf.add_argument("--out", type=Path, default=None)
 
-    p_adopt = sub.add_parser(
-        "adopt-plan",
-        help="Validate an AdoptionMap and dry-run the exact assimilation plan + impact warnings.",
-    )
-    p_adopt.add_argument(
-        "--adoption",
-        required=True,
-        help="Dotted Python target 'module:attr' pointing to a `pgm.AdoptionMap`.",
-    )
+    p_adopt = sub.add_parser("adopt-plan", help="Validate AdoptionMap and dry-run plan + impacts.")
+    p_adopt.add_argument("--adoption", required=True)
     p_adopt.add_argument("--version", default="0001_assimilate")
     p_adopt.add_argument("--name", default="assimilate")
     p_adopt.add_argument(
-        "--format",
-        dest="output_format",
-        choices=("text", "json", "sql"),
-        default="text",
-        help="Output format (use 'sql' for a 4-phase external-TX SQL blueprint).",
+        "--format", dest="output_format", choices=("text", "json", "sql"), default="text"
     )
     return parser
+
+
+def _parse_pool_mode(val: str) -> PoolMode:
+    return "transaction" if val == "transaction" else "direct"
+
+
+def _parse_scaffold_mode(val: str) -> ScaffoldMode:
+    return "bind" if val == "bind" else "assimilate"
+
+
+def _parse_surrogate_pk(val: str) -> SurrogatePkType:
+    return "uuidv7" if val == "uuidv7" else "bigint"
+
+
+def _parse_adopt_format(val: str) -> AdoptOutputFormat:
+    if val == "json":
+        return "json"
+    if val == "sql":
+        return "sql"
+    return "text"
+
+
+_CMD_PARSERS: dict[str, Callable[[argparse.Namespace], CliCmd]] = {
+    "status": lambda _ns: StatusCmd(),
+    "plan": lambda ns: PlanCmd(name=str(ns.name)),
+    "sync": lambda ns: SyncCmd(
+        name=str(ns.name),
+        allow_destructive=bool(ns.allow_destructive),
+        allow_breaking=bool(ns.allow_breaking),
+        allow_drift=bool(ns.allow_drift),
+    ),
+    "upgrade": lambda ns: UpgradeCmd(
+        allow_destructive=bool(ns.allow_destructive),
+        allow_breaking=bool(ns.allow_breaking),
+    ),
+    "drift": lambda _ns: DriftCmd(),
+    "baseline": lambda ns: BaselineCmd(version=str(ns.version), name=str(ns.name)),
+    "history": lambda _ns: HistoryCmd(),
+    "render": lambda ns: RenderCmd(
+        version=str(ns.version),
+        name=str(ns.name),
+        var_name=str(ns.var_name) if ns.var_name is not None else None,
+    ),
+    "doctor": lambda ns: DoctorCmd(
+        write_probe=bool(ns.write_probe),
+        prepared_statements=bool(ns.prepared_statements),
+    ),
+    "audit-schema": lambda ns: AuditSchemaCmd(include_definitions=bool(ns.include_definitions)),
+    "scaffold": lambda ns: ScaffoldCmd(
+        mode=_parse_scaffold_mode(str(ns.mode)),
+        type_tables=tuple(str(x) for x in ns.type_tables),
+        modernize=bool(ns.modernize),
+        surrogate_pk=_parse_surrogate_pk(str(ns.surrogate_pk)),
+        out=ns.out if isinstance(ns.out, Path) else None,
+    ),
+    "adopt-plan": lambda ns: AdoptPlanCmd(
+        adoption=str(ns.adoption),
+        version=str(ns.version),
+        name=str(ns.name),
+        output_format=_parse_adopt_format(str(ns.output_format)),
+    ),
+}
+
+
+def parse_cli_args(raw_argv: Sequence[str]) -> tuple[CommonOptions, CliCmd]:
+    ns = build_parser().parse_args(list(raw_argv))
+    common = CommonOptions(
+        app=str(ns.app) if ns.app is not None else None,
+        config=ns.config if isinstance(ns.config, Path) else None,
+        dsn=str(ns.dsn) if ns.dsn is not None else None,
+        schema=str(ns.schema) if ns.schema is not None else None,
+        ignore_tables=tuple(str(x) for x in ns.ignore_tables),
+        pool_mode=_parse_pool_mode(str(ns.pool_mode)),
+        as_json=bool(ns.as_json),
+    )
+    return common, _CMD_PARSERS[str(ns.command)](ns)

@@ -17,6 +17,7 @@ from pgdorm.migrate._exec._runner import (
     execute_step,
     plan_migration,
     sync_schema,
+    type_tables,
     upgrade_schema,
 )
 from pgdorm.migrate._exec._schema import (
@@ -57,5 +58,6 @@ __all__ = [
     "record_event",
     "record_step",
     "sync_schema",
+    "type_tables",
     "upgrade_schema",
 ]
