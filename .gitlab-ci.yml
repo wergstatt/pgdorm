@@ -11,8 +11,8 @@
 #
 # `main` & `release/*` (One-Click Manual Release):
 #   - Automatic: Fast lint/typecheck/docs verification (~35s).
-#   - Manual `release` button: Clicking Play triggers `verify-release` (blocks duplicate versions
-#     against BOTH Git tags and PyPI before building anything), then runs the FULL test suite
+#   - Manual `verify-release` button: Clicking Play runs the release preflight (blocks duplicate
+#     versions against BOTH Git tags and PyPI before building anything), then runs the FULL test suite
 #     (Rust, unit, smoke, PG 18/19, PgBouncer, docs-examples, bench-regression). Iff EVERY
 #     verification job succeeds, release artifacts (`package` stage: sdist + Linux x86_64/aarch64
 #     abi3t-py315 wheels) are built and smoke-tested (`verify` stage), then GitLab Pages (`docs`),
@@ -48,6 +48,10 @@ variables:
   RUST_IMAGE: "rust:1-slim-bookworm"
   CARGO_AUDIT_VERSION: "0.23.0"
   CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
+  # Incremental artifacts only bloat the cache: CI never rebuilds the same tree twice in a job.
+  CARGO_INCREMENTAL: "0"
+  # Bump to drop every per-job Rust cache (stale dependency artifacts pile up across upgrades).
+  RUST_CACHE_EPOCH: "1"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
   DOCKER_HOST: "tcp://docker:2375"
   DOCKER_TLS_CERTDIR: ""
@@ -69,6 +73,8 @@ variables:
 .is-web-or-schedule: &is-web-or-schedule
   if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
 
+# `python-lint` is the only job that uploads the uv cache (pruned with `uv cache prune --ci`);
+# every other Python job only downloads it.
 .uv-cache:
   cache:
     - key:
@@ -76,18 +82,25 @@ variables:
           - uv.lock
       paths:
         - .uv-cache
-      policy: pull-push
+      policy: pull
 
+# One cache per job: jobs build different profiles/targets, and a shared key let the last writer
+# evict everyone else's artifacts. The key is not tied to Cargo.lock because every version bump
+# rewrites it; cargo rebuilds only what changed. `registry/src` is re-extracted from `cache`.
 .rust-cache:
   cache:
-    - key:
-        files:
-          - Cargo.lock
+    - key: "rust-${RUST_CACHE_EPOCH}-${CI_JOB_NAME}"
       paths:
-        - .cargo/registry
-        - .cargo/git
+        - .cargo/registry/index
+        - .cargo/registry/cache
         - target
       policy: pull-push
+
+# `rust-toolchain.toml` asks for `stable`, which rustup re-downloads in full because the image's
+# toolchain is named after its version; pin the preinstalled one instead.
+.rust-toolchain:
+  before_script:
+    - export RUSTUP_TOOLCHAIN="${RUST_VERSION}"
 
 .uv-python-base:
   image: "${UV_IMAGE}"
@@ -129,6 +142,13 @@ python-lint:
   stage: lint
   variables:
     GIT_DEPTH: 0
+  cache:
+    - key:
+        files:
+          - uv.lock
+      paths:
+        - .uv-cache
+      policy: pull-push
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
     - uv sync --no-install-project --group dev
@@ -143,6 +163,8 @@ python-lint:
         git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --tags --depth=50 || true
         uv run --no-sync python tools/release.py check-mr --base-ref "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
       fi
+    # Keep only locally built wheels: re-downloading prebuilt ones beats restoring them.
+    - uv cache prune --ci
   rules:
     - *is-mr
     - *is-default-or-release-branch
@@ -199,34 +221,21 @@ approve-and-run-integration:
       when: manual
       allow_failure: false
 
-release:
-  image: alpine:3.21
+# The one-click release button: the ~30 s preflight (version parity across Cargo.toml / Cargo.lock /
+# CHANGELOG, SemVer since the last tag, version free on Git tags AND PyPI) fails fast before any
+# build, and hands RELEASE_TAG / RELEASE_VERSION + release notes to the later jobs.
+verify-release:
+  image: "${UV_IMAGE}"
   stage: gate
   interruptible: false
   needs:
     - job: python-lint
     - job: python-typecheck
     - job: docs-check
-  script:
-    - 'echo "One-click release triggered by ${GITLAB_USER_LOGIN:-maintainer} on ${CI_COMMIT_BRANCH} (${CI_COMMIT_SHORT_SHA})."'
-  rules:
-    - <<: *is-default-or-release-branch
-      when: manual
-      allow_failure: true
-
-# ---------------------------------------------------------------------------
-# Stage 3: build (Verify Unique Version First, Then Compile & Package)
-# ---------------------------------------------------------------------------
-
-verify-release:
-  image: "${UV_IMAGE}"
-  stage: build
-  interruptible: false
-  needs:
-    - job: release
   variables:
     GIT_DEPTH: 0
   before_script:
+    - 'echo "Release triggered by ${GITLAB_USER_LOGIN:-maintainer} on ${CI_COMMIT_BRANCH} (${CI_COMMIT_SHORT_SHA})."'
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
   script:
     - git fetch --tags || true
@@ -240,7 +249,13 @@ verify-release:
       dotenv: release.env
     expire_in: 1 month
   rules:
-    - *is-default-or-release-branch
+    - <<: *is-default-or-release-branch
+      when: manual
+      allow_failure: true
+
+# ---------------------------------------------------------------------------
+# Stage 3: build (Compile & Package)
+# ---------------------------------------------------------------------------
 
 rust-checks:
   image: "${RUST_IMAGE}"
@@ -250,6 +265,7 @@ rust-checks:
     - job: verify-release
       optional: true
   before_script:
+    - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
     - rustup component add rustfmt clippy llvm-tools-preview
     - |
@@ -289,6 +305,7 @@ build-dev-wheel:
     - job: verify-release
       optional: true
   before_script:
+    - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
@@ -309,11 +326,9 @@ build-dev-wheel:
 
 # --- Multi-Platform abi3t-py315 Release Builds (ONLY after EVERY verification job passes) ---
 
-.maturin-release-base:
-  image: "${RUST_IMAGE}"
+.release-package:
   stage: package
   interruptible: false
-  extends: .rust-cache
   needs:
     - job: verify-release
       artifacts: true
@@ -333,7 +348,14 @@ build-dev-wheel:
       artifacts: false
     - job: bench-regression
       artifacts: false
+
+.maturin-release-base:
+  extends:
+    - .release-package
+    - .rust-cache
+  image: "${RUST_IMAGE}"
   before_script:
+    - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - curl -LsSf https://astral.sh/uv/install.sh | sh
     - export PATH="$HOME/.local/bin:$PATH"
@@ -343,10 +365,17 @@ build-dev-wheel:
     - ln -sf "$(/tmp/maturin-venv/bin/python -c 'import pathlib, ziglang; print(pathlib.Path(ziglang.__file__).parent / "zig")')" /usr/local/bin/zig
     - zig version
 
+# The sdist compiles nothing (`cargo` only resolves metadata): no Rust cache, no zig.
 build-sdist:
-  extends: .maturin-release-base
+  extends: .release-package
+  image: "${RUST_IMAGE}"
+  before_script:
+    - !reference [.rust-toolchain, before_script]
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
   script:
-    - /tmp/maturin-venv/bin/maturin sdist --out dist
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uvx --python 3.15 maturin sdist --out dist
     - ls -lh dist/
   artifacts:
     name: "pgdorm-sdist-${RELEASE_TAG}"
@@ -373,6 +402,7 @@ build-wheel-linux-x86_64:
 build-wheel-linux-aarch64:
   extends: .maturin-release-base
   before_script:
+    - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
     - rustup target add aarch64-unknown-linux-gnu
     - curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -580,6 +610,7 @@ security-audit:
       optional: true
   allow_failure: true
   before_script:
+    - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
     - |
       if ! command -v cargo-audit >/dev/null 2>&1; then

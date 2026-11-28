@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - **Transaction-Pooled Catalog Reads & Migration DDL:** Transaction-mode pools omit the `-c search_path` startup option, so the server fell back to `"$user", public`: `format_type()` schema-qualified the audited schema's types (native enums were reported as `CUSTOM_OR_EXTENSION_TYPE` instead of `PG_NATIVE_ENUM`, and onboarding captures drifted), and DDL with unqualified custom types (`pg.CustomType(pg_type='"Role"')`) failed with `42704`. `introspect_schema`, `audit_schema`, expression canonicalization, and transactional migration groups now pin the pool's `search_path` transaction-locally, fused into the existing BEGIN/COMMIT flush (0 extra RTTs). This clears the `integration-pgbouncer` failures that blocked the v0.2.1 release pipeline.
 
+### Changed
+- **Faster CI Pipelines:** Rust jobs reuse the `rust:1` image's preinstalled toolchain (`RUSTUP_TOOLCHAIN=$RUST_VERSION`) instead of letting `rust-toolchain.toml` re-download `stable` in every job. Rust caches are per job (`rust-<epoch>-<job>`, `CARGO_INCREMENTAL=0`, no `registry/src`), so release wheels stop recompiling all dependencies and jobs stop evicting each other's artifacts. Only `python-lint` uploads the uv cache (pruned via `uv cache prune --ci`); `build-sdist` no longer restores the Rust cache or installs zig; and `verify-release` itself is now the one-click release button, replacing the separate `release` echo job.
+
 ## [0.2.1] - 2026-11-28
 
 First published `0.2.x` release (superseding the untagged `0.2.0` candidate below with DinD CI test fixes and strict release gating).
