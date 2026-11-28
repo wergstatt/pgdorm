@@ -63,4 +63,5 @@ See [`AGENTS.md`](AGENTS.md) for architectural invariants, including:
 
 - **Tier 0 (automatic on every MR)**: Fast lint, `ty`/`mypy` typechecks, docs strict-build, and Rust unit/clippy checks run automatically.
 - **Tier 1 (maintainer-gated)**: Expensive Docker/PostgreSQL integration jobs sit behind the manual `approve-and-run-integration` gate. After reviewing the diff, a maintainer clicks **Play** to run the full PG 18 / PG 19 / PgBouncer matrix and assigns themselves as reviewer.
+- **Releases (`main` / `release/X.Y`)**: clicking **Play** on `verify-release` starts a release. The ~30 s preflight checks version parity, SemVer, and that the version is free on Git tags and PyPI before anything is built; the full suite, release wheels, smoke test, Pages, PyPI, and the GitLab Release then follow automatically.
 - External contributors do **not** need signed commits to open issues or Merge Requests. Only `v*` release tags published by maintainers are cryptographically verified against `.gitlab/allowed_signers`.
