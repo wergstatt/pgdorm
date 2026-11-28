@@ -91,7 +91,7 @@ def _resolve_schema(pool: Pool, schema: str | None) -> str:
     return schema or pool._search_path or "public"
 
 
-def _type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
+def type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
     return tuple(
         t
         for t in tables
@@ -353,7 +353,7 @@ async def _execute_plan(
             pool,
             target_schema,
             ignore_tables=ignore_tables,
-            type_tables=_type_tables(tables),
+            type_tables=type_tables(tables),
         )
         total_ms = int((time.monotonic() - started) * 1000)
         rec = await complete_migration(
@@ -395,7 +395,7 @@ async def check_drift(
         pool,
         target_schema,
         ignore_tables=ignore_tables,
-        type_tables=_type_tables(tables),
+        type_tables=type_tables(tables),
     )
     latest = await latest_applied(pool, target_schema=target_schema)
     if latest is None:
@@ -426,7 +426,7 @@ async def plan_migration(
         pool,
         target_schema,
         ignore_tables=ignore_tables,
-        type_tables=_type_tables(tables),
+        type_tables=type_tables(tables),
     )
     raw_desired = snapshot_from_tables(*tables, schema=target_schema)
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
@@ -616,7 +616,7 @@ async def baseline_schema(
         pool,
         target_schema,
         ignore_tables=ignore_tables,
-        type_tables=_type_tables(tables),
+        type_tables=type_tables(tables),
     )
     checksum = compute_checksum(version, name, ())
     return await record_baseline(

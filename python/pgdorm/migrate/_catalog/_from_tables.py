@@ -16,7 +16,7 @@ from pgdorm.migrate._catalog._models import (
 from pgdorm.model import StiVariantInfo, Table, validate_schema_set
 
 
-def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
+def is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
     return len(needle) <= len(haystack) and haystack[: len(needle)] == needle
 
 
@@ -142,9 +142,9 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
                 )
             )
             if fk_spec.auto_index and fk_spec.columns:
-                already = any(_is_leftmost_prefix(fk_spec.columns, p) for p in covered_prefixes)
+                already = any(is_leftmost_prefix(fk_spec.columns, p) for p in covered_prefixes)
                 already = already or any(
-                    _is_leftmost_prefix(fk_spec.columns, p) for p in added_fk_prefixes
+                    is_leftmost_prefix(fk_spec.columns, p) for p in added_fk_prefixes
                 )
                 if not already:
                     where_sql = None

@@ -1,0 +1,127 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pgdorm.migrate._assimilate import ScaffoldMode, SurrogatePkType
+from pgdorm.migrate._plan import MigrationApp
+from pgdorm.runtime import Pool
+
+type PoolMode = Literal["direct", "transaction"]
+type AdoptOutputFormat = Literal["text", "json", "sql"]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CommonOptions:
+    app: str | None
+    config: Path | None
+    dsn: str | None
+    schema: str | None
+    ignore_tables: tuple[str, ...]
+    pool_mode: PoolMode
+    as_json: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CmdResult:
+    output: str
+    exit_code: int = 0
+    trailing_newline: bool = True
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AppContext:
+    pool: Pool
+    app: MigrationApp
+    schema: str
+    ignore_tables: frozenset[str]
+    as_json: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StatusCmd:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PlanCmd:
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SyncCmd:
+    name: str
+    allow_destructive: bool
+    allow_breaking: bool
+    allow_drift: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UpgradeCmd:
+    allow_destructive: bool
+    allow_breaking: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DriftCmd:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class BaselineCmd:
+    version: str
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class HistoryCmd:
+    pass
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenderCmd:
+    version: str
+    name: str
+    var_name: str | None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AdoptPlanCmd:
+    adoption: str
+    version: str
+    name: str
+    output_format: AdoptOutputFormat
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DoctorCmd:
+    write_probe: bool
+    prepared_statements: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AuditSchemaCmd:
+    include_definitions: bool
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ScaffoldCmd:
+    mode: ScaffoldMode
+    type_tables: tuple[str, ...]
+    modernize: bool
+    surrogate_pk: SurrogatePkType
+    out: Path | None
+
+
+type StandaloneCmd = DoctorCmd | AuditSchemaCmd | ScaffoldCmd
+type AppCmd = (
+    StatusCmd
+    | PlanCmd
+    | SyncCmd
+    | UpgradeCmd
+    | DriftCmd
+    | BaselineCmd
+    | HistoryCmd
+    | RenderCmd
+    | AdoptPlanCmd
+)
+type CliCmd = StandaloneCmd | AppCmd

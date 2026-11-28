@@ -36,6 +36,7 @@ from pgdorm.migrate._exec import (
     latest_applied,
     record_event,
     record_step,
+    type_tables,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan
 from pgdorm.model import BigInt, Col, Int2, Int4, Table, col
@@ -43,14 +44,6 @@ from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction
 
 type ExternalSqlExecutor = Callable[[str], Awaitable[object]]
-
-
-def _type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
-    return tuple(
-        t
-        for t in tables
-        if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
-    )
 
 
 async def plan_adoption(
@@ -195,7 +188,7 @@ async def finalize_external(
             pool,
             target_schema,
             ignore_tables=ignore_tables,
-            type_tables=_type_tables(tables),
+            type_tables=type_tables(tables),
         )
         total_ms = int((time.monotonic() - started) * 1000)
         rec = await complete_migration(
