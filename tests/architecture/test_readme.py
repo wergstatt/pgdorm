@@ -105,9 +105,10 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
             "[`test_layers.py`](./architecture/test_layers.py) |",
             "| Zero mocking, zero raw SQL, frozen/kw-only/slotted dataclasses, FFI arity & "
             "executor/CLI boundaries | [`test_invariants.py`](./architecture/test_invariants.py) |",
-            "| Zero-`Any`/dead-stub `.pyi`, typing-boundary comments, facade `__all__`, "
-            "native PEP 649 & CI/hook parity | "
+            "| Zero-`Any`/dead-stub `.pyi`, typing-boundary comments & facade `__all__` hygiene | "
             "[`test_typing_invariants.py`](./architecture/test_typing_invariants.py) |",
+            "| Native PEP 649 (no `from __future__ import annotations`) & CI/hook typecheck "
+            "parity | [`test_ci_parity.py`](./architecture/test_ci_parity.py) |",
             "",
             "## Test Suite Inventory",
             "",

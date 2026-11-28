@@ -1,7 +1,9 @@
 import ast
+import importlib
 import io
 import re
 import tokenize
+import typing
 from pathlib import Path
 
 from tests.architecture._common import (
@@ -210,3 +212,90 @@ def test_type_ignore_has_ty_ignore_parity() -> None:
         "Every `# type: ignore[...]` must have matching `# ty: ignore[...]` on the same line:\n  "
         + "\n  ".join(violations)
     )
+
+
+def test_pgdorm_stub_has_no_dead_public_symbols() -> None:
+    """Every public top-level class/def in `_pgdorm.pyi` must be referenced in code or tests."""
+    stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
+    public_defs = sorted(
+        {
+            node.name
+            for node in stub_tree.body
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and not node.name.startswith("_")
+        }
+    )
+
+    referenced: set[str] = set()
+    for root in (PKG_ROOT, TESTS_ROOT):
+        for p in root.rglob("*.py"):
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name):
+                    referenced.add(node.id)
+                elif isinstance(node, ast.Attribute):
+                    referenced.add(node.attr)
+                elif isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        referenced.add(alias.name)
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    referenced.add(node.value)
+
+    dead = [name for name in public_defs if name not in referenced]
+    assert not dead, f"Dead public symbols in python/pgdorm/_pgdorm.pyi: {dead}"
+
+
+def _ruf022_sort_key(name: str) -> tuple[int, str]:
+    if name.isupper():
+        return (0, name)
+    if name[:1].isupper():
+        return (1, name)
+    return (2, name)
+
+
+def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
+    """Public facades keep sorted, duplicate-free `__all__`; `pgdorm.typing` exports types only."""
+    required_facades = (
+        "pgdorm",
+        "pgdorm.model",
+        "pgdorm.query",
+        "pgdorm.runtime",
+        "pgdorm.migrate",
+        "pgdorm.typing",
+    )
+    violations: list[str] = []
+    for mod_name in (*required_facades, "pgdorm.testing"):
+        mod = importlib.import_module(mod_name)
+        all_val = getattr(mod, "__all__", None)
+        if all_val is None:
+            if mod_name in required_facades:
+                violations.append(f"{mod_name}: missing __all__")
+            continue
+        names = list(all_val)
+        dups = sorted({n for n in names if names.count(n) > 1})
+        if dups:
+            violations.append(f"{mod_name}: duplicate __all__ entries {dups}")
+        expected = sorted(names, key=_ruf022_sort_key)
+        if names != expected:
+            violations.append(f"{mod_name}: __all__ is not sorted in RUF022 isort order")
+        missing = [n for n in names if not hasattr(mod, n)]
+        if missing:
+            violations.append(f"{mod_name}: __all__ names missing from module: {missing}")
+
+    migrate_mod = importlib.import_module("pgdorm.migrate")
+    assert len(migrate_mod.__all__) <= 175, (
+        f"pgdorm.migrate.__all__ grew to {len(migrate_mod.__all__)} (cap: <= 175)"
+    )
+
+    typing_mod = importlib.import_module("pgdorm.typing")
+    non_types = [
+        f"{name} ({type(getattr(typing_mod, name)).__name__})"
+        for name in typing_mod.__all__
+        if not (
+            isinstance(getattr(typing_mod, name), (type, typing.TypeAliasType))
+            or typing.get_origin(getattr(typing_mod, name)) is not None
+        )
+    ]
+    if non_types:
+        violations.append(f"pgdorm.typing exports non-type runtime objects: {non_types}")
+    assert not violations, "Facade __all__ violations:\n  " + "\n  ".join(violations)
