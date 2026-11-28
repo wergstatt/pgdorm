@@ -11,8 +11,8 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://gitlab.com/jawerg/pgdorm"
-homepage = "https://jawerg.gitlab.io/pgdorm/"
+repository = "https://gitlab.com/wergstatt/pgdorm"
+homepage = "https://wergstatt.gitlab.io/pgdorm/"
 
 [profile.release]
 opt-level = 3

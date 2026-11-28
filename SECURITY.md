@@ -14,7 +14,7 @@ During `0.x` pre-1.0 development, security fixes target the latest minor release
 Please **do not** disclose security vulnerabilities in public issues or Merge Requests.
 
 Instead, report vulnerabilities privately via one of:
-1. Opening a **Confidential Issue** at `https://gitlab.com/jawerg/pgdorm/-/issues/new` (check **Turn on confidentiality**).
+1. Opening a **Confidential Issue** at `https://gitlab.com/wergstatt/pgdorm/-/issues/new` (check **Turn on confidentiality**).
 2. Emailing `jan.wergula@posteo.de` with `[SECURITY] pgdorm:` in the subject line.
 
 Please include:
