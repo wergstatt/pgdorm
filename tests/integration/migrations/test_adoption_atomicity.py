@@ -149,3 +149,68 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
     assert "orders" in live_after.tables
     assert "order_renamed" not in live_after.tables
     assert not any(i.name == "idx_customer_email" for i in live_after.tables["customer"].indexes)
+
+
+@pytest.mark.integration
+async def test_p1_schema_override_partitioned_unique_and_pk_drift(
+    pg_db: TestDB,
+    pg_info: PgContainerInfo,
+) -> None:
+    """V8, V12, V13: explicit schema=, partitioned AddUnique, and out-of-band PK drift."""
+
+    # V8: explicit schema="sales" is honored when compiling CreateTable.
+    class Ledger(pg.Table, schema="sales"):
+        ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
+        amount: pg.Col[int] = pg.col()
+
+    plan_sales = await pgm.plan_migration(pg_db, (Ledger,), schema=pg_db.schema)
+    assert any(s.sql and '"sales"."ledger"' in s.sql for s in plan_sales.steps)
+
+    # V12: adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
+    def _reading_v1() -> type[pg.Table]:
+        class Reading(pg.Table, partition_by=pg.PartitionBy.range("day")):
+            reading_id: pg.Col[int] = pg.col(default=pg.identity())
+            day: pg.Col[str] = pg.col()
+            sensor: pg.Col[str] = pg.col()
+            __constraints__ = (pg.PrimaryKey("reading_id", "day"),)
+
+        return Reading
+
+    def _reading_v2() -> type[pg.Table]:
+        class Reading(pg.Table, partition_by=pg.PartitionBy.range("day")):
+            reading_id: pg.Col[int] = pg.col(default=pg.identity())
+            day: pg.Col[str] = pg.col()
+            sensor: pg.Col[str] = pg.col()
+            __constraints__ = (
+                pg.PrimaryKey("reading_id", "day"),
+                pg.Unique("sensor", "day", name="uq_reading_sensor_day"),
+            )
+
+        return Reading
+
+    reading_v2 = _reading_v2()
+    await pgm.sync_schema(pg_db, (_reading_v1(),), schema=pg_db.schema)
+    rec_uq = await pgm.sync_schema(pg_db, (reading_v2,), schema=pg_db.schema)
+    assert rec_uq is not None
+
+    # V13: out-of-band PK change is detected by both plan_migration and check_drift.
+    class Widget(pg.Table):
+        widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+        code: pg.Col[str] = pg.col(unique=True)
+
+    await pgm.sync_schema(pg_db, (reading_v2, Widget), schema=pg_db.schema)
+    load_sql_schema(
+        pg_db,
+        pg_info,
+        """
+        ALTER TABLE widget DROP CONSTRAINT widget_pkey;
+        ALTER TABLE widget ADD CONSTRAINT widget_pkey PRIMARY KEY (code);
+        """,
+    )
+    drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=(reading_v2, Widget))
+    assert not drift.in_sync
+    assert any(item.table == "widget" for item in drift.items)
+    pk_plan = await pgm.plan_migration(pg_db, (reading_v2, Widget), schema=pg_db.schema)
+    assert any(
+        isinstance(op, pgm.AddPrimaryKey) and op.columns == ("widget_id",) for op in pk_plan.ops
+    )

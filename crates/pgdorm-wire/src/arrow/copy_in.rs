@@ -1,22 +1,26 @@
 //! Arrow RecordBatch -> PostgreSQL COPY BINARY & COPY TEXT encoders.
 
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, BinaryViewArray, BooleanArray, Decimal128Array,
-    FixedSizeBinaryArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
-    Int8Array, LargeBinaryArray, LargeListArray, LargeStringArray, ListArray, RecordBatch,
-    StringArray, StringViewArray, TimestampMicrosecondArray, TimestampMillisecondArray,
-    TimestampNanosecondArray, TimestampSecondArray, UInt16Array, UInt32Array, UInt8Array,
+    Array, ArrayRef, BinaryArray, BinaryViewArray, BooleanArray, Date32Array, Date64Array,
+    Decimal128Array, FixedSizeBinaryArray, Float32Array, Float64Array, Int16Array, Int32Array,
+    Int64Array, Int8Array, LargeBinaryArray, LargeListArray, LargeStringArray, ListArray,
+    RecordBatch, StringArray, StringViewArray, Time32MillisecondArray, Time32SecondArray,
+    Time64MicrosecondArray, Time64NanosecondArray, TimestampMicrosecondArray,
+    TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt16Array,
+    UInt32Array, UInt8Array,
 };
 use arrow_schema::DataType;
 use bytes::{BufMut, BytesMut};
 use pgdorm_ir::{PgNumeric, PgType, Value};
 use postgres_protocol::IsNull;
+use std::net::IpAddr;
 use uuid::Uuid;
 
 use crate::codec::encode_value;
 use crate::error::WireError;
 
 const PG_EPOCH_UNIX_US: i64 = 946_684_800_000_000;
+const PG_EPOCH_UNIX_DAYS: i32 = 10_957;
 
 pub fn arrow_cell_to_value(
     array: &dyn Array,
@@ -86,22 +90,45 @@ pub fn arrow_cell_to_value(
                 Ok(Value::Uuid(u))
             }
         }
+        PgType::Date => {
+            if let Some(a) = array.as_any().downcast_ref::<Date32Array>() {
+                Ok(Value::DateDays(a.value(row_idx) - PG_EPOCH_UNIX_DAYS))
+            } else if let Some(a) = array.as_any().downcast_ref::<Date64Array>() {
+                let days = (a.value(row_idx) / 86_400_000) as i32;
+                Ok(Value::DateDays(days - PG_EPOCH_UNIX_DAYS))
+            } else {
+                Err(arrow_type_err("Date32/Date64", array))
+            }
+        }
+        PgType::Time => {
+            let micros = if let Some(a) = array.as_any().downcast_ref::<Time64MicrosecondArray>() {
+                a.value(row_idx)
+            } else if let Some(a) = array.as_any().downcast_ref::<Time64NanosecondArray>() {
+                a.value(row_idx) / 1_000
+            } else if let Some(a) = array.as_any().downcast_ref::<Time32MillisecondArray>() {
+                i64::from(a.value(row_idx)) * 1_000
+            } else if let Some(a) = array.as_any().downcast_ref::<Time32SecondArray>() {
+                i64::from(a.value(row_idx)) * 1_000_000
+            } else {
+                return Err(arrow_type_err("Time32/Time64", array));
+            };
+            Ok(Value::TimeMicros(micros))
+        }
+        PgType::Timestamp => {
+            let unix_us = extract_timestamp_us(array, row_idx)?;
+            Ok(Value::TimestampMicros(
+                unix_us.saturating_sub(PG_EPOCH_UNIX_US),
+            ))
+        }
         PgType::Timestamptz => {
-            let unix_us =
-                if let Some(a) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
-                    a.value(row_idx)
-                } else if let Some(a) = array.as_any().downcast_ref::<TimestampMillisecondArray>() {
-                    a.value(row_idx).saturating_mul(1_000)
-                } else if let Some(a) = array.as_any().downcast_ref::<TimestampSecondArray>() {
-                    a.value(row_idx).saturating_mul(1_000_000)
-                } else if let Some(a) = array.as_any().downcast_ref::<TimestampNanosecondArray>() {
-                    a.value(row_idx) / 1_000
-                } else {
-                    return Err(arrow_type_err("Timestamp", array));
-                };
+            let unix_us = extract_timestamp_us(array, row_idx)?;
             Ok(Value::TimestamptzMicros(
                 unix_us.saturating_sub(PG_EPOCH_UNIX_US),
             ))
+        }
+        PgType::Inet => {
+            let raw = extract_str(array, row_idx)?;
+            parse_inet_value(&raw)
         }
         PgType::Numeric { .. } => {
             if let Some(a) = array.as_any().downcast_ref::<Decimal128Array>() {
@@ -141,16 +168,63 @@ pub fn arrow_cell_to_value(
             }
             Ok(Value::Array((**inner).clone(), items))
         }
-        PgType::Range(_)
-        | PgType::Date
-        | PgType::Time
-        | PgType::Timestamp
-        | PgType::Interval
-        | PgType::Inet
-        | PgType::Xid
-        | PgType::Record => Err(WireError::Codec(format!(
-            "{pg_type:?} columns are not supported in COPY BINARY from Arrow"
-        ))),
+        PgType::Range(_) | PgType::Interval | PgType::Xid | PgType::Record => {
+            Err(WireError::Codec(format!(
+                "{pg_type:?} columns are not supported in COPY BINARY from Arrow"
+            )))
+        }
+    }
+}
+
+fn extract_timestamp_us(array: &dyn Array, row_idx: usize) -> Result<i64, WireError> {
+    if let Some(a) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
+        Ok(a.value(row_idx))
+    } else if let Some(a) = array.as_any().downcast_ref::<TimestampMillisecondArray>() {
+        Ok(a.value(row_idx).saturating_mul(1_000))
+    } else if let Some(a) = array.as_any().downcast_ref::<TimestampSecondArray>() {
+        Ok(a.value(row_idx).saturating_mul(1_000_000))
+    } else if let Some(a) = array.as_any().downcast_ref::<TimestampNanosecondArray>() {
+        Ok(a.value(row_idx) / 1_000)
+    } else {
+        Err(arrow_type_err("Timestamp", array))
+    }
+}
+
+fn parse_inet_value(raw: &str) -> Result<Value, WireError> {
+    let (ip_part, prefix_opt) = match raw.split_once('/') {
+        Some((ip, p)) => (ip, Some(p)),
+        None => (raw, None),
+    };
+    let ip: IpAddr = ip_part
+        .parse()
+        .map_err(|e| WireError::Codec(format!("invalid INET '{raw}': {e}")))?;
+    match ip {
+        IpAddr::V4(v4) => {
+            let bits = match prefix_opt {
+                Some(p) => p
+                    .parse::<u8>()
+                    .map_err(|e| WireError::Codec(format!("invalid INET prefix '{raw}': {e}")))?,
+                None => 32,
+            };
+            Ok(Value::Inet {
+                family: 2,
+                bits,
+                addr: v4.octets().to_vec(),
+            })
+        }
+        IpAddr::V6(v6) => {
+            let bits = match prefix_opt {
+                Some(p) => p
+                    .parse::<u8>()
+                    .map_err(|e| WireError::Codec(format!("invalid INET prefix '{raw}': {e}")))?,
+                None => 128,
+            };
+            Ok(Value::Inet {
+                family: 3,
+                bits,
+                addr: v6.octets().to_vec(),
+            })
+        }
     }
 }
 

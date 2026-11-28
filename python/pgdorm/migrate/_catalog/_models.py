@@ -495,6 +495,7 @@ class PartitionSnapshot:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class TableSnapshot:
     name: str
+    schema: str | None = None
     columns: tuple[ColumnSnapshot, ...]
     primary_key_columns: tuple[str, ...] = ()
     primary_key_name: str | None = None
@@ -540,6 +541,7 @@ class TableSnapshot:
         preserved = _str_tuple(raw_preserved) if raw_preserved is not None else ()
         return cls(
             name=str(data["name"]),
+            schema=_opt_str(data.get("schema")),
             columns=cols,
             primary_key_columns=pk_cols,
             primary_key_name=_opt_str(data.get("primary_key_name")),

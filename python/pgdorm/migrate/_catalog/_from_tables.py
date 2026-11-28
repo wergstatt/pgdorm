@@ -190,6 +190,7 @@ def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
 
         table_snaps[spec.name] = TableSnapshot(
             name=spec.name,
+            schema=spec.schema,
             columns=tuple(cols),
             primary_key_columns=pk_cols,
             primary_key_name=clamp_pg_ident(f"{spec.name}_pkey") if pk_cols else None,

@@ -301,3 +301,69 @@ def test_build_adoption_ops_rebinds_fks_referencing_demoted_composite_pk() -> No
     # Also exercise build_adoption_ops when no PK is demoted (pure bind/keep path).
     noop_ops = pgm.build_adoption_ops(live, live, pgm.AdoptionMap())
     assert noop_ops == ()
+
+
+@pytest.mark.unit
+def test_pk_drift_and_preserved_pk_diff_branches() -> None:
+    cur = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            "w": pgm.TableSnapshot(
+                name="w",
+                columns=(
+                    pgm.ColumnSnapshot(name="a", pg_type="integer", primary_key=True),
+                    pgm.ColumnSnapshot(name="b", pg_type="integer"),
+                ),
+                primary_key_columns=("a",),
+                primary_key_name="w_pkey",
+            )
+        },
+    )
+    des_no_pk = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            "w": pgm.TableSnapshot(
+                name="w",
+                columns=(
+                    pgm.ColumnSnapshot(name="a", pg_type="integer"),
+                    pgm.ColumnSnapshot(name="b", pg_type="integer"),
+                ),
+                preserved_constraints=("w_pkey",),
+            )
+        },
+    )
+    assert pgm.diff_snapshots(cur, des_no_pk) == ()
+
+    des_moved = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            "w": pgm.TableSnapshot(
+                name="w",
+                columns=(
+                    pgm.ColumnSnapshot(name="a", pg_type="integer"),
+                    pgm.ColumnSnapshot(name="b", pg_type="integer", primary_key=True),
+                ),
+                primary_key_columns=("b",),
+                primary_key_name="w_pkey",
+            )
+        },
+    )
+    ops = pgm.diff_snapshots(cur, des_moved)
+    assert any(isinstance(op, pgm.DropConstraint) and op.constraint_kind == "pk" for op in ops)
+    assert any(isinstance(op, pgm.AddPrimaryKey) and op.columns == ("b",) for op in ops)
+
+    # Temporal PK tables skip regular PK diffing.
+    temp_tbl = pgm.TableSnapshot(
+        name="t",
+        columns=(
+            pgm.ColumnSnapshot(name="t_id", pg_type="bigint"),
+            pgm.ColumnSnapshot(name="span", pg_type="daterange"),
+        ),
+        temporal_constraints=(
+            pgm.TemporalSnapshot(
+                name="t_pkey", columns=("t_id",), range_column="span", is_primary_key=True
+            ),
+        ),
+    )
+    temp_snap = pgm.SchemaSnapshot(schema="public", tables={"t": temp_tbl})
+    assert pgm.diff_snapshots(temp_snap, temp_snap) == ()
