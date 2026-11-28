@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, assert_never
 
-from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, qualify_table
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import (
@@ -380,7 +380,35 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
         having=stmt._having._rust if stmt._having is not None else None,
         qualify=stmt._qualify._rust if stmt._qualify is not None else None,
         for_lock=for_lock_spec,
+        is_cte_ref=isinstance(stmt._source, CteSource),
     )
+
+
+def exists(sub: Select[Any]) -> Expr:
+    """Build a typed PostgreSQL `EXISTS (SELECT ...)` predicate (E2)."""
+    return Expr(RustExpr.exists(_compile_select(sub, search_path=None), False))
+
+
+def not_exists(sub: Select[Any]) -> Expr:
+    """Build a typed PostgreSQL `NOT EXISTS (SELECT ...)` predicate (E2)."""
+    return Expr(RustExpr.exists(_compile_select(sub, search_path=None), True))
+
+
+def subquery(sub: Select[Any], *, pg_type: str | None = None) -> Expr:
+    """Build a typed PostgreSQL scalar subquery `(SELECT ...)` expression (E2)."""
+    return Expr(RustExpr.scalar_subquery(_compile_select(sub, search_path=None)), pg_type=pg_type)
+
+
+def in_subquery(lhs: Col[Any] | Expr, sub: Select[Any]) -> Expr:
+    """Build a typed PostgreSQL `lhs IN (SELECT ...)` predicate (E2)."""
+    lhs_rust = lhs._rust_col() if isinstance(lhs, Col) else lhs._rust
+    return Expr(RustExpr.in_subquery(lhs_rust, _compile_select(sub, search_path=None), False))
+
+
+def not_in_subquery(lhs: Col[Any] | Expr, sub: Select[Any]) -> Expr:
+    """Build a typed PostgreSQL `lhs NOT IN (SELECT ...)` predicate (E2)."""
+    lhs_rust = lhs._rust_col() if isinstance(lhs, Col) else lhs._rust
+    return Expr(RustExpr.in_subquery(lhs_rust, _compile_select(sub, search_path=None), True))
 
 
 def _encode_set_pairs(

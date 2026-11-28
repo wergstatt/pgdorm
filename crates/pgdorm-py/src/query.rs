@@ -218,7 +218,7 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None, table_alias=None, select_exprs=None, group_by=None, having=None, qualify=None, for_lock=None))]
+    #[pyo3(signature = (schema, table, columns, joins=None, filter=None, order_by=None, limit=None, tag=None, table_alias=None, select_exprs=None, group_by=None, having=None, qualify=None, for_lock=None, is_cte_ref=false))]
     #[allow(clippy::too_many_arguments)]
     fn compile_select(
         schema: Option<String>,
@@ -235,6 +235,7 @@ impl PyCompiledQuery {
         having: Option<PyExpr>,
         qualify: Option<PyExpr>,
         for_lock: Option<PyRowLockSpec>,
+        is_cte_ref: bool,
     ) -> PyResult<Self> {
         let items: Vec<SelectItem> = if let Some(exprs) = select_exprs {
             exprs
@@ -354,6 +355,7 @@ impl PyCompiledQuery {
             schema,
             table,
             table_alias,
+            is_cte_ref,
             items,
             joins: join_clauses,
             filter: filter.map(|e| e.inner),

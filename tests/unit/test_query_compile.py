@@ -767,3 +767,82 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
         pg.insert(UpItem).on_conflict_do_update(UpItem.sku, doubled=1)
     with pytest.raises(pg.QueryBuildError, match="at least one column assignment"):
         pg.insert(UpItem).on_conflict_do_update(UpItem.sku, label=pg.UNSET)
+
+
+def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
+    class ExprRow(pg.Table, name="unit_expr_row"):
+        unit_expr_row_id: pg.Col[int] = pg.pk(default=pg.identity())
+        n: pg.Col[int] = pg.col()
+        name: pg.Col[str] = pg.col()
+        active: pg.Col[bool] = pg.col()
+        payload: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col()
+        created_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+    # Precedence: (n + 1) * 2 keeps parens; n + 2 * 3 omits them; n - (n - 1) keeps parens
+    q_math = pg.compile(
+        pg.select(ExprRow).columns(
+            ((ExprRow.n + 1) * 2).alias("m1"),
+            (ExprRow.n + ExprRow.n * 3).alias("m2"),
+            (ExprRow.n / 2 % 3).alias("m3"),
+            (ExprRow.n - (ExprRow.n - 1)).alias("m4"),
+            ExprRow.name.concat("!").collate("C").alias("c_name"),
+            ExprRow.created_at.at_time_zone("UTC").alias("ts_utc"),
+            ExprRow.created_at.at_time_zone(pg.lit("Europe/Berlin")).alias("ts_ber"),
+            pg.case((ExprRow.n > 10, "hi"), (ExprRow.n > 0, "mid"), else_="low").alias("tier"),
+            pg.case((ExprRow.n > 0, 1)).alias("flag"),
+        )
+    )
+    assert '("n" + $1) * $2' in q_math.sql
+    assert '"n" + "n" * $3' in q_math.sql
+    assert '"n" / $4 % $5' in q_math.sql
+    assert '"n" - ("n" - $6)' in q_math.sql
+    assert 'COLLATE "C"' in q_math.sql
+    assert "AT TIME ZONE" in q_math.sql
+    assert "CASE WHEN" in q_math.sql and "ELSE" in q_math.sql
+
+    # Predicates: between, is_true/false, ne_all, JSONB ops, and subqueries
+    sub = pg.select(Parent).columns(Parent.parent_id).where(Parent.parent_id == ExprRow.n)
+    q_pred = pg.compile(
+        pg.select(ExprRow).where(
+            ExprRow.n.between(1, 10)
+            & ExprRow.n.not_between(20, 30)
+            & ExprRow.active.is_true()
+            & ExprRow.active.is_false()
+            & ExprRow.active.is_not_true()
+            & ExprRow.active.is_not_false()
+            & ExprRow.n.ne_all([1, 2])
+            & ExprRow.payload.json_has_key("k")
+            & ExprRow.payload.json_path_exists("$.a")
+            & (ExprRow.payload.json_get("a").json_text(0) == "x")
+            & (ExprRow.payload.json_path(["a", "b"]).json_text("c") == "y")
+            & pg.exists(sub)
+            & pg.not_exists(sub)
+            & pg.in_subquery(ExprRow.n, sub)
+            & pg.not_in_subquery(ExprRow.n + 1, sub)
+            & (ExprRow.n > pg.subquery(pg.select(Parent).columns(pg.max(Parent.parent_id))))
+        )
+    )
+    for frag in (
+        "BETWEEN",
+        "NOT BETWEEN",
+        "IS TRUE",
+        "IS FALSE",
+        "IS NOT TRUE",
+        "IS NOT FALSE",
+        "<> ALL(",
+        " ? ",
+        " @? CAST(",
+        " -> ",
+        " ->> ",
+        " #> ",
+        "EXISTS (",
+        "NOT EXISTS (",
+        " IN (",
+        " NOT IN (",
+    ):
+        assert frag in q_pred.sql, (frag, q_pred.sql)
+
+    with pytest.raises(ValueError, match="at least one"):
+        pg.case()
+    with pytest.raises(ValueError, match="collation"):
+        ExprRow.name.collate("")
