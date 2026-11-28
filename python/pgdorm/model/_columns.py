@@ -6,6 +6,7 @@ from enum import Enum
 from typing import Any, Literal, TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
+from pgdorm.model._constraints import DiscriminatorSpec, ForeignKeySpec, GeneratedSpec, _FieldSpec
 from pgdorm.model._expr import (
     Expr,
     ExprArg,
@@ -22,9 +23,6 @@ from pgdorm.model._expr import (
 from pgdorm.model._types import (
     UNSET,
     BindParamProto,
-    DiscriminatorSpec,
-    ForeignKeySpec,
-    GeneratedSpec,
     JsonAdapterProto,
     PgValue,
     ReferentialAction,
@@ -33,7 +31,6 @@ from pgdorm.model._types import (
     TableRef,
     TypeFormLike,
     UnsetType,
-    _FieldSpec,
     resolve_pg_type,
 )
 

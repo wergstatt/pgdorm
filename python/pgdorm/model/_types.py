@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -132,11 +132,6 @@ class TableRef(Protocol):
     def __pg_schema__(self) -> str | None: ...
 
 
-class _NamedCol(Protocol):
-    @property
-    def name(self) -> str: ...
-
-
 class PgdormError(Exception):
     """Base exception for all Python-side pgdorm errors."""
 
@@ -164,10 +159,6 @@ class OptimisticLockError(PgdormError, RuntimeError):
 def is_plain_int(value: PgValue) -> bool:
     """True for `int` values excluding `bool` (since `isinstance(True, int)` is True)."""
     return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _col_names(columns: tuple[str | _NamedCol, ...]) -> tuple[str, ...]:
-    return tuple(c if isinstance(c, str) else c.name for c in columns)
 
 
 @runtime_checkable
@@ -272,273 +263,6 @@ class Range[T]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GeneratedSpec:
-    expr_sql: str
-    stored: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Check:
-    expr_sql: str
-    name: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionBy:
-    strategy: Literal["range", "list", "hash"]
-    columns: tuple[str, ...]
-
-    @classmethod
-    def range(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy="range", columns=_col_names(columns))
-
-    @classmethod
-    def list(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy="list", columns=_col_names(columns))
-
-    @classmethod
-    def hash(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy="hash", columns=_col_names(columns))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _FieldSpec:
-    primary_key: bool = False
-    identity: bool = False
-    unique: bool = False
-    server_managed: bool = False
-    secret: bool = False
-    default: PgValue | UnsetType = UNSET
-    default_factory: Callable[[], PgValue] | None = None
-    default_sql: str | None = None
-    fk: ForeignKeySpec | None = None
-    generated: GeneratedSpec | None = None
-    discriminator: DiscriminatorSpec | None = None
-
-
-type ColRefArg = str | _NamedCol | _FieldSpec
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SetNull:
-    col_refs: tuple[ColRefArg, ...]
-
-    def __init__(self, *cols: ColRefArg) -> None:
-        object.__setattr__(self, "col_refs", cols)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ForeignKey:
-    local_refs: tuple[ColRefArg, ...]
-    ref_cols: tuple[ColRefArg, ...]
-    on_delete: ReferentialAction | SetNull | None = None
-    auto_index: bool = True
-    name: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PrimaryKey:
-    col_refs: tuple[ColRefArg, ...]
-
-    def __init__(self, first: ColRefArg, *rest: ColRefArg) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Unique:
-    col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
-
-    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Index:
-    """Declarative table-level B-tree index (supports composite, unique, and partial `where=`)."""
-
-    col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
-    unique: bool = False
-    where_sql: str | None = None
-
-    def __init__(
-        self,
-        first: ColRefArg,
-        *rest: ColRefArg,
-        name: str | None = None,
-        unique: bool = False,
-        where: str | None = None,
-    ) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
-        object.__setattr__(self, "unique", unique)
-        object.__setattr__(self, "where_sql", where)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalPrimaryKey:
-    col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
-
-    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalUnique:
-    col_refs: tuple[ColRefArg, ...]
-    name: str | None = None
-
-    def __init__(self, first: ColRefArg, *rest: ColRefArg, name: str | None = None) -> None:
-        object.__setattr__(self, "col_refs", (first, *rest))
-        object.__setattr__(self, "name", name)
-
-
-type TableConstraint = (
-    PrimaryKey | Unique | Index | Check | ForeignKey | TemporalPrimaryKey | TemporalUnique
-)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ForeignKeySpec:
-    ref_table: str
-    ref_column: str
-    ref_schema: str | None = None
-    on_delete: ReferentialAction | None = None
-    auto_index: bool = True
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DiscriminatorSpec:
-    type_table: TableRef
-    ref_column: str
-    enum_type: type[Enum]
-    pg_type: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PlainInheritance:
-    pass
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DiscriminatedRootInfo:
-    discriminator_col: str
-    discriminator_spec: DiscriminatorSpec
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class StiVariantInfo[TableClsT]:
-    root: TableClsT
-    variant: Enum
-    discriminator_col: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiDisjointSpec:
-    variant: Enum
-    discriminator_col: str
-    discriminator_spec: DiscriminatorSpec
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CtiSubtypeInfo[TableClsT]:
-    parent: TableClsT
-    pk_name: str
-    disjoint: CtiDisjointSpec | None = None
-
-
-type InheritanceInfo[TableClsT] = (
-    PlainInheritance | DiscriminatedRootInfo | StiVariantInfo[TableClsT] | CtiSubtypeInfo[TableClsT]
-)
-
-PLAIN_INHERITANCE = PlainInheritance()
-
-
-def fixed_variant[TableT](info: InheritanceInfo[TableT]) -> tuple[str, Enum] | None:
-    """Return `(discriminator_col, variant)` if this table fixes a single variant."""
-    match info:
-        case StiVariantInfo(discriminator_col=d, variant=v):
-            return (d, v)
-        case CtiSubtypeInfo(disjoint=CtiDisjointSpec(discriminator_col=d, variant=v)):
-            return (d, v)
-        case _:
-            return None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedForeignKey:
-    name: str | None = None
-    columns: tuple[str, ...]
-    ref_schema: str | None = None
-    ref_table: str
-    ref_columns: tuple[str, ...]
-    on_delete: str | None = None
-    on_delete_columns: tuple[str, ...] = ()
-    auto_index: bool = True
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedUnique:
-    name: str | None = None
-    columns: tuple[str, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedTemporal:
-    name: str | None = None
-    columns: tuple[str, ...]
-    range_column: str
-    is_primary_key: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedCheck:
-    name: str | None = None
-    expr_sql: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedIndex:
-    name: str
-    columns: tuple[str, ...]
-    unique: bool = False
-    where_sql: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnIrSpec:
-    name: str
-    pg_type: str
-    nullable: bool
-    primary_key: bool
-    unique: bool
-    identity: bool
-    is_discriminator: bool = False
-    default_sql: str | None = None
-    generated: GeneratedSpec | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TableIrSpec:
-    schema: str | None
-    name: str
-    columns: tuple[ColumnIrSpec, ...]
-    pk_order: tuple[str, ...] = ()
-    foreign_keys: tuple[ResolvedForeignKey, ...] = ()
-    unique_constraints: tuple[ResolvedUnique, ...] = ()
-    indexes: tuple[ResolvedIndex, ...] = ()
-    temporal_constraints: tuple[ResolvedTemporal, ...] = ()
-    checks: tuple[ResolvedCheck, ...] = ()
-    preserved_constraints: tuple[str, ...] = ()
-    partition_by: PartitionBy | None = None
-    temp_mode: Literal["delete_rows", "drop"] | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class ResolvedColType:
     pg_type: str
     nullable: bool
@@ -558,7 +282,7 @@ def _build_json_adapter(elem: TypeFormLike) -> JsonAdapterProto | None:
     return None
 
 
-_SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
+SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
     {
         bool: "bool",
         int: "int8",
@@ -577,7 +301,6 @@ _SCALAR_PG_TYPES: frozendict[object, str] = frozendict(
         IPv6Interface: "inet",
     }
 )
-
 
 _RANGE_PG_TYPES: frozendict[str, str] = frozendict(
     {"int4": "int4range", "int8": "int8range", "timestamptz": "tstzrange", "date": "daterange"}
@@ -604,75 +327,83 @@ def _collect_annotated_metadata(raw_metadata: Sequence[object]) -> list[object]:
     return metadata
 
 
+def _resolve_annotated(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    base, *raw_metadata = get_args(annotation)
+    metadata = _collect_annotated_metadata(tuple(raw_metadata))
+    if any(isinstance(m, (TypeDecorator, CustomType)) for m in metadata):
+        resolved = ResolvedColType(pg_type="text", nullable=False, py_type=base)
+    else:
+        resolved = resolve_pg_type(base, col_origin=col_origin)
+    for meta in metadata:
+        if isinstance(meta, _TypeModifier):
+            resolved = meta.apply_pg_type(resolved)
+    return resolved
+
+
+def _resolve_range(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    elem = get_args(annotation)[0]
+    elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
+    range_ty = _RANGE_PG_TYPES.get(elem_ty)
+    if range_ty is not None:
+        return ResolvedColType(pg_type=range_ty, nullable=False, py_type=annotation)
+    raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
+
+
+def _resolve_enum(annotation: type[Enum]) -> ResolvedColType:
+    members = list(annotation)
+    if not members:
+        raise SchemaLintError(f"Enum {annotation.__name__!r} must define at least one member")
+    vals = [m.value for m in members]
+    if issubclass(annotation, IntEnum) or all(is_plain_int(v) for v in vals):
+        # TypeTable / lookup IntEnums map to compact 4-byte INTEGER (`int4`); plain `int`
+        # entity PKs stay 8-byte BIGINT (`int8`). Override via `Annotated[MyEnum, pg.Int2|BigInt]`.
+        return ResolvedColType(
+            pg_type="int4", nullable=False, py_type=annotation, enum_type=annotation
+        )
+    if all(isinstance(v, UUID) for v in vals):
+        return ResolvedColType(
+            pg_type="uuid", nullable=False, py_type=annotation, enum_type=annotation
+        )
+    if any(isinstance(v, str) for v in vals):
+        raise SchemaLintError(
+            f"Enum {annotation.__name__!r} uses string values; pgdorm forbids string-keyed "
+            "enums/discriminators — use IntEnum (int4/int2/int8) or a UUID-valued Enum "
+            "backed by a pg.TypeTable."
+        )
+    raise TypeError(f"Unsupported Enum member value types on {annotation.__name__!r}")
+
+
+def _resolve_union(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
+    union_args = [a for a in get_args(annotation) if a is not type(None)]
+    if len(union_args) != 1:
+        raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
+    return replace(resolve_pg_type(union_args[0], col_origin=col_origin), nullable=True)
+
+
 def resolve_pg_type(annotation: TypeFormLike, *, col_origin: TypeFormLike) -> ResolvedColType:
     annotation = _unwrap_type_alias(annotation)
     origin = get_type_origin(annotation)
-
     if origin is col_origin:
         return resolve_pg_type(get_args(annotation)[0], col_origin=col_origin)
-
     if origin is Union or origin is UnionType:
-        union_args = [a for a in get_args(annotation) if a is not type(None)]
-        if len(union_args) != 1:
-            raise TypeError(f"Unsupported union type for PG column: {annotation!r}")
-        return replace(resolve_pg_type(union_args[0], col_origin=col_origin), nullable=True)
-
+        return _resolve_union(annotation, col_origin=col_origin)
     if origin is Jsonb or origin is Json:
         elem = get_args(annotation)[0]
-        pg_ty = "jsonb" if origin is Jsonb else "json"
         return ResolvedColType(
-            pg_type=pg_ty, nullable=False, py_type=elem, json_adapter=_build_json_adapter(elem)
+            pg_type="jsonb" if origin is Jsonb else "json",
+            nullable=False,
+            py_type=elem,
+            json_adapter=_build_json_adapter(elem),
         )
-
     if origin is Annotated:
-        base, *raw_metadata = get_args(annotation)
-        metadata = _collect_annotated_metadata(tuple(raw_metadata))
-        resolved = (
-            ResolvedColType(pg_type="text", nullable=False, py_type=base)
-            if any(isinstance(m, (TypeDecorator, CustomType)) for m in metadata)
-            else resolve_pg_type(base, col_origin=col_origin)
-        )
-        for meta in metadata:
-            if isinstance(meta, _TypeModifier):
-                resolved = meta.apply_pg_type(resolved)
-        return resolved
-
+        return _resolve_annotated(annotation, col_origin=col_origin)
     if origin is Range:
-        elem = get_args(annotation)[0]
-        range_ty = _RANGE_PG_TYPES.get(resolve_pg_type(elem, col_origin=col_origin).pg_type)
-        if range_ty is not None:
-            return ResolvedColType(pg_type=range_ty, nullable=False, py_type=annotation)
-        raise TypeError(f"Unsupported PostgreSQL Range element type: {elem!r}")
-
+        return _resolve_range(annotation, col_origin=col_origin)
     if origin is list:
-        elem = get_args(annotation)[0]
-        elem_ty = resolve_pg_type(elem, col_origin=col_origin).pg_type
+        elem_ty = resolve_pg_type(get_args(annotation)[0], col_origin=col_origin).pg_type
         return ResolvedColType(pg_type=f"{elem_ty}[]", nullable=False, py_type=annotation)
-
     if isinstance(annotation, type) and issubclass(annotation, Enum):
-        members = list(annotation)
-        if not members:
-            raise SchemaLintError(f"Enum {annotation.__name__!r} must define at least one member")
-        vals = [m.value for m in members]
-        if issubclass(annotation, IntEnum) or all(is_plain_int(v) for v in vals):
-            # Lookup IntEnums map to compact int4; plain int entity PKs stay int8.
-            return ResolvedColType(
-                pg_type="int4", nullable=False, py_type=annotation, enum_type=annotation
-            )
-        if all(isinstance(v, UUID) for v in vals):
-            return ResolvedColType(
-                pg_type="uuid", nullable=False, py_type=annotation, enum_type=annotation
-            )
-        if any(isinstance(v, str) for v in vals):
-            raise SchemaLintError(
-                f"Enum {annotation.__name__!r} uses string values; pgdorm forbids string-keyed "
-                "enums/discriminators — use IntEnum (int4/int2/int8) or a UUID-valued Enum "
-                "backed by a pg.TypeTable."
-            )
-        raise TypeError(f"Unsupported Enum member value types on {annotation.__name__!r}")
-
-    scalar_pg = _SCALAR_PG_TYPES.get(annotation)
-    if scalar_pg is not None:
+        return _resolve_enum(annotation)
+    if (scalar_pg := SCALAR_PG_TYPES.get(annotation)) is not None:
         return ResolvedColType(pg_type=scalar_pg, nullable=False, py_type=annotation)
-
     raise TypeError(f"Unsupported Python type for PostgreSQL column: {annotation!r}")

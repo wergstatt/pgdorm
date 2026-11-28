@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 from typing import Self
 
+from pgdorm.model._constraints import StiVariantInfo, TableIrSpec
 from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import Table, to_svg_erd
-from pgdorm.model._types import SchemaLintError, StiVariantInfo, TableIrSpec
+from pgdorm.model._types import SchemaLintError
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

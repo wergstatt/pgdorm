@@ -5,7 +5,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from pgdorm.model._columns import ColBase
-from pgdorm.model._types import (
+from pgdorm.model._constraints import (
     Check,
     ColRefArg,
     DiscriminatorSpec,
@@ -13,22 +13,24 @@ from pgdorm.model._types import (
     Index,
     InheritanceInfo,
     PartitionBy,
-    PgValue,
     PrimaryKey,
     ResolvedCheck,
-    ResolvedColType,
     ResolvedForeignKey,
     ResolvedIndex,
     ResolvedTemporal,
     ResolvedUnique,
-    SchemaLintError,
     SetNull,
     StiVariantInfo,
     TableConstraint,
-    TableRef,
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
+)
+from pgdorm.model._types import (
+    PgValue,
+    ResolvedColType,
+    SchemaLintError,
+    TableRef,
     is_plain_int,
 )
 
