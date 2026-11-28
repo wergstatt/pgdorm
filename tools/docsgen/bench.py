@@ -10,7 +10,7 @@ from docsgen.paths import BENCH_RESULTS, DIAGRAMS_DIR
 
 _MULT = "\u00d7"
 _SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
-_MONO = '"Geist Mono",ui-monospace,Menlo,monospace'
+_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _SVG_STYLE = (
     ".b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}\n"
     ".b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}\n"
@@ -80,6 +80,18 @@ def _fmt_bytes(n: int | float | None) -> str:
 
 def _fmt_ms(ms: float) -> str:
     return f"{ms:.2f} ms" if ms < 100 else f"{ms:.1f} ms"
+
+
+def _fmt_server_ms(work: dict[str, Any]) -> str:
+    val = work.get("server_ms_median")
+    if not isinstance(val, (int, float)):
+        return "n/a"
+    return _fmt_ms(float(val))
+
+
+def _peer_range(values: list[int]) -> str:
+    lo, hi = min(values), max(values)
+    return str(lo) if lo == hi else f"{lo}\u2013{hi}"
 
 
 def _ratio(peer: float, base: float) -> str:
@@ -271,13 +283,25 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_tx.sort(key=lambda r: (r.value, r.label))
+    pg_tx_r = int(loaded["adapters"]["pgdorm"]["scenarios"]["pipeline_tx"]["wire"]["rtts"])
+    peer_tx_rs = [
+        int(info["scenarios"]["pipeline_tx"]["wire"]["rtts"])
+        for k, info in adapters
+        if k != "pgdorm" and "pipeline_tx" in info["scenarios"]
+    ]
+    tx_aria = (
+        f"Multi-statement checkout wire RTTs: pgdorm {pg_tx_r} RTT; "
+        f"peers {_peer_range(peer_tx_rs)} RTTs"
+        if peer_tx_rs
+        else f"Multi-statement checkout wire RTTs: pgdorm {pg_tx_r} RTT"
+    )
     out[DIAGRAMS_DIR / "bench-pipeline-tx.svg"] = _render_single_chart(
-        aria_label="Multi-statement checkout transaction wire round trips across 7 Python ORMs",
+        aria_label=tx_aria,
         title="1. Multi-Statement Transaction — Wire Round Trips (lower is better)",
         subtitle="BEGIN + INSERT booking + 3 INSERT charges + COMMIT",
         rows=rows_tx,
         footer=(
-            "Wire RTTs counted by PG v3 Sync/Query proxy. "
+            "Wire RTTs counted as true client/server network turnarounds. "
             f"Add RTTs {_MULT} your DB ping for cloud latency."
         ),
     )
@@ -300,8 +324,12 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_ins.sort(key=lambda r: r.value)
+    pg_ins_txt = next((r.value_text for r in rows_ins if r.tone == "pgdorm"), "")
+    peer_ins_min = next((r.value_text for r in rows_ins if r.tone != "pgdorm"), "")
     out[DIAGRAMS_DIR / "bench-bulk-insert.svg"] = _render_single_chart(
-        aria_label="Bulk insert CPU instructions and SQL plan shapes across 7 Python ORMs",
+        aria_label=(
+            f"Bulk insert client CPU instructions: pgdorm {pg_ins_txt}; best peer {peer_ins_min}"
+        ),
         title=(
             f"2. Bulk Insert ({scale['oltp_rows']:,} rows) "
             "— Client CPU Instructions (lower is better)"
@@ -329,8 +357,16 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_read.sort(key=lambda r: r.left_value)
+    pg_rd = next((r for r in rows_read if r.tone == "pgdorm"), None)
+    best_rd_peer = next((r for r in rows_read if r.tone != "pgdorm"), None)
+    rd_aria = (
+        f"Bulk OLTP read: pgdorm {pg_rd.left_text} and {pg_rd.right_text}; "
+        f"fastest peer {best_rd_peer.label} {best_rd_peer.left_text}"
+        if pg_rd and best_rd_peer
+        else "Bulk OLTP model hydration CPU instructions and retained memory per row"
+    )
     out[DIAGRAMS_DIR / "bench-oltp-read.svg"] = _render_dual_chart(
-        aria_label="Bulk OLTP model hydration CPU instructions and retained memory per row",
+        aria_label=rd_aria,
         title=(
             f"3. Bulk OLTP Read ({scale['oltp_rows']:,} rows) "
             "— CPU & Retained Memory (lower is better)"
@@ -375,13 +411,21 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
                 )
             )
     rows_json.sort(key=lambda r: r.value)
+    pg_js = next((r for r in rows_json if r.tone == "fast"), None)
+    best_js_peer = next((r for r in rows_json if r.tone == "peer"), None)
+    js_aria = (
+        f"API JSON endpoint CPU instructions: pgdorm pool.json {pg_js.value_text}; "
+        f"best peer {best_js_peer.label} {best_js_peer.value_text}"
+        if pg_js and best_js_peer
+        else "API JSON serialization CPU instructions across 7 Python ORMs"
+    )
     out[DIAGRAMS_DIR / "bench-api-json.svg"] = _render_single_chart(
-        aria_label="API JSON serialization CPU instructions across 7 Python ORMs",
+        aria_label=js_aria,
         title=(
             f"4. API JSON Endpoint ({scale['json_rows']:,} rows) "
             "— Client CPU Instructions (lower is better)"
         ),
-        subtitle="Query to UTF-8 JSON bytes; includes zero-hydration pool.json() and OLTP+Pydantic",
+        subtitle="Query to UTF-8 JSON bytes; includes Rust-encoded pool.json() and OLTP+Pydantic",
         rows=rows_json,
         footer="Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).",
     )
@@ -405,8 +449,16 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
     rows_split.sort(key=lambda r: r.value)
     n_parents = scale["split_parents"]
     n_children = n_parents * scale["split_children_per_parent"]
+    pg_sp = next((r for r in rows_split if r.tone == "pgdorm"), None)
+    best_sp_peer = next((r for r in rows_split if r.tone != "pgdorm"), None)
+    sp_aria = (
+        f"Parent-child graph load: pgdorm {pg_sp.value_text}; "
+        f"best peer {best_sp_peer.label} {best_sp_peer.value_text}"
+        if pg_sp and best_sp_peer
+        else "Parent-child graph loading CPU instructions and wire RTTs across 7 Python ORMs"
+    )
     out[DIAGRAMS_DIR / "bench-split-load.svg"] = _render_single_chart(
-        aria_label="Parent-child graph loading CPU instructions and wire RTTs across 7 Python ORMs",
+        aria_label=sp_aria,
         title=(
             f"5. Parent + Children ({n_parents} + {n_children:,} rows) "
             "— CPU & RTTs (lower is better)"
@@ -434,17 +486,26 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
             )
         )
     rows_arrow.sort(key=lambda r: r.left_value)
+    pg_ar = next((r for r in rows_arrow if r.tone == "fast"), None)
+    best_ar_peer = next((r for r in rows_arrow if r.tone != "fast"), None)
+    ar_aria = (
+        f"PostgreSQL and Polars bridge: pgdorm export {pg_ar.left_text} / "
+        f"ingest {pg_ar.right_text}; fastest export peer {best_ar_peer.label} "
+        f"{best_ar_peer.left_text}"
+        if pg_ar and best_ar_peer
+        else "PostgreSQL to Polars export and ingest CPU instructions across 7 Python ORMs"
+    )
     out[DIAGRAMS_DIR / "bench-arrow-polars.svg"] = _render_dual_chart(
-        aria_label="PostgreSQL to Polars export and ingest CPU instructions across 7 Python ORMs",
+        aria_label=ar_aria,
         title=(
             f"6. PostgreSQL \u2194 Polars ({scale['arrow_rows']:,} rows) "
             "— CPU Instructions (lower is better)"
         ),
-        subtitle="pgdorm zero-copy Arrow C Stream + COPY BINARY vs ORM row/dict bridges",
+        subtitle="pgdorm Rust COPY BINARY + Arrow C Stream handoff vs ORM row/dict bridges",
         left_heading="PG \u2192 Polars export",
         right_heading="Polars \u2192 PG ingest",
         rows=rows_arrow,
-        footer="pgdorm streams binary COPY straight to/from Arrow buffers (zero Python rows).",
+        footer="pgdorm decodes/encodes binary COPY in Rust with zero Python row objects.",
     )
 
     rows_merge: list[_BarRow] = []
@@ -466,12 +527,20 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         )
     rows_merge.sort(key=lambda r: r.value)
     n_feed = scale["merge_updates"] + scale["merge_inserts"]
+    pg_mg = next((r for r in rows_merge if r.tone == "fast"), None)
+    best_mg_peer = next((r for r in rows_merge if r.tone != "fast"), None)
+    mg_aria = (
+        f"Nightly feed merge: pgdorm {pg_mg.value_text} ({pg_mg.note}); "
+        f"best peer {best_mg_peer.label} {best_mg_peer.value_text}"
+        if pg_mg and best_mg_peer
+        else "Nightly feed sync and delta reporting CPU instructions and wire RTTs"
+    )
     out[DIAGRAMS_DIR / "bench-staging-merge.svg"] = _render_single_chart(
-        aria_label="Nightly feed sync and delta reporting CPU instructions and wire RTTs",
+        aria_label=mg_aria,
         title=f"7. Nightly Feed Merge ({n_feed:,} rows) — CPU & RTTs (lower is better)",
         subtitle="Sync updates + inserts and return (action, sku, old_rate, new_rate) audit deltas",
         rows=rows_merge,
-        footer="pgdorm fuses temp staging + UNNEST + INDEX + PG 18 MERGE ... RETURNING in 1 RTT.",
+        footer="pgdorm fuses temp staging + UNNEST + INDEX + MERGE ... RETURNING OLD/NEW in 1 RTT.",
     )
 
     return out
@@ -512,78 +581,42 @@ def _render_meta(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, Any
 def _render_summary(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, Any]]]) -> str:
     pg_sc = loaded["adapters"].get("pgdorm", {}).get("scenarios", {})
     rows = [
-        "| Scenario | Metric | `pgdorm` | Best Peer ORM | Median Peer | Ratio vs Best Peer |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: |",
+        "| Scenario | RTTs (`pgdorm` vs Best Peer) | `pgdorm` Instr "
+        "| Best Peer Instr | CPU Ratio |",
+        "| :--- | ---: | ---: | ---: | ---: |",
     ]
 
-    def _add(title: str, metric_label: str, extract: Any, fmt: Any) -> None:
-        pg_val = extract(pg_sc)
-        peers = [
-            (info["label"], extract(info["scenarios"])) for k, info in adapters if k != "pgdorm"
+    def _add(title: str, extract_sc: Any) -> None:
+        pg_item = extract_sc(pg_sc)
+        pg_rtt = int(pg_item["wire"]["rtts"])
+        pg_instr = _instr_key(pg_item)
+        peer_items = [
+            (info["label"], extract_sc(info["scenarios"])) for k, info in adapters if k != "pgdorm"
         ]
-        peers.sort(key=lambda p: p[1])
-        best_lbl, best_val = peers[0]
-        med_val = peers[len(peers) // 2][1]
+        best_rtt_peer = min(peer_items, key=lambda p: int(p[1]["wire"]["rtts"]))
+        best_cpu_peer = min(peer_items, key=lambda p: _instr_key(p[1]))
+        b_rtt = int(best_rtt_peer[1]["wire"]["rtts"])
+        b_cpu = _instr_key(best_cpu_peer[1])
         rows.append(
-            f"| {title} | {metric_label} | **{fmt(pg_val)}** | "
-            f"{fmt(best_val)} ({best_lbl}) | {fmt(med_val)} | {_ratio(best_val, pg_val)} |"
+            f"| {title} | **{pg_rtt}** vs {b_rtt} | **{_fmt_instr(int(pg_instr))}** | "
+            f"{_fmt_instr(int(b_cpu))} ({best_cpu_peer[0]}) | {_ratio(b_cpu, pg_instr)} |"
         )
 
-    _add(
-        "1. Multi-Stmt Transaction",
-        "Wire RTTs",
-        lambda s: float(s["pipeline_tx"]["wire"]["rtts"]),
-        lambda v: f"{int(v)} RTT{'s' if int(v) != 1 else ''}",
-    )
-    _add(
-        "2. Bulk Insert (10k)",
-        "Client CPU instr",
-        lambda s: _instr_key(s["bulk_insert"]),
-        lambda v: _fmt_instr(int(v)),
-    )
-    _add(
-        "3. OLTP Read (10k)",
-        "Retained heap",
-        lambda s: float(s["bulk_read_oltp"]["memory"]["retained_bytes_per_row"] or 0.0),
-        lambda v: f"{v:.0f} B/row",
-    )
-    _add(
-        "4. API JSON (2k)",
-        "Client CPU instr",
-        lambda s: _instr_key(s["api_json"]),
-        lambda v: _fmt_instr(int(v)),
-    )
-    _add(
-        "5. Split Load (200+2k)",
-        "Client CPU instr",
-        lambda s: _instr_key(s["split_load"]),
-        lambda v: _fmt_instr(int(v)),
-    )
-    _add(
-        "6a. PG \u2192 Polars (50k)",
-        "Client CPU instr",
-        lambda s: _instr_key(s["arrow_polars"]["export"]),
-        lambda v: _fmt_instr(int(v)),
-    )
-    _add(
-        "6b. Polars \u2192 PG (50k)",
-        "Client CPU instr",
-        lambda s: _instr_key(s["arrow_polars"]["ingest"]),
-        lambda v: _fmt_instr(int(v)),
-    )
-    _add(
-        "7. Nightly Merge (2k)",
-        "Wire RTTs",
-        lambda s: float(s["staging_merge"]["wire"]["rtts"]),
-        lambda v: f"{int(v)} RTT{'s' if int(v) != 1 else ''}",
-    )
+    _add("1. Multi-Stmt Transaction", lambda s: s["pipeline_tx"])
+    _add("2. Bulk Insert (10k)", lambda s: s["bulk_insert"])
+    _add("3. OLTP Read (10k)", lambda s: s["bulk_read_oltp"])
+    _add("4. API JSON (2k)", lambda s: s["api_json"])
+    _add("5. Split Load (200+2k)", lambda s: s["split_load"])
+    _add("6a. PG \u2192 Polars (50k)", lambda s: s["arrow_polars"]["export"])
+    _add("6b. Polars \u2192 PG (50k)", lambda s: s["arrow_polars"]["ingest"])
+    _add("7. Nightly Merge (2k)", lambda s: s["staging_merge"])
     return "\n".join(rows)
 
 
 def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
     if section == "pipeline_tx":
         lines = [
-            "| ORM | Wire RTTs | Client CPU Instr | CPU Cycles | Wire Sent / Recv | Localhost ms |",
+            "| ORM | RTTs | Instr | Server ms | Sent / Recv | ms (IQR) |",
             "| :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
         ordered = sorted(
@@ -598,34 +631,34 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             w, wire = sc["work"], sc["wire"]
             lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
             wire_io = f"{_fmt_bytes(wire['bytes_tx'])} / {_fmt_bytes(wire['bytes_rx'])}"
-            ms = f"{_fmt_ms(w['wall_ms_median'])} (\u00b1{w['wall_ms_iqr']:.2f})"
+            ms = f"{_fmt_ms(w['wall_ms_median'])} (IQR {w['wall_ms_iqr']:.2f})"
             lines.append(
                 f"| {lbl} | **{wire['rtts']}** | {_fmt_instr(w['instructions_median'])} | "
-                f"{_fmt_instr(w['cycles_median'])} | {wire_io} | {ms} |"
+                f"{_fmt_server_ms(w)} | {wire_io} | {ms} |"
             )
         return "\n".join(lines)
 
     if section == "bulk_insert":
         lines = [
-            "| ORM | CPU Instr | RTTs | Wire Sent | Insert Shapes | IN/ANY Shapes | Localhost ms |",
-            "| :--- | ---: | ---: | ---: | :---: | :---: | ---: |",
+            "| ORM | Instr | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |",
+            "| :--- | ---: | ---: | ---: | ---: | :---: | ---: |",
         ]
         ordered = sorted(adapters, key=lambda kv: _instr_key(kv[1]["scenarios"]["bulk_insert"]))
         for name, info in ordered:
             sc = info["scenarios"]["bulk_insert"]
             w, wire, ph = sc["work"], sc["wire"], sc["plan_hygiene"]
             lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
+            shapes = f"{ph['insert_sql_shapes']} / {ph['in_sql_shapes']}"
             lines.append(
                 f"| {lbl} | {_fmt_instr(w['instructions_median'])} | {wire['rtts']} | "
-                f"{_fmt_bytes(wire['bytes_tx'])} | {ph['insert_sql_shapes']} | "
-                f"{ph['in_sql_shapes']} | {_fmt_ms(w['wall_ms_median'])} |"
+                f"{_fmt_server_ms(w)} | {_fmt_bytes(wire['bytes_tx'])} | {shapes} | "
+                f"{_fmt_ms(w['wall_ms_median'])} |"
             )
         return "\n".join(lines)
 
     if section == "bulk_read_oltp":
         lines = [
-            "| ORM | CPU Instr | Retained (B/row) | Peak Py Heap "
-            "| RTTs | Wire Recv | Localhost ms |",
+            "| ORM | Instr | Heap/row | Peak Py | RTTs | Server ms | ms (med) |",
             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         ordered = sorted(adapters, key=lambda kv: _instr_key(kv[1]["scenarios"]["bulk_read_oltp"]))
@@ -638,7 +671,7 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             lines.append(
                 f"| {lbl} | {_fmt_instr(w['instructions_median'])} | {bpr} | "
                 f"{_fmt_bytes(mem['peak_py_bytes'])} | {wire['rtts']} | "
-                f"{_fmt_bytes(wire['bytes_rx'])} | {_fmt_ms(w['wall_ms_median'])} |"
+                f"{_fmt_server_ms(w)} | {_fmt_ms(w['wall_ms_median'])} |"
             )
         return "\n".join(lines)
 
@@ -652,7 +685,7 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
                 entries.append(("pgdorm (`pool.all()` + Pydantic)", True, sc["pydantic_variant"]))
         entries.sort(key=lambda e: _instr_key(e[2]))
         lines = [
-            "| ORM / Path | CPU Instr | Peak Py Heap | RTTs | Wire Recv | Localhost ms |",
+            "| ORM / Path | Instr | Peak Py | RTTs | Server ms | ms (med) |",
             "| :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
         for label, is_pg, sc in entries:
@@ -661,13 +694,13 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             lines.append(
                 f"| {lbl} | {_fmt_instr(w['instructions_median'])} | "
                 f"{_fmt_bytes(mem['peak_py_bytes'])} | {wire['rtts']} | "
-                f"{_fmt_bytes(wire['bytes_rx'])} | {_fmt_ms(w['wall_ms_median'])} |"
+                f"{_fmt_server_ms(w)} | {_fmt_ms(w['wall_ms_median'])} |"
             )
         return "\n".join(lines)
 
     if section == "split_load":
         lines = [
-            "| ORM | CPU Instr | Wire RTTs | Peak Py Heap | Wire Recv | Localhost ms |",
+            "| ORM | Instr | RTTs | Peak Py | Server ms | ms (med) |",
             "| :--- | ---: | ---: | ---: | ---: | ---: |",
         ]
         ordered = sorted(adapters, key=lambda kv: _instr_key(kv[1]["scenarios"]["split_load"]))
@@ -677,15 +710,14 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
             lines.append(
                 f"| {lbl} | {_fmt_instr(w['instructions_median'])} | {wire['rtts']} | "
-                f"{_fmt_bytes(mem['peak_py_bytes'])} | {_fmt_bytes(wire['bytes_rx'])} | "
+                f"{_fmt_bytes(mem['peak_py_bytes'])} | {_fmt_server_ms(w)} | "
                 f"{_fmt_ms(w['wall_ms_median'])} |"
             )
         return "\n".join(lines)
 
     if section == "arrow_polars":
         lines = [
-            "| ORM | Export Instr | Export Peak Py | Export ms "
-            "| Ingest Instr | Wire Sent | Ingest ms |",
+            "| ORM | Exp Instr | Exp Peak Py | Exp RTTs | Ing Instr | Ing Peak Py | Ing RTTs |",
             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         ordered = sorted(
@@ -695,19 +727,18 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             sc = info["scenarios"]["arrow_polars"]
             ex, ing = sc["export"], sc["ingest"]
             lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
-            ex_i = _fmt_instr(ex["work"]["instructions_median"])
-            ex_p = _fmt_bytes(ex["memory"]["peak_py_bytes"])
-            ex_m = _fmt_ms(ex["work"]["wall_ms_median"])
-            in_i = _fmt_instr(ing["work"]["instructions_median"])
-            in_w = _fmt_bytes(ing["wire"]["bytes_tx"])
-            in_m = _fmt_ms(ing["work"]["wall_ms_median"])
-            lines.append(f"| {lbl} | {ex_i} | {ex_p} | {ex_m} | {in_i} | {in_w} | {in_m} |")
+            lines.append(
+                f"| {lbl} | {_fmt_instr(ex['work']['instructions_median'])} | "
+                f"{_fmt_bytes(ex['memory']['peak_py_bytes'])} | {ex['wire']['rtts']} | "
+                f"{_fmt_instr(ing['work']['instructions_median'])} | "
+                f"{_fmt_bytes(ing['memory']['peak_py_bytes'])} | {ing['wire']['rtts']} |"
+            )
         return "\n".join(lines)
 
     if section == "staging_merge":
         lines = [
-            "| ORM | Wire RTTs | CPU Instr | Peak Py Heap | Wire Sent / Recv | Localhost ms |",
-            "| :--- | ---: | ---: | ---: | ---: | ---: |",
+            "| ORM | RTTs | Instr | Peak Py | Server ms | Sent / Recv | ms (med) |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         ordered = sorted(adapters, key=lambda kv: _instr_key(kv[1]["scenarios"]["staging_merge"]))
         for name, info in ordered:
@@ -717,11 +748,81 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             wire_io = f"{_fmt_bytes(wire['bytes_tx'])} / {_fmt_bytes(wire['bytes_rx'])}"
             lines.append(
                 f"| {lbl} | **{wire['rtts']}** | {_fmt_instr(w['instructions_median'])} | "
-                f"{_fmt_bytes(mem['peak_py_bytes'])} | {wire_io} | {_fmt_ms(w['wall_ms_median'])} |"
+                f"{_fmt_bytes(mem['peak_py_bytes'])} | {_fmt_server_ms(w)} | "
+                f"{wire_io} | {_fmt_ms(w['wall_ms_median'])} |"
             )
         return "\n".join(lines)
 
     raise KeyError(f"Unknown bench region section: {section!r}")
+
+
+def render_value(key: str, data: dict[str, Any] | None = None) -> str:
+    """Resolve an inline `<!-- dorm:benchval <key> -->` value straight from `bench/results.json`."""
+    loaded = load_results() if data is None else data
+    if loaded is None:
+        return "n/a"
+    adapters = loaded["adapters"]
+    peer_keys = [
+        k for k in loaded.get("adapter_order", adapters) if k != "pgdorm" and k in adapters
+    ]
+
+    if key == "meta.pipeline_iqr_max_pct":
+        pcts = [
+            100.0 * w["instructions_iqr"] / w["instructions_median"]
+            for info in adapters.values()
+            for w in (info["scenarios"]["pipeline_tx"]["work"],)
+            if w.get("instructions_median") and w.get("instructions_iqr") is not None
+        ]
+        return f"{max(pcts):.1f}%" if pcts else "n/a"
+
+    if key == "pipeline_tx.peers.rtts_range":
+        vals = [int(adapters[k]["scenarios"]["pipeline_tx"]["wire"]["rtts"]) for k in peer_keys]
+        return _peer_range(vals)
+
+    if key == "bulk_insert.best_peer.instr":
+        best = min(_instr_key(adapters[k]["scenarios"]["bulk_insert"]) for k in peer_keys)
+        return _fmt_instr(int(best))
+
+    if key == "arrow_polars.ingest.peers.peak_py_range":
+        peaks = [
+            float(adapters[k]["scenarios"]["arrow_polars"]["ingest"]["memory"]["peak_py_bytes"])
+            for k in peer_keys
+        ]
+        return f"{_fmt_bytes(min(peaks))}\u2013{_fmt_bytes(max(peaks))}"
+
+    if key == "arrow_polars.ingest.ratio_range":
+        pg_v = _instr_key(adapters["pgdorm"]["scenarios"]["arrow_polars"]["ingest"])
+        ratios = [
+            _instr_key(adapters[k]["scenarios"]["arrow_polars"]["ingest"]) / pg_v
+            for k in peer_keys
+            if pg_v > 0
+        ]
+        return f"{min(ratios):.0f}{_MULT}\u2013{max(ratios):.0f}{_MULT}"
+
+    parts = key.split(".")
+    if len(parts) == 3:
+        sc_name, orm, metric = parts
+        item = adapters[orm]["scenarios"][sc_name]
+    elif len(parts) == 4:
+        sc_name, sub, orm, metric = parts
+        item = adapters[orm]["scenarios"][sc_name][sub]
+    else:
+        raise KeyError(f"Unknown benchval key: {key!r}")
+
+    if metric == "instr":
+        return _fmt_instr(item["work"]["instructions_median"])
+    if metric == "rtts":
+        return str(int(item["wire"]["rtts"]))
+    if metric == "peak_py":
+        return _fmt_bytes(item["memory"]["peak_py_bytes"])
+    if metric == "wall_ms":
+        return _fmt_ms(float(item["work"]["wall_ms_median"]))
+    if metric == "wall_iqr":
+        return f"{float(item['work']['wall_ms_iqr']):.2f} ms"
+    if metric == "retained_bpr":
+        bpr = item["memory"]["retained_bytes_per_row"]
+        return f"{float(bpr):.0f} B/row" if bpr is not None else "n/a"
+    raise KeyError(f"Unknown benchval metric in {key!r}")
 
 
 def render_section(section: str, data: dict[str, Any] | None = None) -> str:

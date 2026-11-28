@@ -221,6 +221,11 @@ def render_bench(ctx: Ctx, region: Region) -> str:
     return bench.render_section(section)
 
 
+def render_benchval(ctx: Ctx, region: Region) -> str:
+    _ = ctx
+    return bench.render_value(region.positional[0])
+
+
 def render_run(ctx: Ctx, region: Region) -> str:
     _ = ctx
     slug = region.positional[0]
@@ -242,5 +247,6 @@ RENDERERS = {
     "stats": render_stats,
     "dives": render_dives,
     "bench": render_bench,
+    "benchval": render_benchval,
     "run": render_run,
 }

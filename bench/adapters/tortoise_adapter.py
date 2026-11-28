@@ -175,7 +175,7 @@ class TortoiseAdapter(OrmAdapter):
             for r in rows
         ]
         async with in_transaction():
-            await _TEvent.bulk_create(objs, batch_size=1000)
+            await _TEvent.bulk_create(objs)
         return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
@@ -236,7 +236,7 @@ class TortoiseAdapter(OrmAdapter):
     async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
         objs = [_TEvent(**row) for row in df.iter_rows(named=True)]
         async with in_transaction():
-            await _TEvent.bulk_create(objs, batch_size=1000)
+            await _TEvent.bulk_create(objs)
         return df.height
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:

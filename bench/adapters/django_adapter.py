@@ -216,7 +216,7 @@ class DjangoAdapter(OrmAdapter):
             for r in rows
         ]
         with transaction.atomic():
-            self._Event.objects.bulk_create(objs, batch_size=1000)
+            self._Event.objects.bulk_create(objs)
         return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
@@ -285,7 +285,7 @@ class DjangoAdapter(OrmAdapter):
         assert self._Event is not None
         objs = [self._Event(**row) for row in df.iter_rows(named=True)]
         with transaction.atomic():
-            self._Event.objects.bulk_create(objs, batch_size=1000)
+            self._Event.objects.bulk_create(objs)
         return df.height
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:

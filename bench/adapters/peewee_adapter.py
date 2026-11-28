@@ -168,7 +168,8 @@ class PeeweeAdapter(OrmAdapter):
             for r in rows
         ]
         with self._db.atomic():
-            for batch in pw.chunked(dicts, 1000):
+            # 10k rows * 5 cols = 50,000 params (< 65,535 PG wire parameter limit).
+            for batch in pw.chunked(dicts, 10_000):
                 _PWEvent.insert_many(batch).execute()
         return len(rows)
 
@@ -231,7 +232,7 @@ class PeeweeAdapter(OrmAdapter):
         assert self._db is not None
         dicts = df.to_dicts()
         with self._db.atomic():
-            for batch in pw.chunked(dicts, 1000):
+            for batch in pw.chunked(dicts, 10_000):
                 _PWEvent.insert_many(batch).execute()
         return df.height
 

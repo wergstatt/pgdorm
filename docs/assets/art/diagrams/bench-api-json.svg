@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="API JSON serialization CPU instructions across 7 Python ORMs">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="API JSON endpoint CPU instructions: pgdorm pool.json 14.0M instr; best peer Django ORM 81.6M instr">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
@@ -10,44 +10,44 @@
 .b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
-.b-val{font:600 11.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
-.b-sub{font:500 10.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
 <rect width="760" height="346" class="b-bg"/>
 <text x="20" y="28" class="b-h">4. API JSON Endpoint (2,000 rows) — Client CPU Instructions (lower is better)</text>
-<text x="20" y="48" class="b-s">Query to UTF-8 JSON bytes; includes zero-hydration pool.json() and OLTP+Pydantic</text>
+<text x="20" y="48" class="b-s">Query to UTF-8 JSON bytes; includes Rust-encoded pool.json() and OLTP+Pydantic</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm (pool.json)</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="31.7" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">13.7M instr<tspan class="b-sub">  (261.5 KiB peak, 3.21 ms)</tspan></text>
+<rect x="178" y="72" width="32.3" height="18" rx="4" class="b-fast"/>
+<text x="530" y="85.0" class="b-val">14.0M instr<tspan class="b-sub">  (261.5 KiB peak, 3.16 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm (OLTP+Pyd)</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="156.0" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="115.0" class="b-val">67.3M instr<tspan class="b-sub">  (980.8 KiB peak, 9.11 ms)</tspan></text>
+<rect x="178" y="102" width="156.9" height="18" rx="4" class="b-pgdorm"/>
+<text x="530" y="115.0" class="b-val">67.8M instr<tspan class="b-sub">  (980.8 KiB peak, 8.13 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="189.1" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">81.6M instr<tspan class="b-sub">  (1.78 MiB peak, 11.62 ms)</tspan></text>
+<rect x="178" y="132" width="188.7" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">81.6M instr<tspan class="b-sub">  (1.78 MiB peak, 8.19 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="209.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">90.4M instr<tspan class="b-sub">  (1.56 MiB peak, 10.91 ms)</tspan></text>
+<rect x="178" y="162" width="208.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">89.9M instr<tspan class="b-sub">  (1.56 MiB peak, 7.87 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="218.3" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">94.2M instr<tspan class="b-sub">  (1.71 MiB peak, 10.75 ms)</tspan></text>
+<rect x="178" y="192" width="217.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">93.8M instr<tspan class="b-sub">  (1.70 MiB peak, 7.25 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="257.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">111.1M instr<tspan class="b-sub">  (1.68 MiB peak, 12.19 ms)</tspan></text>
+<rect x="178" y="222" width="255.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">110.2M instr<tspan class="b-sub">  (1.72 MiB peak, 8.91 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="252" width="278.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">120.3M instr<tspan class="b-sub">  (3.97 MiB peak, 13.97 ms)</tspan></text>
+<rect x="178" y="252" width="279.3" height="18" rx="4" class="b-peer"/>
+<text x="530" y="265.0" class="b-val">120.7M instr<tspan class="b-sub">  (3.96 MiB peak, 12.66 ms)</tspan></text>
 <text x="168" y="295.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">146.7M instr<tspan class="b-sub">  (4.42 MiB peak, 18.19 ms)</tspan></text>
+<text x="530" y="295.0" class="b-val">146.9M instr<tspan class="b-sub">  (4.43 MiB peak, 16.07 ms)</tspan></text>
 <text x="20" y="336" class="b-s">Peer ORMs use their fastest idiomatic ORM path (zero raw SQL strings).</text>
 </svg>
