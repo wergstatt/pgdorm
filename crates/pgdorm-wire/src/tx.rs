@@ -57,7 +57,7 @@ impl Default for TxOptions {
     }
 }
 
-fn control_query(sql: String) -> CompiledQuery {
+pub(crate) fn control_query(sql: String) -> CompiledQuery {
     CompiledQuery {
         sql,
         shape_hash: 0,
@@ -68,6 +68,22 @@ fn control_query(sql: String) -> CompiledQuery {
         temp_init_key: None,
         op_tag: None,
         result_formats: Vec::new(),
+        statement_timeout_ms: None,
+    }
+}
+
+pub(crate) fn set_local_statement_timeout_query(ms: u64) -> CompiledQuery {
+    CompiledQuery {
+        sql: "SELECT set_config('statement_timeout', $1, true)".to_string(),
+        shape_hash: 0x5E7_71AE_0070_0001,
+        param_types: vec![PgType::Text],
+        params: vec![Value::Text(format!("{ms}ms"))],
+        is_safe_to_cache_prepared: true,
+        requires_pg19: false,
+        temp_init_key: None,
+        op_tag: None,
+        result_formats: Vec::new(),
+        statement_timeout_ms: None,
     }
 }
 
@@ -128,6 +144,7 @@ impl PgTx {
                 temp_init_key: None,
                 op_tag: None,
                 result_formats: Vec::new(),
+                statement_timeout_ms: None,
             });
         }
         preamble
@@ -178,7 +195,11 @@ impl PgTx {
             0
         };
 
-        let mut skipped: Vec<bool> = Vec::with_capacity(queries.len());
+        enum Slot {
+            Skipped,
+            Exec { has_timeout: bool },
+        }
+        let mut slots: Vec<Slot> = Vec::with_capacity(queries.len());
         let mut batch_temp_inits: Vec<String> = Vec::new();
         {
             let conn = self
@@ -194,13 +215,20 @@ impl PgTx {
                         )));
                     }
                     if conn.is_temp_initialized(key) || self.pending_temp_inits.contains(key) {
-                        skipped.push(true);
+                        slots.push(Slot::Skipped);
                         continue;
                     }
                     batch_temp_inits.push(key.clone());
                 }
-                skipped.push(false);
-                combined.push(q.clone());
+                if let Some(ms) = q.statement_timeout_ms {
+                    combined.push(set_local_statement_timeout_query(ms));
+                    combined.push(q.clone());
+                    combined.push(control_query("RESET statement_timeout".to_string()));
+                    slots.push(Slot::Exec { has_timeout: true });
+                } else {
+                    combined.push(q.clone());
+                    slots.push(Slot::Exec { has_timeout: false });
+                }
             }
         }
 
@@ -231,15 +259,26 @@ impl PgTx {
         }
 
         let mut out = Vec::with_capacity(queries.len());
-        for was_skipped in skipped {
-            if was_skipped {
-                out.push(QueryResult {
-                    columns: Arc::new(Vec::new()),
-                    rows: Vec::new(),
-                    rows_affected: 0,
-                });
-            } else if let Some(r) = exec_iter.next() {
-                out.push(r);
+        for slot in slots {
+            match slot {
+                Slot::Skipped => {
+                    out.push(QueryResult {
+                        columns: Arc::new(Vec::new()),
+                        rows: Vec::new(),
+                        rows_affected: 0,
+                    });
+                }
+                Slot::Exec { has_timeout } => {
+                    if has_timeout {
+                        let _ = exec_iter.next(); // set_config('statement_timeout', ...)
+                    }
+                    if let Some(r) = exec_iter.next() {
+                        out.push(r);
+                    }
+                    if has_timeout {
+                        let _ = exec_iter.next(); // RESET statement_timeout
+                    }
+                }
             }
         }
         Ok(out)

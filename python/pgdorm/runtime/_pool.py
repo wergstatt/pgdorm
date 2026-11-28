@@ -10,6 +10,7 @@ from pgdorm._pgdorm import (
     RustCompiledDdl,
     RustCompiledQuery,
     RustPool,
+    RustSession,
     RustTraceRecorder,
     RustTx,
 )
@@ -315,6 +316,26 @@ class Transaction(_WriteExecutor, ReadTransaction):
             await self._rust.release_savepoint(name)
 
 
+class Connection:
+    """Single physical connection handle passed to `after_connect` callbacks."""
+
+    __slots__ = ("_rust", "_search_path")
+
+    def __init__(self, rust_session: RustSession, *, search_path: str | None = None) -> None:
+        self._rust = rust_session
+        self._search_path = search_path
+
+    async def all[RetT](self, stmt: Statement[RetT]) -> list[RetT]:
+        compiled = compile_statement(stmt, search_path=self._search_path)
+        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        return rows
+
+    async def execute(self, stmt: Statement[Any]) -> int:
+        compiled = compile_statement(stmt, search_path=self._search_path)
+        _, affected = await self._rust.execute_compiled(compiled)
+        return affected
+
+
 class ReadPool(_ReadExecutor):
     """Read-only pool enforcing `BEGIN READ ONLY` at runtime and rejecting writes in `ty`."""
 
@@ -343,8 +364,22 @@ class ReadPool(_ReadExecutor):
         pool_mode: PoolMode = "direct",
         prepared_statements: bool = True,
         acquire_timeout: float | None = 30.0,
+        max_lifetime: float | None = None,
+        idle_timeout: float | None = None,
+        test_before_acquire: bool = False,
+        application_name: str | None = None,
+        after_connect: Callable[[Connection], Awaitable[None]] | None = None,
         telemetry: TelemetryHook | None = None,
     ) -> Self:
+        wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
+        if after_connect is not None:
+            user_cb = after_connect
+
+            async def _run_after_connect(rust_sess: RustSession) -> None:
+                await user_cb(Connection(rust_sess, search_path=search_path))
+
+            wrapped_hook = _run_after_connect
+
         rust_pool = await RustPool.connect(
             dsn,
             max_size=max_size,
@@ -352,6 +387,11 @@ class ReadPool(_ReadExecutor):
             pool_mode=pool_mode,
             prepared_statements=prepared_statements,
             acquire_timeout=acquire_timeout,
+            max_lifetime=max_lifetime,
+            idle_timeout=idle_timeout,
+            test_before_acquire=test_before_acquire,
+            application_name=application_name,
+            after_connect=wrapped_hook,
         )
         pool = cls(rust_pool, search_path=search_path, pool_mode=pool_mode, owns_pool=True)
         if telemetry is not None:

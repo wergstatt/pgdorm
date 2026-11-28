@@ -1,5 +1,7 @@
 //! Async connection pool for `PgConn` with lock-free `PoolCounters` & telemetry/trace hooks.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
@@ -17,7 +19,11 @@ use crate::error::WireError;
 use crate::listen::PgListener;
 use crate::observer::{FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder};
 use crate::row::QueryResult;
-use crate::tx::{PgTx, TxOptions};
+use crate::tx::{control_query, set_local_statement_timeout_query, PgTx, TxOptions};
+
+pub type AfterConnectHook = Arc<
+    dyn Fn(PgConn) -> Pin<Box<dyn Future<Output = Result<PgConn, WireError>> + Send>> + Send + Sync,
+>;
 
 struct PoolInner {
     config: PgConfig,
@@ -28,6 +34,7 @@ struct PoolInner {
     observer: Mutex<Option<TraceRecorder>>,
     telemetry: Mutex<Option<TelemetrySink>>,
     counters: Arc<PoolCounters>,
+    after_connect: Option<AfterConnectHook>,
 }
 
 #[derive(Clone)]
@@ -68,15 +75,21 @@ impl PooledConn {
 
 impl Drop for PooledConn {
     fn drop(&mut self) {
-        if let Some(conn) = self.conn.take() {
-            if conn.is_idle() {
+        if let Some(mut conn) = self.conn.take() {
+            let expired = self
+                .inner
+                .config
+                .max_lifetime
+                .is_some_and(|lt| conn.created_at().elapsed() >= lt);
+            if conn.is_idle() && !expired {
+                conn.touch_used();
                 self.inner.idle.lock().push(conn);
             } else {
-                // Non-idle or in-flight connections (e.g. unclosed manual BEGIN, failed tx 'E',
+                // Non-idle, expired, or in-flight connections (e.g. unclosed manual BEGIN, failed tx 'E',
                 // or cancelled async task mid-pipeline) are closed instead of poisoning the pool.
                 if conn.is_in_flight() {
-                    if let Some((addr, pid, key)) = conn.cancel_info() {
-                        spawn_cancel_request(addr, pid, key);
+                    if let Some((host, pid, key)) = conn.cancel_info() {
+                        spawn_cancel_request(host, pid, key);
                     }
                 }
                 self.inner
@@ -90,8 +103,20 @@ impl Drop for PooledConn {
 
 impl PgPool {
     pub async fn connect(config: PgConfig, max_size: usize) -> Result<Self, WireError> {
+        Self::connect_with_hook(config, max_size, None).await
+    }
+
+    pub async fn connect_with_hook(
+        config: PgConfig,
+        max_size: usize,
+        after_connect: Option<AfterConnectHook>,
+    ) -> Result<Self, WireError> {
         let max_size = max_size.max(1);
-        let first = PgConn::connect(&config).await?;
+        let mut first = PgConn::connect(&config).await?;
+        if let Some(hook) = &after_connect {
+            first = hook(first).await?;
+        }
+        first.touch_used();
         let capabilities = first.capabilities();
         let counters = Arc::new(PoolCounters::default());
         counters.connections_opened.fetch_add(1, Ordering::Relaxed);
@@ -105,6 +130,7 @@ impl PgPool {
                 observer: Mutex::new(None),
                 telemetry: Mutex::new(None),
                 counters,
+                after_connect,
             }),
         })
     }
@@ -191,11 +217,46 @@ impl PgPool {
                 .map_err(|_| WireError::Protocol("pool closed".into()))?,
         };
 
-        let existing = self.inner.idle.lock().pop();
-        let conn = match existing {
+        let mut chosen: Option<PgConn> = None;
+        loop {
+            let candidate = self.inner.idle.lock().pop();
+            let Some(mut c) = candidate else {
+                break;
+            };
+            let lifetime_expired = self
+                .inner
+                .config
+                .max_lifetime
+                .is_some_and(|lt| c.created_at().elapsed() >= lt);
+            let idle_expired = self
+                .inner
+                .config
+                .idle_timeout
+                .is_some_and(|it| c.last_used_at().elapsed() >= it);
+            if lifetime_expired || idle_expired {
+                self.inner
+                    .counters
+                    .connections_closed
+                    .fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            if self.inner.config.test_before_acquire && c.ping().await.is_err() {
+                self.inner
+                    .counters
+                    .connections_closed
+                    .fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            chosen = Some(c);
+            break;
+        }
+        let conn = match chosen {
             Some(c) => c,
             None => {
-                let c = PgConn::connect(&self.inner.config).await?;
+                let mut c = PgConn::connect(&self.inner.config).await?;
+                if let Some(hook) = &self.inner.after_connect {
+                    c = hook(c).await?;
+                }
                 self.inner
                     .counters
                     .connections_opened
@@ -230,7 +291,26 @@ impl PgPool {
         let mut guard = self.acquire().await?;
         let hooks = self.flush_hooks(guard.take_wait_us());
         let conn = guard.conn.as_mut().unwrap();
-        let res = conn.query_compiled(query, &hooks).await;
+        let res = if let Some(ms) = query.statement_timeout_ms {
+            let batch = [
+                control_query("BEGIN".to_string()),
+                set_local_statement_timeout_query(ms),
+                query.clone(),
+                control_query("COMMIT".to_string()),
+            ];
+            let pipe_res = conn.query_pipeline(&batch, &hooks).await;
+            match pipe_res {
+                Ok(mut results) => Ok(results.remove(2)),
+                Err(err) => {
+                    if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
+                        let _ = conn.execute_simple("ROLLBACK").await;
+                    }
+                    Err(err)
+                }
+            }
+        } else {
+            conn.query_compiled(query, &hooks).await
+        };
         if matches!(res, Err(WireError::Io(_) | WireError::Protocol(_))) {
             guard.discard();
         }

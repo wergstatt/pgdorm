@@ -836,4 +836,8 @@ def compile_statement(
             compiled = _compile_merge(stmt, search_path=search_path)
         case _:
             assert_never(stmt)
-    return _attach_custom_result_formats(stmt, compiled)
+    compiled = _attach_custom_result_formats(stmt, compiled)
+    timeout_ms: int | None = getattr(stmt, "_timeout_ms", None)
+    if timeout_ms is not None:
+        compiled = compiled.with_statement_timeout(timeout_ms)
+    return compiled
