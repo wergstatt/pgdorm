@@ -1,0 +1,11 @@
+expect_migratable = true
+ignore_tables = ["aerich"]
+type_tables = ["order_statuses"]
+expect_findings = [
+    "TABLE_NAME_PLURAL",
+    "PK_NAME_MISMATCH",
+    "PK_MISSING",
+    "SERIAL_COLUMN",
+    "UNINDEXED_FK",
+]
+expect_tables = ["order_status_type", "account", "order", "tag", "orders_tag"]

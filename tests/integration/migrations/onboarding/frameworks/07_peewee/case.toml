@@ -1,0 +1,10 @@
+expect_migratable = true
+ignore_tables = ["migratehistory"]
+type_tables = ["orderstatus"]
+expect_findings = [
+    "PK_NAME_MISMATCH",
+    "PK_COMPOSITE",
+    "SERIAL_COLUMN",
+    "TIMESTAMP_WITHOUT_TZ",
+]
+expect_tables = ["orderstatus_type", "account", "order", "tag", "ordertag"]

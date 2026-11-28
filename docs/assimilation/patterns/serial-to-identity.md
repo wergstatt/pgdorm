@@ -404,5 +404,5 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_account_id" ON "public"."orde
 
 | Previous | Next |
 | :--- | ---: |
-| [← Django ORM](../frameworks/django.md) | [TypeTables & _type Clashes →](type-tables.md) |
+| [← Peewee](../frameworks/peewee.md) | [TypeTables & _type Clashes →](type-tables.md) |
 <!-- /dorm:nav -->

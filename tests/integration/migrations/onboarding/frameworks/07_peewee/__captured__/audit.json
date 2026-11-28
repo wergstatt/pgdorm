@@ -1,0 +1,244 @@
+{
+  "counts": {
+    "blocker": 0,
+    "info": 9,
+    "migration_required": 5,
+    "unmanaged": 0
+  },
+  "findings": [
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'account' PK is 'id' instead of 'account_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "account"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'order' PK is 'id' instead of 'order_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "order"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'orderstatus' PK is 'id' instead of 'orderstatus_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "orderstatus"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_COMPOSITE",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'ordertag' uses composite PK (order_id, tag_id).",
+      "object_kind": "primary_key",
+      "object_name": "order_id,tag_id",
+      "severity": "migration_required",
+      "suggestion": "Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
+      "table": "ordertag"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'tag' PK is 'id' instead of 'tag_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "tag"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "SERIAL_COLUMN",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Column account.id uses owned SERIAL sequence default (nextval('account_id_seq'::regclass)).",
+      "object_kind": "column",
+      "object_name": "id",
+      "severity": "info",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "table": "account"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "SERIAL_COLUMN",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Column order.id uses owned SERIAL sequence default (nextval('order_id_seq'::regclass)).",
+      "object_kind": "column",
+      "object_name": "id",
+      "severity": "info",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "table": "order"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "SERIAL_COLUMN",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Column orderstatus.id uses owned SERIAL sequence default (nextval('orderstatus_id_seq'::regclass)).",
+      "object_kind": "column",
+      "object_name": "id",
+      "severity": "info",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "table": "orderstatus"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "SERIAL_COLUMN",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Column tag.id uses owned SERIAL sequence default (nextval('tag_id_seq'::regclass)).",
+      "object_kind": "column",
+      "object_name": "id",
+      "severity": "info",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "table": "tag"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'account' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by order.)",
+      "object_kind": "table",
+      "object_name": "account",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "account"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'orderstatus' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by order.)",
+      "object_kind": "table",
+      "object_name": "orderstatus",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "orderstatus"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'tag' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by ordertag.)",
+      "object_kind": "table",
+      "object_name": "tag",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "tag"
+    },
+    {
+      "auto_fixable": false,
+      "category": "types",
+      "code": "TIMESTAMP_WITHOUT_TZ",
+      "doc_anchor": "column-types",
+      "message": "Column account.created_at uses TIMESTAMP WITHOUT TIME ZONE.",
+      "object_kind": "column",
+      "object_name": "created_at",
+      "severity": "info",
+      "suggestion": "Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
+      "table": "account"
+    },
+    {
+      "auto_fixable": false,
+      "category": "types",
+      "code": "TIMESTAMP_WITHOUT_TZ",
+      "doc_anchor": "column-types",
+      "message": "Column order.placed_at uses TIMESTAMP WITHOUT TIME ZONE.",
+      "object_kind": "column",
+      "object_name": "placed_at",
+      "severity": "info",
+      "suggestion": "Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
+      "table": "order"
+    }
+  ],
+  "ignored_tables": [
+    "migratehistory"
+  ],
+  "migratable": true,
+  "schema": "public",
+  "table_count": 5,
+  "type_table_candidates": [
+    {
+      "code_column": "email",
+      "code_pg_type": "character varying(120)",
+      "confidence": "medium",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(120) `email`, referenced by order.",
+      "referencing_tables": [
+        "order"
+      ],
+      "table": "account"
+    },
+    {
+      "code_column": "code",
+      "code_pg_type": "character varying(32)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(32) `code`, referenced by order.",
+      "referencing_tables": [
+        "order"
+      ],
+      "table": "orderstatus"
+    },
+    {
+      "code_column": "name",
+      "code_pg_type": "character varying(64)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(64) `name`, referenced by ordertag.",
+      "referencing_tables": [
+        "ordertag"
+      ],
+      "table": "tag"
+    }
+  ],
+  "unmanaged_objects": {
+    "extensions": [],
+    "indexes": [],
+    "rls_policies": [],
+    "routines": [],
+    "triggers": [],
+    "views": []
+  },
+  "workflow_steps": [
+    {
+      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "order": 1,
+      "phase": "ddl",
+      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
+    },
+    {
+      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "order": 2,
+      "phase": "post_commit",
+      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
+    }
+  ]
+}

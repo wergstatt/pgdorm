@@ -1,0 +1,40 @@
+from tortoise import fields
+from tortoise.models import Model
+
+
+class OrderStatus(Model):
+    id = fields.IntField(primary_key=True)
+    code = fields.CharField(max_length=32, unique=True)
+
+    class Meta:
+        table = "order_statuses"
+
+
+class Account(Model):
+    id = fields.IntField(primary_key=True)
+    email = fields.CharField(max_length=120, unique=True)
+    is_active = fields.BooleanField(default=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "accounts"
+
+
+class Tag(Model):
+    id = fields.IntField(primary_key=True)
+    name = fields.CharField(max_length=64, unique=True)
+
+    class Meta:
+        table = "tags"
+
+
+class Order(Model):
+    id = fields.IntField(primary_key=True)
+    account = fields.ForeignKeyField("models.Account", on_delete=fields.CASCADE)
+    status = fields.ForeignKeyField("models.OrderStatus", on_delete=fields.RESTRICT)
+    total_eur = fields.DecimalField(max_digits=10, decimal_places=2, default=0)
+    placed_at = fields.DatetimeField(auto_now_add=True)
+    tags = fields.ManyToManyField("models.Tag", through="orders_tags", related_name="orders")
+
+    class Meta:
+        table = "orders"

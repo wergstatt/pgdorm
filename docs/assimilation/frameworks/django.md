@@ -725,5 +725,5 @@ With zero unmanaged view dependencies, apply `ap.plan.ops` via `pgm.Migration` +
 
 | Previous | Next |
 | :--- | ---: |
-| [← SQLModel](sqlmodel.md) | [Serials, Plurals & PKs →](../patterns/serial-to-identity.md) |
+| [← SQLModel](sqlmodel.md) | [Tortoise ORM →](tortoise.md) |
 <!-- /dorm:nav -->

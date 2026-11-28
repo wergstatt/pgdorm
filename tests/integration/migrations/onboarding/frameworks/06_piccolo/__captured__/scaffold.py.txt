@@ -1,0 +1,66 @@
+from decimal import Decimal
+from enum import IntEnum
+from typing import Annotated
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+class OrderStatusKind(IntEnum):
+    PENDING = 1
+    PAID = 2
+    CANCELLED = 3
+
+
+class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
+    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk(default=pg.default_expr("nextval('order_status_id_seq'::regclass)"))
+
+
+class Account(pg.Table):
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('account_id_seq'::regclass)"))
+    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
+    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Unique('email', name='account_email_key'),
+    )
+
+
+class Order(pg.Table):
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('order_id_seq'::regclass)"))
+    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
+    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
+
+
+class Tag(pg.Table):
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tag_id_seq'::regclass)"))
+    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+    __constraints__ = (
+        pg.Unique('name', name='tag_name_key'),
+    )
+
+
+class OrderTag(pg.Table):
+    order_tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('order_tag_id_seq'::regclass)"))
+    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id, on_delete='cascade')
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id, on_delete='cascade')
+    __constraints__ = (
+        pg.Unique('order_id', 'tag_id', name='order_tag_order_id_tag_id_key'),
+    )
+
+
+ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
+        'order': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
+        'order_status': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
+        'order_tag': pgm.TableMapping(target='order_tag', columns={'id': 'order_tag_id'}, pk_strategy='rename'),
+        'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
+    },
+    ignore_tables=frozenset({'migration'}),
+)
+
+
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, Tag, OrderTag), ignore_tables=frozenset({'migration'}))
