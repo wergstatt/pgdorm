@@ -125,7 +125,7 @@ async def test_aliases_keyset_rollup_windows_qualify_and_row_locks(
         .over(
             partition_by=[Sale.region],
             order_by=[Sale.amount.desc(), Sale.sale_id.asc()],
-            frame="ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW",
+            frame=pg.rows_between("unbounded_preceding", "current_row"),
         )
         .alias("running_total")
     )

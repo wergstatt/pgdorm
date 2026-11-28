@@ -28,6 +28,7 @@ type PyJoinSpec = (
     Option<String>,
     Option<Vec<String>>,
     Option<Vec<(String, String, String, String)>>,
+    Option<PyExpr>,
 );
 type PyGroupBySpec = (String, Vec<Vec<PyExpr>>);
 type PyRowLockSpec = (String, Vec<String>, String);
@@ -169,7 +170,7 @@ impl PyCompiledQuery {
                 .collect()
         };
         let mut join_clauses = Vec::new();
-        for (kind_str, j_schema, j_table, j_alias, using_cols, on_pairs) in
+        for (kind_str, j_schema, j_table, j_alias, using_cols, on_pairs, extra_filter) in
             joins.unwrap_or_default()
         {
             let kind = match kind_str.as_str() {
@@ -192,6 +193,7 @@ impl PyCompiledQuery {
                 table: j_table,
                 alias: j_alias,
                 condition,
+                extra_filter: extra_filter.map(|e| e.inner),
             });
         }
         let mut group_items = Vec::new();

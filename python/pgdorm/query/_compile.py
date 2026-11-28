@@ -253,6 +253,25 @@ def compile_stage_batch[T: Table](
     return batch
 
 
+def relation_filter(tbl: type[Table], *, qualifier: str | None = None) -> Expr | None:
+    """Return the implicit default predicate for `tbl` (e.g. STI discriminator scope)."""
+    if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
+        sti_info = tbl.__pg_inheritance__
+        col = tbl.__pg_columns__[sti_info.discriminator_col]
+        if qualifier is not None:
+            col = col._with_alias(qualifier)
+        return col == sti_info.variant
+    return None
+
+
+def _and_filter(base: Expr | None, extra: Expr | None) -> Expr | None:
+    if base is None:
+        return extra
+    if extra is None:
+        return base
+    return base & extra
+
+
 def _compile_join_spec(
     j: JoinSpec, *, search_path: str | None
 ) -> tuple[
@@ -262,15 +281,19 @@ def _compile_join_spec(
     str | None,
     list[str] | None,
     list[tuple[str, str, str, str]] | None,
+    Any,
 ]:
     match j.target:
         case TableSource(table=j_tbl, alias=j_alias):
             j_schema = _resolve_schema(j_tbl, search_path)
             j_name = j_tbl.__pg_table__
+            rel_f = relation_filter(j_tbl, qualifier=j_alias)
+            extra_filter = rel_f._rust if rel_f is not None else None
         case CteSource(name=cte_name):
             j_schema = None
             j_name = cte_name
             j_alias = None
+            extra_filter = None
         case _:
             assert_never(j.target)
     match j.predicate:
@@ -282,7 +305,7 @@ def _compile_join_spec(
             on_pairs = list(opairs)
         case _:
             assert_never(j.predicate)
-    return (j.kind, j_schema, j_name, j_alias, using_cols, on_pairs)
+    return (j.kind, j_schema, j_name, j_alias, using_cols, on_pairs, extra_filter)
 
 
 def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompiledQuery:
@@ -296,10 +319,7 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
         case TableSource(table=tbl, alias=table_alias):
             schema = _resolve_schema(tbl, search_path)
             table_name = tbl.__pg_table__
-            if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
-                sti_info = tbl.__pg_inheritance__
-                disc_pred = tbl.__pg_columns__[sti_info.discriminator_col] == sti_info.variant
-                eff_filter = disc_pred if eff_filter is None else (disc_pred & eff_filter)
+            eff_filter = _and_filter(relation_filter(tbl, qualifier=table_alias), eff_filter)
         case CteSource(name=cte_name):
             tbl = None
             schema = None
@@ -499,6 +519,7 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
         else:
             set_vals.append(v)
             set_types.append(tbl.__pg_columns__[k].pg_type)
+    eff_filter = _and_filter(relation_filter(tbl), stmt._filter)
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_update(
         _resolve_schema(tbl, search_path),
@@ -506,7 +527,7 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
         set_cols,
         set_vals,
         set_types,
-        stmt._filter._rust if stmt._filter is not None else None,
+        eff_filter._rust if eff_filter is not None else None,
         returning,
         stmt._tag,
     )
@@ -520,11 +541,12 @@ def _compile_delete(stmt: Delete[Any, Any], *, search_path: str | None) -> RustC
             "predicate. Add .where(...) or call .allow_full_table(reason=...) if a "
             "full-table delete is intended."
         )
+    eff_filter = _and_filter(relation_filter(tbl), stmt._filter)
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_delete(
         _resolve_schema(tbl, search_path),
         tbl.__pg_table__,
-        stmt._filter._rust if stmt._filter is not None else None,
+        eff_filter._rust if eff_filter is not None else None,
         returning,
         stmt._tag,
     )

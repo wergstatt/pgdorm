@@ -10,7 +10,19 @@ from pgdorm.schema._columns import (
     uuidv7,
 )
 from pgdorm.schema._dto import Create, Patch
-from pgdorm.schema._expr import Expr, OrderSpec, make_func_expr, make_lit_expr
+from pgdorm.schema._expr import (
+    Expr,
+    FrameBound,
+    FrameExclude,
+    FrameUnits,
+    OrderSpec,
+    WindowFrame,
+    groups_between,
+    make_func_expr,
+    make_lit_expr,
+    range_between,
+    rows_between,
+)
 from pgdorm.schema._table import Table, TableMeta, TypeTable, to_svg_erd
 from pgdorm.schema._types import (
     UNSET,
@@ -53,6 +65,9 @@ __all__ = [
     "DiscriminatedRootInfo",
     "Expr",
     "ForeignKey",
+    "FrameBound",
+    "FrameExclude",
+    "FrameUnits",
     "Index",
     "InheritanceInfo",
     "Int2",
@@ -78,15 +93,19 @@ __all__ = [
     "TypeTable",
     "Unique",
     "UnsetType",
+    "WindowFrame",
     "col",
     "discriminator",
     "fk",
     "generated",
+    "groups_between",
     "identity",
     "make_func_expr",
     "make_lit_expr",
     "now",
     "pk",
+    "range_between",
+    "rows_between",
     "to_svg_erd",
     "uuidv7",
 ]

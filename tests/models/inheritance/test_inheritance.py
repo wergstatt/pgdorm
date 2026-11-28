@@ -275,6 +275,23 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
 
     compiled_cards = pg_db._compile(q_cards)
 
+    # F2 live verification: STI UPDATE & DELETE on CardPayment never touch WirePayment rows!
+    updated_cards = await pg_db.execute(
+        pg.update(CardPayment)
+        .set(amount=Decimal("55.00"))
+        .allow_full_table(reason="reprice card payments only")
+    )
+    assert updated_cards == 1
+    wire_after_update = await pg_db.one(pg.select(WirePayment))
+    assert wire_after_update.amount == Decimal("1250.00")
+
+    deleted_cards = await pg_db.execute(
+        pg.delete(CardPayment).allow_full_table(reason="remove card payments only")
+    )
+    assert deleted_cards == 1
+    assert await pg_db.all(pg.select(CardPayment)) == []
+    assert len(await pg_db.all(pg.select(WirePayment))) == 1
+
     if pg_info.major_version == 18:
         assert plan_pk == pg_snapshot(name="plan_get_payment")
         readme_md, schema_svg = render_scenario_readme(

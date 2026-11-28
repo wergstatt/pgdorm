@@ -8,10 +8,11 @@ pub mod emit;
 pub mod writer;
 
 pub use ast::{
-    BinOp, DeleteStmt, Expr, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause,
-    JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt,
-    NullTreatment, OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait,
-    SelectColumn, SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowSpec,
+    validate_func_name, BinOp, DeleteStmt, Expr, FrameBound, FrameExclude, FrameUnits, GroupByItem,
+    InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode,
+    MergeAction, MergeClause, MergeReturningItem, MergeStmt, NullTreatment, OnConflict,
+    OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn, SelectItem,
+    SelectStmt, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_set_op, compile_with_ctes, format_chunked_jsonb_object, CteCycle, CteDef,

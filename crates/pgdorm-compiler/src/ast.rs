@@ -46,21 +46,114 @@ impl BinOp {
         match self {
             BinOp::Or => 1,
             BinOp::And => 2,
-            BinOp::Eq
-            | BinOp::Ne
-            | BinOp::IsDistinctFrom
-            | BinOp::IsNotDistinctFrom
-            | BinOp::Lt
-            | BinOp::Le
-            | BinOp::Gt
-            | BinOp::Ge
-            | BinOp::Like
-            | BinOp::NotLike
-            | BinOp::ILike
-            | BinOp::Overlaps
-            | BinOp::Contains => 3,
+            BinOp::IsDistinctFrom | BinOp::IsNotDistinctFrom => 3,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 4,
+            BinOp::Like | BinOp::NotLike | BinOp::ILike => 5,
+            BinOp::Overlaps | BinOp::Contains => 6,
         }
     }
+
+    /// Comparison operators in PostgreSQL are non-associative (`(a = b) = c` requires parens).
+    pub const fn is_non_associative(self) -> bool {
+        matches!(
+            self,
+            BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::IsDistinctFrom
+                | BinOp::IsNotDistinctFrom
+        )
+    }
+}
+
+/// Validate a PostgreSQL function name as 1 or 2 dot-separated ASCII SQL identifiers.
+pub fn validate_func_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("SQL function name must be non-empty".into());
+    }
+    let parts: Vec<&str> = name.split('.').collect();
+    if parts.len() > 2 {
+        return Err(format!(
+            "Invalid SQL function name {name:?}: expected `func` or `schema.func`"
+        ));
+    }
+    for part in parts {
+        let mut chars = part.chars();
+        let Some(first) = chars.next() else {
+            return Err(format!("Invalid SQL function name {name:?}: empty segment"));
+        };
+        if !(first.is_ascii_alphabetic() || first == '_') {
+            return Err(format!(
+                "Invalid SQL function identifier {name:?}: must start with ASCII letter or `_`"
+            ));
+        }
+        if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
+            return Err(format!(
+                "Invalid SQL function identifier {name:?}: contains forbidden characters"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrameUnits {
+    Rows,
+    Range,
+    Groups,
+}
+
+impl FrameUnits {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            FrameUnits::Rows => "ROWS",
+            FrameUnits::Range => "RANGE",
+            FrameUnits::Groups => "GROUPS",
+        }
+    }
+}
+
+/// Typed window frame boundary (`UNBOUNDED PRECEDING`, `n PRECEDING`, `CURRENT ROW`, ...).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrameBound {
+    UnboundedPreceding,
+    Preceding(u64),
+    CurrentRow,
+    Following(u64),
+    UnboundedFollowing,
+}
+
+/// Optional PostgreSQL window frame exclusion clause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FrameExclude {
+    CurrentRow,
+    Group,
+    Ties,
+    NoOthers,
+}
+
+impl FrameExclude {
+    pub const fn as_sql(self) -> &'static str {
+        match self {
+            FrameExclude::CurrentRow => "EXCLUDE CURRENT ROW",
+            FrameExclude::Group => "EXCLUDE GROUP",
+            FrameExclude::Ties => "EXCLUDE TIES",
+            FrameExclude::NoOthers => "EXCLUDE NO OTHERS",
+        }
+    }
+}
+
+/// Typed PostgreSQL window frame specification (replaces raw SQL frame strings).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WindowFrame {
+    pub units: FrameUnits,
+    pub start: FrameBound,
+    pub end: Option<FrameBound>,
+    pub exclude: Option<FrameExclude>,
 }
 
 /// PG 19+ window function null treatment (`IGNORE NULLS` / `RESPECT NULLS`).
@@ -84,7 +177,7 @@ impl NullTreatment {
 pub struct WindowSpec {
     pub partition_by: Vec<Expr>,
     pub order_by: Vec<OrderBy>,
-    pub frame: Option<String>,
+    pub frame: Option<WindowFrame>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -228,13 +321,14 @@ pub enum GroupByItem {
     GroupingSets(Vec<Vec<Expr>>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct JoinClause {
     pub kind: JoinKind,
     pub schema: Option<String>,
     pub table: String,
     pub alias: Option<String>,
     pub condition: JoinCondition,
+    pub extra_filter: Option<Expr>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
