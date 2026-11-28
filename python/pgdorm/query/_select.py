@@ -63,15 +63,89 @@ class _TimeoutMixin:
         return replace(self, _timeout_ms=_parse_timeout_ms(duration))
 
 
+def _require_unfiltered_reason(reason: str) -> str:
+    if not reason.strip():
+        raise ValueError("unfiltered requires a non-empty reason")
+    return reason
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _FilterableMixin(_TimeoutMixin):
     _unfiltered_reason: str | None = None
 
     def unfiltered(self, *, reason: str) -> Self:
         """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
-        if not reason.strip():
-            raise ValueError("unfiltered requires a non-empty reason")
-        return replace(self, _unfiltered_reason=reason)
+        return replace(self, _unfiltered_reason=_require_unfiltered_reason(reason))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _TaggableMixin(_TimeoutMixin):
+    _tag: str | None = None
+
+    def tag(self, op_name: str) -> Self:
+        return replace(self, _tag=op_name)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Returning[RetT](_TimeoutMixin, Executable[RetT]):
+    """Terminal DML statement with a `RETURNING` clause yielding rows of type `RetT`."""
+
+    _stmt: _TaggableMixin
+
+    def tag(self, op_name: str) -> Returning[RetT]:
+        return replace(self, _stmt=self._stmt.tag(op_name))
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _ReturningMixin[T: Table](_TaggableMixin):
+    _table: type[T]
+    _returning: tuple[ReturningRefBase, ...] = ()
+    _hydrate_table: bool = False
+
+    @overload
+    def returning(self, target: type[T], /) -> Returning[T]: ...
+
+    @overload
+    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Returning[tuple[T1]]: ...
+
+    @overload
+    def returning[T1: PgValue, T2: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
+    ) -> Returning[tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
+    ) -> Returning[tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        /,
+    ) -> Returning[tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning(self, *targets: ColBase | ReturningRefBase) -> Returning[ResultRow]: ...
+
+    def returning(self, *targets: ReturningTarget) -> Returning[T | ResultRow]:
+        hydrate_table, refs = normalize_returning(self._table, targets)
+        return Returning(
+            _stmt=replace(self, _returning=refs, _hydrate_table=hydrate_table),
+            _timeout_ms=self._timeout_ms,
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _FilterableReturningMixin[T: Table](_ReturningMixin[T]):
+    _unfiltered_reason: str | None = None
+
+    def unfiltered(self, *, reason: str) -> Self:
+        """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
+        return replace(self, _unfiltered_reason=_require_unfiltered_reason(reason))
 
 
 def quote_ident(name: str) -> str:

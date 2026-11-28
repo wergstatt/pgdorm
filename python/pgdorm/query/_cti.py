@@ -34,8 +34,8 @@ def _returning_pairs(
     return pairs
 
 
-def compile_cti_insert[T: Table, RetT](
-    stmt: Insert[T, RetT],
+def compile_cti_insert[T: Table](
+    stmt: Insert[T],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
@@ -117,8 +117,8 @@ def compile_cti_insert[T: Table, RetT](
     )
 
 
-def compile_insert_subtype[T: Table, RetT](
-    stmt: InsertSubtype[T, RetT],
+def compile_insert_subtype[T: Table](
+    stmt: InsertSubtype[T],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:

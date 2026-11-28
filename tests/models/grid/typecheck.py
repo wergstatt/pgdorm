@@ -44,7 +44,9 @@ def verify_cti_grid_types() -> None:
     q_sub = pg.select(Substation).where(Substation.nominal_kv >= 220)
     assert_type(q_sub, pg.Select[Substation])
 
-    q_promote = pg.insert_subtype(
+    q_promote_raw = pg.insert_subtype(
         Generator, vertex_id=1, rated_mw=Decimal("100.00"), fuel_type="solar"
-    ).returning(Generator)
-    assert_type(q_promote, pg.InsertSubtype[Generator, Generator])
+    )
+    assert_type(q_promote_raw, pg.InsertSubtype[Generator])
+    q_promote = q_promote_raw.returning(Generator)
+    assert_type(q_promote, pg.Returning[Generator])
