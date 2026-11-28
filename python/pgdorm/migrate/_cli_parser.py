@@ -4,6 +4,7 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
+from pgdorm.migrate._adoption import AdoptionMap
 from pgdorm.migrate._models import CliCommandEnum
 from pgdorm.migrate._ops import MigrationApp
 from pgdorm.model import JsonObject
@@ -60,6 +61,17 @@ def import_migration_app(target: str) -> MigrationApp:
     obj = getattr(mod, attr_name)
     if not isinstance(obj, MigrationApp):
         raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pg.MigrationApp")
+    return obj
+
+
+def import_adoption_map(target: str) -> AdoptionMap:
+    if ":" not in target:
+        raise ValueError(f"Invalid adoption target {target!r}: expected 'module.path:attr'")
+    mod_name, attr_name = target.split(":", 1)
+    mod = importlib.import_module(mod_name)
+    obj = getattr(mod, attr_name)
+    if not isinstance(obj, AdoptionMap):
+        raise TypeError(f"{target!r} resolved to {type(obj).__name__}, expected pgm.AdoptionMap")
     return obj
 
 
@@ -162,6 +174,25 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         default=True,
         help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
+    )
+
+    p_adopt = sub.add_parser(
+        "adopt-plan",
+        help="Validate an AdoptionMap and dry-run the exact assimilation plan + impact warnings.",
+    )
+    p_adopt.add_argument(
+        "--adoption",
+        required=True,
+        help="Dotted Python target 'module:attr' pointing to a `pgm.AdoptionMap`.",
+    )
+    p_adopt.add_argument("--version", default="0001_assimilate")
+    p_adopt.add_argument("--name", default="assimilate")
+    p_adopt.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("text", "json", "sql"),
+        default="text",
+        help="Output format (use 'sql' for a 4-phase external-TX SQL blueprint).",
     )
     return parser
 

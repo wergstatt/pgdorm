@@ -6,6 +6,7 @@ source =
     pgdorm.migrate
     pgdorm.typing
 omit =
+    */pgdorm/migrate/_adoption_runner.py
     */pgdorm/migrate/_audit_catalog.py
     */pgdorm/migrate/_cli.py
     */pgdorm/migrate/_cli_format.py

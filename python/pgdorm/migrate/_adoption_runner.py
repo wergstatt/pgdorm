@@ -1,0 +1,233 @@
+import time
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
+
+from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.migrate._adoption import (
+    AdoptionMap,
+    AdoptionPlan,
+    build_adoption_ops,
+    detect_rename_impacts,
+)
+from pgdorm.migrate._audit_catalog import introspect_catalog_extras
+from pgdorm.migrate._ddl import compile_plan
+from pgdorm.migrate._external import split_plan_phases
+from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
+from pgdorm.migrate._introspect_catalog import as_int, introspect_schema
+from pgdorm.migrate._introspect_tables import snapshot_from_tables
+from pgdorm.migrate._ledger import (
+    acquire_running,
+    complete_migration,
+    fail_migration,
+    latest_applied,
+    record_event,
+    record_step,
+)
+from pgdorm.migrate._models import (
+    MigrationEventTypeEnum,
+    MigrationModeEnum,
+    MigrationStatusEnum,
+)
+from pgdorm.migrate._ops import MigrationPlan
+from pgdorm.migrate._runner import execute_step
+from pgdorm.migrate._schema import MigrationRecord
+from pgdorm.model import Table
+from pgdorm.query import func, lit, select
+from pgdorm.runtime import Pool, Transaction
+
+type ExternalSqlExecutor = Callable[[str], Awaitable[object]]
+
+
+def _type_tables(tables: Sequence[type[Table]]) -> tuple[type[Table], ...]:
+    return tuple(
+        t
+        for t in tables
+        if t.__pg_is_type_table__ and not t.__pg_abstract__ and not t.__pg_read_only__
+    )
+
+
+async def plan_adoption(
+    pool: Pool,
+    tables: Sequence[type[Table]],
+    *,
+    adoption: AdoptionMap,
+    schema: str | None = None,
+    version: str | None = None,
+    name: str = "adopt",
+    online: bool = True,
+    allow_unmapped_drops: bool = False,
+) -> AdoptionPlan:
+    """Introspect live PG 18 catalog, validate `adoption`, and compile an assimilation plan."""
+    target_schema = schema or pool._search_path or "public"
+    live = await introspect_schema(pool, target_schema)
+    extras = await introspect_catalog_extras(pool, target_schema, include_definitions=True)
+    raw_desired = snapshot_from_tables(*tables, schema=target_schema)
+    canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
+
+    ops = build_adoption_ops(
+        live,
+        raw_desired,
+        adoption,
+        canonical_desired=canon_desired,
+        allow_unmapped_drops=allow_unmapped_drops,
+    )
+    impacts = detect_rename_impacts(adoption, live, extras)
+    ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
+    plan = compile_plan(
+        ops,
+        schema=target_schema,
+        version=ver,
+        name=name,
+        online=online,
+        target_snapshot=canon_desired,
+    )
+    unmanaged_idx_count = sum(len(t.unmanaged_indexes) for t in live.tables.values())
+    preserved = (
+        len(extras.views)
+        + len(extras.routines)
+        + len(extras.triggers)
+        + len(extras.rls_policies)
+        + len(extras.extensions)
+        + unmanaged_idx_count
+    )
+    return AdoptionPlan(
+        plan=plan,
+        adoption=adoption,
+        impact_warnings=impacts,
+        ignored_tables=adoption.ignore_tables,
+        preserved_unmanaged_count=preserved,
+    )
+
+
+async def execute_plan_tx(plan: MigrationPlan, execute_sql: ExternalSqlExecutor) -> int:
+    """Feed compiled transactional DDL steps into a caller's external TX (e.g. `psycopg3`)."""
+    phases = split_plan_phases(plan)
+    executed = 0
+    for stmt in phases.transactional_sql:
+        await execute_sql(stmt)
+        executed += 1
+    return executed
+
+
+async def finalize_external(
+    pool: Pool,
+    plan: MigrationPlan,
+    *,
+    tables: Sequence[type[Table]],
+    schema: str | None = None,
+    ignore_tables: frozenset[str] = frozenset(),
+    lease_seconds: int = 300,
+) -> MigrationRecord:
+    """Run post-commit online steps (`CONCURRENTLY`/`VALIDATE`) and record ledger state."""
+    target_schema = schema or pool._search_path or "public"
+    phases = split_plan_phases(plan)
+    latest = await latest_applied(pool, target_schema=target_schema)
+    parent_version = latest[0].version if latest is not None else None
+    started = time.monotonic()
+
+    migration_id = await acquire_running(
+        pool,
+        target_schema=target_schema,
+        plan=plan,
+        mode=MigrationModeEnum.VERSIONED,
+        parent_version=parent_version,
+        lease_seconds=lease_seconds,
+    )
+    await record_event(
+        pool,
+        migration_id=migration_id,
+        event_type=MigrationEventTypeEnum.START,
+        detail=f"Finalizing external migration {plan.version} ({plan.name})",
+    )
+    try:
+        step_idx = 0
+        for step in phases.transactional_steps:
+            await record_step(
+                pool,
+                migration_id=migration_id,
+                step_index=step_idx,
+                op_kind=step.op_kind,
+                target_table=step.target_table,
+                sql_text=step.sql,
+                lock_mode=step.lock_mode,
+                hazard_level=step.hazard_level,
+                transactional=True,
+                status=MigrationStatusEnum.APPLIED,
+                duration_ms=0,
+            )
+            step_idx += 1
+
+        for step in phases.post_commit_steps:
+            t0 = time.monotonic()
+            await execute_step(pool, step)
+            dur = int((time.monotonic() - t0) * 1000)
+            await record_step(
+                pool,
+                migration_id=migration_id,
+                step_index=step_idx,
+                op_kind=step.op_kind,
+                target_table=step.target_table,
+                sql_text=step.sql,
+                lock_mode=step.lock_mode,
+                hazard_level=step.hazard_level,
+                transactional=step.transactional,
+                status=MigrationStatusEnum.APPLIED,
+                duration_ms=dur,
+            )
+            await record_event(
+                pool,
+                migration_id=migration_id,
+                event_type=MigrationEventTypeEnum.STEP_OK,
+                step_index=step_idx,
+                duration_ms=dur,
+                detail=step.description,
+            )
+            step_idx += 1
+
+        live_after = await introspect_schema(
+            pool,
+            target_schema,
+            ignore_tables=ignore_tables,
+            type_tables=_type_tables(tables),
+        )
+        total_ms = int((time.monotonic() - started) * 1000)
+        rec = await complete_migration(
+            pool,
+            migration_id=migration_id,
+            snapshot=live_after,
+            duration_ms=total_ms,
+        )
+        await record_event(
+            pool,
+            migration_id=migration_id,
+            event_type=MigrationEventTypeEnum.COMPLETE,
+            duration_ms=total_ms,
+            detail=f"Finalized external migration ({step_idx} step(s))",
+        )
+        return rec
+    except BaseException as exc:
+        total_ms = int((time.monotonic() - started) * 1000)
+        await fail_migration(
+            pool,
+            migration_id=migration_id,
+            duration_ms=total_ms,
+            error_detail=str(exc),
+        )
+        raise
+
+
+async def sync_identity_from_max(
+    conn: Pool | Transaction,
+    table: type[Table],
+    column: str,
+    *,
+    schema: str | None = None,
+) -> int:
+    """Compute `MAX(column) + 1` via typed ORM and emit `ALTER COLUMN ... RESTART WITH`."""
+    target_schema = schema or (conn._search_path if isinstance(conn, Pool) else None) or "public"
+    col_desc = table.__pg_columns__[column]
+    row = await conn.one(select(table).columns(func("coalesce", func("max", col_desc), lit(0))))
+    next_val = as_int(row[0]) + 1
+    ddl = RustCompiledDdl.restart_identity(target_schema, table.__pg_table__, column, next_val)
+    await conn._execute_ddl(ddl)
+    return next_val
