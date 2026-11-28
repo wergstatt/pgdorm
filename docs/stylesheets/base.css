@@ -133,34 +133,73 @@ body {
   border-bottom: 1px solid var(--dorm-line);
 }
 .md-typeset :not(pre) > code {
-  font-size: 0.875em;
-  padding: 0.12em 0.36em;
-  border: 0;
-  border-radius: 4px;
+  font-family: var(--dorm-inline-code-font);
+  font-size: 0.83em;
+  font-weight: 450;
+  letter-spacing: -0.015em;
+  padding: 0.08em 0.34em;
+  border: 1px solid color-mix(in srgb, var(--dorm-line) 75%, transparent);
+  border-radius: 5px;
   background: var(--dorm-code-chip);
   color: var(--dorm-code-ink);
   font-variant-ligatures: none;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
 .md-typeset table :not(pre) > code {
-  font-size: 0.9em;
+  display: inline-block;
+  max-width: 100%;
+  font-size: 0.84em;
+  line-height: 1.45;
+  padding: 0.06em 0.38em;
+  margin: 0.1rem 0.18rem 0.1rem 0;
+  vertical-align: baseline;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 .md-typeset a > code {
   color: var(--dorm-primary);
 }
+.md-typeset__table {
+  min-width: 100%;
+}
 .md-typeset table:not([class]) {
+  display: table;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
   border: 1px solid var(--dorm-line);
   border-radius: var(--dorm-radius-sm);
+  background: var(--dorm-surface);
+  overflow: hidden;
   box-shadow: none;
-  font-size: 0.74rem;
+  font-size: 0.76rem;
+  line-height: 1.55;
   font-variant-numeric: tabular-nums;
 }
 .md-typeset table:not([class]) th {
   background: var(--dorm-surface-2);
-  color: var(--dorm-ink);
-  font-weight: 650;
+  color: var(--dorm-muted);
+  font-size: 0.67rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid var(--dorm-line);
   text-wrap: balance;
+}
+.md-typeset table:not([class]) td {
+  padding: 0.72rem 0.85rem;
+  vertical-align: top;
+  border-top: 1px solid var(--dorm-line);
+}
+.md-typeset table:not([class]) tbody tr:first-child td {
+  border-top: 0;
+}
+.md-typeset table:not([class]) tbody tr:hover td {
+  background: color-mix(in srgb, var(--dorm-primary-soft) 36%, transparent);
 }
 .md-typeset table:not([class]) td[style*="text-align: right"],
 .md-typeset table:not([class]) td[style*="text-align: center"] {
