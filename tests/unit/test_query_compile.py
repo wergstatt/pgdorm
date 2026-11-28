@@ -16,22 +16,22 @@ class OtherKind(IntEnum):
     X = 1
 
 
-class IntKindType(pg.TypeTable, name="int_kind", enum=OtherKind):
-    int_kind_id: pg.Col[OtherKind] = pg.pk()
+class IntKindType(pg.TypeTable, enum=OtherKind):
+    int_kind_type_id: pg.Col[OtherKind] = pg.pk()
 
 
-class Parent(pg.Table, name="parent"):
+class Parent(pg.Table):
     parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[Annotated[str, pg.MaxLen(length=50)]] = pg.col()
 
 
-class Child(pg.Table, name="child"):
+class Child(pg.Table):
     child_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_id: pg.Col[int] = pg.fk(Parent.parent_id)
     other_id: pg.Col[int] = pg.col()
 
 
-class WithGen(pg.Table, name="with_gen"):
+class WithGen(pg.Table):
     with_gen_id: pg.Col[int] = pg.pk(default=pg.identity())
     a: pg.Col[int] = pg.col()
     b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
@@ -42,7 +42,7 @@ class GoodCti(Parent, joined=True):
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
-class GenCtiParent(pg.Table, name="gen_cti_parent"):
+class GenCtiParent(pg.Table):
     gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     x: pg.Col[int] = pg.col()
     x2: pg.Col[int] = pg.generated("x * 2", mode="virtual")
@@ -53,44 +53,50 @@ class GenCtiChild(GenCtiParent, joined=True):
     y2: pg.Col[int] = pg.generated("y * 2", mode="virtual")
 
 
-class DiscCtiRoot(pg.Table, name="disc_cti_root"):
+class DiscCtiRoot(pg.Table):
     disc_cti_root_id: pg.Col[int] = pg.pk(default=pg.identity())
-    int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_id)
+    int_kind_id: pg.Col[OtherKind] = pg.discriminator(IntKindType.int_kind_type_id)
 
 
 class DiscCtiSub(DiscCtiRoot, joined=True, variant=OtherKind.X):
     val: pg.Col[int] = pg.col()
 
 
-class JoinTarget(pg.Table, name="join_target"):
+class JoinTarget(pg.Table):
     join_target_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class JoinPkCovered(pg.Table, name="join_pk_cov", strict_pk=False):
+class JoinPkCov(pg.Table, strict_pk=False):
     join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
     __constraints__ = (pg.PrimaryKey(join_target_id),)
 
 
-class JoinUqCovered(pg.Table, name="join_uq_cov"):
+class JoinUqCov(pg.Table):
     join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
     join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
     extra_id: pg.Col[int] = pg.col()
     __constraints__ = (pg.Unique(extra_id), pg.Unique(join_target_id, extra_id))
 
 
-class JoinUnindexed(pg.Table, name="join_unidx"):
+class JoinUnidx(pg.Table):
     join_unidx_id: pg.Col[int] = pg.pk(default=pg.identity())
     join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
     other_col: pg.Col[int] = pg.col()
 
 
-class JoinDoubleRev(pg.Table, name="join_dbl"):
+class JoinDbl(pg.Table):
     join_dbl_id: pg.Col[int] = pg.pk(default=pg.identity())
     first_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
     second_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id)
 
 
-class Unrelated(pg.Table, name="unrelated"):
+JoinPkCovered = JoinPkCov
+JoinUqCovered = JoinUqCov
+JoinUnindexed = JoinUnidx
+JoinDoubleRev = JoinDbl
+
+
+class Unrelated(pg.Table):
     unrelated_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
@@ -480,30 +486,34 @@ class _PayKind(IntEnum):
     WIRE = 2
 
 
-class _PayKindType(pg.TypeTable, name="unit_pay_kind", enum=_PayKind):
-    unit_pay_kind_id: pg.Col[_PayKind] = pg.pk()
+class UnitPayKindType(pg.TypeTable, enum=_PayKind):
+    unit_pay_kind_type_id: pg.Col[_PayKind] = pg.pk()
 
 
-class _Payment(pg.Table, name="unit_payment"):
+class UnitPayment(pg.Table):
     unit_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_pay_kind_id: pg.Col[_PayKind] = pg.discriminator(_PayKindType.unit_pay_kind_id)
+    unit_pay_kind_id: pg.Col[_PayKind] = pg.discriminator(UnitPayKindType.unit_pay_kind_type_id)
     amount: pg.Col[int] = pg.col()
 
 
-class _CardPayment(_Payment, variant=_PayKind.CARD):
+class _CardPayment(UnitPayment, variant=_PayKind.CARD):
     card_last4: pg.Col[str | None] = pg.col()
 
 
-class _WirePayment(_Payment, variant=_PayKind.WIRE):
+class _WirePayment(UnitPayment, variant=_PayKind.WIRE):
     iban: pg.Col[str | None] = pg.col()
 
 
 _CARD_SCOPE = '"unit_pay_kind_id" = $'
 
 
-class _OrderForPayment(pg.Table, name="unit_order_for_payment"):
+class UnitOrderForPayment(pg.Table):
     unit_order_for_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_payment_id: pg.Col[int] = pg.fk(_Payment.unit_payment_id)
+    unit_payment_id: pg.Col[int] = pg.fk(UnitPayment.unit_payment_id)
+
+
+_Payment = UnitPayment
+_OrderForPayment = UnitOrderForPayment
 
 
 def test_sti_variant_select_is_scoped_to_its_discriminator() -> None:
@@ -535,13 +545,13 @@ def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
     assert '"cp"."unit_pay_kind_id" = $1' in aliased.sql
 
 
-class _IdxAuthor(pg.Table, name="unit_idx_author"):
+class UnitIdxAuthor(pg.Table):
     unit_idx_author_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class _IdxBook(pg.Table, name="unit_idx_book"):
+class UnitIdxBook(pg.Table):
     unit_idx_book_id: pg.Col[int] = pg.pk(default=pg.identity())
-    unit_idx_author_id: pg.Col[int] = pg.fk(_IdxAuthor.unit_idx_author_id, auto_index=False)
+    unit_idx_author_id: pg.Col[int] = pg.fk(UnitIdxAuthor.unit_idx_author_id, auto_index=False)
     other_col: pg.Col[int] = pg.col()
     __constraints__ = (
         pg.Index(other_col, name="idx_unit_book_other"),
@@ -550,41 +560,43 @@ class _IdxBook(pg.Table, name="unit_idx_book"):
 
 
 def test_join_lint_accepts_fk_covered_by_explicit_index() -> None:
-    compiled = pg.compile(pg.select(_IdxAuthor).join(_IdxBook))
+    compiled = pg.compile(pg.select(UnitIdxAuthor).join(UnitIdxBook))
     assert 'USING ("unit_idx_author_id")' in compiled.sql
 
 
-class _AuthAccount(pg.Table, schema="unit_auth", name="account"):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class _AuthScope:
+    class Account(pg.Table, schema="unit_auth"):
+        account_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
-class _BillingAccount(pg.Table, schema="unit_billing", name="account"):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+class AuthLogin(pg.Table, schema="unit_auth"):
+    auth_login_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.fk(_AuthScope.Account.account_id)
 
 
-class _AuthLogin(pg.Table, schema="unit_auth", name="login"):
-    login_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(_AuthAccount.account_id)
+class _BillingScope:
+    class Account(pg.Table, schema="unit_billing"):
+        account_id: pg.Col[int] = pg.pk(default=pg.identity())
 
 
 def test_join_resolution_respects_referenced_schema() -> None:
     with pytest.raises(pg.JoinLintError):
-        pg.compile(pg.select(_AuthLogin).join(_BillingAccount))
+        pg.compile(pg.select(AuthLogin).join(_BillingScope.Account))
 
 
-class _CtiAnimal(pg.Table, name="unit_cti_animal"):
+class UnitCtiAnimal(pg.Table):
     unit_cti_animal_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
 
 
-class _CtiDog(_CtiAnimal, joined=True, name="unit_cti_dog"):
+class UnitCtiDog(UnitCtiAnimal, joined=True):
     nickname: pg.Col[str | None] = pg.col()
     good_boy: pg.Col[bool] = pg.col(default=True)
     tags: pg.Col[list[str]] = pg.col(default_factory=list)
 
 
 def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None:
-    compiled = pg.compile(pg.insert_subtype(_CtiDog, unit_cti_animal_id=1))
+    compiled = pg.compile(pg.insert_subtype(UnitCtiDog, unit_cti_animal_id=1))
     assert compiled.sql.startswith('INSERT INTO "unit_cti_dog"')
     assert '"good_boy"' in compiled.sql and '"tags"' in compiled.sql
     assert '"nickname"' not in compiled.sql
@@ -644,16 +656,16 @@ def test_typed_window_frame_and_operator_precedence() -> None:
     assert '("parent_id" = $1) = $2' in chained.sql
 
 
-class _Inventory(pg.Table, name="unit_inventory"):
+class UnitInventory(pg.Table):
     unit_inventory_id: pg.Col[int] = pg.pk(default=pg.identity())
     qty: pg.Col[pg.Int4] = pg.col()
 
 
 def test_sum_of_int4_is_typed_as_int8() -> None:
     compiled = pg.compile(
-        pg.select(_Inventory)
-        .columns(pg.sum(_Inventory.qty).alias("total"))
-        .having(pg.sum(_Inventory.qty) > 5_000_000_000)
+        pg.select(UnitInventory)
+        .columns(pg.sum(UnitInventory.qty).alias("total"))
+        .having(pg.sum(UnitInventory.qty) > 5_000_000_000)
     )
     assert compiled.param_types[-1] == "BIGINT"
     # sum(int8) -> numeric; sum(Expr) preserves/widens correctly; lateral_jsonb without search_path
@@ -673,20 +685,20 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
     assert 'FROM "parent"' in lat_no_schema.sql
 
 
-class _Ledger(pg.Table, name="unit_ledger"):
+class UnitLedger(pg.Table):
     unit_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
     amount: pg.Col[Decimal] = pg.col()
 
 
 def test_numeric_binds_values_beyond_28_significant_digits() -> None:
-    compiled = pg.compile(pg.select(_Ledger).where(_Ledger.amount == Decimal(10**30)))
+    compiled = pg.compile(pg.select(UnitLedger).where(UnitLedger.amount == Decimal(10**30)))
     assert compiled.param_types == ("NUMERIC",)
 
 
 _SHAPE_HASH_SNIPPET = """
 import pgdorm as pg
 
-class T(pg.Table, name="t"):
+class T(pg.Table):
     t_id: pg.Col[int] = pg.pk()
 
 print(pg.compile(pg.select(T).where(T.t_id == 1)).shape_hash)
@@ -710,12 +722,14 @@ def test_shape_hash_is_stable_across_processes() -> None:
 
 
 def test_on_conflict_do_update_compile_and_guardrails() -> None:
-    class UpItem(pg.Table, name="unit_up_item"):
+    class UnitUpItem(pg.Table):
         unit_up_item_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         label: pg.Col[str] = pg.col()
         qty: pg.Col[int] = pg.col()
         doubled: pg.Col[int] = pg.generated("qty * 2", mode="virtual")
+
+    UpItem = UnitUpItem
 
     q1 = pg.compile(
         pg.insert(UpItem)
@@ -770,13 +784,15 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
 
 
 def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
-    class ExprRow(pg.Table, name="unit_expr_row"):
+    class UnitExprRow(pg.Table):
         unit_expr_row_id: pg.Col[int] = pg.pk(default=pg.identity())
         n: pg.Col[int] = pg.col()
         name: pg.Col[str] = pg.col()
         active: pg.Col[bool] = pg.col()
         payload: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col()
         created_at: pg.Col[datetime] = pg.col(default=pg.now())
+
+    ExprRow = UnitExprRow
 
     # Precedence: (n + 1) * 2 keeps parens; n + 2 * 3 omits them; n - (n - 1) keeps parens
     q_math = pg.compile(
@@ -849,11 +865,13 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
 
 
 def test_merge_target_validation_and_unnest_select_sources() -> None:
-    class MTarget(pg.Table, name="unit_m_target"):
+    class UnitMTarget(pg.Table):
         unit_m_target_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         qty: pg.Col[int] = pg.col()
         doubled: pg.Col[int] = pg.generated("qty * 2", mode="virtual")
+
+    MTarget = UnitMTarget
 
     with pytest.raises(pg.QueryBuildError, match="at least one column mapping"):
         pg.merge(MTarget).when_matched_update()

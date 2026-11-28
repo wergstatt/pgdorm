@@ -12,13 +12,17 @@ class Product(pg.Table):
     price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
 
-class ProductStage(pg.Table, name="stage_product", temp=True, on_commit="delete_rows"):
+class StageProduct(pg.Table, temp=True, on_commit="delete_rows"):
     sku: Col[str] = pg.col()
     name: Col[str] = pg.col()
     price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
 
-class ProductDropStage(pg.Table, name="stage_product_drop", temp=True, on_commit="drop"):
+class StageProductDrop(pg.Table, temp=True, on_commit="drop"):
     sku: Col[str] = pg.col()
     name: Col[str] = pg.col()
     price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
+
+
+ProductStage = StageProduct
+ProductDropStage = StageProductDrop

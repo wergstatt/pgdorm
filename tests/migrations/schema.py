@@ -18,11 +18,11 @@ class OrderStatusV2(IntEnum):
     SHIPPED = 3
 
 
-class OrderStatusType(pg.TypeTable, name="order_status", enum=OrderStatus):
-    order_status_id: pg.Col[OrderStatus] = pg.pk()
+class OrderStatusType(pg.TypeTable, enum=OrderStatus):
+    order_status_type_id: pg.Col[OrderStatus] = pg.pk()
 
 
-class Account(pg.Table, name="account"):
+class Account(pg.Table):
     account_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
     full_name: pg.Col[str] = pg.col()
@@ -30,11 +30,11 @@ class Account(pg.Table, name="account"):
     created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class Order(pg.Table, name="customer_order"):
+class CustomerOrder(pg.Table):
     customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete="cascade")
     order_status_id: pg.Col[OrderStatus] = pg.fk(
-        OrderStatusType.order_status_id, on_delete="restrict"
+        OrderStatusType.order_status_type_id, on_delete="restrict"
     )
     amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
     tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
@@ -42,43 +42,51 @@ class Order(pg.Table, name="customer_order"):
     )
 
 
-class RoomBooking(pg.Table, name="room_booking"):
+Order = CustomerOrder
+
+
+class RoomBooking(pg.Table):
     room_id: pg.Col[int] = pg.col()
     during: pg.Col[pg.Range[datetime]] = pg.col()
     __constraints__ = (pg.TemporalPrimaryKey(room_id, during),)
 
 
-# V2 additive evolution sharing the same PostgreSQL table names.
-class OrderStatusTypeV2(pg.TypeTable, name="order_status", enum=OrderStatusV2):
-    order_status_id: pg.Col[OrderStatusV2] = pg.pk()
+class V2:
+    class OrderStatusType(pg.TypeTable, enum=OrderStatusV2):
+        order_status_type_id: pg.Col[OrderStatusV2] = pg.pk()
+
+    class Account(pg.Table):
+        account_id: pg.Col[int] = pg.pk(default=pg.identity())
+        email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
+        full_name: pg.Col[str] = pg.col()
+        active: pg.Col[bool] = pg.col(default=True)
+        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        nickname: pg.Col[str | None] = pg.col(default=None)
+        updated_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        __constraints__ = (pg.Unique(full_name, active, name="uq_account_name_active"),)
 
 
-class AccountV2(pg.Table, name="account"):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
-    full_name: pg.Col[str] = pg.col()
-    active: pg.Col[bool] = pg.col(default=True)
-    created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-    nickname: pg.Col[str | None] = pg.col(default=None)
-    updated_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-    __constraints__ = (pg.Unique(full_name, active, name="uq_account_name_active"),)
+class _V2OrderScope:
+    class CustomerOrder(pg.Table):
+        customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
+        account_id: pg.Col[int] = pg.fk(V2.Account.account_id, on_delete="cascade")
+        order_status_id: pg.Col[OrderStatusV2] = pg.fk(
+            V2.OrderStatusType.order_status_type_id, on_delete="restrict"
+        )
+        amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
+        tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
+            "amount * 0.1", mode="virtual"
+        )
+        note: pg.Col[str | None] = pg.col(default=None)
+        __constraints__ = (pg.Check(expr_sql="amount >= 0", name="chk_order_amount_nonneg"),)
 
 
-class OrderV2(pg.Table, name="customer_order"):
-    customer_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(AccountV2.account_id, on_delete="cascade")
-    order_status_id: pg.Col[OrderStatusV2] = pg.fk(
-        OrderStatusTypeV2.order_status_id, on_delete="restrict"
-    )
-    amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
-    tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
-        "amount * 0.1", mode="virtual"
-    )
-    note: pg.Col[str | None] = pg.col(default=None)
-    __constraints__ = (pg.Check(expr_sql="amount >= 0", name="chk_order_amount_nonneg"),)
+OrderStatusTypeV2 = V2.OrderStatusType
+AccountV2 = V2.Account
+OrderV2 = _V2OrderScope.CustomerOrder
 
 
-class AuditLog(pg.Table, name="audit_log"):
+class AuditLog(pg.Table):
     audit_log_id: pg.Col[int] = pg.pk(default=pg.identity())
     account_id: pg.Col[int | None] = pg.fk(AccountV2.account_id, on_delete="set_null")
     action: pg.Col[str] = pg.col()

@@ -296,11 +296,13 @@ async def test_auto_fk_index_is_used_by_pg_planner(
 async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(
     pg_db: TestDB,
 ) -> None:
-    class Event(pg.Table, name="quickstart_event"):
+    class QuickstartEvent(pg.Table):
         quickstart_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         title: pg.Col[str] = pg.col()
         created_at: pg.Col[datetime] = pg.col(default=pg.now())
         updated_at: pg.Col[datetime | None] = pg.col(default=pg.now())
+
+    Event = QuickstartEvent
 
     await pg_db.create_all(Event)
     explicit = datetime(2020, 1, 1, tzinfo=UTC)
@@ -336,11 +338,13 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
 async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     pg_db: TestDB,
 ) -> None:
-    class CatalogItem(pg.Table, name="quickstart_catalog_item"):
+    class QuickstartCatalogItem(pg.Table):
         quickstart_catalog_item_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         label: pg.Col[str] = pg.col()
         qty: pg.Col[int] = pg.col()
+
+    CatalogItem = QuickstartCatalogItem
 
     await pg_db.create_all(CatalogItem)
     created = await pg_db.one(
@@ -411,17 +415,20 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
 async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
     pg_db: TestDB,
 ) -> None:
-    class StockItem(pg.Table, name="quickstart_stock_item"):
+    class QuickstartStockItem(pg.Table):
         quickstart_stock_item_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         stock: pg.Col[int] = pg.col()
         active: pg.Col[bool] = pg.col(default=True)
         meta: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col()
 
-    class StockOrder(pg.Table, name="quickstart_stock_order"):
+    class QuickstartStockOrder(pg.Table):
         quickstart_stock_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-        quickstart_stock_item_id: pg.Col[int] = pg.fk(StockItem.quickstart_stock_item_id)
+        quickstart_stock_item_id: pg.Col[int] = pg.fk(QuickstartStockItem.quickstart_stock_item_id)
         qty: pg.Col[int] = pg.col()
+
+    StockItem = QuickstartStockItem
+    StockOrder = QuickstartStockOrder
 
     await pg_db.create_all(StockItem, StockOrder)
     items = await pg_db.all(

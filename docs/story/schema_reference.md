@@ -12,7 +12,7 @@ Generated directly from `ALL_TABLES` using `pg.to_svg_erd(*ALL_TABLES)` (pure Ru
 
 ## Schema conventions
 
-- **Singular `snake_case` table names** (`OrderItem` → `"order_item"`), overridable via `name="..."`.
+- **Singular `snake_case` table names** (`OrderItem` → `"order_item"`), derived strictly 1-to-1 from the Python class name.
 - **Strict `<table_name>_id` primary keys** on every permanent table (including junction tables like `BookingGuest`), enabling automatic `JOIN … USING (...)`.
 - **`TypeTable` lookups** (`INTEGER` PK + unique `code`) instead of free-text strings or PostgreSQL `ENUM` migrations.
 - **Automatic foreign-key indexes** (`auto_index_fk = True`) with leftmost-prefix deduplication.
@@ -270,8 +270,8 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 
 ## Act IV — Partitioned telemetry & ephemeral staging
 
-<!-- dorm:schema DoorEvent, BookingImport -->
-```python title="examples/schema.py · DoorEvent, BookingImport"
+<!-- dorm:schema DoorEvent, StageBookingImport -->
+```python title="examples/schema.py · DoorEvent, StageBookingImport"
 class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
@@ -285,7 +285,7 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     tags: Col[list[str]] = pg.col(default_factory=list)
 
 
-class BookingImport(pg.Table, name="stage_booking_import", temp=True, on_commit="drop"):
+class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
     reference_code: Col[str] = pg.col()
     guest_email: Col[str] = pg.col()
     stay_start: Col[date] = pg.col()

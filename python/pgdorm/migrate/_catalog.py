@@ -1,14 +1,14 @@
 from pgdorm.model import Col, Int2, Int4, Table, col, fk, pk
 
 
-class PgNamespace(Table, schema="pg_catalog", name="pg_namespace", read_only=True):
+class PgNamespace(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_namespace`."""
 
     oid: Col[int] = pk()
     nspname: Col[str] = col()
 
 
-class PgClass(Table, schema="pg_catalog", name="pg_class", read_only=True):
+class PgClass(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_class`."""
 
     oid: Col[int] = pk()
@@ -18,7 +18,7 @@ class PgClass(Table, schema="pg_catalog", name="pg_class", read_only=True):
     relispartition: Col[bool] = col()
 
 
-class PgAttribute(Table, schema="pg_catalog", name="pg_attribute", read_only=True):
+class PgAttribute(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_attribute`."""
 
     attrelid: Col[int] = fk(PgClass.oid)
@@ -32,7 +32,7 @@ class PgAttribute(Table, schema="pg_catalog", name="pg_attribute", read_only=Tru
     attgenerated: Col[str] = col()
 
 
-class PgAttrdef(Table, schema="pg_catalog", name="pg_attrdef", read_only=True):
+class PgAttrdef(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_attrdef`."""
 
     oid: Col[int] = pk()
@@ -41,7 +41,7 @@ class PgAttrdef(Table, schema="pg_catalog", name="pg_attrdef", read_only=True):
     adbin: Col[str] = col()
 
 
-class PgConstraint(Table, schema="pg_catalog", name="pg_constraint", read_only=True):
+class PgConstraint(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_constraint`."""
 
     oid: Col[int] = pk()
@@ -57,7 +57,7 @@ class PgConstraint(Table, schema="pg_catalog", name="pg_constraint", read_only=T
     confdelsetcols: Col[list[Int2] | None] = col(default=None)
 
 
-class PgIndex(Table, schema="pg_catalog", name="pg_index", read_only=True):
+class PgIndex(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_index`."""
 
     indexrelid: Col[int] = fk(PgClass.oid)
@@ -70,7 +70,7 @@ class PgIndex(Table, schema="pg_catalog", name="pg_index", read_only=True):
     indpred: Col[str | None] = col(default=None)
 
 
-class PgPartitionedTable(Table, schema="pg_catalog", name="pg_partitioned_table", read_only=True):
+class PgPartitionedTable(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_partitioned_table`."""
 
     partrelid: Col[int] = pk()
@@ -78,7 +78,7 @@ class PgPartitionedTable(Table, schema="pg_catalog", name="pg_partitioned_table"
     partattrs: Col[list[Int2]] = col()
 
 
-class PgIndexes(Table, schema="pg_catalog", name="pg_indexes", read_only=True):
+class PgIndexes(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_indexes`."""
 
     schemaname: Col[str] = col()
@@ -87,7 +87,7 @@ class PgIndexes(Table, schema="pg_catalog", name="pg_indexes", read_only=True):
     indexdef: Col[str] = col()
 
 
-class PgTables(Table, schema="pg_catalog", name="pg_tables", read_only=True):
+class PgTables(Table, schema="pg_catalog", read_only=True):
     """Read-only ORM model for `pg_catalog.pg_tables`."""
 
     schemaname: Col[str] = col()

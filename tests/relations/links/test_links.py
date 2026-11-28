@@ -157,25 +157,27 @@ async def test_typed_projections_xmin_optimistic_locking_and_binary_nested_recor
     from decimal import Decimal
     from uuid import UUID
 
-    class Author(pg.Table, name="nr_author", optimistic_lock=True):
+    class NrAuthor(pg.Table, optimistic_lock=True):
         nr_author_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
         bio: pg.Col[str | None] = pg.col(default=None)
 
-    class Book(
+    class NrBook(
         pg.Table,
-        name="nr_book",
         optimistic_lock=True,
         default_filter=lambda t: t.archived.is_false(),
     ):
         nr_book_id: pg.Col[int] = pg.pk(default=pg.identity())
-        nr_author_id: pg.Col[int] = pg.fk(Author.nr_author_id)
+        nr_author_id: pg.Col[int] = pg.fk(NrAuthor.nr_author_id)
         title: pg.Col[str] = pg.col()
         price: pg.Col[Decimal] = pg.col()
         checksum: pg.Col[bytes] = pg.col()
         published_at: pg.Col[datetime] = pg.col()
         isbn: pg.Col[UUID] = pg.col()
         archived: pg.Col[bool] = pg.col(default=False)
+
+    Author = NrAuthor
+    Book = NrBook
 
     await pg_db.create_all(Author, Book)
 
@@ -218,9 +220,11 @@ async def test_typed_projections_xmin_optimistic_locking_and_binary_nested_recor
     with pytest.raises(pg.OptimisticLockError, match="without a hydrated xmin"):
         await pg_db.update_versioned(Author(name="Unsaved"), pg.Patch(Author, bio="x"))
 
-    class PlainRow(pg.Table, name="nr_plain"):
+    class NrPlain(pg.Table):
         nr_plain_id: pg.Col[int] = pg.pk(default=pg.identity())
         val: pg.Col[str] = pg.col()
+
+    PlainRow = NrPlain
 
     with pytest.raises(pg.SchemaLintError, match="optimistic_lock=True"):
         await pg_db.update_versioned(PlainRow(nr_plain_id=1, val="a"), pg.Patch(PlainRow, val="b"))
@@ -267,7 +271,7 @@ async def test_typed_projections_xmin_optimistic_locking_and_binary_nested_recor
         .tag("relations.nested_records")
     )
     async with pg_db.trace() as tr_nr:
-        loaded: list[tuple[Author, list[Book]]] = await pg_db.all(q_nested)
+        loaded: list[tuple[NrAuthor, list[NrBook]]] = await pg_db.all(q_nested)
     assert tr_nr.rtts == 1
     assert len(loaded) == 2
     loaded_ada, ada_books = loaded[0]

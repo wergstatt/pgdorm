@@ -7,6 +7,7 @@ from pgdorm.model._rules import (
     camel_to_snake,
     format_sql_literal,
     resolve_constraints,
+    validate_table_naming,
     validate_variant_member,
 )
 from pgdorm.model._types import (
@@ -50,7 +51,6 @@ def init_cti_subclass[TableClsT: TableRef](
     all_hints: dict[str, TypeFormLike],
     own_anns: dict[str, TypeFormLike],
     schema: str | None,
-    name: str | None,
     variant: Enum | PgValue | None,
 ) -> None:
     if parent is None:
@@ -108,8 +108,20 @@ def init_cti_subclass[TableClsT: TableRef](
         disjoint=disjoint_spec,
     )
     cls.__pg_schema__ = schema if schema is not None else parent.__pg_schema__
-    cls.__pg_table__ = name or camel_to_snake(cls.__name__)
+    cls.__pg_table__ = camel_to_snake(cls.__name__)
     cls.__pg_temp_mode__ = None
+    validate_table_naming(
+        cls.__name__,
+        cls.__pg_table__,
+        is_type_table=False,
+        temp_mode=None,
+        read_only=False,
+    )
+    if (cls.__pg_schema__, cls.__pg_table__) == (parent.__pg_schema__, parent.__pg_table__):
+        raise SchemaLintError(
+            f"CTI subtype {cls.__name__!r} cannot share physical table "
+            f"{cls.__pg_table__!r} with its parent {parent.__name__!r}."
+        )
 
     columns: dict[str, ColBase] = {}
     order: list[str] = []

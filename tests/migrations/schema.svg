@@ -21,7 +21,7 @@
       .fk-pill { fill: #f0f9ff; stroke: #bae6fd; stroke-width: 1; }
       .fk-label { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #0369a1; }
     </style>
-    <clipPath id="clip-card-0"><rect x="28" y="28" width="290" height="96" rx="10"/></clipPath>
+    <clipPath id="clip-card-0"><rect x="28" y="28" width="303" height="96" rx="10"/></clipPath>
     <clipPath id="clip-card-1"><rect x="495" y="28" width="343" height="270" rx="10"/></clipPath>
     <clipPath id="clip-card-2"><rect x="990" y="28" width="420" height="282" rx="10"/></clipPath>
     <clipPath id="clip-card-3"><rect x="28" y="366" width="315" height="158" rx="10"/></clipPath>
@@ -31,28 +31,28 @@
   <path class="fk-line" d="M 990 110 C 914 110, 914 82, 838 82"/>
   <path class="fk-line" d="M 981 105 L 990 110 L 981 115"/>
   <circle class="fk-dot" cx="838" cy="82" r="3.5"/>
-  <path class="fk-line" d="M 990 138 C 654 138, 654 82, 318 82"/>
+  <path class="fk-line" d="M 990 138 C 660 138, 660 82, 331 82"/>
   <path class="fk-line" d="M 981 133 L 990 138 L 981 143"/>
-  <circle class="fk-dot" cx="318" cy="82" r="3.5"/>
+  <circle class="fk-dot" cx="331" cy="82" r="3.5"/>
   <path class="fk-line" d="M 343 448 C 419 448, 419 82, 495 82"/>
   <path class="fk-line" d="M 352 443 L 343 448 L 352 453"/>
   <circle class="fk-dot" cx="495" cy="82" r="3.5"/>
   <g filter="url(#card-shadow)">
-    <rect class="card-fill" x="28" y="28" width="290" height="96" rx="10"/>
+    <rect class="card-fill" x="28" y="28" width="303" height="96" rx="10"/>
     <g clip-path="url(#clip-card-0)">
-      <rect class="header" x="28" y="28" width="290" height="40"/>
-      <text class="title" x="42" y="48" dominant-baseline="central">order_status</text>
+      <rect class="header" x="28" y="28" width="303" height="40"/>
+      <text class="title" x="42" y="48" dominant-baseline="central">order_status_type</text>
       <rect x="40" y="74" width="28" height="16" rx="4" fill="#fef3c7"/>
       <text class="badge-text" x="54" y="82" text-anchor="middle" dominant-baseline="central" fill="#b45309">PK</text>
-      <text class="col-name" x="76" y="82" dominant-baseline="central">order_status_id</text>
-      <text class="col-type" x="304" y="82" text-anchor="end" dominant-baseline="central">INTEGER</text>
-      <rect class="row-alt" x="28" y="96" width="290" height="28"/>
+      <text class="col-name" x="76" y="82" dominant-baseline="central">order_status_type_id</text>
+      <text class="col-type" x="317" y="82" text-anchor="end" dominant-baseline="central">INTEGER</text>
+      <rect class="row-alt" x="28" y="96" width="303" height="28"/>
       <rect x="40" y="102" width="28" height="16" rx="4" fill="#ede9fe"/>
       <text class="badge-text" x="54" y="110" text-anchor="middle" dominant-baseline="central" fill="#6d28d9">UK</text>
       <text class="col-name" x="76" y="110" dominant-baseline="central">code</text>
-      <text class="col-type" x="304" y="110" text-anchor="end" dominant-baseline="central">TEXT</text>
+      <text class="col-type" x="317" y="110" text-anchor="end" dominant-baseline="central">TEXT</text>
     </g>
-    <rect class="card-stroke" x="28" y="28" width="290" height="96" rx="10"/>
+    <rect class="card-stroke" x="28" y="28" width="303" height="96" rx="10"/>
   </g>
   <g filter="url(#card-shadow)">
     <rect class="card-fill" x="495" y="28" width="343" height="270" rx="10"/>
@@ -166,8 +166,8 @@
   </g>
   <rect class="fk-pill" x="863" y="87" width="102" height="18" rx="9"/>
   <text class="fk-label" x="914" y="96" text-anchor="middle" dominant-baseline="central">1:N · cascade</text>
-  <rect class="fk-pill" x="600" y="101" width="108" height="18" rx="9"/>
-  <text class="fk-label" x="654" y="110" text-anchor="middle" dominant-baseline="central">1:N · restrict</text>
+  <rect class="fk-pill" x="606" y="101" width="108" height="18" rx="9"/>
+  <text class="fk-label" x="660" y="110" text-anchor="middle" dominant-baseline="central">1:N · restrict</text>
   <rect class="fk-pill" x="365" y="256" width="108" height="18" rx="9"/>
   <text class="fk-label" x="419" y="265" text-anchor="middle" dominant-baseline="central">1:N · set null</text>
 </svg>

@@ -243,17 +243,17 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     class RoTbl(pg.Table, read_only=True):
         val: pg.Col[int] = pg.col()
 
-    class PlainBase(pg.Table, name="plain_base"):
+    class PlainBase(pg.Table):
         plain_base_id: pg.Col[int] = pg.pk(default=pg.identity())
         label: pg.Col[str] = pg.col()
 
-    class NoActionChild(pg.Table, name="no_act"):
+    class NoAct(pg.Table):
         no_act_id: pg.Col[int] = pg.pk()
         plain_base_id: pg.Col[int] = pg.fk(
             PlainBase.plain_base_id, on_delete="no_action", auto_index=False
         )
 
-    class RichNorm(pg.Table, name="rich_norm"):
+    class RichNorm(pg.Table):
         rich_norm_id: pg.Col[int] = pg.pk()
         tags: pg.Col[list[str]] = pg.col()
         score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
@@ -263,7 +263,7 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
         )
 
     snap = pgm.snapshot_from_tables(
-        MixBase, TmpTbl, RoTbl, PlainBase, NoActionChild, RichNorm, schema="public"
+        MixBase, TmpTbl, RoTbl, PlainBase, NoAct, RichNorm, schema="public"
     )
     assert set(snap.tables) == {"plain_base", "no_act", "rich_norm"}
     assert snap.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
@@ -283,17 +283,19 @@ def _diff_tables(
 
 
 def test_changed_check_expression_with_stable_name_is_migrated() -> None:
-    class WidgetV1(pg.Table, name="unit_widget"):
-        unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
-        qty: pg.Col[int] = pg.col()
-        __constraints__ = (pg.Check(expr_sql="qty > 0", name="chk_unit_widget_qty"),)
+    class V1:
+        class UnitWidget(pg.Table):
+            unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+            qty: pg.Col[int] = pg.col()
+            __constraints__ = (pg.Check(expr_sql="qty > 0", name="chk_unit_widget_qty"),)
 
-    class WidgetV2(pg.Table, name="unit_widget"):
-        unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
-        qty: pg.Col[int] = pg.col()
-        __constraints__ = (pg.Check(expr_sql="qty > 10", name="chk_unit_widget_qty"),)
+    class V2:
+        class UnitWidget(pg.Table):
+            unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+            qty: pg.Col[int] = pg.col()
+            __constraints__ = (pg.Check(expr_sql="qty > 10", name="chk_unit_widget_qty"),)
 
-    ops = _diff_tables((WidgetV1,), (WidgetV2,))
+    ops = _diff_tables((V1.UnitWidget,), (V2.UnitWidget,))
     drop_idx = next(
         i
         for i, op in enumerate(ops)
@@ -308,28 +310,30 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
         CIRCLE = 1
         SQUARE = 2
 
-    class ShapeType(pg.TypeTable, name="unit_shape", enum=Shape):
-        unit_shape_id: pg.Col[Shape] = pg.pk()
+    class UnitShapeType(pg.TypeTable, enum=Shape):
+        unit_shape_type_id: pg.Col[Shape] = pg.pk()
 
-    class FigureV1(pg.Table, name="unit_figure"):
-        unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-        unit_shape_id: pg.Col[Shape] = pg.discriminator(ShapeType.unit_shape_id)
+    class V1:
+        class UnitFigure(pg.Table):
+            unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_shape_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
 
-    class CircleV1(FigureV1, variant=Shape.CIRCLE):
-        radius: pg.Col[int] = pg.col()
+        class Circle(UnitFigure, variant=Shape.CIRCLE):
+            radius: pg.Col[int] = pg.col()
 
-    class FigureV2(pg.Table, name="unit_figure"):
-        unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
-        unit_shape_id: pg.Col[Shape] = pg.discriminator(ShapeType.unit_shape_id)
+    class V2:
+        class UnitFigure(pg.Table):
+            unit_figure_id: pg.Col[int] = pg.pk(default=pg.identity())
+            unit_shape_id: pg.Col[Shape] = pg.discriminator(UnitShapeType.unit_shape_type_id)
 
-    class CircleV2(FigureV2, variant=Shape.CIRCLE):
-        radius: pg.Col[int] = pg.col()
+        class Circle(UnitFigure, variant=Shape.CIRCLE):
+            radius: pg.Col[int] = pg.col()
 
-    class SquareV2(FigureV2, variant=Shape.SQUARE):
-        side: pg.Col[int] = pg.col()
+        class Square(UnitFigure, variant=Shape.SQUARE):
+            side: pg.Col[int] = pg.col()
 
-    assert CircleV1.__pg_table__ == CircleV2.__pg_table__ == SquareV2.__pg_table__
-    ops = _diff_tables((ShapeType, FigureV1), (ShapeType, FigureV2))
+    assert V1.Circle.__pg_table__ == V2.Circle.__pg_table__ == V2.Square.__pg_table__
+    ops = _diff_tables((UnitShapeType, V1.UnitFigure), (UnitShapeType, V2.UnitFigure))
     assert any(isinstance(op, pgm.AddColumn) and op.column.name == "side" for op in ops)
     added_checks = {op.check.name for op in ops if isinstance(op, pgm.AddCheck)}
     assert {
@@ -340,49 +344,54 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
 
 
 def test_changed_generated_column_expression_is_detected() -> None:
-    class TotalsV1(pg.Table, name="unit_totals"):
-        unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
-        net: pg.Col[int] = pg.col()
-        gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
+    class V1:
+        class UnitTotals(pg.Table):
+            unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+            net: pg.Col[int] = pg.col()
+            gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
 
-    class TotalsV2(pg.Table, name="unit_totals"):
-        unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
-        net: pg.Col[int] = pg.col()
-        gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
+    class V2:
+        class UnitTotals(pg.Table):
+            unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+            net: pg.Col[int] = pg.col()
+            gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
 
-    ops = _diff_tables((TotalsV1,), (TotalsV2,))
+    ops = _diff_tables((V1.UnitTotals,), (V2.UnitTotals,))
     assert any(
         isinstance(op, pgm.AlterColumnExpression) and op.column == "gross" and op.stored
         for op in ops
     ), ops
 
     # Virtual <-> Stored flip falls back to DropColumn + AddColumn in dependency order
-    class TotalsV3(pg.Table, name="unit_totals"):
-        unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
-        net: pg.Col[int] = pg.col()
-        gross: pg.Col[int] = pg.generated("net * 3", mode="virtual")
+    class V3:
+        class UnitTotals(pg.Table):
+            unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+            net: pg.Col[int] = pg.col()
+            gross: pg.Col[int] = pg.generated("net * 3", mode="virtual")
 
-    flip_ops = _diff_tables((TotalsV2,), (TotalsV3,))
+    flip_ops = _diff_tables((V2.UnitTotals,), (V3.UnitTotals,))
     drop_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.DropColumn))
     add_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.AddColumn))
     assert drop_i < add_i
 
 
 def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() -> None:
-    class CountryV1(pg.Table, name="unit_country"):
-        unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
-        label: pg.Col[str] = pg.col()
+    class V1:
+        class UnitCountry(pg.Table):
+            unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
 
-    class CountryV2(pg.Table, name="unit_country"):
-        unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
-        label: pg.Col[str] = pg.col()
-        iso: pg.Col[str] = pg.col(unique=True)
+    class V2:
+        class UnitCountry(pg.Table):
+            unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
+            iso: pg.Col[str] = pg.col(unique=True)
 
-    class City(pg.Table, name="unit_city"):
+    class UnitCity(pg.Table):
         unit_city_id: pg.Col[int] = pg.pk(default=pg.identity())
-        country_iso: pg.Col[str] = pg.fk(CountryV2.iso)
+        country_iso: pg.Col[str] = pg.fk(V2.UnitCountry.iso)
 
-    ops = _diff_tables((CountryV1,), (CountryV2, City))
+    ops = _diff_tables((V1.UnitCountry,), (V2.UnitCountry, UnitCity))
     add_unique_at = next(
         i
         for i, op in enumerate(ops)

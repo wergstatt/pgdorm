@@ -8,13 +8,13 @@ import pgdorm as pg
 from pgdorm.testing import assert_compiles, make_syrupy_extension, write_or_check_readme
 
 
-class _Sample(pg.Table, name="sample"):
+class Sample(pg.Table):
     sample_id: pg.Col[int] = pg.pk(default=pg.identity())
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
 def test_assert_compiles_metadata_and_mismatch() -> None:
-    stmt = pg.select(_Sample).where(_Sample.sample_id == 42)
+    stmt = pg.select(Sample).where(Sample.sample_id == 42)
     compiled = assert_compiles(
         stmt,
         'SELECT "sample_id", "created_at"\nFROM "app"."sample"\nWHERE "sample_id" = $1',
@@ -58,7 +58,7 @@ def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
         snapshot_name = "test_foo[pg18]"
 
     assert ext_cls.get_snapshot_name(test_location=_Loc(), index=2) == "test_foo.2"
-    assert "<datetime(naive)>" in ext.serialize(_Sample(created_at=datetime(2026, 1, 1, 0, 0)))
+    assert "<datetime(naive)>" in ext.serialize(Sample(created_at=datetime(2026, 1, 1, 0, 0)))
 
     readme_p = tmp_path / "README.md"
     with pytest.raises(AssertionError, match="Missing generated artifact"):

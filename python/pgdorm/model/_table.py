@@ -26,6 +26,8 @@ from pgdorm.model._rules import (
     resolve_discriminator_pg_type,
     resolve_type_table_seeds,
     validate_primary_key,
+    validate_schema_set,
+    validate_table_naming,
     validate_type_table_pk,
     validate_variant_member,
 )
@@ -103,7 +105,6 @@ class Table(metaclass=TableMeta):
         cls,
         *,
         schema: str | None = None,
-        name: str | None = None,
         temp: bool = False,
         on_commit: Literal["delete_rows", "drop"] = "delete_rows",
         abstract: bool = False,
@@ -119,6 +120,16 @@ class Table(metaclass=TableMeta):
         optimistic_lock: bool = False,
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
+        if "name" in kwargs:
+            raise SchemaLintError(
+                f"{cls.__name__}: explicit `name=` table overrides are forbidden; "
+                "table names are derived strictly from the class name in snake_case."
+            )
+        if schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._schema":
+            raise SchemaLintError(
+                f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm's internal "
+                "migration ledger."
+            )
         super().__init_subclass__(**kwargs)
         cls.__pg_abstract__ = abstract
         cls.__pg_read_only__ = read_only
@@ -189,7 +200,6 @@ class Table(metaclass=TableMeta):
                 all_hints=all_hints,
                 own_anns=own_anns,
                 schema=schema,
-                name=name,
                 variant=variant,
             )
             return
@@ -225,8 +235,15 @@ class Table(metaclass=TableMeta):
             cls.__pg_temp_mode__ = sti_root.__pg_temp_mode__
         else:
             cls.__pg_schema__ = schema
-            cls.__pg_table__ = name or camel_to_snake(cls.__name__)
+            cls.__pg_table__ = camel_to_snake(cls.__name__)
             cls.__pg_temp_mode__ = on_commit if temp else None
+            validate_table_naming(
+                cls.__name__,
+                cls.__pg_table__,
+                is_type_table=is_type_table,
+                temp_mode=cls.__pg_temp_mode__,
+                read_only=read_only,
+            )
 
         columns: dict[str, ColBase] = {}
         order: list[str] = []
@@ -546,4 +563,5 @@ class TypeTable(Table, abstract=True):
 
 
 def to_svg_erd(*tables: type[Table]) -> str:
+    validate_schema_set(tables)
     return render_svg_erd([t._to_ir_spec() for t in tables])

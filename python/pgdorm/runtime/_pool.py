@@ -16,7 +16,7 @@ from pgdorm._pgdorm import (
     RustTraceRecorder,
     RustTx,
 )
-from pgdorm.model import Table
+from pgdorm.model import Table, validate_schema_set
 from pgdorm.query import (
     Executable,
     HydrationTarget,
@@ -332,6 +332,7 @@ class Pool(_WriteExecutor, ReadPool):
         await self._rust._debug_leave_conn_in_tx()
 
     async def create_all(self, *tables: type[Table]) -> list[str]:
+        validate_schema_set(tables)
         executed: list[str] = []
         async with self.transaction() as tx:
             for tbl in tables:

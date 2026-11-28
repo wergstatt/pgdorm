@@ -100,7 +100,6 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
 async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None:
     class RegionEvent(
         pg.Table,
-        name="region_event",
         partition_by=pg.PartitionBy.list("region"),
     ):
         region_event_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -109,14 +108,13 @@ async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None
 
     class ShardedEvent(
         pg.Table,
-        name="sharded_event",
         partition_by=pg.PartitionBy.hash("shard_key"),
     ):
         sharded_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         shard_key: pg.Col[int] = pg.pk()
         label: pg.Col[str] = pg.col()
 
-    class SlotReservation(pg.Table, name="slot_reservation"):
+    class SlotReservation(pg.Table):
         slot_reservation_id: pg.Col[int] = pg.pk(default=pg.identity())
         resource_id: pg.Col[int] = pg.col()
         span: pg.Col[pg.Range[int]] = pg.col()

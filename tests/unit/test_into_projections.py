@@ -9,16 +9,16 @@ import pgdorm as pg
 from pgdorm.testing import TestDB
 
 
-class _IntoCustomer(pg.Table, name="into_customer"):
+class IntoCustomer(pg.Table):
     into_customer_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
     email: pg.Col[str] = pg.col()
     tier: pg.Col[str] = pg.col(default="free")
 
 
-class _IntoOrder(pg.Table, name="into_order"):
+class IntoOrder(pg.Table):
     into_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    into_customer_id: pg.Col[int] = pg.fk(_IntoCustomer.into_customer_id)
+    into_customer_id: pg.Col[int] = pg.fk(IntoCustomer.into_customer_id)
     sku: pg.Col[str] = pg.col()
     amount: pg.Col[Decimal] = pg.col()
 
@@ -51,30 +51,30 @@ class _NameOnly(NamedTuple):
 
 
 async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
-    await pg_db.create_all(_IntoCustomer, _IntoOrder)
+    await pg_db.create_all(IntoCustomer, IntoOrder)
 
     alice = await pg_db.one(
-        pg.insert(_IntoCustomer)
-        .values(_IntoCustomer(name="Alice", email="alice@example.com", tier="pro"))
-        .returning(_IntoCustomer)
+        pg.insert(IntoCustomer)
+        .values(IntoCustomer(name="Alice", email="alice@example.com", tier="pro"))
+        .returning(IntoCustomer)
     )
     bob = await pg_db.one(
-        pg.insert(_IntoCustomer)
-        .values(_IntoCustomer(name="Bob", email="bob@example.com", tier="free"))
-        .returning(_IntoCustomer)
+        pg.insert(IntoCustomer)
+        .values(IntoCustomer(name="Bob", email="bob@example.com", tier="free"))
+        .returning(IntoCustomer)
     )
 
     # 1. Returning.into(NamedTuple)
     inserted_ref = await pg_db.one(
-        pg.insert(_IntoOrder)
+        pg.insert(IntoOrder)
         .values(
-            _IntoOrder(
+            IntoOrder(
                 into_customer_id=alice.into_customer_id,
                 sku="BOOK-1",
                 amount=Decimal("25.00"),
             )
         )
-        .returning(_IntoOrder.into_order_id, _IntoOrder.sku)
+        .returning(IntoOrder.into_order_id, IntoOrder.sku)
         .into(_InsertedOrderRef)
     )
     assert_type(inserted_ref, _InsertedOrderRef)
@@ -82,14 +82,14 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
 
     await pg_db.execute(
         pg.insert_many(
-            _IntoOrder,
+            IntoOrder,
             [
-                _IntoOrder(
+                IntoOrder(
                     into_customer_id=alice.into_customer_id,
                     sku="MUG-2",
                     amount=Decimal("15.50"),
                 ),
-                _IntoOrder(
+                IntoOrder(
                     into_customer_id=bob.into_customer_id,
                     sku="PEN-3",
                     amount=Decimal("4.50"),
@@ -100,7 +100,7 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
 
     # 2. Single-table auto-projection into @dataclass (emits ONLY declared fields, zero over-fetch!)
     q_cards = (
-        pg.select(_IntoCustomer).order_by(_IntoCustomer.into_customer_id.asc()).into(_CustomerCard)
+        pg.select(IntoCustomer).order_by(IntoCustomer.into_customer_id.asc()).into(_CustomerCard)
     )
     assert_type(q_cards, pg.Select[_CustomerCard])
     compiled_cards = pg.compile(q_cards)
@@ -115,10 +115,10 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
 
     # 3. Explicit multi-table join projection into NamedTuple + ReadPool + PreparedQuery + Stream
     q_lines = (
-        pg.select(_IntoOrder)
-        .join(_IntoCustomer, require_using=True)
-        .columns(_IntoCustomer.name, _IntoOrder.sku, _IntoOrder.amount)
-        .order_by(_IntoOrder.into_order_id.asc())
+        pg.select(IntoOrder)
+        .join(IntoCustomer, require_using=True)
+        .columns(IntoCustomer.name, IntoOrder.sku, IntoOrder.amount)
+        .order_by(IntoOrder.into_order_id.asc())
         .into(_OrderLineNT)
     )
     assert_type(q_lines, pg.Select[_OrderLineNT])
@@ -132,8 +132,8 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
     ]
 
     pq_cards = pg.prepare(
-        pg.select(_IntoCustomer)
-        .where(_IntoCustomer.tier == pg.param("tier", str))
+        pg.select(IntoCustomer)
+        .where(IntoCustomer.tier == pg.param("tier", str))
         .into(_CustomerCard)
     )
     pro_cards = await ro.all(pq_cards.bind("pro"))
@@ -148,15 +148,15 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
 
     # 4. Aggregate projection into Pydantic BaseModel (calls model_validate) + pipeline
     q_spend = (
-        pg.select(_IntoOrder)
-        .join(_IntoCustomer, require_using=True)
+        pg.select(IntoOrder)
+        .join(IntoCustomer, require_using=True)
         .columns(
-            _IntoCustomer.name,
-            pg.count(_IntoOrder.into_order_id).alias("order_count"),
-            pg.sum(_IntoOrder.amount).alias("total_spend"),
+            IntoCustomer.name,
+            pg.count(IntoOrder.into_order_id).alias("order_count"),
+            pg.sum(IntoOrder.amount).alias("total_spend"),
         )
-        .group_by(_IntoCustomer.name)
-        .order_by(_IntoCustomer.name.asc())
+        .group_by(IntoCustomer.name)
+        .order_by(IntoCustomer.name.asc())
         .into(_CustomerSpendModel)
     )
     async with pg_db.pipeline() as pipe:
@@ -171,17 +171,15 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
     # 5. SetOp.into(Model) & WithQuery.into(Model)
     q_union = (
         pg.union(
-            pg.select(_IntoCustomer).columns(_IntoCustomer.name).where(_IntoCustomer.tier == "pro"),
-            pg.select(_IntoCustomer)
-            .columns(_IntoCustomer.name)
-            .where(_IntoCustomer.tier == "free"),
+            pg.select(IntoCustomer).columns(IntoCustomer.name).where(IntoCustomer.tier == "pro"),
+            pg.select(IntoCustomer).columns(IntoCustomer.name).where(IntoCustomer.tier == "free"),
         )
         .order_by(pg.col_ref("name").asc())
         .into(_NameOnly)
     )
     assert await ro.all(q_union) == [_NameOnly(name="Alice"), _NameOnly(name="Bob")]
 
-    c_pro = pg.cte("c_pro", pg.select(_IntoCustomer).columns(_IntoCustomer.name))
+    c_pro = pg.cte("c_pro", pg.select(IntoCustomer).columns(IntoCustomer.name))
     q_with = pg.with_(
         c_pro,
         query=pg.select(c_pro).columns(c_pro.col("name")).order_by(c_pro.col("name").asc()),
@@ -191,7 +189,7 @@ async def test_into_named_projections_end_to_end(pg_db: TestDB) -> None:
     # 6. Duplicate wire column names raise ValueError from Rust hydrator
     with pytest.raises(ValueError, match="Duplicate column name"):
         await ro.all(
-            pg.select(_IntoCustomer).columns(_IntoCustomer.name, _IntoCustomer.name).into(_NameOnly)
+            pg.select(IntoCustomer).columns(IntoCustomer.name, IntoCustomer.name).into(_NameOnly)
         )
 
 
@@ -202,10 +200,10 @@ def test_into_guardrails() -> None:
         nonexistent_col: str
 
     with pytest.raises(TypeError, match=r"is a pg\.Table"):
-        pg.select(_IntoCustomer).into(_IntoCustomer)
+        pg.select(IntoCustomer).into(IntoCustomer)
     with pytest.raises(
         TypeError, match=r"requires a @dataclass, NamedTuple, or Pydantic BaseModel"
     ):
-        pg.select(_IntoCustomer).into(int)
-    with pytest.raises(pg.QueryBuildError, match="do not exist on _IntoCustomer"):
-        pg.select(_IntoCustomer).into(_BadFieldDto)
+        pg.select(IntoCustomer).into(int)
+    with pytest.raises(pg.QueryBuildError, match="do not exist on IntoCustomer"):
+        pg.select(IntoCustomer).into(_BadFieldDto)

@@ -325,7 +325,7 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     tags: Col[list[str]] = pg.col(default_factory=list)
 
 
-class BookingImport(pg.Table, name="stage_booking_import", temp=True, on_commit="drop"):
+class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
     reference_code: Col[str] = pg.col()
     guest_email: Col[str] = pg.col()
     stay_start: Col[date] = pg.col()

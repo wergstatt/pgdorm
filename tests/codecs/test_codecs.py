@@ -248,7 +248,7 @@ class _UpperText(pg.TypeDecorator[str, str]):
 async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     pg_db: TestDB,
 ) -> None:
-    class ExtendedCodecRow(pg.Table, name="extended_codec_row"):
+    class ExtendedCodecRow(pg.Table):
         extended_codec_row_id: pg.Col[int] = pg.pk(default=pg.identity())
         f4: pg.Col[pg.Float4] = pg.col()
         d: pg.Col[date] = pg.col()

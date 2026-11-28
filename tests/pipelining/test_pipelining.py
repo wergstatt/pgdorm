@@ -262,7 +262,7 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
         )
         assert len(found) == batch_size
 
-    class PgStatStatements(pg.Table, schema="public", name="pg_stat_statements", read_only=True):
+    class PgStatStatements(pg.Table, schema="public", read_only=True):
         queryid: pg.Col[int] = pg.col()
         calls: pg.Col[int] = pg.col()
         query: pg.Col[str] = pg.col()

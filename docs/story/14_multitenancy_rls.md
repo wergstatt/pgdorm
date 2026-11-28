@@ -38,7 +38,7 @@ Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strin
 
 <!-- dorm:code multitenancy_rls#DeskNote -->
 ```python title="examples/114_multitenancy_rls.py · DeskNote"
-class DeskNote(pg.Table, name="desk_note"):
+class DeskNote(pg.Table):
     desk_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     dorm_code: pg.Col[str] = pg.col()
     room_number: pg.Col[str] = pg.col()

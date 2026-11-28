@@ -9,7 +9,7 @@ from schema import ACT1_TABLES, DATABASE_URL, Guest, LoyaltyTier, Species, StayP
 SCHEMA = "ex_staging_and_merge_import"
 
 
-class GuestFeedStage(pg.Table, name="stage_guest_feed", temp=True, on_commit="drop"):
+class StageGuestFeed(pg.Table, temp=True, on_commit="drop"):
     email: pg.Col[str] = pg.col()
     first_name: pg.Col[str] = pg.col()
     last_name: pg.Col[str] = pg.col()
@@ -26,22 +26,22 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
     # and report exact INSERT/UPDATE actions plus OLD -> NEW deltas via PG 18 MERGE RETURNING.
     merge_stmt = (
         pg.merge(Guest)
-        .using(GuestFeedStage)
+        .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(
-            last_name=GuestFeedStage.last_name,
-            country=GuestFeedStage.country,
+            last_name=StageGuestFeed.last_name,
+            country=StageGuestFeed.country,
         )
         .when_not_matched_insert(
-            email=GuestFeedStage.email,
-            first_name=GuestFeedStage.first_name,
-            last_name=GuestFeedStage.last_name,
-            species=GuestFeedStage.species,
-            country=GuestFeedStage.country,
-            loyalty_tier=GuestFeedStage.loyalty_tier,
-            peanut_points=GuestFeedStage.peanut_points,
-            preferences=GuestFeedStage.preferences,
-            marketing_opt_in=GuestFeedStage.marketing_opt_in,
+            email=StageGuestFeed.email,
+            first_name=StageGuestFeed.first_name,
+            last_name=StageGuestFeed.last_name,
+            species=StageGuestFeed.species,
+            country=StageGuestFeed.country,
+            loyalty_tier=StageGuestFeed.loyalty_tier,
+            peanut_points=StageGuestFeed.peanut_points,
+            preferences=StageGuestFeed.preferences,
+            marketing_opt_in=StageGuestFeed.marketing_opt_in,
         )
         .returning(
             pg.merge_action(),
@@ -53,14 +53,14 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
     )
 
     feed_rows = [
-        GuestFeedStage(
+        StageGuestFeed(
             email="jumbo@savanna.org",
             first_name="Jumbo",
             last_name="Kalahari-Okavango",
             species=Species.SAVANNA,
             country="BW",
         ),
-        GuestFeedStage(
+        StageGuestFeed(
             email="zuri@serengeti.org",
             first_name="Zuri",
             last_name="Serengeti",
@@ -73,9 +73,9 @@ async def merge_nightly_ota_feed(pool: pg.Pool) -> None:
     # MERGE ... RETURNING + COMMIT all execute in ONE single round trip!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
-            GuestFeedStage,
+            StageGuestFeed,
             feed_rows,
-            index_on=(GuestFeedStage.email,),
+            index_on=(StageGuestFeed.email,),
             analyze=True,
         )
         h_deltas = pipe.add(merge_stmt)
