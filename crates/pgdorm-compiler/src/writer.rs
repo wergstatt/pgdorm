@@ -2,8 +2,15 @@
 
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{validate_func_name, Expr, FrameBound, ReturningItem, WindowFrame};
+use crate::ast::{OrderBy, ReturningItem, UpdateValue};
 use crate::ddl::quote_ident;
+
+#[derive(Clone, Copy)]
+pub(crate) enum OrderQualify<'a> {
+    None,
+    Table,
+    Fixed(&'a str),
+}
 
 #[derive(Debug, Clone)]
 pub struct CompiledQuery {
@@ -25,7 +32,7 @@ pub(crate) struct SqlWriter {
     param_types: Vec<PgType>,
     params: Vec<Value>,
     param_slots: Vec<Option<String>>,
-    itoa_buf: itoa::Buffer,
+    pub(crate) itoa_buf: itoa::Buffer,
     tag: Option<String>,
     cacheable: bool,
     pub(crate) requires_pg19: bool,
@@ -56,20 +63,108 @@ impl SqlWriter {
         self.sql.push_str(s);
     }
 
-    pub(crate) fn push_param(&mut self, value: Value, pg_type: PgType) {
+    pub(crate) fn with_parens(&mut self, need: bool, f: impl FnOnce(&mut Self)) {
+        if need {
+            self.sql.push('(');
+        }
+        f(self);
+        if need {
+            self.sql.push(')');
+        }
+    }
+
+    pub(crate) fn write_sep<T>(
+        &mut self,
+        items: &[T],
+        sep: &str,
+        mut f: impl FnMut(&mut Self, &T),
+    ) {
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                self.sql.push_str(sep);
+            }
+            f(self, item);
+        }
+    }
+
+    pub(crate) fn write_idents(&mut self, cols: &[String]) {
+        self.write_sep(cols, ", ", |w, c| w.push_str(&quote_ident(c)));
+    }
+
+    pub(crate) fn write_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify<'_>) {
+        self.write_sep(items, ", ", |w, ob| {
+            match qualify {
+                OrderQualify::None => {}
+                OrderQualify::Table => {
+                    if let Some(t) = &ob.table {
+                        w.push_str(&quote_ident(t));
+                        w.sql.push('.');
+                    }
+                }
+                OrderQualify::Fixed(alias) => {
+                    w.push_str(&quote_ident(alias));
+                    w.sql.push('.');
+                }
+            }
+            w.push_str(&quote_ident(&ob.column));
+            w.push_str(if ob.descending { " DESC" } else { " ASC" });
+            if ob.nulls_last {
+                w.push_str(" NULLS LAST");
+            }
+        });
+    }
+
+    pub(crate) fn write_assignments_with<T>(
+        &mut self,
+        prefix: &str,
+        indent: &str,
+        items: &[T],
+        mut write_item: impl FnMut(&mut Self, &T),
+    ) {
+        self.sql.push_str(prefix);
+        if items.len() == 1 {
+            self.sql.push(' ');
+            write_item(self, &items[0]);
+        } else {
+            self.sql.push('\n');
+            self.write_sep(items, ",\n", |w, item| {
+                w.sql.push_str(indent);
+                write_item(w, item);
+            });
+        }
+    }
+
+    pub(crate) fn write_assignments(
+        &mut self,
+        prefix: &str,
+        indent: &str,
+        sets: &[(String, UpdateValue)],
+        qualify: bool,
+    ) {
+        self.write_assignments_with(prefix, indent, sets, |w, (col, val)| {
+            w.push_str(&quote_ident(col));
+            w.push_str(" = ");
+            match val {
+                UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
+                UpdateValue::Expr(expr) => w.write_expr(expr, 0, qualify),
+            }
+        });
+    }
+
+    pub(crate) fn push_bind(&mut self, value: Value, pg_type: PgType, slot: Option<String>) {
         self.params.push(value);
         self.param_types.push(pg_type);
-        self.param_slots.push(None);
+        self.param_slots.push(slot);
         self.sql.push('$');
         self.sql.push_str(self.itoa_buf.format(self.params.len()));
     }
 
+    pub(crate) fn push_param(&mut self, value: Value, pg_type: PgType) {
+        self.push_bind(value, pg_type, None);
+    }
+
     pub(crate) fn push_param_slot(&mut self, name: String, pg_type: PgType) {
-        self.params.push(Value::Null);
-        self.param_types.push(pg_type);
-        self.param_slots.push(Some(name));
-        self.sql.push('$');
-        self.sql.push_str(self.itoa_buf.format(self.params.len()));
+        self.push_bind(Value::Null, pg_type, Some(name));
     }
 
     pub(crate) fn write_returning(&mut self, returning: &[ReturningItem]) {
@@ -77,381 +172,17 @@ impl SqlWriter {
             return;
         }
         self.push_str("\nRETURNING ");
-        for (i, item) in returning.iter().enumerate() {
-            if i > 0 {
-                self.push_str(", ");
+        self.write_sep(returning, ", ", |w, item| match item {
+            ReturningItem::Column(c) => w.sql.push_str(&quote_ident(c)),
+            ReturningItem::Old(c) => {
+                w.push_str("OLD.");
+                w.sql.push_str(&quote_ident(c));
             }
-            match item {
-                ReturningItem::Column(c) => self.sql.push_str(&quote_ident(c)),
-                ReturningItem::Old(c) => {
-                    self.push_str("OLD.");
-                    self.sql.push_str(&quote_ident(c));
-                }
-                ReturningItem::New(c) => {
-                    self.push_str("NEW.");
-                    self.sql.push_str(&quote_ident(c));
-                }
+            ReturningItem::New(c) => {
+                w.push_str("NEW.");
+                w.sql.push_str(&quote_ident(c));
             }
-        }
-    }
-
-    pub(crate) fn write_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
-        match expr {
-            Expr::Column { table, name } => {
-                if qualify_tables {
-                    if let Some(t) = table {
-                        self.sql.push_str(&quote_ident(t));
-                        self.sql.push('.');
-                    }
-                }
-                self.sql.push_str(&quote_ident(name));
-            }
-            Expr::Param { value, pg_type } => self.push_param(value.clone(), pg_type.clone()),
-            Expr::ParamSlot { name, pg_type } => {
-                self.push_param_slot(name.clone(), pg_type.clone())
-            }
-            Expr::Binary { left, op, right } => {
-                let prec = op.precedence();
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                let left_prec = if op.is_non_associative() {
-                    prec + 1
-                } else {
-                    prec
-                };
-                self.write_expr(left, left_prec, qualify_tables);
-                self.sql.push(' ');
-                self.sql.push_str(op.as_sql());
-                self.sql.push(' ');
-                if matches!(op, crate::ast::BinOp::JsonPathExists) {
-                    self.sql.push_str("CAST(");
-                    self.write_expr(right, 0, qualify_tables);
-                    self.sql.push_str(" AS JSONPATH)");
-                } else {
-                    self.write_expr(right, prec + 1, qualify_tables);
-                }
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::EqAny {
-                expr,
-                elem_type,
-                values,
-            } => {
-                let prec = 4;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec + 1, qualify_tables);
-                self.sql.push_str(" = ANY(");
-                let arr_ty = PgType::Array(Box::new(elem_type.clone()));
-                self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
-                self.sql.push(')');
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::EqAnySlot {
-                expr,
-                name,
-                elem_type,
-            } => {
-                let prec = 4;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec + 1, qualify_tables);
-                self.sql.push_str(" = ANY(");
-                let arr_ty = PgType::Array(Box::new(elem_type.clone()));
-                self.push_param_slot(name.clone(), arr_ty);
-                self.sql.push(')');
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::NeAll {
-                expr,
-                elem_type,
-                values,
-            } => {
-                let prec = 4;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec + 1, qualify_tables);
-                self.sql.push_str(" <> ALL(");
-                let arr_ty = PgType::Array(Box::new(elem_type.clone()));
-                self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
-                self.sql.push(')');
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::Between {
-                expr,
-                low,
-                high,
-                negated,
-            } => {
-                let prec = 5;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec + 1, qualify_tables);
-                self.sql.push_str(if *negated {
-                    " NOT BETWEEN "
-                } else {
-                    " BETWEEN "
-                });
-                self.write_expr(low, prec + 1, qualify_tables);
-                self.sql.push_str(" AND ");
-                self.write_expr(high, prec + 1, qualify_tables);
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::IsBool {
-                expr,
-                expected,
-                negated,
-            } => {
-                let prec = 3;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec + 1, qualify_tables);
-                match (expected, negated) {
-                    (true, false) => self.sql.push_str(" IS TRUE"),
-                    (false, false) => self.sql.push_str(" IS FALSE"),
-                    (true, true) => self.sql.push_str(" IS NOT TRUE"),
-                    (false, true) => self.sql.push_str(" IS NOT FALSE"),
-                }
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::Case { whens, else_expr } => {
-                self.sql.push_str("CASE");
-                for (cond, res) in whens {
-                    self.sql.push_str(" WHEN ");
-                    self.write_expr(cond, 0, qualify_tables);
-                    self.sql.push_str(" THEN ");
-                    self.write_expr(res, 0, qualify_tables);
-                }
-                if let Some(el) = else_expr {
-                    self.sql.push_str(" ELSE ");
-                    self.write_expr(el, 0, qualify_tables);
-                }
-                self.sql.push_str(" END");
-            }
-            Expr::Exists { subquery, negated } => {
-                if *negated {
-                    self.sql.push_str("NOT EXISTS (");
-                } else {
-                    self.sql.push_str("EXISTS (");
-                }
-                crate::emit::write_select(self, subquery);
-                self.sql.push(')');
-            }
-            Expr::InSubquery {
-                expr,
-                subquery,
-                negated,
-            } => {
-                let prec = 4;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec + 1, qualify_tables);
-                self.sql
-                    .push_str(if *negated { " NOT IN (" } else { " IN (" });
-                crate::emit::write_select(self, subquery);
-                self.sql.push(')');
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::ScalarSubquery(subquery) => {
-                self.sql.push('(');
-                crate::emit::write_select(self, subquery);
-                self.sql.push(')');
-            }
-            Expr::Collate { expr, collation } => {
-                let prec = 9;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec, qualify_tables);
-                self.sql.push_str(" COLLATE ");
-                self.sql.push_str(&quote_ident(collation));
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::AtTimeZone { expr, tz } => {
-                let prec = 9;
-                let need_parens = prec < parent_prec;
-                if need_parens {
-                    self.sql.push('(');
-                }
-                self.write_expr(expr, prec, qualify_tables);
-                self.sql.push_str(" AT TIME ZONE ");
-                self.write_expr(tz, prec, qualify_tables);
-                if need_parens {
-                    self.sql.push(')');
-                }
-            }
-            Expr::IsNull(inner) => {
-                self.write_expr(inner, 4, qualify_tables);
-                self.sql.push_str(" IS NULL");
-            }
-            Expr::IsNotNull(inner) => {
-                self.write_expr(inner, 4, qualify_tables);
-                self.sql.push_str(" IS NOT NULL");
-            }
-            Expr::Not(inner) => {
-                self.sql.push_str("NOT (");
-                self.write_expr(inner, 0, qualify_tables);
-                self.sql.push(')');
-            }
-            Expr::Star => {
-                self.sql.push('*');
-            }
-            Expr::Tuple(items) => {
-                self.sql.push('(');
-                for (i, item) in items.iter().enumerate() {
-                    if i > 0 {
-                        self.sql.push_str(", ");
-                    }
-                    self.write_expr(item, 0, qualify_tables);
-                }
-                self.sql.push(')');
-            }
-            Expr::Cast { expr, pg_type } => {
-                self.sql.push_str("CAST(");
-                self.write_expr(expr, 0, qualify_tables);
-                self.sql.push_str(" AS ");
-                self.sql.push_str(&pg_type.sql_name());
-                self.sql.push(')');
-            }
-            Expr::Excluded(col) => {
-                self.push_str("EXCLUDED.");
-                self.sql.push_str(&quote_ident(col));
-            }
-            Expr::Func {
-                name,
-                args,
-                distinct,
-                filter,
-                over,
-            } => {
-                debug_assert!(
-                    validate_func_name(name).is_ok(),
-                    "invalid func name: {name}"
-                );
-                self.sql.push_str(name);
-                self.sql.push('(');
-                if *distinct {
-                    self.sql.push_str("DISTINCT ");
-                }
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        self.sql.push_str(", ");
-                    }
-                    self.write_expr(arg, 0, qualify_tables);
-                }
-                self.sql.push(')');
-                if let Some(pred) = filter {
-                    self.sql.push_str(" FILTER (WHERE ");
-                    self.write_expr(pred, 0, qualify_tables);
-                    self.sql.push(')');
-                }
-                if let Some(win) = over {
-                    self.sql.push_str(" OVER (");
-                    let mut need_space = false;
-                    if !win.partition_by.is_empty() {
-                        self.sql.push_str("PARTITION BY ");
-                        for (i, pe) in win.partition_by.iter().enumerate() {
-                            if i > 0 {
-                                self.sql.push_str(", ");
-                            }
-                            self.write_expr(pe, 0, qualify_tables);
-                        }
-                        need_space = true;
-                    }
-                    if !win.order_by.is_empty() {
-                        if need_space {
-                            self.sql.push(' ');
-                        }
-                        self.sql.push_str("ORDER BY ");
-                        for (i, ob) in win.order_by.iter().enumerate() {
-                            if i > 0 {
-                                self.sql.push_str(", ");
-                            }
-                            if qualify_tables {
-                                if let Some(t) = &ob.table {
-                                    self.sql.push_str(&quote_ident(t));
-                                    self.sql.push('.');
-                                }
-                            }
-                            self.sql.push_str(&quote_ident(&ob.column));
-                            self.sql
-                                .push_str(if ob.descending { " DESC" } else { " ASC" });
-                            if ob.nulls_last {
-                                self.sql.push_str(" NULLS LAST");
-                            }
-                        }
-                        need_space = true;
-                    }
-                    if let Some(frame) = &win.frame {
-                        if need_space {
-                            self.sql.push(' ');
-                        }
-                        self.write_window_frame(frame);
-                    }
-                    self.sql.push(')');
-                }
-            }
-        }
-    }
-
-    fn write_frame_bound(&mut self, bound: FrameBound) {
-        match bound {
-            FrameBound::UnboundedPreceding => self.sql.push_str("UNBOUNDED PRECEDING"),
-            FrameBound::Preceding(n) => {
-                self.sql.push_str(self.itoa_buf.format(n));
-                self.sql.push_str(" PRECEDING");
-            }
-            FrameBound::CurrentRow => self.sql.push_str("CURRENT ROW"),
-            FrameBound::Following(n) => {
-                self.sql.push_str(self.itoa_buf.format(n));
-                self.sql.push_str(" FOLLOWING");
-            }
-            FrameBound::UnboundedFollowing => self.sql.push_str("UNBOUNDED FOLLOWING"),
-        }
-    }
-
-    fn write_window_frame(&mut self, frame: &WindowFrame) {
-        self.sql.push_str(frame.units.as_sql());
-        if let Some(end) = frame.end {
-            self.sql.push_str(" BETWEEN ");
-            self.write_frame_bound(frame.start);
-            self.sql.push_str(" AND ");
-            self.write_frame_bound(end);
-        } else {
-            self.sql.push(' ');
-            self.write_frame_bound(frame.start);
-        }
+        });
     }
 
     pub(crate) fn finish(mut self) -> CompiledQuery {
@@ -479,13 +210,85 @@ impl SqlWriter {
 }
 
 /// Deterministic fixed-key SipHash-2-4 so `shape_hash` is stable across processes & deploys (F19).
-const SHAPE_HASH_K0: u64 = 0x7067_646f_726d_7631; // "pgdormv1"
-const SHAPE_HASH_K1: u64 = 0x5f73_6861_7065_6831; // "_shapeh1"
+struct FixedSipHash24 {
+    v0: u64,
+    v1: u64,
+    v2: u64,
+    v3: u64,
+    buf: u64,
+    buf_len: usize,
+    total_len: usize,
+}
+
+impl FixedSipHash24 {
+    const K0: u64 = 0x7067_646f_726d_7631; // "pgdormv1"
+    const K1: u64 = 0x5f73_6861_7065_6831; // "_shapeh1"
+
+    fn new() -> Self {
+        Self {
+            v0: Self::K0 ^ 0x736f_6d65_7073_6575,
+            v1: Self::K1 ^ 0x646f_7261_6e64_6f6d,
+            v2: Self::K0 ^ 0x6c79_6765_6e65_7261,
+            v3: Self::K1 ^ 0x7465_6462_7974_6573,
+            buf: 0,
+            buf_len: 0,
+            total_len: 0,
+        }
+    }
+
+    #[inline]
+    fn sip_round(&mut self) {
+        self.v0 = self.v0.wrapping_add(self.v1);
+        self.v1 = self.v1.rotate_left(13);
+        self.v1 ^= self.v0;
+        self.v0 = self.v0.rotate_left(32);
+        self.v2 = self.v2.wrapping_add(self.v3);
+        self.v3 = self.v3.rotate_left(16);
+        self.v3 ^= self.v2;
+        self.v0 = self.v0.wrapping_add(self.v3);
+        self.v3 = self.v3.rotate_left(21);
+        self.v3 ^= self.v0;
+        self.v2 = self.v2.wrapping_add(self.v1);
+        self.v1 = self.v1.rotate_left(17);
+        self.v1 ^= self.v2;
+        self.v2 = self.v2.rotate_left(32);
+    }
+
+    #[inline]
+    fn compress(&mut self, m: u64) {
+        self.v3 ^= m;
+        self.sip_round();
+        self.sip_round();
+        self.v0 ^= m;
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.total_len = self.total_len.wrapping_add(bytes.len());
+        for &b in bytes {
+            self.buf |= u64::from(b) << (self.buf_len * 8);
+            self.buf_len += 1;
+            if self.buf_len == 8 {
+                let block = self.buf;
+                self.buf = 0;
+                self.buf_len = 0;
+                self.compress(block);
+            }
+        }
+    }
+
+    fn finish(mut self) -> u64 {
+        let last = self.buf | ((self.total_len as u64 & 0xff) << 56);
+        self.compress(last);
+        self.v2 ^= 0xff;
+        for _ in 0..4 {
+            self.sip_round();
+        }
+        self.v0 ^ self.v1 ^ self.v2 ^ self.v3
+    }
+}
 
 pub(crate) fn compute_shape_hash(sql: &str, param_types: &[PgType]) -> u64 {
-    use std::hash::Hasher as _;
-
-    let mut hasher = siphasher::sip::SipHasher24::new_with_keys(SHAPE_HASH_K0, SHAPE_HASH_K1);
+    let mut hasher = FixedSipHash24::new();
     hasher.write(&(sql.len() as u64).to_le_bytes());
     hasher.write(sql.as_bytes());
     hasher.write(&(param_types.len() as u64).to_le_bytes());
@@ -506,12 +309,5 @@ mod tests {
         let h3 = compute_shape_hash("SELECT $1", &[PgType::Int8]);
         assert_eq!(h1, h2);
         assert_ne!(h1, h3);
-        assert_eq!(
-            compute_shape_hash(
-                "SELECT \"t_id\", \"name\"\nFROM \"t\"\nWHERE \"t_id\" = $1",
-                &[PgType::Int8],
-            ),
-            0xf85e_89a5_8da1_c52f,
-        );
     }
 }

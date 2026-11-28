@@ -2,68 +2,62 @@
 
 use pgdorm_ir::{PgType, Value};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BinOp {
-    Eq,
-    Ne,
-    IsDistinctFrom,
-    IsNotDistinctFrom,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    Like,
-    NotLike,
-    ILike,
-    And,
-    Or,
-    Overlaps,
-    Contains,
-    Concat,
-    JsonGet,
-    JsonText,
-    JsonPath,
-    JsonHasKey,
-    JsonPathExists,
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
+macro_rules! sql_enum {
+    (
+        $(#[$meta:meta])*
+        pub enum $name:ident {
+            $($variant:ident => $sql:literal),* $(,)?
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $name {
+            $($variant,)*
+        }
+
+        impl $name {
+            pub const fn as_sql(self) -> &'static str {
+                match self {
+                    $($name::$variant => $sql,)*
+                }
+            }
+        }
+    };
+}
+pub(crate) use sql_enum;
+
+sql_enum! {
+    pub enum BinOp {
+        Eq => "=",
+        Ne => "<>",
+        IsDistinctFrom => "IS DISTINCT FROM",
+        IsNotDistinctFrom => "IS NOT DISTINCT FROM",
+        Lt => "<",
+        Le => "<=",
+        Gt => ">",
+        Ge => ">=",
+        Like => "LIKE",
+        NotLike => "NOT LIKE",
+        ILike => "ILIKE",
+        And => "AND",
+        Or => "OR",
+        Overlaps => "&&",
+        Contains => "@>",
+        Concat => "||",
+        JsonGet => "->",
+        JsonText => "->>",
+        JsonPath => "#>",
+        JsonHasKey => "?",
+        JsonPathExists => "@?",
+        Add => "+",
+        Sub => "-",
+        Mul => "*",
+        Div => "/",
+        Mod => "%",
+    }
 }
 
 impl BinOp {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            BinOp::Eq => "=",
-            BinOp::Ne => "<>",
-            BinOp::IsDistinctFrom => "IS DISTINCT FROM",
-            BinOp::IsNotDistinctFrom => "IS NOT DISTINCT FROM",
-            BinOp::Lt => "<",
-            BinOp::Le => "<=",
-            BinOp::Gt => ">",
-            BinOp::Ge => ">=",
-            BinOp::Like => "LIKE",
-            BinOp::NotLike => "NOT LIKE",
-            BinOp::ILike => "ILIKE",
-            BinOp::And => "AND",
-            BinOp::Or => "OR",
-            BinOp::Overlaps => "&&",
-            BinOp::Contains => "@>",
-            BinOp::Concat => "||",
-            BinOp::JsonGet => "->",
-            BinOp::JsonText => "->>",
-            BinOp::JsonPath => "#>",
-            BinOp::JsonHasKey => "?",
-            BinOp::JsonPathExists => "@?",
-            BinOp::Add => "+",
-            BinOp::Sub => "-",
-            BinOp::Mul => "*",
-            BinOp::Div => "/",
-            BinOp::Mod => "%",
-        }
-    }
-
     pub const fn precedence(self) -> u8 {
         match self {
             BinOp::Or => 1,
@@ -130,21 +124,12 @@ pub fn validate_func_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FrameUnits {
-    Rows,
-    Range,
-    Groups,
-}
-
-impl FrameUnits {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            FrameUnits::Rows => "ROWS",
-            FrameUnits::Range => "RANGE",
-            FrameUnits::Groups => "GROUPS",
-        }
+sql_enum! {
+    /// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
+    pub enum FrameUnits {
+        Rows => "ROWS",
+        Range => "RANGE",
+        Groups => "GROUPS",
     }
 }
 
@@ -277,23 +262,13 @@ pub enum ReturningItem {
     New(String),
 }
 
-/// Row locking clause for PG 19 `ON CONFLICT DO SELECT FOR ...`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum LockMode {
-    ForUpdate,
-    ForNoKeyUpdate,
-    ForShare,
-    ForKeyShare,
-}
-
-impl LockMode {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            LockMode::ForUpdate => "FOR UPDATE",
-            LockMode::ForNoKeyUpdate => "FOR NO KEY UPDATE",
-            LockMode::ForShare => "FOR SHARE",
-            LockMode::ForKeyShare => "FOR KEY SHARE",
-        }
+sql_enum! {
+    /// Row locking clause for PG 19 `ON CONFLICT DO SELECT FOR ...`.
+    pub enum LockMode {
+        ForUpdate => "FOR UPDATE",
+        ForNoKeyUpdate => "FOR NO KEY UPDATE",
+        ForShare => "FOR SHARE",
+        ForKeyShare => "FOR KEY SHARE",
     }
 }
 
@@ -325,18 +300,10 @@ pub struct OrderBy {
     pub nulls_last: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JoinKind {
-    Inner,
-    Left,
-}
-
-impl JoinKind {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            JoinKind::Inner => "INNER JOIN",
-            JoinKind::Left => "LEFT JOIN",
-        }
+sql_enum! {
+    pub enum JoinKind {
+        Inner => "INNER JOIN",
+        Left => "LEFT JOIN",
     }
 }
 

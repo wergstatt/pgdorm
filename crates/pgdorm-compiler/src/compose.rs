@@ -4,35 +4,23 @@
 
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{Expr, InsertValue, OrderBy, SelectColumn, SelectItem, SelectStmt};
+use crate::ast::{sql_enum, Expr, InsertValue, OrderBy, SelectColumn, SelectItem, SelectStmt};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::{write_insert_value, write_select};
-use crate::writer::{CompiledQuery, SqlWriter};
+use crate::writer::{CompiledQuery, OrderQualify, SqlWriter};
 
 /// PostgreSQL's `FUNC_MAX_ARGS` is 100; `jsonb_build_object(k, v, ...)` takes 2 args per field,
 /// so chunking at 50 fields and concatenating with `||` avoids the 100-argument planner cliff.
 pub const MAX_JSONB_OBJECT_FIELDS: usize = 50;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SetOpKind {
-    Union,
-    UnionAll,
-    Intersect,
-    IntersectAll,
-    Except,
-    ExceptAll,
-}
-
-impl SetOpKind {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            SetOpKind::Union => "UNION",
-            SetOpKind::UnionAll => "UNION ALL",
-            SetOpKind::Intersect => "INTERSECT",
-            SetOpKind::IntersectAll => "INTERSECT ALL",
-            SetOpKind::Except => "EXCEPT",
-            SetOpKind::ExceptAll => "EXCEPT ALL",
-        }
+sql_enum! {
+    pub enum SetOpKind {
+        Union => "UNION",
+        UnionAll => "UNION ALL",
+        Intersect => "INTERSECT",
+        IntersectAll => "INTERSECT ALL",
+        Except => "EXCEPT",
+        ExceptAll => "EXCEPT ALL",
     }
 }
 
@@ -108,26 +96,15 @@ fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
 }
 
 fn write_set_op(w: &mut SqlWriter, stmt: &SetOpStmt) {
-    w.push_str("(");
-    write_query_ast(w, &stmt.left);
-    w.push_str(")\n");
+    w.with_parens(true, |w| write_query_ast(w, &stmt.left));
+    w.push_str("\n");
     w.push_str(stmt.op.as_sql());
-    w.push_str("\n(");
-    write_query_ast(w, &stmt.right);
-    w.push_str(")");
+    w.push_str("\n");
+    w.with_parens(true, |w| write_query_ast(w, &stmt.right));
 
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
-        for (i, ob) in stmt.order_by.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str(&quote_ident(&ob.column));
-            w.push_str(if ob.descending { " DESC" } else { " ASC" });
-            if ob.nulls_last {
-                w.push_str(" NULLS LAST");
-            }
-        }
+        w.write_order_by(&stmt.order_by, OrderQualify::None);
     }
     if let Some(lim) = stmt.limit {
         w.push_str("\nLIMIT ");
@@ -150,19 +127,11 @@ fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
         "WITH "
     });
 
-    for (idx, cte) in stmt.ctes.iter().enumerate() {
-        if idx > 0 {
-            w.push_str(",\n");
-        }
+    w.write_sep(&stmt.ctes, ",\n", |w, cte| {
         w.push_str(&quote_ident(&cte.name));
         if !cte.columns.is_empty() {
             w.push_str(" (");
-            for (ci, col) in cte.columns.iter().enumerate() {
-                if ci > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(col));
-            }
+            w.write_idents(&cte.columns);
             w.push_str(")");
         }
         w.push_str(" AS ");
@@ -187,29 +156,19 @@ fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
                 SearchOrder::Depth => "\nSEARCH DEPTH FIRST BY ",
                 SearchOrder::Breadth => "\nSEARCH BREADTH FIRST BY ",
             });
-            for (si, col) in search.by_columns.iter().enumerate() {
-                if si > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(col));
-            }
+            w.write_idents(&search.by_columns);
             w.push_str(" SET ");
             w.push_str(&quote_ident(&search.set_column));
         }
         if let Some(cycle) = &cte.cycle {
             w.push_str("\nCYCLE ");
-            for (ci, col) in cycle.columns.iter().enumerate() {
-                if ci > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(col));
-            }
+            w.write_idents(&cycle.columns);
             w.push_str(" SET ");
             w.push_str(&quote_ident(&cycle.set_column));
             w.push_str(" USING ");
             w.push_str(&quote_ident(&cycle.using_column));
         }
-    }
+    });
 
     w.push_str("\n");
     write_query_ast(w, &stmt.main);
@@ -269,6 +228,74 @@ pub struct LateralJsonbStmt {
     pub tag: Option<String>,
 }
 
+fn write_filtered_parent_cte(
+    w: &mut SqlWriter,
+    parent_schema: &Option<String>,
+    parent_table: &str,
+    parent_cols: &[String],
+    parent_key: &str,
+    filter: &Expr,
+) {
+    let mut cte_cols = Vec::new();
+    for col in parent_cols
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once(parent_key))
+    {
+        if !cte_cols.iter().any(|c: &String| c == col) {
+            cte_cols.push(col.to_string());
+        }
+    }
+    let parent_cte = SelectStmt {
+        schema: parent_schema.clone(),
+        table: parent_table.to_string(),
+        table_alias: None,
+        is_cte_ref: false,
+        items: cte_cols
+            .into_iter()
+            .map(|name| {
+                SelectItem::Column(SelectColumn {
+                    table: Some(parent_table.to_string()),
+                    name,
+                })
+            })
+            .collect(),
+        joins: Vec::new(),
+        filter: Some(filter.clone()),
+        group_by: Vec::new(),
+        having: None,
+        qualify: None,
+        order_by: Vec::new(),
+        limit: None,
+        for_lock: None,
+        tag: None,
+    };
+    w.push_str("WITH \"_p\" AS NOT MATERIALIZED (\n");
+    write_select(w, &parent_cte);
+    w.push_str("\n)\n");
+}
+
+fn write_parent_from(w: &mut SqlWriter, has_filter: bool, p_rel: &str) {
+    if has_filter {
+        w.push_str("\nFROM \"_p\"");
+    } else {
+        w.push_str("\nFROM ");
+        w.push_str(p_rel);
+        w.push_str(" AS \"_p\"");
+    }
+}
+
+fn write_parent_order_limit(w: &mut SqlWriter, order_by: &[OrderBy], limit: Option<i64>) {
+    if !order_by.is_empty() {
+        w.push_str("\nORDER BY ");
+        w.write_order_by(order_by, OrderQualify::Fixed("_p"));
+    }
+    if let Some(lim) = limit {
+        w.push_str("\nLIMIT ");
+        w.push_param(Value::Int8(lim), PgType::Int8);
+    }
+}
+
 /// Compile a typed `LEFT JOIN LATERAL (... jsonb_agg(...))` query directly via `SqlWriter` (M1).
 pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
@@ -278,79 +305,30 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     let obj_sql = format_chunked_jsonb_object("_c", &stmt.json_fields);
 
     if let Some(filter) = &stmt.parent_filter {
-        let mut cte_cols = Vec::new();
-        for col in stmt
-            .parent_cols
-            .iter()
-            .chain(std::iter::once(&stmt.parent_key))
-        {
-            if !cte_cols.contains(col) {
-                cte_cols.push(col.clone());
-            }
-        }
-        let parent_cte = SelectStmt {
-            schema: stmt.parent_schema.clone(),
-            table: stmt.parent_table.clone(),
-            table_alias: None,
-            is_cte_ref: false,
-            items: cte_cols
-                .into_iter()
-                .map(|name| {
-                    SelectItem::Column(SelectColumn {
-                        table: Some(stmt.parent_table.clone()),
-                        name,
-                    })
-                })
-                .collect(),
-            joins: Vec::new(),
-            filter: Some(filter.clone()),
-            group_by: Vec::new(),
-            having: None,
-            qualify: None,
-            order_by: Vec::new(),
-            limit: None,
-            for_lock: None,
-            tag: None,
-        };
-        w.push_str("WITH \"_p\" AS NOT MATERIALIZED (\n");
-        write_select(&mut w, &parent_cte);
-        w.push_str("\n)\n");
+        write_filtered_parent_cte(
+            &mut w,
+            &stmt.parent_schema,
+            &stmt.parent_table,
+            &stmt.parent_cols,
+            &stmt.parent_key,
+            filter,
+        );
     }
 
     w.push_str("SELECT ");
-    for (i, col) in stmt.parent_cols.iter().enumerate() {
-        if i > 0 {
-            w.push_str(", ");
-        }
+    w.write_sep(&stmt.parent_cols, ", ", |w, col| {
         w.push_str("\"_p\".");
         w.push_str(&quote_ident(col));
-    }
+    });
     w.push_str(", \"_lat\".");
     w.push_str(&lat_alias);
 
-    if stmt.parent_filter.is_some() {
-        w.push_str("\nFROM \"_p\"\n");
-    } else {
-        w.push_str("\nFROM ");
-        w.push_str(&p_rel);
-        w.push_str(" AS \"_p\"\n");
-    }
-
-    w.push_str("LEFT JOIN LATERAL (\n  SELECT COALESCE(jsonb_agg(");
+    write_parent_from(&mut w, stmt.parent_filter.is_some(), &p_rel);
+    w.push_str("\nLEFT JOIN LATERAL (\n  SELECT COALESCE(jsonb_agg(");
     w.push_str(&obj_sql);
     if !stmt.child_order_by.is_empty() {
         w.push_str(" ORDER BY ");
-        for (i, o) in stmt.child_order_by.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str("\"_c\".");
-            w.push_str(&quote_ident(&o.column));
-            w.push_str(if o.descending { " DESC" } else { " ASC" });
-            if o.nulls_last {
-                w.push_str(" NULLS LAST");
-            }
-        }
+        w.write_order_by(&stmt.child_order_by, OrderQualify::Fixed("_c"));
     }
     w.push_str("), '[]'::jsonb) AS ");
     w.push_str(&lat_alias);
@@ -367,24 +345,7 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     }
     w.push_str("\n) AS \"_lat\" ON TRUE");
 
-    if !stmt.order_by.is_empty() {
-        w.push_str("\nORDER BY ");
-        for (i, o) in stmt.order_by.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str("\"_p\".");
-            w.push_str(&quote_ident(&o.column));
-            w.push_str(if o.descending { " DESC" } else { " ASC" });
-            if o.nulls_last {
-                w.push_str(" NULLS LAST");
-            }
-        }
-    }
-    if let Some(lim) = stmt.limit {
-        w.push_str("\nLIMIT ");
-        w.push_param(Value::Int8(lim), PgType::Int8);
-    }
+    write_parent_order_limit(&mut w, &stmt.order_by, stmt.limit);
     w.finish()
 }
 
@@ -409,15 +370,6 @@ pub struct CtiInsertStmt {
     /// `(cte_alias, column_name)` pairs for the final joined `SELECT`, empty if no `RETURNING`.
     pub returning: Vec<(String, String)>,
     pub tag: Option<String>,
-}
-
-fn write_ident_list(w: &mut SqlWriter, cols: &[String]) {
-    for (i, c) in cols.iter().enumerate() {
-        if i > 0 {
-            w.push_str(", ");
-        }
-        w.push_str(&quote_ident(c));
-    }
 }
 
 fn write_cti_step(
@@ -460,33 +412,23 @@ fn write_cti_step(
         w.push_str("\n");
         w.push_str(indent);
         w.push_str("RETURNING ");
-        write_ident_list(w, &step.returning_cols);
+        w.write_idents(&step.returning_cols);
     }
 }
 
 fn write_aliased_select(w: &mut SqlWriter, items: &[(String, String)]) {
-    if items.len() > 3 {
-        w.push_str("SELECT\n");
-        for (i, (alias, col)) in items.iter().enumerate() {
-            if i > 0 {
-                w.push_str(",\n");
-            }
-            w.push_str("  ");
-            w.push_str(&quote_ident(alias));
-            w.push_str(".");
-            w.push_str(&quote_ident(col));
-        }
+    let (prefix, sep, lead) = if items.len() > 3 {
+        ("SELECT\n", ",\n", "  ")
     } else {
-        w.push_str("SELECT ");
-        for (i, (alias, col)) in items.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            w.push_str(&quote_ident(alias));
-            w.push_str(".");
-            w.push_str(&quote_ident(col));
-        }
-    }
+        ("SELECT ", ", ", "")
+    };
+    w.push_str(prefix);
+    w.write_sep(items, sep, |w, (alias, col)| {
+        w.push_str(lead);
+        w.push_str(&quote_ident(alias));
+        w.push_str(".");
+        w.push_str(&quote_ident(col));
+    });
 }
 
 /// Compile a 1-RTT atomic multi-table CTI INSERT via writable CTEs directly in `SqlWriter` (M1).
@@ -498,16 +440,11 @@ pub fn compile_cti_insert(stmt: &CtiInsertStmt) -> CompiledQuery {
         &stmt.root_table,
     ));
     w.push_str(" (");
-    write_ident_list(&mut w, &stmt.root_cols);
+    w.write_idents(&stmt.root_cols);
     w.push_str(")\n  VALUES (");
-    for (i, item) in stmt.root_values.iter().enumerate() {
-        if i > 0 {
-            w.push_str(", ");
-        }
-        write_insert_value(&mut w, item);
-    }
+    w.write_sep(&stmt.root_values, ", ", write_insert_value);
     w.push_str(")\n  RETURNING ");
-    write_ident_list(&mut w, &stmt.root_returning_cols);
+    w.write_idents(&stmt.root_returning_cols);
     w.push_str("\n)");
 
     let has_ret = !stmt.returning.is_empty();
@@ -571,16 +508,11 @@ pub fn compile_insert_subtype(stmt: &InsertSubtypeStmt) -> CompiledQuery {
         w.push_str("WITH \"_pgdorm_sub\" AS (\n  INSERT INTO ");
         w.push_str(&q_sub);
         w.push_str(" (");
-        write_ident_list(&mut w, &stmt.columns);
+        w.write_idents(&stmt.columns);
         w.push_str(")\n  VALUES (");
-        for (i, item) in stmt.values.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            write_insert_value(&mut w, item);
-        }
+        w.write_sep(&stmt.values, ", ", write_insert_value);
         w.push_str(")\n  RETURNING ");
-        write_ident_list(&mut w, &stmt.sub_returning_cols);
+        w.write_idents(&stmt.sub_returning_cols);
         w.push_str("\n)\n");
         write_aliased_select(&mut w, &stmt.returning);
         w.push_str("\nFROM \"_pgdorm_sub\"");
@@ -595,23 +527,15 @@ pub fn compile_insert_subtype(stmt: &InsertSubtypeStmt) -> CompiledQuery {
         w.push_str("INSERT INTO ");
         w.push_str(&q_sub);
         w.push_str(" (");
-        write_ident_list(&mut w, &stmt.columns);
+        w.write_idents(&stmt.columns);
         w.push_str(")\nVALUES (");
-        for (i, item) in stmt.values.iter().enumerate() {
-            if i > 0 {
-                w.push_str(", ");
-            }
-            write_insert_value(&mut w, item);
-        }
+        w.write_sep(&stmt.values, ", ", write_insert_value);
         w.push_str(")");
         if !stmt.returning.is_empty() {
             w.push_str("\nRETURNING ");
-            for (i, (_, col)) in stmt.returning.iter().enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(col));
-            }
+            w.write_sep(&stmt.returning, ", ", |w, (_, col)| {
+                w.push_str(&quote_ident(col))
+            });
         }
     }
     w.finish()
