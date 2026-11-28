@@ -81,7 +81,7 @@
     ```bash
     jj status && uv run --no-sync pre-commit run --hook-stage pre-push --all-files
     ```
-    Runs every fast gate **plus** `maturin develop`, `pytest-core` (live PG 18 integration + 100% branch coverage), `pytest-docs` (live Elephant Dormitory examples + `# =>` stdout + `examples/__wire__/` snapshots + `docsgen`), and `bench-regression` (`python -m bench.check`).
+    Runs every fast gate **plus** `maturin develop`, `pytest-core` (live PG 18 integration + 100% branch coverage), `pytest-docs` (live Elephant Dormitory examples + `# =>` stdout + `examples/__wire__/` snapshots + `docsgen`), `bench-regression` (`python -m bench.check`), `docs-fresh-db` (all 20 examples on a plain `postgres:18-alpine` set up strictly per `docs/guide/first-shift.md`), and `docs-a11y` (local Chrome + axe-core + responsive layout audit across all built pages).
 - **Mandatory Post-Rebase Verification Rule (parallel `jj` workspaces)**:
   - `jj` does **not** automatically execute `.git/hooks/pre-commit` or `.git/hooks/pre-push`.
   - Rebasing parallel workspaces onto `main` frequently merges with **zero textual conflicts** while introducing **semantic regressions** across untouched files (e.g., wire handshake changes breaking `protocol_faults.rs`, or renamed directories breaking `.gitlab-ci.yml`).
