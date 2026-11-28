@@ -3,41 +3,11 @@
 > [!NOTE]
 > **An openly opinionated benchmark.** These ten workloads measure what committing 100% to **PostgreSQL + Python + Rust** unlocks: wire pipelining (`tx.pipeline(commit=True)` + `pg.prepare()`), constant-shape `UNNEST` / `= ANY($1)` prepared statements, slotted binary hydration, Rust-encoded wire JSON, 2-RTT graph loading, Rust `COPY BINARY` + zero-copy Arrow handoff, 1-RTT temp staging with `MERGE … RETURNING OLD/NEW`, 1-RTT multi-tenant Row-Level Security (`local_settings=`), 1-RTT nested JSONB APIs (`pg.lateral_jsonb()` + `pool.json()`), and zero-copy DuckDB Reverse ETL.
 >
-> **This is not a critique of SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee.** General-purpose ORMs make battle-tested trade-offs to support multiple databases and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Wherever `pgdorm` does *not* win, we report that openly too.
-
-## Executive summary
-
-*Click any scenario below or open a tile in the mosaic to inspect full metrics, wire notes, and the live source code of all seven contenders.*
-
-<!-- dorm:bench summary -->
-| Scenario | RTTs (`pgdorm` vs Best Peer) | `pgdorm` Instr | Best Peer Instr | CPU Ratio |
-| :--- | ---: | ---: | ---: | ---: |
-| [1. Multi-Stmt Tx (`pg.prepare()`)](pipeline-tx.md) | **1** vs 4 | **1.2M** | 1.7M (Tortoise ORM) | 1.4× |
-| [2. Bulk Insert (10k)](bulk-insert.md) | **1** vs 3 | **645.5M** | 783.5M (SQLModel) | 1.2× |
-| [3. OLTP Read (10k)](bulk-read-oltp.md) | **1** vs 1 | **141.1M** | 434.4M (Django ORM) | 3.1× |
-| [4. API JSON (2k)](api-json.md) | **1** vs 1 | **13.8M** | 81.3M (Django ORM) | 5.9× |
-| [5. Split Load (200+2k)](split-load.md) | **2** vs 2 | **50.2M** | 121.6M (SQLAlchemy 2) | 2.4× |
-| [6a. PG → Polars (50k)](arrow-polars.md) | **1** vs 1 | **249.3M** | 1.52B (Django ORM) | 6.1× |
-| [6b. Polars → PG (50k)](arrow-polars.md) | **2** vs 3 | **253.7M** | 4.94B (SQLModel) | 19.5× |
-| [7. Nightly Merge (2k)](staging-merge.md) | **1** vs 5 | **118.9M** | 303.1M (SQLAlchemy 2) | 2.5× |
-| [8. Multi-Tenant RLS](rls-tenant-query.md) | **1** vs 5 | **1.9M** | 3.2M (Peewee) | 1.7× |
-| [9. Nested JSON API (200+2k)](nested-json-api.md) | **1** vs 2 | **2.7M** | 63.8M (Piccolo ORM) | 23.8× |
-| [10. Reverse ETL DuckDB (20k)](reverse-etl-duckdb.md) | **5** vs 4 | **250.5M** | 794.9M (Django ORM) | 3.2× |
-<!-- /dorm:bench -->
-
-> [!IMPORTANT]
-> **Honest findings & where `pgdorm` did *not* win:**
->
-> - **Tiny 4-row transactions on 0 ms localhost ([Multi-Stmt Tx](pipeline-tx.md)):** Compiling four fresh ad-hoc ASTs per call retired slightly more client CPU instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.4M<!-- /dorm:benchval -->`) than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`). Pre-compiling those hot inserts once with `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->1.2M<!-- /dorm:benchval -->`** — fewer instructions than every peer **and** **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–5<!-- /dorm:benchval -->` RTTs**.
-> - **Bulk insert & `IN` SQL shapes ([Bulk Insert](bulk-insert.md)):** SQLAlchemy 2, SQLModel, and Tortoise also achieved `1` insert SQL shape across varied batch sizes via `asyncpg`'s pipelined `executemany`. On `IN` lookups, peers used default `.in_()` (`5` shapes; SQLAlchemy users can opt into `any_()` for `1` shape, and PostgreSQL squashes `IN` lists inside `pg_stat_statements`). `pgdorm` still retired fewer client instructions (`<!-- dorm:benchval bulk_insert.pgdorm.instr -->645.5M<!-- /dorm:benchval -->` vs `<!-- dorm:benchval bulk_insert.best_peer.instr -->783.5M<!-- /dorm:benchval -->`+) in `<!-- dorm:benchval bulk_insert.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT.
-> - **Native Arrow memory ([PG ↔ Polars](arrow-polars.md)):** `pgdorm`'s `<!-- dorm:benchval arrow_polars.export.pgdorm.peak_py -->8.3 KiB<!-- /dorm:benchval -->` export / `<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->7.0 KiB<!-- /dorm:benchval -->` ingest peak Python heap reflects zero Python row allocation; Arrow column buffers and the temporary `COPY` decode buffer live in native Rust memory (counted outside Python `tracemalloc`, though compact and GC-free). `COPY FROM STDIN` requires `<!-- dorm:benchval arrow_polars.ingest.pgdorm.rtts -->2<!-- /dorm:benchval -->` true network turnarounds, while `Pool.copy_to_arrow()` runs in `<!-- dorm:benchval arrow_polars.export.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT.
-> - **Server-side JSONB & DuckDB Reverse ETL trade-offs ([Nested JSON API](nested-json-api.md), [Reverse ETL DuckDB](reverse-etl-duckdb.md)):** Pushing nested JSONB assembly into PostgreSQL (`pg.lateral_jsonb()`) shifts ~6.6 ms of work onto PostgreSQL while cutting Python CPU 24×–72× and dropping to 1 RTT. On DuckDB Reverse ETL, `pgdorm` takes **5 RTTs** vs Peewee's **4 RTTs** (and higher `Server ms` for `pg_temp` staging + `MERGE`) because `COPY FROM STDIN` takes 2 network turnarounds — trading 1 extra RTT for **3.2×–9.5× fewer client CPU instructions** and **`<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->82.5 KiB<!-- /dorm:benchval -->` peak Python heap** vs 10.6–44.5 MiB for peer ORMs.
-
----
+> **This is not a critique of SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee.** General-purpose ORMs make battle-tested trade-offs to support multiple databases and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Wherever `pgdorm` does *not* win, we report that openly below.
 
 ## Explore the 10 workloads
 
-Click any tile to dive into the workload's full metric breakdown, PostgreSQL wire mechanics, and side-by-side contender code tabs extracted straight from [`bench/adapters/`](../../bench/adapters/__init__.py).
+Click any tile to dive into the workload's full metric table, PostgreSQL wire mechanics, and side-by-side contender code tabs extracted straight from [`bench/adapters/`](../../bench/adapters/__init__.py).
 
 <!-- dorm:bench-mosaic -->
 <div class="dorm-mosaic" markdown="1">
@@ -204,6 +174,16 @@ Click any tile to dive into the workload's full metric breakdown, PostgreSQL wir
 
 </div>
 <!-- /dorm:bench-mosaic -->
+
+## Where `pgdorm` did *not* win (honest trade-offs)
+
+> [!IMPORTANT]
+> **Trade-offs & edge cases across the 10 workloads:**
+>
+> - **Tiny 4-row transactions on 0 ms localhost ([Multi-Stmt Tx](pipeline-tx.md)):** Compiling four fresh ad-hoc ASTs per call retired slightly more client CPU instructions (`<!-- dorm:benchval pipeline_tx.pgdorm.instr -->2.4M<!-- /dorm:benchval -->`) than Tortoise (`<!-- dorm:benchval pipeline_tx.tortoise.instr -->1.7M<!-- /dorm:benchval -->`) and Peewee (`<!-- dorm:benchval pipeline_tx.peewee.instr -->1.9M<!-- /dorm:benchval -->`). Pre-compiling those hot inserts once with `pg.prepare()` drops `pgdorm` to **`<!-- dorm:benchval pipeline_tx.prepared_variant.pgdorm.instr -->1.2M<!-- /dorm:benchval -->`** — fewer instructions than every peer **and** **`<!-- dorm:benchval pipeline_tx.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT vs `<!-- dorm:benchval pipeline_tx.peers.rtts_range -->4–5<!-- /dorm:benchval -->` RTTs**.
+> - **Bulk insert & `IN` SQL shapes ([Bulk Insert](bulk-insert.md)):** SQLAlchemy 2, SQLModel, and Tortoise also achieved `1` insert SQL shape across varied batch sizes via `asyncpg`'s pipelined `executemany`. On `IN` lookups, peers used default `.in_()` (`5` shapes; SQLAlchemy users can opt into `any_()` for `1` shape, and PostgreSQL squashes `IN` lists inside `pg_stat_statements`). `pgdorm` still retired fewer client instructions (`<!-- dorm:benchval bulk_insert.pgdorm.instr -->645.5M<!-- /dorm:benchval -->` vs `<!-- dorm:benchval bulk_insert.best_peer.instr -->783.5M<!-- /dorm:benchval -->`+) in `<!-- dorm:benchval bulk_insert.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT.
+> - **Native Arrow memory ([PG ↔ Polars](arrow-polars.md)):** `pgdorm`'s `<!-- dorm:benchval arrow_polars.export.pgdorm.peak_py -->8.3 KiB<!-- /dorm:benchval -->` export / `<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->7.0 KiB<!-- /dorm:benchval -->` ingest peak Python heap reflects zero Python row allocation; Arrow column buffers and the temporary `COPY` decode buffer live in native Rust memory (counted outside Python `tracemalloc`, though compact and GC-free). `COPY FROM STDIN` requires `<!-- dorm:benchval arrow_polars.ingest.pgdorm.rtts -->2<!-- /dorm:benchval -->` true network turnarounds, while `Pool.copy_to_arrow()` runs in `<!-- dorm:benchval arrow_polars.export.pgdorm.rtts -->1<!-- /dorm:benchval -->` RTT.
+> - **Server-side JSONB & DuckDB Reverse ETL trade-offs ([Nested JSON API](nested-json-api.md), [Reverse ETL DuckDB](reverse-etl-duckdb.md)):** Pushing nested JSONB assembly into PostgreSQL (`pg.lateral_jsonb()`) shifts ~6.6 ms of work onto PostgreSQL while cutting Python CPU 24×–72× and dropping to 1 RTT. On DuckDB Reverse ETL, `pgdorm` takes **5 RTTs** vs Peewee's **4 RTTs** (and higher `Server ms` for `pg_temp` staging + `MERGE`) because `COPY FROM STDIN` takes 2 network turnarounds — trading 1 extra RTT for **3.2×–9.5× fewer client CPU instructions** and **`<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->82.5 KiB<!-- /dorm:benchval -->` peak Python heap** vs 10.6–44.5 MiB for peer ORMs.
 
 ---
 

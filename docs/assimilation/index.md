@@ -67,7 +67,7 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP s
 All four walkthroughs below assimilate the **same Billing & Orders domain** (`order_statuses`, `accounts`, `orders`, `tags`, and a many-to-many join table) expressed in each framework's authentic idioms. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
 
 <!-- dorm:assimilation-mosaic frameworks -->
-<div class="dorm-mosaic" markdown="1">
+<div class="dorm-mosaic dorm-mosaic--four" markdown="1">
 
 <article class="dorm-tile dorm-tile--ok" markdown="1">
 <div class="dorm-tile__kicker">Framework 01 · Hand-Written SQL</div>

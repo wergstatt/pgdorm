@@ -196,6 +196,19 @@
 .md-typeset .dorm-mosaic--three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+@media screen and (min-width: 96em) {
+  .md-typeset .dorm-mosaic {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .md-typeset .dorm-mosaic--four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media screen and (min-width: 105em) {
+  .md-typeset .dorm-mosaic--four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 .md-typeset .dorm-tile {
   position: relative;
   display: flex;
