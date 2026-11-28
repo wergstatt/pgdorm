@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-28
+
+First published `0.2.x` release (superseding the untagged `0.2.0` candidate below with DinD CI test fixes and strict release gating).
+
+### Fixed
+- **DinD CI Onboarding Harness:** Switched `tests/test_support/onboarding.py` from shelling out to the `docker` CLI binary (`docker exec -i ... psql`) to using the `docker` Python SDK (`put_archive` + `exec_run`), fixing 28 failures across `integration-pg18`, `integration-pg19`, and `integration-pgbouncer` in Docker-in-Docker CI runners.
+- **Strict Release & Pages Pipeline Gating:** Moved release artifact builds (`build-sdist`, `build-wheel-linux-x86_64`, `build-wheel-linux-aarch64`) into a post-test `package` stage, moved `release-smoke-test` into a `verify` stage, and gated GitLab `pages` on `release-smoke-test` so neither release artifacts nor documentation deploys run if any lint, build, or test job fails.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
