@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol, runtime_checkable
 
 from pgdorm.model import (
     ColBase,
@@ -8,11 +8,13 @@ from pgdorm.model import (
     ResolvedForeignKey,
     StiVariantInfo,
     Table,
+    unwrap_table_alias,
 )
 
 JoinKind = Literal["inner", "left"]
 
 
+@runtime_checkable
 class CteTarget(Protocol):
     """Structural protocol satisfied by `Cte` and `CteRef` for pure-ORM CTE queries & joins."""
 
@@ -117,7 +119,8 @@ def _qualifier_of(table_like: type[Table]) -> str:
 
 
 def _base_table(table_like: type[Table]) -> type[Table]:
-    return cast(type[Table], getattr(table_like, "__pg_alias_target__", table_like))
+    base, _ = unwrap_table_alias(table_like)
+    return base
 
 
 def resolve_join(

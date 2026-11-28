@@ -13,7 +13,6 @@ from typing import (
     Protocol,
     TypeForm,
     Union,
-    cast,
     get_args,
     get_origin,
     runtime_checkable,
@@ -44,7 +43,7 @@ class _RangeLike(Protocol):
 
 @runtime_checkable
 class _ModelDumpable(Protocol):
-    def model_dump(self, *, mode: str = ...) -> object: ...
+    def model_dump(self, *, mode: str = ...) -> JsonValue: ...
 
 
 class _DataclassLike(Protocol):
@@ -85,9 +84,12 @@ def _json_default(obj: object) -> JsonValue:
     if isinstance(obj, (UUID, Decimal, IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
         return str(obj)
     if isinstance(obj, Enum):
-        return cast(JsonValue, obj.value)
+        val: object = obj.value
+        if val is None or isinstance(val, (bool, int, float, str)):
+            return val
+        return _json_default(val)
     if isinstance(obj, _ModelDumpable):
-        return cast(JsonValue, obj.model_dump(mode="json"))
+        return obj.model_dump(mode="json")
     if is_dataclass(obj) and not isinstance(obj, type):
         return asdict(obj)
     raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")

@@ -55,7 +55,6 @@ class ArrowStreamExportable(Protocol):
 
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
-type _RawRow = QueryRow | tuple[Table, list[Table]]
 
 
 def _pick_one[R](rows: Sequence[R]) -> R:
@@ -91,6 +90,7 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
         if batch is None:
             await self.aclose()
             raise StopAsyncIteration
+        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], batch)
 
     async def aclose(self) -> None:
@@ -119,9 +119,9 @@ class _ReadExecutor:
 
     async def _run_read_compiled(
         self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
-    ) -> list[_RawRow]:
+    ) -> Sequence[object]:
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
-        return cast(list[_RawRow], rows)
+        return rows
 
     async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
         return await self._rust.execute_json(compiled, single_object=single_object)
@@ -137,6 +137,7 @@ class _ReadExecutor:
     async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
         compiled = self._compile(stmt)
         rows = await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], rows)
 
     async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT:
@@ -208,6 +209,7 @@ class _WriteExecutor(_ReadExecutor):
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled = self._compile(stmt)
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], rows)
 
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
@@ -385,6 +387,7 @@ class Connection:
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
+        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], rows)
 
     async def execute(self, stmt: Executable[object]) -> int:

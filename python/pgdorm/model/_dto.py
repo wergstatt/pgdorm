@@ -89,7 +89,7 @@ def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int
     return meta
 
 
-class Create[T: Table]:
+class Create[T: Table = Table]:
     """Derived creation DTO excluding identity/defaulted PKs, generated, and server_managed cols."""
 
     __slots__ = ("_fields", "_target", "_values")
@@ -120,14 +120,13 @@ class Create[T: Table]:
         object.__setattr__(self, "_fields", fields)
         object.__setattr__(self, "_values", cleaned)
 
-    @classmethod
-    def _from_validated[M: Table](
-        cls,
-        target: type[M],
+    @staticmethod
+    def _from_validated(
+        target: type[Table],
         fields: tuple[str, ...],
         values: dict[str, PgValue],
-    ) -> Create[M]:
-        inst = object.__new__(cast(type[Create[M]], cls))
+    ) -> Create[Table]:
+        inst: Create[Table] = object.__new__(Create)
         object.__setattr__(inst, "_target", target)
         object.__setattr__(inst, "_fields", fields)
         object.__setattr__(inst, "_values", values)
@@ -144,7 +143,7 @@ class Create[T: Table]:
         args = get_args(source_type)
         if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
             raise TypeError("Create must be parameterized with a pg.Table subclass: Create[T]")
-        target = cast(type[T], args[0])
+        target: type[Table] = args[0]
         fields = _create_fields_for(target)
         return build_create_core_schema(
             cls,
@@ -180,7 +179,7 @@ class Create[T: Table]:
         return self._target is other._target and self._values == other._values
 
 
-class Patch[T: Table]:
+class Patch[T: Table = Table]:
     """3-state partial-update DTO (`UNSET` vs `None` vs falsy value) backed by a dirty bitmask."""
 
     __slots__ = ("_dirty_mask", "_fields", "_ordinals", "_target", "_values")
@@ -220,18 +219,17 @@ class Patch[T: Table]:
         object.__setattr__(self, "_values", cleaned)
         object.__setattr__(self, "_dirty_mask", mask)
 
-    @classmethod
-    def _from_validated[M: Table](
-        cls,
-        target: type[M],
+    @staticmethod
+    def _from_validated(
+        target: type[Table],
         fields: tuple[str, ...],
         ordinals: dict[str, int],
         values: dict[str, PgValue],
-    ) -> Patch[M]:
+    ) -> Patch[Table]:
         mask = 0
         for name in values:
             mask |= 1 << ordinals[name]
-        inst = object.__new__(cast(type[Patch[M]], cls))
+        inst: Patch[Table] = object.__new__(Patch)
         object.__setattr__(inst, "_target", target)
         object.__setattr__(inst, "_fields", fields)
         object.__setattr__(inst, "_ordinals", ordinals)
@@ -250,7 +248,7 @@ class Patch[T: Table]:
         args = get_args(source_type)
         if not args or not (isinstance(args[0], type) and issubclass(args[0], Table)):
             raise TypeError("Patch must be parameterized with a pg.Table subclass: Patch[T]")
-        target = cast(type[T], args[0])
+        target: type[Table] = args[0]
         fields, ordinals = _patch_meta_for(target)
         return build_patch_core_schema(
             cls,
@@ -275,9 +273,7 @@ class Patch[T: Table]:
     def set[V: PgValue](self, column: Col[V], value: V | UnsetType) -> Self: ...
 
     def set(self, column: ColBase, value: PgValue | UnsetType) -> Self:
-        if column.owner is not self._target and not issubclass(
-            self._target, cast(type[Table], column.owner)
-        ):
+        if not any(id(base) == id(column.owner) for base in self._target.__mro__):
             raise TypeError(
                 f"Column {column.owner.__name__}.{column.name} does not belong to "
                 f"{self._target.__name__}"
@@ -308,6 +304,7 @@ class Patch[T: Table]:
         ordinal = self._ordinals.get(column.name)
         if ordinal is None or not (self._dirty_mask & (1 << ordinal)):
             return UNSET
+        # typing-boundary: heterogeneous _values dict keyed by typed Col[V].name
         return cast(V, self._values[column.name])
 
     def dirty_fields(self) -> tuple[str, ...]:

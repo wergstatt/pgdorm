@@ -2,7 +2,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, assert_never, overload
-from typing import cast as _cast
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import (
@@ -191,12 +190,12 @@ def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | No
 
 def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("MIN", [_cast(ExprArg, col)], pg_type=pg_ty)
+    return make_func_expr("MIN", [col], pg_type=pg_ty)
 
 
 def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr("MAX", [_cast(ExprArg, col)], pg_type=pg_ty)
+    return make_func_expr("MAX", [col], pg_type=pg_ty)
 
 
 def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
@@ -247,12 +246,12 @@ def lag[T: PgValue](
     *,
     ignore_nulls: bool | None = None,
 ) -> Expr[T | None]:
-    args: list[ExprArg] = [_cast(ExprArg, col)]
+    args: list[ExprArg] = [col]
     if offset is not None or default is not None:
         # PostgreSQL's lag(anycompatible, integer [, anycompatible]) requires int4 offset.
         args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
     if default is not None:
-        args.append(_cast(ExprArg, default))
+        args.append(default)
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
     return make_func_expr(
         "LAG",
@@ -269,12 +268,12 @@ def lead[T: PgValue](
     *,
     ignore_nulls: bool | None = None,
 ) -> Expr[T | None]:
-    args: list[ExprArg] = [_cast(ExprArg, col)]
+    args: list[ExprArg] = [col]
     if offset is not None or default is not None:
         # PostgreSQL's lead(anycompatible, integer [, anycompatible]) requires int4 offset.
         args.append(make_lit_expr(1 if offset is None else offset, pg_type="int4"))
     if default is not None:
-        args.append(_cast(ExprArg, default))
+        args.append(default)
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
     return make_func_expr(
         "LEAD",
@@ -290,7 +289,7 @@ def first_value[T: PgValue](
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
     return make_func_expr(
         "FIRST_VALUE",
-        [_cast(ExprArg, col)],
+        [col],
         pg_type=pg_ty,
         null_treatment=_null_treatment(ignore_nulls),
     )
@@ -302,7 +301,7 @@ def last_value[T: PgValue](
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
     return make_func_expr(
         "LAST_VALUE",
-        [_cast(ExprArg, col)],
+        [col],
         pg_type=pg_ty,
         null_treatment=_null_treatment(ignore_nulls),
     )

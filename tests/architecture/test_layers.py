@@ -1,4 +1,5 @@
 import ast
+import re
 from html import escape
 from pathlib import Path
 
@@ -556,6 +557,67 @@ def test_pgdorm_stub_has_no_any() -> None:
             any_hits.append(f"_pgdorm.pyi:{node.lineno} (.Any)")
     assert not any_hits, f"python/pgdorm/_pgdorm.pyi must never use `Any`: {any_hits}"
     assert (PKG_ROOT / "py.typed").is_file(), "PEP 561 python/pgdorm/py.typed marker must exist"
+
+
+_TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")
+_MAX_TYPING_CASTS = 15
+
+
+def test_pgdorm_casts_require_typing_boundary_comment() -> None:
+    """Every `typing.cast(...)` in `python/pgdorm/` must carry `# typing-boundary: <reason>`."""
+    total_casts = 0
+    unannotated: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        src = p.read_text(encoding="utf-8")
+        lines = src.splitlines()
+        tree = ast.parse(src, filename=str(p))
+
+        cast_aliases: set[str] = set()
+        typing_aliases: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "typing":
+                for alias in node.names:
+                    if alias.name == "cast":
+                        cast_aliases.add(alias.asname or alias.name)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "typing":
+                        typing_aliases.add(alias.asname or alias.name)
+
+        if not cast_aliases and not typing_aliases:
+            continue
+
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            is_typing_cast = (isinstance(node.func, ast.Name) and node.func.id in cast_aliases) or (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "cast"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in typing_aliases
+            )
+            if not is_typing_cast:
+                continue
+            total_casts += 1
+            lineno = node.lineno
+            window = [lines[lineno - 1]]
+            prev = lineno - 2
+            while prev >= 0 and not lines[prev].strip():
+                prev -= 1
+            if prev >= 0:
+                window.append(lines[prev])
+            if not any(_TYPING_BOUNDARY_RE.search(line) for line in window):
+                unannotated.append(f"{p.relative_to(PKG_ROOT)}:{lineno}")
+
+    assert not unannotated, (
+        "Every typing.cast(...) in python/pgdorm/ must be documented with "
+        "`# typing-boundary: <reason>` on the call line or preceding line:\n  "
+        + "\n  ".join(unannotated)
+    )
+    assert total_casts <= _MAX_TYPING_CASTS, (
+        f"typing.cast(...) count in python/pgdorm/ regressed to {total_casts} "
+        f"(budget: <= {_MAX_TYPING_CASTS}); prefer narrower types or runtime validation."
+    )
 
 
 def test_pgdorm_layered_subpackage_boundaries() -> None:

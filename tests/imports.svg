@@ -73,52 +73,51 @@
   <rect class="tcard" x="40" y="214" width="221" height="402" rx="7"/>
   <path class="tcard-hdr" d="M 47 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="50" y="228" dominant-baseline="central">pgdorm.model/</text>
-  <text class="tcard-sub" x="251" y="228" text-anchor="end" dominant-baseline="central">10 files · 26 edges</text>
-  <path class="edge-local" d="M 150 480 C 150 488, 150 488, 150 496" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 114 468 C 56 468, 56 548, 114 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 145 308 C 245 308, 245 468, 186 468" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 73 308 C 48 308, 48 428, 114 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 109 320 C 109 328, 150 328, 150 336" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 145 308 C 253 308, 253 548, 186 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 150 520 C 150 528, 150 528, 150 536" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 114 388 C 48 388, 48 468, 114 468" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 150 400 C 150 408, 232 408, 232 416" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 186 388 C 253 388, 253 548, 186 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 68 440 C 68 448, 150 448, 150 456" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 32 428 C 48 428, 48 548, 114 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 150 440 C 150 448, 150 448, 150 456" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 186 428 C 253 428, 253 548, 186 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 227 308 C 253 308, 253 428, 268 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 191 320 C 191 328, 150 328, 150 336" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 227 308 C 253 308, 253 548, 186 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 232 440 C 232 448, 150 448, 150 456" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 196 428 C 48 428, 48 548, 114 548" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 186 348 C 253 348, 253 468, 186 468" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 114 348 C 48 348, 48 508, 114 508" marker-end="url(#arr)"/>
+  <text class="tcard-sub" x="251" y="228" text-anchor="end" dominant-baseline="central">10 files · 25 edges</text>
+  <path class="edge-local" d="M 150 480 C 150 488, 102 488, 102 496" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 107 468 C 56 468, 56 548, 107 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 145 308 C 245 308, 245 468, 193 468" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 59 308 C 48 308, 48 428, 59 428" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 102 320 C 102 328, 150 328, 150 336" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 145 308 C 253 308, 253 548, 193 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 102 520 C 102 528, 150 528, 150 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 107 388 C 48 388, 48 468, 107 468" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 150 400 C 150 408, 198 408, 198 416" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 193 388 C 253 388, 253 548, 193 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 198 520 C 198 528, 150 528, 150 536" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 102 440 C 102 448, 150 448, 150 456" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 59 428 C 48 428, 48 548, 107 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 241 308 C 253 308, 253 428, 241 428" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 198 320 C 198 328, 150 328, 150 336" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 155 308 C 48 308, 48 548, 107 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 198 440 C 198 448, 150 448, 150 456" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 241 428 C 253 428, 253 548, 193 548" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 107 348 C 48 348, 48 468, 107 468" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 107 348 C 48 348, 48 508, 59 508" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 150 360 C 150 368, 150 368, 150 376" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 114 348 C 48 348, 48 428, 32 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 114 348 C 48 348, 48 428, 114 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 186 348 C 253 348, 253 428, 268 428" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 114 348 C 48 348, 48 548, 114 548" marker-end="url(#arr)"/>
-  <rect class="mod-node" x="114" y="456" width="72" height="24" rx="5"/>
+  <path class="edge-local" d="M 193 348 C 253 348, 253 508, 241 508" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 107 348 C 48 348, 48 428, 59 428" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 193 348 C 253 348, 253 428, 241 428" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 193 348 C 253 348, 253 548, 193 548" marker-end="url(#arr)"/>
+  <rect class="mod-node" x="107" y="456" width="86" height="24" rx="5"/>
   <text class="mod-lbl" x="150" y="468" text-anchor="middle" dominant-baseline="central">_columns</text>
-  <rect class="mod-node" x="73" y="296" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="109" y="308" text-anchor="middle" dominant-baseline="central">_dto</text>
-  <rect class="mod-node" x="114" y="496" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="150" y="508" text-anchor="middle" dominant-baseline="central">_expr</text>
-  <rect class="mod-node" x="114" y="376" width="72" height="24" rx="5"/>
+  <rect class="mod-node" x="59" y="296" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="102" y="308" text-anchor="middle" dominant-baseline="central">_dto</text>
+  <rect class="mod-node" x="59" y="496" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="102" y="508" text-anchor="middle" dominant-baseline="central">_expr</text>
+  <rect class="mod-node" x="107" y="376" width="86" height="24" rx="5"/>
   <text class="mod-lbl" x="150" y="388" text-anchor="middle" dominant-baseline="central">_inheritance</text>
-  <rect class="mod-node" x="32" y="416" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="68" y="428" text-anchor="middle" dominant-baseline="central">_meta</text>
-  <rect class="mod-node" x="114" y="416" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="150" y="428" text-anchor="middle" dominant-baseline="central">_pydantic</text>
-  <rect class="mod-node" x="155" y="296" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="191" y="308" text-anchor="middle" dominant-baseline="central">_registry</text>
-  <rect class="mod-node" x="196" y="416" width="72" height="24" rx="5"/>
-  <text class="mod-lbl" x="232" y="428" text-anchor="middle" dominant-baseline="central">_rules</text>
-  <rect class="mod-node" x="114" y="336" width="72" height="24" rx="5"/>
+  <rect class="mod-node" x="155" y="496" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="198" y="508" text-anchor="middle" dominant-baseline="central">_meta</text>
+  <rect class="mod-node" x="59" y="416" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="102" y="428" text-anchor="middle" dominant-baseline="central">_pydantic</text>
+  <rect class="mod-node" x="155" y="296" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="198" y="308" text-anchor="middle" dominant-baseline="central">_registry</text>
+  <rect class="mod-node" x="155" y="416" width="86" height="24" rx="5"/>
+  <text class="mod-lbl" x="198" y="428" text-anchor="middle" dominant-baseline="central">_rules</text>
+  <rect class="mod-node" x="107" y="336" width="86" height="24" rx="5"/>
   <text class="mod-lbl" x="150" y="348" text-anchor="middle" dominant-baseline="central">_table</text>
-  <rect class="mod-node" x="114" y="536" width="72" height="24" rx="5"/>
+  <rect class="mod-node" x="107" y="536" width="86" height="24" rx="5"/>
   <text class="mod-lbl" x="150" y="548" text-anchor="middle" dominant-baseline="central">_types</text>
   <rect class="tcard" x="279" y="214" width="221" height="402" rx="7"/>
   <path class="tcard-hdr" d="M 286 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>

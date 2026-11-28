@@ -15,7 +15,7 @@ from pgdorm._pgdorm import render_svg_erd
 from pgdorm.model._columns import Col, ColBase, col, discriminator, fk, generated, pk
 from pgdorm.model._expr import Expr
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
-from pgdorm.model._meta import TableAlias, TableMeta, extract_class_annotations
+from pgdorm.model._meta import TableMeta, extract_class_annotations
 from pgdorm.model._pydantic import (
     PydanticCoreSchema,
     PydanticSchemaHandler,
@@ -196,14 +196,24 @@ class Table(metaclass=TableMeta):
             )
 
         if joined:
-            init_cti_subclass(
+            cti_parent = cls._find_concrete_parent()
+            if cti_parent is None:
+                raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
+            pk_name, disjoint_spec, cti_variant = init_cti_subclass(
                 cls,
-                parent=cls._find_concrete_parent(),
+                parent=cti_parent,
                 all_hints=all_hints,
                 own_anns=own_anns,
                 schema=schema,
                 variant=variant,
             )
+            cls.__pg_inheritance__ = CtiSubtypeInfo(
+                parent=cti_parent,
+                pk_name=pk_name,
+                disjoint=disjoint_spec,
+            )
+            if cti_variant is not None:
+                cti_parent.__pg_cti_variants__[cti_variant] = cls
             return
 
         concrete_parent = cls._find_concrete_parent()
@@ -529,6 +539,7 @@ class Table(metaclass=TableMeta):
         """Return a typed table alias handle (`mgr = Employee.alias('mgr')`) for self-joins."""
         if not name or not name.strip():
             raise ValueError("Table alias must be a non-empty string")
+        # typing-boundary: TableAlias proxies Table class attributes with aliased Col qualifiers
         return cast(type[Self], TableAlias(cls, name))
 
     @classmethod
@@ -539,7 +550,7 @@ class Table(metaclass=TableMeta):
     def __get_pydantic_core_schema__(
         cls, source_type: TypeFormLike, handler: PydanticSchemaHandler
     ) -> PydanticCoreSchema:
-        return build_table_core_schema(cls, handler, construct=cls._construct_from_dict)
+        return build_table_core_schema(cls, cls, handler, construct=cls._construct_from_dict)
 
     def __repr__(self) -> str:
         fields = ", ".join(
@@ -556,6 +567,38 @@ class Table(metaclass=TableMeta):
             == getattr(other, self.__pg_columns__[n].slot_name)
             for n in self.__pg_column_order__
         )
+
+
+class TableAlias:
+    """Lightweight typed alias proxy returned by `Table.alias('name')`."""
+
+    __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
+
+    def __init__(self, target: type[Table], alias_name: str) -> None:
+        self.__pg_alias__ = alias_name
+        self.__pg_alias_target__ = target
+        self._aliased_cols: dict[str, ColBase] = {
+            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
+        }
+
+    @property
+    def __name__(self) -> str:
+        return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
+
+    @property
+    def __pg_columns__(self) -> dict[str, ColBase]:
+        return self._aliased_cols
+
+    def __getattr__(self, item: str) -> Any:  # typing-boundary: dynamic proxy to aliased Table cls
+        if item in self._aliased_cols:
+            return self._aliased_cols[item]
+        return getattr(self.__pg_alias_target__, item)
+
+
+def unwrap_table_alias(table: type[Table] | TableAlias) -> tuple[type[Table], str | None]:
+    if isinstance(table, TableAlias):
+        return table.__pg_alias_target__, table.__pg_alias__
+    return table, None
 
 
 class TypeTable(Table, abstract=True):

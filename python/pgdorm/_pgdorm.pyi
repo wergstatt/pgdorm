@@ -18,8 +18,11 @@ class _RangeLike(Protocol):
     @property
     def empty(self) -> bool: ...
 
+type _JsonScalar = bool | int | float | str | None
+type _JsonValue = _JsonScalar | Sequence[_JsonValue] | Mapping[str, _JsonValue]
+
 class _ModelDumpable(Protocol):
-    def model_dump(self, *, mode: str = ...) -> object: ...
+    def model_dump(self, *, mode: str = ...) -> _JsonValue: ...
 
 class _DataclassLike(Protocol):
     @property

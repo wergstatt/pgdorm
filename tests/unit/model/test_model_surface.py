@@ -8,7 +8,7 @@ import pytest
 from pydantic import BaseModel, TypeAdapter
 
 import pgdorm as pg
-from pgdorm.model import CustomType, TypeDecorator, UnsetType, to_svg_erd
+from pgdorm.model import CustomType, TypeDecorator, UnsetType, dump_json, to_svg_erd
 
 
 class UpperText(TypeDecorator[str, str]):
@@ -393,3 +393,45 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
         __constraints__ = (pg.Unique("a", "b"),)
 
     assert "<svg" in to_svg_erd(NoPkStrictOff)
+
+
+def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:
+    class Cents:
+        def __init__(self, amount: int) -> None:
+            self.amount = amount
+
+    class CentsCodec(TypeDecorator[Cents, int]):
+        impl = "int4"
+
+        def process_bind_param(self, value: Cents) -> int:
+            return value.amount
+
+        def process_result_value(self, value: int) -> Cents:
+            return Cents(value)
+
+    class LedgerEntry(pg.Table):
+        ledger_entry_id: pg.Col[int] = pg.pk()
+        amount: pg.Col[Annotated[Cents, CentsCodec()]] = pg.col()
+
+    # Custom non-PgValue PyT flows cleanly through operators, in_any, ne_all, and Col.to(...)
+    q = pg.select(LedgerEntry).where(
+        (LedgerEntry.amount == Cents(150))
+        & (LedgerEntry.amount >= Cents(100))
+        & LedgerEntry.amount.in_any([Cents(150), Cents(200)])
+        & LedgerEntry.amount.ne_all([Cents(0)])
+    )
+    compiled = pg.compile(q)
+    assert "ledger_entry" in compiled.sql
+    u = (
+        pg.update(LedgerEntry)
+        .set(LedgerEntry.amount.to(Cents(250)))
+        .where(LedgerEntry.ledger_entry_id == 1)
+    )
+    assert "UPDATE" in pg.compile(u).sql
+
+    # Non-scalar Enum values (e.g. Decimal) serialize recursively via dump_json
+    class Rate(Enum):
+        STANDARD = Decimal("1.25")
+        ZERO = 0
+
+    assert dump_json({"rate": Rate.STANDARD, "zero": Rate.ZERO}) == '{"rate": "1.25", "zero": 0}'

@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import ClassVar, cast
+from typing import ClassVar
 
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._rules import (
@@ -47,14 +47,12 @@ def _parent_discriminator[TableClsT: TableRef](
 def init_cti_subclass[TableClsT: TableRef](
     cls: InheritanceTableCls[TableClsT],
     *,
-    parent: InheritanceTableCls[TableClsT] | None,
+    parent: InheritanceTableCls[TableClsT],
     all_hints: dict[str, TypeFormLike],
     own_anns: dict[str, TypeFormLike],
     schema: str | None,
     variant: Enum | PgValue | None,
-) -> None:
-    if parent is None:
-        raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
+) -> tuple[str, CtiDisjointSpec | None, Enum | None]:
     if parent.__pg_frozen__:
         raise SchemaLintError(
             f"Cannot register CTI subtype {cls.__name__!r} on frozen table "
@@ -101,11 +99,6 @@ def init_cti_subclass[TableClsT: TableRef](
         )
         if disc_col_name is not None and disc_spec is not None and validated_variant is not None
         else None
-    )
-    cls.__pg_inheritance__ = CtiSubtypeInfo(
-        parent=cast(TableClsT, parent),
-        pk_name=pk_name,
-        disjoint=disjoint_spec,
     )
     cls.__pg_schema__ = schema if schema is not None else parent.__pg_schema__
     cls.__pg_table__ = camel_to_snake(cls.__name__)
@@ -214,7 +207,6 @@ def init_cti_subclass[TableClsT: TableRef](
     resolve_constraints(cls, columns, own_order, spec_id_to_name)
 
     if disc_col_name is not None and validated_variant is not None:
-        parent.__pg_cti_variants__[validated_variant] = cast(TableClsT, cls)
         uq_cols = (pk_name, disc_col_name)
         if not any(u.columns == uq_cols for u in parent.__pg_resolved_uniques__):
             parent.__pg_resolved_uniques__ = (
@@ -239,6 +231,7 @@ def init_cti_subclass[TableClsT: TableRef](
             auto_index=True,
         )
     cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)
+    return pk_name, disjoint_spec, validated_variant
 
 
 def build_inheritance_checks[TableClsT: TableRef](

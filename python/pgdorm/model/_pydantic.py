@@ -2,7 +2,7 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from enum import Enum
 from operator import attrgetter
-from typing import Protocol, cast
+from typing import Protocol
 
 lazy from pydantic_core import core_schema
 
@@ -34,11 +34,11 @@ class _PydanticMetaCls(Protocol):
     def __pg_column_order__(self) -> tuple[str, ...]: ...
 
 
-class _PydanticTableCls[T](_PydanticMetaCls, Protocol):
+class _PydanticTableCls[ClsT: _PydanticMetaCls](_PydanticMetaCls, Protocol):
     @property
-    def __pg_inheritance__(self) -> InheritanceInfo[type[T]]: ...
+    def __pg_inheritance__(self) -> InheritanceInfo[ClsT]: ...
     @property
-    def __pg_variants__(self) -> Mapping[Enum, type[T]]: ...
+    def __pg_variants__(self) -> Mapping[Enum, ClsT]: ...
 
 
 class _DtoToDictProto(Protocol):
@@ -75,11 +75,12 @@ def _has_input_default(col: ColBase, *, is_discriminator: bool) -> bool:
     )
 
 
-def build_table_core_schema[T](
-    table_cls: _PydanticTableCls[T],
+def build_table_core_schema[T, ClsT: _PydanticMetaCls](
+    table_cls: _PydanticTableCls[ClsT],
+    root_cls: ClsT,
     handler: PydanticSchemaHandler,
     *,
-    construct: Callable[[type[T], dict[str, PgValue]], T],
+    construct: Callable[[ClsT, dict[str, PgValue]], T],
 ) -> PydanticCoreSchema:
     """Lazy Pydantic v2 core schema for a slotted `pg.Table` (zero runtime dependency)."""
     inh = table_cls.__pg_inheritance__
@@ -124,19 +125,17 @@ def build_table_core_schema[T](
         else None
     )
 
-    root_cls = cast(type[T], table_cls)
-
     def _from_dict(data: dict[str, PgValue]) -> T:
         if sti_root_disc is not None:
             disc_val = data.get(sti_root_disc)
-            target_cls: type[T] = (
+            target_cls: ClsT = (
                 table_cls.__pg_variants__.get(disc_val, root_cls)
                 if isinstance(disc_val, Enum)
                 else root_cls
             )
             init_kwargs: dict[str, PgValue] = {}
             gen_vals: dict[str, PgValue] = {}
-            t_cols: Mapping[str, ColBase] = cast(_PydanticMetaCls, target_cls).__pg_columns__
+            t_cols: Mapping[str, ColBase] = target_cls.__pg_columns__
             for k, v in data.items():
                 c_obj = t_cols.get(k)
                 if c_obj is None:
@@ -190,7 +189,7 @@ def build_table_core_schema[T](
 
 
 def build_create_core_schema[DtoT: _DtoToDictProto](
-    create_cls: type[DtoT],
+    create_cls: type[object],
     target: _PydanticMetaCls,
     create_fields: tuple[str, ...],
     handler: PydanticSchemaHandler,
@@ -235,7 +234,7 @@ def build_create_core_schema[DtoT: _DtoToDictProto](
 
 
 def build_patch_core_schema[DtoT: _DtoToValuesProto](
-    patch_cls: type[DtoT],
+    patch_cls: type[object],
     target: _PydanticMetaCls,
     patch_fields: tuple[str, ...],
     handler: PydanticSchemaHandler,
