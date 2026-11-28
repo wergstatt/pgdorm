@@ -1,39 +1,15 @@
 import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.model import ParamRef, PgValue, Table
+from pgdorm.model import ParamRef, PgValue
 from pgdorm.query._compile import HydrationTarget, compile_statement, hydration_target
-from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
-from pgdorm.query._dml import (
-    Delete,
-    Insert,
-    InsertMany,
-    InsertSubtype,
-    Statement,
-    Update,
-)
-from pgdorm.query._merge import Merge
-from pgdorm.query._select import QueryRow, ResultRow, Select
-
-_PREPARABLE_TYPES = (
-    Select,
-    Insert,
-    InsertMany,
-    InsertSubtype,
-    Update,
-    Delete,
-    Merge,
-    SetOp,
-    WithQuery,
-    LateralJsonb,
-)
+from pgdorm.query._select import Executable, ReadQuery
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class BoundQuery[RetT]:
+class BoundQuery[RetT](ReadQuery[RetT]):
     """Precompiled query bound to concrete runtime arguments (zero AST/SQL rebuild, E7)."""
 
     _prepared: PreparedQuery[RetT]
@@ -97,33 +73,12 @@ class PreparedQuery[RetT]:
         return BoundQuery(_prepared=self, _bindings=tuple(merged.items()))
 
 
-type _Preparable[T: Table, S: Table, RetT] = (
-    Statement[T, S, RetT] | SetOp | WithQuery | LateralJsonb
-)
-
-
-@overload
-def prepare[T: Table, S: Table, RetT](stmt_or_fn: Statement[T, S, RetT]) -> PreparedQuery[RetT]: ...
-
-
-@overload
-def prepare[T: Table, S: Table, RetT](
-    stmt_or_fn: Callable[..., Statement[T, S, RetT]],
-) -> PreparedQuery[RetT]: ...
-
-
-@overload
-def prepare(
-    stmt_or_fn: SetOp | WithQuery | LateralJsonb | Callable[..., SetOp | WithQuery | LateralJsonb],
-) -> PreparedQuery[ResultRow]: ...
-
-
-def prepare[T: Table, S: Table, RetT](
-    stmt_or_fn: _Preparable[T, S, RetT] | Callable[..., _Preparable[T, S, RetT]],
-) -> PreparedQuery[RetT] | PreparedQuery[ResultRow]:
+def prepare[RetT](
+    stmt_or_fn: Executable[RetT] | Callable[..., Executable[RetT]],
+) -> PreparedQuery[RetT]:
     """Compile a statement or factory callable once for repeated `.bind(...)` execution (E7)."""
-    if isinstance(stmt_or_fn, _PREPARABLE_TYPES):
-        stmt: _Preparable[T, S, RetT] = stmt_or_fn
+    if isinstance(stmt_or_fn, Executable):
+        stmt = stmt_or_fn
         declared: list[str] = []
     else:
         sig = inspect.signature(stmt_or_fn)
@@ -142,10 +97,10 @@ def prepare[T: Table, S: Table, RetT](
     base = compile_statement(stmt, search_path=None)
     slot_names = tuple(base.param_slot_names)
     param_names = tuple(declared) if declared else slot_names
-    pq: PreparedQuery[QueryRow] = PreparedQuery(
+    pq: PreparedQuery[RetT] = PreparedQuery(
         lambda sp: compile_statement(stmt, search_path=sp),
         param_names=param_names,
         hydrate_cls=hydration_target(stmt),
     )
     pq._cache[None] = base
-    return cast(PreparedQuery[RetT] | PreparedQuery[ResultRow], pq)
+    return pq

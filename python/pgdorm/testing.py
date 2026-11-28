@@ -9,8 +9,8 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from pgdorm import (
-    CompilableStatement,
     CompiledQuery,
+    Executable,
     ExplainPlan,
     PgValue,
     Pool,
@@ -98,8 +98,8 @@ def normalize_sql_for_docs(sql: str) -> str:
     return _SCHEMA_QUAL_RE.sub("", sql)
 
 
-def assert_compiles[T: Table, S: Table, RetT](
-    stmt: CompilableStatement[T, S, RetT],
+def assert_compiles(
+    stmt: Executable[object],
     expected_sql: str,
     *,
     param_types: Sequence[str] | None = None,

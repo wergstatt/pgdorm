@@ -35,6 +35,18 @@ type QueryRow = Table | ResultRow
 type UpdateValue = PgValue | Expr | ColBase
 
 
+class Executable[RetT]:
+    """Covariant base for any compilable pgdorm statement yielding rows of type `RetT`."""
+
+    __slots__ = ()
+
+
+class ReadQuery[RetT](Executable[RetT]):
+    """Covariant base for read-only queries allowed on `ReadPool` and `ReadTransaction`."""
+
+    __slots__ = ()
+
+
 def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
     secs = timeout.total_seconds() if isinstance(timeout, timedelta) else float(timeout)
     if not math.isfinite(secs) or secs <= 0:
@@ -166,7 +178,7 @@ def _extract_cte_join_col(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](_FilterableMixin):
+class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
@@ -259,60 +271,6 @@ class Select[RetT](_FilterableMixin):
     def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
         self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
     ) -> Select[tuple[T1, T2, T3, T4]]: ...
-
-    @overload
-    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
-    ) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
-
-    @overload
-    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
-    ) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
-
-    @overload
-    def columns[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-    ](
-        self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-
-    @overload
-    def columns[
-        T1: PgValue,
-        T2: PgValue,
-        T3: PgValue,
-        T4: PgValue,
-        T5: PgValue,
-        T6: PgValue,
-        T7: PgValue,
-        T8: PgValue,
-    ](
-        self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        c8: Col[T8],
-        /,
-    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
     def columns(self, *items: ColBase | Expr) -> Select[ResultRow]: ...
@@ -460,86 +418,6 @@ def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
         _projection=_ALL_TABLE_COLS,
         _joins=tuple(joins),
     )
-
-
-@overload
-def select_expr[T1: PgValue](c1: Col[T1], /) -> Select[tuple[T1]]: ...
-
-
-@overload
-def select_expr[T1: PgValue, T2: PgValue](c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
-
-
-@overload
-def select_expr[T1: PgValue, T2: PgValue, T3: PgValue](
-    c1: Col[T1], c2: Col[T2], c3: Col[T3], /
-) -> Select[tuple[T1, T2, T3]]: ...
-
-
-@overload
-def select_expr[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
-) -> Select[tuple[T1, T2, T3, T4]]: ...
-
-
-@overload
-def select_expr[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
-    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
-) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
-
-
-@overload
-def select_expr[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
-    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
-) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
-
-
-@overload
-def select_expr[
-    T1: PgValue,
-    T2: PgValue,
-    T3: PgValue,
-    T4: PgValue,
-    T5: PgValue,
-    T6: PgValue,
-    T7: PgValue,
-](
-    c1: Col[T1],
-    c2: Col[T2],
-    c3: Col[T3],
-    c4: Col[T4],
-    c5: Col[T5],
-    c6: Col[T6],
-    c7: Col[T7],
-    /,
-) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
-
-
-@overload
-def select_expr[
-    T1: PgValue,
-    T2: PgValue,
-    T3: PgValue,
-    T4: PgValue,
-    T5: PgValue,
-    T6: PgValue,
-    T7: PgValue,
-    T8: PgValue,
-](
-    c1: Col[T1],
-    c2: Col[T2],
-    c3: Col[T3],
-    c4: Col[T4],
-    c5: Col[T5],
-    c6: Col[T6],
-    c7: Col[T7],
-    c8: Col[T8],
-    /,
-) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
-
-
-@overload
-def select_expr(first: Expr | ColBase, *rest: Expr | ColBase) -> Select[ResultRow]: ...
 
 
 def select_expr(first: Expr | ColBase, *rest: Expr | ColBase) -> Select[ResultRow]:

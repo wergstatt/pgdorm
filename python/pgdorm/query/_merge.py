@@ -4,6 +4,7 @@ from typing import assert_never, cast, overload
 
 from pgdorm.model import ColBase, PgValue, QueryBuildError, Table
 from pgdorm.query._select import (
+    Executable,
     QueryRow,
     ResultRow,
     ReturningExpr,
@@ -84,7 +85,7 @@ def _validate_merge_target_cols(table: type[Table], cols: dict[str, ColBase], cl
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[TargetT: Table, SourceT: Table, RetT](_FilterableMixin):
+class Merge[TargetT: Table, SourceT: Table, RetT](_FilterableMixin, Executable[RetT]):
     _table: type[TargetT]
     _source: MergeSourceSpec | None = None
     _on: tuple[tuple[str, str], ...] = ()

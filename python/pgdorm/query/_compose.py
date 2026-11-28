@@ -4,7 +4,7 @@ from typing import ClassVar, Literal
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import ColBase, Expr, OrderSpec, Table
-from pgdorm.query._select import QueryRow, Select
+from pgdorm.query._select import QueryRow, ReadQuery, ResultRow, Select
 
 SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
@@ -92,7 +92,7 @@ def recursive_cte(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp:
+class SetOp(ReadQuery[ResultRow]):
     _op: SetOpKind
     _left: Select[QueryRow] | SetOp
     _right: Select[QueryRow] | SetOp
@@ -139,7 +139,7 @@ def except_(left: Select[QueryRow] | SetOp, right: Select[QueryRow] | SetOp) -> 
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WithQuery:
+class WithQuery(ReadQuery[ResultRow]):
     _ctes: tuple[Cte, ...]
     _main: Select[QueryRow] | SetOp
     _tag: str | None = None
@@ -156,7 +156,7 @@ def with_(first: Cte, *rest: Cte, query: Select[QueryRow] | SetOp) -> WithQuery:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class LateralJsonb:
+class LateralJsonb(ReadQuery[ResultRow]):
     """1-query `LEFT JOIN LATERAL` JSONB aggregation with 50-field chunking (`||`)."""
 
     _parent: type[Table]
@@ -231,7 +231,7 @@ def lateral_jsonb(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class NestedRecords[ParentT: Table, ChildT: Table]:
+class NestedRecords[ParentT: Table, ChildT: Table](ReadQuery[tuple[ParentT, list[ChildT]]]):
     """1-RTT binary `RECORD[]` nested load hydrating `(ParentT, list[ChildT])` without JSON."""
 
     _parent: type[ParentT]

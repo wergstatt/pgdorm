@@ -25,13 +25,12 @@ from pgdorm.query._dml import (
     Insert,
     InsertMany,
     InsertSubtype,
-    Statement,
     Update,
     insert_many,
 )
 from pgdorm.query._joins import TableSource
 from pgdorm.query._merge import Merge
-from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols
+from pgdorm.query._select import AllTableCols, Executable, QueryRow, Select, SelectedCols
 
 type HydrationTarget = type[Table] | tuple[type[Table], type[Table]] | None
 type _CteWireSpec = tuple[
@@ -63,24 +62,8 @@ class _BoundQueryProto(Protocol):
     def _bound_hydrate_cls(self) -> HydrationTarget: ...
 
 
-type CompilableStatement[
-    T: Table = Table,
-    S: Table = Table,
-    RetT = QueryRow,
-    P: Table = Table,
-    C: Table = Table,
-] = (
-    Statement[T, S, RetT]
-    | _BoundQueryProto
-    | SetOp
-    | WithQuery
-    | LateralJsonb
-    | NestedRecords[P, C]
-)
-
-
-def compile[T: Table, S: Table, RetT, P: Table, C: Table](
-    stmt: CompilableStatement[T, S, RetT, P, C],
+def compile(
+    stmt: Executable[object],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -280,9 +263,7 @@ def _compile_nested_records[ParentT: Table, ChildT: Table](
     )
 
 
-def hydration_target[T: Table, S: Table, RetT, P: Table, C: Table](
-    stmt: CompilableStatement[T, S, RetT, P, C],
-) -> HydrationTarget:
+def hydration_target(stmt: Executable[object]) -> HydrationTarget:
     """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
@@ -296,12 +277,10 @@ def hydration_target[T: Table, S: Table, RetT, P: Table, C: Table](
         case Insert() | InsertMany() | InsertSubtype() | Update() | Delete() | Merge():
             return stmt._table if stmt._hydrate_table else None
         case _:
-            assert_never(stmt)
+            raise TypeError(f"Unsupported statement type: {type(stmt).__name__}")
 
 
-def _result_formats_for_stmt[T: Table, S: Table, RetT, P: Table, C: Table](
-    stmt: Statement[T, S, RetT] | SetOp | WithQuery | LateralJsonb | NestedRecords[P, C],
-) -> list[int] | None:
+def _result_formats_for_stmt(stmt: Executable[object]) -> list[int] | None:
     cols: list[ColBase | None] | None = None
     match stmt:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
@@ -333,8 +312,8 @@ def _result_formats_for_stmt[T: Table, S: Table, RetT, P: Table, C: Table](
     return None
 
 
-def _attach_custom_result_formats[T: Table, S: Table, RetT, P: Table, C: Table](
-    stmt: Statement[T, S, RetT] | SetOp | WithQuery | LateralJsonb | NestedRecords[P, C],
+def _attach_custom_result_formats(
+    stmt: Executable[object],
     compiled: RustCompiledQuery,
 ) -> RustCompiledQuery:
     formats = _result_formats_for_stmt(stmt)
@@ -343,8 +322,8 @@ def _attach_custom_result_formats[T: Table, S: Table, RetT, P: Table, C: Table](
     return compiled
 
 
-def compile_statement[T: Table, S: Table, RetT, P: Table, C: Table](
-    stmt: CompilableStatement[T, S, RetT, P, C],
+def compile_statement(
+    stmt: Executable[object],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
@@ -374,7 +353,7 @@ def compile_statement[T: Table, S: Table, RetT, P: Table, C: Table](
         case Merge():
             compiled = compile_merge(stmt, search_path=search_path)
         case _:
-            assert_never(stmt)
+            raise TypeError(f"Unsupported statement type: {type(stmt).__name__}")
     compiled = _attach_custom_result_formats(stmt, compiled)
     timeout_ms: int | None = getattr(stmt, "_timeout_ms", None)
     if timeout_ms is not None:
