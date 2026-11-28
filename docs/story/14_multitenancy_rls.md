@@ -32,6 +32,13 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 
 ## 1. Enable forced RLS with typed DDL
 
+> [!NOTE]
+> **Chapter demo role:** PostgreSQL superusers bypass RLS unless you switch to a `NOBYPASSRLS` role. To run this chapter locally on a stock PostgreSQL container, create the demo role once:
+>
+> ```sql
+> CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
+> ```
+
 ![Transaction-scoped set_config setting app.dorm_code so PostgreSQL RLS hides Porto rows from Lisbon and resets on COMMIT](../assets/art/diagrams/rls.svg)
 
 Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strings even when granting permissions or creating RLS policies:

@@ -33,6 +33,15 @@ Checking "is this room free?" in Python before inserting a booking is a classic 
 
 ## 1. PostgreSQL `WITHOUT OVERLAPS` primary keys
 
+> [!NOTE]
+> **Optional PostgreSQL extension (`btree_gist`):** Ordinary `pgdorm` tables require zero extensions. Only databases that declare `pg.TemporalPrimaryKey` or `pg.TemporalUnique` (`WITHOUT OVERLAPS`) combining a scalar key (`room_id`) with a range (`stay`) need `btree_gist` enabled once per database:
+>
+> ```sql
+> CREATE EXTENSION IF NOT EXISTS btree_gist;
+> ```
+>
+> If it isn't installed yet, `create_all()` fails cleanly with a `SchemaLintError` reminding you to enable it.
+
 ![Half-open date ranges allowing back-to-back stays while WITHOUT OVERLAPS rejects overlapping dates](../assets/art/diagrams/overlaps.svg)
 
 Look at `RoomAssignment` and `Rate` in [`examples/schema.py`](../../examples/schema.py):
@@ -210,7 +219,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 > [!TIP]
 > **🦀 Ferris' basement: why PostgreSQL temporal keys are a big deal**
 >
-> In older PostgreSQL releases, preventing overlapping ranges meant installing the `btree_gist` extension and writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively. Note that PostgreSQL still requires `CREATE EXTENSION IF NOT EXISTS btree_gist;` once per database (as a privileged role, shown in [Before Your First Shift](../guide/first-shift.md)) for the scalar `room_id` key column; if it's missing, `create_all()` surfaces a clear `SchemaLintError` telling you to enable it. Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
+> In older PostgreSQL releases, preventing overlapping ranges meant writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively (requiring the built-in `btree_gist` extension shown above for the scalar `room_id` key column). Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
 
 ## What PostgreSQL actually received
 

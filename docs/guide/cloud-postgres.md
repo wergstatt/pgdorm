@@ -33,7 +33,7 @@ For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure)
 
 ### Tier 1 — Compatible (Upstream PostgreSQL)
 
-All of these run genuine upstream PostgreSQL backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream PostgreSQL and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify server compatibility and provider-specific extension allow-lists (such as `btree_gist`):
+All of these run genuine upstream PostgreSQL backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream PostgreSQL and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify server compatibility (and optional extension allow-lists like `btree_gist` if you use temporal `WITHOUT OVERLAPS` keys):
 
 | Provider | Notes & Connection Profile |
 | :--- | :--- |

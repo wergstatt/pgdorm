@@ -117,10 +117,15 @@ def render_examples_readme() -> str:
         "",
         "```bash",
         "docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18",
-        'docker exec -i dorm-pg psql -U postgres -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"',
         "export DATABASE_URL=postgresql://postgres:dorm@localhost:5432/postgres",
         f"uv run --no-sync python examples/{hello.path.name}",
         "```",
+        "",
+        "Stock PostgreSQL needs zero extensions for `pgdorm` or Chapter 1. To run the optional "
+        "temporal-keys chapters (Act II) and Row-Level Security chapter (Ch. 14) too, enable "
+        "`btree_gist` and create the demo role once: "
+        '`docker exec -i dorm-pg psql -U postgres -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" '
+        '-c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"`.',
         "",
         "Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments "
         "are checked against live PostgreSQL output by "
