@@ -1,7 +1,11 @@
+import importlib.util
 import math
 import re
+import sys
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
+from typing import Protocol
 
 from archmap import page as archmap_page
 from docsgen import assimilation, bench, bench_code, bench_orm, wire
@@ -253,9 +257,36 @@ def render_run(ctx: Ctx, region: Region) -> str:
     return _fence("bash", f"uv run --no-sync python examples/{path.name}")
 
 
+class _Severity(Protocol):
+    @property
+    def label(self) -> str: ...
+
+
+class _OnboardingRule(Protocol):
+    code: str
+    severity: _Severity
+    support_status: str
+    title: str
+    summary: str
+    action: str
+
+
+@cache
+def _load_onboarding_rules() -> tuple[_OnboardingRule, ...]:
+    """Load `ONBOARDING_RULES` directly from `_rules.py` so docsgen needs no compiled wheel."""
+    path = REPO_ROOT / "python/pgdorm/migrate/_assimilate/_rules.py"
+    spec = importlib.util.spec_from_file_location("_pgdorm_docsgen_rules", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    rules: tuple[_OnboardingRule, ...] = mod.ONBOARDING_RULES
+    return rules
+
+
 def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
     _ = (ctx, region)
-    from pgdorm.migrate import ONBOARDING_RULES
+    onboarding_rules = _load_onboarding_rules()
 
     groups: tuple[tuple[str, str, str], ...] = (
         (
@@ -285,7 +316,7 @@ def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
 
     out: list[str] = []
     for status, heading, blurb in groups:
-        rules = [r for r in ONBOARDING_RULES if r.support_status == status]
+        rules = [r for r in onboarding_rules if r.support_status == status]
         out.extend(
             [
                 f"### {heading}",

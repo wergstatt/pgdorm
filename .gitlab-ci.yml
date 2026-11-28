@@ -170,9 +170,12 @@ docs-check:
         - docs/**/*
         - examples/**/*
         - tools/docsgen/**/*
+        - tools/archmap/**/*
+        - python/pgdorm/migrate/_assimilate/_rules.py
         - mkdocs.yml
         - bench/README.md
         - bench/results.json
+        - bench/orm_benchmarks_results.json
     - *is-default-or-release-branch
     - *is-web-or-schedule
 
