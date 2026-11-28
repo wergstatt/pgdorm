@@ -1,6 +1,6 @@
 from collections import defaultdict
-from dataclasses import replace
 
+from pgdorm.migrate._diff_order import expr_referenced_columns, order_ops_by_dependencies
 from pgdorm.migrate._models import (
     CheckSnapshot,
     DriftItem,
@@ -161,6 +161,15 @@ def _diff_table_columns(
             else:
                 ops.append(AddColumn(table=tname, column=col))
 
+    altered_type_cols: set[str] = set()
+    for col in des.columns:
+        old = cur_cols.get(col.name)
+        if old is None:
+            continue
+        if old.generated_expr is None and col.generated_expr is None and old.pg_type != col.pg_type:
+            altered_type_cols.add(col.name)
+
+    cur_col_names = set(cur_cols)
     for col in des.columns:
         old = cur_cols.get(col.name)
         if old is None:
@@ -168,14 +177,22 @@ def _diff_table_columns(
         cmp_col = canon_cols[col.name] if canon_cols is not None else col
 
         # Generated column drift (F6): same storage mode -> PG 17/18 SET EXPRESSION AS;
-        # storage-mode or generated<->regular flip -> DropColumn + AddColumn.
+        # storage-mode, generated<->regular flip, or referenced column type change -> Drop + Add.
         old_gen_norm = (normalize_sql_expr(old.generated_expr) or "").lower() or None
         des_gen_norm = (normalize_sql_expr(cmp_col.generated_expr) or "").lower() or None
-        if old_gen_norm != des_gen_norm or old.generated_stored != col.generated_stored:
+        gen_depends_on_altered = old.generated_expr is not None and bool(
+            expr_referenced_columns(old.generated_expr, cur_col_names) & altered_type_cols
+        )
+        if (
+            old_gen_norm != des_gen_norm
+            or old.generated_stored != col.generated_stored
+            or gen_depends_on_altered
+        ):
             if (
                 old.generated_expr is not None
                 and col.generated_expr is not None
                 and old.generated_stored == col.generated_stored
+                and not gen_depends_on_altered
             ):
                 ops.append(
                     AlterColumnExpression(
@@ -391,147 +408,6 @@ def _diff_existing_table(
     return ops
 
 
-type _ResourceKey = tuple[str, ...]
-
-
-def _op_provides(op: MigrationOp, schema: str) -> set[_ResourceKey]:
-    match op:
-        case CreateTable(table=tbl):
-            out: set[_ResourceKey] = {("table", schema, tbl.name)}
-            for c in tbl.columns:
-                out.add(("col", schema, tbl.name, c.name))
-            pk_cols = tuple(c.name for c in tbl.columns if c.primary_key)
-            if pk_cols:
-                out.add(("unique", schema, tbl.name, *pk_cols))
-            for uq in tbl.unique_constraints:
-                out.add(("unique", schema, tbl.name, *uq.columns))
-            return out
-        case AddColumn(table=t, column=col):
-            return {("col", schema, t, col.name)}
-        case AddUnique(table=t, unique=uq):
-            return {("unique", schema, t, *uq.columns)}
-        case DropConstraint(table=t, name=name):
-            return {("constraint_dropped", schema, t, name)}
-        case DropColumn(table=t, column=col):
-            return {("col_dropped", schema, t, col)}
-        case DropTable(table=t):
-            return {("table_dropped", schema, t)}
-        case _:
-            return set()
-
-
-def _op_requires(op: MigrationOp, schema: str) -> set[_ResourceKey]:
-    match op:
-        case CreateTable(table=tbl, defer_fks=defer):
-            defer_set = set(defer)
-            req: set[_ResourceKey] = {("table_dropped", schema, tbl.name)}
-            for fk in tbl.foreign_keys:
-                if fk.name in defer_set:
-                    continue
-                rs = fk.ref_schema or schema
-                if rs == schema and fk.ref_table == tbl.name:
-                    continue
-                req.add(("table", rs, fk.ref_table))
-                for rc in fk.ref_columns:
-                    req.add(("col", rs, fk.ref_table, rc))
-                req.add(("unique", rs, fk.ref_table, *fk.ref_columns))
-            return req
-        case AddColumn(table=t, column=col):
-            return {("table", schema, t), ("col_dropped", schema, t, col.name)}
-        case AddUnique(table=t, unique=uq):
-            req = {("table", schema, t), ("constraint_dropped", schema, t, uq.name)}
-            for c in uq.columns:
-                req.add(("col", schema, t, c))
-            return req
-        case AddCheck(table=t, check=chk):
-            return {("table", schema, t), ("constraint_dropped", schema, t, chk.name)}
-        case AddForeignKey(table=t, fk=fk):
-            rs = fk.ref_schema or schema
-            req = {
-                ("table", schema, t),
-                ("table", rs, fk.ref_table),
-                ("constraint_dropped", schema, t, fk.name),
-                ("unique", rs, fk.ref_table, *fk.ref_columns),
-            }
-            for c in fk.columns:
-                req.add(("col", schema, t, c))
-            for rc in fk.ref_columns:
-                req.add(("col", rs, fk.ref_table, rc))
-            return req
-        case _:
-            return set()
-
-
-def _defer_cross_op_fks(ops: list[MigrationOp], *, schema: str) -> list[MigrationOp]:
-    """Defer inline FKs on new tables that target columns/UNIQUEs added to existing tables."""
-    added_cols = {(schema, op.table, op.column.name) for op in ops if isinstance(op, AddColumn)}
-    added_uniques = {
-        (schema, op.table, op.unique.columns) for op in ops if isinstance(op, AddUnique)
-    }
-    if not added_cols and not added_uniques:
-        return ops
-
-    out: list[MigrationOp] = []
-    extra_fks: list[AddForeignKey] = []
-    for op in ops:
-        if isinstance(op, CreateTable):
-            defer_set = set(op.defer_fks)
-            newly_deferred: list[str] = []
-            for fk in op.table.foreign_keys:
-                if fk.name in defer_set:
-                    continue
-                rs = fk.ref_schema or schema
-                hits_added_col = any((rs, fk.ref_table, rc) in added_cols for rc in fk.ref_columns)
-                hits_added_uq = (rs, fk.ref_table, fk.ref_columns) in added_uniques
-                if hits_added_col or hits_added_uq:
-                    newly_deferred.append(fk.name)
-                    extra_fks.append(AddForeignKey(table=op.table.name, fk=fk))
-            if newly_deferred:
-                merged = tuple(sorted(defer_set | set(newly_deferred)))
-                out.append(replace(op, defer_fks=merged))
-                continue
-        out.append(op)
-    out.extend(extra_fks)
-    return out
-
-
-def _order_ops_by_dependencies(ops: list[MigrationOp], *, schema: str) -> list[MigrationOp]:
-    """Deterministically topologically sort migration ops via `requires` / `provides` sets (F7)."""
-    ops = _defer_cross_op_fks(ops, schema=schema)
-    n = len(ops)
-    providers: dict[_ResourceKey, list[int]] = defaultdict(list)
-    for idx, op in enumerate(ops):
-        for res in _op_provides(op, schema):
-            providers[res].append(idx)
-
-    adj: list[set[int]] = [set() for _ in range(n)]
-    indeg = [0] * n
-    for idx, op in enumerate(ops):
-        for req in _op_requires(op, schema):
-            for prov in providers.get(req, ()):
-                if prov != idx and idx not in adj[prov]:
-                    adj[prov].add(idx)
-                    indeg[idx] += 1
-
-    ready = [i for i in range(n) if indeg[i] == 0]
-    ordered: list[MigrationOp] = []
-    emitted: set[int] = set()
-    while ready:
-        ready.sort()
-        cur_idx = ready.pop(0)
-        emitted.add(cur_idx)
-        ordered.append(ops[cur_idx])
-        for nxt in sorted(adj[cur_idx]):
-            indeg[nxt] -= 1
-            if indeg[nxt] == 0:
-                ready.append(nxt)
-
-    # Preserve remaining ops in original order if any unexpected cycle remains
-    if len(emitted) < n:  # pragma: no cover - cycles already broken by defer_fks
-        ordered.extend(ops[i] for i in range(n) if i not in emitted)
-    return ordered
-
-
 def diff_snapshots(
     current: SchemaSnapshot,
     desired: SchemaSnapshot,
@@ -568,7 +444,7 @@ def diff_snapshots(
         for tname in reversed(drop_order):
             ops.append(DropTable(table=tname))
 
-    return tuple(_order_ops_by_dependencies(ops, schema=schema))
+    return tuple(order_ops_by_dependencies(ops, schema=schema, current=current))
 
 
 def detect_potential_renames(

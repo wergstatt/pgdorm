@@ -60,6 +60,7 @@ dev = [
     "fastapi>=0.115",
     "filelock>=3.16",
     "httpx>=0.28",
+    "hypothesis>=6.120",
     "maturin>=1.14,<2.0",
     "mypy>=1.15",
     "polars>=1.25",

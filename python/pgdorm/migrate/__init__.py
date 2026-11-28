@@ -14,6 +14,7 @@ from pgdorm.migrate._cli import main as cli_main
 from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, detect_potential_renames, diff_snapshots
+from pgdorm.migrate._diff_order import OperationDependency, order_ops_by_dependencies
 from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
 from pgdorm.migrate._introspect_catalog import introspect_schema
 from pgdorm.migrate._introspect_tables import snapshot_from_tables
@@ -113,6 +114,7 @@ from pgdorm.migrate._ops import (
     sync_type_table,
 )
 from pgdorm.migrate._render import render_python_migration
+from pgdorm.migrate._replay import apply_op, apply_ops
 from pgdorm.migrate._runner import (
     apply_ddl,
     baseline_schema,
@@ -203,6 +205,7 @@ __all__ = [
     "MigrationStatusEnum",
     "MigrationStep",
     "MigrationStepRecord",
+    "OperationDependency",
     "PartitionSnapshot",
     "PgAm",
     "PgAttrdef",
@@ -234,6 +237,8 @@ __all__ = [
     "add_unique",
     "analyze_table",
     "apply_ddl",
+    "apply_op",
+    "apply_ops",
     "baseline_schema",
     "canonicalize_snapshot_with_pg",
     "check_drift",
@@ -257,6 +262,7 @@ __all__ = [
     "migration_events",
     "migration_history",
     "migration_steps",
+    "order_ops_by_dependencies",
     "plan_migration",
     "rename_column",
     "rename_table",
