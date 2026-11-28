@@ -188,7 +188,7 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
 
 <!-- dorm:wire arrow_polars_analytics -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 8 statements in 7 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL 18)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 21 statements omitted · full transcript in examples/__wire__/arrow_polars_analytics.sql
@@ -246,12 +246,6 @@ WHERE "dormitory_id" = $1 AND "scanned_at" >= $2 AND "granted" IS TRUE
 ORDER BY "scanned_at" ASC
 /* op:examples.arrow_june_scans */;
 -- → 3 rows
-
--- ── round trip 6 ──
-BEGIN READ ONLY;
-
--- ── round trip 7 ──
-COMMIT;
 ```
 
 </details>

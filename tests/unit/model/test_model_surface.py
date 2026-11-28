@@ -435,3 +435,24 @@ def test_arbitrary_py_type_decorator_and_non_scalar_enum_json() -> None:
         ZERO = 0
 
     assert dump_json({"rate": Rate.STANDARD, "zero": Rate.ZERO}) == '{"rate": "1.25", "zero": 0}'
+
+
+def test_func_session_state_guardrails() -> None:
+    # Transaction-local set_config and pg_advisory_xact_lock remain allowed.
+    ok_cfg = pg.func("set_config", "app.tenant", "lisbon", True)
+    assert "set_config" in pg.compile(pg.select_expr(ok_cfg)).sql
+    ok_lock = pg.func("pg_advisory_xact_lock", 42)
+    assert "pg_advisory_xact_lock" in pg.compile(pg.select_expr(ok_lock)).sql
+
+    bad_calls: tuple[tuple[str, tuple[pg.PgValue, ...]], ...] = (
+        ("set_config", ("work_mem", "16MB", False)),
+        ("pg_catalog.set_config", ("work_mem", "16MB")),
+        ("pg_advisory_lock", (1,)),
+        ("pg_catalog.pg_try_advisory_lock", (1,)),
+        ("pg_advisory_unlock_all", ()),
+        ("dblink_connect", ("dbname=x",)),
+        ("lo_open", (1, 0)),
+    )
+    for fn_name, fn_args in bad_calls:
+        with pytest.raises(pg.QueryBuildError):
+            pg.func(fn_name, *fn_args)

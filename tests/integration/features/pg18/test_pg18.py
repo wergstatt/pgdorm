@@ -116,3 +116,25 @@ async def test_temporal_without_overlaps_and_range_codec(
     )
     await pg_db.create_all(Order)
     assert await pg_db.explain(q_upd_old_new, disable_seqscan=True) is not None
+
+
+async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestDB) -> None:
+    # A column type without a GiST opclass (text[] has none in btree_gist) triggers PG 42704
+    # on `access method "gist"`, exercising the actionable btree_gist hint in create_all().
+    class ArrayTemporalSlot(pg.Table):
+        tags: pg.Col[list[str]] = pg.col()
+        during: pg.Col[Range[datetime]] = pg.col()
+        __constraints__ = (pg.TemporalPrimaryKey(tags, during),)
+
+    with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:
+        await pg_db.create_all(ArrayTemporalSlot)
+    assert isinstance(exc_info.value.__cause__, pg.PostgresError)
+    assert exc_info.value.__cause__.sqlstate == "42704"
+
+    # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
+    class BadGeneratedExpr(pg.Table):
+        bad_generated_expr_id: pg.Col[int] = pg.pk(default=pg.identity())
+        broken: pg.Col[int] = pg.generated("nonexistent_col + 1")
+
+    with pytest.raises(pg.PostgresError):
+        await pg_db.create_all(BadGeneratedExpr)

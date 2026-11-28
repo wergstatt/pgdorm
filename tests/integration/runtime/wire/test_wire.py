@@ -413,7 +413,8 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         hook_calls += 1
         rows = await conn.all(pg.select_expr(pg.func("current_setting", "application_name")))
         assert rows == [("pgdorm-test-app",)]
-        await conn.execute(pg.select_expr(pg.func("set_config", "work_mem", "16MB", False)))
+        await conn.set_config("work_mem", "16MB")
+        await conn.execute(pg.select_expr(pg.lit(1)))
 
     pool = await pg.Pool.connect(
         pg_info.dsn,

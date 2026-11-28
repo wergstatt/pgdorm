@@ -40,7 +40,7 @@ async def check_in(pool: pg.Pool) -> Guest:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **945** SQL statements captured live from PostgreSQL 18
+**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL 18
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL 18, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

@@ -10,7 +10,7 @@
 - **How every code block & SQL transcript stays verified:** [`docs/backstage/index.md`](docs/backstage/index.md)
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **945** SQL statements captured live from PostgreSQL 18
+**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL 18
 <!-- /dorm:stats -->
 
 ## Installation
