@@ -10,12 +10,14 @@ use fallible_iterator::FallibleIterator;
 use lru::LruCache;
 use pgdorm_ir::PgCapabilities;
 use postgres_protocol::authentication::md5_hash;
-use postgres_protocol::authentication::sasl::{ChannelBinding, ScramSha256, SCRAM_SHA_256};
+use postgres_protocol::authentication::sasl::{
+    ChannelBinding, ScramSha256, SCRAM_SHA_256, SCRAM_SHA_256_PLUS,
+};
 use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::config::{PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
+use crate::config::{ChannelBindingMode, PgConfig, PgHost, PoolMode, SslMode, TargetSessionAttrs};
 use crate::error::{PgError, WireError};
 use crate::row::ColumnMeta;
 use crate::transport::{connect_stream, send_cancel_request_to_host, PgStream};
@@ -33,6 +35,9 @@ pub struct PgConn {
     read_buf: BytesMut,
     pub(crate) write_buf: BytesMut,
     capabilities: PgCapabilities,
+    server_version_str: String,
+    tls_active: bool,
+    channel_binding_used: bool,
     pub(crate) stmt_cache: LruCache<(u64, Vec<u32>), PreparedEntry>,
     /// Shapes pinned to unnamed `""` after `0A000` under transaction pooling (PgBouncer keeps stale `PGBOUNCER_N`).
     pub(crate) unnamed_pinned: HashSet<(u64, Vec<u32>)>,
@@ -60,12 +65,16 @@ impl PgConn {
         force_tls: bool,
     ) -> Result<Self, WireError> {
         let stream = connect_stream(host, config, force_tls).await?;
+        let tls_active = stream.is_tls();
         let now = Instant::now();
         let mut conn = Self {
             stream,
             read_buf: BytesMut::with_capacity(8192),
             write_buf: BytesMut::with_capacity(4096),
             capabilities: PgCapabilities::from_version_num(pgdorm_ir::MIN_POSTGRES_VERSION)?,
+            server_version_str: String::new(),
+            tls_active,
+            channel_binding_used: false,
             stmt_cache: LruCache::new(NonZeroUsize::new(STMT_CACHE_CAPACITY).unwrap()),
             unnamed_pinned: HashSet::new(),
             next_stmt_id: 0,
@@ -197,6 +206,18 @@ impl PgConn {
         self.capabilities
     }
 
+    pub fn server_version(&self) -> &str {
+        &self.server_version_str
+    }
+
+    pub const fn tls_active(&self) -> bool {
+        self.tls_active
+    }
+
+    pub const fn channel_binding_used(&self) -> bool {
+        self.channel_binding_used
+    }
+
     pub const fn pool_mode(&self) -> PoolMode {
         self.pool_mode
     }
@@ -235,6 +256,13 @@ impl PgConn {
         self.initialized_temp_tables.insert(key);
     }
 
+    async fn resolve_password(config: &PgConfig) -> Result<String, WireError> {
+        match &config.password_provider {
+            Some(provider) => provider().await,
+            None => Ok(config.password.clone()),
+        }
+    }
+
     async fn startup(&mut self, config: &PgConfig) -> Result<(), WireError> {
         let mut params: Vec<(&str, String)> = vec![
             ("user", config.user.clone()),
@@ -245,12 +273,20 @@ impl PgConn {
         if let Some(app_name) = &config.application_name {
             params.push(("application_name", app_name.clone()));
         }
-        // PgBouncer rejects startup `options` by default (08P01); in transaction-pooling mode,
-        // pgdorm relies on explicit schema qualification in compiled SQL instead.
-        if self.pool_mode == PoolMode::Direct {
-            if let Some(sp) = &config.search_path {
-                params.push(("options", format_search_path_option(sp)));
-            }
+        // PgBouncer rejects auto-injected `-c search_path=...` startup options by default (08P01),
+        // so in transaction-pooling mode pgdorm relies on explicit schema qualification in SQL.
+        // User-supplied DSN `?options=...` (e.g. Neon `options=endpoint=...`) are still forwarded.
+        let merged_options: Option<String> =
+            match (self.pool_mode, &config.options, &config.search_path) {
+                (PoolMode::Direct, Some(opts), Some(sp)) => {
+                    Some(format!("{opts} {}", format_search_path_option(sp)))
+                }
+                (PoolMode::Direct, None, Some(sp)) => Some(format_search_path_option(sp)),
+                (_, Some(opts), _) => Some(opts.clone()),
+                (PoolMode::Direct, None, None) | (PoolMode::Transaction, None, _) => None,
+            };
+        if let Some(opts) = merged_options {
+            params.push(("options", opts));
         }
 
         self.write_buf.clear();
@@ -267,46 +303,101 @@ impl PgConn {
             match self.read_message().await? {
                 Message::AuthenticationOk => {}
                 Message::AuthenticationCleartextPassword => {
+                    let password = Self::resolve_password(config).await?;
                     self.write_buf.clear();
-                    frontend::password_message(config.password.as_bytes(), &mut self.write_buf)?;
+                    frontend::password_message(password.as_bytes(), &mut self.write_buf)?;
                     self.flush_write().await?;
                 }
                 Message::AuthenticationMd5Password(body) => {
-                    let hash = md5_hash(
-                        config.user.as_bytes(),
-                        config.password.as_bytes(),
-                        body.salt(),
-                    );
+                    let password = Self::resolve_password(config).await?;
+                    let hash = md5_hash(config.user.as_bytes(), password.as_bytes(), body.salt());
                     self.write_buf.clear();
                     frontend::password_message(hash.as_bytes(), &mut self.write_buf)?;
                     self.flush_write().await?;
                 }
                 Message::AuthenticationSasl(body) => {
                     let mut mechs = body.mechanisms();
-                    let mut supports_scram = false;
+                    let mut has_scram = false;
+                    let mut has_scram_plus = false;
                     while let Some(m) = mechs
                         .next()
                         .map_err(|e| WireError::Protocol(format!("SASL mech error: {e}")))?
                     {
-                        if m == SCRAM_SHA_256 {
-                            supports_scram = true;
-                            break;
+                        if m == SCRAM_SHA_256_PLUS {
+                            has_scram_plus = true;
+                        } else if m == SCRAM_SHA_256 {
+                            has_scram = true;
                         }
                     }
-                    if !supports_scram {
-                        return Err(WireError::Protocol(
-                            "server does not offer SCRAM-SHA-256".into(),
-                        ));
-                    }
-                    let state =
-                        ScramSha256::new(config.password.as_bytes(), ChannelBinding::unrequested());
+
+                    let (mech, cb, used_cb) = match config.channel_binding {
+                        ChannelBindingMode::Require => {
+                            if !self.tls_active {
+                                return Err(WireError::Protocol(
+                                    "channel_binding=require cannot be satisfied without TLS"
+                                        .into(),
+                                ));
+                            }
+                            if !has_scram_plus {
+                                return Err(WireError::Protocol(
+                                    "channel_binding=require failed: server did not offer SCRAM-SHA-256-PLUS"
+                                        .into(),
+                                ));
+                            }
+                            let digest =
+                                self.stream.tls_server_end_point_hash()?.ok_or_else(|| {
+                                    WireError::Protocol(
+                                        "channel_binding=require failed: missing TLS server certificate"
+                                            .into(),
+                                    )
+                                })?;
+                            (
+                                SCRAM_SHA_256_PLUS,
+                                ChannelBinding::tls_server_end_point(digest),
+                                true,
+                            )
+                        }
+                        ChannelBindingMode::Prefer => {
+                            if self.tls_active && has_scram_plus {
+                                if let Some(digest) = self.stream.tls_server_end_point_hash()? {
+                                    (
+                                        SCRAM_SHA_256_PLUS,
+                                        ChannelBinding::tls_server_end_point(digest),
+                                        true,
+                                    )
+                                } else if has_scram {
+                                    (SCRAM_SHA_256, ChannelBinding::unrequested(), false)
+                                } else {
+                                    return Err(WireError::Protocol(
+                                        "server does not offer SCRAM-SHA-256".into(),
+                                    ));
+                                }
+                            } else if has_scram {
+                                (SCRAM_SHA_256, ChannelBinding::unrequested(), false)
+                            } else {
+                                return Err(WireError::Protocol(
+                                    "server does not offer SCRAM-SHA-256".into(),
+                                ));
+                            }
+                        }
+                        ChannelBindingMode::Disable => {
+                            if !has_scram {
+                                return Err(WireError::Protocol(
+                                    "server does not offer SCRAM-SHA-256".into(),
+                                ));
+                            }
+                            // RFC 5802: `n,,` tells PostgreSQL the client intentionally disabled
+                            // channel binding (sending `y,,` on a TLS server triggers 28000).
+                            (SCRAM_SHA_256, ChannelBinding::unsupported(), false)
+                        }
+                    };
+
+                    let password = Self::resolve_password(config).await?;
+                    let state = ScramSha256::new(password.as_bytes(), cb);
                     self.write_buf.clear();
-                    frontend::sasl_initial_response(
-                        SCRAM_SHA_256,
-                        state.message(),
-                        &mut self.write_buf,
-                    )?;
+                    frontend::sasl_initial_response(mech, state.message(), &mut self.write_buf)?;
                     self.flush_write().await?;
+                    self.channel_binding_used = used_cb;
                     scram = Some(state);
                 }
                 Message::AuthenticationSaslContinue(body) => {
@@ -327,6 +418,7 @@ impl PgConn {
                 Message::ParameterStatus(body) => {
                     if matches!(body.name(), Ok("server_version")) {
                         if let Ok(val) = body.value() {
+                            self.server_version_str = val.to_owned();
                             server_version_num = parse_server_version_num(val);
                         }
                     }
@@ -342,6 +434,13 @@ impl PgConn {
                 Message::ErrorResponse(err) => return Err(parse_pg_error(&err)),
                 _ => {}
             }
+        }
+
+        if config.channel_binding == ChannelBindingMode::Require && !self.channel_binding_used {
+            return Err(WireError::Protocol(
+                "channel_binding=require failed: server did not authenticate with SCRAM-SHA-256-PLUS"
+                    .into(),
+            ));
         }
 
         let version = server_version_num

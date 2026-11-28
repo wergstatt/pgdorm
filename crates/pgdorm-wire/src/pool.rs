@@ -31,6 +31,9 @@ struct PoolInner {
     idle: Mutex<Vec<PgConn>>,
     permits: Arc<Semaphore>,
     capabilities: PgCapabilities,
+    server_version: String,
+    tls_active: bool,
+    channel_binding_used: bool,
     observer: Mutex<Option<TraceRecorder>>,
     telemetry: Mutex<Option<TelemetrySink>>,
     counters: Arc<PoolCounters>,
@@ -118,6 +121,9 @@ impl PgPool {
         }
         first.touch_used();
         let capabilities = first.capabilities();
+        let server_version = first.server_version().to_owned();
+        let tls_active = first.tls_active();
+        let channel_binding_used = first.channel_binding_used();
         let counters = Arc::new(PoolCounters::default());
         counters.connections_opened.fetch_add(1, Ordering::Relaxed);
         Ok(Self {
@@ -127,6 +133,9 @@ impl PgPool {
                 idle: Mutex::new(vec![first]),
                 permits: Arc::new(Semaphore::new(max_size)),
                 capabilities,
+                server_version,
+                tls_active,
+                channel_binding_used,
                 observer: Mutex::new(None),
                 telemetry: Mutex::new(None),
                 counters,
@@ -137,6 +146,18 @@ impl PgPool {
 
     pub fn capabilities(&self) -> PgCapabilities {
         self.inner.capabilities
+    }
+
+    pub fn server_version(&self) -> &str {
+        &self.inner.server_version
+    }
+
+    pub fn tls_active(&self) -> bool {
+        self.inner.tls_active
+    }
+
+    pub fn channel_binding_used(&self) -> bool {
+        self.inner.channel_binding_used
     }
 
     pub fn config(&self) -> &PgConfig {

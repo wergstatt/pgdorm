@@ -37,7 +37,7 @@ from pgdorm.migrate._runner import (
 )
 from pgdorm.migrate._schema import CliInvocationRecord, MigrationRecord
 from pgdorm.model import JsonObject, JsonValue
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, doctor
 
 _CMD_ENUM: dict[str, CliCommandEnum] = {
     "status": CliCommandEnum.STATUS,
@@ -156,6 +156,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--var-name", default=None)
 
     sub.add_parser("audit", help="Print full DB-stored CLI invocation audit log.")
+
+    p_doc = sub.add_parser(
+        "doctor", help="Probe live PostgreSQL 18+ compatibility (works without --app)."
+    )
+    p_doc.add_argument(
+        "--write-probe",
+        action="store_true",
+        help="Also exercise pg_temp, UNNEST, and RETURNING OLD/NEW inside a rolled-back tx.",
+    )
+    p_doc.add_argument(
+        "--no-prepared-statements",
+        dest="prepared_statements",
+        action="store_false",
+        default=True,
+        help="Run probes with unnamed statements (for max_prepared_statements=0 proxies).",
+    )
     return parser
 
 
@@ -484,6 +500,23 @@ _HANDLERS: dict[str, _CmdHandler] = {
 
 async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
     cfg = _load_pyproject_config(args.config)
+    cmd = str(args.command)
+    dsn = args.dsn or os.environ.get("DATABASE_URL") or cfg.get("dsn")
+    if cmd == "doctor":
+        if not dsn:
+            print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
+            return 1
+        async with await Pool.connect(
+            str(dsn),
+            max_size=2,
+            search_path=args.schema,
+            pool_mode=args.pool_mode,
+            prepared_statements=bool(args.prepared_statements),
+        ) as pool:
+            report = await doctor(pool, write_probe=bool(args.write_probe))
+        print(json.dumps(report.to_dict(), indent=2) if args.as_json else report.format_text())
+        return 0 if report.ok else 1
+
     app_target = args.app or cfg.get("app")
     if not app_target:
         print(
@@ -492,14 +525,12 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
             file=sys.stderr,
         )
         return 1
-    dsn = args.dsn or os.environ.get("DATABASE_URL") or cfg.get("dsn")
     if not dsn:
         print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
         return 1
 
     app = _import_migration_app(str(app_target))
     target_schema = args.schema or app.schema
-    cmd = str(args.command)
 
     async with await Pool.connect(
         str(dsn),

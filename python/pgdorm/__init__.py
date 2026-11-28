@@ -161,7 +161,10 @@ from pgdorm.query import (
     with_,
 )
 from pgdorm.runtime import (
+    CheckStatus,
     Connection,
+    DoctorCheck,
+    DoctorReport,
     ExecutedStmtInfo,
     ExplainPlan,
     IsolationLevel,
@@ -183,6 +186,7 @@ from pgdorm.runtime import (
     Trace,
     Transaction,
     WireFlushInfo,
+    doctor,
 )
 
 __all__ = [
@@ -192,6 +196,7 @@ __all__ = [
     "BigInt",
     "BoundQuery",
     "Check",
+    "CheckStatus",
     "CheckViolationError",
     "Col",
     "CompiledQuery",
@@ -203,6 +208,8 @@ __all__ = [
     "CurrvalRef",
     "CustomType",
     "Delete",
+    "DoctorCheck",
+    "DoctorReport",
     "ExclusionViolationError",
     "Executable",
     "ExecutedStmtInfo",
@@ -309,6 +316,7 @@ __all__ = [
     "delete",
     "dense_rank",
     "discriminator",
+    "doctor",
     "engine_version",
     "except_",
     "excluded",

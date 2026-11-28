@@ -86,6 +86,7 @@ markers = [
     "architecture: AST layering, zero-raw-SQL, and zero-mocking invariants",
     "pg(spec): Require a PostgreSQL major version constraint (e.g. '>=19')",
     "pool_mode(mode): Require 'direct' or 'transaction' pool mode",
+    "cloud_smoke: Portable PostgreSQL 18+ conformance tests runnable against any external --dsn",
 ]
 
 [tool.coverage.run]

@@ -1,3 +1,4 @@
+from pgdorm.runtime._doctor import CheckStatus, DoctorCheck, DoctorReport, doctor
 from pgdorm.runtime._executors import (
     ArrowStreamExportable,
     Connection,
@@ -15,7 +16,10 @@ from pgdorm.runtime._trace import ExecutedStmtInfo, ExplainPlan, PlanNode, Trace
 
 __all__ = [
     "ArrowStreamExportable",
+    "CheckStatus",
     "Connection",
+    "DoctorCheck",
+    "DoctorReport",
     "ExecutedStmtInfo",
     "ExplainPlan",
     "IsolationLevel",
@@ -37,4 +41,5 @@ __all__ = [
     "Trace",
     "Transaction",
     "WireFlushInfo",
+    "doctor",
 ]

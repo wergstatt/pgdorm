@@ -39,5 +39,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← Before Your First Shift](first-shift.md) | [Story Map →](../story/index.md) |
+| [← Before Your First Shift](first-shift.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
 <!-- /dorm:nav -->

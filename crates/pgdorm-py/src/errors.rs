@@ -50,7 +50,9 @@ pub fn register_exceptions(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 pub fn wire_err_to_py(err: WireError) -> PyErr {
     match &err {
-        WireError::AcquireTimeout(_) => PyTimeoutError::new_err(err.to_string()),
+        WireError::AcquireTimeout(_) | WireError::ConnectTimeout(_) => {
+            PyTimeoutError::new_err(err.to_string())
+        }
         WireError::SubtransactionLimit { .. } => SubtransactionLimitError::new_err(err.to_string()),
         WireError::Postgres(pg) => {
             let display = err.to_string();

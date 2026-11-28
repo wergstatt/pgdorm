@@ -81,7 +81,15 @@ class ReadPool(_ReadExecutor):
         application_name: str | None = None,
         after_connect: Callable[[Connection], Awaitable[None]] | None = None,
         telemetry: TelemetryHook | None = None,
+        password: str | Callable[[], str | Awaitable[str]] | None = None,
     ) -> Self:
+        """Open a pooled PostgreSQL 18+ connection.
+
+        `password` optionally overrides the DSN password with either a static string or a
+        zero-argument sync/async callable invoked for every new physical connection (ideal for
+        short-lived cloud IAM/OAuth tokens such as AWS RDS IAM, GCP Cloud SQL IAM, Azure Entra ID,
+        or Databricks Lakebase OAuth paired with `max_lifetime`).
+        """
         wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
         if after_connect is not None:
             user_cb = after_connect
@@ -103,6 +111,7 @@ class ReadPool(_ReadExecutor):
             test_before_acquire=test_before_acquire,
             application_name=application_name,
             after_connect=wrapped_hook,
+            password=password,
         )
         pool = cls(rust_pool, search_path=search_path, pool_mode=pool_mode, owns_pool=True)
         if telemetry is not None:
@@ -172,12 +181,24 @@ class ReadPool(_ReadExecutor):
         return PoolStats.from_raw(self._rust.stats())
 
     @property
+    def server_version(self) -> str:
+        return self._rust.server_version
+
+    @property
     def server_version_num(self) -> int:
         return self._rust.server_version_num
 
     @property
     def is_pg19(self) -> bool:
         return self._rust.is_pg19
+
+    @property
+    def tls_active(self) -> bool:
+        return self._rust.tls_active
+
+    @property
+    def channel_binding(self) -> bool:
+        return self._rust.channel_binding
 
     @property
     def pool_mode(self) -> PoolMode:
