@@ -67,8 +67,10 @@ def extract_symbol_source(path: Path, symbol: str) -> str:
     lines = source.splitlines()
     tree = ast.parse(source, filename=str(path))
     for node in tree.body:
-        is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-        if is_def and node.name == symbol:
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and node.name == symbol
+        ):
             start = node.lineno - 1
             if node.decorator_list:
                 start = min(start, *(d.lineno - 1 for d in node.decorator_list))

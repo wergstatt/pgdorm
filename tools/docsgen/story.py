@@ -53,7 +53,9 @@ ACTS: tuple[Act, ...] = (
         number=1,
         title="The First Night",
         period="Night 1",
-        tagline="A spreadsheet just crashed under a mammoth. Put the hostel into PostgreSQL by dawn.",
+        tagline=(
+            "A spreadsheet just crashed under a mammoth. Put the hostel into PostgreSQL by dawn."
+        ),
         scene="lobby",
         erd="act1",
     ),
@@ -61,7 +63,9 @@ ACTS: tuple[Act, ...] = (
         number=2,
         title="Full House",
         period="Week 2",
-        tagline="Group bookings, double-booked penthouses, three ways to pay and a task board at 3 AM.",
+        tagline=(
+            "Group bookings, double-booked penthouses, three ways to pay and a task board at 3 AM."
+        ),
         scene="closet",
         erd="act2",
     ),
@@ -69,14 +73,19 @@ ACTS: tuple[Act, ...] = (
         number=3,
         title="The Wi-Fi Era",
         period="Month 2",
-        tagline="Thousands of guests, a harbour café with flaky Wi-Fi, and Management wants reports.",
+        tagline=(
+            "Thousands of guests, a harbour café with flaky Wi-Fi, and Management wants reports."
+        ),
         scene="cafe",
     ),
     Act(
         number=4,
         title="Expansion",
         period="Month 6",
-        tagline="Porto opens, partner feeds pour in, door scanners never sleep, and the animals of data arrive.",
+        tagline=(
+            "Porto opens, partner feeds pour in, door scanners never sleep, "
+            "and the animals of data arrive."
+        ),
         scene="arctic",
         erd="act4",
     ),
@@ -84,7 +93,9 @@ ACTS: tuple[Act, ...] = (
         number=5,
         title="Going Live",
         period="Launch Day",
-        tagline="A public API, a schema change at peak hour, and a test suite that keeps it all honest.",
+        tagline=(
+            "A public API, a schema change at peak hour, and a test suite that keeps it all honest."
+        ),
         scene="launch",
         erd="full",
     ),
@@ -140,7 +151,9 @@ def _act(n: int) -> Page:
 
 
 PAGES: tuple[Page, ...] = (
-    Page(path="index.md", title="The Elephant Dormitory", nav="Welcome", kind="home", section="Home"),
+    Page(
+        path="index.md", title="The Elephant Dormitory", nav="Welcome", kind="home", section="Home"
+    ),
     Page(
         path="guide/first-shift.md",
         title="Before Your First Shift",
@@ -180,8 +193,17 @@ PAGES: tuple[Page, ...] = (
         clock="Night 1 · 00:05",
         example="hello_dorm",
         difficulty=1,
-        features=("create_all()", "insert().returning()", "one_or_none()", "update().set()", "delete()"),
-        pitch="Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip.",
+        features=(
+            "create_all()",
+            "insert().returning()",
+            "one_or_none()",
+            "update().set()",
+            "delete()",
+        ),
+        pitch=(
+            "Insert a row and get the ID, UUIDv7, defaults and computed columns "
+            "back in the same round trip."
+        ),
         scene="lobby",
         deep_dives=("tests/quickstart/README.md",),
     ),
@@ -194,7 +216,10 @@ PAGES: tuple[Page, ...] = (
         example="patch_and_returning",
         difficulty=2,
         features=("pg.UNSET", "RETURNING OLD/NEW", "UnsafeDmlError", "UniqueViolationError"),
-        pitch="PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything.",
+        pitch=(
+            "PATCH semantics that never wipe a column by accident, "
+            "and a DELETE that refuses to delete everything."
+        ),
         scene="lobby",
         deep_dives=("tests/quickstart/README.md",),
     ),
@@ -206,8 +231,16 @@ PAGES: tuple[Page, ...] = (
         clock="Night 1 · 01:00",
         example="bulk_insert_and_upsert",
         difficulty=2,
-        features=("insert_many()", "UNNEST WITH ORDINALITY", "in_any() → = ANY($1)", "on_conflict_do_update()"),
-        pitch="Insert 3 or 3,000 rows with one statement, one round trip and one pg_stat_statements entry.",
+        features=(
+            "insert_many()",
+            "UNNEST WITH ORDINALITY",
+            "in_any() → = ANY($1)",
+            "on_conflict_do_update()",
+        ),
+        pitch=(
+            "Insert 3 or 3,000 rows with one statement, one round trip "
+            "and one pg_stat_statements entry."
+        ),
         scene="lobby",
         deep_dives=("tests/quickstart/README.md",),
     ),
@@ -219,8 +252,17 @@ PAGES: tuple[Page, ...] = (
         clock="Night 1 · 02:30",
         example="column_types_and_ddl",
         difficulty=2,
-        features=("TypeTable", "TypeDecorator", "uuidv7()", "VIRTUAL columns", "Jsonb[T]", "partial indexes"),
-        pitch="Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns.",
+        features=(
+            "TypeTable",
+            "TypeDecorator",
+            "uuidv7()",
+            "VIRTUAL columns",
+            "Jsonb[T]",
+            "partial indexes",
+        ),
+        pitch=(
+            "Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns."
+        ),
         scene="lobby",
         deep_dives=("tests/codecs/README.md", "tests/features/pg18/README.md"),
     ),
@@ -234,7 +276,10 @@ PAGES: tuple[Page, ...] = (
         example="joins_and_folios",
         difficulty=3,
         features=("JOIN … USING", "JoinLintError", "link tables", "split_load()"),
-        pitch="Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips.",
+        pitch=(
+            "Joins that write themselves, refuse to be ambiguous, "
+            "and load parents plus children in 2 round trips."
+        ),
         scene="desk",
         deep_dives=("tests/relations/links/README.md",),
     ),
@@ -246,7 +291,12 @@ PAGES: tuple[Page, ...] = (
         clock="Week 2 · Friday 22:10",
         example="temporal_bookings",
         difficulty=3,
-        features=("TemporalPrimaryKey", "WITHOUT OVERLAPS", "Range[date]", "ExclusionViolationError"),
+        features=(
+            "TemporalPrimaryKey",
+            "WITHOUT OVERLAPS",
+            "Range[date]",
+            "ExclusionViolationError",
+        ),
         pitch="PostgreSQL 18 makes double bookings impossible inside the primary key itself.",
         scene="desk",
         deep_dives=("tests/features/pg18/README.md",),
@@ -259,7 +309,12 @@ PAGES: tuple[Page, ...] = (
         clock="Week 2 · Saturday 09:30",
         example="inheritance_payments_tasks",
         difficulty=3,
-        features=("discriminator()", "single-table inheritance", "class-table inheritance", "polymorphic loads"),
+        features=(
+            "discriminator()",
+            "single-table inheritance",
+            "class-table inheritance",
+            "polymorphic loads",
+        ),
         pitch="Polymorphic models backed by real foreign keys instead of magic strings.",
         scene="closet",
         deep_dives=("tests/models/inheritance/README.md", "tests/models/grid/README.md"),
@@ -272,8 +327,17 @@ PAGES: tuple[Page, ...] = (
         clock="Week 2 · Sunday 03:00",
         example="transactions_locks_queue",
         difficulty=4,
-        features=("savepoint()", "advisory_xact_lock()", "retry_transaction()", "SKIP LOCKED", "LISTEN/NOTIFY"),
-        pitch="A transactional work queue with no broker: PostgreSQL does the locking and the messaging.",
+        features=(
+            "savepoint()",
+            "advisory_xact_lock()",
+            "retry_transaction()",
+            "SKIP LOCKED",
+            "LISTEN/NOTIFY",
+        ),
+        pitch=(
+            "A transactional work queue with no broker: "
+            "PostgreSQL does the locking and the messaging."
+        ),
         scene="closet",
         deep_dives=("tests/sql/listen/README.md",),
     ),
@@ -287,7 +351,9 @@ PAGES: tuple[Page, ...] = (
         example="keyset_pagination_plans",
         difficulty=3,
         features=("pg.tuple_()", "keyset pagination", "explain()", "lateral_jsonb()"),
-        pitch="Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests.",
+        pitch=(
+            "Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests."
+        ),
         scene="desk",
         deep_dives=("tests/sql/analytics/README.md", "tests/sql/graph/README.md"),
     ),
@@ -302,7 +368,11 @@ PAGES: tuple[Page, ...] = (
         features=("pipeline()", "currval()", "pg.prepare()", "read_only()", "stream()"),
         pitch="BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi.",
         scene="cafe",
-        deep_dives=("tests/pipelining/README.md", "tests/readonly/README.md", "tests/wire/README.md"),
+        deep_dives=(
+            "tests/pipelining/README.md",
+            "tests/readonly/README.md",
+            "tests/wire/README.md",
+        ),
     ),
     _ch(
         11,
@@ -313,7 +383,9 @@ PAGES: tuple[Page, ...] = (
         example="analytics_revenue_report",
         difficulty=3,
         features=("FILTER (WHERE …)", "ROLLUP", "GROUPING()", "window frames", "qualify()"),
-        pitch="Subtotals, grand totals and top-N per group without pulling a single row into Python.",
+        pitch=(
+            "Subtotals, grand totals and top-N per group without pulling a single row into Python."
+        ),
         scene="office",
         deep_dives=("tests/sql/analytics/README.md",),
     ),
@@ -325,7 +397,13 @@ PAGES: tuple[Page, ...] = (
         clock="Month 3 · 14:00",
         example="hierarchy_regions_cte",
         difficulty=4,
-        features=("Table.alias()", "recursive_cte()", "SEARCH DEPTH FIRST", "CYCLE", "except_() / union_all()"),
+        features=(
+            "Table.alias()",
+            "recursive_cte()",
+            "SEARCH DEPTH FIRST",
+            "CYCLE",
+            "except_() / union_all()",
+        ),
         pitch="Walk a whole tree in one typed recursive query, with cycle protection built in.",
         scene="office",
         deep_dives=("tests/sql/graph/README.md",),
@@ -339,8 +417,16 @@ PAGES: tuple[Page, ...] = (
         clock="Month 6 · 00:00",
         example="staging_and_merge_import",
         difficulty=4,
-        features=("temp=True tables", "pipe.stage()", "pg.merge()", "merge_action()", "MERGE … RETURNING"),
-        pitch="Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip.",
+        features=(
+            "temp=True tables",
+            "pipe.stage()",
+            "pg.merge()",
+            "merge_action()",
+            "MERGE … RETURNING",
+        ),
+        pitch=(
+            "Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip."
+        ),
         scene="basement",
         deep_dives=("tests/staging/README.md",),
     ),
@@ -353,7 +439,10 @@ PAGES: tuple[Page, ...] = (
         example="multitenancy_rls",
         difficulty=4,
         features=("enable_rls()", "create_policy()", "local_settings=", "PgBouncer-safe"),
-        pitch="Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer.",
+        pitch=(
+            "Tenant isolation enforced by PostgreSQL itself, "
+            "and still one round trip behind PgBouncer."
+        ),
         scene="office",
         deep_dives=("tests/pipelining/README.md", "tests/pgbouncer/README.md"),
     ),
@@ -365,8 +454,16 @@ PAGES: tuple[Page, ...] = (
         clock="Month 6 · 00:00 on the 1st",
         example="partitioning_door_events",
         difficulty=3,
-        features=("PartitionBy.range()", "create_partition()", "default partition", "partition pruning"),
-        pitch="Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped.",
+        features=(
+            "PartitionBy.range()",
+            "create_partition()",
+            "default partition",
+            "partition pruning",
+        ),
+        pitch=(
+            "Monthly partitions with a safety-net default, "
+            "and EXPLAIN proof that old months are skipped."
+        ),
         scene="basement",
         deep_dives=("tests/models/partitioning/README.md",),
     ),
@@ -379,7 +476,10 @@ PAGES: tuple[Page, ...] = (
         example="arrow_polars_analytics",
         difficulty=3,
         features=("copy_from_arrow()", 'on_error="ignore"', "pool.arrow()", "copy_to_arrow()"),
-        pitch="PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects.",
+        pitch=(
+            "PostgreSQL to Polars and back over Arrow and binary COPY, "
+            "with zero Python row objects."
+        ),
         scene="arctic",
         deep_dives=("tests/arrow/README.md",),
     ),
@@ -406,7 +506,10 @@ PAGES: tuple[Page, ...] = (
         example="web_api_and_telemetry",
         difficulty=2,
         features=("pg.Create[T]", "pg.Patch[T]", "pool.json()", "pool.stats()", ".tag()"),
-        pitch="FastAPI request models derived from your tables, and JSON serialized by PostgreSQL itself.",
+        pitch=(
+            "FastAPI request models derived from your tables, "
+            "and JSON serialized by PostgreSQL itself."
+        ),
         scene="launch",
         deep_dives=("tests/web/README.md", "tests/telemetry/README.md"),
     ),
@@ -418,8 +521,16 @@ PAGES: tuple[Page, ...] = (
         clock="Launch Day · 12:00",
         example="online_migrations",
         difficulty=4,
-        features=("plan_migration()", "sync_schema()", "check_drift()", "CONCURRENTLY", "NOT VALID"),
-        pitch="Schema changes planned into lock-friendly steps, applied while the lobby stays open.",
+        features=(
+            "plan_migration()",
+            "sync_schema()",
+            "check_drift()",
+            "CONCURRENTLY",
+            "NOT VALID",
+        ),
+        pitch=(
+            "Schema changes planned into lock-friendly steps, applied while the lobby stays open."
+        ),
         scene="launch",
         deep_dives=("tests/migrations/README.md",),
     ),
@@ -445,7 +556,13 @@ PAGES: tuple[Page, ...] = (
         clock="The next morning · 06:12",
         scene="lobby",
     ),
-    Page(path="story/cast.md", title="Cast of Characters", nav="Cast", kind="ref", section="Reference"),
+    Page(
+        path="story/cast.md",
+        title="Cast of Characters",
+        nav="Cast",
+        kind="ref",
+        section="Reference",
+    ),
     Page(
         path="story/schema_reference.md",
         title="Schema Reference",
@@ -453,7 +570,9 @@ PAGES: tuple[Page, ...] = (
         kind="ref",
         section="Reference",
     ),
-    Page(path="guide/glossary.md", title="Glossary", nav="Glossary", kind="ref", section="Reference"),
+    Page(
+        path="guide/glossary.md", title="Glossary", nav="Glossary", kind="ref", section="Reference"
+    ),
     Page(
         path="backstage/index.md",
         title="Backstage — How This Book Is Built",

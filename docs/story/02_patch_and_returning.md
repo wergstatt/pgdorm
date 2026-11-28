@@ -1,6 +1,11 @@
 # Chapter 2 — Partial Updates & Guardrails
 
 <!-- dorm:hero -->
+**Act I · Chapter 2** · 🕛 Night 1 · 00:40 · ⏱ 7 min read · 🥜🥜◌◌◌
+
+`pg.UNSET` · `RETURNING OLD/NEW` · `UnsafeDmlError` · `UniqueViolationError`
+
+▶ Run it yourself: [`examples/154_patch_and_returning.py`](../../examples/154_patch_and_returning.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -39,11 +44,43 @@ pgdorm gives every field **three states**, which is exactly what an HTTP `PATCH`
 | A value | Overwrites the column. |
 
 <!-- dorm:code patch_and_returning#patch_guest -->
+```python title="examples/154_patch_and_returning.py · patch_guest"
+async def patch_guest(
+    pool: pg.Pool,
+    guest_id: int,
+    *,
+    phone: str | pg.UnsetType | None = pg.UNSET,
+    country: str | pg.UnsetType | None = pg.UNSET,
+    marketing_opt_in: bool | pg.UnsetType = pg.UNSET,
+) -> Guest:
+    # UNSET skips the column, None writes SQL NULL, and a concrete value overwrites it.
+    return await pool.one(
+        pg.update(Guest)
+        .set(phone=phone, country=country, marketing_opt_in=marketing_opt_in)
+        .where(Guest.guest_id == guest_id)
+        .returning(Guest)
+    )
+```
 <!-- /dorm:code -->
 
 Here it is in action. Pip opts in, and her phone number survives. Later she asks to remove the phone number, and only that changes:
 
 <!-- dorm:code patch_and_returning#run -->
+```python title="examples/154_patch_and_returning.py · run" hl_lines="6 10"
+async def run(pool: pg.Pool) -> None:
+    dorm, pip = await check_in_pip(pool)
+
+    pip = await patch_guest(pool, pip.guest_id, marketing_opt_in=True)
+    print(f"opted in: phone={pip.phone}, country={pip.country}, opt_in={pip.marketing_opt_in}")
+    # => orphan room blocked: room_dormitory_id_fkey
+
+    pip = await patch_guest(pool, pip.guest_id, phone=None)
+    print(f"cleared phone: phone={pip.phone}, country={pip.country}")
+    # => full-table delete refused by UnsafeDmlError
+
+    await credit_points(pool, pip.guest_id)
+    await reject_bad_writes(pool, dorm)
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -57,6 +94,18 @@ Here it is in action. Pip opts in, and her phone number survives. Later she asks
 Loyalty points are where lost updates hide. Instead of reading the balance into Python, Maya lets PostgreSQL do the addition, and asks for the value **before and after** in the same statement:
 
 <!-- dorm:code patch_and_returning#credit_points -->
+```python title="examples/154_patch_and_returning.py · credit_points"
+async def credit_points(pool: pg.Pool, guest_id: int) -> None:
+    # Server-side arithmetic prevents lost updates; PG 18 RETURNING OLD/NEW reports both in 1 RTT.
+    async with pool.trace() as tr:
+        before, after = await pool.one(
+            pg.update(Guest)
+            .set(peanut_points=Guest.peanut_points + 1_250)
+            .where(Guest.guest_id == guest_id)
+            .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
+        )
+    print(f"peanut points: {before} -> {after} ({tr.rtts} RTT)")
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -69,6 +118,58 @@ Loyalty points are where lost updates hide. Instead of reading the balance into 
 Constraints are the database's way of saying no. pgdorm turns each "no" into a specific Python exception that carries the constraint's name, so you never parse error strings:
 
 <!-- dorm:code patch_and_returning#reject_bad_writes -->
+```python title="examples/154_patch_and_returning.py · reject_bad_writes" hl_lines="16 32 44"
+async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
+    room_101 = Room(
+        dormitory_id=dorm.dormitory_id,
+        number="101",
+        floor=1,
+        category=RoomCategory.BUNK,
+        max_guests=2,
+    )
+    await pool.execute(pg.insert(Room).values(room_101))
+
+    # Constraint violations surface as typed exceptions carrying the exact constraint name.
+    try:
+        await pool.execute(pg.insert(Room).values(room_101))
+    except pg.UniqueViolationError as err:
+        print(f"duplicate room blocked: {err.constraint}")
+        # => cleared phone: phone=None, country=MY
+
+    try:
+        await pool.execute(
+            pg.insert(Room).values(
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="999",
+                    floor=9,
+                    category=RoomCategory.PENTHOUSE,
+                    max_guests=20,
+                )
+            )
+        )
+    except pg.CheckViolationError as err:
+        print(f"overcrowded room blocked: {err.constraint}")
+        # => peanut points: 0 -> 1250 (1 RTT)
+
+    try:
+        await pool.execute(
+            pg.insert(Room).values(
+                Room(
+                    dormitory_id=-1, number="404", floor=4, category=RoomCategory.POD, max_guests=2
+                )
+            )
+        )
+    except pg.ForeignKeyViolationError as err:
+        print(f"orphan room blocked: {err.constraint}")
+        # => duplicate room blocked: room_dormitory_id_number_key
+
+    # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.
+    try:
+        pg.compile(pg.delete(Room))
+    except pg.UnsafeDmlError:
+        print("full-table delete refused by UnsafeDmlError")
+```
 <!-- /dorm:code -->
 
 **What just happened**
@@ -91,6 +192,67 @@ Constraints are the database's way of saying no. pgdorm turns each "no" into a s
 ## What PostgreSQL actually received
 
 <!-- dorm:wire patch_and_returning -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 9 statements in 9 round trips (captured live on PostgreSQL 18)</summary>
+
+```sql
+-- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/patch_and_returning.sql
+
+-- ── round trip 1 ──
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
+-- → 1 row
+
+-- ── round trip 2 ──
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 1 row
+
+-- ── round trip 3 ──
+UPDATE "guest"
+SET "marketing_opt_in" = $1
+WHERE "guest_id" = $2
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 1 row
+
+-- ── round trip 4 ──
+UPDATE "guest"
+SET "phone" = $1
+WHERE "guest_id" = $2
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 1 row
+
+-- ── round trip 5 ──
+UPDATE "guest"
+SET "peanut_points" = "peanut_points" + $1
+WHERE "guest_id" = $2
+RETURNING OLD."peanut_points", NEW."peanut_points";
+-- → 1 row
+
+-- ── round trip 6 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+-- → 1 affected
+
+-- ── round trip 7 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23505
+
+-- ── round trip 8 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23514
+
+-- ── round trip 9 ──
+INSERT INTO "room" ("dormitory_id", "number", "floor", "category", "max_weight_kg", "max_guests", "amenities", "out_of_service")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+-- ✗ PostgreSQL rejected this round trip: SQLSTATE 23503
+```
+
+</details>
 <!-- /dorm:wire -->
 
 > [!NOTE]
@@ -108,6 +270,7 @@ Constraints are the database's way of saying no. pgdorm turns each "no" into a s
 > In `reject_bad_writes`, swap `pg.delete(Room)` for `pg.update(Room).set(out_of_service=True)`. Does pgdorm treat a full-table `UPDATE` like a full-table `DELETE`?
 
 <!-- dorm:dives -->
+**Go deeper:** [`tests/quickstart/README.md`](../../tests/quickstart/README.md) (generated specs with the exact SQL, plans and snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
@@ -116,4 +279,9 @@ Constraints are the database's way of saying no. pgdorm turns each "no" into a s
 > *"FERRY DOCKED. Herd of forty walking up the hill. Twelve rooms still not in the system. 01:00 SHARP."*
 
 <!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Chapter 1 · First Check-In](01_hello_dorm.md) | [Chapter 3 · The 01:00 Herd →](03_bulk_insert_and_upsert.md) |
 <!-- /dorm:nav -->

@@ -108,16 +108,23 @@
   font-weight: 650;
 }
 
-/* Generated ERDs keep their own light canvas */
+/* Generated ERDs adapt cleanly in dark mode and scale responsively on mobile */
 .md-typeset a > img[src*="assets/erd/"] {
   display: block;
-  max-height: 34rem;
+  max-height: 36rem;
+  max-width: 100%;
   width: auto;
+  height: auto;
   margin: 1rem auto;
   padding: 0.8rem;
   border-radius: var(--dorm-radius-sm);
   border: 1px solid var(--dorm-line);
   background: #ffffff;
+}
+[data-md-color-scheme="slate"] .md-typeset a > img[src*="assets/erd/"] {
+  background: #141926;
+  border-color: var(--dorm-line);
+  filter: invert(0.91) hue-rotate(180deg) contrast(1.04);
 }
 
 /* Inlined, theme-aware diagrams */
@@ -185,5 +192,10 @@
   }
   .md-typeset .dorm-pager__link--next {
     grid-column: 1;
+  }
+  .md-typeset a > img[src*="assets/erd/"] {
+    max-height: none;
+    width: 100%;
+    padding: 0.4rem;
   }
 }

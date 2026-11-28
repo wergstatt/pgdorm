@@ -25,7 +25,10 @@ CAST: tuple[Character, ...] = (
         emoji="👩‍💻",
         role="Night-shift backend developer, two weeks out of university",
         represents="You, the reader",
-        voice="Curious, determined, asks the questions a beginner would. Learns fast, jokes under pressure.",
+        voice=(
+            "Curious, determined, asks the questions a beginner would. "
+            "Learns fast, jokes under pressure."
+        ),
     ),
     Character(
         key="jumbo",

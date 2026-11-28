@@ -1,0 +1,217 @@
+from pathlib import Path
+
+from docsgen import art, callouts, cli, comics, components, lint, regions, render, story, wire
+from docsgen.cast import CAST, NARRATOR, character
+
+
+def test_regions_parse_replace_strip_and_unclosed() -> None:
+    sample = (
+        "Intro\n"
+        '<!-- dorm:sql hello_dorm match="INSERT" -->\n'
+        "old sql\n"
+        "<!-- /dorm:sql -->\n"
+        "<!-- dorm:hero -->\n"
+        "old hero\n"
+        "<!-- /dorm:hero -->\n"
+        "<!-- dorm:comic scene=lobby -->\n"
+        "<!-- dorm:nav -->\n"
+    )
+    found = regions.find_regions(sample)
+    assert [r.kind for r in found] == ["sql", "hero"]
+    assert found[0].positional == ["hello_dorm"]
+    assert found[0].option("match") == "INSERT"
+    assert found[0].option("missing") is None
+
+    # `comic` is a marker (no closing tag); unclosed `nav` must be reported.
+    assert regions.unclosed_markers(sample) == ["<!-- dorm:nav -->"]
+
+    replaced = regions.replace_regions(
+        sample,
+        lambda r: f"NEW-{r.kind}",
+        only=frozenset({"sql"}),
+    )
+    assert "NEW-sql" in replaced
+    assert "old hero" in replaced
+
+    stripped = regions.strip_regions(sample, frozenset({"hero"}))
+    assert "old hero" not in stripped
+    assert "old sql" in stripped
+
+
+def test_comics_parse_validate_inline_md_and_html() -> None:
+    md = (
+        "<!-- dorm:comic scene=lobby -->\n"
+        "> *00:05. Lobby opens.*\n"
+        ">\n"
+        "> **🐘 Jumbo (happy):** Hello `pgdorm` **world** & *friends* <tag>!\n"
+        ">\n"
+        "> **👩‍💻 Maya (worried):** Hold on!\n"
+    )
+    found = comics.find_comics(md)
+    assert len(found) == 1
+    c = found[0]
+    assert c.scene == "lobby"
+    assert comics.problems(c) == []
+    assert c.lines[0].speaker == NARRATOR
+    assert c.lines[1].speaker == "Jumbo"
+    assert c.lines[1].expression == "happy"
+    assert c.lines[2].speaker == "Maya"
+    assert c.lines[2].expression == "worried"
+
+    html_out = comics.render_all(md, "../")
+    assert 'class="dorm-comic dorm-comic--n2"' in html_out
+    assert "<code>pgdorm</code>" in html_out
+    assert "<strong>world</strong>" in html_out
+    assert "<em>friends</em>" in html_out
+    assert "&lt;tag&gt;" in html_out
+    assert 'src="../assets/art/cast/jumbo-happy.svg"' in html_out
+
+    bad_md = (
+        "<!-- dorm:comic -->\n"
+        "> **📝 Management (happy):** Nope.\n"
+        ">\n"
+        "> **🦄 Unicorn (happy):** Who?\n"
+    )
+    bad_problems = comics.problems(comics.find_comics(bad_md)[0])
+    assert "comic without scene=" in bad_problems
+    assert any("has no expression" in p for p in bad_problems)
+    assert any("unknown comic speaker" in p for p in bad_problems)
+
+
+def test_callouts_classify_and_convert() -> None:
+    assert callouts.classify("TIP", "🦀 Ferris' basement: wire") == (
+        "ferris",
+        True,
+        "Ferris' basement: wire",
+    )
+    assert callouts.classify("WARNING", "🐼 The Panda's plan") == (
+        "panda",
+        False,
+        "The Panda's plan",
+    )
+    assert callouts.classify("IMPORTANT", "Plain title") == ("info", False, "Plain title")
+
+    md = (
+        "> [!TIP]\n"
+        "> **🦀 Ferris' basement: RTT**\n"
+        ">\n"
+        "> One `Sync` per flush.\n\n"
+        "> [!NOTE]\n"
+        "> Plain note body.\n"
+    )
+    converted = callouts.to_admonitions(md)
+    assert '??? ferris "Ferris\' basement: RTT"' in converted
+    assert "    One `Sync` per flush." in converted
+    assert "!!! note\n\n    Plain note body." in converted
+
+
+def test_wire_roundtrip_setup_split_and_book_render() -> None:
+    flushes = [
+        wire.Flush(rtts=1, statements=(wire.Stmt(sql='CREATE TABLE "t" ("t_id" BIGINT)'),)),
+        wire.Flush(
+            rtts=1,
+            statements=(
+                wire.Stmt(sql="BEGIN"),
+                wire.Stmt(sql='INSERT INTO "t" VALUES ($1)', affected=2),
+                wire.Stmt(sql='SELECT "t_id" FROM "t"', rows=1),
+                wire.Stmt(sql="COMMIT"),
+            ),
+        ),
+        wire.Flush(
+            rtts=1,
+            error="23505",
+            statements=(wire.Stmt(sql='INSERT INTO "t" VALUES ($1)'),),
+        ),
+    ]
+    text = wire.format_transcript("demo", flushes)
+    parsed = wire.parse_transcript(text)
+    assert parsed == flushes
+
+    setup, rest = wire.split_setup(parsed)
+    assert len(setup) == 1
+    assert len(rest) == 2
+    assert wire.find_statement(parsed, "SELECT") == 'SELECT "t_id" FROM "t"'
+    assert wire.find_statement(parsed, "DELETE") is None
+
+    book_sql, n_stmts, n_rtts = wire.render_book_sql("demo", parsed)
+    assert n_stmts == 5
+    assert n_rtts == 2
+    assert "schema setup (create_all): 1 statements omitted" in book_sql
+    assert "4 statements pipelined" in book_sql
+    assert "SQLSTATE 23505" in book_sql
+
+
+def test_components_helpers() -> None:
+    assert components.site_base("") == ""
+    assert components.site_base("story/01_hello_dorm/") == "../../"
+    assert components.strip_site_skip("A\n<!-- site:skip -->hide<!-- /site:skip -->\nB") == "A\nB"
+    assert (
+        components.fix_raw_img_paths('<img src="../assets/art/cast/maya-neutral.svg">', "../../")
+        == '<img src="../../assets/art/cast/maya-neutral.svg">'
+    )
+    rewritten = components.rewrite_repo_links(
+        "See [schema](../../examples/schema.py) and [ch2](02_patch_and_returning.md)",
+        "story/01_hello_dorm.md",
+        "https://gitlab.com/jawerg/pgdorm",
+    )
+    assert "https://gitlab.com/jawerg/pgdorm/-/blob/main/examples/schema.py" in rewritten
+    assert "(02_patch_and_returning.md)" in rewritten
+
+
+def test_story_registry_and_cast_invariants() -> None:
+    paths = [p.path for p in story.PAGES]
+    assert len(paths) == len(set(paths)), "Duplicate page paths in story.PAGES"
+    chs = story.chapters()
+    assert [c.chapter for c in chs] == list(range(1, 21))
+    assert story.chapter_for_example("hello_dorm") == chs[0]
+    prev_p, next_p = story.neighbours(chs[0])
+    assert prev_p is not None and prev_p.kind == "act"
+    assert next_p == chs[1]
+
+    assert character("Jumbo Kalahari") is not None
+    assert character("unknown_person") is None
+    avatars = art.avatar_files()
+    assert len(avatars) == sum(len(c.expressions) for c in CAST)
+    assert render.peanuts(3) == "🥜🥜🥜◌◌"
+
+
+def test_lint_catches_markdown_and_svg_defects(tmp_path: Path) -> None:
+    docs_root = tmp_path / "docs"
+    docs_root.mkdir()
+    bad_md = docs_root / "bad.md"
+    bad_text = (
+        "{{code: foo}}\n"
+        "<!-- dorm:unknown -->\nbody\n<!-- /dorm:unknown -->\n"
+        "<!-- dorm:hero -->\n"
+        "See 097_hello_dorm.py here.\n"
+        "![](missing.png)\n"
+        '<img src="missing.png">\n'
+        "[broken](nope.md)\n"
+    )
+    bad_md.write_text(bad_text, encoding="utf-8")
+
+    errors = lint.check_markdown(bad_md, bad_text)
+    assert any("legacy" in e for e in errors)
+    assert any("unclosed region marker" in e for e in errors)
+    assert any("unknown region kind" in e for e in errors)
+    assert any("hardcoded example filename" in e for e in errors)
+    assert any("image without alt text" in e for e in errors)
+    assert any("<img> without alt attribute" in e for e in errors)
+    assert any("broken link nope.md" in e for e in errors)
+
+    bad_svg = tmp_path / "sample.svg"
+    bad_svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        '<defs><clipPath id="wrong-id"/></defs>@import url(fonts.googleapis.com)</svg>',
+        encoding="utf-8",
+    )
+    svg_errors = lint.check_svg(bad_svg)
+    assert any("missing viewBox" in e for e in svg_errors)
+    assert any("fixed width/height" in e for e in svg_errors)
+    assert any('needs role="img"' in e for e in svg_errors)
+    assert any("must be prefixed" in e for e in svg_errors)
+    assert any("external font import" in e for e in svg_errors)
+
+
+def test_docsgen_cli_invalid_command() -> None:
+    assert cli.main(["bogus"]) == 2

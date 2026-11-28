@@ -4,10 +4,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from docsgen import callouts, comics, components  # noqa: E402
-from docsgen.cast import CAST  # noqa: E402
-from docsgen.render import stats  # noqa: E402
-from docsgen.story import ACTS, PAGES, chapters, page_by_path  # noqa: E402
+from docsgen import callouts, comics, components
+from docsgen.cast import CAST
+from docsgen.render import stats
+from docsgen.story import ACTS, PAGES, chapters, page_by_path
 
 
 def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> str:
@@ -36,7 +36,7 @@ def on_page_content(html: str, *, page: Any, config: Any, files: Any) -> str:
 
 
 def _site_url(doc_path: str) -> str:
-    """Directory-URL of a docs page, relative to the site root (`story/01_x.md` -> `story/01_x/`)."""
+    """Directory-URL of a docs page relative to site root (`story/01_x.md` -> `story/01_x/`)."""
     if doc_path == "index.md":
         return "./"
     if doc_path.endswith("/index.md"):

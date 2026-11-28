@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from docsgen import wire
 from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
 
@@ -117,6 +118,14 @@ async def test_example_sqllogictest(
     run_fn = getattr(mod, "run", None)
     assert callable(run_fn), f"{example_path.name} must define `async def run(pool: pg.Pool)`"
 
+    slug_match = _EXAMPLE_FILE_RE.match(example_path.name)
+    assert slug_match is not None
+    slug_name = slug_match.group(2)
+    # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so `online_migrations.sql`
+    # is deterministic regardless of whether `tests/migrations/` ran earlier in the same container.
+    if slug_name == "online_migrations":
+        await pgm.ensure_pgdorm_schema(pg_db)
+
     recorder = _WireRecorder()
     pg_db.set_telemetry(recorder)
     buf = io.StringIO()
@@ -132,10 +141,8 @@ async def test_example_sqllogictest(
 
     # Wire snapshots are canonical for PG 18 over a direct connection only: PG 19 capability
     # gates and PgBouncer's unnamed statements legitimately change the SQL that goes out.
-    slug = _EXAMPLE_FILE_RE.match(example_path.name)
-    assert slug is not None
-    transcript = wire.format_transcript(slug.group(2), recorder.flushes)
-    snapshot = wire.wire_path(slug.group(2))
+    transcript = wire.format_transcript(slug_name, recorder.flushes)
+    snapshot = wire.wire_path(slug_name)
     canonical_wire = pg_info.major_version == 18 and not pg_info.pgbouncer
 
     if bool(request.config.getoption("--update-examples")):

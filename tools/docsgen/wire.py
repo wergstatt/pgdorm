@@ -139,7 +139,9 @@ def render_book_sql(slug: str, flushes: list[Flush]) -> tuple[str, int, int]:
             remaining = sum(len(f.statements) for f in rest[i - 1 :])
             out.extend(("", f"-- … {remaining} more statements in examples/__wire__/{slug}.sql"))
             break
-        pipelined = f" · {len(fl.statements)} statements pipelined" if len(fl.statements) > 1 else ""
+        pipelined = (
+            f" · {len(fl.statements)} statements pipelined" if len(fl.statements) > 1 else ""
+        )
         out.extend(("", f"-- ── round trip {i}{pipelined} ──"))
         for st in fl.statements:
             out.append(st.sql.rstrip() + ";")

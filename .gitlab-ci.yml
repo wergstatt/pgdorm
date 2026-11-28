@@ -12,6 +12,7 @@ stages:
   - lint
   - test
   - bench
+  - deploy
 
 variables:
   CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
@@ -57,10 +58,14 @@ python-checks:
   stage: lint
   script:
     - export PATH="$HOME/.local/bin:$PATH"
+    - uv sync --no-install-project --group dev --group docs
     - uv run --no-sync maturin develop
-    - uv run --no-sync ruff check python tests benchmarks
-    - uv run --no-sync ruff format --check python tests benchmarks
-    - uv run --no-sync ty check python tests
+    - uv run --no-sync ruff check python tests examples tools benchmarks
+    - uv run --no-sync ruff format --check python tests examples tools benchmarks
+    - uv run --no-sync ty check python tests examples tools
+    - uv run --no-sync mypy python tests tools
+    - uv run --no-sync python examples/_tools.py check
+    - uv run --no-sync --group docs mkdocs build --strict
 
 .integration-base:
   extends: .rust-python-base
@@ -105,3 +110,25 @@ benchmarks:
     - export PATH="$HOME/.local/bin:$PATH"
     - uv run --no-sync maturin develop --release
     - uv run --no-sync python benchmarks/bench_pgdorm.py --rows 10000
+
+pages:
+  stage: deploy
+  image: python:3.14-slim-bookworm
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  cache:
+    key: "pgdorm-docs-${CI_COMMIT_REF_SLUG}"
+    paths:
+      - .uv-cache
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv sync --no-install-project --only-group docs
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv run --no-sync --only-group docs python tools/docsgen check
+    - uv run --no-sync --only-group docs mkdocs build --strict -d public
+  artifacts:
+    paths:
+      - public

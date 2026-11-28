@@ -1,0 +1,231 @@
+# Chapter 18 — The Booking Desk API
+
+<!-- dorm:hero -->
+**Act V · Chapter 18** · 🕛 Launch Day · 08:00 · ⏱ 6 min read · 🥜🥜◌◌◌
+
+`pg.Create[T]` · `pg.Patch[T]` · `pool.json()` · `pool.stats()` · `.tag()`
+
+▶ Run it yourself: [`examples/117_web_api_and_telemetry.py`](../../examples/117_web_api_and_telemetry.py)
+<!-- /dorm:hero -->
+
+<!-- dorm:comic scene=launch -->
+> *Launch Day, 08:00. The lobby doors open in one hour, and the web frontend needs `POST /guests`, `PATCH /guests/{id}`, and `GET /guests-raw`.*
+>
+> **🐼 Panda (smug):** Easy! Copy-paste every `Guest` column into `GuestCreate`, `GuestPatch`, and `GuestResponse` Pydantic classes! Then fetch every row as a Python object, convert it to a dict, and serialize it to JSON!
+>
+> **👩‍💻 Maya (smug):** Why write three copies of the same table when `pg.Create[Guest]` and `pg.Patch[Guest]` derive themselves — and PostgreSQL can serialize `/guests-raw` straight to JSON bytes?
+
+## The mission
+
+Glue code between an ORM and a web framework is where subtle drift hides: add a column to your table, forget to add it to `GuestPatch`, and the API silently ignores it. Maya wires FastAPI directly to `pgdorm` with zero boilerplate:
+
+1. derive validated `POST` and `PATCH` Pydantic payloads straight from `Guest` using `pg.Create[Guest]` and `pg.Patch[Guest]`,
+2. stream read-heavy JSON endpoints directly from PostgreSQL via `pool.json()` with zero Python object hydration,
+3. observe live query counts and open connections through `pool.stats()` and `.tag(...)`.
+
+> [!WARNING]
+> **🐼 The Panda's plan**
+>
+> Maintain parallel `GuestCreate`, `GuestUpdate`, and `GuestOut` models by hand, manually call `.model_dump(exclude_unset=True)`, and hydrate 5,000 `Guest` Python objects on `GET /guests` just to call `json.dumps(...)` on them one millisecond later.
+
+## 1. FastAPI endpoints with `Create[T]`, `Patch[T]` and `pool.json()`
+
+First, a tiny response shape for the `PATCH` route so we can inspect which fields were actually touched:
+
+<!-- dorm:code web_api_and_telemetry#PatchGuestOut -->
+```python title="examples/117_web_api_and_telemetry.py · PatchGuestOut"
+class PatchGuestOut(BaseModel):
+    full_name: str
+    phone: str | None
+    dirty_fields: list[str]
+```
+<!-- /dorm:code -->
+
+Now build the three routes — notice `Guest` itself is both the database table **and** the FastAPI response model:
+
+<!-- dorm:code web_api_and_telemetry#build_app -->
+```python title="examples/117_web_api_and_telemetry.py · build_app"
+def build_app(pool: pg.Pool) -> FastAPI:
+    app = FastAPI(title="The Elephant Dormitory Desk API")
+
+    @app.post("/guests")
+    async def create_guest(body: pg.Create[Guest]) -> Guest:
+        return await pool.one(
+            pg.insert(Guest).values(body).returning(Guest).tag("api.create_guest")
+        )
+
+    @app.patch("/guests/{guest_id}")
+    async def patch_guest(guest_id: int, body: pg.Patch[Guest]) -> PatchGuestOut:
+        updated = await pool.one(
+            pg.update(Guest)
+            .patch(body)
+            .where(Guest.guest_id == guest_id)
+            .returning(Guest)
+            .tag("api.patch_guest")
+        )
+        return PatchGuestOut(
+            full_name=updated.full_name,
+            phone=updated.phone,
+            dirty_fields=list(body.dirty_fields()),
+        )
+
+    @app.get("/guests-raw")
+    async def list_guests_raw() -> Response:
+        # Streams JSON bytes directly from PostgreSQL without Python object hydration.
+        payload = await pool.json(
+            pg.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
+        )
+        return Response(content=payload, media_type="application/json")
+
+    return app
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `body: pg.Create[Guest]` generates a Pydantic-validated input schema automatically, **excluding** server-generated columns (`guest_id`, `public_id`, `full_name`, `created_at`) while enforcing required fields and types.
+- `body: pg.Patch[Guest]` generates a partial-update schema that tracks `body.dirty_fields()` accurately. Passing it to `pg.update(Guest).patch(body)` emits SQL `SET` clauses **only** for the keys that actually arrived in the JSON request body (distinguishing omitted fields from explicit `null`!).
+- `await pool.json(pg.select(Guest)...)` asks PostgreSQL to aggregate and serialize the JSON array on the server (`coalesce(json_agg(...), '[]')`) and returns ready-to-send UTF-8 bytes directly to `Response(content=payload, media_type="application/json")`.
+
+## 2. Exercise the API and inspect `pool.stats()`
+
+Using `httpx.ASGITransport`, Maya exercises all three routes in-process and checks live pool telemetry:
+
+<!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
+```python title="examples/117_web_api_and_telemetry.py · exercise_desk_api" hl_lines="23 32 38"
+async def exercise_desk_api(pool: pg.Pool) -> None:
+    app = build_app(pool)
+    transport = httpx.ASGITransport(app=app)
+    before = pool.stats()
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://dorm") as client:
+        # 1. POST Create[Guest] -> validates JSON, skips identity/generated cols, returns Guest.
+        r_post = await client.post(
+            "/guests",
+            json={
+                "email": "Raja@Savanna.ORG",
+                "first_name": "Raja",
+                "last_name": "Ngorongoro",
+                "species": int(Species.SAVANNA),
+                "country": "TZ",
+            },
+        )
+        created = r_post.json()
+        print(
+            f"POST /guests -> {r_post.status_code} {created['full_name']} "
+            f"({created['email']}) badge={created['public_id']}"
+        )
+        # => POST /guests -> 200 Raja Ngorongoro (raja@savanna.org) badge=<UUIDv7>
+
+        # 2. PATCH Patch[Guest] -> tracks exact dirty fields; omitted cols stay UNSET.
+        r_patch = await client.patch(
+            f"/guests/{created['guest_id']}",
+            json={"phone": "+255 754 000 111"},
+        )
+        patched = r_patch.json()
+        print(f"PATCH /guests -> dirty={patched['dirty_fields']} phone={patched['phone']}")
+        # => PATCH /guests -> dirty=['phone'] phone=+255 754 000 111
+
+        # 3. GET /guests-raw -> zero-hydration JSON bytes straight from PG 18.
+        r_raw = await client.get("/guests-raw")
+        raw_rows = r_raw.json()
+        print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")
+        # => GET /guests-raw -> 200 (1 guest in wire JSON)
+
+    after = pool.stats()
+    delta_q = after.queries_executed - before.queries_executed
+    print(f"pool telemetry: +{delta_q} queries executed, open_conns={after.connections_open}")
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL 18 `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge.
+- `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, leaving every other column untouched.
+- `GET /guests-raw` returned valid JSON straight from PostgreSQL without constructing a single Python `Guest` object.
+- `pool.stats()` confirmed `+3 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
+
+> [!TIP]
+> **🦀 Ferris' basement: zero-hydration JSON vs typed models**
+>
+> Use `pool.all(...)` / `pool.one(...)` whenever your Python code needs to inspect fields, run business logic, or branch on types. Use `pool.json(...)` on read-only passthrough endpoints (like search listings or dashboards) where Python was only going to serialize the rows straight back to JSON anyway — skipping object allocation and Pydantic serialization slashes CPU time and memory pressure.
+
+## What PostgreSQL actually received
+
+<!-- dorm:wire web_api_and_telemetry -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 3 statements in 3 round trips (captured live on PostgreSQL 18)</summary>
+
+```sql
+-- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/web_api_and_telemetry.sql
+
+-- ── round trip 1 ──
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at"
+/* op:api.create_guest */;
+-- → 1 row
+
+-- ── round trip 2 ──
+UPDATE "guest"
+SET "phone" = $1
+WHERE "guest_id" = $2
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at"
+/* op:api.patch_guest */;
+-- → 1 row
+
+-- ── round trip 3 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+ORDER BY "guest_id" ASC
+/* op:api.list_guests_raw */;
+-- → 1 row
+```
+
+</details>
+<!-- /dorm:wire -->
+
+> [!NOTE]
+> **📋 Shift report**
+>
+> - [x] Derived FastAPI request schemas automatically with `pg.Create[T]` and `pg.Patch[T]`
+> - [x] Applied dirty-only updates safely with `pg.update(T).patch(body)`
+> - [x] Streamed JSON bytes straight from PostgreSQL with `pool.json()`
+> - [x] Monitored query counts and open connections with `pool.stats()` and `.tag()`
+
+> [!TIP]
+> **🧪 Try it yourself**
+>
+> Send a second `PATCH` in `exercise_desk_api` with `json={"phone": None}` and inspect `dirty_fields` and the updated row. Notice `pg.Patch[Guest]` distinguishes an explicit `null` from an omitted key cleanly!
+
+<!-- dorm:dives -->
+**Go deeper:** [`tests/web/README.md`](../../tests/web/README.md) · [`tests/telemetry/README.md`](../../tests/telemetry/README.md) (generated specs with the exact SQL, plans and snapshots)
+<!-- /dorm:dives -->
+
+> [!NOTE]
+> **📝 Sticky note from Management**
+>
+> *"NOON RUSH! We need to add `rfid_tag` (unique) and `tusk_span_cm` (positive check constraint) to `dorm_badge` RIGHT NOW — while the lobby is full. Do NOT lock out check-ins!"*
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Act V · Going Live](act5/index.md) | [Chapter 19 · Renovating While Open →](19_online_migrations.md) |
+<!-- /dorm:nav -->

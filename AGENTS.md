@@ -35,6 +35,15 @@
   - Every test gets its own `t_<hex>` schema (so real `COMMIT`, `SAVEPOINT`, and pools work cleanly). Under `pytest -n 4`, workers coordinate via `FileLock` to share **one** PostgreSQL container.
   - Never mutate global cluster state inside individual tests (no `pg_stat_statements_reset()`, no per-test `CREATE ROLE`; put shared roles/extensions in `tests/conftest.py` bootstrap).
 
+## Documentation & The Elephant Dormitory (`docs/`, `tools/docsgen/`, `examples/`)
+- **Single source of truth (`tools/docsgen/story.py`)**: One chapter/page registry drives `mkdocs.yml` nav, prev/next links, `examples/README.md`, Story Map tables, and the landing page.
+- **GitLab-native & MkDocs-upgraded Markdown**: Never use legacy `{{code:...}}` directives. Embed runnable code, schema models, ERDs, hero metadata, wire SQL transcripts, and nav via invisible `<!-- dorm:... -->` / `<!-- /dorm:... -->` regions synced straight into `.md` files (`uv run --no-sync python tools/docsgen sync`). Comics use `<!-- dorm:comic scene=<name> -->` + blockquotes; callouts use GitHub/GitLab alert syntax (`> [!TIP]`, `> [!WARNING]`) with cast emojis.
+- **Live PostgreSQL 18 verification**: `tests/test_examples.py` executes every `examples/<NNN>_<slug>.py` script against PG 18, diffs `# =>` comments against stdout, and snapshots every wire SQL flush into `examples/__wire__/<slug>.sql` (`--update-examples` to refresh).
+- **Keeping docs in sync**:
+  - `uv run --no-sync python examples/_tools.py sync-names` updates `<NNN>_` LOC prefixes and runs `docsgen sync`.
+  - `uv run --no-sync python examples/_tools.py gen-erds` regenerates pure-Rust SVGs in `docs/assets/erd/`.
+  - `uv run --no-sync python tools/docsgen check` and `uv run --no-sync --group docs mkdocs build --strict` must pass with zero warnings.
+
 ## Toolchain & VCS (`jj`)
 - **Stacked Conventional Commits** in `jj`; keep `main` bookmark aligned with the latest clean commit.
 - Local Rust toolchain is installed via Homebrew at `/opt/homebrew/opt/rustup/bin` (ensure it precedes `~/.cargo/bin` in `PATH`).
