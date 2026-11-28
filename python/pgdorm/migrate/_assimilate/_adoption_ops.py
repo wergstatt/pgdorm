@@ -1,0 +1,242 @@
+from dataclasses import replace
+
+from pgdorm.migrate._assimilate._adoption_models import AdoptionMap, TableMapping
+from pgdorm.migrate._catalog import (
+    AdoptionTargetError,
+    SchemaSnapshot,
+    TableSnapshot,
+    clamp_pg_ident,
+)
+from pgdorm.migrate._plan import (
+    AddForeignKey,
+    AddUnique,
+    DropConstraint,
+    MigrationOp,
+    RenameColumn,
+    RenameTable,
+    apply_ops,
+    diff_snapshots,
+    order_ops_by_dependencies,
+)
+
+
+def _validate_column_mapping(
+    src: str, tm: TableMapping, live: SchemaSnapshot, desired: SchemaSnapshot
+) -> None:
+    live_cols = live.tables[src].column_map()
+    des_cols = desired.tables[tm.target].column_map()
+    seen_col_targets: dict[str, str] = {}
+    for old_c, new_c in sorted(tm.columns.items()):
+        if old_c not in live_cols:
+            raise AdoptionTargetError(
+                f"AdoptionMap source column {src}.{old_c} does not exist in live schema."
+            )
+        if new_c not in des_cols:
+            raise AdoptionTargetError(
+                f"AdoptionMap maps {src}.{old_c} -> {tm.target}.{new_c}, "
+                "which is not in desired model."
+            )
+        if new_c in seen_col_targets:
+            raise AdoptionTargetError(
+                f"AdoptionMap column collision on {src!r}: {seen_col_targets[new_c]!r} "
+                f"and {old_c!r} both map to {new_c!r}."
+            )
+        seen_col_targets[new_c] = old_c
+
+
+def _validate_unmapped_tables(
+    live: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    adoption: AdoptionMap,
+    seen_targets: dict[str, str],
+    *,
+    allow_unmapped_drops: bool,
+) -> None:
+    classified = set(adoption.tables) | adoption.ignore_tables | adoption.drop_tables
+    for live_t in sorted(live.tables):
+        if live_t in classified:
+            continue
+        if live_t in seen_targets:
+            raise AdoptionTargetError(
+                f"Unmapped live table {live_t!r} collides with mapped target of "
+                f"{seen_targets[live_t]!r}."
+            )
+        if live_t not in desired.tables and not allow_unmapped_drops:
+            raise AdoptionTargetError(
+                f"Live table {live_t!r} is missing from desired models and not listed in "
+                "AdoptionMap.ignore_tables or drop_tables (implicit drops are blocked)."
+            )
+
+
+def validate_adoption_map(
+    live: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    adoption: AdoptionMap,
+    *,
+    allow_unmapped_drops: bool = False,
+) -> None:
+    """Strictly verify bijection, live existence, and zero-implicit-drop invariants."""
+    overlap = (
+        (set(adoption.tables) & adoption.ignore_tables)
+        | (set(adoption.tables) & adoption.drop_tables)
+        | (adoption.ignore_tables & adoption.drop_tables)
+    )
+    if overlap:
+        raise AdoptionTargetError(
+            f"AdoptionMap classifies table(s) in multiple sets: {sorted(overlap)}"
+        )
+    for src in sorted(adoption.tables):
+        if src not in live.tables:
+            raise AdoptionTargetError(
+                f"AdoptionMap source table {src!r} does not exist in live schema {live.schema!r}."
+            )
+    for dt in sorted(adoption.drop_tables):
+        if dt not in live.tables:
+            raise AdoptionTargetError(
+                f"AdoptionMap drop_table {dt!r} does not exist in live schema {live.schema!r}."
+            )
+
+    seen_targets: dict[str, str] = {}
+    for src, tm in sorted(adoption.tables.items()):
+        if tm.target in seen_targets:
+            raise AdoptionTargetError(
+                f"AdoptionMap target collision: {seen_targets[tm.target]!r} and {src!r} "
+                f"both map to {tm.target!r}."
+            )
+        seen_targets[tm.target] = src
+        if tm.target not in desired.tables:
+            raise AdoptionTargetError(
+                f"AdoptionMap maps {src!r} -> {tm.target!r}, which is not in desired models."
+            )
+        _validate_column_mapping(src, tm, live, desired)
+
+    _validate_unmapped_tables(
+        live, desired, adoption, seen_targets, allow_unmapped_drops=allow_unmapped_drops
+    )
+
+
+def _sequence_renames(pairs: dict[str, str]) -> list[tuple[str, str]]:
+    """Order rename pairs `(old -> new)` deterministically, breaking cycles via temp names."""
+    pending = {k: v for k, v in pairs.items() if k != v}
+    steps: list[tuple[str, str]] = []
+    swap_idx = 0
+    while pending:
+        sources = set(pending)
+        free = sorted(old for old, new in pending.items() if new not in sources)
+        if free:
+            for old in free:
+                steps.append((old, pending.pop(old)))
+            continue
+        old = min(pending)
+        new = pending.pop(old)
+        tmp = clamp_pg_ident(f"_pgdorm_swap_{swap_idx}_{old}")
+        swap_idx += 1
+        steps.append((old, tmp))
+        pending[tmp] = new
+    return steps
+
+
+def _build_rename_ops(adoption: AdoptionMap) -> list[MigrationOp]:
+    rename_ops: list[MigrationOp] = []
+    table_renames = {src: tm.target for src, tm in adoption.tables.items() if tm.target != src}
+    for old_t, new_t in _sequence_renames(table_renames):
+        rename_ops.append(RenameTable(old_name=old_t, new_name=new_t))
+    for _src, tm in sorted(adoption.tables.items()):
+        col_renames = {old: new for old, new in tm.columns.items() if old != new}
+        for old_c, new_c in _sequence_renames(col_renames):
+            rename_ops.append(RenameColumn(table=tm.target, old_name=old_c, new_name=new_c))
+    return rename_ops
+
+
+def _collect_demoted_pk_targets(
+    adoption: AdoptionMap,
+    proj_tables: dict[str, TableSnapshot],
+    desired: SchemaSnapshot,
+) -> dict[str, tuple[str, ...]]:
+    demoted: dict[str, tuple[str, ...]] = {}
+    for src, tm in sorted(adoption.tables.items()):
+        if tm.pk_strategy != "add_surrogate":
+            continue
+        cur_t = proj_tables[tm.target]
+        cur_pk_cols = cur_t.pk_columns()
+        if cur_pk_cols and cur_pk_cols != desired.tables[tm.target].pk_columns():
+            pk_name = cur_t.primary_key_name or clamp_pg_ident(f"{src}_pkey")
+            demoted[tm.target] = cur_pk_cols
+            proj_tables[tm.target] = replace(cur_t, primary_key_name=pk_name)
+    return demoted
+
+
+def _rebind_demoted_pk_fks(
+    proj_tables: dict[str, TableSnapshot],
+    demoted_pk_targets: dict[str, tuple[str, ...]],
+    schema: str,
+) -> tuple[list[MigrationOp], list[AddForeignKey], set[tuple[str, tuple[str, ...]]]]:
+    drops: list[MigrationOp] = []
+    adds: list[AddForeignKey] = []
+    tx_uq_targets: set[tuple[str, tuple[str, ...]]] = set()
+    if not demoted_pk_targets:
+        return drops, adds, tx_uq_targets
+    for child_name, child_tbl in sorted(proj_tables.items()):
+        remaining_fks = []
+        for fk in child_tbl.foreign_keys:
+            ref_schema = fk.ref_schema or schema
+            demoted_cols = demoted_pk_targets.get(fk.ref_table) if ref_schema == schema else None
+            if demoted_cols is not None and set(fk.ref_columns) == set(demoted_cols):
+                drops.append(DropConstraint(table=child_name, name=fk.name, constraint_kind="fk"))
+                adds.append(AddForeignKey(table=child_name, fk=fk))
+                tx_uq_targets.add((fk.ref_table, demoted_cols))
+            else:
+                remaining_fks.append(fk)
+        if len(remaining_fks) != len(child_tbl.foreign_keys):
+            proj_tables[child_name] = replace(child_tbl, foreign_keys=tuple(remaining_fks))
+    return drops, adds, tx_uq_targets
+
+
+def build_adoption_ops(
+    live: SchemaSnapshot,
+    desired: SchemaSnapshot,
+    adoption: AdoptionMap,
+    *,
+    canonical_desired: SchemaSnapshot | None = None,
+    allow_unmapped_drops: bool = False,
+) -> tuple[MigrationOp, ...]:
+    """Validate `adoption`, emit cycle-safe renames + PK assimilation, and diff remaining gaps."""
+    validate_adoption_map(live, desired, adoption, allow_unmapped_drops=allow_unmapped_drops)
+    live_managed = SchemaSnapshot(
+        schema=live.schema,
+        tables={k: v for k, v in live.tables.items() if k not in adoption.ignore_tables},
+    )
+    rename_ops = _build_rename_ops(adoption)
+    projected = apply_ops(live_managed, rename_ops)
+
+    proj_tables = dict(projected.tables)
+    demoted = _collect_demoted_pk_targets(adoption, proj_tables, desired)
+    fk_drops, fk_adds, tx_uq_targets = _rebind_demoted_pk_fks(proj_tables, demoted, desired.schema)
+
+    raw_diff = diff_snapshots(
+        SchemaSnapshot(schema=projected.schema, tables=proj_tables),
+        desired,
+        canonical_desired=canonical_desired,
+    )
+    diff_ops: list[MigrationOp] = [
+        replace(op, transactional_only=True)
+        if isinstance(op, AddUnique) and (op.table, op.unique.columns) in tx_uq_targets
+        else op
+        for op in raw_diff
+    ]
+    diff_add_fk_keys = {
+        (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns)
+        for op in diff_ops
+        if isinstance(op, AddForeignKey)
+    }
+    extra_adds: list[MigrationOp] = [
+        op
+        for op in fk_adds
+        if (op.table, op.fk.columns, op.fk.ref_table, op.fk.ref_columns) not in diff_add_fk_keys
+    ]
+    post_rename = order_ops_by_dependencies(
+        [*fk_drops, *diff_ops, *extra_adds],
+        schema=desired.schema,
+        current=projected,
+    )
+    return tuple([*rename_ops, *post_rename])
