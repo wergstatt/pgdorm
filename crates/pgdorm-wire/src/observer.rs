@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 
+use crate::error::WireError;
+
 /// Single executed SQL statement within a wire flush wave.
 #[derive(Debug, Clone)]
 pub struct ExecutedStmt {
@@ -112,6 +114,16 @@ pub struct FlushHooks {
     pub pool_wait_us: u64,
 }
 
+/// Metrics for a completed single-Sync wire flush passed to `FlushHooks::emit_result`.
+pub struct FlushSummary<'a> {
+    pub stmt_count: u64,
+    pub hits: u64,
+    pub bytes_sent: usize,
+    pub bytes_recv: usize,
+    pub wall_us: u64,
+    pub err: Option<&'a WireError>,
+}
+
 impl FlushHooks {
     pub fn wants_event(&self) -> bool {
         self.trace.is_some() || self.telemetry.is_some()
@@ -123,6 +135,42 @@ impl FlushHooks {
         }
         if let Some(trace) = &self.trace {
             trace.record(event);
+        }
+    }
+
+    pub fn emit_result(
+        &self,
+        summary: FlushSummary<'_>,
+        build_stmts: impl FnOnce() -> Vec<ExecutedStmt>,
+    ) {
+        let misses = summary.stmt_count.saturating_sub(summary.hits);
+        if let Some(counters) = &self.counters {
+            counters.record_flush(
+                summary.stmt_count,
+                summary.hits,
+                misses,
+                summary.err.is_some(),
+            );
+        }
+        if self.wants_event() {
+            let (error_sqlstate, error_message) = match summary.err {
+                Some(WireError::Postgres(pg)) => {
+                    (Some(pg.sqlstate.clone()), Some(pg.message.clone()))
+                }
+                Some(other) => (None, Some(other.to_string())),
+                None => (None, None),
+            };
+            self.emit(WireFlushEvent {
+                wave_index: 0,
+                statements: build_stmts(),
+                sync_count: 1,
+                bytes_sent: summary.bytes_sent,
+                bytes_recv: summary.bytes_recv,
+                wall_us: summary.wall_us,
+                pool_wait_us: self.pool_wait_us,
+                error_sqlstate,
+                error_message,
+            });
         }
     }
 }

@@ -669,4 +669,4 @@ mod tests {
     }
 }
 
-mod pipeline;
+pub(crate) mod pipeline;
