@@ -1,0 +1,144 @@
+# Savepoints, advisory locks, serializable retries, FOR UPDATE SKIP LOCKED, and LISTEN/NOTIFY.
+
+import asyncio
+import uuid
+
+import pgdorm as pg
+from _seed import seed_lisbon_dorm
+from schema import ACT2_TABLES, DATABASE_URL, CleaningTask, Guest, Room, Task
+
+SCHEMA = "ex_transactions_locks_queue"
+
+
+async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
+    # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
+    # and recover from a nested error using a PostgreSQL SAVEPOINT.
+    async with pool.transaction() as tx:
+        await tx.advisory_xact_lock(f"guest:{guest.guest_id}:loyalty")
+        await tx.execute(
+            pg.update(Guest)
+            .set(peanut_points=Guest.peanut_points + 200)
+            .where(Guest.guest_id == guest.guest_id)
+        )
+        try:
+            async with tx.savepoint():
+                await tx.execute(
+                    pg.update(Guest)
+                    .set(peanut_points=Guest.peanut_points + 9_999)
+                    .where(Guest.guest_id == guest.guest_id)
+                )
+                raise ValueError("bonus voucher expired")
+        except ValueError:
+            pass
+
+    refreshed = await pool.one(pg.select(Guest).where(Guest.guest_id == guest.guest_id))
+    print(f"after savepoint rollback: {refreshed.first_name} has {refreshed.peanut_points} pts")
+    # => after savepoint rollback: Jumbo has 200 pts
+
+    # retry_transaction transparently retries serialization failures (40001) and deadlocks (40P01).
+    async def award_bonus(tx: pg.Transaction) -> int:
+        updated = await tx.one(
+            pg.update(Guest)
+            .set(peanut_points=Guest.peanut_points + 50)
+            .where(Guest.guest_id == guest.guest_id)
+            .returning(Guest.peanut_points)
+        )
+        return updated[0]
+
+    total_pts = await pool.retry_transaction(award_bonus, isolation="serializable")
+    print(f"after serializable retry_transaction: {total_pts} pts")
+    # => after serializable retry_transaction: 250 pts
+
+
+async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
+    # FOR UPDATE SKIP LOCKED lets multiple housekeepers grab distinct tasks with zero blocking.
+    nxt = await tx.one_or_none(
+        pg.select(Task)
+        .where(Task.claimed_by.is_null() & Task.done.is_false())
+        .order_by(Task.task_id.asc())
+        .limit(1)
+        .for_update(skip_locked=True)
+    )
+    if nxt is None:
+        return None
+    return await tx.one(
+        pg.update(Task).set(claimed_by=keeper).where(Task.task_id == nxt.task_id).returning(Task)
+    )
+
+
+async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
+    channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
+
+    async with pool.listen(channel) as listener:
+        # Enqueue two cleaning tasks and notify listeners atomically on COMMIT.
+        async with pool.transaction() as tx:
+            t1 = await tx.one(
+                pg.insert(CleaningTask)
+                .values(
+                    CleaningTask(
+                        room_id=rooms[0].room_id,
+                        summary="Sweep peanut shells in 101",
+                        peanut_refill_kg=3,
+                    )
+                )
+                .returning(CleaningTask)
+            )
+            t2 = await tx.one(
+                pg.insert(CleaningTask)
+                .values(
+                    CleaningTask(
+                        room_id=rooms[3].room_id,
+                        summary="Refill mud tub in 104",
+                        extra_towels=6,
+                    )
+                )
+                .returning(CleaningTask)
+            )
+            await tx.notify(channel, f"queued:{t1.task_id},{t2.task_id}")
+
+        # Rolled-back transactions never deliver their NOTIFY payload.
+        try:
+            async with pool.transaction() as aborted:
+                await aborted.notify(channel, "ghost:never-sent")
+                raise RuntimeError("cancelled")
+        except RuntimeError:
+            pass
+
+        note = await listener.recv(timeout=2.0)
+        assert note is not None
+        print(f"listener received committed alert: {note.payload}")
+        # => listener received committed alert: queued:1,2
+
+    # Two keepers hold open transactions simultaneously: keeper B skips keeper A's locked row.
+    async with pool.transaction() as tx_a, pool.transaction() as tx_b:
+        claimed_a = await claim_next_task(tx_a, "maya")
+        claimed_b = await claim_next_task(tx_b, "bruno")
+        claimed_c = await claim_next_task(tx_b, "sofia")
+        assert claimed_a is not None and claimed_b is not None
+        print(f"maya claimed: {claimed_a.summary}")
+        # => maya claimed: Sweep peanut shells in 101
+        print(f"bruno skipped locked row and claimed: {claimed_b.summary}")
+        # => bruno skipped locked row and claimed: Refill mud tub in 104
+        print(f"sofia saw remaining unclaimed task: {claimed_c}")
+        # => sofia saw remaining unclaimed task: None
+
+
+async def run(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT2_TABLES)
+    _, rooms, guests = await seed_lisbon_dorm(pool)
+    await savepoints_and_advisory_lock(pool, guests[0])
+    await housekeeping_queue_and_notify(pool, rooms)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

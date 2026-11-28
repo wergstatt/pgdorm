@@ -28,9 +28,29 @@ CHAPTER_INDEX: dict[str, tuple[str, str]] = {
         "Act I · Ch. 4 — Species, UUIDv7, Virtual Columns & JSONB",
         "../docs/story/04_column_types_and_ddl.md",
     ),
+    "joins_and_folios": (
+        "Act II · Ch. 5 — Herd Bookings, Links & 2-RTT Folios",
+        "../docs/story/05_joins_and_folios.md",
+    ),
+    "temporal_bookings": (
+        "Act II · Ch. 6 — No Double Bookings (WITHOUT OVERLAPS)",
+        "../docs/story/06_temporal_bookings.md",
+    ),
+    "inheritance_payments_tasks": (
+        "Act II · Ch. 7 — Payments (STI) & Staff Tasks (CTI)",
+        "../docs/story/07_inheritance_payments_tasks.md",
+    ),
+    "transactions_locks_queue": (
+        "Act II · Ch. 8 — Savepoints, SKIP LOCKED & LISTEN/NOTIFY",
+        "../docs/story/08_transactions_locks_queue.md",
+    ),
     "arrow_polars_analytics": (
-        "Act IV · Ch. 16 — Trunk-Keycard Streams with Arrow & Polars",
+        "Act IV · Ch. 16 — Polar Bears Meet the Elephants (Polars)",
         "../docs/story/16_arrow_polars_analytics.md",
+    ),
+    "arrow_duckdb_lakehouse": (
+        "Act IV · Ch. 17 — When Ducks & Polar Bears Audit the Dorm",
+        "../docs/story/17_arrow_duckdb_lakehouse.md",
     ),
 }
 
@@ -184,6 +204,7 @@ def gen_erds() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     targets = {
         "schema_act1.svg": dorm_schema.ACT1_TABLES,
+        "schema_act2.svg": dorm_schema.ACT2_TABLES,
         "schema_act4.svg": dorm_schema.ACT4_TABLES,
         "schema_full.svg": dorm_schema.ALL_TABLES,
     }

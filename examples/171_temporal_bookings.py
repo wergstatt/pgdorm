@@ -1,0 +1,171 @@
+# PG 18 WITHOUT OVERLAPS temporal keys preventing double bookings and overlapping seasonal rates.
+
+import asyncio
+from datetime import date
+from decimal import Decimal
+
+import pgdorm as pg
+from _seed import seed_lisbon_dorm
+from schema import (
+    ACT2_TABLES,
+    DATABASE_URL,
+    Booking,
+    Dormitory,
+    Guest,
+    Rate,
+    Room,
+    RoomAssignment,
+    RoomCategory,
+)
+
+SCHEMA = "ex_temporal_bookings"
+
+
+async def guard_room_assignments(
+    pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
+) -> None:
+    jumbo, pip, manny = guests
+    # Half-open [check_in, check_out) date ranges let back-to-back guests share a turnover day.
+    july_10_to_13 = pg.Range(lower=date(2026, 7, 10), upper=date(2026, 7, 13))
+    july_13_to_16 = pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16))
+    july_12_to_14 = pg.Range(lower=date(2026, 7, 12), upper=date(2026, 7, 14))
+
+    b1, b2, b3 = await pool.all(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=jumbo.guest_id,
+                    stay=july_10_to_13,
+                    reference_code="TMP-001",
+                ),
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=pip.guest_id,
+                    stay=july_13_to_16,
+                    reference_code="TMP-002",
+                ),
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=manny.guest_id,
+                    stay=july_12_to_14,
+                    reference_code="TMP-003",
+                ),
+            ],
+        ).returning(Booking)
+    )
+
+    await pool.execute(
+        pg.insert(RoomAssignment).values(
+            RoomAssignment(room_id=penthouse.room_id, stay=july_10_to_13, booking_id=b1.booking_id)
+        )
+    )
+    # Adjacent stay starting on July 13 succeeds because [10, 13) and [13, 16) do not overlap.
+    await pool.execute(
+        pg.insert(RoomAssignment).values(
+            RoomAssignment(room_id=penthouse.room_id, stay=july_13_to_16, booking_id=b2.booking_id)
+        )
+    )
+    print(f"room {penthouse.number} booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)")
+    # => room 304 booked back-to-back: [Jul 10, Jul 13) and [Jul 13, Jul 16)
+
+    # Manny tries to book [Jul 12, Jul 14) on the same room — rejected by PG 18 WITHOUT OVERLAPS.
+    try:
+        await pool.execute(
+            pg.insert(RoomAssignment).values(
+                RoomAssignment(
+                    room_id=penthouse.room_id,
+                    stay=july_12_to_14,
+                    booking_id=b3.booking_id,
+                )
+            )
+        )
+    except pg.ExclusionViolationError as err:
+        print(f"double booking blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
+        # => double booking blocked: sqlstate=23P01 constraint=room_assignment_pkey
+
+    # Overlap search (`&&`) hits the GiST temporal PK index directly.
+    conflicts_q = (
+        pg.select(RoomAssignment)
+        .join(Booking, require_using=True)
+        .columns(Booking.reference_code, RoomAssignment.stay)
+        .where(
+            (RoomAssignment.room_id == penthouse.room_id)
+            & RoomAssignment.stay.overlaps(july_12_to_14)
+        )
+        .order_by(Booking.reference_code.asc())
+    )
+    conflicts = await pool.all(conflicts_q)
+    print("conflicting bookings:", [ref for ref, _ in conflicts])
+    # => conflicting bookings: ['TMP-001', 'TMP-002']
+
+    plan = await pool.explain(conflicts_q, disable_seqscan=True)
+    plan.assert_uses_index("room_assignment_pkey")
+    print(f"overlap query used temporal PK index: {'room_assignment_pkey' in plan.summary()}")
+    # => overlap query used temporal PK index: True
+
+
+async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
+    summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
+    autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))
+    overlapping_august = pg.Range(lower=date(2026, 8, 15), upper=date(2026, 9, 15))
+
+    await pool.execute(
+        pg.insert_many(
+            Rate,
+            [
+                Rate(
+                    dormitory_id=dorm.dormitory_id,
+                    category=RoomCategory.PENTHOUSE,
+                    valid_during=summer,
+                    nightly_price=Decimal("240.00"),
+                ),
+                Rate(
+                    dormitory_id=dorm.dormitory_id,
+                    category=RoomCategory.PENTHOUSE,
+                    valid_during=autumn,
+                    nightly_price=Decimal("180.00"),
+                ),
+            ],
+        )
+    )
+    print("published non-overlapping Summer (240.00) and Autumn (180.00) rates")
+    # => published non-overlapping Summer (240.00) and Autumn (180.00) rates
+
+    try:
+        await pool.execute(
+            pg.insert(Rate).values(
+                Rate(
+                    dormitory_id=dorm.dormitory_id,
+                    category=RoomCategory.PENTHOUSE,
+                    valid_during=overlapping_august,
+                    nightly_price=Decimal("299.00"),
+                )
+            )
+        )
+    except pg.ExclusionViolationError as err:
+        print(f"overlapping seasonal rate blocked: {err.sqlstate}")
+        # => overlapping seasonal rate blocked: 23P01
+
+
+async def run(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT2_TABLES)
+    dorm, rooms, guests = await seed_lisbon_dorm(pool)
+    penthouse = next(r for r in rooms if r.number == "304")
+    await guard_room_assignments(pool, dorm, penthouse, guests)
+    await guard_seasonal_rates(pool, dorm)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

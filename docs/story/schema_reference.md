@@ -13,7 +13,7 @@ Generated directly from `examples/schema.py` via `pg.to_svg_erd(*ALL_TABLES)`:
 | Act | Theme | Core `pgdorm` Features | Status |
 | :--- | :--- | :--- | :---: |
 | **Act I** | First Night Shift | CRUD, `UNSET` PATCH, `RETURNING OLD/NEW`, `UNNEST` bulk insert, `= ANY($1)`, `ON CONFLICT`, `TypeTable`, `TypeDecorator`, UUIDv7, virtual columns, `Jsonb[T]`, partial indexes | **Live** |
-| **Act II** | Full House Chaos | Auto `JOIN ... USING`, `JoinLintError`, `Select.split`, PG 18 `WITHOUT OVERLAPS` temporal keys, STI (`Payment`) & CTI (`Task`), `SKIP LOCKED` + `LISTEN/NOTIFY` | Planned |
+| **Act II** | Full House Chaos | Auto `JOIN ... USING`, `JoinLintError`, `split_load`, PG 18 `WITHOUT OVERLAPS` temporal keys, STI (`Payment`) & CTI (`Task`), savepoints, `SKIP LOCKED` + `LISTEN/NOTIFY` | **Live** |
 | **Act III** | Scaling the Desk | Keyset pagination (`tuple_`), 1-RTT `pipeline()`, `pg.prepare()` (E7), `pool.stream()` (E6), `ReadPool`, `ROLLUP`/windows, `recursive_cte` | Planned |
-| **Act IV** | Herd Scale & Data | `pg_temp` staging + `MERGE`, multi-dorm RLS (`local_settings`, PgBouncer-safe), range partitioning, **Arrow & Polars** | **Ch. 16 Live** |
+| **Act IV** | Herd Scale & Data | `pg_temp` staging + `MERGE`, multi-dorm RLS (`local_settings`, PgBouncer-safe), range partitioning, **Arrow + Polars + DuckDB** | **Ch. 16–17 Live** |
 | **Act V** | Production Ops | FastAPI `Create[T]`/`Patch[T]` + `pool.json()`, OTel telemetry, online migrations + hazard analysis, app testing harness | Planned |
