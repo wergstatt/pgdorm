@@ -47,11 +47,17 @@ rust-checks:
       - .cargo/git
       - target
   before_script:
-    - rustup component add rustfmt clippy
+    - rustup component add rustfmt clippy llvm-tools-preview
+    - cargo install cargo-llvm-cov --locked || true
   script:
     - cargo fmt --all -- --check
     - cargo clippy --workspace --all-targets -- -D warnings
-    - cargo test --workspace --exclude pgdorm-py
+    - cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 55 --cobertura --output-path rust-coverage.xml
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: rust-coverage.xml
 
 python-checks:
   extends: .rust-python-base
@@ -62,8 +68,9 @@ python-checks:
     - uv run --no-sync maturin develop
     - uv run --no-sync ruff check python tests examples tools benchmarks
     - uv run --no-sync ruff format --check python tests examples tools benchmarks
-    - uv run --no-sync ty check python tests examples tools
+    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools
     - uv run --no-sync mypy python tests tools
+    - uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync --group docs mkdocs build --strict
 
@@ -79,7 +86,7 @@ integration-pg18:
   script:
     - export PATH="$HOME/.local/bin:$PATH"
     - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=18 --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100 --cov-report=term-missing --cov-report=xml:coverage.xml -v
+    - uv run --no-sync pytest -n 4 --pg=18 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100 --cov-report=term-missing --cov-report=xml:coverage.xml -v
   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
     reports:
@@ -87,19 +94,27 @@ integration-pg18:
         coverage_format: cobertura
         path: coverage.xml
 
+docs-examples:
+  extends: .integration-base
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv sync --no-install-project --group dev --group docs
+    - uv run --no-sync maturin develop
+    - uv run --no-sync pytest --pg=18 -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing -v
+
 integration-pg19:
   extends: .integration-base
   script:
     - export PATH="$HOME/.local/bin:$PATH"
     - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=19 -v
+    - uv run --no-sync pytest -n 4 --pg=19 -m "not docs" -v
 
 integration-pgbouncer:
   extends: .integration-base
   script:
     - export PATH="$HOME/.local/bin:$PATH"
     - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer --check-readmes -v
+    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m "not docs" --check-readmes -v
 
 benchmarks:
   extends: .integration-base
