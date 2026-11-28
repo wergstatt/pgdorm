@@ -95,9 +95,10 @@ def _normalize_returning(
     targets: tuple[Any, ...],
 ) -> tuple[bool, tuple[ReturningRef, ...]]:
     if len(targets) == 1 and targets[0] is table:
-        return True, tuple(
-            ReturningRef(kind="col", column=name) for name in table.__pg_column_order__
-        )
+        cols = [ReturningRef(kind="col", column=name) for name in table.__pg_column_order__]
+        if table.__pg_optimistic_lock__:
+            cols.append(ReturningRef(kind="col", column="xmin"))
+        return True, tuple(cols)
 
     refs: list[ReturningRef] = []
     for item in targets:
@@ -227,6 +228,62 @@ class Select[RetT](_FilterableMixin):
             predicate=OnJoin(pairs=((left_qual, left_name, right_qual, right_name),)),
         )
         return replace(self, _joins=(*self._joins, spec))
+
+    @overload
+    def columns[T1](self, c1: Col[T1], /) -> Select[tuple[T1]]: ...
+
+    @overload
+    def columns[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
+
+    @overload
+    def columns[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Select[tuple[T1, T2, T3]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Select[tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def columns[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
+    def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]: ...
 
     def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]:
         if all(isinstance(it, Col) for it in items):
@@ -444,6 +501,59 @@ class Insert[T: Table, RetT](_TimeoutMixin):
     def returning(self, target: type[T]) -> Insert[T, T]: ...
 
     @overload
+    def returning[T1](self, c1: Col[T1], /) -> Insert[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Insert[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Insert[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Insert[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
     def returning(self, *targets: Col[Any] | ReturningRef) -> Insert[T, tuple[Any, ...]]: ...
 
     def returning(self, *targets: Any) -> Insert[T, Any]:
@@ -493,6 +603,59 @@ class InsertMany[T: Table, RetT](_TimeoutMixin):
     def returning(self, target: type[T]) -> InsertMany[T, T]: ...
 
     @overload
+    def returning[T1](self, c1: Col[T1], /) -> InsertMany[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> InsertMany[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> InsertMany[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
     def returning(self, *targets: Col[Any] | ReturningRef) -> InsertMany[T, tuple[Any, ...]]: ...
 
     def returning(self, *targets: Any) -> InsertMany[T, Any]:
@@ -514,6 +677,59 @@ class InsertSubtype[T: Table, RetT](_TimeoutMixin):
 
     @overload
     def returning(self, target: type[T]) -> InsertSubtype[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> InsertSubtype[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> InsertSubtype[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
     def returning(self, *targets: Col[Any] | ReturningRef) -> InsertSubtype[T, tuple[Any, ...]]: ...
@@ -578,6 +794,59 @@ class Update[T: Table, RetT](_FilterableMixin):
     def returning(self, target: type[T]) -> Update[T, T]: ...
 
     @overload
+    def returning[T1](self, c1: Col[T1], /) -> Update[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Update[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Update[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Update[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
     def returning(self, *targets: Col[Any] | ReturningRef) -> Update[T, tuple[Any, ...]]: ...
 
     def returning(self, *targets: Any) -> Update[T, Any]:
@@ -610,6 +879,59 @@ class Delete[T: Table, RetT](_FilterableMixin):
 
     @overload
     def returning(self, target: type[T]) -> Delete[T, T]: ...
+
+    @overload
+    def returning[T1](self, c1: Col[T1], /) -> Delete[T, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Delete[T, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Delete[T, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Delete[T, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
     def returning(self, *targets: Col[Any] | ReturningRef) -> Delete[T, tuple[Any, ...]]: ...
@@ -747,6 +1069,61 @@ class Merge[TargetT: Table, SourceT: Table, RetT](_FilterableMixin):
     def returning(self, target: type[TargetT]) -> Merge[TargetT, SourceT, TargetT]: ...
 
     @overload
+    def returning[T1](self, c1: Col[T1], /) -> Merge[TargetT, SourceT, tuple[T1]]: ...
+
+    @overload
+    def returning[T1, T2](
+        self, c1: Col[T1], c2: Col[T2], /
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2]]: ...
+
+    @overload
+    def returning[T1, T2, T3](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2, T3]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2, T3, T4]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2, T3, T4, T5]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6](
+        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        /,
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+    @overload
+    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+        self,
+        c1: Col[T1],
+        c2: Col[T2],
+        c3: Col[T3],
+        c4: Col[T4],
+        c5: Col[T5],
+        c6: Col[T6],
+        c7: Col[T7],
+        c8: Col[T8],
+        /,
+    ) -> Merge[TargetT, SourceT, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+    @overload
     def returning(
         self, *targets: Col[Any] | ReturningRef
     ) -> Merge[TargetT, SourceT, tuple[Any, ...]]: ...
@@ -801,6 +1178,69 @@ def select(table: type[Table] | CteTarget) -> Select[Any]:
         _projection=_ALL_TABLE_COLS,
         _joins=tuple(joins),
     )
+
+
+@overload
+def select_expr[T1](c1: Col[T1], /) -> Select[tuple[T1]]: ...
+
+
+@overload
+def select_expr[T1, T2](c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+) -> Select[tuple[T1, T2, T3]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+) -> Select[tuple[T1, T2, T3, T4]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5, T6](
+    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5, T6, T7](
+    c1: Col[T1],
+    c2: Col[T2],
+    c3: Col[T3],
+    c4: Col[T4],
+    c5: Col[T5],
+    c6: Col[T6],
+    c7: Col[T7],
+    /,
+) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
+
+
+@overload
+def select_expr[T1, T2, T3, T4, T5, T6, T7, T8](
+    c1: Col[T1],
+    c2: Col[T2],
+    c3: Col[T3],
+    c4: Col[T4],
+    c5: Col[T5],
+    c6: Col[T6],
+    c7: Col[T7],
+    c8: Col[T8],
+    /,
+) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
+
+
+@overload
+def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]: ...
 
 
 def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]:

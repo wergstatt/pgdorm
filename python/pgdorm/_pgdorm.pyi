@@ -418,6 +418,24 @@ class RustCompiledQuery:
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
+    def compile_nested_records(
+        parent_schema: str | None,
+        parent_table: str,
+        parent_cols: list[str],
+        parent_key: str,
+        child_schema: str | None,
+        child_table: str,
+        child_cols: list[str],
+        child_fk: str,
+        alias: str,
+        child_order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        parent_filter: RustExpr | None = None,
+        child_filter: RustExpr | None = None,
+        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        limit: int | None = None,
+        tag: str | None = None,
+    ) -> RustCompiledQuery: ...
+    @staticmethod
     def compile_cti_insert(
         root_schema: str | None,
         root_table: str,

@@ -9,6 +9,7 @@ from pgdorm.schema._columns import (
     param,
     pk,
     uuidv7,
+    xmin,
 )
 from pgdorm.schema._dto import Create, Patch
 from pgdorm.schema._expr import (
@@ -47,6 +48,7 @@ from pgdorm.schema._types import (
     MultipleResultsError,
     NoResultError,
     Numeric,
+    OptimisticLockError,
     PartitionBy,
     PgdormError,
     PlainInheritance,
@@ -92,6 +94,7 @@ __all__ = [
     "MultipleResultsError",
     "NoResultError",
     "Numeric",
+    "OptimisticLockError",
     "OrderSpec",
     "ParamRef",
     "PartitionBy",
@@ -132,4 +135,5 @@ __all__ = [
     "rows_between",
     "to_svg_erd",
     "uuidv7",
+    "xmin",
 ]

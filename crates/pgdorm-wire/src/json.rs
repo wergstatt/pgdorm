@@ -289,7 +289,7 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             write_json_str(&ip_str, out);
         }
         Value::Range(_, range) => write_json_range(range, out)?,
-        Value::Array(_, items) => {
+        Value::Array(_, items) | Value::Record(items) => {
             out.push(b'[');
             for (i, item) in items.iter().enumerate() {
                 if i > 0 {

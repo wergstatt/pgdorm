@@ -22,7 +22,7 @@ from pgdorm.schema import Col, Table
 class PipeHandle[RetT]:
     __slots__ = ("_hydrate_cls", "_rows", "_rows_affected")
 
-    def __init__(self, hydrate_cls: type[Table] | None = None) -> None:
+    def __init__(self, hydrate_cls: Any = None) -> None:
         self._hydrate_cls = hydrate_cls
         self._rows: list[Any] | None = None
         self._rows_affected: int = 0

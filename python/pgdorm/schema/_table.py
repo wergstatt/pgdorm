@@ -104,13 +104,15 @@ class TableMeta(type):
     field_specifiers=(col, pk, fk, generated, discriminator),
 )
 class Table(metaclass=TableMeta):
-    __slots__ = ("_pg_omitted_mask",)
+    __slots__ = ("_pg_omitted_mask", "_pg_xmin")
     _pg_omitted_mask: int
+    _pg_xmin: int | None
     __pg_schema__: ClassVar[str | None] = None
     __pg_table__: ClassVar[str] = ""
     __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
     __pg_abstract__: ClassVar[bool] = False
     __pg_read_only__: ClassVar[bool] = False
+    __pg_optimistic_lock__: ClassVar[bool] = False
     __pg_is_type_table__: ClassVar[bool] = False
     __pg_type_enum__: ClassVar[type[Enum] | None] = None
     __pg_type_seeds__: ClassVar[tuple[tuple[Enum, str], ...]] = ()
@@ -150,11 +152,15 @@ class Table(metaclass=TableMeta):
         code_fn: Callable[[Any], str] | None = None,
         codes: Mapping[Any, str] | None = None,
         default_filter: Callable[[Any], Expr] | Sequence[Callable[[Any], Expr]] | None = None,
+        optimistic_lock: bool = False,
         **kwargs: Any,
     ) -> None:
         super().__init_subclass__(**kwargs)
         cls.__pg_abstract__ = abstract
         cls.__pg_read_only__ = read_only
+        cls.__pg_optimistic_lock__ = optimistic_lock or any(
+            getattr(b, "__pg_optimistic_lock__", False) for b in cls.__mro__[1:]
+        )
         cls.__pg_is_type_table__ = False
         cls.__pg_type_enum__ = None
         cls.__pg_type_seeds__ = ()
@@ -476,6 +482,12 @@ class Table(metaclass=TableMeta):
             else:
                 raise TypeError(f"{cls.__name__}() missing required argument: {name!r}")
         object.__setattr__(self, "_pg_omitted_mask", omitted_mask)
+        object.__setattr__(self, "_pg_xmin", None)
+
+    @property
+    def xmin(self) -> int | None:
+        """PostgreSQL `xmin` system transaction ID hydrated on `optimistic_lock=True` tables."""
+        return self._pg_xmin
 
     @classmethod
     def _to_ir_spec(cls) -> TableIrSpec:

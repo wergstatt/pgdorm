@@ -388,6 +388,146 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     w.finish()
 }
 
+/// Typed `ARRAY(SELECT ROW("_c"."c1", ...) FROM ...)` binary nested load (E10).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NestedRecordsStmt {
+    pub parent_schema: Option<String>,
+    pub parent_table: String,
+    pub parent_cols: Vec<String>,
+    pub parent_key: String,
+    pub child_schema: Option<String>,
+    pub child_table: String,
+    pub child_cols: Vec<String>,
+    pub child_fk: String,
+    pub alias: String,
+    pub child_order_by: Vec<OrderBy>,
+    pub parent_filter: Option<Expr>,
+    pub child_filter: Option<Expr>,
+    pub order_by: Vec<OrderBy>,
+    pub limit: Option<i64>,
+    pub tag: Option<String>,
+}
+
+/// Compile a 1-RTT binary `RECORD[]` (OID 2287) nested load directly via `SqlWriter` (E10).
+pub fn compile_nested_records(stmt: &NestedRecordsStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    let p_rel = qualify_table(stmt.parent_schema.as_deref(), &stmt.parent_table);
+    let c_rel = qualify_table(stmt.child_schema.as_deref(), &stmt.child_table);
+    let arr_alias = quote_ident(&stmt.alias);
+
+    if let Some(filter) = &stmt.parent_filter {
+        let mut cte_cols = Vec::new();
+        for col in stmt
+            .parent_cols
+            .iter()
+            .chain(std::iter::once(&stmt.parent_key))
+        {
+            if !cte_cols.contains(col) {
+                cte_cols.push(col.clone());
+            }
+        }
+        let parent_cte = SelectStmt {
+            schema: stmt.parent_schema.clone(),
+            table: stmt.parent_table.clone(),
+            table_alias: None,
+            is_cte_ref: false,
+            items: cte_cols
+                .into_iter()
+                .map(|name| {
+                    SelectItem::Column(SelectColumn {
+                        table: Some(stmt.parent_table.clone()),
+                        name,
+                    })
+                })
+                .collect(),
+            joins: Vec::new(),
+            filter: Some(filter.clone()),
+            group_by: Vec::new(),
+            having: None,
+            qualify: None,
+            order_by: Vec::new(),
+            limit: None,
+            for_lock: None,
+            tag: None,
+        };
+        w.push_str("WITH \"_p\" AS NOT MATERIALIZED (\n");
+        write_select(&mut w, &parent_cte);
+        w.push_str("\n)\n");
+    }
+
+    w.push_str("SELECT ");
+    for (i, col) in stmt.parent_cols.iter().enumerate() {
+        if i > 0 {
+            w.push_str(", ");
+        }
+        w.push_str("\"_p\".");
+        w.push_str(&quote_ident(col));
+    }
+    w.push_str(",\n  ARRAY(\n    SELECT ROW(");
+    for (i, col) in stmt.child_cols.iter().enumerate() {
+        if i > 0 {
+            w.push_str(", ");
+        }
+        w.push_str("\"_c\".");
+        w.push_str(&quote_ident(col));
+    }
+    w.push_str(")\n    FROM ");
+    w.push_str(&c_rel);
+    w.push_str(" AS \"_c\"\n    WHERE \"_c\".");
+    w.push_str(&quote_ident(&stmt.child_fk));
+    w.push_str(" = \"_p\".");
+    w.push_str(&quote_ident(&stmt.parent_key));
+    if let Some(cf) = &stmt.child_filter {
+        w.push_str(" AND (");
+        w.write_expr(cf, 0, true);
+        w.push_str(")");
+    }
+    if !stmt.child_order_by.is_empty() {
+        w.push_str("\n    ORDER BY ");
+        for (i, o) in stmt.child_order_by.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            w.push_str("\"_c\".");
+            w.push_str(&quote_ident(&o.column));
+            w.push_str(if o.descending { " DESC" } else { " ASC" });
+            if o.nulls_last {
+                w.push_str(" NULLS LAST");
+            }
+        }
+    }
+    w.push_str("\n  ) AS ");
+    w.push_str(&arr_alias);
+
+    if stmt.parent_filter.is_some() {
+        w.push_str("\nFROM \"_p\"");
+    } else {
+        w.push_str("\nFROM ");
+        w.push_str(&p_rel);
+        w.push_str(" AS \"_p\"");
+    }
+
+    if !stmt.order_by.is_empty() {
+        w.push_str("\nORDER BY ");
+        for (i, o) in stmt.order_by.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            w.push_str("\"_p\".");
+            w.push_str(&quote_ident(&o.column));
+            w.push_str(if o.descending { " DESC" } else { " ASC" });
+            if o.nulls_last {
+                w.push_str(" NULLS LAST");
+            }
+        }
+    }
+    if let Some(limit) = stmt.limit {
+        w.push_str("\nLIMIT ");
+        w.push_param(Value::Int8(limit), PgType::Int8);
+    }
+    w.finish()
+}
+
 #[derive(Debug, Clone)]
 pub struct CtiInsertStep {
     pub schema: Option<String>,

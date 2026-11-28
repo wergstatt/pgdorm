@@ -299,6 +299,18 @@ def param(name: str, py_type: Any = None, *, pg_type: str | None = None) -> Para
     return ParamRef(name=name, pg_type=resolved_pg)
 
 
+def xmin(table: TableRef) -> Col[int]:
+    """Return a typed descriptor for PostgreSQL's system `xmin` column (E9)."""
+    return Col(
+        name="xmin",
+        pg_type="xid",
+        nullable=False,
+        owner=table,
+        spec=_FieldSpec(server_managed=True),
+        py_type=int,
+    )
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ServerDefault:
     sql: str | None = None

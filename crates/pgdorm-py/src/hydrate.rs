@@ -4,7 +4,8 @@
 //! `__pg_columns__` dict lookups by pre-interning CPython slot names once per query and
 //! writing decoded values directly into `object.__new__(TableCls)` slots inside Rust.
 
-use pgdorm_wire::QueryResult;
+use pgdorm_ir::Value;
+use pgdorm_wire::{PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -15,11 +16,18 @@ use crate::errors::wire_err_to_py;
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static OMITTED_MASK_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
+static XMIN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
 static HYDRATION_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
 
 fn omitted_mask_attr(py: Python<'_>) -> &Bound<'_, PyString> {
     OMITTED_MASK_ATTR
         .get_or_init(py, || PyString::intern(py, "_pg_omitted_mask").unbind())
+        .bind(py)
+}
+
+fn xmin_attr(py: Python<'_>) -> &Bound<'_, PyString> {
+    XMIN_ATTR
+        .get_or_init(py, || PyString::intern(py, "_pg_xmin").unbind())
         .bind(py)
 }
 
@@ -206,31 +214,33 @@ impl TableHydrationPlan {
         })
     }
 
-    fn hydrate_rows(&self, py: Python<'_>, res: &QueryResult) -> PyResult<Vec<Py<PyAny>>> {
+    fn hydrate_row_at(
+        &self,
+        py: Python<'_>,
+        row: &PgRow,
+        col_offset: usize,
+        xmin_col: Option<usize>,
+    ) -> PyResult<Py<PyAny>> {
         let obj_new = object_new_fn(py)?;
         let omitted_attr = omitted_mask_attr(py);
-        let mut out = Vec::with_capacity(res.rows.len());
+        let xmin_a = xmin_attr(py);
+        let xmin_val: Py<PyAny> = match xmin_col {
+            Some(idx) => value_to_py(py, row.decode_col(idx).map_err(wire_err_to_py)?)?,
+            None => py.None(),
+        };
 
         match &self.kind {
             HydrateKind::Direct { slots } => {
-                if !res.rows.is_empty() && res.columns.len() != slots.len() {
-                    return Err(PyValueError::new_err(format!(
-                        "Column count mismatch hydrating table: query returned {}, expected {}",
-                        res.columns.len(),
-                        slots.len()
-                    )));
-                }
                 let cls_bound = self.table_cls.bind(py);
-                for row in &res.rows {
-                    let inst = obj_new.call1((cls_bound,))?;
-                    inst.setattr(omitted_attr, 0u8)?;
-                    for (i, (slot_name, post)) in slots.iter().enumerate() {
-                        let val = row.decode_col(i).map_err(wire_err_to_py)?;
-                        let py_val = post.apply(py, value_to_py(py, val)?)?;
-                        inst.setattr(slot_name.bind(py), py_val)?;
-                    }
-                    out.push(inst.unbind());
+                let inst = obj_new.call1((cls_bound,))?;
+                inst.setattr(omitted_attr, 0u8)?;
+                inst.setattr(xmin_a, xmin_val.bind(py))?;
+                for (i, (slot_name, post)) in slots.iter().enumerate() {
+                    let val = row.decode_col(col_offset + i).map_err(wire_err_to_py)?;
+                    let py_val = post.apply(py, value_to_py(py, val)?)?;
+                    inst.setattr(slot_name.bind(py), py_val)?;
                 }
+                Ok(inst.unbind())
             }
             HydrateKind::PolymorphicSti {
                 col_post,
@@ -238,47 +248,120 @@ impl TableHydrationPlan {
                 root_slots,
                 variants,
             } => {
-                if !res.rows.is_empty() && res.columns.len() != col_post.len() {
-                    return Err(PyValueError::new_err(format!(
-                        "Column count mismatch hydrating STI table: query returned {}, expected {}",
-                        res.columns.len(),
-                        col_post.len()
-                    )));
-                }
                 let root_cls = self.table_cls.bind(py);
                 let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(col_post.len());
-                for row in &res.rows {
-                    decoded.clear();
-                    for (i, post) in col_post.iter().enumerate() {
-                        let val = row.decode_col(i).map_err(wire_err_to_py)?;
-                        let py_val = post.apply(py, value_to_py(py, val)?)?;
-                        decoded.push(py_val);
-                    }
-                    let disc_val = decoded[*disc_idx].bind(py);
-                    let mut matched = None;
-                    for v in variants {
-                        if disc_val.eq(v.key.bind(py))? {
-                            matched = Some(v);
-                            break;
-                        }
-                    }
-                    if let Some(v) = matched {
+                for (i, post) in col_post.iter().enumerate() {
+                    let val = row.decode_col(col_offset + i).map_err(wire_err_to_py)?;
+                    let py_val = post.apply(py, value_to_py(py, val)?)?;
+                    decoded.push(py_val);
+                }
+                let disc_val = decoded[*disc_idx].bind(py);
+                for v in variants {
+                    if disc_val.eq(v.key.bind(py))? {
                         let inst = obj_new.call1((v.cls.bind(py),))?;
                         inst.setattr(omitted_attr, 0u8)?;
+                        inst.setattr(xmin_a, xmin_val.bind(py))?;
                         for (slot_name, root_idx) in &v.slots {
                             inst.setattr(slot_name.bind(py), decoded[*root_idx].bind(py))?;
                         }
-                        out.push(inst.unbind());
-                    } else {
-                        let inst = obj_new.call1((root_cls,))?;
-                        inst.setattr(omitted_attr, 0u8)?;
-                        for (slot_name, py_val) in root_slots.iter().zip(decoded.iter()) {
-                            inst.setattr(slot_name.bind(py), py_val.bind(py))?;
-                        }
-                        out.push(inst.unbind());
+                        return Ok(inst.unbind());
                     }
                 }
+                let inst = obj_new.call1((root_cls,))?;
+                inst.setattr(omitted_attr, 0u8)?;
+                inst.setattr(xmin_a, xmin_val.bind(py))?;
+                for (slot_name, py_val) in root_slots.iter().zip(decoded.iter()) {
+                    inst.setattr(slot_name.bind(py), py_val.bind(py))?;
+                }
+                Ok(inst.unbind())
             }
+        }
+    }
+
+    fn hydrate_record_values(&self, py: Python<'_>, values: Vec<Value>) -> PyResult<Py<PyAny>> {
+        let obj_new = object_new_fn(py)?;
+        let omitted_attr = omitted_mask_attr(py);
+        let xmin_a = xmin_attr(py);
+        let has_xmin = values.len() == self.col_order_len + 1;
+        if values.len() != self.col_order_len && !has_xmin {
+            return Err(PyValueError::new_err(format!(
+                "Record field count mismatch hydrating table: got {}, expected {}",
+                values.len(),
+                self.col_order_len
+            )));
+        }
+        let mut iter = values.into_iter();
+        match &self.kind {
+            HydrateKind::Direct { slots } => {
+                let cls_bound = self.table_cls.bind(py);
+                let inst = obj_new.call1((cls_bound,))?;
+                inst.setattr(omitted_attr, 0u8)?;
+                for (slot_name, post) in slots {
+                    let val = iter.next().unwrap_or(Value::Null);
+                    let py_val = post.apply(py, value_to_py(py, val)?)?;
+                    inst.setattr(slot_name.bind(py), py_val)?;
+                }
+                let xmin_val = match iter.next() {
+                    Some(v) => value_to_py(py, v)?,
+                    None => py.None(),
+                };
+                inst.setattr(xmin_a, xmin_val.bind(py))?;
+                Ok(inst.unbind())
+            }
+            HydrateKind::PolymorphicSti {
+                col_post,
+                disc_idx,
+                root_slots,
+                variants,
+            } => {
+                let root_cls = self.table_cls.bind(py);
+                let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(col_post.len());
+                for post in col_post {
+                    let val = iter.next().unwrap_or(Value::Null);
+                    let py_val = post.apply(py, value_to_py(py, val)?)?;
+                    decoded.push(py_val);
+                }
+                let xmin_val = match iter.next() {
+                    Some(v) => value_to_py(py, v)?,
+                    None => py.None(),
+                };
+                let disc_val = decoded[*disc_idx].bind(py);
+                for v in variants {
+                    if disc_val.eq(v.key.bind(py))? {
+                        let inst = obj_new.call1((v.cls.bind(py),))?;
+                        inst.setattr(omitted_attr, 0u8)?;
+                        inst.setattr(xmin_a, xmin_val.bind(py))?;
+                        for (slot_name, root_idx) in &v.slots {
+                            inst.setattr(slot_name.bind(py), decoded[*root_idx].bind(py))?;
+                        }
+                        return Ok(inst.unbind());
+                    }
+                }
+                let inst = obj_new.call1((root_cls,))?;
+                inst.setattr(omitted_attr, 0u8)?;
+                inst.setattr(xmin_a, xmin_val.bind(py))?;
+                for (slot_name, py_val) in root_slots.iter().zip(decoded.iter()) {
+                    inst.setattr(slot_name.bind(py), py_val.bind(py))?;
+                }
+                Ok(inst.unbind())
+            }
+        }
+    }
+
+    fn hydrate_rows(&self, py: Python<'_>, res: &QueryResult) -> PyResult<Vec<Py<PyAny>>> {
+        let expected = self.col_order_len;
+        let has_xmin = !res.rows.is_empty() && res.columns.len() == expected + 1;
+        if !res.rows.is_empty() && res.columns.len() != expected && !has_xmin {
+            return Err(PyValueError::new_err(format!(
+                "Column count mismatch hydrating table: query returned {}, expected {}",
+                res.columns.len(),
+                expected
+            )));
+        }
+        let xmin_col = if has_xmin { Some(expected) } else { None };
+        let mut out = Vec::with_capacity(res.rows.len());
+        for row in &res.rows {
+            out.push(self.hydrate_row_at(py, row, 0, xmin_col)?);
         }
         Ok(out)
     }
@@ -314,8 +397,44 @@ pub fn hydrate_query_result_with_py(
     hydrate_cls: Option<&Py<PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let py_rows = if let Some(cls_obj) = hydrate_cls {
-        let plan = get_or_build_plan(py, cls_obj.bind(py))?;
-        plan.borrow().hydrate_rows(py, &res)?
+        let bound = cls_obj.bind(py);
+        if let Ok(pair) = bound.cast::<PyTuple>() {
+            // Binary composite nested load (`(ParentCls, ChildCls)`, E10)
+            let parent_cls = pair.get_item(0)?;
+            let child_cls = pair.get_item(1)?;
+            let parent_plan = get_or_build_plan(py, &parent_cls)?;
+            let child_plan = get_or_build_plan(py, &child_cls)?;
+            let p_ref = parent_plan.borrow();
+            let c_ref = child_plan.borrow();
+            let p_cols = p_ref.col_order_len;
+            let p_has_xmin = !res.rows.is_empty() && res.columns.len() == p_cols + 2;
+            let p_xmin_col = if p_has_xmin { Some(p_cols) } else { None };
+            let arr_col_idx = if p_has_xmin { p_cols + 1 } else { p_cols };
+            let mut rows = Vec::with_capacity(res.rows.len());
+            for row in &res.rows {
+                let parent_inst = p_ref.hydrate_row_at(py, row, 0, p_xmin_col)?;
+                let arr_val = row.decode_col(arr_col_idx).map_err(wire_err_to_py)?;
+                let mut child_insts = Vec::new();
+                if let Value::Array(_, items) = arr_val {
+                    child_insts.reserve(items.len());
+                    for item in items {
+                        if let Value::Record(fields) = item {
+                            child_insts.push(c_ref.hydrate_record_values(py, fields)?);
+                        }
+                    }
+                }
+                let child_list = PyList::new(py, child_insts)?.into_any().unbind();
+                rows.push(
+                    PyTuple::new(py, [parent_inst, child_list])?
+                        .into_any()
+                        .unbind(),
+                );
+            }
+            rows
+        } else {
+            let plan = get_or_build_plan(py, bound)?;
+            plan.borrow().hydrate_rows(py, &res)?
+        }
     } else {
         let mut rows = Vec::with_capacity(res.rows.len());
         let ncols = res.columns.len();
