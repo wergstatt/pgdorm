@@ -9,6 +9,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::convert::{extract_pg_type, py_to_value};
+use crate::query::PyCompiledQuery;
 
 type PyOrderSpec = (Option<String>, String, bool, bool);
 type PyFrameBound = (String, Option<u64>);
@@ -115,6 +116,17 @@ impl PyExpr {
             "OR" => BinOp::Or,
             "&&" => BinOp::Overlaps,
             "@>" => BinOp::Contains,
+            "||" => BinOp::Concat,
+            "->" => BinOp::JsonGet,
+            "->>" => BinOp::JsonText,
+            "#>" => BinOp::JsonPath,
+            "?" => BinOp::JsonHasKey,
+            "@?" => BinOp::JsonPathExists,
+            "+" => BinOp::Add,
+            "-" => BinOp::Sub,
+            "*" => BinOp::Mul,
+            "/" => BinOp::Div,
+            "%" => BinOp::Mod,
             other => return Err(PyValueError::new_err(format!("unknown BinOp: {other}"))),
         };
         Ok(Self {
@@ -144,6 +156,129 @@ impl PyExpr {
                 values: vals,
             },
         })
+    }
+
+    #[staticmethod]
+    fn ne_all(
+        expr: &PyExpr,
+        values: &Bound<'_, PyList>,
+        elem_type: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let ty = extract_pg_type(elem_type)?;
+        let mut vals = Vec::with_capacity(values.len());
+        for item in values.iter() {
+            vals.push(py_to_value(&item, &ty)?);
+        }
+        Ok(Self {
+            inner: Expr::NeAll {
+                expr: Box::new(expr.inner.clone()),
+                elem_type: ty,
+                values: vals,
+            },
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (expr, low, high, negated=false))]
+    fn between(expr: &PyExpr, low: &PyExpr, high: &PyExpr, negated: bool) -> Self {
+        Self {
+            inner: Expr::Between {
+                expr: Box::new(expr.inner.clone()),
+                low: Box::new(low.inner.clone()),
+                high: Box::new(high.inner.clone()),
+                negated,
+            },
+        }
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (expr, expected, negated=false))]
+    fn is_bool(expr: &PyExpr, expected: bool, negated: bool) -> Self {
+        Self {
+            inner: Expr::IsBool {
+                expr: Box::new(expr.inner.clone()),
+                expected,
+                negated,
+            },
+        }
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (whens, else_expr=None))]
+    fn case(whens: Vec<(PyExpr, PyExpr)>, else_expr: Option<PyExpr>) -> PyResult<Self> {
+        if whens.is_empty() {
+            return Err(PyValueError::new_err(
+                "CASE requires at least one WHEN branch",
+            ));
+        }
+        Ok(Self {
+            inner: Expr::Case {
+                whens: whens.into_iter().map(|(c, r)| (c.inner, r.inner)).collect(),
+                else_expr: else_expr.map(|e| Box::new(e.inner)),
+            },
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (subquery, negated=false))]
+    fn exists(subquery: &PyCompiledQuery, negated: bool) -> PyResult<Self> {
+        let Some(pgdorm_compiler::QueryAst::Select(sel)) = &subquery.ast else {
+            return Err(PyValueError::new_err("EXISTS requires a SELECT subquery"));
+        };
+        Ok(Self {
+            inner: Expr::Exists {
+                subquery: sel.clone(),
+                negated,
+            },
+        })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (expr, subquery, negated=false))]
+    fn in_subquery(expr: &PyExpr, subquery: &PyCompiledQuery, negated: bool) -> PyResult<Self> {
+        let Some(pgdorm_compiler::QueryAst::Select(sel)) = &subquery.ast else {
+            return Err(PyValueError::new_err("IN subquery requires a SELECT"));
+        };
+        Ok(Self {
+            inner: Expr::InSubquery {
+                expr: Box::new(expr.inner.clone()),
+                subquery: sel.clone(),
+                negated,
+            },
+        })
+    }
+
+    #[staticmethod]
+    fn scalar_subquery(subquery: &PyCompiledQuery) -> PyResult<Self> {
+        let Some(pgdorm_compiler::QueryAst::Select(sel)) = &subquery.ast else {
+            return Err(PyValueError::new_err("Scalar subquery requires a SELECT"));
+        };
+        Ok(Self {
+            inner: Expr::ScalarSubquery(sel.clone()),
+        })
+    }
+
+    #[staticmethod]
+    fn collate(expr: &PyExpr, collation: String) -> PyResult<Self> {
+        if collation.is_empty() || collation.contains('\0') {
+            return Err(PyValueError::new_err("Invalid collation name"));
+        }
+        Ok(Self {
+            inner: Expr::Collate {
+                expr: Box::new(expr.inner.clone()),
+                collation,
+            },
+        })
+    }
+
+    #[staticmethod]
+    fn at_time_zone(expr: &PyExpr, tz: &PyExpr) -> Self {
+        Self {
+            inner: Expr::AtTimeZone {
+                expr: Box::new(expr.inner.clone()),
+                tz: Box::new(tz.inner.clone()),
+            },
+        }
     }
 
     #[staticmethod]

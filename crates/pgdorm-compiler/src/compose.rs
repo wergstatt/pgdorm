@@ -291,6 +291,7 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
             schema: stmt.parent_schema.clone(),
             table: stmt.parent_table.clone(),
             table_alias: None,
+            is_cte_ref: false,
             items: cte_cols
                 .into_iter()
                 .map(|name| {

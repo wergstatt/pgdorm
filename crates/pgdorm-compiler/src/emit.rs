@@ -54,8 +54,16 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
         }
     }
     if !stmt.table.is_empty() {
+        let q = {
+            let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
+                None
+            } else {
+                w.default_schema.as_deref()
+            });
+            qualify_table(eff_schema, &stmt.table)
+        };
         w.push_str("\nFROM ");
-        w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+        w.push_str(&q);
         if let Some(alias) = &stmt.table_alias {
             w.push_str(" AS ");
             w.push_str(&quote_ident(alias));
@@ -63,10 +71,14 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
     }
 
     for j in &stmt.joins {
+        let q = qualify_table(
+            j.schema.as_deref().or(w.default_schema.as_deref()),
+            &j.table,
+        );
         w.push_str("\n");
         w.push_str(j.kind.as_sql());
         w.push_str(" ");
-        w.push_str(&qualify_table(j.schema.as_deref(), &j.table));
+        w.push_str(&q);
         if let Some(alias) = &j.alias {
             w.push_str(" AS ");
             w.push_str(&quote_ident(alias));
@@ -228,6 +240,7 @@ pub(crate) fn write_select(w: &mut SqlWriter, stmt: &SelectStmt) {
 
 pub fn compile_select(stmt: &SelectStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.default_schema = stmt.schema.clone();
     write_select(&mut w, stmt);
     w.finish()
 }
@@ -457,6 +470,7 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
 
 pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.default_schema = stmt.schema.clone();
     w.push_str("UPDATE ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if stmt.sets.len() == 1 {
@@ -493,6 +507,7 @@ pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
 
 pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.default_schema = stmt.schema.clone();
     w.push_str("DELETE FROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if let Some(filter) = &stmt.filter {
@@ -663,6 +678,7 @@ mod tests {
                 schema: Some("public".into()),
                 table: "users".into(),
                 table_alias: None,
+                is_cte_ref: false,
                 items: vec![
                     SelectItem::Column(SelectColumn {
                         table: None,
@@ -740,6 +756,7 @@ mod tests {
                 schema: None,
                 table: "users".into(),
                 table_alias: None,
+                is_cte_ref: false,
                 items: vec![SelectItem::Column(SelectColumn {
                     table: None,
                     name: "id".into(),

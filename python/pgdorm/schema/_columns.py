@@ -4,7 +4,7 @@ from enum import Enum
 from typing import Any, Literal, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
-from pgdorm.schema._expr import Expr, OrderSpec
+from pgdorm.schema._expr import Expr, OrderSpec, _ExprOpsMixin
 from pgdorm.schema._types import (
     _UNSET,
     DiscriminatorSpec,
@@ -18,7 +18,7 @@ from pgdorm.schema._types import (
 )
 
 
-class Col[T]:
+class Col[T](_ExprOpsMixin):
     __slots__ = (
         "alias",
         "default",
@@ -166,6 +166,15 @@ class Col[T]:
     def _rust_col(self) -> RustExpr:
         return RustExpr.column(self.name, self.qualifier)
 
+    def _lhs_rust(self) -> RustExpr:
+        return self._rust_col()
+
+    def _rhs_rust(self, other: Any) -> RustExpr:
+        return _coerce_rhs(self, other)
+
+    def _expr_pg_type(self) -> str | None:
+        return self.pg_type
+
     def __hash__(self) -> int:
         return object.__hash__(self)
 
@@ -217,6 +226,9 @@ class Col[T]:
 
     def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
         return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.rust_pg_type))
+
+    def ne_all(self, values: list[Any] | tuple[Any, ...]) -> Expr:
+        return Expr(RustExpr.ne_all(self._rust_col(), list(values), self.rust_pg_type))
 
     def like(self, pattern: str) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "LIKE", RustExpr.param(pattern, "text")))

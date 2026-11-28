@@ -25,6 +25,7 @@ pub(crate) struct SqlWriter {
     tag: Option<String>,
     cacheable: bool,
     pub(crate) requires_pg19: bool,
+    pub(crate) default_schema: Option<String>,
 }
 
 impl SqlWriter {
@@ -37,6 +38,7 @@ impl SqlWriter {
             tag: tag.map(|t| t.replace("*/", "")),
             cacheable: true,
             requires_pg19: false,
+            default_schema: None,
         }
     }
 
@@ -106,7 +108,13 @@ impl SqlWriter {
                 self.sql.push(' ');
                 self.sql.push_str(op.as_sql());
                 self.sql.push(' ');
-                self.write_expr(right, prec + 1, qualify_tables);
+                if matches!(op, crate::ast::BinOp::JsonPathExists) {
+                    self.sql.push_str("CAST(");
+                    self.write_expr(right, 0, qualify_tables);
+                    self.sql.push_str(" AS JSONPATH)");
+                } else {
+                    self.write_expr(right, prec + 1, qualify_tables);
+                }
                 if need_parens {
                     self.sql.push(')');
                 }
@@ -126,6 +134,143 @@ impl SqlWriter {
                 let arr_ty = PgType::Array(Box::new(elem_type.clone()));
                 self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
                 self.sql.push(')');
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::NeAll {
+                expr,
+                elem_type,
+                values,
+            } => {
+                let prec = 4;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec + 1, qualify_tables);
+                self.sql.push_str(" <> ALL(");
+                let arr_ty = PgType::Array(Box::new(elem_type.clone()));
+                self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
+                self.sql.push(')');
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::Between {
+                expr,
+                low,
+                high,
+                negated,
+            } => {
+                let prec = 5;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec + 1, qualify_tables);
+                self.sql.push_str(if *negated {
+                    " NOT BETWEEN "
+                } else {
+                    " BETWEEN "
+                });
+                self.write_expr(low, prec + 1, qualify_tables);
+                self.sql.push_str(" AND ");
+                self.write_expr(high, prec + 1, qualify_tables);
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::IsBool {
+                expr,
+                expected,
+                negated,
+            } => {
+                let prec = 3;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec + 1, qualify_tables);
+                match (expected, negated) {
+                    (true, false) => self.sql.push_str(" IS TRUE"),
+                    (false, false) => self.sql.push_str(" IS FALSE"),
+                    (true, true) => self.sql.push_str(" IS NOT TRUE"),
+                    (false, true) => self.sql.push_str(" IS NOT FALSE"),
+                }
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::Case { whens, else_expr } => {
+                self.sql.push_str("CASE");
+                for (cond, res) in whens {
+                    self.sql.push_str(" WHEN ");
+                    self.write_expr(cond, 0, qualify_tables);
+                    self.sql.push_str(" THEN ");
+                    self.write_expr(res, 0, qualify_tables);
+                }
+                if let Some(el) = else_expr {
+                    self.sql.push_str(" ELSE ");
+                    self.write_expr(el, 0, qualify_tables);
+                }
+                self.sql.push_str(" END");
+            }
+            Expr::Exists { subquery, negated } => {
+                if *negated {
+                    self.sql.push_str("NOT EXISTS (");
+                } else {
+                    self.sql.push_str("EXISTS (");
+                }
+                crate::emit::write_select(self, subquery);
+                self.sql.push(')');
+            }
+            Expr::InSubquery {
+                expr,
+                subquery,
+                negated,
+            } => {
+                let prec = 4;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec + 1, qualify_tables);
+                self.sql
+                    .push_str(if *negated { " NOT IN (" } else { " IN (" });
+                crate::emit::write_select(self, subquery);
+                self.sql.push(')');
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::ScalarSubquery(subquery) => {
+                self.sql.push('(');
+                crate::emit::write_select(self, subquery);
+                self.sql.push(')');
+            }
+            Expr::Collate { expr, collation } => {
+                let prec = 9;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec, qualify_tables);
+                self.sql.push_str(" COLLATE ");
+                self.sql.push_str(&quote_ident(collation));
+                if need_parens {
+                    self.sql.push(')');
+                }
+            }
+            Expr::AtTimeZone { expr, tz } => {
+                let prec = 9;
+                let need_parens = prec < parent_prec;
+                if need_parens {
+                    self.sql.push('(');
+                }
+                self.write_expr(expr, prec, qualify_tables);
+                self.sql.push_str(" AT TIME ZONE ");
+                self.write_expr(tz, prec, qualify_tables);
                 if need_parens {
                     self.sql.push(')');
                 }

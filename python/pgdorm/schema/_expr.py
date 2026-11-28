@@ -8,6 +8,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.schema._types import _UNSET
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
 
@@ -173,8 +174,124 @@ def make_lit_expr(value: Any, *, pg_type: str | None = None) -> Expr:
     return Expr(RustExpr.param(value, ty), pg_type=ty)
 
 
-class Expr:
+def case(*whens: tuple[Expr, Any], else_: Any = _UNSET, pg_type: str | None = None) -> Expr:
+    """Build a typed PostgreSQL `CASE WHEN cond THEN val ... [ELSE ...] END` expression (E2)."""
+    if not whens:
+        raise ValueError("pg.case(...) requires at least one (condition, result) tuple")
+    rust_whens = [(cond._rust, _to_rust_arg(val)) for cond, val in whens]
+    rust_else = None if else_ is _UNSET else _to_rust_arg(else_)
+    return Expr(RustExpr.case(rust_whens, rust_else), pg_type=pg_type)
+
+
+class _ExprOpsMixin:
+    """Shared PostgreSQL expression algebra inherited by both `Col` and `Expr` (E2)."""
+
+    __slots__ = ()
+
+    def _lhs_rust(self) -> RustExpr:
+        raise NotImplementedError  # pragma: no cover
+
+    def _rhs_rust(self, other: Any) -> RustExpr:
+        raise NotImplementedError  # pragma: no cover
+
+    def _expr_pg_type(self) -> str | None:
+        raise NotImplementedError  # pragma: no cover
+
+    def __add__(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "+", self._rhs_rust(other)),
+            pg_type=self._expr_pg_type(),
+        )
+
+    def __sub__(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "-", self._rhs_rust(other)),
+            pg_type=self._expr_pg_type(),
+        )
+
+    def __mul__(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "*", self._rhs_rust(other)),
+            pg_type=self._expr_pg_type(),
+        )
+
+    def __truediv__(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "/", self._rhs_rust(other)),
+            pg_type=self._expr_pg_type(),
+        )
+
+    def __mod__(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "%", self._rhs_rust(other)),
+            pg_type=self._expr_pg_type(),
+        )
+
+    def concat(self, other: Any) -> Expr:
+        return Expr(
+            RustExpr.binary(self._lhs_rust(), "||", self._rhs_rust(other)),
+            pg_type=self._expr_pg_type(),
+        )
+
+    def between(self, low: Any, high: Any) -> Expr:
+        return Expr(
+            RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), False)
+        )
+
+    def not_between(self, low: Any, high: Any) -> Expr:
+        return Expr(
+            RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), True)
+        )
+
+    def is_true(self) -> Expr:
+        return Expr(RustExpr.is_bool(self._lhs_rust(), True, False))
+
+    def is_false(self) -> Expr:
+        return Expr(RustExpr.is_bool(self._lhs_rust(), False, False))
+
+    def is_not_true(self) -> Expr:
+        return Expr(RustExpr.is_bool(self._lhs_rust(), True, True))
+
+    def is_not_false(self) -> Expr:
+        return Expr(RustExpr.is_bool(self._lhs_rust(), False, True))
+
+    def json_get(self, key: str | int) -> Expr:
+        rhs = RustExpr.param(key, "int4" if isinstance(key, int) else "text")
+        return Expr(RustExpr.binary(self._lhs_rust(), "->", rhs), pg_type="jsonb")
+
+    def json_text(self, key: str | int) -> Expr:
+        rhs = RustExpr.param(key, "int4" if isinstance(key, int) else "text")
+        return Expr(RustExpr.binary(self._lhs_rust(), "->>", rhs), pg_type="text")
+
+    def json_path(self, path: Sequence[str]) -> Expr:
+        rhs = RustExpr.param(list(path), "text[]")
+        return Expr(RustExpr.binary(self._lhs_rust(), "#>", rhs), pg_type="jsonb")
+
+    def json_has_key(self, key: str) -> Expr:
+        return Expr(RustExpr.binary(self._lhs_rust(), "?", RustExpr.param(key, "text")))
+
+    def json_path_exists(self, jsonpath: str) -> Expr:
+        return Expr(RustExpr.binary(self._lhs_rust(), "@?", RustExpr.param(jsonpath, "text")))
+
+    def collate(self, collation: str) -> Expr:
+        return Expr(RustExpr.collate(self._lhs_rust(), collation), pg_type=self._expr_pg_type())
+
+    def at_time_zone(self, tz: str | Expr) -> Expr:
+        rhs = tz._rust if isinstance(tz, Expr) else RustExpr.param(tz, "text")
+        return Expr(RustExpr.at_time_zone(self._lhs_rust(), rhs))
+
+
+class Expr(_ExprOpsMixin):
     __slots__ = ("_alias", "_col_ref", "_func", "_pg_type", "_rust", "_tuple_types")
+
+    def _lhs_rust(self) -> RustExpr:
+        return self._cmp_lhs()
+
+    def _rhs_rust(self, other: Any) -> RustExpr:
+        return self._coerce_rhs(other)
+
+    def _expr_pg_type(self) -> str | None:
+        return self._pg_type
 
     def __init__(
         self,

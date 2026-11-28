@@ -19,6 +19,17 @@ pub enum BinOp {
     Or,
     Overlaps,
     Contains,
+    Concat,
+    JsonGet,
+    JsonText,
+    JsonPath,
+    JsonHasKey,
+    JsonPathExists,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
 }
 
 impl BinOp {
@@ -39,6 +50,17 @@ impl BinOp {
             BinOp::Or => "OR",
             BinOp::Overlaps => "&&",
             BinOp::Contains => "@>",
+            BinOp::Concat => "||",
+            BinOp::JsonGet => "->",
+            BinOp::JsonText => "->>",
+            BinOp::JsonPath => "#>",
+            BinOp::JsonHasKey => "?",
+            BinOp::JsonPathExists => "@?",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Mod => "%",
         }
     }
 
@@ -49,7 +71,16 @@ impl BinOp {
             BinOp::IsDistinctFrom | BinOp::IsNotDistinctFrom => 3,
             BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 4,
             BinOp::Like | BinOp::NotLike | BinOp::ILike => 5,
-            BinOp::Overlaps | BinOp::Contains => 6,
+            BinOp::Overlaps
+            | BinOp::Contains
+            | BinOp::Concat
+            | BinOp::JsonGet
+            | BinOp::JsonText
+            | BinOp::JsonPath
+            | BinOp::JsonHasKey
+            | BinOp::JsonPathExists => 6,
+            BinOp::Add | BinOp::Sub => 7,
+            BinOp::Mul | BinOp::Div | BinOp::Mod => 8,
         }
     }
 
@@ -200,6 +231,45 @@ pub enum Expr {
         expr: Box<Expr>,
         elem_type: PgType,
         values: Vec<Value>,
+    },
+    /// PostgreSQL-native `expr <> ALL($N::T[])` (O(1) `pg_stat_statements` cardinality!).
+    NeAll {
+        expr: Box<Expr>,
+        elem_type: PgType,
+        values: Vec<Value>,
+    },
+    Between {
+        expr: Box<Expr>,
+        low: Box<Expr>,
+        high: Box<Expr>,
+        negated: bool,
+    },
+    IsBool {
+        expr: Box<Expr>,
+        expected: bool,
+        negated: bool,
+    },
+    Case {
+        whens: Vec<(Expr, Expr)>,
+        else_expr: Option<Box<Expr>>,
+    },
+    Exists {
+        subquery: Box<SelectStmt>,
+        negated: bool,
+    },
+    InSubquery {
+        expr: Box<Expr>,
+        subquery: Box<SelectStmt>,
+        negated: bool,
+    },
+    ScalarSubquery(Box<SelectStmt>),
+    Collate {
+        expr: Box<Expr>,
+        collation: String,
+    },
+    AtTimeZone {
+        expr: Box<Expr>,
+        tz: Box<Expr>,
     },
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
@@ -354,6 +424,7 @@ pub struct SelectStmt {
     pub schema: Option<String>,
     pub table: String,
     pub table_alias: Option<String>,
+    pub is_cte_ref: bool,
     pub items: Vec<SelectItem>,
     pub joins: Vec<JoinClause>,
     pub filter: Option<Expr>,

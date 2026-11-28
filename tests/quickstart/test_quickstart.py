@@ -402,3 +402,72 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     assert [r.sku for r in upserted] == ["SKU-2"]
     row1 = await pg_db.one(pg.select(CatalogItem).where(CatalogItem.sku == "SKU-1"))
     assert row1.label == "Renamed 1" and row1.qty == 25
+
+
+async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(
+    pg_db: TestDB,
+) -> None:
+    class StockItem(pg.Table, name="quickstart_stock_item"):
+        quickstart_stock_item_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[str] = pg.col(unique=True)
+        stock: pg.Col[int] = pg.col()
+        active: pg.Col[bool] = pg.col(default=True)
+        meta: pg.Col[pg.Jsonb[dict[str, Any]]] = pg.col()
+
+    class StockOrder(pg.Table, name="quickstart_stock_order"):
+        quickstart_stock_order_id: pg.Col[int] = pg.pk(default=pg.identity())
+        quickstart_stock_item_id: pg.Col[int] = pg.fk(StockItem.quickstart_stock_item_id)
+        qty: pg.Col[int] = pg.col()
+
+    await pg_db.create_all(StockItem, StockOrder)
+    items = await pg_db.all(
+        pg.insert_many(
+            StockItem,
+            [
+                StockItem(sku="A", stock=10, active=True, meta={"tag": "hot", "nested": {"k": 7}}),
+                StockItem(sku="B", stock=3, active=False, meta={"tag": "cold"}),
+            ],
+        ).returning(StockItem)
+    )
+    await pg_db.execute(
+        pg.insert(StockOrder).values(
+            StockOrder(quickstart_stock_item_id=items[0].quickstart_stock_item_id, qty=2)
+        )
+    )
+
+    # Atomic counter decrement (`SET stock = stock - $1`) in 1 RTT!
+    async with pg_db.trace() as tr_dec:
+        updated = await pg_db.one(
+            pg.update(StockItem)
+            .set(stock=StockItem.stock - 2)
+            .where((StockItem.sku == "A") & (StockItem.stock >= 2))
+            .returning(StockItem)
+        )
+    assert tr_dec.rtts == 1
+    assert updated.stock == 8
+
+    # CASE + arithmetic + JSONB operators + EXISTS + scalar subquery + BETWEEN + <> ALL + IS TRUE
+    has_order = pg.exists(
+        pg.select(StockOrder)
+        .columns(StockOrder.quickstart_stock_order_id)
+        .where(StockOrder.quickstart_stock_item_id == StockItem.quickstart_stock_item_id)
+    )
+    max_stock = pg.subquery(pg.select(StockItem).columns(pg.max(StockItem.stock)))
+    rows = await pg_db.all(
+        pg.select(StockItem)
+        .columns(
+            StockItem.sku.concat("-ok").alias("sku_tag"),
+            pg.case((StockItem.stock >= 5, "plenty"), else_="low").alias("level"),
+            StockItem.meta.json_text("tag").alias("meta_tag"),
+        )
+        .where(
+            StockItem.stock.between(1, 20)
+            & StockItem.active.is_true()
+            & StockItem.sku.ne_all(["Z"])
+            & StockItem.meta.json_has_key("nested")
+            & StockItem.meta.json_path_exists("$.nested.k ? (@ == 7)")
+            & has_order
+            & (StockItem.stock == max_stock)
+        )
+    )
+    assert rows == [("A-ok", "plenty", "hot")]
