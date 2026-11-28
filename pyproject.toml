@@ -56,11 +56,13 @@ pgdorm = "pgdorm.migrate:cli_main"
 
 [dependency-groups]
 dev = [
+    "complexipy>=9.0",
     "duckdb>=1.2",
     "fastapi>=0.115",
     "filelock>=3.16",
     "httpx>=0.28",
     "hypothesis>=6.120",
+    "import-linter>=2.17",
     "maturin>=1.14,<2.0",
     "mypy>=1.15",
     "polars>=1.25",
@@ -182,3 +184,51 @@ exclude_also = [
     "if __name__ == .__main__.:",
     "pragma: no cover",
 ]
+
+# Import contracts for `python/pgdorm/` (`lint-imports`; also run by tests/architecture/).
+[tool.importlinter]
+root_package = "pgdorm"
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+id = "spine"
+name = "Subpackages flow strictly downward (testing > typing > migrate > runtime > query > model)"
+type = "layers"
+containers = ["pgdorm"]
+layers = ["testing", "typing", "migrate", "runtime", "query", "model"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "migrate-layers"
+name = "pgdorm.migrate sub-layers flow strictly downward (_cli > _assimilate > _exec > _plan > _catalog)"
+type = "layers"
+containers = ["pgdorm.migrate"]
+layers = ["__main__", "_cli", "_assimilate", "_exec", "_plan", "_catalog"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+id = "facades"
+name = "Private `_modules` are imported only inside their own package (cross-package imports use facades)"
+type = "private_modules"
+
+[[tool.importlinter.contracts]]
+id = "acyclic"
+name = "No import cycles between sibling modules at any depth"
+type = "acyclic_siblings"
+ancestors = ["pgdorm"]
+
+[[tool.importlinter.contracts]]
+id = "testing-root-only"
+name = "pgdorm.testing builds only on the root `pgdorm` facade"
+type = "forbidden"
+source_modules = ["pgdorm.testing"]
+forbidden_modules = ["pgdorm.model", "pgdorm.query", "pgdorm.runtime", "pgdorm.migrate", "pgdorm.typing"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "root-facade"
+name = "Only pgdorm.testing imports the root `pgdorm` facade (no internal module reaches back up)"
+type = "protected"
+protected_modules = ["pgdorm"]
+allowed_importers = ["pgdorm.testing"]
+as_packages = false

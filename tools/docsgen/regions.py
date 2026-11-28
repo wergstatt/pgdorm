@@ -16,6 +16,7 @@ OPEN_RE = re.compile(r"<!-- dorm:(?P<kind>[a-z][a-z0-9-]*)(?P<arg>(?: [^\n]*?)?)
 INLINE_KINDS = frozenset({"benchval"})
 REGION_KINDS = frozenset(
     {
+        "arch",
         "code",
         "schema",
         "erd",

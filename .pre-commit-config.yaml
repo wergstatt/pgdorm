@@ -121,6 +121,14 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: archmap-fresh
+        name: architecture maps fresh (incl. cargo-modules Rust maps) & size/complexity budget
+        entry: uv run --no-sync python tools/archmap check --rust
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: bench-regression
         name: bench regression (PG 18 RTT, O(1) SQL shapes, __slots__ & Arrow heap invariants)
         entry: uv run --no-sync python -m bench.check
