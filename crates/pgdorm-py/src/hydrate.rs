@@ -4,7 +4,6 @@
 //! `__pg_columns__` dict lookups by pre-interning CPython slot names once per query and
 //! writing decoded values directly into `object.__new__(TableCls)` slots inside Rust.
 
-use pgdorm_ir::Value;
 use pgdorm_wire::{PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -330,76 +329,6 @@ impl TableHydrationPlan {
         }
     }
 
-    fn hydrate_record_values(&self, py: Python<'_>, values: Vec<Value>) -> PyResult<Py<PyAny>> {
-        let obj_new = object_new_fn(py)?;
-        let omitted_attr = omitted_mask_attr(py);
-        let xmin_a = xmin_attr(py);
-        let has_xmin = values.len() == self.col_order_len + 1;
-        if values.len() != self.col_order_len && !has_xmin {
-            return Err(PyValueError::new_err(format!(
-                "Record field count mismatch hydrating table: got {}, expected {}",
-                values.len(),
-                self.col_order_len
-            )));
-        }
-        let mut iter = values.into_iter();
-        match &self.kind {
-            HydrateKind::Direct { slots } => {
-                let cls_bound = self.table_cls.bind(py);
-                let inst = obj_new.call1((cls_bound,))?;
-                inst.setattr(omitted_attr, 0u8)?;
-                for (slot_name, post) in slots {
-                    let val = iter.next().unwrap_or(Value::Null);
-                    let py_val = post.apply(py, value_to_py(py, val)?)?;
-                    inst.setattr(slot_name.bind(py), py_val)?;
-                }
-                let xmin_val = match iter.next() {
-                    Some(v) => value_to_py(py, v)?,
-                    None => py.None(),
-                };
-                inst.setattr(xmin_a, xmin_val.bind(py))?;
-                Ok(inst.unbind())
-            }
-            HydrateKind::PolymorphicSti {
-                col_post,
-                disc_idx,
-                root_slots,
-                variants,
-            } => {
-                let root_cls = self.table_cls.bind(py);
-                let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(col_post.len());
-                for post in col_post {
-                    let val = iter.next().unwrap_or(Value::Null);
-                    let py_val = post.apply(py, value_to_py(py, val)?)?;
-                    decoded.push(py_val);
-                }
-                let xmin_val = match iter.next() {
-                    Some(v) => value_to_py(py, v)?,
-                    None => py.None(),
-                };
-                let disc_val = decoded[*disc_idx].bind(py);
-                for v in variants {
-                    if disc_val.eq(v.key.bind(py))? {
-                        let inst = obj_new.call1((v.cls.bind(py),))?;
-                        inst.setattr(omitted_attr, 0u8)?;
-                        inst.setattr(xmin_a, xmin_val.bind(py))?;
-                        for (slot_name, root_idx) in &v.slots {
-                            inst.setattr(slot_name.bind(py), decoded[*root_idx].bind(py))?;
-                        }
-                        return Ok(inst.unbind());
-                    }
-                }
-                let inst = obj_new.call1((root_cls,))?;
-                inst.setattr(omitted_attr, 0u8)?;
-                inst.setattr(xmin_a, xmin_val.bind(py))?;
-                for (slot_name, py_val) in root_slots.iter().zip(decoded.iter()) {
-                    inst.setattr(slot_name.bind(py), py_val.bind(py))?;
-                }
-                Ok(inst.unbind())
-            }
-        }
-    }
-
     fn validate_result_oids(&self, res: &QueryResult) -> PyResult<()> {
         for ((col_name, expected_oid), meta) in self.expected_oids.iter().zip(res.columns.iter()) {
             if !oids_compatible(*expected_oid, meta.pg_oid) {
@@ -504,40 +433,7 @@ pub fn hydrate_query_result_with_py(
 ) -> PyResult<Py<PyAny>> {
     let py_rows = if let Some(cls_obj) = hydrate_cls {
         let bound = cls_obj.bind(py);
-        if let Ok(pair) = bound.cast::<PyTuple>() {
-            // Binary composite nested load (`(ParentCls, ChildCls)`, E10)
-            let parent_cls = pair.get_item(0)?;
-            let child_cls = pair.get_item(1)?;
-            let parent_plan = get_or_build_plan(py, &parent_cls)?;
-            let child_plan = get_or_build_plan(py, &child_cls)?;
-            let p_ref = parent_plan.borrow();
-            let c_ref = child_plan.borrow();
-            let p_cols = p_ref.col_order_len;
-            let p_has_xmin = !res.rows.is_empty() && res.columns.len() == p_cols + 2;
-            let p_xmin_col = if p_has_xmin { Some(p_cols) } else { None };
-            let arr_col_idx = if p_has_xmin { p_cols + 1 } else { p_cols };
-            let mut rows = Vec::with_capacity(res.rows.len());
-            for row in &res.rows {
-                let parent_inst = p_ref.hydrate_row_at(py, row, 0, p_xmin_col)?;
-                let arr_val = row.decode_col(arr_col_idx).map_err(wire_err_to_py)?;
-                let mut child_insts = Vec::new();
-                if let Value::Array(_, items) = arr_val {
-                    child_insts.reserve(items.len());
-                    for item in items {
-                        if let Value::Record(fields) = item {
-                            child_insts.push(c_ref.hydrate_record_values(py, fields)?);
-                        }
-                    }
-                }
-                let child_list = PyList::new(py, child_insts)?.into_any().unbind();
-                rows.push(
-                    PyTuple::new(py, [parent_inst, child_list])?
-                        .into_any()
-                        .unbind(),
-                );
-            }
-            rows
-        } else if bound.hasattr("__pg_column_order__")? {
+        if bound.hasattr("__pg_column_order__")? {
             let plan = get_or_build_plan(py, bound)?;
             plan.borrow().hydrate_rows(py, &res)?
         } else {

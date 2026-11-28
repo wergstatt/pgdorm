@@ -21,9 +21,9 @@ use crate::expr::PyExpr;
 use crate::schema::parse_table_def;
 
 use compose::{
-    build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_nested_records,
-    build_set_op, build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict,
-    parse_returning_items, parse_update_sets, PyCteDefSpec, PyMergeClause, PyOrderBySpec,
+    build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
+    build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict, parse_returning_items,
+    parse_update_sets, PyCteDefSpec, PyMergeClause, PyOrderBySpec,
 };
 
 type PyColDefault = Option<(Vec<bool>, Option<String>)>;
@@ -508,45 +508,6 @@ impl PyCompiledQuery {
             child_table,
             child_fk,
             json_fields,
-            alias,
-            child_order_by,
-            parent_filter,
-            child_filter,
-            order_by,
-            limit,
-            tag,
-        )
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (parent_schema, parent_table, parent_cols, parent_key, child_schema, child_table, child_cols, child_fk, alias, child_order_by=None, parent_filter=None, child_filter=None, order_by=None, limit=None, tag=None))]
-    #[allow(clippy::too_many_arguments)]
-    fn compile_nested_records(
-        parent_schema: Option<String>,
-        parent_table: String,
-        parent_cols: Vec<String>,
-        parent_key: String,
-        child_schema: Option<String>,
-        child_table: String,
-        child_cols: Vec<String>,
-        child_fk: String,
-        alias: String,
-        child_order_by: Option<Vec<PyOrderBySpec>>,
-        parent_filter: Option<PyExpr>,
-        child_filter: Option<PyExpr>,
-        order_by: Option<Vec<PyOrderBySpec>>,
-        limit: Option<i64>,
-        tag: Option<String>,
-    ) -> Self {
-        build_nested_records(
-            parent_schema,
-            parent_table,
-            parent_cols,
-            parent_key,
-            child_schema,
-            child_table,
-            child_cols,
-            child_fk,
             alias,
             child_order_by,
             parent_filter,

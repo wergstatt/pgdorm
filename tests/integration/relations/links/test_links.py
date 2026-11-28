@@ -117,36 +117,17 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     plan_by_project.assert_uses_index("idx_project_membership_tenant_id_project_id")
 
 
-async def test_typed_projections_xmin_optimistic_locking_and_binary_nested_records(
+async def test_typed_projections_and_xmin_optimistic_locking(
     pg_db: TestDB,
 ) -> None:
-    from datetime import UTC, datetime
-    from decimal import Decimal
-    from uuid import UUID
-
     class NrAuthor(pg.Table, optimistic_lock=True):
         nr_author_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
         bio: pg.Col[str | None] = pg.col(default=None)
 
-    class NrBook(
-        pg.Table,
-        optimistic_lock=True,
-        default_filter=lambda t: t.archived.is_false(),
-    ):
-        nr_book_id: pg.Col[int] = pg.pk(default=pg.identity())
-        nr_author_id: pg.Col[int] = pg.fk(NrAuthor.nr_author_id)
-        title: pg.Col[str] = pg.col()
-        price: pg.Col[Decimal] = pg.col()
-        checksum: pg.Col[bytes] = pg.col()
-        published_at: pg.Col[datetime] = pg.col()
-        isbn: pg.Col[UUID] = pg.col()
-        archived: pg.Col[bool] = pg.col(default=False)
-
     Author = NrAuthor
-    Book = NrBook
 
-    await pg_db.create_all(Author, Book)
+    await pg_db.create_all(Author)
 
     # E9: INSERT RETURNING hydrates PostgreSQL system `xmin`
     ada = await pg_db.one(
@@ -195,81 +176,3 @@ async def test_typed_projections_xmin_optimistic_locking_and_binary_nested_recor
 
     with pytest.raises(pg.SchemaLintError, match="optimistic_lock=True"):
         await pg_db.update_versioned(PlainRow(nr_plain_id=1, val="a"), pg.Patch(PlainRow, val="b"))
-
-    # E10: 1-RTT binary RECORD[] nested load (bytea, >28-digit Decimal, UUID, timestamptz)
-    big_price = Decimal("123456789012345678901234567890.12345")
-    ts = datetime(2026, 5, 1, 9, 30, 0, tzinfo=UTC)
-    isbn1 = UUID("11111111-1111-7111-8111-111111111111")
-    isbn2 = UUID("22222222-2222-7222-8222-222222222222")
-    raw_sig = b"\x00\xde\xad\xbe\xef\xff"
-    await pg_db.execute(
-        pg.insert_many(
-            Book,
-            [
-                Book(
-                    nr_author_id=ada.nr_author_id,
-                    title="Notes on the Engine",
-                    price=big_price,
-                    checksum=raw_sig,
-                    published_at=ts,
-                    isbn=isbn1,
-                ),
-                Book(
-                    nr_author_id=ada.nr_author_id,
-                    title="Archived Draft",
-                    price=Decimal("0.01"),
-                    checksum=b"\x01",
-                    published_at=ts,
-                    isbn=isbn2,
-                    archived=True,
-                ),
-            ],
-        )
-    )
-
-    q_nested = (
-        pg.nested_records(
-            Author,
-            Book,
-            on=(Author.nr_author_id, Book.nr_author_id),
-            child_order_by=(Book.title.asc(),),
-        )
-        .order_by(Author.name.asc())
-        .tag("relations.nested_records")
-    )
-    async with pg_db.trace() as tr_nr:
-        loaded: list[tuple[NrAuthor, list[NrBook]]] = await pg_db.all(q_nested)
-    assert tr_nr.rtts == 1
-    assert len(loaded) == 2
-    loaded_ada, ada_books = loaded[0]
-    loaded_grace, grace_books = loaded[1]
-    assert loaded_ada.name == "Ada" and loaded_ada.xmin == ada_v2.xmin
-    assert loaded_grace.name == "Grace" and grace_books == []
-    assert len(ada_books) == 1
-    b0 = ada_books[0]
-    assert isinstance(b0, Book)
-    assert b0.title == "Notes on the Engine"
-    assert b0.price == big_price
-    assert b0.checksum == raw_sig
-    assert b0.published_at == ts
-    assert b0.isbn == isbn1
-    assert isinstance(b0.xmin, int) and b0.xmin > 0
-
-    # .where(...), .limit(...), .unfiltered(reason=...) on NestedRecords
-    unfiltered_loaded = await pg_db.all(
-        q_nested.where(Author.nr_author_id == ada.nr_author_id)
-        .limit(1)
-        .unfiltered(reason="include archived books")
-    )
-    assert len(unfiltered_loaded) == 1
-    assert [b.title for b in unfiltered_loaded[0][1]] == ["Archived Draft", "Notes on the Engine"]
-
-    with pytest.raises(ValueError, match="non-empty reason"):
-        q_nested.unfiltered(reason=" ")
-
-    assert (
-        "ARRAY("
-        in pg.compile(
-            pg.nested_records(PlainRow, PlainRow, on=(PlainRow.nr_plain_id, PlainRow.nr_plain_id))
-        ).sql
-    )

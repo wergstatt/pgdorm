@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import assert_type
 
 import pgdorm as pg
-from tests.test_support.dorm import Booking, Guest, Payment, Room
+from tests.test_support.dorm import Guest, Payment, Room
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,16 +46,13 @@ def check_positive_type_reveals(
     assign = Guest.first_name.to("Kofi")
     assert_type(assign, pg.Assign)
 
-    # SetOps, CTEs, NestedRecords
+    # SetOps and CTEs
     q_union = pg.union(q_all, q_all)
     assert_type(q_union, pg.SetOp[Guest])
 
     c = pg.cte("active_guests", q_all)
     q_with = pg.with_(c, query=q_all)
     assert_type(q_with, pg.WithQuery[Guest])
-
-    q_nested = pg.nested_records(Guest, Booking, on=(Guest.guest_id, Booking.primary_guest_id))
-    assert_type(q_nested, pg.NestedRecords[Guest, Booking])
 
     # Prepared queries preserve read/write distinction
     pq_read = pg.prepare(pg.select(Guest).where(Guest.guest_id == p_gid))

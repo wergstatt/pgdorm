@@ -191,7 +191,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
     assert compile_statement(pg.select(Account).unfiltered(reason="audit")).sql is not None
 
 
-def test_into_row_models_set_ops_ctes_lateral_and_nested_records() -> None:
+def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     q_dc = pg.select(Account).into(AcctSummaryDC)
     q_nt = pg.select(Account).into(AcctSummaryNT)
     q_bm = pg.select(Account).columns(Account.account_id, Account.name).into(AcctSummaryBM)
@@ -263,28 +263,6 @@ def test_into_row_models_set_ops_ctes_lateral_and_nested_records() -> None:
     assert "LATERAL" in compile_statement(lat).sql
     with pytest.raises(ValueError, match="non-empty reason"):
         lat.unfiltered(reason=" ")
-
-    nr = (
-        pg.nested_records(
-            Account,
-            Ledger,
-            on=(Account.account_id, Ledger.account_id),
-            child_order_by=(Ledger.ledger_id.asc(),),
-        )
-        .where(Account.account_id > 0)
-        .order_by(Account.account_id.asc())
-        .limit(5)
-        .unfiltered(reason="admin")
-        .tag("ops.nr")
-    )
-    assert hydration_target(nr) == (Account, Ledger)
-    assert "ARRAY(" in compile_statement(nr).sql
-    nr_plain = pg.nested_records(
-        BaseItem, UnindexedRef, on=(BaseItem.account_id, UnindexedRef.account_id)
-    )
-    assert "ARRAY(" in compile_statement(nr_plain).sql
-    with pytest.raises(ValueError, match="non-empty reason"):
-        nr.unfiltered(reason="")
 
 
 def test_dml_merge_cti_staging_copy_and_prepare() -> None:

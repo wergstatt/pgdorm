@@ -1,12 +1,11 @@
-//! Composition query builders (MERGE, SetOp, CTEs, LATERAL JSONB, RECORD[], CTI) and trace recorder.
+//! Composition query builders (MERGE, SetOp, CTEs, LATERAL JSONB, CTI) and trace recorder.
 
 use pgdorm_compiler::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_merge,
-    compile_nested_records, compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized,
-    CteSearch, CtiInsertStep, CtiInsertStmt, InsertSubtypeStmt, InsertValue, LateralJsonbStmt,
-    LockMode, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
-    NestedRecordsStmt, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem, SearchOrder,
-    SetOpKind, SetOpStmt, UpdateValue, WithStmt,
+    compile_set_op, compile_with_ctes, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep,
+    CtiInsertStmt, InsertSubtypeStmt, InsertValue, LateralJsonbStmt, LockMode, MergeAction,
+    MergeClause, MergeReturningItem, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy,
+    QueryAst, ReturningItem, SearchOrder, SetOpKind, SetOpStmt, UpdateValue, WithStmt,
 };
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
 use pyo3::exceptions::PyValueError;
@@ -417,43 +416,6 @@ pub(super) fn build_lateral_jsonb(
         child_table,
         child_fk,
         json_fields,
-        alias,
-        child_order_by: map_order_by(child_order_by),
-        parent_filter: parent_filter.map(|e| e.inner),
-        child_filter: child_filter.map(|e| e.inner),
-        order_by: map_order_by(order_by),
-        limit,
-        tag,
-    }))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_nested_records(
-    parent_schema: Option<String>,
-    parent_table: String,
-    parent_cols: Vec<String>,
-    parent_key: String,
-    child_schema: Option<String>,
-    child_table: String,
-    child_cols: Vec<String>,
-    child_fk: String,
-    alias: String,
-    child_order_by: Option<Vec<PyOrderBySpec>>,
-    parent_filter: Option<PyExpr>,
-    child_filter: Option<PyExpr>,
-    order_by: Option<Vec<PyOrderBySpec>>,
-    limit: Option<i64>,
-    tag: Option<String>,
-) -> PyCompiledQuery {
-    PyCompiledQuery::from_compiled(compile_nested_records(&NestedRecordsStmt {
-        parent_schema,
-        parent_table,
-        parent_cols,
-        parent_key,
-        child_schema,
-        child_table,
-        child_cols,
-        child_fk,
         alias,
         child_order_by: map_order_by(child_order_by),
         parent_filter: parent_filter.map(|e| e.inner),

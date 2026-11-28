@@ -180,14 +180,8 @@ class _TableIrSpecProto(Protocol):
 class _HydrateModel(Protocol):
     __pg_column_order__: ClassVar[tuple[str, ...]]
 
-type _HydrateTarget = type[object] | tuple[type[_HydrateModel], type[_HydrateModel]] | None
-type _HydrateRow = (
-    _HydrateModel
-    | tuple[_HydrateModel, list[_HydrateModel]]
-    | tuple[_PgValue, ...]
-    | _DataclassLike
-    | _ModelDumpable
-)
+type _HydrateTarget = type[object] | None
+type _HydrateRow = _HydrateModel | tuple[_PgValue, ...] | _DataclassLike | _ModelDumpable
 
 class _ArrowStreamExportable(Protocol):
     # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
@@ -643,24 +637,6 @@ class RustCompiledQuery:
         child_table: str,
         child_fk: str,
         json_fields: list[tuple[str, str]],
-        alias: str,
-        child_order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        parent_filter: RustExpr | None = None,
-        child_filter: RustExpr | None = None,
-        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        limit: int | None = None,
-        tag: str | None = None,
-    ) -> RustCompiledQuery: ...
-    @staticmethod
-    def compile_nested_records(
-        parent_schema: str | None,
-        parent_table: str,
-        parent_cols: list[str],
-        parent_key: str,
-        child_schema: str | None,
-        child_table: str,
-        child_cols: list[str],
-        child_fk: str,
         alias: str,
         child_order_by: list[tuple[str | None, str, bool, bool]] | None = None,
         parent_filter: RustExpr | None = None,
