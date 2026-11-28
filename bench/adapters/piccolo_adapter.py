@@ -154,8 +154,8 @@ class PiccoloAdapter(OrmAdapter):
             for r in rows
         ]
         async with self._engine.transaction():
-            for i in range(0, len(objs), 1000):
-                await self._Event.insert(*objs[i : i + 1000])
+            for i in range(0, len(objs), 6_000):
+                await self._Event.insert(*objs[i : i + 6_000])
         return len(rows)
 
     async def in_lookup_events(self, codes: list[int]) -> int:
@@ -234,8 +234,9 @@ class PiccoloAdapter(OrmAdapter):
         assert self._engine is not None
         objs = [self._Event(**row) for row in df.iter_rows(named=True)]
         async with self._engine.transaction():
-            for i in range(0, len(objs), 1000):
-                await self._Event.insert(*objs[i : i + 1000])
+            # 6,000 rows * 5 cols = 30,000 params (< asyncpg's 32,767 int16 parameter limit).
+            for i in range(0, len(objs), 6_000):
+                await self._Event.insert(*objs[i : i + 6_000])
         return df.height
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:

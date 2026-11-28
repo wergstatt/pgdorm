@@ -406,3 +406,9 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
         tmp_svg = tmp_path / dest.name
         tmp_svg.write_text(svg, encoding="utf-8")
         assert lint.check_svg(tmp_svg) == []
+
+    assert bench.render_value("pipeline_tx.pgdorm.instr", sample) == "2.0M"
+    assert bench.render_value("pipeline_tx.pgdorm.rtts", sample) == "1"
+    assert bench.render_value("pipeline_tx.peers.rtts_range", sample) == "4"
+    assert bench.render_value("meta.pipeline_iqr_max_pct", sample) == "5.0%"
+    assert bench.render_value("arrow_polars.ingest.ratio_range", sample) == "6\u00d7\u20136\u00d7"

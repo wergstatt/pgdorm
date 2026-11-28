@@ -8,6 +8,7 @@ All examples share one canonical schema in [schema.py](./schema.py) and each one
 
 ```bash
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18
+docker exec -i dorm-pg psql -U postgres -c "CREATE EXTENSION IF NOT EXISTS btree_gist;"
 export DATABASE_URL=postgresql://postgres:dorm@localhost:5432/postgres
 uv run --no-sync python examples/097_hello_dorm.py
 ```

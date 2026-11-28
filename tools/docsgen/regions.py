@@ -7,11 +7,12 @@ from dataclasses import dataclass
 # HTML comments are invisible on GitLab, GitHub, IDE previews and MkDocs, so the generated
 # body is the only thing a reader sees in every renderer.
 REGION_RE = re.compile(
-    r"<!-- dorm:(?P<kind>[a-z]+)(?P<arg>(?: [^\n]*?)?) -->\n(?P<body>.*?)<!-- /dorm:(?P=kind) -->",
+    r"<!-- dorm:(?P<kind>[a-z]+)(?P<arg>(?: [^\n]*?)?) -->\n?(?P<body>.*?)<!-- /dorm:(?P=kind) -->",
     re.DOTALL,
 )
 OPEN_RE = re.compile(r"<!-- dorm:(?P<kind>[a-z]+)(?P<arg>(?: [^\n]*?)?) -->")
 
+INLINE_KINDS = frozenset({"benchval"})
 REGION_KINDS = frozenset(
     {
         "code",
@@ -27,6 +28,7 @@ REGION_KINDS = frozenset(
         "features",
         "dives",
         "bench",
+        "benchval",
         "run",
     }
 )
@@ -90,6 +92,8 @@ def replace_regions(
         if body is None:
             return m.group(0)
         opener = f"<!-- dorm:{region.kind}{' ' + region.arg if region.arg else ''} -->"
+        if region.kind in INLINE_KINDS:
+            return f"{opener}{body.strip()}<!-- /dorm:{region.kind} -->"
         return f"{opener}\n{body.rstrip()}\n<!-- /dorm:{region.kind} -->"
 
     return REGION_RE.sub(_sub, text)

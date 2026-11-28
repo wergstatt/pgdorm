@@ -1,4 +1,4 @@
-"""PostgreSQL v3 wire-observing TCP proxy on a dedicated thread for exact RTT & byte accounting."""
+"""PostgreSQL v3 wire TCP proxy on a dedicated thread for turnaround RTT & byte accounting."""
 
 import asyncio
 import contextlib
@@ -6,9 +6,17 @@ import threading
 from dataclasses import dataclass
 
 _SSL_OR_GSS_CODES = frozenset({80877103, 80877104})
-_RTT_TAGS = frozenset({ord("S"), ord("Q")})  # Sync (extended query) and Simple Query
 _PARSE_TAG = ord("P")
 _QUERY_TAG = ord("Q")
+_BACKEND_TURN_TAGS = frozenset({ord("Z"), ord("G")})  # ReadyForQuery and CopyInResponse
+
+
+class _ConnTurnState:
+    __slots__ = ("expect_request", "in_startup")
+
+    def __init__(self) -> None:
+        self.in_startup = True
+        self.expect_request = True
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -27,10 +35,12 @@ class WireStats:
 
 
 class PgWireProxy:
-    """Thread-hosted TCP proxy counting exact PG v3 Sync/Query RTTs, bytes, and SQL shapes.
+    """Thread-hosted TCP proxy counting true network turnarounds, wire bytes, and SQL shapes.
 
-    Running on its own daemon thread ensures synchronous ORMs (Django, Peewee) never block the
-    proxy loop while waiting on socket reads.
+    A turnaround (RTT) is counted whenever a client->server burst starts after server->client
+    bytes have arrived (post-startup). This accurately captures multi-wait exchanges like
+    COPY FROM STDIN (Query -> CopyInResponse -> CopyData/CopyDone -> ReadyForQuery = 2 RTTs)
+    as well as pipelined multi-Sync bursts (1 RTT), regardless of driver message framing.
     """
 
     def __init__(self, target_host: str, target_port: int) -> None:
@@ -40,6 +50,7 @@ class PgWireProxy:
         self._thread: threading.Thread | None = None
         self._server: asyncio.Server | None = None
         self._active_tasks: set[asyncio.Task[None]] = set()
+        self._conn_states: set[_ConnTurnState] = set()
         self._lock = threading.Lock()
         self.port: int = 0
         self._rtts = 0
@@ -55,6 +66,8 @@ class PgWireProxy:
             self._bytes_rx = 0
             self._sql_statements.clear()
             self._capture_sql = capture_sql
+            for st in self._conn_states:
+                st.expect_request = True
 
     def snapshot(self) -> WireStats:
         with self._lock:
@@ -125,8 +138,11 @@ class PgWireProxy:
                 client_writer.close()
                 return
 
-            t_c2s = asyncio.create_task(self._pipe_c2s(client_reader, pg_writer))
-            t_s2c = asyncio.create_task(self._pipe_s2c(pg_reader, client_writer))
+            state = _ConnTurnState()
+            with self._lock:
+                self._conn_states.add(state)
+            t_c2s = asyncio.create_task(self._pipe_c2s(client_reader, pg_writer, state))
+            t_s2c = asyncio.create_task(self._pipe_s2c(pg_reader, client_writer, state))
             self._active_tasks.update((t_c2s, t_s2c))
             try:
                 _, pending = await asyncio.wait((t_c2s, t_s2c), return_when=asyncio.FIRST_COMPLETED)
@@ -135,6 +151,8 @@ class PgWireProxy:
                 if pending:
                     await asyncio.gather(*pending, return_exceptions=True)
             finally:
+                with self._lock:
+                    self._conn_states.discard(state)
                 self._active_tasks.discard(t_c2s)
                 self._active_tasks.discard(t_s2c)
                 for writer in (client_writer, pg_writer):
@@ -145,44 +163,51 @@ class PgWireProxy:
             if me is not None:
                 self._active_tasks.discard(me)
 
-    async def _pipe_c2s(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        in_startup = True
+    async def _pipe_c2s(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        state: _ConnTurnState,
+    ) -> None:
         buf = bytearray()
         try:
             while chunk := await reader.read(65536):
                 with self._lock:
                     self._bytes_tx += len(chunk)
+                    if not state.in_startup and state.expect_request:
+                        self._rtts += 1
+                        state.expect_request = False
                 writer.write(chunk)
                 await writer.drain()
                 buf.extend(chunk)
-                in_startup = self._parse_frontend_frames(buf, in_startup)
+                self._parse_frontend_frames(buf, state)
         except OSError, asyncio.CancelledError:
             pass
 
-    def _parse_frontend_frames(self, buf: bytearray, in_startup: bool) -> bool:
+    def _parse_frontend_frames(self, buf: bytearray, state: _ConnTurnState) -> None:
         while True:
-            if in_startup:
+            if state.in_startup:
                 if len(buf) < 8:
-                    return True
+                    return
                 msg_len = int.from_bytes(buf[0:4], "big")
                 if msg_len < 8 or len(buf) < msg_len:
-                    return True
+                    return
                 code = int.from_bytes(buf[4:8], "big")
                 del buf[:msg_len]
                 if code not in _SSL_OR_GSS_CODES:
-                    in_startup = False
+                    with self._lock:
+                        state.in_startup = False
+                        state.expect_request = True
                 continue
 
             if len(buf) < 5:
-                return False
+                return
             tag = buf[0]
             msg_len = int.from_bytes(buf[1:5], "big")
             frame_len = 1 + msg_len
             if len(buf) < frame_len:
-                return False
+                return
             with self._lock:
-                if tag in _RTT_TAGS:
-                    self._rtts += 1
                 if self._capture_sql:
                     payload = bytes(buf[5:frame_len])
                     if tag == _QUERY_TAG:
@@ -197,12 +222,35 @@ class PgWireProxy:
                                 self._sql_statements.append(sql)
             del buf[:frame_len]
 
-    async def _pipe_s2c(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def _pipe_s2c(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        state: _ConnTurnState,
+    ) -> None:
+        buf = bytearray()
         try:
             while chunk := await reader.read(65536):
                 with self._lock:
                     self._bytes_rx += len(chunk)
+                    in_startup = state.in_startup
                 writer.write(chunk)
                 await writer.drain()
+                if in_startup:
+                    continue
+                buf.extend(chunk)
+                self._parse_backend_frames(buf, state)
         except OSError, asyncio.CancelledError:
             pass
+
+    def _parse_backend_frames(self, buf: bytearray, state: _ConnTurnState) -> None:
+        while len(buf) >= 5:
+            tag = buf[0]
+            msg_len = int.from_bytes(buf[1:5], "big")
+            frame_len = 1 + msg_len
+            if msg_len < 4 or len(buf) < frame_len:
+                return
+            if tag in _BACKEND_TURN_TAGS:
+                with self._lock:
+                    state.expect_request = True
+            del buf[:frame_len]

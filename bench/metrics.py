@@ -91,6 +91,7 @@ class WorkStats:
     cpu_ms_median: float
     wall_ms_median: float
     wall_ms_iqr: float
+    server_ms_median: float | None
     repeats: int
 
     def to_dict(self) -> dict[str, Any]:
@@ -101,6 +102,9 @@ class WorkStats:
             "cpu_ms_median": round(self.cpu_ms_median, 3),
             "wall_ms_median": round(self.wall_ms_median, 3),
             "wall_ms_iqr": round(self.wall_ms_iqr, 3),
+            "server_ms_median": (
+                round(self.server_ms_median, 3) if self.server_ms_median is not None else None
+            ),
             "repeats": self.repeats,
         }
 
@@ -160,10 +164,11 @@ async def measure_work[T](
     *,
     before_each: Callable[[], Awaitable[None]] | None = None,
     verify: Callable[[T], None] | None = None,
+    read_server_ms: Callable[[], float | None] | None = None,
     warmup: int = 3,
     repeats: int = 11,
 ) -> WorkStats:
-    """Measure hardware CPU instructions, cycles, CPU time, and wall time (no tracemalloc)."""
+    """Measure hardware CPU instructions, cycles, CPU/wall time, and optional PG server time."""
     for _ in range(warmup):
         if before_each is not None:
             await before_each()
@@ -175,16 +180,19 @@ async def measure_work[T](
     cycles: list[int] = []
     cpu_ms_list: list[float] = []
     wall_ms_list: list[float] = []
+    server_ms_list: list[float] = []
 
     for _ in range(repeats):
         if before_each is not None:
             await before_each()
         gc.collect()
+        s0 = read_server_ms() if read_server_ms is not None else None
         c0 = read_counters()
         t0 = time.perf_counter_ns()
         res = await fn()
         t1 = time.perf_counter_ns()
         c1 = read_counters()
+        s1 = read_server_ms() if read_server_ms is not None else None
         if verify is not None:
             verify(res)
         if c0.instructions is not None and c1.instructions is not None:
@@ -193,6 +201,8 @@ async def measure_work[T](
             cycles.append(max(0, c1.cycles - c0.cycles))
         cpu_ms_list.append(max(0, c1.cpu_ns - c0.cpu_ns) / 1_000_000)
         wall_ms_list.append(max(0, t1 - t0) / 1_000_000)
+        if s0 is not None and s1 is not None:
+            server_ms_list.append(max(0.0, s1 - s0))
 
     return WorkStats(
         instructions_median=int(statistics.median(instrs)) if instrs else None,
@@ -201,6 +211,7 @@ async def measure_work[T](
         cpu_ms_median=float(statistics.median(cpu_ms_list)),
         wall_ms_median=float(statistics.median(wall_ms_list)),
         wall_ms_iqr=float(_iqr(wall_ms_list)),
+        server_ms_median=float(statistics.median(server_ms_list)) if server_ms_list else None,
         repeats=repeats,
     )
 

@@ -75,7 +75,12 @@ def check_invariants(
             f"of OLTP+Pydantic peak heap ({pyd_peak:,} B)"
         )
 
-    for direction in ("export", "ingest"):
+    for direction, expected_rtts in (("export", 1), ("ingest", 2)):
+        actual_rtts = int(scenarios["arrow_polars"][direction]["wire"]["rtts"])
+        if actual_rtts != expected_rtts:
+            errors.append(
+                f"arrow_polars.{direction}: expected {expected_rtts} wire RTT(s), got {actual_rtts}"
+            )
         peak = int(scenarios["arrow_polars"][direction]["memory"]["peak_py_bytes"])
         if peak > MAX_ARROW_PEAK_PY_BYTES:
             errors.append(
