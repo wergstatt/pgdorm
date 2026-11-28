@@ -108,7 +108,15 @@ fn write_row_object(
         out.extend_from_slice(prefix);
         match row.raw_col(i)? {
             None => out.extend_from_slice(b"null"),
-            Some((slice, pg_oid)) => write_raw_pg_value(slice, pg_oid, out)?,
+            Some((slice, pg_oid)) => {
+                if row.columns()[i].format == 0 {
+                    let s = std::str::from_utf8(slice)
+                        .map_err(|e| WireError::Codec(format!("invalid UTF-8 text: {e}")))?;
+                    write_json_str(s, out);
+                } else {
+                    write_raw_pg_value(slice, pg_oid, out)?;
+                }
+            }
         }
     }
     out.push(b'}');
@@ -230,6 +238,7 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             let mut buf = itoa::Buffer::new();
             out.extend_from_slice(buf.format(*v).as_bytes());
         }
+        Value::Float4(v) => write_json_f64(f64::from(*v), out),
         Value::Float8(v) => write_json_f64(*v, out),
         Value::Text(s) => write_json_str(s, out),
         Value::Bytea(b) => write_json_base64(b, out),
@@ -240,13 +249,45 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
             out.extend_from_slice(s.as_bytes());
             out.push(b'"');
         }
-        Value::TimestamptzMicros(us) => write_json_timestamptz(*us, out)?,
+        Value::DateDays(d) => {
+            let pg_us = i64::from(*d) * 86_400 * 1_000_000;
+            if let Some((y, mo, da, ..)) = civil_from_pg_micros(pg_us) {
+                let _ = write!(ByteWriter(out), "\"{y:04}-{mo:02}-{da:02}\"");
+            } else {
+                write_json_str("infinity", out);
+            }
+        }
+        Value::TimeMicros(us) => {
+            let secs = us.div_euclid(1_000_000);
+            let rem = us.rem_euclid(1_000_000);
+            let h = secs / 3_600;
+            let m = (secs % 3_600) / 60;
+            let s = secs % 60;
+            let _ = write!(ByteWriter(out), "\"{h:02}:{m:02}:{s:02}.{rem:06}\"");
+        }
+        Value::TimestampMicros(us) | Value::TimestamptzMicros(us) => {
+            write_json_timestamptz(*us, out)?;
+        }
+        Value::Interval {
+            micros,
+            days,
+            months,
+        } => {
+            let _ = write!(
+                ByteWriter(out),
+                "{{\"months\":{months},\"days\":{days},\"microseconds\":{micros}}}"
+            );
+        }
         Value::Numeric(d) => {
             out.push(b'"');
             let _ = write!(ByteWriter(out), "{d}");
             out.push(b'"');
         }
-        Value::Jsonb(s) => out.extend_from_slice(s.as_bytes()),
+        Value::Json(s) | Value::Jsonb(s) => out.extend_from_slice(s.as_bytes()),
+        Value::Inet { family, bits, addr } => {
+            let ip_str = format_inet(*family, *bits, addr);
+            write_json_str(&ip_str, out);
+        }
         Value::Range(_, range) => write_json_range(range, out)?,
         Value::Array(_, items) => {
             out.push(b'[');
@@ -260,6 +301,29 @@ fn write_json_value(val: &Value, out: &mut Vec<u8>) -> Result<(), WireError> {
         }
     }
     Ok(())
+}
+
+fn format_inet(family: u8, bits: u8, addr: &[u8]) -> String {
+    match (family, addr.len()) {
+        (2, 4) => {
+            let ip = std::net::Ipv4Addr::new(addr[0], addr[1], addr[2], addr[3]);
+            if bits == 32 {
+                ip.to_string()
+            } else {
+                format!("{ip}/{bits}")
+            }
+        }
+        (3, 16) => {
+            let arr: [u8; 16] = addr.try_into().unwrap();
+            let ip = std::net::Ipv6Addr::from(arr);
+            if bits == 128 {
+                ip.to_string()
+            } else {
+                format!("{ip}/{bits}")
+            }
+        }
+        _ => String::new(),
+    }
 }
 
 fn write_json_range(range: &PgRange, out: &mut Vec<u8>) -> Result<(), WireError> {

@@ -427,8 +427,9 @@ def _encode_set_pairs(
             set_vals.append(v._rust_col())
             set_types.append("__expr__")
         else:
-            set_vals.append(v)
-            set_types.append(tbl.__pg_columns__[k].rust_pg_type)
+            col = tbl.__pg_columns__[k]
+            set_vals.append(col._bind_value(v))
+            set_types.append(col.rust_pg_type)
     return set_cols, set_vals, set_types
 
 
@@ -502,7 +503,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
         if _is_col_omitted(inst, col_idx, c, val):
             continue
         ins_cols.append(c.name)
-        vals.append(val)
+        vals.append(c._bind_value(val))
         types.append(c.rust_pg_type)
     returning = [(r.kind, r.column) for r in stmt._returning]
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
@@ -536,7 +537,7 @@ def _compile_insert_many(
             continue
         im_cols.append(c.name)
         col_types.append(c.rust_pg_type)
-        col_arrays.append(col_vals)
+        col_arrays.append([c._bind_value(v) for v in col_vals])
         if any(omitted):
             has_mixed_default = True
             if c.default_sql is not None:
@@ -643,7 +644,7 @@ def _compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Ru
                     continue
                 src_cols.append(c.name)
                 src_types.append(c.rust_pg_type)
-                src_arrays.append(col_vals)
+                src_arrays.append([c._bind_value(v) for v in col_vals])
             source_spec: tuple[str, Any] = ("unnest", (src_cols, src_types, src_arrays))
         case MergeSelectSource(stmt=sub_sel):
             source_spec = ("select", _compile_select(sub_sel, search_path=search_path))
@@ -767,6 +768,46 @@ def hydration_target(
             assert_never(stmt)
 
 
+def _result_formats_for_stmt(
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+) -> list[int] | None:
+    cols: list[Col[Any] | None] | None = None
+    match stmt:
+        case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
+            cols = [tbl.__pg_columns__[n] for n in tbl.__pg_column_order__]
+        case Select(_source=TableSource(table=tbl), _projection=SelectedCols(cols=sel_cols)):
+            by_tbl: dict[str, type[Table]] = {tbl.__pg_table__: tbl}
+            for j in stmt._joins:
+                if isinstance(j.target, TableSource):
+                    by_tbl[j.target.table.__pg_table__] = j.target.table
+            cols = [
+                by_tbl[t].__pg_columns__.get(cname)
+                if t is not None and t in by_tbl
+                else tbl.__pg_columns__.get(cname)
+                for t, cname in sel_cols
+            ]
+        case Insert() | InsertMany() | InsertSubtype() | Update() | Delete():
+            if stmt._hydrate_table:
+                cols = [stmt._table.__pg_columns__[n] for n in stmt._table.__pg_column_order__]
+            elif stmt._returning:
+                cols = [stmt._table.__pg_columns__[r.column] for r in stmt._returning]
+        case _:
+            return None
+    if cols is not None and any(c is not None and c.pg_type.startswith("custom:") for c in cols):
+        return [0 if c is not None and c.pg_type.startswith("custom:") else 1 for c in cols]
+    return None
+
+
+def _attach_custom_result_formats(
+    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
+    compiled: RustCompiledQuery,
+) -> RustCompiledQuery:
+    formats = _result_formats_for_stmt(stmt)
+    if formats is not None:
+        return compiled.with_result_formats(formats)
+    return compiled
+
+
 def compile_statement(
     stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb,
     *,
@@ -774,24 +815,25 @@ def compile_statement(
 ) -> RustCompiledQuery:
     match stmt:
         case Select():
-            return _compile_select(stmt, search_path=search_path)
+            compiled = _compile_select(stmt, search_path=search_path)
         case SetOp():
-            return _compile_set_op(stmt, search_path=search_path)
+            compiled = _compile_set_op(stmt, search_path=search_path)
         case WithQuery():
-            return _compile_with_query(stmt, search_path=search_path)
+            compiled = _compile_with_query(stmt, search_path=search_path)
         case LateralJsonb():
-            return _compile_lateral_jsonb(stmt, search_path=search_path)
+            compiled = _compile_lateral_jsonb(stmt, search_path=search_path)
         case Insert():
-            return _compile_insert(stmt, search_path=search_path)
+            compiled = _compile_insert(stmt, search_path=search_path)
         case InsertSubtype():
-            return compile_insert_subtype(stmt, search_path=search_path)
+            compiled = compile_insert_subtype(stmt, search_path=search_path)
         case InsertMany():
-            return _compile_insert_many(stmt, search_path=search_path)
+            compiled = _compile_insert_many(stmt, search_path=search_path)
         case Update():
-            return _compile_update(stmt, search_path=search_path)
+            compiled = _compile_update(stmt, search_path=search_path)
         case Delete():
-            return _compile_delete(stmt, search_path=search_path)
+            compiled = _compile_delete(stmt, search_path=search_path)
         case Merge():
-            return _compile_merge(stmt, search_path=search_path)
+            compiled = _compile_merge(stmt, search_path=search_path)
         case _:
             assert_never(stmt)
+    return _attach_custom_result_formats(stmt, compiled)

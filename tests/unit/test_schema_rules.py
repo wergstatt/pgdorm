@@ -578,3 +578,85 @@ def test_constraint_referencing_unknown_column_fails_at_class_definition() -> No
             unit_bad_constraint_col_id: pg.Col[int] = pg.pk(default=pg.identity())
             email: pg.Col[str] = pg.col()
             __constraints__ = (pg.Unique("emial"),)
+
+
+def test_dump_json_custom_type_and_literal_type_inference() -> None:
+    from dataclasses import dataclass
+    from datetime import date, time, timedelta
+    from decimal import Decimal
+    from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+    from uuid import UUID
+
+    from pydantic import BaseModel
+
+    class _Item(BaseModel):
+        name: str
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class _DcItem:
+        x: int
+
+    payload = {
+        "d": date(2026, 1, 2),
+        "t": time(3, 4, 5),
+        "u": UUID("00000000-0000-0000-0000-000000000001"),
+        "dec": Decimal("12.34"),
+        "ip": IPv4Address("127.0.0.1"),
+        "enum": UuidKind.A,
+        "model": _Item(name="hi"),
+        "dc": _DcItem(x=9),
+    }
+    compiled_json = pg.compile(
+        pg.select_expr(
+            pg.lit(payload, pg_type="jsonb"),
+            pg.lit(_Item(name="top"), pg_type="jsonb"),
+            pg.lit(_DcItem(x=3), pg_type="json"),
+        )
+    )
+    assert compiled_json.param_types == ("JSONB", "JSONB", "JSON")
+
+    with pytest.raises(TypeError, match="not JSON serializable"):
+        pg.compile(pg.select_expr(pg.lit({"bad": object()}, pg_type="jsonb")))
+
+    with pytest.raises(ValueError, match="Out of range float"):
+        pg.compile(pg.select_expr(pg.lit({"bad": float("nan")}, pg_type="jsonb")))
+
+    with pytest.raises(pg.SchemaLintError, match="non-empty"):
+
+        class BadCustom(pg.Table, name="unit_bad_custom"):
+            unit_bad_custom_id: pg.Col[int] = pg.pk(default=pg.identity())
+            c: pg.Col[Annotated[str, pg.CustomType(pg_type="  ")]] = pg.col()
+
+    # O7: pg.lit infers date, time, timedelta, IPv4/IPv6, dict/list -> jsonb
+    compiled_lits = pg.compile(
+        pg.select_expr(
+            pg.lit(date(2026, 1, 1)),
+            pg.lit(time(12, 0)),
+            pg.lit(timedelta(seconds=5)),
+            pg.lit(IPv4Address("127.0.0.1")),
+            pg.lit(IPv6Address("::1")),
+            pg.lit(IPv4Interface("10.0.0.1/24")),
+            pg.lit(IPv6Interface("::1/128")),
+            pg.lit({"k": 1}),
+            pg.lit([1, 2]),
+        )
+    )
+    assert compiled_lits.param_types == (
+        "DATE",
+        "TIME",
+        "INTERVAL",
+        "INET",
+        "INET",
+        "INET",
+        "INET",
+        "JSONB",
+        "JSONB",
+    )
+
+    cte = pg.cte("c", pg.select(Plain).columns(Plain.plain_id))
+    assert (
+        "JOIN"
+        in pg.compile(
+            pg.select(Plain).join_cte(cte, Plain.plain_id, cte.col("plain_id")).columns(Plain.label)
+        ).sql
+    )

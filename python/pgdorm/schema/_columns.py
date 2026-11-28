@@ -29,6 +29,7 @@ class Col[T](_ExprOpsMixin):
         "fk",
         "generated",
         "identity",
+        "json_adapter",
         "max_length",
         "name",
         "nullable",
@@ -41,6 +42,7 @@ class Col[T](_ExprOpsMixin):
         "rust_pg_type",
         "server_managed",
         "slot_name",
+        "type_decorator",
         "unique",
     )
 
@@ -57,6 +59,8 @@ class Col[T](_ExprOpsMixin):
         max_length: int | None = None,
         numeric_precision: int | None = None,
         numeric_scale: int | None = None,
+        type_decorator: Any | None = None,
+        json_adapter: Any | None = None,
         alias: str | None = None,
     ) -> None:
         self.name = name
@@ -71,6 +75,8 @@ class Col[T](_ExprOpsMixin):
         self.max_length = max_length
         self.numeric_precision = numeric_precision
         self.numeric_scale = numeric_scale
+        self.type_decorator = type_decorator
+        self.json_adapter = json_adapter
         self.primary_key = spec.primary_key
         self.identity = spec.identity
         self.unique = spec.unique
@@ -106,6 +112,8 @@ class Col[T](_ExprOpsMixin):
             max_length=resolved.max_length,
             numeric_precision=resolved.numeric_precision,
             numeric_scale=resolved.numeric_scale,
+            type_decorator=resolved.type_decorator,
+            json_adapter=resolved.json_adapter,
         )
 
     def _clone(
@@ -127,8 +135,15 @@ class Col[T](_ExprOpsMixin):
             max_length=self.max_length,
             numeric_precision=self.numeric_precision,
             numeric_scale=self.numeric_scale,
+            type_decorator=self.type_decorator,
+            json_adapter=self.json_adapter,
             alias=alias,
         )
+
+    def _bind_value(self, value: Any) -> Any:
+        if self.type_decorator is not None and value is not None:
+            return self.type_decorator.process_bind_param(value)
+        return value
 
     @property
     def qualifier(self) -> str:
@@ -225,10 +240,12 @@ class Col[T](_ExprOpsMixin):
         return Expr(RustExpr.is_not_null(self._rust_col()))
 
     def in_any(self, values: list[Any] | tuple[Any, ...]) -> Expr:
-        return Expr(RustExpr.eq_any(self._rust_col(), list(values), self.rust_pg_type))
+        bound = [self._bind_value(v) for v in values]
+        return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
     def ne_all(self, values: list[Any] | tuple[Any, ...]) -> Expr:
-        return Expr(RustExpr.ne_all(self._rust_col(), list(values), self.rust_pg_type))
+        bound = [self._bind_value(v) for v in values]
+        return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
 
     def like(self, pattern: str) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "LIKE", RustExpr.param(pattern, "text")))
@@ -264,7 +281,7 @@ def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
         return RustExpr.column(other.name, other.qualifier)
     if isinstance(other, Expr):
         return other._rust
-    return RustExpr.param(other, col.rust_pg_type)
+    return RustExpr.param(col._bind_value(other), col.rust_pg_type)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

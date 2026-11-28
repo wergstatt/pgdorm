@@ -15,6 +15,7 @@ pub struct CompiledQuery {
     pub requires_pg19: bool,
     pub temp_init_key: Option<String>,
     pub op_tag: Option<String>,
+    pub result_formats: Vec<i16>,
 }
 
 pub(crate) struct SqlWriter {
@@ -445,6 +446,7 @@ impl SqlWriter {
             requires_pg19: self.requires_pg19,
             temp_init_key: None,
             op_tag: self.tag,
+            result_formats: Vec::new(),
         }
     }
 }

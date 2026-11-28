@@ -1,9 +1,10 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
+from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
 from typing import Any, Literal
 from uuid import UUID
 
@@ -97,6 +98,16 @@ def _infer_scalar_pg_type(value: Any) -> str:
         return "uuid"
     if isinstance(value, datetime):
         return "timestamptz"
+    if isinstance(value, date):
+        return "date"
+    if isinstance(value, time):
+        return "time"
+    if isinstance(value, timedelta):
+        return "interval"
+    if isinstance(value, (IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
+        return "inet"
+    if isinstance(value, (dict, list)):
+        return "jsonb"
     if isinstance(value, (bytes, bytearray)):
         return "bytea"
     return "text"
