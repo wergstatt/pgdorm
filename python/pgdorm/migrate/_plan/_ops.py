@@ -1,277 +1,125 @@
 import hashlib
 import json
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import ClassVar, Literal, assert_never
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
-    FkSnapshot,
     HazardLevel,
     IndexSnapshot,
     MigrationHazard,
     MigrationStep,
     SchemaSnapshot,
-    TableSnapshot,
-    TemporalSnapshot,
     UniqueSnapshot,
     clamp_pg_ident,
     dataclass_to_json_dict,
     normalize_pg_type,
     normalize_sql_expr,
 )
+from pgdorm.migrate._plan._ops_col_attr import (
+    AddColumnIdentity,
+    AlterColumnExpression,
+    AlterColumnType,
+    DropColumnDefault,
+    DropColumnIdentity,
+    DropNotNull,
+    RestartIdentity,
+    SetColumnDefault,
+    SetNotNull,
+)
+from pgdorm.migrate._plan._ops_column import AddColumn, DropColumn, RenameColumn
+from pgdorm.migrate._plan._ops_constraint import (
+    AddCheck,
+    AddForeignKey,
+    AddPrimaryKey,
+    AddTemporalConstraint,
+    AddUnique,
+)
+from pgdorm.migrate._plan._ops_index import (
+    CreateIndex,
+    DropConstraint,
+    DropIndex,
+    ValidateConstraint,
+)
+from pgdorm.migrate._plan._ops_misc import (
+    AnalyzeTable,
+    CreatePolicy,
+    EnableRls,
+    GrantSchema,
+    GrantScopeName,
+    RunPython,
+    SyncTypeTable,
+)
+from pgdorm.migrate._plan._ops_table import (
+    CreateSchema,
+    CreateTable,
+    DropSchema,
+    DropTable,
+    RenameTable,
+)
 from pgdorm.model import ColBase, JsonObject, Table
-from pgdorm.runtime import Transaction
 
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreateTable:
-    op_kind: ClassVar[str] = "create_table"
-    table: TableSnapshot
-    defer_fks: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropTable:
-    op_kind: ClassVar[str] = "drop_table"
-    table: str
-    cascade: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RenameTable:
-    op_kind: ClassVar[str] = "rename_table"
-    old_name: str
-    new_name: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddColumn:
-    op_kind: ClassVar[str] = "add_column"
-    table: str
-    column: ColumnSnapshot
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropColumn:
-    op_kind: ClassVar[str] = "drop_column"
-    table: str
-    column: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RenameColumn:
-    op_kind: ClassVar[str] = "rename_column"
-    table: str
-    old_name: str
-    new_name: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AlterColumnType:
-    op_kind: ClassVar[str] = "alter_column_type"
-    table: str
-    column: str
-    old_type: str | None = None
-    new_type: str
-    using_sql: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AlterColumnExpression:
-    op_kind: ClassVar[str] = "alter_column_expression"
-    table: str
-    column: str
-    old_expr: str | None = None
-    new_expr: str
-    stored: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddColumnIdentity:
-    op_kind: ClassVar[str] = "add_column_identity"
-    table: str
-    column: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropColumnIdentity:
-    op_kind: ClassVar[str] = "drop_column_identity"
-    table: str
-    column: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddTemporalConstraint:
-    op_kind: ClassVar[str] = "add_temporal_constraint"
-    table: str
-    temporal: TemporalSnapshot
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SetColumnDefault:
-    op_kind: ClassVar[str] = "set_column_default"
-    table: str
-    column: str
-    default_sql: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropColumnDefault:
-    op_kind: ClassVar[str] = "drop_column_default"
-    table: str
-    column: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SetNotNull:
-    op_kind: ClassVar[str] = "set_not_null"
-    table: str
-    column: str
-    constraint_name: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropNotNull:
-    op_kind: ClassVar[str] = "drop_not_null"
-    table: str
-    column: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddForeignKey:
-    op_kind: ClassVar[str] = "add_foreign_key"
-    table: str
-    fk: FkSnapshot
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddCheck:
-    op_kind: ClassVar[str] = "add_check"
-    table: str
-    check: CheckSnapshot
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddUnique:
-    op_kind: ClassVar[str] = "add_unique"
-    table: str
-    unique: UniqueSnapshot
-    transactional_only: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AddPrimaryKey:
-    op_kind: ClassVar[str] = "add_primary_key"
-    table: str
-    name: str
-    columns: tuple[str, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RestartIdentity:
-    op_kind: ClassVar[str] = "restart_identity"
-    table: str
-    column: str
-    start_with: int
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropConstraint:
-    op_kind: ClassVar[str] = "drop_constraint"
-    table: str
-    name: str
-    constraint_kind: Literal["fk", "pk", "unique", "check", "temporal", "unknown"] = "unknown"
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ValidateConstraint:
-    op_kind: ClassVar[str] = "validate_constraint"
-    table: str
-    name: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreateIndex:
-    op_kind: ClassVar[str] = "create_index"
-    table: str
-    index: IndexSnapshot
-    partitioned: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropIndex:
-    op_kind: ClassVar[str] = "drop_index"
-    table: str
-    name: str
-    partitioned: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SyncTypeTable:
-    op_kind: ClassVar[str] = "sync_type_table"
-    table: str
-    pk_column: str
-    pk_pg_type: str
-    seeds: tuple[tuple[str, str], ...]
-
-
-type GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreateSchema:
-    op_kind: ClassVar[str] = "create_schema"
-    schema: str
-    if_not_exists: bool = True
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DropSchema:
-    op_kind: ClassVar[str] = "drop_schema"
-    schema: str
-    if_exists: bool = True
-    cascade: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class EnableRls:
-    op_kind: ClassVar[str] = "enable_rls"
-    table: str
-    force: bool = True
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CreatePolicy:
-    op_kind: ClassVar[str] = "create_policy"
-    table: str
-    name: str
-    using_sql: str
-    with_check_sql: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class GrantSchema:
-    op_kind: ClassVar[str] = "grant_schema"
-    schema: str
-    role: str
-    scope: GrantScopeName = "schema_usage"
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class AnalyzeTable:
-    op_kind: ClassVar[str] = "analyze_table"
-    table: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class RunPython:
-    op_kind: ClassVar[str] = "run_python"
-    name: str
-    fn: Callable[[Transaction], Awaitable[None]]
-    target_table: str | None = None
-
+__all__ = [
+    "AddCheck",
+    "AddColumn",
+    "AddColumnIdentity",
+    "AddForeignKey",
+    "AddPrimaryKey",
+    "AddTemporalConstraint",
+    "AddUnique",
+    "AlterColumnExpression",
+    "AlterColumnType",
+    "AnalyzeTable",
+    "CreateIndex",
+    "CreatePolicy",
+    "CreateSchema",
+    "CreateTable",
+    "DropColumn",
+    "DropColumnDefault",
+    "DropColumnIdentity",
+    "DropConstraint",
+    "DropIndex",
+    "DropNotNull",
+    "DropSchema",
+    "DropTable",
+    "EnableRls",
+    "GrantSchema",
+    "GrantScopeName",
+    "Migration",
+    "MigrationApp",
+    "MigrationOp",
+    "MigrationPlan",
+    "RenameColumn",
+    "RenameTable",
+    "RestartIdentity",
+    "RunPython",
+    "SetColumnDefault",
+    "SetNotNull",
+    "SyncTypeTable",
+    "ValidateConstraint",
+    "add_check",
+    "add_column",
+    "add_primary_key",
+    "add_unique",
+    "analyze_table",
+    "compute_checksum",
+    "create_index",
+    "create_policy",
+    "create_schema",
+    "drop_column",
+    "drop_not_null",
+    "drop_schema",
+    "enable_rls",
+    "grant_schema",
+    "op_target_table",
+    "op_to_dict",
+    "rename_column",
+    "rename_table",
+    "restart_identity",
+    "set_not_null",
+    "sync_type_table",
+]
 
 type MigrationOp = (
     CreateSchema
@@ -310,47 +158,8 @@ type MigrationOp = (
 
 
 def op_target_table(op: MigrationOp) -> str | None:
-    """Pure exhaustive extractor for the primary table affected by a `MigrationOp`."""
-    match op:
-        case CreateSchema() | DropSchema() | GrantSchema():
-            return None
-        case CreateTable(table=tbl):
-            return tbl.name
-        case RenameTable(old_name=old):
-            return old
-        case RunPython(target_table=t):
-            return t
-        case (
-            DropTable(table=t)
-            | AddColumn(table=t)
-            | DropColumn(table=t)
-            | RenameColumn(table=t)
-            | AlterColumnType(table=t)
-            | AlterColumnExpression(table=t)
-            | AddColumnIdentity(table=t)
-            | DropColumnIdentity(table=t)
-            | AddTemporalConstraint(table=t)
-            | SetColumnDefault(table=t)
-            | DropColumnDefault(table=t)
-            | SetNotNull(table=t)
-            | DropNotNull(table=t)
-            | AddForeignKey(table=t)
-            | AddCheck(table=t)
-            | AddUnique(table=t)
-            | AddPrimaryKey(table=t)
-            | RestartIdentity(table=t)
-            | DropConstraint(table=t)
-            | ValidateConstraint(table=t)
-            | CreateIndex(table=t)
-            | DropIndex(table=t)
-            | SyncTypeTable(table=t)
-            | AnalyzeTable(table=t)
-            | EnableRls(table=t)
-            | CreatePolicy(table=t)
-        ):
-            return t
-        case _:
-            assert_never(op)
+    """Return the primary table affected by a `MigrationOp`."""
+    return op.target_table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

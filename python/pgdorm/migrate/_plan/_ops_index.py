@@ -1,0 +1,240 @@
+from dataclasses import dataclass, replace
+from typing import ClassVar, Literal
+
+from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.migrate._catalog import (
+    HazardLevel,
+    IndexSnapshot,
+    LockMode,
+    MigrationError,
+    MigrationHazard,
+    MigrationStep,
+    SchemaSnapshot,
+)
+from pgdorm.migrate._plan._op_base import (
+    CompileContext,
+    OperationDependency,
+    _TableOp,
+    dep,
+    ident_len_hazards,
+    require_table,
+    with_table,
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropConstraint(_TableOp):
+    op_kind: ClassVar[str] = "drop_constraint"
+    table: str
+    name: str
+    constraint_kind: Literal["fk", "pk", "unique", "check", "temporal", "unknown"] = "unknown"
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        fks = tuple(f for f in tbl.foreign_keys if f.name != self.name)
+        uqs = tuple(u for u in tbl.unique_constraints if u.name != self.name)
+        chks = tuple(c for c in tbl.checks if c.name != self.name)
+        tcs = tuple(t for t in tbl.temporal_constraints if t.name != self.name)
+        matched = (
+            len(fks) < len(tbl.foreign_keys)
+            or len(uqs) < len(tbl.unique_constraints)
+            or len(chks) < len(tbl.checks)
+            or len(tcs) < len(tbl.temporal_constraints)
+        )
+        cols = tbl.columns
+        if not matched and self.name.endswith("_pkey") and any(c.primary_key for c in cols):
+            cols = tuple(replace(c, primary_key=False) for c in cols)
+            matched = True
+        if not matched:
+            raise MigrationError(
+                f"Cannot apply drop_constraint: constraint {self.name!r} not found on "
+                f"{self.table!r}"
+            )
+        return with_table(
+            snapshot,
+            replace(
+                tbl,
+                columns=cols,
+                foreign_keys=fks,
+                unique_constraints=uqs,
+                checks=chks,
+                temporal_constraints=tcs,
+            ),
+        )
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        if self.constraint_kind not in ("fk", "pk", "unique", "temporal"):
+            return ()
+        return (
+            MigrationHazard(
+                level=HazardLevel.BREAKING,
+                code="drop_constraint",
+                table=self.table,
+                message=(
+                    f"Dropping {self.constraint_kind.upper()} constraint {self.name!r} on "
+                    f"{self.table!r} removes database-enforced integrity."
+                ),
+                suggestion=(
+                    "Verify no consumers rely on this constraint or pass allow_breaking=True."
+                ),
+            ),
+        )
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        out = {dep("constraint", schema, self.table, self.name, state="absent")}
+        if current is None or self.table not in current.tables:
+            return frozenset(out)
+        tbl = current.tables[self.table]
+        for fk in tbl.foreign_keys:
+            if fk.name == self.name:
+                out.add(dep("incoming_fk", fk.ref_schema or schema, fk.ref_table, state="absent"))
+                out.update(
+                    dep("col_dep", schema, self.table, c, state="absent") for c in fk.columns
+                )
+        for uq in tbl.unique_constraints:
+            if uq.name == self.name:
+                out.update(
+                    dep("col_dep", schema, self.table, c, state="absent") for c in uq.columns
+                )
+        if self.name.endswith("_pkey") or tbl.primary_key_name == self.name:
+            out.add(dep("pk", schema, self.table, state="absent"))
+        return frozenset(out)
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        if self.constraint_kind == "pk" or self.name.endswith("_pkey"):
+            return frozenset({dep("incoming_fk", schema, self.table, state="absent")})
+        return frozenset()
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.drop_constraint(ctx.schema, self.table, self.name)
+        desc = f"Drop constraint {self.name} on {self.table}"
+        return (self._step(ddl, desc, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ValidateConstraint(_TableOp):
+    op_kind: ClassVar[str] = "validate_constraint"
+    table: str
+    name: str
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        new_cols = tuple(
+            replace(c, not_null_validated=True) if c.not_null_constraint == self.name else c
+            for c in tbl.columns
+        )
+        new_fks = tuple(
+            replace(f, validated=True) if f.name == self.name else f for f in tbl.foreign_keys
+        )
+        new_chks = tuple(
+            replace(c, validated=True) if c.name == self.name else c for c in tbl.checks
+        )
+        return with_table(
+            snapshot, replace(tbl, columns=new_cols, foreign_keys=new_fks, checks=new_chks)
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.validate_constraint(ctx.schema, self.table, self.name)
+        return (
+            self._step(
+                ddl,
+                f"Validate constraint {self.name} on {self.table}",
+                separate_tx=True,
+                lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateIndex(_TableOp):
+    op_kind: ClassVar[str] = "create_index"
+    table: str
+    index: IndexSnapshot
+    partitioned: bool = False
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        idxs = tuple(sorted((*tbl.indexes, replace(self.index, valid=True)), key=lambda i: i.name))
+        return with_table(snapshot, replace(tbl, indexes=idxs))
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return ident_len_hazards(self.index.name, self.table)
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        req = {
+            dep("table", schema, self.table),
+            dep("index", schema, self.table, self.index.name, state="absent"),
+        }
+        req.update(dep("col", schema, self.table, c) for c in self.index.columns)
+        return frozenset(req)
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        use_concurrent = ctx.online and not ctx.is_new_table and not self.partitioned
+        ddl = RustCompiledDdl.create_index(
+            ctx.schema,
+            self.table,
+            self.index.name,
+            list(self.index.columns),
+            unique=self.index.unique,
+            concurrently=use_concurrent,
+            where_sql=self.index.where_sql,
+        )
+        return (
+            self._step(
+                ddl,
+                f"Create index {self.index.name} on {self.table}",
+                transactional=not use_concurrent,
+                lock=LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.SHARE,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropIndex(_TableOp):
+    op_kind: ClassVar[str] = "drop_index"
+    table: str
+    name: str
+    partitioned: bool = False
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        new_idxs = tuple(i for i in tbl.indexes if i.name != self.name)
+        if len(new_idxs) == len(tbl.indexes):
+            raise MigrationError(
+                f"Cannot apply drop_index: index {self.name!r} not found on {self.table!r}"
+            )
+        return with_table(snapshot, replace(tbl, indexes=new_idxs))
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        out = {dep("index", schema, self.table, self.name, state="absent")}
+        if current is not None and self.table in current.tables:
+            for idx in current.tables[self.table].indexes:
+                if idx.name == self.name:
+                    out.update(
+                        dep("col_dep", schema, self.table, c, state="absent") for c in idx.columns
+                    )
+        return frozenset(out)
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        use_concurrent = ctx.online and not self.partitioned
+        ddl = RustCompiledDdl.drop_index(ctx.schema, self.name, concurrently=use_concurrent)
+        return (
+            self._step(
+                ddl,
+                f"Drop index {self.name}",
+                transactional=not use_concurrent,
+                lock=(
+                    LockMode.SHARE_UPDATE_EXCLUSIVE if use_concurrent else LockMode.ACCESS_EXCLUSIVE
+                ),
+                hazard=HazardLevel.LOCK_SENSITIVE,
+                retry=not use_concurrent,
+            ),
+        )

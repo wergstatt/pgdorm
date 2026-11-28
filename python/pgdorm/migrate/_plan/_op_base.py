@@ -1,0 +1,280 @@
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import ClassVar, Literal
+from uuid import UUID
+
+from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.migrate._catalog import (
+    PG_MAX_IDENT_BYTES,
+    ColumnSnapshot,
+    DdlAction,
+    FkSnapshot,
+    HazardLevel,
+    LockMode,
+    MigrationError,
+    MigrationHazard,
+    MigrationStep,
+    SchemaSnapshot,
+    TableSnapshot,
+    clamp_pg_ident,
+    normalize_pg_type,
+)
+
+type DependencyState = Literal["present", "absent"]
+
+_IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
+_VOLATILE_FN_RE = re.compile(
+    r"\b(uuidv7|gen_random_uuid|uuid_generate_v\d|random|clock_timestamp|timeofday|nextval)\s*\(",
+    re.IGNORECASE,
+)
+_VARCHAR_LEN_RE = re.compile(r"^character varying\((\d+)\)$")
+_NUMERIC_PREC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
+
+NORM_TO_WIRE_TYPE = {
+    "smallint": "int2",
+    "integer": "int4",
+    "bigint": "int8",
+    "uuid": "uuid",
+    "text": "text",
+}
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CompileContext:
+    schema: str
+    online: bool
+    is_new_table: bool
+    op_hazards: tuple[MigrationHazard, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OperationDependency:
+    """Typed resource state produced or required by a `MigrationOp`."""
+
+    kind: str
+    schema: str
+    table: str
+    name: str
+    state: DependencyState
+
+
+def dep(
+    kind: str, schema: str, table: str, name: str = "", state: DependencyState = "present"
+) -> OperationDependency:
+    return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
+
+
+def cols_key(cols: tuple[str, ...]) -> str:
+    return ",".join(cols)
+
+
+def expr_referenced_columns(expr_sql: str, known_columns: set[str]) -> frozenset[str]:
+    """Extract column names from `known_columns` referenced in a SQL expression."""
+    found: set[str] = set()
+    for m in _IDENT_RE.finditer(expr_sql):
+        ident = m.group(1) or m.group(2)
+        if ident in known_columns:
+            found.add(ident)
+    return frozenset(found)
+
+
+def is_volatile_default(default_sql: str | None) -> bool:
+    return bool(default_sql and _VOLATILE_FN_RE.search(default_sql))
+
+
+def _is_safe_varchar_widening(old_n: str, new_n: str) -> bool:
+    old_vc = _VARCHAR_LEN_RE.match(old_n)
+    if not old_vc:
+        return False
+    if new_n == "text":
+        return True
+    new_vc = _VARCHAR_LEN_RE.match(new_n)
+    return bool(new_vc and int(new_vc.group(1)) >= int(old_vc.group(1)))
+
+
+def _is_safe_numeric_widening(old_n: str, new_n: str) -> bool:
+    old_num = _NUMERIC_PREC_RE.match(old_n)
+    if not old_num:
+        return False
+    if new_n == "numeric":
+        return True
+    new_num = _NUMERIC_PREC_RE.match(new_n)
+    if not new_num:
+        return False
+    old_p, old_s = int(old_num.group(1)), int(old_num.group(2) or 0)
+    new_p, new_s = int(new_num.group(1)), int(new_num.group(2) or 0)
+    return new_s == old_s and new_p >= old_p
+
+
+def is_safe_type_widening(old_type: str | None, new_type: str) -> bool:
+    """Return True for PostgreSQL zero-rewrite binary-compatible type widenings."""
+    if not old_type:
+        return False
+    old_n, new_n = normalize_pg_type(old_type), normalize_pg_type(new_type)
+    if old_n == new_n:
+        return True
+    return _is_safe_varchar_widening(old_n, new_n) or _is_safe_numeric_widening(old_n, new_n)
+
+
+def ident_len_hazards(name: str, table: str) -> tuple[MigrationHazard, ...]:
+    if len(name.encode("utf-8")) <= PG_MAX_IDENT_BYTES:
+        return ()
+    return (
+        MigrationHazard(
+            level=HazardLevel.BREAKING,
+            code="identifier_too_long",
+            table=table,
+            message=(
+                f"Identifier {name!r} exceeds PostgreSQL's 63-byte NAMEDATALEN limit "
+                "and would be silently truncated."
+            ),
+            suggestion=f"Shorten identifier to <= 63 bytes (e.g. {clamp_pg_ident(name)!r}).",
+        ),
+    )
+
+
+def require_table(snap: SchemaSnapshot, table: str, op_kind: str) -> TableSnapshot:
+    tbl = snap.tables.get(table)
+    if tbl is None:
+        raise MigrationError(f"Cannot apply {op_kind}: table {table!r} does not exist")
+    return tbl
+
+
+def with_table(snap: SchemaSnapshot, tbl: TableSnapshot) -> SchemaSnapshot:
+    return SchemaSnapshot(schema=snap.schema, tables={**snap.tables, tbl.name: tbl})
+
+
+def rename_in_tuple(items: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:
+    return tuple(new if x == old else x for x in items)
+
+
+def update_column(
+    snap: SchemaSnapshot,
+    table: str,
+    column: str,
+    op_kind: str,
+    fn: Callable[[ColumnSnapshot], ColumnSnapshot],
+) -> SchemaSnapshot:
+    tbl = require_table(snap, table, op_kind)
+    if column not in tbl.column_map():
+        raise MigrationError(f"Cannot apply {op_kind}: {table}.{column} does not exist")
+    new_cols = tuple(fn(col) if col.name == column else col for col in tbl.columns)
+    return with_table(snap, replace(tbl, columns=new_cols))
+
+
+def col_spec(col: ColumnSnapshot) -> tuple[str, str, bool, bool, str | None, str | None, bool]:
+    return (
+        col.name,
+        col.pg_type,
+        col.nullable,
+        col.identity,
+        col.default_sql,
+        col.generated_expr,
+        col.generated_stored,
+    )
+
+
+def fk_spec(fk: FkSnapshot) -> tuple[str, list[str], str | None, str, list[str], str | None]:
+    return (
+        fk.name,
+        list(fk.columns),
+        fk.ref_schema,
+        fk.ref_table,
+        list(fk.ref_columns),
+        fk.on_delete,
+    )
+
+
+def parse_seed_pk(raw: str, pg_type: str) -> int | UUID | str:
+    if pg_type in ("smallint", "integer", "bigint"):
+        return int(raw)
+    if pg_type == "uuid":
+        return UUID(raw)
+    return raw
+
+
+def max_hazard_level(hazards: tuple[MigrationHazard, ...]) -> HazardLevel:
+    return max((h.level for h in hazards), default=HazardLevel.SAFE)
+
+
+class _BaseOp:
+    __slots__ = ()
+    op_kind: ClassVar[str]
+
+    @property
+    def target_table(self) -> str | None:
+        return None
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        return snapshot
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return ()
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        return frozenset()
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        return frozenset()
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        raise NotImplementedError  # pragma: no cover
+
+    def _step(
+        self,
+        ddl: RustCompiledDdl,
+        desc: str,
+        *,
+        lock: LockMode = LockMode.ACCESS_EXCLUSIVE,
+        hazard: HazardLevel = HazardLevel.SAFE,
+        op_kind: str | None = None,
+        transactional: bool = True,
+        separate_tx: bool = False,
+        retry: bool = False,
+    ) -> MigrationStep:
+        return MigrationStep(
+            action=DdlAction(ddl=ddl),
+            description=desc,
+            op_kind=op_kind or self.op_kind,
+            target_table=self.target_table,
+            transactional=transactional,
+            separate_tx=separate_tx,
+            lock_mode=lock,
+            hazard_level=hazard,
+            retry_on_lock_timeout=retry,
+        )
+
+
+class _TableOp(_BaseOp):
+    __slots__ = ()
+    table: str
+
+    @property
+    def target_table(self) -> str | None:
+        return self.table
+
+    def _two_phase(
+        self,
+        ctx: CompileContext,
+        cname: str,
+        add_ddl: RustCompiledDdl,
+        add_desc: str,
+        val_desc: str,
+        *,
+        lock: LockMode,
+    ) -> tuple[MigrationStep, MigrationStep]:
+        return (
+            self._step(add_ddl, add_desc, lock=lock, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),
+            self._step(
+                RustCompiledDdl.validate_constraint(ctx.schema, self.table, cname),
+                val_desc,
+                op_kind="validate_constraint",
+                separate_tx=True,
+                lock=LockMode.SHARE_UPDATE_EXCLUSIVE,
+            ),
+        )
