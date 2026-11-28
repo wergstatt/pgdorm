@@ -391,6 +391,45 @@ fn get_or_build_plan<'py>(
     Ok(plan)
 }
 
+fn hydrate_into_model(
+    py: Python<'_>,
+    model_cls: &Bound<'_, PyAny>,
+    res: &QueryResult,
+) -> PyResult<Vec<Py<PyAny>>> {
+    let ncols = res.columns.len();
+    let mut col_names: Vec<Bound<'_, PyString>> = Vec::with_capacity(ncols);
+    let mut seen = std::collections::HashSet::with_capacity(ncols);
+    for col in res.columns.iter() {
+        if !seen.insert(col.name.as_str()) {
+            let cls_name = model_cls
+                .getattr("__name__")
+                .and_then(|n| n.extract::<String>())
+                .unwrap_or_else(|_| "model".to_string());
+            return Err(PyValueError::new_err(format!(
+                "Duplicate column name {:?} when hydrating into {}; use .alias(...) to disambiguate",
+                col.name, cls_name
+            )));
+        }
+        col_names.push(PyString::intern(py, &col.name));
+    }
+    let model_validate = model_cls.getattr("model_validate").ok();
+    let mut out = Vec::with_capacity(res.rows.len());
+    for row in &res.rows {
+        let kwargs = PyDict::new(py);
+        for (i, name) in col_names.iter().enumerate() {
+            let val = row.decode_col(i).map_err(wire_err_to_py)?;
+            kwargs.set_item(name, value_to_py(py, val)?)?;
+        }
+        let inst = if let Some(ref validate_fn) = model_validate {
+            validate_fn.call1((&kwargs,))?
+        } else {
+            model_cls.call((), Some(&kwargs))?
+        };
+        out.push(inst.unbind());
+    }
+    Ok(out)
+}
+
 pub fn hydrate_query_result_with_py(
     py: Python<'_>,
     res: QueryResult,
@@ -431,9 +470,11 @@ pub fn hydrate_query_result_with_py(
                 );
             }
             rows
-        } else {
+        } else if bound.hasattr("__pg_column_order__")? {
             let plan = get_or_build_plan(py, bound)?;
             plan.borrow().hydrate_rows(py, &res)?
+        } else {
+            hydrate_into_model(py, bound, &res)?
         }
     } else {
         let mut rows = Vec::with_capacity(res.rows.len());

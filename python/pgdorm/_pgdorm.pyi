@@ -177,8 +177,14 @@ class _TableIrSpecProto(Protocol):
 class _HydrateModel(Protocol):
     __pg_column_order__: ClassVar[tuple[str, ...]]
 
-type _HydrateTarget = type[_HydrateModel] | tuple[type[_HydrateModel], type[_HydrateModel]] | None
-type _HydrateRow = _HydrateModel | tuple[_HydrateModel, list[_HydrateModel]] | tuple[_PgValue, ...]
+type _HydrateTarget = type[object] | tuple[type[_HydrateModel], type[_HydrateModel]] | None
+type _HydrateRow = (
+    _HydrateModel
+    | tuple[_HydrateModel, list[_HydrateModel]]
+    | tuple[_PgValue, ...]
+    | _DataclassLike
+    | _ModelDumpable
+)
 
 class _ArrowStreamExportable(Protocol):
     # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects

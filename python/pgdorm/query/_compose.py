@@ -1,10 +1,10 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, overload
+from typing import ClassVar, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
-from pgdorm.query._select import ReadQuery, ResultRow, Select
+from pgdorm.query._select import ReadQuery, ResultRow, Select, row_model_fields
 
 SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
@@ -117,6 +117,11 @@ class SetOp[RetT = ResultRow](ReadQuery[RetT]):
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
+    _into: type[object] | None = None
+
+    def into[M](self, model: type[M]) -> SetOp[M]:
+        row_model_fields(model)
+        return cast(SetOp[M], replace(self, _into=model))
 
     def order_by(self, *specs: OrderSpec) -> SetOp[RetT]:
         return replace(self, _order_by=(*self._order_by, *specs))
@@ -167,6 +172,11 @@ class WithQuery[RetT = ResultRow](ReadQuery[RetT]):
     _ctes: tuple[Cte, ...]
     _main: Select[RetT] | SetOp[RetT]
     _tag: str | None = None
+    _into: type[object] | None = None
+
+    def into[M](self, model: type[M]) -> WithQuery[M]:
+        row_model_fields(model)
+        return cast(WithQuery[M], replace(self, _into=model))
 
     def tag(self, op_name: str) -> WithQuery[RetT]:
         return replace(self, _tag=op_name)
