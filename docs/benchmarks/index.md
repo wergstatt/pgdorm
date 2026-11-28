@@ -1,7 +1,7 @@
 # Benchmarks — What Specialization Buys
 
 > [!NOTE]
-> **An openly opinionated benchmark.** These ten workloads measure what committing 100% to **PostgreSQL + Python + Rust** unlocks: wire pipelining (`tx.pipeline(commit=True)` + `pg.prepare()`), constant-shape `UNNEST` / `= ANY($1)` prepared statements, slotted binary hydration, Rust-encoded wire JSON, 2-RTT graph loading, Rust `COPY BINARY` + zero-copy Arrow handoff, 1-RTT temp staging with `MERGE … RETURNING OLD/NEW`, 1-RTT multi-tenant Row-Level Security (`local_settings=`), 1-RTT nested JSONB APIs (`pg.lateral_jsonb()` + `pool.json()`), and zero-copy DuckDB Reverse ETL.
+> **An openly opinionated benchmark.** These workloads measure what committing 100% to **PostgreSQL + Python + Rust** buys: fewer network round trips, lower client CPU and memory overhead, stable query plans, and direct access to PostgreSQL's native capabilities as they evolve.
 >
 > **This is not a critique of SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee.** General-purpose ORMs make battle-tested trade-offs to support multiple databases and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Wherever `pgdorm` does *not* win, we report that openly below.
 
