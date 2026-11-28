@@ -1,6 +1,7 @@
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
+from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._adoption import (
@@ -8,8 +9,11 @@ from pgdorm.migrate._adoption import (
     AdoptionPlan,
     build_adoption_ops,
     detect_rename_impacts,
+    suggest_adoption_map,
 )
+from pgdorm.migrate._audit import analyze_onboarding
 from pgdorm.migrate._audit_catalog import introspect_catalog_extras
+from pgdorm.migrate._codegen import ScaffoldResult, scaffold_models
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._external import split_plan_phases
 from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
@@ -27,11 +31,12 @@ from pgdorm.migrate._models import (
     MigrationEventTypeEnum,
     MigrationModeEnum,
     MigrationStatusEnum,
+    normalize_pg_type,
 )
 from pgdorm.migrate._ops import MigrationPlan
 from pgdorm.migrate._runner import execute_step
 from pgdorm.migrate._schema import MigrationRecord
-from pgdorm.model import Table
+from pgdorm.model import BigInt, Col, Int2, Int4, Table, col
 from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction
 
@@ -231,3 +236,99 @@ async def sync_identity_from_max(
     ddl = RustCompiledDdl.restart_identity(target_schema, table.__pg_table__, column, next_val)
     await conn._execute_ddl(ddl)
     return next_val
+
+
+async def _fetch_type_table_rows(
+    pool: Pool,
+    schema: str,
+    table_name: str,
+    pk_col_name: str,
+    pk_pg_type: str,
+    code_col_name: str,
+) -> tuple[tuple[str, str], ...]:
+    """Read `(pk, code)` rows from a legacy lookup table via a dynamic read-only `Table`."""
+    norm_pk = normalize_pg_type(pk_pg_type)
+    pk_ann: object = {
+        "smallint": Col[Int2],
+        "integer": Col[Int4],
+        "bigint": Col[BigInt],
+        "uuid": Col[UUID],
+    }.get(norm_pk, Col[str])
+
+    ns: dict[str, object] = {
+        "__annotations__": {pk_col_name: pk_ann, code_col_name: Col[str]},
+        pk_col_name: col(),
+        code_col_name: col(),
+    }
+    dyn_cls: type[Table] = type(
+        "_LegacyLookupProbe",
+        (Table,),
+        ns,
+        read_only=True,
+        schema=schema,
+    )
+    dyn_cls.__pg_table__ = table_name
+    pk_desc = dyn_cls.__pg_columns__[pk_col_name]
+    code_desc = dyn_cls.__pg_columns__[code_col_name]
+    rows = await pool.all(select(dyn_cls).columns(pk_desc, code_desc).order_by(pk_desc.asc()))
+    return tuple((str(r[0]), str(r[1])) for r in rows)
+
+
+async def scaffold_from_db(
+    pool: Pool,
+    *,
+    schema: str | None = None,
+    adoption: AdoptionMap | None = None,
+    type_tables: frozenset[str] = frozenset(),
+    ignore_tables: frozenset[str] = frozenset(),
+    emit_app: bool = True,
+) -> ScaffoldResult:
+    """Introspect live PostgreSQL schema and scaffold compliant Python 3.15+ models."""
+    target_schema = schema or pool._search_path or "public"
+    live = await introspect_schema(pool, target_schema)
+    extras = await introspect_catalog_extras(pool, target_schema, include_definitions=False)
+    report = analyze_onboarding(live, extras, ignore_tables=ignore_tables)
+    eff_adoption = (
+        adoption
+        if adoption is not None
+        else suggest_adoption_map(
+            live,
+            candidates=report.type_table_candidates,
+            type_tables=type_tables,
+            ignore_tables=ignore_tables,
+        )
+    )
+    cand_by_table = {c.table: c for c in report.type_table_candidates}
+    tt_rows: dict[str, tuple[tuple[str, str], ...]] = {}
+    for src, mapping in eff_adoption.tables.items():
+        if not mapping.as_type_table or src not in live.tables:
+            continue
+        tbl = live.tables[src]
+        pk_cols = [c for c in tbl.columns if c.primary_key]
+        if len(pk_cols) != 1:
+            continue
+        code_col = (
+            cand_by_table[src].code_column
+            if src in cand_by_table
+            else next(
+                (
+                    c.name
+                    for c in tbl.columns
+                    if not c.primary_key
+                    and normalize_pg_type(c.pg_type).startswith(("text", "character varying"))
+                ),
+                None,
+            )
+        )
+        if code_col is None:
+            continue
+        tt_rows[src] = await _fetch_type_table_rows(
+            pool, target_schema, src, pk_cols[0].name, pk_cols[0].pg_type, code_col
+        )
+
+    return scaffold_models(
+        live,
+        adoption=eff_adoption,
+        type_table_rows=tt_rows,
+        emit_app=emit_app,
+    )

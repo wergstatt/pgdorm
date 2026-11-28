@@ -176,6 +176,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="Omit live SQL definitions for unmanaged views, triggers, and routines in JSON.",
     )
 
+    p_scaf = sub.add_parser(
+        "scaffold",
+        help="Generate compliant Python 3.15+ pgdorm models + AdoptionMap (works without --app).",
+    )
+    p_scaf.add_argument(
+        "--type-table",
+        dest="type_tables",
+        action="append",
+        default=[],
+        help="Legacy lookup table to promote into a pg.TypeTable + Enum (repeatable).",
+    )
+    p_scaf.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Write generated Python module to this file path (default: stdout).",
+    )
+
     p_adopt = sub.add_parser(
         "adopt-plan",
         help="Validate an AdoptionMap and dry-run the exact assimilation plan + impact warnings.",

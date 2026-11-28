@@ -17,6 +17,7 @@ from pgdorm.migrate._adoption_runner import (
     execute_plan_tx,
     finalize_external,
     plan_adoption,
+    scaffold_from_db,
     sync_identity_from_max,
 )
 from pgdorm.migrate._audit import (
@@ -65,6 +66,7 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._cli import main as cli_main
 from pgdorm.migrate._cli import run_cli
+from pgdorm.migrate._codegen import ScaffoldResult, scaffold_models, snake_to_pascal
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, detect_potential_renames, diff_snapshots
 from pgdorm.migrate._diff_order import OperationDependency, order_ops_by_dependencies
@@ -307,6 +309,7 @@ __all__ = [
     "RoutineInfo",
     "RuleCategory",
     "RunPython",
+    "ScaffoldResult",
     "SchemaSnapshot",
     "SetColumnDefault",
     "SetNotNull",
@@ -371,8 +374,11 @@ __all__ = [
     "render_python_migration",
     "restart_identity",
     "run_cli",
+    "scaffold_from_db",
+    "scaffold_models",
     "set_not_null",
     "singularize_ident",
+    "snake_to_pascal",
     "snapshot_from_tables",
     "split_plan_phases",
     "suggest_adoption_map",

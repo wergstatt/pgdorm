@@ -7,7 +7,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._adoption_runner import plan_adoption
+from pgdorm.migrate._adoption_runner import plan_adoption, scaffold_from_db
 from pgdorm.migrate._audit_catalog import audit_schema
 from pgdorm.migrate._cli_format import (
     format_audit,
@@ -371,6 +371,46 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         else:
             print(audit_rep.format_text())
         return 0 if audit_rep.migratable else 3
+
+    if cmd == "scaffold":
+        if not dsn:
+            print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
+            return 1
+        target_schema = args.schema or "public"
+        ignore_set = frozenset(str(x) for x in getattr(args, "ignore_tables", ()))
+        tt_set = frozenset(str(x) for x in getattr(args, "type_tables", ()))
+        async with await Pool.connect(
+            str(dsn),
+            max_size=2,
+            search_path=target_schema,
+            pool_mode=args.pool_mode,
+        ) as pool:
+            scaf = await scaffold_from_db(
+                pool,
+                schema=target_schema,
+                type_tables=tt_set,
+                ignore_tables=ignore_set,
+            )
+        out_path = getattr(args, "out", None)
+        if out_path is not None:
+            out_path.write_text(scaf.code, encoding="utf-8")
+            print(f"Wrote {len(scaf.table_names)} table(s) to {out_path}")
+        elif args.as_json:
+            print(
+                json.dumps(
+                    {
+                        "table_names": list(scaf.table_names),
+                        "warnings": list(scaf.warnings),
+                        "code": scaf.code,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(scaf.code, end="")
+        for w in scaf.warnings:
+            print(f"Warning: {w}", file=sys.stderr)
+        return 0
 
     app_target = args.app or cfg.get("app")
     if not app_target:

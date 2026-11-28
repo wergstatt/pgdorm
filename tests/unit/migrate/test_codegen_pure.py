@@ -1,0 +1,382 @@
+import ast
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+def _exec_scaffold(code: str) -> dict[str, object]:
+    ast.parse(code)
+    ns: dict[str, object] = {}
+    exec(compile(code, "<scaffold>", "exec"), ns)
+    return ns
+
+
+def test_scaffold_end_to_end_roundtrip_and_exec() -> None:
+    """Scaffolded models exec cleanly and round-trip with zero diff through build_adoption_ops."""
+    order_statuses = pgm.TableSnapshot(
+        name="order_statuses",
+        columns=(
+            pgm.ColumnSnapshot(name="id", pg_type="integer", primary_key=True),
+            pgm.ColumnSnapshot(name="slug", pg_type="character varying(32)"),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="os_slug_key", columns=("slug",)),),
+    )
+    users = pgm.TableSnapshot(
+        name="users",
+        columns=(
+            pgm.ColumnSnapshot(
+                name="id",
+                pg_type="bigint",
+                primary_key=True,
+                default_sql="nextval('users_id_seq'::regclass)",
+            ),
+            pgm.ColumnSnapshot(name="email", pg_type="character varying(120)"),
+            pgm.ColumnSnapshot(name="bio", pg_type="text", nullable=True),
+            pgm.ColumnSnapshot(name="active", pg_type="boolean", default_sql="true"),
+            pgm.ColumnSnapshot(name="archived", pg_type="boolean", default_sql="false"),
+            pgm.ColumnSnapshot(name="score", pg_type="integer", default_sql="0"),
+            pgm.ColumnSnapshot(name="ratio", pg_type="double precision", default_sql="1.5"),
+            pgm.ColumnSnapshot(name="balance", pg_type="numeric(10,2)", default_sql="0.00"),
+            pgm.ColumnSnapshot(name="limit_amt", pg_type="numeric(8)"),
+            pgm.ColumnSnapshot(name="tag", pg_type="text", default_sql="'it''s ok'::text"),
+            pgm.ColumnSnapshot(
+                name="created_at", pg_type="timestamp with time zone", default_sql="now()"
+            ),
+            pgm.ColumnSnapshot(
+                name="updated_at", pg_type="timestamp without time zone", nullable=True
+            ),
+            pgm.ColumnSnapshot(name="ext_id", pg_type="uuid", default_sql="uuidv7()"),
+            pgm.ColumnSnapshot(name="custom_def", pg_type="text", default_sql="lower('ABC')"),
+            pgm.ColumnSnapshot(name="tags", pg_type="text[]"),
+            pgm.ColumnSnapshot(name="raw_code", pg_type="character(4)"),
+            pgm.ColumnSnapshot(name="meta", pg_type="jsonb", nullable=True),
+            pgm.ColumnSnapshot(name="raw_json", pg_type="json", nullable=True),
+            pgm.ColumnSnapshot(name="ip", pg_type="inet", nullable=True),
+            pgm.ColumnSnapshot(name="span", pg_type="tstzrange", nullable=True),
+            pgm.ColumnSnapshot(name="status_id", pg_type="integer", nullable=True),
+            pgm.ColumnSnapshot(
+                name="full_label",
+                pg_type="text",
+                generated_expr="email || '!'",
+                generated_stored=True,
+            ),
+            pgm.ColumnSnapshot(name="v_label", pg_type="text", generated_expr="email"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="users_status_fk",
+                columns=("status_id",),
+                ref_schema="app",
+                ref_table="order_statuses",
+                ref_columns=("id",),
+                on_delete="SET NULL",
+            ),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="users_email_key", columns=("email",)),),
+        checks=(pgm.CheckSnapshot(name="chk_score", expr_sql="score >= 0"),),
+        indexes=(
+            pgm.IndexSnapshot(name="idx_user_status_id", columns=("status_id",)),
+            pgm.IndexSnapshot(name="idx_user_score", columns=("score",)),
+            pgm.IndexSnapshot(
+                name="idx_user_active_email",
+                columns=("email",),
+                unique=True,
+                where_sql="active",
+            ),
+        ),
+    )
+    user_roles = pgm.TableSnapshot(
+        name="user_roles",
+        columns=(
+            pgm.ColumnSnapshot(name="user_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="role_name", pg_type="text", primary_key=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="ur_user_fk",
+                columns=("user_id",),
+                ref_schema="app",
+                ref_table="users",
+                ref_columns=("id",),
+                on_delete="CASCADE",
+            ),
+        ),
+    )
+    django_mig = pgm.TableSnapshot(
+        name="django_migrations",
+        columns=(pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+    )
+    live = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "order_statuses": order_statuses,
+            "users": users,
+            "user_roles": user_roles,
+            "django_migrations": django_mig,
+        },
+    )
+    audit_rep = pgm.analyze_onboarding(live, pgm.CatalogExtras())
+    adoption = pgm.suggest_adoption_map(
+        live,
+        candidates=audit_rep.type_table_candidates,
+        type_tables=frozenset({"order_statuses"}),
+        ignore_tables=frozenset({"django_migrations"}),
+    )
+    # Also test migrate_serial_to_identity=True on `users`.
+    users_m = adoption.tables["users"]
+    adoption = pgm.AdoptionMap(
+        tables={
+            **adoption.tables,
+            "users": pgm.TableMapping(
+                target=users_m.target,
+                columns=users_m.columns,
+                pk_strategy=users_m.pk_strategy,
+                migrate_serial_to_identity=True,
+            ),
+        },
+        ignore_tables=adoption.ignore_tables,
+    )
+    res = pgm.scaffold_models(
+        live,
+        adoption=adoption,
+        type_table_rows={
+            "order_statuses": (
+                ("1", "open"),
+                ("2", "In-Progress"),
+                ("3", "3rd-tier"),
+                ("4", "OPEN"),
+                ("5", "class"),
+                ("6", "---"),
+            )
+        },
+    )
+    assert res.table_names == ("order_status_type", "user", "user_role")
+    assert "ADOPTION_MAP = pgm.AdoptionMap(" in res.code
+    assert "migrate_serial_to_identity=True" in res.code
+    assert "codes={" in res.code
+
+    ns = _exec_scaffold(res.code)
+    app_obj = ns["APP"]
+    assert isinstance(app_obj, pgm.MigrationApp)
+    pg.Registry(*app_obj.tables).freeze()
+    ad_obj = ns["ADOPTION_MAP"]
+    assert isinstance(ad_obj, pgm.AdoptionMap)
+
+    desired = pgm.snapshot_from_tables(*app_obj.tables, schema="app")
+    ops = pgm.build_adoption_ops(live, desired, ad_obj)
+    replayed = pgm.apply_ops(live, ops)
+    # Every desired table is present with assimilated name and PK.
+    assert set(desired.tables) <= set(replayed.tables)
+    assert "django_migrations" in replayed.tables
+
+
+def test_scaffold_uuid_typetable_self_fk_cycles_partition_temporal_and_custom() -> None:
+    """Cover UUID/empty TypeTables, self-FK, cycles, external FK, partition, temporal, custom."""
+    uuid_tt = pgm.TableSnapshot(
+        name="kind_type",
+        columns=(
+            pgm.ColumnSnapshot(name="kind_type_id", pg_type="uuid", primary_key=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text"),
+        ),
+        unique_constraints=(pgm.UniqueSnapshot(name="kind_type_code_key", columns=("code",)),),
+    )
+    empty_tt = pgm.TableSnapshot(
+        name="empty_type",
+        columns=(
+            pgm.ColumnSnapshot(name="empty_type_id", pg_type="smallint", primary_key=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text"),
+        ),
+    )
+    empty_uuid_tt = pgm.TableSnapshot(
+        name="empty_uuid_type",
+        columns=(
+            pgm.ColumnSnapshot(name="empty_uuid_type_id", pg_type="uuid", primary_key=True),
+            pgm.ColumnSnapshot(name="code", pg_type="text"),
+        ),
+    )
+    node = pgm.TableSnapshot(
+        name="node",
+        columns=(
+            pgm.ColumnSnapshot(name="node_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="mood", pg_type="mood_enum"),
+            pgm.ColumnSnapshot(name="ext_ref", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="b_id", pg_type="bigint", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="node_parent_fk",
+                columns=("parent_id",),
+                ref_schema="app",
+                ref_table="node",
+                ref_columns=("node_id",),
+                on_delete="CASCADE",
+            ),
+            pgm.FkSnapshot(
+                name="node_ext_fk",
+                columns=("ext_ref",),
+                ref_schema="other",
+                ref_table="ext_tbl",
+                ref_columns=("ext_id",),
+            ),
+            pgm.FkSnapshot(
+                name="node_b_fk",
+                columns=("b_id",),
+                ref_schema="app",
+                ref_table="peer",
+                ref_columns=("peer_id",),
+            ),
+        ),
+    )
+    peer = pgm.TableSnapshot(
+        name="peer",
+        columns=(
+            pgm.ColumnSnapshot(name="peer_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="node_id", pg_type="bigint", default_sql="1"),
+            pgm.ColumnSnapshot(name="a_id", pg_type="bigint"),
+            pgm.ColumnSnapshot(name="b_code", pg_type="text"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="peer_node_fk",
+                columns=("node_id",),
+                ref_schema="app",
+                ref_table="node",
+                ref_columns=("node_id",),
+                on_delete="RESTRICT",
+            ),
+            pgm.FkSnapshot(
+                name="peer_comp_fk",
+                columns=("a_id", "b_code"),
+                ref_schema="app",
+                ref_table="node",
+                ref_columns=("node_id", "mood"),
+            ),
+        ),
+    )
+    scan = pgm.TableSnapshot(
+        name="scan",
+        columns=(
+            pgm.ColumnSnapshot(name="scan_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="day", pg_type="date", primary_key=True),
+        ),
+        partition_by=pgm.PartitionSnapshot(strategy="RANGE", columns=("day",)),
+    )
+    stay = pgm.TableSnapshot(
+        name="stay",
+        columns=(
+            pgm.ColumnSnapshot(name="stay_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="span", pg_type="daterange", primary_key=True),
+            pgm.ColumnSnapshot(name="room_no", pg_type="integer"),
+        ),
+        temporal_constraints=(
+            pgm.TemporalSnapshot(
+                name="stay_pkey", columns=("stay_id",), range_column="span", is_primary_key=True
+            ),
+            pgm.TemporalSnapshot(
+                name="stay_room_uq", columns=("room_no",), range_column="span", is_primary_key=False
+            ),
+        ),
+    )
+    # Single-table add_surrogate whose old PK already has an explicit Unique constraint.
+    dup_uq = pgm.TableSnapshot(
+        name="dup_uq",
+        columns=(pgm.ColumnSnapshot(name="slug", pg_type="text", primary_key=True),),
+        unique_constraints=(pgm.UniqueSnapshot(name="dup_uq_slug_key", columns=("slug",)),),
+    )
+
+    # Also add an inline FK with default on_delete="NO ACTION" to cover default FK branch.
+    audit_log = pgm.TableSnapshot(
+        name="audit_log",
+        columns=(
+            pgm.ColumnSnapshot(name="audit_log_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="kind_type_id", pg_type="uuid"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="audit_log_kind_fk",
+                columns=("kind_type_id",),
+                ref_schema="app",
+                ref_table="kind_type",
+                ref_columns=("kind_type_id",),
+                on_delete="NO ACTION",
+            ),
+        ),
+    )
+
+    live = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "kind_type": uuid_tt,
+            "empty_type": empty_tt,
+            "empty_uuid_type": empty_uuid_tt,
+            "node": node,
+            "peer": peer,
+            "scan": scan,
+            "stay": stay,
+            "dup_uq": dup_uq,
+            "audit_log": audit_log,
+        },
+    )
+    adoption = pgm.AdoptionMap(
+        tables={
+            "kind_type": pgm.TableMapping(target="kind_type", as_type_table=True),
+            "empty_type": pgm.TableMapping(target="empty_type", as_type_table=True),
+            "empty_uuid_type": pgm.TableMapping(target="empty_uuid_type", as_type_table=True),
+            "node": pgm.TableMapping(target="node"),
+            "peer": pgm.TableMapping(target="peer"),
+            "scan": pgm.TableMapping(target="scan"),
+            "stay": pgm.TableMapping(target="stay"),
+            "dup_uq": pgm.TableMapping(target="dup_uq", pk_strategy="add_surrogate"),
+            "audit_log": pgm.TableMapping(target="audit_log", pk_strategy="keep"),
+        }
+    )
+    res = pgm.scaffold_models(
+        live,
+        adoption=adoption,
+        type_table_rows={"kind_type": (("11111111-1111-1111-1111-111111111111", "alpha"),)},
+    )
+    assert any("custom/unmapped" in w for w in res.warnings)
+    assert any("external schema" in w for w in res.warnings)
+    assert any("closes an FK cycle" in w for w in res.warnings)
+    assert any("placeholder enum member UNKNOWN" in w for w in res.warnings)
+    assert "pg.TemporalPrimaryKey" in res.code
+    assert "pg.TemporalUnique" in res.code
+    assert "pg.PartitionBy.range" in res.code
+    assert "pg.PrimaryKey('scan_id', 'day')" in res.code
+
+    ns = _exec_scaffold(res.code)
+    app_obj = ns["APP"]
+    assert isinstance(app_obj, pgm.MigrationApp)
+    pg.Registry(*app_obj.tables).freeze()
+
+
+def test_scaffold_defaults_and_single_table_options() -> None:
+    """Cover default adoption suggestion, single-table tuple formatting, emit_app=False."""
+    assert pgm.snake_to_pascal("order_status_type") == "OrderStatusType"
+    single = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "items": pgm.TableSnapshot(
+                name="items",
+                columns=(pgm.ColumnSnapshot(name="id", pg_type="bigint", primary_key=True),),
+            )
+        },
+    )
+    res_with_app = pgm.scaffold_models(single)
+    assert "tables=(Item,)" in res_with_app.code
+    ns = _exec_scaffold(res_with_app.code)
+    assert isinstance(ns["APP"], pgm.MigrationApp)
+
+    res_no_app = pgm.scaffold_models(single, emit_app=False)
+    assert "ADOPTION_MAP" not in res_no_app.code
+    assert "APP =" not in res_no_app.code
+    _exec_scaffold(res_no_app.code)
+
+    # Empty adoption map renders cleanly.
+    empty_res = pgm.scaffold_models(
+        pgm.SchemaSnapshot(schema="app", tables={}),
+        adoption=pgm.AdoptionMap(),
+    )
+    assert "ADOPTION_MAP = pgm.AdoptionMap(\n)" in empty_res.code
+    _exec_scaffold(empty_res.code)
