@@ -1,25 +1,32 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Literal, overload
+from typing import Any, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
-from pgdorm.schema._expr import Expr, OrderSpec, ParamRef, _ExprOpsMixin
+from pgdorm.schema._expr import Expr, ExprArg, OrderSpec, ParamRef, _ExprOpsMixin
 from pgdorm.schema._types import (
-    _UNSET,
+    UNSET,
+    BindParamProto,
     DiscriminatorSpec,
     ForeignKeySpec,
     GeneratedSpec,
+    JsonAdapterProto,
+    PgValue,
     ReferentialAction,
     ResolvedColType,
     SchemaLintError,
     TableRef,
+    TypeFormLike,
+    UnsetType,
     _FieldSpec,
     resolve_pg_type,
 )
 
 
-class Col[T](_ExprOpsMixin):
+class ColBase(_ExprOpsMixin):
+    """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
+
     __slots__ = (
         "alias",
         "default",
@@ -55,13 +62,13 @@ class Col[T](_ExprOpsMixin):
         nullable: bool,
         owner: TableRef,
         spec: _FieldSpec,
-        py_type: Any = Any,
+        py_type: TypeFormLike = None,
         enum_type: type[Enum] | None = None,
         max_length: int | None = None,
         numeric_precision: int | None = None,
         numeric_scale: int | None = None,
-        type_decorator: Any | None = None,
-        json_adapter: Any | None = None,
+        type_decorator: BindParamProto | None = None,
+        json_adapter: JsonAdapterProto | None = None,
         alias: str | None = None,
     ) -> None:
         self.name = name
@@ -89,33 +96,9 @@ class Col[T](_ExprOpsMixin):
         self.generated = spec.generated
         self.discriminator = spec.discriminator
 
-    @classmethod
-    def from_resolved(
-        cls,
-        *,
-        name: str,
-        resolved: ResolvedColType,
-        owner: TableRef,
-        spec: _FieldSpec,
-        pg_type: str | None = None,
-        nullable: bool | None = None,
-        py_type: Any = _UNSET,
-        enum_type: type[Enum] | Any | None = _UNSET,
-    ) -> Col[Any]:
-        return cls(
-            name=name,
-            pg_type=resolved.pg_type if pg_type is None else pg_type,
-            nullable=resolved.nullable if nullable is None else nullable,
-            owner=owner,
-            spec=spec,
-            py_type=resolved.py_type if py_type is _UNSET else py_type,
-            enum_type=resolved.enum_type if enum_type is _UNSET else enum_type,
-            max_length=resolved.max_length,
-            numeric_precision=resolved.numeric_precision,
-            numeric_scale=resolved.numeric_scale,
-            type_decorator=resolved.type_decorator,
-            json_adapter=resolved.json_adapter,
-        )
+    @property
+    def qualifier(self) -> str:
+        return self.alias or self.owner.__pg_table__
 
     def _clone(
         self,
@@ -124,7 +107,7 @@ class Col[T](_ExprOpsMixin):
         spec: _FieldSpec,
         nullable: bool | None = None,
         alias: str | None = None,
-    ) -> Col[T]:
+    ) -> ColBase:
         return Col(
             name=self.name,
             pg_type=self.pg_type,
@@ -141,16 +124,12 @@ class Col[T](_ExprOpsMixin):
             alias=alias,
         )
 
-    def _bind_value(self, value: Any) -> Any:
+    def _bind_value(self, value: PgValue) -> PgValue:
         if self.type_decorator is not None and value is not None:
             return self.type_decorator.process_bind_param(value)
         return value
 
-    @property
-    def qualifier(self) -> str:
-        return self.alias or self.owner.__pg_table__
-
-    def _with_alias(self, alias: str) -> Col[T]:
+    def _with_alias(self, alias: str) -> ColBase:
         spec = _FieldSpec(
             primary_key=self.primary_key,
             identity=self.identity,
@@ -165,27 +144,13 @@ class Col[T](_ExprOpsMixin):
         )
         return self._clone(owner=self.owner, spec=spec, alias=alias)
 
-    @overload
-    def __get__(self, instance: None, owner: type[Any]) -> Col[T]: ...
-
-    @overload
-    def __get__(self, instance: object, owner: type[Any]) -> T: ...
-
-    def __get__(self, instance: object | None, owner: type[Any]) -> Col[T] | T:
-        if instance is None:
-            return self
-        return getattr(instance, self.slot_name)
-
-    def __set__(self, instance: object, value: T) -> None:
-        object.__setattr__(instance, self.slot_name, value)
-
     def _rust_col(self) -> RustExpr:
         return RustExpr.column(self.name, self.qualifier)
 
     def _lhs_rust(self) -> RustExpr:
         return self._rust_col()
 
-    def _rhs_rust(self, other: Any) -> RustExpr:
+    def _rhs_rust(self, other: ExprArg) -> RustExpr:
         return _coerce_rhs(self, other)
 
     def _expr_pg_type(self) -> str | None:
@@ -194,7 +159,7 @@ class Col[T](_ExprOpsMixin):
     def __hash__(self) -> int:
         return object.__hash__(self)
 
-    def __eq__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+    def __eq__(self, other: ExprArg) -> Expr:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
         if other is None:
             raise TypeError(
                 f"Comparing {self.owner.__pg_table__}.{self.name} == None is forbidden "
@@ -204,7 +169,7 @@ class Col[T](_ExprOpsMixin):
             )
         return Expr(RustExpr.binary(self._rust_col(), "=", _coerce_rhs(self, other)))
 
-    def __ne__(self, other: object) -> Expr:  # ty: ignore[incompatible-method-override]
+    def __ne__(self, other: ExprArg) -> Expr:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
         if other is None:
             raise TypeError(
                 f"Comparing {self.owner.__pg_table__}.{self.name} != None is forbidden "
@@ -214,24 +179,24 @@ class Col[T](_ExprOpsMixin):
             )
         return Expr(RustExpr.binary(self._rust_col(), "<>", _coerce_rhs(self, other)))
 
-    def is_distinct_from(self, other: Any) -> Expr:
+    def is_distinct_from(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "IS DISTINCT FROM", _coerce_rhs(self, other)))
 
-    def is_not_distinct_from(self, other: Any) -> Expr:
+    def is_not_distinct_from(self, other: ExprArg) -> Expr:
         return Expr(
             RustExpr.binary(self._rust_col(), "IS NOT DISTINCT FROM", _coerce_rhs(self, other))
         )
 
-    def __lt__(self, other: Any) -> Expr:
+    def __lt__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "<", _coerce_rhs(self, other)))
 
-    def __le__(self, other: Any) -> Expr:
+    def __le__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "<=", _coerce_rhs(self, other)))
 
-    def __gt__(self, other: Any) -> Expr:
+    def __gt__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), ">", _coerce_rhs(self, other)))
 
-    def __ge__(self, other: Any) -> Expr:
+    def __ge__(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), ">=", _coerce_rhs(self, other)))
 
     def is_null(self) -> Expr:
@@ -240,13 +205,13 @@ class Col[T](_ExprOpsMixin):
     def is_not_null(self) -> Expr:
         return Expr(RustExpr.is_not_null(self._rust_col()))
 
-    def in_any(self, values: list[Any] | tuple[Any, ...] | ParamRef) -> Expr:
+    def in_any(self, values: Sequence[PgValue] | ParamRef) -> Expr:
         if isinstance(values, ParamRef):
             return Expr(RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type))
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
-    def ne_all(self, values: list[Any] | tuple[Any, ...]) -> Expr:
+    def ne_all(self, values: Sequence[PgValue]) -> Expr:
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
 
@@ -262,10 +227,10 @@ class Col[T](_ExprOpsMixin):
     def cast(self, pg_type: str) -> Expr:
         return Expr(RustExpr.cast(self._rust_col(), pg_type), pg_type=pg_type)
 
-    def overlaps(self, other: Any) -> Expr:
+    def overlaps(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, other)))
 
-    def contains(self, other: Any) -> Expr:
+    def contains(self, other: ExprArg) -> Expr:
         return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
@@ -279,17 +244,67 @@ class Col[T](_ExprOpsMixin):
         )
 
 
-def _coerce_rhs(col: Col[Any], other: Any) -> RustExpr:
+class Col[T](ColBase):
+    __slots__ = ()
+
+    @classmethod
+    def from_resolved(
+        cls,
+        *,
+        name: str,
+        resolved: ResolvedColType,
+        owner: TableRef,
+        spec: _FieldSpec,
+        pg_type: str | None = None,
+        nullable: bool | None = None,
+        py_type: TypeFormLike = UNSET,
+        enum_type: type[Enum] | UnsetType | None = UNSET,
+    ) -> ColBase:
+        resolved_enum: type[Enum] | None = (
+            resolved.enum_type if isinstance(enum_type, UnsetType) else enum_type
+        )
+        return cls(
+            name=name,
+            pg_type=resolved.pg_type if pg_type is None else pg_type,
+            nullable=resolved.nullable if nullable is None else nullable,
+            owner=owner,
+            spec=spec,
+            py_type=resolved.py_type if isinstance(py_type, UnsetType) else py_type,
+            enum_type=resolved_enum,
+            max_length=resolved.max_length,
+            numeric_precision=resolved.numeric_precision,
+            numeric_scale=resolved.numeric_scale,
+            type_decorator=resolved.type_decorator,
+            json_adapter=resolved.json_adapter,
+        )
+
+    # typing-boundary: Python descriptor protocol binds `instance` and `owner` dynamically
+    @overload
+    def __get__(self, instance: None, owner: type[object]) -> Col[T]: ...
+
+    @overload
+    def __get__(self, instance: object, owner: type[object]) -> T: ...
+
+    def __get__(self, instance: object | None, owner: type[object]) -> Col[T] | T:
+        if instance is None:
+            return self
+        return cast(T, getattr(instance, self.slot_name))
+
+    def __set__(self, instance: object, value: T) -> None:
+        object.__setattr__(instance, self.slot_name, value)
+
+
+def _coerce_rhs(col: ColBase, other: ExprArg) -> RustExpr:
     if isinstance(other, ParamRef):
         return RustExpr.param_slot(other.name, other.pg_type or col.rust_pg_type)
-    if isinstance(other, Col):
+    if isinstance(other, ColBase):
         return RustExpr.column(other.name, other.qualifier)
     if isinstance(other, Expr):
         return other._rust
-    return RustExpr.param(col._bind_value(other), col.rust_pg_type)
+    return RustExpr.param(col._bind_value(cast(PgValue, other)), col.rust_pg_type)
 
 
-def param(name: str, py_type: Any = None, *, pg_type: str | None = None) -> ParamRef:
+def param(name: str, py_type: TypeFormLike = None, *, pg_type: str | None = None) -> ParamRef:
     """Declare a named parameter placeholder for compile-once / bind-many queries (E7)."""
     if not name.strip():
         raise ValueError("param name must be non-empty")
@@ -315,18 +330,18 @@ def xmin(table: TableRef) -> Col[int]:
 class ServerDefault:
     sql: str | None = None
     is_identity: bool = False
-    client_factory: Callable[[], Any] | None = None
+    client_factory: Callable[[], PgValue] | None = None
 
 
-def identity() -> Any:
+def identity() -> ServerDefault:
     return ServerDefault(is_identity=True)
 
 
-def now() -> Any:
+def now() -> ServerDefault:
     return ServerDefault(sql="now()")
 
 
-def uuidv7(*, client_generated: bool = False) -> Any:
+def uuidv7(*, client_generated: bool = False) -> ServerDefault:
     return ServerDefault(
         sql="uuidv7()",
         client_factory=new_uuidv7 if client_generated else None,
@@ -337,8 +352,8 @@ def generated(
     expr_sql: str,
     *,
     mode: Literal["virtual", "stored"] = "virtual",
-    init: bool = False,
-) -> Any:
+    init: Literal[False] = False,
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _ = init
     return _FieldSpec(
         default=None,
@@ -350,9 +365,9 @@ def col(
     *,
     unique: bool = False,
     server_managed: bool = False,
-    default: Any = _UNSET,
-    default_factory: Callable[[], Any] | None = None,
-) -> Any:
+    default: PgValue | ServerDefault | UnsetType = UNSET,
+    default_factory: Callable[[], PgValue] | None = None,
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     if isinstance(default, ServerDefault):
         return _FieldSpec(
             unique=unique,
@@ -371,9 +386,9 @@ def col(
 
 def pk(
     *,
-    default: Any = _UNSET,
-    default_factory: Callable[[], Any] | None = None,
-) -> Any:
+    default: PgValue | ServerDefault | UnsetType = UNSET,
+    default_factory: Callable[[], PgValue] | None = None,
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     if isinstance(default, ServerDefault):
         return _FieldSpec(
             primary_key=True,
@@ -385,12 +400,12 @@ def pk(
 
 
 def fk(
-    target: Col[Any],
+    target: ColBase,
     *,
     on_delete: ReferentialAction | None = None,
     auto_index: bool = True,
-    default: Any = _UNSET,
-) -> Any:
+    default: PgValue | UnsetType = UNSET,
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     return _FieldSpec(
         default=default,
         fk=ForeignKeySpec(
@@ -404,14 +419,14 @@ def fk(
 
 
 def discriminator(
-    target: Col[Any],
+    target: ColBase,
     *,
     on_delete: ReferentialAction = "restrict",
     auto_index: bool = True,
     init: Literal[False] = False,
-) -> Any:
+) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _ = init
-    if not isinstance(target, Col):
+    if not isinstance(target, ColBase):
         raise SchemaLintError(
             "pg.discriminator(target) requires a TypeTable primary key column "
             "(e.g. pg.discriminator(PaymentType.payment_type_id)); string discriminators "

@@ -1,30 +1,37 @@
 from enum import Enum
-from typing import Any, ClassVar, get_origin
+from typing import ClassVar, cast
 
-from pgdorm.schema._columns import Col
+from pgdorm.schema._columns import Col, ColBase
 from pgdorm.schema._rules import (
+    InheritanceTableCls,
     camel_to_snake,
     format_sql_literal,
     resolve_constraints,
     validate_variant_member,
 )
 from pgdorm.schema._types import (
-    _UNSET,
+    UNSET,
     CtiDisjointSpec,
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
     DiscriminatorSpec,
+    PgValue,
     ResolvedCheck,
     ResolvedForeignKey,
     ResolvedUnique,
     SchemaLintError,
     StiVariantInfo,
+    TableRef,
+    TypeFormLike,
     _FieldSpec,
+    get_type_origin,
     resolve_pg_type,
 )
 
 
-def _parent_discriminator(parent: Any) -> tuple[str, DiscriminatorSpec] | None:
+def _parent_discriminator[TableClsT: TableRef](
+    parent: InheritanceTableCls[TableClsT],
+) -> tuple[str, DiscriminatorSpec] | None:
     match parent.__pg_inheritance__:
         case DiscriminatedRootInfo(discriminator_col=col_name, discriminator_spec=spec):
             return (col_name, spec)
@@ -36,15 +43,15 @@ def _parent_discriminator(parent: Any) -> tuple[str, DiscriminatorSpec] | None:
             return None
 
 
-def init_cti_subclass(
-    cls: Any,
+def init_cti_subclass[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
     *,
-    parent: Any,
-    all_hints: dict[str, Any],
-    own_anns: dict[str, Any],
+    parent: InheritanceTableCls[TableClsT] | None,
+    all_hints: dict[str, TypeFormLike],
+    own_anns: dict[str, TypeFormLike],
     schema: str | None,
     name: str | None,
-    variant: Any,
+    variant: Enum | PgValue | None,
 ) -> None:
     if parent is None:
         raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
@@ -96,7 +103,7 @@ def init_cti_subclass(
         else None
     )
     cls.__pg_inheritance__ = CtiSubtypeInfo(
-        parent=parent,
+        parent=cast(TableClsT, parent),
         pk_name=pk_name,
         disjoint=disjoint_spec,
     )
@@ -104,7 +111,7 @@ def init_cti_subclass(
     cls.__pg_table__ = name or camel_to_snake(cls.__name__)
     cls.__pg_temp_mode__ = None
 
-    columns: dict[str, Col[Any]] = {}
+    columns: dict[str, ColBase] = {}
     order: list[str] = []
     own_order: list[str] = []
     spec_id_to_name: dict[int, str] = {}
@@ -114,7 +121,7 @@ def init_cti_subclass(
         if (parent_pk_col.identity or parent_pk_col.default_sql is not None)
         else parent_pk_col.default
     )
-    sub_pk_desc: Col[Any] = parent_pk_col._clone(
+    sub_pk_desc: ColBase = parent_pk_col._clone(
         owner=cls,
         nullable=False,
         spec=_FieldSpec(
@@ -134,7 +141,7 @@ def init_cti_subclass(
         if p_name == disc_col_name and validated_variant is not None:
             parent_disc = parent.__pg_columns__[p_name]
             lit = format_sql_literal(validated_variant, parent_disc.pg_type)
-            sub_disc: Col[Any] = parent_disc._clone(
+            sub_disc: ColBase = parent_disc._clone(
                 owner=cls,
                 nullable=False,
                 spec=_FieldSpec(
@@ -159,14 +166,14 @@ def init_cti_subclass(
 
     for field_name in own_anns:
         ann = all_hints[field_name]
-        if field_name.startswith("_") or get_origin(ann) is ClassVar:
+        if field_name.startswith("_") or get_type_origin(ann) is ClassVar:
             continue
         if field_name in columns:
             raise SchemaLintError(
                 f"CTI subtype {cls.__name__!r} cannot re-declare inherited column "
                 f"{field_name!r} from {parent.__name__!r}"
             )
-        raw_spec = cls.__dict__.get(field_name, _UNSET)
+        raw_spec = cls.__dict__.get(field_name, UNSET)
         if isinstance(raw_spec, _FieldSpec):
             spec_id_to_name[id(raw_spec)] = field_name
             spec = raw_spec
@@ -178,7 +185,7 @@ def init_cti_subclass(
                 f"and cannot declare another PK column {field_name!r}"
             )
         resolved = resolve_pg_type(ann, col_origin=Col)
-        descriptor: Col[Any] = Col.from_resolved(
+        descriptor: ColBase = Col.from_resolved(
             name=field_name,
             resolved=resolved,
             owner=cls,
@@ -195,7 +202,7 @@ def init_cti_subclass(
     resolve_constraints(cls, columns, own_order, spec_id_to_name)
 
     if disc_col_name is not None and validated_variant is not None:
-        parent.__pg_cti_variants__[validated_variant] = cls
+        parent.__pg_cti_variants__[validated_variant] = cast(TableClsT, cls)
         uq_cols = (pk_name, disc_col_name)
         if not any(u.columns == uq_cols for u in parent.__pg_resolved_uniques__):
             parent.__pg_resolved_uniques__ = (
@@ -222,7 +229,9 @@ def init_cti_subclass(
     cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)
 
 
-def build_inheritance_checks(cls: Any) -> list[ResolvedCheck]:
+def build_inheritance_checks[TableClsT: TableRef](
+    cls: InheritanceTableCls[TableClsT],
+) -> list[ResolvedCheck]:
     checks = list(cls.__pg_resolved_checks__)
     disc_info = _parent_discriminator(cls)
     if disc_info is None:

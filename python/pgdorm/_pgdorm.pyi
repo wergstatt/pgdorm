@@ -1,12 +1,213 @@
-from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+from enum import Enum
+from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
+from typing import ClassVar, Literal, Protocol, TypedDict
 from uuid import UUID
+
+class _RangeLike(Protocol):
+    @property
+    def lower(self) -> int | date | datetime | None: ...
+    @property
+    def upper(self) -> int | date | datetime | None: ...
+    @property
+    def lower_inc(self) -> bool: ...
+    @property
+    def upper_inc(self) -> bool: ...
+    @property
+    def empty(self) -> bool: ...
+
+class _ModelDumpable(Protocol):
+    def model_dump(self, *, mode: str = ...) -> object: ...
+
+class _DataclassLike(Protocol):
+    @property
+    def __dataclass_fields__(self) -> Mapping[str, object]: ...
+
+type _PgScalar = (
+    bool
+    | int
+    | float
+    | str
+    | bytes
+    | bytearray
+    | UUID
+    | date
+    | time
+    | datetime
+    | timedelta
+    | Decimal
+    | IPv4Address
+    | IPv6Address
+    | IPv4Interface
+    | IPv6Interface
+    | Enum
+    | _RangeLike
+    | _ModelDumpable
+    | _DataclassLike
+    | None
+)
+type _PgValue = _PgScalar | Sequence[_PgValue] | Mapping[str, _PgValue]
+type _SeedPk = int | UUID | Enum | str
+type _InsertParam = _PgValue | tuple[str | None, str, str]
+type _UpdateParam = _PgValue | RustExpr
+type _OnConflictSpec = (
+    tuple[Literal["do_nothing"], list[str], None]
+    | tuple[
+        Literal["do_update"],
+        list[str],
+        tuple[list[str], list[_UpdateParam], list[RustPgType | str], RustExpr | None],
+    ]
+    | tuple[Literal["do_select"], list[str], str | None]
+)
+type _MergeSourceSpec = (
+    tuple[Literal["table"], tuple[str | None, str, bool]]
+    | tuple[Literal["select"], RustCompiledQuery]
+    | tuple[
+        Literal["unnest"],
+        tuple[list[str], list[RustPgType | str], list[list[_PgValue]]],
+    ]
+)
+
+class _GeneratedSpecProto(Protocol):
+    @property
+    def expr_sql(self) -> str: ...
+    @property
+    def stored(self) -> bool: ...
+
+class _ColumnIrSpecProto(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def pg_type(self) -> str: ...
+    @property
+    def nullable(self) -> bool: ...
+    @property
+    def primary_key(self) -> bool: ...
+    @property
+    def unique(self) -> bool: ...
+    @property
+    def identity(self) -> bool: ...
+    @property
+    def is_discriminator(self) -> bool: ...
+    @property
+    def default_sql(self) -> str | None: ...
+    @property
+    def generated(self) -> _GeneratedSpecProto | None: ...
+
+class _ForeignKeyIrSpecProto(Protocol):
+    @property
+    def name(self) -> str | None: ...
+    @property
+    def columns(self) -> Sequence[str]: ...
+    @property
+    def ref_schema(self) -> str | None: ...
+    @property
+    def ref_table(self) -> str: ...
+    @property
+    def ref_columns(self) -> Sequence[str]: ...
+    @property
+    def on_delete(self) -> str | None: ...
+    @property
+    def on_delete_columns(self) -> Sequence[str]: ...
+    @property
+    def auto_index(self) -> bool: ...
+
+class _UniqueIrSpecProto(Protocol):
+    @property
+    def name(self) -> str | None: ...
+    @property
+    def columns(self) -> Sequence[str]: ...
+
+class _IndexIrSpecProto(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def columns(self) -> Sequence[str]: ...
+    @property
+    def unique(self) -> bool: ...
+    @property
+    def where_sql(self) -> str | None: ...
+
+class _TemporalIrSpecProto(Protocol):
+    @property
+    def name(self) -> str | None: ...
+    @property
+    def columns(self) -> Sequence[str]: ...
+    @property
+    def range_column(self) -> str: ...
+    @property
+    def is_primary_key(self) -> bool: ...
+
+class _CheckIrSpecProto(Protocol):
+    @property
+    def name(self) -> str | None: ...
+    @property
+    def expr_sql(self) -> str: ...
+
+class _PartitionByProto(Protocol):
+    @property
+    def strategy(self) -> Literal["range", "list", "hash"]: ...
+    @property
+    def columns(self) -> Sequence[str]: ...
+
+class _TableIrSpecProto(Protocol):
+    @property
+    def schema(self) -> str | None: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def columns(self) -> Sequence[_ColumnIrSpecProto]: ...
+    @property
+    def foreign_keys(self) -> Sequence[_ForeignKeyIrSpecProto]: ...
+    @property
+    def unique_constraints(self) -> Sequence[_UniqueIrSpecProto]: ...
+    @property
+    def indexes(self) -> Sequence[_IndexIrSpecProto]: ...
+    @property
+    def temporal_constraints(self) -> Sequence[_TemporalIrSpecProto]: ...
+    @property
+    def checks(self) -> Sequence[_CheckIrSpecProto]: ...
+    @property
+    def partition_by(self) -> _PartitionByProto | None: ...
+    @property
+    def temp_mode(self) -> Literal["delete_rows", "drop"] | None: ...
+
+class _HydrateModel(Protocol):
+    __pg_column_order__: ClassVar[tuple[str, ...]]
+
+type _HydrateTarget = type[_HydrateModel] | tuple[type[_HydrateModel], type[_HydrateModel]] | None
+type _HydrateRow = _HydrateModel | tuple[_HydrateModel, list[_HydrateModel]] | tuple[_PgValue, ...]
+
+class _ArrowStreamExportable(Protocol):
+    # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+
+class _RawExecutedStmtDict(TypedDict):
+    sql: str
+    op_tag: str | None
+    shape_hash: int
+    prepared_hit: bool
+    rows: int
+    rows_affected: int
+
+class _RawWireFlushDict(TypedDict):
+    wave_index: int
+    statements: list[_RawExecutedStmtDict]
+    sync_count: int
+    bytes_sent: int
+    bytes_recv: int
+    wall_us: int
+    pool_wait_us: int
+    error_sqlstate: str | None
+    error_message: str | None
 
 def engine_version() -> str: ...
 def min_postgres_version() -> int: ...
 def clamp_pg_ident(name: str) -> str: ...
 def qualify_table(schema: str | None, table: str) -> str: ...
-def render_svg_erd(table_specs: Sequence[Any]) -> str: ...
+def render_svg_erd(table_specs: Sequence[_TableIrSpecProto]) -> str: ...
 def new_uuidv7() -> UUID: ...
 
 class SubtransactionLimitError(RuntimeError): ...
@@ -47,7 +248,7 @@ class RustExpr:
     @staticmethod
     def excluded(name: str) -> RustExpr: ...
     @staticmethod
-    def param(value: Any, pg_type: RustPgType | str) -> RustExpr: ...
+    def param(value: _PgValue, pg_type: RustPgType | str) -> RustExpr: ...
     @staticmethod
     def param_slot(name: str, pg_type: RustPgType | str) -> RustExpr: ...
     @staticmethod
@@ -55,9 +256,13 @@ class RustExpr:
     @staticmethod
     def binary(left: RustExpr, op: str, right: RustExpr) -> RustExpr: ...
     @staticmethod
-    def eq_any(expr: RustExpr, values: list[Any], elem_type: RustPgType | str) -> RustExpr: ...
+    def eq_any(
+        expr: RustExpr, values: Sequence[_PgValue], elem_type: RustPgType | str
+    ) -> RustExpr: ...
     @staticmethod
-    def ne_all(expr: RustExpr, values: list[Any], elem_type: RustPgType | str) -> RustExpr: ...
+    def ne_all(
+        expr: RustExpr, values: Sequence[_PgValue], elem_type: RustPgType | str
+    ) -> RustExpr: ...
     @staticmethod
     def between(
         expr: RustExpr, low: RustExpr, high: RustExpr, negated: bool = False
@@ -110,7 +315,7 @@ class RustCompiledDdl:
     def sql(self) -> str: ...
     @staticmethod
     def create_table_from_ir(
-        table_spec: Any, default_schema: str | None = None
+        table_spec: _TableIrSpecProto, default_schema: str | None = None
     ) -> list[RustCompiledDdl]: ...
     @staticmethod
     def create_schema(schema: str, if_not_exists: bool = True) -> RustCompiledDdl: ...
@@ -266,7 +471,7 @@ class RustCompiledQuery:
     def with_statement_timeout(self, timeout_ms: int) -> RustCompiledQuery: ...
     @property
     def param_slot_names(self) -> list[str]: ...
-    def bind_slots(self, bound: dict[str, Any]) -> RustCompiledQuery: ...
+    def bind_slots(self, bound: Mapping[str, _PgValue]) -> RustCompiledQuery: ...
     @property
     def op_tag(self) -> str | None: ...
     @staticmethod
@@ -303,10 +508,10 @@ class RustCompiledQuery:
         schema: str | None,
         table: str,
         columns: list[str],
-        values: list[Any],
-        value_types: list[RustPgType | str],
+        values: Sequence[_InsertParam],
+        value_types: Sequence[RustPgType | str],
         returning: Sequence[tuple[str, str]],
-        on_conflict: tuple[str, list[str], Any] | None = None,
+        on_conflict: _OnConflictSpec | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -314,20 +519,20 @@ class RustCompiledQuery:
         schema: str | None,
         table: str,
         columns: list[str],
-        column_types: list[RustPgType | str],
-        column_arrays: list[list[Any]],
+        column_types: Sequence[RustPgType | str],
+        column_arrays: Sequence[Sequence[_PgValue]],
         returning: Sequence[tuple[str, str]],
         tag: str | None = None,
         column_defaults: list[tuple[list[bool], str | None] | None] | None = None,
-        on_conflict: tuple[str, list[str], Any] | None = None,
+        on_conflict: _OnConflictSpec | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_update(
         schema: str | None,
         table: str,
         set_columns: list[str],
-        set_values: list[Any],
-        set_types: list[RustPgType | str],
+        set_values: Sequence[_UpdateParam],
+        set_types: Sequence[RustPgType | str],
         filter: RustExpr | None = None,
         returning: Sequence[tuple[str, str]] | None = None,
         tag: str | None = None,
@@ -346,7 +551,7 @@ class RustCompiledQuery:
         table: str,
         pk_column: str,
         pk_pg_type: RustPgType | str,
-        seeds: list[tuple[Any, str]],
+        seeds: Sequence[tuple[_SeedPk, str]],
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_temp_index(
@@ -359,14 +564,14 @@ class RustCompiledQuery:
     def compile_temp_analyze(table: str) -> RustCompiledQuery: ...
     @staticmethod
     def compile_temp_ddl(
-        table_spec: Any,
+        table_spec: _TableIrSpecProto,
         temp_init_key: str | None = None,
     ) -> list[RustCompiledQuery]: ...
     @staticmethod
     def compile_merge(
         target_schema: str | None,
         target_table: str,
-        source: tuple[str, Any],
+        source: _MergeSourceSpec,
         on_pairs: list[tuple[str, str]],
         clauses: list[tuple[bool, str, list[tuple[str, str]]]],
         returning: Sequence[tuple[str, str]],
@@ -440,8 +645,8 @@ class RustCompiledQuery:
         root_schema: str | None,
         root_table: str,
         root_cols: list[str],
-        root_values: list[Any],
-        root_types: list[RustPgType | str],
+        root_values: Sequence[_InsertParam],
+        root_types: Sequence[RustPgType | str],
         root_returning_cols: list[str],
         steps: list[
             tuple[
@@ -449,7 +654,7 @@ class RustCompiledQuery:
                 str,
                 str,
                 str | None,
-                list[tuple[str, Any, RustPgType | str]],
+                list[tuple[str, _PgValue, RustPgType | str]],
                 list[str],
             ]
         ],
@@ -462,8 +667,8 @@ class RustCompiledQuery:
         table: str,
         pk_name: str,
         columns: list[str],
-        values: list[Any],
-        value_types: list[RustPgType | str],
+        values: Sequence[_PgValue],
+        value_types: Sequence[RustPgType | str],
         sub_returning_cols: list[str],
         ancestors: list[tuple[str | None, str]],
         hydrate_table: bool,
@@ -486,23 +691,27 @@ class ArrowStream:
     def num_batches(self) -> int: ...
     @property
     def column_names(self) -> list[str]: ...
-    def __arrow_c_stream__(self, requested_schema: Any = None) -> Any: ...
+    # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
 class RustTraceRecorder:
     def __init__(self) -> None: ...
-    def snapshot(self) -> list[dict[str, Any]]: ...
+    def snapshot(self) -> list[_RawWireFlushDict]: ...
     def clear(self) -> None: ...
 
 class RustRowStream:
-    def next_batch(self) -> Awaitable[list[Any] | None]: ...
+    def next_batch(self) -> Awaitable[list[_HydrateRow] | None]: ...
     def close(self) -> Awaitable[None]: ...
 
 class RustSession:
     def execute_compiled(
-        self, query: RustCompiledQuery, hydrate_cls: Any = None
-    ) -> Awaitable[tuple[list[Any], int]]: ...
+        self, query: RustCompiledQuery, hydrate_cls: _HydrateTarget = None
+    ) -> Awaitable[tuple[list[_HydrateRow], int]]: ...
     def open_stream(
-        self, query: RustCompiledQuery, batch_size: int = 1000, hydrate_cls: Any = None
+        self,
+        query: RustCompiledQuery,
+        batch_size: int = 1000,
+        hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[RustRowStream]: ...
 
 class RustPool:
@@ -533,21 +742,24 @@ class RustPool:
         self, recorder: RustTraceRecorder | None = None
     ) -> RustTraceRecorder | None: ...
     def set_telemetry_callback(
-        self, callback: Callable[[dict[str, Any]], None] | None = None
+        self, callback: Callable[[_RawWireFlushDict], None] | None = None
     ) -> None: ...
     def stats(self) -> dict[str, int]: ...
     def create_table(
         self,
-        table_spec: Any,
+        table_spec: _TableIrSpecProto,
         schema_override: str | None = None,
     ) -> Awaitable[list[str]]: ...
     def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
     def _debug_leave_conn_in_tx(self) -> Awaitable[None]: ...
     def execute_compiled(
-        self, query: RustCompiledQuery, hydrate_cls: Any = None
-    ) -> Awaitable[tuple[list[Any], int]]: ...
+        self, query: RustCompiledQuery, hydrate_cls: _HydrateTarget = None
+    ) -> Awaitable[tuple[list[_HydrateRow], int]]: ...
     def open_stream(
-        self, query: RustCompiledQuery, batch_size: int = 1000, hydrate_cls: Any = None
+        self,
+        query: RustCompiledQuery,
+        batch_size: int = 1000,
+        hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[RustRowStream]: ...
     def execute_json(
         self, query: RustCompiledQuery, single_object: bool = False
@@ -563,15 +775,15 @@ class RustPool:
         self,
         copy_sql: str,
         col_types: list[str],
-        source: Any,
+        source: _ArrowStreamExportable,
         text_format: bool = False,
         requires_pg19: bool = False,
     ) -> Awaitable[int]: ...
     def execute_pipeline(
         self,
         queries: list[RustCompiledQuery],
-        hydrate_classes: list[Any] | None = None,
-    ) -> Awaitable[list[tuple[list[Any], int]]]: ...
+        hydrate_classes: Sequence[_HydrateTarget] | None = None,
+    ) -> Awaitable[list[tuple[list[_HydrateRow], int]]]: ...
     def explain_compiled(
         self,
         query: RustCompiledQuery,
@@ -591,10 +803,13 @@ class RustPool:
 
 class RustTx:
     def execute_compiled(
-        self, query: RustCompiledQuery, hydrate_cls: Any = None
-    ) -> Awaitable[tuple[list[Any], int]]: ...
+        self, query: RustCompiledQuery, hydrate_cls: _HydrateTarget = None
+    ) -> Awaitable[tuple[list[_HydrateRow], int]]: ...
     def open_stream(
-        self, query: RustCompiledQuery, batch_size: int = 1000, hydrate_cls: Any = None
+        self,
+        query: RustCompiledQuery,
+        batch_size: int = 1000,
+        hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[RustRowStream]: ...
     def execute_json(
         self, query: RustCompiledQuery, single_object: bool = False
@@ -610,7 +825,7 @@ class RustTx:
         self,
         copy_sql: str,
         col_types: list[str],
-        source: Any,
+        source: _ArrowStreamExportable,
         text_format: bool = False,
         requires_pg19: bool = False,
     ) -> Awaitable[int]: ...
@@ -618,8 +833,8 @@ class RustTx:
         self,
         queries: list[RustCompiledQuery],
         commit: bool = False,
-        hydrate_classes: list[Any] | None = None,
-    ) -> Awaitable[list[tuple[list[Any], int]]]: ...
+        hydrate_classes: Sequence[_HydrateTarget] | None = None,
+    ) -> Awaitable[list[tuple[list[_HydrateRow], int]]]: ...
     def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
     def savepoint(self) -> Awaitable[str]: ...
     def release_savepoint(self, name: str) -> Awaitable[None]: ...

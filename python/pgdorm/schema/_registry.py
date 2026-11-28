@@ -40,7 +40,8 @@ class Registry:
         if self._frozen:
             raise SchemaLintError("Cannot register tables on an already-frozen Registry")
         for tbl in tables:
-            if not (isinstance(tbl, type) and issubclass(tbl, Table)) or tbl.__pg_abstract__:
+            raw: object = tbl  # typing-boundary: runtime guard for untyped callers
+            if not (isinstance(raw, type) and issubclass(raw, Table)) or raw.__pg_abstract__:
                 raise SchemaLintError(
                     f"Registry only accepts concrete pg.Table subclasses, got {tbl!r}"
                 )
