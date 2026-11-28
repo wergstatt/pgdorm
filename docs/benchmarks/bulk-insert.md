@@ -67,17 +67,8 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
     assert self._session_factory is not None
-    dicts = [
-        {
-            "category": r.category,
-            "code": r.code,
-            "amount": r.amount,
-            "active": r.active,
-            "recorded_at": r.recorded_at,
-        }
-        for r in rows
-    ]
-    chunk_size = _PG_MAX_PARAMS // 5
+    dicts = event_dicts(rows)
+    chunk_size = PG_MAX_PARAMS // 5
     async with self._session_factory() as s, s.begin():
         for i in range(0, len(dicts), chunk_size):
             await s.execute(insert(_Event), dicts[i : i + chunk_size])
@@ -101,17 +92,8 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
     assert self._session_factory is not None
-    dicts = [
-        {
-            "category": r.category,
-            "code": r.code,
-            "amount": r.amount,
-            "active": r.active,
-            "recorded_at": r.recorded_at,
-        }
-        for r in rows
-    ]
-    chunk_size = _PG_MAX_PARAMS // 5
+    dicts = event_dicts(rows)
+    chunk_size = PG_MAX_PARAMS // 5
     async with self._session_factory() as s, s.begin():
         for i in range(0, len(dicts), chunk_size):
             await s.execute(insert(_SMEvent), dicts[i : i + chunk_size])
@@ -225,16 +207,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 ```python title="bench/adapters/peewee_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
     assert self._db is not None
-    dicts = [
-        {
-            "category": r.category,
-            "code": r.code,
-            "amount": r.amount,
-            "active": r.active,
-            "recorded_at": r.recorded_at,
-        }
-        for r in rows
-    ]
+    dicts = event_dicts(rows)
     with self._db.atomic():
         # 10k rows * 5 cols = 50,000 params (< 65,535 PG wire parameter limit).
         for batch in pw.chunked(dicts, 10_000):

@@ -3,7 +3,6 @@
 import json
 import os
 from collections.abc import Sequence
-from datetime import datetime
 from decimal import Decimal
 from typing import Any, ClassVar
 from urllib.parse import urlparse
@@ -11,12 +10,12 @@ from urllib.parse import urlparse
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
 import django
-import duckdb
 import polars as pl
 from django.conf import settings
 from django.db import connection, models, transaction
 from django.db.models import F
 
+from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -25,16 +24,7 @@ from bench.dataset import (
     FeedItemInput,
     SummaryInput,
     TenantItemInput,
-    reverse_etl_duckdb_sql,
 )
-
-
-def _json_default(obj: Any) -> str:
-    if isinstance(obj, Decimal):
-        return str(obj)
-    if isinstance(obj, datetime):
-        return obj.isoformat()
-    raise TypeError(f"Unserializable type: {type(obj)}")
 
 
 class DjangoAdapter(OrmAdapter):
@@ -217,25 +207,8 @@ class DjangoAdapter(OrmAdapter):
             editor.create_model(self._TenantItem)
             editor.create_model(self._SkuSummary)
         with connection.cursor() as cur:
-            cur.execute(f'GRANT USAGE ON SCHEMA "{self._schema}" TO {RLS_ROLE}')
-            cur.execute(
-                f'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "{self._schema}" '
-                f"TO {RLS_ROLE}"
-            )
-            cur.execute(
-                f'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA "{self._schema}" TO {RLS_ROLE}'
-            )
-            cur.execute(
-                f'ALTER TABLE "{self._schema}"."bench_tenant_item" ENABLE ROW LEVEL SECURITY'
-            )
-            cur.execute(
-                f'ALTER TABLE "{self._schema}"."bench_tenant_item" FORCE ROW LEVEL SECURITY'
-            )
-            cur.execute(
-                f'CREATE POLICY tenant_isolation ON "{self._schema}"."bench_tenant_item" '
-                "USING (tenant_id = current_setting('app.tenant_id', true)) "
-                "WITH CHECK (tenant_id = current_setting('app.tenant_id', true))"
-            )
+            for stmt in rls_setup_ddl(self._schema):
+                cur.execute(stmt)
 
     async def close(self) -> None:
         connection.close()
@@ -310,7 +283,7 @@ class DjangoAdapter(OrmAdapter):
                 "bench_event_id", "category", "code", "amount", "active", "recorded_at"
             )[:limit]
         )
-        return json.dumps(rows, default=_json_default).encode("utf-8")
+        return json.dumps(rows, default=json_default).encode("utf-8")
 
     async def seed_bookings_with_charges(
         self, items: list[tuple[BookingInput, list[ChargeInput]]]
@@ -460,7 +433,7 @@ class DjangoAdapter(OrmAdapter):
             }
             for b in bookings
         ]
-        return json.dumps(payload, default=_json_default).encode("utf-8")
+        return json.dumps(payload, default=json_default).encode("utf-8")
 
     async def clear_summaries(self) -> None:
         assert self._SkuSummary is not None
@@ -483,13 +456,7 @@ class DjangoAdapter(OrmAdapter):
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
         assert self._SkuSummary is not None
         events_df = await self.export_events_to_polars()
-        con = duckdb.connect()
-        try:
-            events_rel = con.from_arrow(events_df.to_arrow())
-            _ = events_rel
-            dicts = con.sql(reverse_etl_duckdb_sql(buckets_per_cat)).pl().to_dicts()
-        finally:
-            con.close()
+        dicts = duckdb_aggregate_dicts(events_df, buckets_per_cat)
         objs = [self._SkuSummary(**d) for d in dicts]
         with transaction.atomic():
             self._SkuSummary.objects.bulk_create(

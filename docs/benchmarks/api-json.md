@@ -104,7 +104,7 @@ async def api_json_events(self, limit: int) -> bytes:
             "bench_event_id", "category", "code", "amount", "active", "recorded_at"
         )[:limit]
     )
-    return json.dumps(rows, default=_json_default).encode("utf-8")
+    return json.dumps(rows, default=json_default).encode("utf-8")
 ```
 
 </details>
@@ -122,7 +122,7 @@ async def api_json_events(self, limit: int) -> bytes:
         .limit(limit)
         .values("bench_event_id", "category", "code", "amount", "active", "recorded_at")
     )
-    return json.dumps(rows, default=_json_default).encode("utf-8")
+    return json.dumps(rows, default=json_default).encode("utf-8")
 ```
 
 </details>
@@ -146,7 +146,7 @@ async def api_json_events(self, limit: int) -> bytes:
         .order_by(self._Event.bench_event_id)
         .limit(limit)
     )
-    return json.dumps(rows, default=_json_default).encode("utf-8")
+    return json.dumps(rows, default=json_default).encode("utf-8")
 ```
 
 </details>
@@ -159,7 +159,7 @@ async def api_json_events(self, limit: int) -> bytes:
 ```python title="bench/adapters/peewee_adapter.py"
 async def api_json_events(self, limit: int) -> bytes:
     rows = list(_PWEvent.select().order_by(_PWEvent.bench_event_id).limit(limit).dicts())
-    return json.dumps(rows, default=_json_default).encode("utf-8")
+    return json.dumps(rows, default=json_default).encode("utf-8")
 ```
 
 </details>
