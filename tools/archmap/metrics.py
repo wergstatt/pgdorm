@@ -5,7 +5,7 @@ from pathlib import Path
 
 lazy import complexipy
 
-from archmap.paths import BUDGET_TOML, CRATES_DIR, PKG_ROOT, rel
+from archmap.paths import BENCH_DIR, BUDGET_TOML, CRATES_DIR, PKG_ROOT, TOOLS_DIR, rel
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -30,7 +30,7 @@ class Overrun:
 
 
 def source_files() -> list[Path]:
-    py = sorted(PKG_ROOT.rglob("*.py"))
+    py = sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py"))
     rs = sorted(p for p in CRATES_DIR.glob("*/src/**/*.rs"))
     return [*py, *rs]
 
@@ -48,7 +48,7 @@ def module_sizes() -> dict[str, int]:
 def function_complexity() -> dict[str, int]:
     """Cognitive complexity (SonarSource rules, via complexipy) per `path::function`."""
     scores: dict[str, int] = {}
-    for path in sorted(PKG_ROOT.rglob("*.py")):
+    for path in sorted(p for root in (PKG_ROOT, TOOLS_DIR, BENCH_DIR) for p in root.rglob("*.py")):
         for fn in complexipy.file_complexity(str(path)).functions:
             key = f"{rel(path)}::{fn.name}"
             scores[key] = max(scores.get(key, 0), fn.complexity)

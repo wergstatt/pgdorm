@@ -1,4 +1,4 @@
-<!-- archmap source sha256=9c482718285cce4e9e176e086d423e759c609e26c8574757bd697950f982e87a -->
+<!-- archmap source sha256=2e71d744452c90e57f650a2b6ef20a773e00a5db62d3387ceb9e2871afa5762b -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 307.00 690.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:409px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -101,12 +101,12 @@
 <title>pgdorm.migrate._plan</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M215.16,-336.56C215.16,-336.56 134.84,-336.56 134.84,-336.56 129.38,-336.56 123.92,-331.1 123.92,-325.64 123.92,-325.64 123.92,-314.72 123.92,-314.72 123.92,-309.26 129.38,-303.8 134.84,-303.8 134.84,-303.8 215.16,-303.8 215.16,-303.8 220.61,-303.8 226.07,-309.26 226.07,-314.72 226.07,-314.72 226.07,-325.64 226.07,-325.64 226.07,-331.1 220.61,-336.56 215.16,-336.56"/>
 <text xml:space="preserve" text-anchor="middle" x="175" y="-323.23" font-family="Courier,monospace" font-size="11.00">migrate._plan</text>
-<text xml:space="preserve" text-anchor="middle" x="175" y="-309.73" font-family="Courier,monospace" font-size="11.00">9 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="175" y="-309.73" font-family="Courier,monospace" font-size="11.00">15 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._plan&#45;&gt;pgdorm.migrate._catalog</title>
-<path fill="none" stroke="black" stroke-width="2" d="M174.71,-303.34C174.63,-298.65 174.53,-293.4 174.44,-288.31"/>
-<polygon fill="black" stroke="black" stroke-width="2" points="176.37,-288.52 174.34,-283.06 172.52,-288.59 176.37,-288.52"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M174.71,-303.34C174.63,-298.99 174.54,-294.16 174.46,-289.43"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="176.38,-289.43 174.36,-283.97 172.53,-289.5 176.38,-289.43"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._exec</title>
@@ -123,7 +123,7 @@
 <title>pgdorm.migrate._assimilate</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M239.41,-450.08C239.41,-450.08 118.6,-450.08 118.6,-450.08 113.14,-450.08 107.67,-444.62 107.67,-439.16 107.67,-439.16 107.67,-428.24 107.67,-428.24 107.67,-422.78 113.13,-417.32 118.59,-417.32 118.59,-417.32 239.4,-417.32 239.4,-417.32 244.86,-417.32 250.32,-422.78 250.32,-428.24 250.32,-428.24 250.32,-439.16 250.32,-439.16 250.32,-444.62 244.86,-450.08 239.41,-450.08"/>
 <text xml:space="preserve" text-anchor="middle" x="179" y="-436.75" font-family="Courier,monospace" font-size="11.00">migrate._assimilate</text>
-<text xml:space="preserve" text-anchor="middle" x="179" y="-423.25" font-family="Courier,monospace" font-size="11.00">8 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="179" y="-423.25" font-family="Courier,monospace" font-size="11.00">16 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._assimilate&#45;&gt;pgdorm.migrate._exec</title>
@@ -134,12 +134,12 @@
 <title>pgdorm.migrate._cli</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M203.78,-506.84C203.78,-506.84 130.22,-506.84 130.22,-506.84 124.76,-506.84 119.3,-501.38 119.3,-495.92 119.3,-495.92 119.3,-485 119.3,-485 119.3,-479.54 124.76,-474.08 130.22,-474.08 130.22,-474.08 203.78,-474.08 203.78,-474.08 209.24,-474.08 214.7,-479.54 214.7,-485 214.7,-485 214.7,-495.92 214.7,-495.92 214.7,-501.38 209.24,-506.84 203.78,-506.84"/>
 <text xml:space="preserve" text-anchor="middle" x="167" y="-493.51" font-family="Courier,monospace" font-size="11.00">migrate._cli</text>
-<text xml:space="preserve" text-anchor="middle" x="167" y="-480.01" font-family="Courier,monospace" font-size="11.00">4 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="167" y="-480.01" font-family="Courier,monospace" font-size="11.00">6 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._cli&#45;&gt;pgdorm.migrate._assimilate</title>
-<path fill="none" stroke="black" stroke-width="1.4" d="M170.47,-473.62C171.57,-468.58 172.82,-462.91 174.01,-457.48"/>
-<polygon fill="black" stroke="black" stroke-width="1.4" points="175.83,-458.17 175.12,-452.38 172.07,-457.34 175.83,-458.17"/>
+<path fill="none" stroke="black" stroke-width="2" d="M170.47,-473.62C171.5,-468.93 172.65,-463.68 173.76,-458.59"/>
+<polygon fill="black" stroke="black" stroke-width="2" points="175.63,-459.06 174.93,-453.27 171.87,-458.23 175.63,-459.06"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate&#45;&gt;pgdorm.migrate._cli</title>
@@ -150,7 +150,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M141.03,-89.52C141.03,-89.52 80.97,-89.52 80.97,-89.52 75.51,-89.52 70.05,-84.06 70.05,-78.6 70.05,-78.6 70.05,-67.68 70.05,-67.68 70.05,-62.22 75.51,-56.76 80.97,-56.76 80.97,-56.76 141.03,-56.76 141.03,-56.76 146.49,-56.76 151.95,-62.22 151.95,-67.68 151.95,-67.68 151.95,-78.6 151.95,-78.6 151.95,-84.06 146.49,-89.52 141.03,-89.52"/>
 <text xml:space="preserve" text-anchor="middle" x="111" y="-76.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="111" y="-62.69" font-family="Courier,monospace" font-size="11.00">11 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="111" y="-62.69" font-family="Courier,monospace" font-size="11.00">14 modules</text>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm._pgdorm</title>

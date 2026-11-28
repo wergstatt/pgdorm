@@ -443,18 +443,19 @@ def test_pgdorm_any_requires_typing_boundary_comment() -> None:
 
 
 def test_pgdorm_ir_spec_stub_field_parity() -> None:
-    """`_pgdorm.pyi` `_*IrSpecProto` properties must stay in exact parity with `model/_types.py`."""
-    types_tree = ast.parse((PKG_ROOT / "model" / "_types.py").read_text(encoding="utf-8"))
+    """`_pgdorm.pyi` `_*IrSpecProto` properties must stay in exact parity with `model/*.py`."""
     stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
 
     dc_fields: dict[str, set[str]] = {}
-    for node in types_tree.body:
-        if isinstance(node, ast.ClassDef):
-            dc_fields[node.name] = {
-                stmt.target.id
-                for stmt in node.body
-                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
-            }
+    for p in sorted((PKG_ROOT / "model").glob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                dc_fields[node.name] = {
+                    stmt.target.id
+                    for stmt in node.body
+                    if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+                }
 
     proto_props: dict[str, set[str]] = {}
     for node in stub_tree.body:
