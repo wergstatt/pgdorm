@@ -367,3 +367,31 @@ def test_pk_drift_and_preserved_pk_diff_branches() -> None:
     )
     temp_snap = pgm.SchemaSnapshot(schema="public", tables={"t": temp_tbl})
     assert pgm.diff_snapshots(temp_snap, temp_snap) == ()
+
+
+def test_replay_add_foreign_key_is_deterministic() -> None:
+    snap = pgm.SchemaSnapshot(
+        schema="public",
+        tables={
+            "parent": pgm.TableSnapshot(
+                name="parent",
+                columns=(pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", primary_key=True),),
+            ),
+            "child": pgm.TableSnapshot(
+                name="child",
+                columns=(
+                    pgm.ColumnSnapshot(name="child_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="parent_id", pg_type="bigint"),
+                ),
+            ),
+        },
+    )
+    fk = pgm.FkSnapshot(
+        name="child_parent_id_fkey",
+        columns=("parent_id",),
+        ref_table="parent",
+        ref_columns=("parent_id",),
+    )
+    after = pgm.apply_ops(snap, (pgm.AddForeignKey(table="child", fk=fk),))
+    assert [f.name for f in after.tables["child"].foreign_keys] == ["child_parent_id_fkey"]
+    assert after.tables["child"].foreign_keys[0].validated is True

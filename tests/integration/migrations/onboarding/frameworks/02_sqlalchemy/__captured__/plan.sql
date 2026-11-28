@@ -1,5 +1,5 @@
 -- pgdorm Assimilation Plan: 0001_assimilate (02_sqlalchemy)
--- Checksum: 4ac98ad0a782b9d6f2fd4b83a3e462ea0de3972017e710c16c88da1a9bf52102
+-- Checksum: 470ecce0026d2bb031af4595d32937c4de92cd2d85e7921b2f40bad26d078258
 -- Ignored tables: alembic_version
 -- Preserved unmanaged objects: 0
 
