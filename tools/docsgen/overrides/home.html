@@ -60,10 +60,10 @@
           <strong>First project ever?</strong>
           <span>Install Python, Docker and PostgreSQL in ten minutes, then check in your first elephant.</span>
         </a>
-        <a class="dorm-door" href="{{ 'guide/coming-from-other-orms/' | url }}">
+        <a class="dorm-door" href="{{ 'assimilation/' | url }}">
           <span class="dorm-door__icon">🧳</span>
           <strong>Switching stacks?</strong>
-          <span>Map what you already know (sessions, models, migrations, raw SQL) onto pgdorm in one page.</span>
+          <span>Assimilate an existing SQLAlchemy, SQLModel, Django, or Pure SQL PostgreSQL database with side-by-side schema diffs, live DDL plans, and an agent playbook.</span>
         </a>
         <a class="dorm-door" href="{{ 'backstage/' | url }}">
           <span class="dorm-door__icon">🦀</span>
@@ -75,32 +75,30 @@
 
     <section id="superpowers" class="dorm-bento" aria-label="Superpowers">
       <h2 class="dorm-section-title">20 chapters, 20 PostgreSQL superpowers</h2>
-      <p class="dorm-section-lead">Each chapter is one runnable script. Each one solves a problem the naive way can't.</p>
-      <div class="dorm-bento__grid">
-        {% for ch in dorm.chapters %}
-          <a class="dorm-card dorm-card--act{{ ch.act }}" href="{{ ch.url | url }}">
-            <span class="dorm-card__num">{{ ch.act_label }} · Ch. {{ ch.chapter }}</span>
-            <strong class="dorm-card__title">{{ ch.title }}</strong>
-            <span class="dorm-card__pitch">{{ ch.pitch }}</span>
-            <span class="dorm-card__chips">{% for f in ch.features[:2] %}<code>{{ f }}</code>{% endfor %}</span>
-          </a>
+      <p class="dorm-section-lead">One night shift in five acts. Each chapter is one runnable script solving a problem the naive way can't.</p>
+      <div class="dorm-act-groups">
+        {% for act in dorm.acts %}
+          <div class="dorm-act-group dorm-act-group--act{{ act.number }}">
+            <div class="dorm-act-group__head">
+              <div class="dorm-act-group__title">
+                <span class="dorm-act-group__period">{{ act.period }}</span>
+                <h3><a href="{{ act.url | url }}">{{ act.label }} · {{ act.title }}</a></h3>
+              </div>
+              <p class="dorm-act-group__tagline">{{ act.tagline }}</p>
+            </div>
+            <div class="dorm-bento__grid" style="--act-cols: {{ act.chapters | length }}">
+              {% for ch in act.chapters %}
+                <a class="dorm-card dorm-card--act{{ ch.act }}" href="{{ ch.url | url }}">
+                  <span class="dorm-card__num">Ch. {{ ch.chapter }}</span>
+                  <strong class="dorm-card__title">{{ ch.title }}</strong>
+                  <span class="dorm-card__pitch">{{ ch.pitch }}</span>
+                  <span class="dorm-card__chips">{% for f in ch.features[:2] %}<code>{{ f }}</code>{% endfor %}</span>
+                </a>
+              {% endfor %}
+            </div>
+          </div>
         {% endfor %}
       </div>
-    </section>
-
-    <section class="dorm-acts" aria-label="The story in five acts">
-      <h2 class="dorm-section-title">One night shift, five acts</h2>
-      <ol class="dorm-acts__list">
-        {% for act in dorm.acts %}
-          <li>
-            <a href="{{ act.url | url }}">
-              <span class="dorm-acts__period">{{ act.period }}</span>
-              <strong>{{ act.label }} · {{ act.title }}</strong>
-              <span>{{ act.tagline }}</span>
-            </a>
-          </li>
-        {% endfor %}
-      </ol>
     </section>
 
     <section class="dorm-trust" aria-label="How this book stays honest">

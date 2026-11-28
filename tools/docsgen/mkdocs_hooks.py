@@ -67,11 +67,25 @@ def on_page_context(context: dict[str, Any], *, page: Any, config: Any, nav: Any
     context["dorm"] = {
         "acts": [
             {
+                "number": a.number,
                 "label": a.label,
                 "title": a.title,
                 "period": a.period,
                 "tagline": a.tagline,
                 "url": _site_url(act_pages[a.number].path),
+                "chapters": [
+                    {
+                        "chapter": ch.chapter,
+                        "act": ch.act,
+                        "act_label": a.label,
+                        "title": ch.nav,
+                        "pitch": ch.pitch,
+                        "features": ch.features,
+                        "url": _site_url(ch.path),
+                    }
+                    for ch in chapters()
+                    if ch.act == a.number
+                ],
             }
             for a in ACTS
         ],
