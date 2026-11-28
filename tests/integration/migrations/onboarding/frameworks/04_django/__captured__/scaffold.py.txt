@@ -1,0 +1,73 @@
+from datetime import datetime
+from decimal import Decimal
+from enum import IntEnum
+from typing import Annotated
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+class BillingOrderstatusKind(IntEnum):
+    PENDING = 1
+    PAID = 2
+    CANCELLED = 3
+
+
+class BillingOrderstatusType(pg.TypeTable, enum=BillingOrderstatusKind):
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind] = pg.pk(default=pg.identity())
+
+
+class BillingAccount(pg.Table):
+    billing_account_id: pg.Col[int] = pg.pk(default=pg.identity())
+    email: pg.Col[Annotated[str, pg.MaxLen(length=254)]] = pg.col()
+    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    created_at: pg.Col[datetime] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Unique('email', name='billing_account_email_key'),
+    )
+
+
+class BillingOrder(pg.Table):
+    billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.fk(BillingAccount.billing_account_id, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType.billing_orderstatus_type_id)
+    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    placed_at: pg.Col[datetime] = pg.col(default=pg.now())
+    __constraints__ = (
+        pg.Index('account_id', name='billing_order_account_id_idx'),
+        pg.Index('status_id', name='billing_order_status_id_idx'),
+    )
+
+
+class BillingTag(pg.Table):
+    billing_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+    __constraints__ = (
+        pg.Unique('name', name='billing_tag_name_key'),
+    )
+
+
+class BillingOrderTag(pg.Table):
+    billing_order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+    order_id: pg.Col[int] = pg.fk(BillingOrder.billing_order_id, on_delete='cascade')
+    tag_id: pg.Col[int] = pg.fk(BillingTag.billing_tag_id, on_delete='cascade')
+    __constraints__ = (
+        pg.Unique('order_id', 'tag_id', name='billing_order_tags_order_id_tag_id_key'),
+        pg.Index('order_id', name='billing_order_tags_order_id_idx'),
+        pg.Index('tag_id', name='billing_order_tags_tag_id_idx'),
+    )
+
+
+ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'billing_account': pgm.TableMapping(target='billing_account', columns={'id': 'billing_account_id'}, pk_strategy='rename'),
+        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id'}, pk_strategy='rename'),
+        'billing_order_tags': pgm.TableMapping(target='billing_order_tag', columns={'id': 'billing_order_tag_id'}, pk_strategy='rename'),
+        'billing_orderstatus': pgm.TableMapping(target='billing_orderstatus_type', columns={'id': 'billing_orderstatus_type_id'}, as_type_table=True, pk_strategy='rename'),
+        'billing_tag': pgm.TableMapping(target='billing_tag', columns={'id': 'billing_tag_id'}, pk_strategy='rename'),
+    },
+    ignore_tables=frozenset({'django_content_type', 'django_migrations'}),
+)
+
+
+APP = pgm.MigrationApp(tables=(BillingOrderstatusType, BillingAccount, BillingOrder, BillingTag, BillingOrderTag), ignore_tables=frozenset({'django_content_type', 'django_migrations'}))

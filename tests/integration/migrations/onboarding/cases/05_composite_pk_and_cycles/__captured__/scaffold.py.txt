@@ -1,0 +1,56 @@
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+class Category(pg.Table):
+    category_id: pg.Col[int] = pg.pk(default=pg.identity())
+    parent_id: pg.Col[int | None] = pg.col(default=None)
+    title: pg.Col[str] = pg.col()
+    __constraints__ = (
+        pg.ForeignKey(local_refs=('parent_id',), ref_cols=('category_id',), on_delete='set_null', name='categories_parent_id_fkey'),
+    )
+
+
+class Country(pg.Table):
+    country_id: pg.Col[int] = pg.pk(default=pg.identity())
+    iso_code: pg.Col[str] = pg.col()
+    title: pg.Col[str] = pg.col()
+    __constraints__ = (
+        pg.Unique('iso_code'),
+    )
+
+
+class Role(pg.Table):
+    role_id: pg.Col[int] = pg.pk(default=pg.identity())
+    label: pg.Col[str] = pg.col()
+    __constraints__ = (
+        pg.Unique('label', name='roles_label_key'),
+    )
+
+
+class User(pg.Table):
+    user_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col()
+
+
+class UserRole(pg.Table):
+    user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
+    user_id: pg.Col[int] = pg.fk(User.user_id, on_delete='cascade')
+    role_id: pg.Col[int] = pg.fk(Role.role_id, on_delete='cascade')
+    __constraints__ = (
+        pg.Unique('user_id', 'role_id'),
+    )
+
+
+ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id'}, pk_strategy='rename'),
+        'countries': pgm.TableMapping(target='country', pk_strategy='add_surrogate'),
+        'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy='rename'),
+        'user_roles': pgm.TableMapping(target='user_role', pk_strategy='add_surrogate'),
+        'users': pgm.TableMapping(target='user', columns={'id': 'user_id'}, pk_strategy='rename'),
+    },
+)
+
+
+APP = pgm.MigrationApp(tables=(Category, Country, Role, User, UserRole))

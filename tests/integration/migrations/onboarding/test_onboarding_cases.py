@@ -1,7 +1,8 @@
 import ast
+import json
 import tomllib
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -10,8 +11,23 @@ import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB
 from tests.test_support.onboarding import load_sql_schema, run_external_sql_tx
 
-CASES_DIR = Path(__file__).parent / "cases"
-CASE_DIRS = sorted(p for p in CASES_DIR.iterdir() if p.is_dir() and (p / "schema.sql").is_file())
+_ROOT = Path(__file__).parent
+CASES_DIR = _ROOT / "cases"
+FRAMEWORKS_DIR = _ROOT / "frameworks"
+
+
+def _discover_cases() -> list[tuple[str, Path]]:
+    items: list[tuple[str, Path]] = []
+    for group_name, folder in (("cases", CASES_DIR), ("frameworks", FRAMEWORKS_DIR)):
+        if not folder.is_dir():
+            continue
+        for case_dir in sorted(folder.iterdir()):
+            if case_dir.is_dir() and (case_dir / "schema.sql").is_file():
+                items.append((f"{group_name}/{case_dir.name}", case_dir))
+    return items
+
+
+ALL_CASES = _discover_cases()
 
 
 def _exec_models(code: str) -> tuple[pgm.MigrationApp, pgm.AdoptionMap, dict[str, object]]:
@@ -26,14 +42,55 @@ def _exec_models(code: str) -> tuple[pgm.MigrationApp, pgm.AdoptionMap, dict[str
     return app, adoption, ns
 
 
+def _normalize_schema(text: str, schema: str) -> str:
+    return text.replace(schema, "public")
+
+
+def _normalize_obj(obj: Any, schema: str) -> Any:
+    if isinstance(obj, str):
+        return _normalize_schema(obj, schema)
+    if isinstance(obj, list):
+        return [_normalize_obj(v, schema) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _normalize_obj(v, schema) for k, v in obj.items()}
+    return obj
+
+
+def _assert_or_update_capture(path: Path, content: str, *, update: bool) -> None:
+    expected = content.rstrip() + "\n"
+    if update:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(expected, encoding="utf-8")
+        return
+    if not path.is_file():
+        raise AssertionError(
+            f"Missing captured onboarding snapshot {path}. "
+            "Run pytest tests/integration/migrations/onboarding/ --update-onboarding."
+        )
+    actual = path.read_text(encoding="utf-8")
+    assert actual == expected, (
+        f"Captured onboarding snapshot drifted: {path.name}. "
+        "Re-run with --update-onboarding if intentional."
+    )
+
+
 @pytest.mark.integration
-@pytest.mark.parametrize("case_dir", CASE_DIRS, ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    ("case_id", "case_dir"),
+    ALL_CASES,
+    ids=[cid for cid, _ in ALL_CASES],
+)
 async def test_onboarding_sql_case(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
+    request: pytest.FixtureRequest,
+    case_id: str,
     case_dir: Path,
 ) -> None:
     """Data-driven TDD harness: seed any legacy `.sql`, audit, scaffold, assimilate, verify."""
+    update_captures = bool(request.config.getoption("--update-onboarding"))
+    captured_dir = case_dir / "__captured__"
+
     cfg = tomllib.loads((case_dir / "case.toml").read_text(encoding="utf-8"))
     load_sql_schema(pg_db, pg_info, (case_dir / "schema.sql").read_text(encoding="utf-8"))
     seed_file = case_dir / "seed.sql"
@@ -49,8 +106,15 @@ async def test_onboarding_sql_case(
     finding_codes = {f.code for f in report.findings}
     for expected_code in cfg.get("expect_findings", ()):
         assert expected_code in finding_codes, (
-            f"{case_dir.name}: missing expected finding {expected_code!r}; got {finding_codes}"
+            f"{case_id}: missing expected finding {expected_code!r}; got {finding_codes}"
         )
+
+    audit_payload = _normalize_obj(report.to_dict(), pg_db.schema)
+    _assert_or_update_capture(
+        captured_dir / "audit.json",
+        json.dumps(audit_payload, indent=2, sort_keys=True),
+        update=update_captures,
+    )
 
     if not expect_migratable:
         blocker_codes = {b.code for b in report.blockers}
@@ -92,10 +156,16 @@ async def test_onboarding_sql_case(
             ignore_tables=ignore_tables,
         )
 
+    _assert_or_update_capture(
+        captured_dir / "scaffold.py.txt",
+        _normalize_schema(scaf.code, pg_db.schema),
+        update=update_captures,
+    )
+
     app, adoption, _ns = _exec_models(scaf.code)
     assert set(scaf.table_names) == set(cfg["expect_tables"])
 
-    # 2. Plan exact-target assimilation against live PG 18.
+    # 2. Plan exact-target assimilation against live PostgreSQL.
     ap = await pgm.plan_adoption(
         pg_db,
         app.tables,
@@ -106,15 +176,30 @@ async def test_onboarding_sql_case(
         online=True,
     )
     # Never drop unmanaged indexes (GIN, expression, INCLUDE).
+    protected_indexes = {
+        idx_name for names in cfg.get("expect_unmanaged_indexes", {}).values() for idx_name in names
+    } | {
+        "idx_accounts_tags_gin",
+        "idx_accounts_lower_email",
+        "idx_accounts_active_inc",
+    }
     for step in ap.plan.steps:
         if step.sql and "DROP INDEX" in step.sql:
-            assert "idx_accounts_tags_gin" not in step.sql
-            assert "idx_accounts_lower_email" not in step.sql
-            assert "idx_accounts_active_inc" not in step.sql
+            for protected in protected_indexes:
+                assert protected not in step.sql
+
+    phased_sql = pgm.render_phased_sql(ap)
+    assert "PHASE 2 (TRANSACTIONAL DDL)" in phased_sql
+    assert cast(str, ap.to_dict()["version"]) == "0001_assimilate"
+    _assert_or_update_capture(
+        captured_dir / "plan.sql",
+        _normalize_schema(phased_sql, pg_db.schema),
+        update=update_captures,
+    )
 
     # 3. Execute assimilation (either via atomic external TX bridge or upgrade_schema).
     if cfg.get("external_tx", False):
-        assert ap.impact_warnings, f"{case_dir.name}: expected rename impact warnings"
+        assert ap.impact_warnings, f"{case_id}: expected rename impact warnings"
         captured_tx_sql: list[str] = []
 
         async def _collect(sql: str) -> None:
@@ -133,23 +218,37 @@ async def test_onboarding_sql_case(
             ignore_tables=ignore_tables,
         )
         assert rec.version == "0001_assimilate"
-        # Verify all unmanaged objects survived intact in live catalog.
+
         extras_after = await pgm.introspect_catalog_extras(
             pg_db, pg_db.schema, include_definitions=True
         )
-        assert {v.name for v in extras_after.views} >= {"v_active_accounts", "mv_account_counts"}
-        assert {r.name for r in extras_after.routines} >= {
-            "touch_account_fn",
-            "noop_account_proc",
-        }
-        assert {t.name for t in extras_after.triggers} >= {"trg_accounts_touch"}
+        expected_views = set(cfg.get("expect_views", ()))
+        if expected_views:
+            assert {v.name for v in extras_after.views} >= expected_views
+        elif case_dir.name == "03_unmanaged_functions_triggers_views":
+            assert {v.name for v in extras_after.views} >= {
+                "v_active_accounts",
+                "mv_account_counts",
+            }
+            assert {r.name for r in extras_after.routines} >= {
+                "touch_account_fn",
+                "noop_account_proc",
+            }
+            assert {t.name for t in extras_after.triggers} >= {"trg_accounts_touch"}
+
         live_after = await pgm.introspect_schema(pg_db, pg_db.schema, ignore_tables=ignore_tables)
-        unmanaged_names = {u.name for u in live_after.tables["account"].unmanaged_indexes}
-        assert unmanaged_names == {
-            "idx_accounts_tags_gin",
-            "idx_accounts_lower_email",
-            "idx_accounts_active_inc",
-        }
+        expected_unmanaged = cfg.get("expect_unmanaged_indexes")
+        if isinstance(expected_unmanaged, dict):
+            for tbl_name, idx_names in expected_unmanaged.items():
+                actual_unmanaged = {u.name for u in live_after.tables[tbl_name].unmanaged_indexes}
+                assert actual_unmanaged == set(idx_names)
+        elif case_dir.name == "03_unmanaged_functions_triggers_views":
+            unmanaged_names = {u.name for u in live_after.tables["account"].unmanaged_indexes}
+            assert unmanaged_names == {
+                "idx_accounts_tags_gin",
+                "idx_accounts_lower_email",
+                "idx_accounts_active_inc",
+            }
     else:
         mig = pgm.Migration(
             version="0001_assimilate",
@@ -180,7 +279,7 @@ async def test_onboarding_sql_case(
     drift = await pgm.check_drift(
         pg_db, schema=pg_db.schema, tables=app.tables, ignore_tables=ignore_tables
     )
-    assert drift.in_sync, f"{case_dir.name}: post-assimilation drift: {drift.items}"
+    assert drift.in_sync, f"{case_id}: post-assimilation drift: {drift.items}"
 
     # Verify every assimilated table can be queried cleanly via typed pgdorm ORM.
     for tbl_cls in app.tables:
@@ -194,8 +293,3 @@ async def test_onboarding_sql_case(
         full_live = await pgm.introspect_schema(pg_db, pg_db.schema)
         for ign in ignore_tables:
             assert ign in full_live.tables
-
-    # Verify phased SQL blueprint renders cleanly for every migratable case.
-    phased_sql = pgm.render_phased_sql(ap)
-    assert "PHASE 2 (TRANSACTIONAL DDL)" in phased_sql
-    assert cast(str, ap.to_dict()["version"]) == "0001_assimilate"

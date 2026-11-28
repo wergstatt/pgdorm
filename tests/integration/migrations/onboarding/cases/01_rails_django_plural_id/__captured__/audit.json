@@ -1,0 +1,148 @@
+{
+  "counts": {
+    "blocker": 0,
+    "info": 3,
+    "migration_required": 5,
+    "unmanaged": 0
+  },
+  "findings": [
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index.",
+      "object_kind": "foreign_key",
+      "object_name": "orders_account_id_fkey",
+      "severity": "migration_required",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "orders"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'accounts' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "accounts",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "accounts"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'orders' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "orders",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "orders"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'accounts' PK is 'id' instead of 'accounts_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "accounts"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'orders' PK is 'id' instead of 'orders_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "orders"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "SERIAL_COLUMN",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)).",
+      "object_kind": "column",
+      "object_name": "id",
+      "severity": "info",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "table": "accounts"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "SERIAL_COLUMN",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)).",
+      "object_kind": "column",
+      "object_name": "id",
+      "severity": "info",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "table": "orders"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'accounts' looks like a lookup table (Single bigint PK + unique character varying(120) `email`, referenced by orders.)",
+      "object_kind": "table",
+      "object_name": "accounts",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "accounts"
+    }
+  ],
+  "ignored_tables": [
+    "django_migrations"
+  ],
+  "migratable": true,
+  "schema": "public",
+  "table_count": 2,
+  "type_table_candidates": [
+    {
+      "code_column": "email",
+      "code_pg_type": "character varying(120)",
+      "confidence": "medium",
+      "pk_column": "id",
+      "pk_pg_type": "bigint",
+      "reason": "Single bigint PK + unique character varying(120) `email`, referenced by orders.",
+      "referencing_tables": [
+        "orders"
+      ],
+      "table": "accounts"
+    }
+  ],
+  "unmanaged_objects": {
+    "extensions": [],
+    "indexes": [],
+    "rls_policies": [],
+    "routines": [],
+    "triggers": [],
+    "views": []
+  },
+  "workflow_steps": [
+    {
+      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "order": 1,
+      "phase": "ddl",
+      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
+    },
+    {
+      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "order": 2,
+      "phase": "post_commit",
+      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
+    }
+  ]
+}

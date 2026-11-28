@@ -89,6 +89,15 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Refresh inline `# =>` expectations in examples/*.py from live PostgreSQL output.",
     )
+    parser.addoption(
+        "--update-onboarding",
+        action="store_true",
+        default=False,
+        help=(
+            "Refresh `__captured__/` live onboarding snapshots "
+            "(audit.json, scaffold.py.txt, plan.sql)."
+        ),
+    )
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:

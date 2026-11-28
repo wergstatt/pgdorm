@@ -1,0 +1,35 @@
+from django.db import models
+
+
+class OrderStatus(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+
+    class Meta:
+        app_label = "billing"
+
+
+class Account(models.Model):
+    email = models.EmailField(max_length=254, unique=True)
+    is_active = models.BooleanField(default=True, db_default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        app_label = "billing"
+
+
+class Tag(models.Model):
+    name = models.CharField(max_length=64, unique=True)
+
+    class Meta:
+        app_label = "billing"
+
+
+class Order(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE)
+    status = models.ForeignKey(OrderStatus, on_delete=models.PROTECT)
+    total_eur = models.DecimalField(max_digits=10, decimal_places=2, db_default=0)
+    placed_at = models.DateTimeField(auto_now_add=True)
+    tags = models.ManyToManyField(Tag, related_name="orders")
+
+    class Meta:
+        app_label = "billing"

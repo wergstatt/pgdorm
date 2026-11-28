@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from pgdorm.migrate._adoption import AdoptionPlan
-from pgdorm.migrate._models import MigrationStep
+from pgdorm.migrate._models import MigrationStep, QueryAction
 from pgdorm.migrate._ops import MigrationPlan
 
 
@@ -26,7 +26,7 @@ def split_plan_phases(plan: MigrationPlan) -> ExternalPlanPhases:
     tx_steps: list[MigrationStep] = []
     post_steps: list[MigrationStep] = []
     for step in plan.steps:
-        if not step.transactional or step.separate_tx:
+        if not step.transactional or step.separate_tx or isinstance(step.action, QueryAction):
             post_steps.append(step)
         else:
             tx_steps.append(step)
@@ -38,6 +38,8 @@ def split_plan_phases(plan: MigrationPlan) -> ExternalPlanPhases:
 
 def _append_rendered_step(lines: list[str], tag: str, step: MigrationStep) -> None:
     lines.append(f"-- [{tag}] ({step.lock_mode.label}) {step.description}")
+    if isinstance(step.action, QueryAction):
+        lines.append("-- (Parameterized query executed automatically by pgm.finalize_external())")
     if step.sql:
         lines.append(f"{step.sql};")
 

@@ -1,0 +1,158 @@
+{
+  "counts": {
+    "blocker": 0,
+    "info": 1,
+    "migration_required": 8,
+    "unmanaged": 0
+  },
+  "findings": [
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "FK 'invoices_content_type_id_fkey' on invoices(content_type_id) has no covering B-tree index.",
+      "object_kind": "foreign_key",
+      "object_name": "invoices_content_type_id_fkey",
+      "severity": "migration_required",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "invoices"
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "FK 'invoices_status_id_fkey' on invoices(status_id) has no covering B-tree index.",
+      "object_kind": "foreign_key",
+      "object_name": "invoices_status_id_fkey",
+      "severity": "migration_required",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "invoices"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "NON_TYPE_TABLE_ENDS_WITH_TYPE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'content_type' ends with `_type` (reserved for pg.TypeTable).",
+      "object_kind": "table",
+      "object_name": "content_type",
+      "severity": "migration_required",
+      "suggestion": "Either promote to `pg.TypeTable` or rename the entity table (e.g. `*_kind`).",
+      "table": "content_type"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'invoices' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "invoices",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "invoices"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'order_statuses' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "order_statuses",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "order_statuses"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'content_type' PK is 'id' instead of 'content_type_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "content_type"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'invoices' PK is 'id' instead of 'invoices_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "invoices"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "order_statuses"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `slug`, referenced by invoices.)",
+      "object_kind": "table",
+      "object_name": "order_statuses",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "order_statuses"
+    }
+  ],
+  "ignored_tables": [],
+  "migratable": true,
+  "schema": "public",
+  "table_count": 3,
+  "type_table_candidates": [
+    {
+      "code_column": "slug",
+      "code_pg_type": "character varying(32)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(32) `slug`, referenced by invoices.",
+      "referencing_tables": [
+        "invoices"
+      ],
+      "table": "order_statuses"
+    }
+  ],
+  "unmanaged_objects": {
+    "extensions": [],
+    "indexes": [],
+    "rls_policies": [],
+    "routines": [],
+    "triggers": [],
+    "views": []
+  },
+  "workflow_steps": [
+    {
+      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "order": 1,
+      "phase": "ddl",
+      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
+    },
+    {
+      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "order": 2,
+      "phase": "post_commit",
+      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
+    }
+  ]
+}
