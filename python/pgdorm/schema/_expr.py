@@ -1,12 +1,84 @@
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
+
+_FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
+
+FrameUnits = Literal["rows", "range", "groups"]
+FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
+FrameOffsetDir = Literal["preceding", "following"]
+FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
+FrameExclude = Literal["current_row", "group", "ties", "no_others"]
+
+
+def _encode_frame_bound(bound: FrameBound) -> tuple[str, int | None]:
+    if isinstance(bound, tuple):
+        offset, direction = bound
+        if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+            raise ValueError(f"Window frame offset must be a non-negative integer, got {offset!r}")
+        if direction not in ("preceding", "following"):
+            raise ValueError(
+                f"Window frame offset direction must be 'preceding' or 'following', "
+                f"got {direction!r}"
+            )
+        return (direction, offset)
+    if bound not in ("unbounded_preceding", "current_row", "unbounded_following"):
+        raise ValueError(f"Unknown window frame bound: {bound!r}")
+    return (bound, None)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WindowFrame:
+    """Typed PostgreSQL window frame specification (forbids raw SQL frame strings)."""
+
+    units: FrameUnits = "rows"
+    start: FrameBound = "unbounded_preceding"
+    end: FrameBound | None = "current_row"
+    exclude: FrameExclude | None = None
+
+    def _to_rust_spec(
+        self,
+    ) -> tuple[str, tuple[str, int | None], tuple[str, int | None] | None, str | None]:
+        return (
+            self.units,
+            _encode_frame_bound(self.start),
+            _encode_frame_bound(self.end) if self.end is not None else None,
+            self.exclude,
+        )
+
+
+def rows_between(
+    start: FrameBound,
+    end: FrameBound | None = None,
+    *,
+    exclude: FrameExclude | None = None,
+) -> WindowFrame:
+    return WindowFrame(units="rows", start=start, end=end, exclude=exclude)
+
+
+def range_between(
+    start: FrameBound,
+    end: FrameBound | None = None,
+    *,
+    exclude: FrameExclude | None = None,
+) -> WindowFrame:
+    return WindowFrame(units="range", start=start, end=end, exclude=exclude)
+
+
+def groups_between(
+    start: FrameBound,
+    end: FrameBound | None = None,
+    *,
+    exclude: FrameExclude | None = None,
+) -> WindowFrame:
+    return WindowFrame(units="groups", start=start, end=end, exclude=exclude)
 
 
 def _infer_scalar_pg_type(value: Any) -> str:
@@ -46,7 +118,7 @@ class _FuncCallSpec:
     null_treatment: str | None = None
     partition_by: tuple[RustExpr, ...] | None = None
     order_by: tuple[OrderSpec, ...] | None = None
-    frame: str | None = None
+    frame: WindowFrame | None = None
 
     def to_rust(self) -> RustExpr:
         order_tuples = (
@@ -63,7 +135,7 @@ class _FuncCallSpec:
             null_treatment=self.null_treatment,
             partition_by=part_list,
             order_by=order_tuples,
-            frame=self.frame,
+            frame=self.frame._to_rust_spec() if self.frame is not None else None,
         )
 
 
@@ -75,6 +147,10 @@ def make_func_expr(
     distinct: bool = False,
     null_treatment: str | None = None,
 ) -> Expr:
+    if not _FUNC_NAME_RE.match(name):
+        raise ValueError(
+            f"Invalid SQL function name {name!r}: must be a simple or schema-qualified identifier"
+        )
     spec = _FuncCallSpec(
         name=name,
         args=tuple(_to_rust_arg(a) for a in args),
@@ -175,10 +251,15 @@ class Expr:
         *,
         partition_by: Sequence[Any] = (),
         order_by: Sequence[OrderSpec] = (),
-        frame: str | None = None,
+        frame: WindowFrame | None = None,
     ) -> Expr:
         if self._func is None:
             raise TypeError("`.over(...)` can only be applied to aggregate or window functions")
+        if frame is not None and not isinstance(frame, WindowFrame):
+            raise TypeError(
+                "`.over(frame=...)` requires a typed pg.WindowFrame "
+                "(raw SQL frame strings are forbidden)"
+            )
         spec = _FuncCallSpec(
             name=self._func.name,
             args=self._func.args,

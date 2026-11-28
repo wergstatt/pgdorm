@@ -57,7 +57,8 @@ class RustExpr:
         null_treatment: str | None = None,
         partition_by: list[RustExpr] | None = None,
         order_by: list[tuple[str | None, str, bool, bool]] | None = None,
-        frame: str | None = None,
+        frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None, str | None]
+        | None = None,
     ) -> RustExpr: ...
 
 class RustCompiledDdl:
@@ -205,6 +206,7 @@ class RustCompiledQuery:
                 str | None,
                 list[str] | None,
                 list[tuple[str, str, str, str]] | None,
+                RustExpr | None,
             ]
         ]
         | None = None,

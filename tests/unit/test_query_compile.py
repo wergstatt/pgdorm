@@ -501,20 +501,38 @@ class _WirePayment(_Payment, variant=_PayKind.WIRE):
 _CARD_SCOPE = '"unit_pay_kind_id" = $'
 
 
+class _OrderForPayment(pg.Table, name="unit_order_for_payment"):
+    unit_order_for_payment_id: pg.Col[int] = pg.pk(default=pg.identity())
+    unit_payment_id: pg.Col[int] = pg.fk(_Payment.unit_payment_id)
+
+
 def test_sti_variant_select_is_scoped_to_its_discriminator() -> None:
     assert _CARD_SCOPE in pg.compile(pg.select(_CardPayment).where(_CardPayment.amount > 1)).sql
 
 
-@pytest.mark.xfail(strict=True, reason="F2: STI variant DELETE is not scoped to its discriminator")
 def test_sti_variant_delete_is_scoped_to_its_discriminator() -> None:
     compiled = pg.compile(pg.delete(_CardPayment).where(_CardPayment.amount > 1))
     assert _CARD_SCOPE in compiled.sql, compiled.sql
+    full = pg.compile(pg.delete(_CardPayment).allow_full_table(reason="wipe cards only"))
+    assert _CARD_SCOPE in full.sql, full.sql
 
 
-@pytest.mark.xfail(strict=True, reason="F2: STI variant UPDATE is not scoped to its discriminator")
 def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
     compiled = pg.compile(pg.update(_CardPayment).set(amount=5).where(_CardPayment.amount > 1))
     assert _CARD_SCOPE in compiled.sql, compiled.sql
+    full = pg.compile(
+        pg.update(_CardPayment).set(amount=5).allow_full_table(reason="reprice cards")
+    )
+    assert _CARD_SCOPE in full.sql, full.sql
+
+
+def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
+    joined = pg.compile(pg.select(_OrderForPayment).join(_CardPayment, kind="left"))
+    assert 'LEFT JOIN "unit_payment" ON' in joined.sql
+    assert '"unit_payment"."unit_pay_kind_id" = $1' in joined.sql
+    cp_alias = _CardPayment.alias("cp")
+    aliased = pg.compile(pg.select(cp_alias).where(cp_alias.amount > 0))
+    assert '"cp"."unit_pay_kind_id" = $1' in aliased.sql
 
 
 class _IdxAuthor(pg.Table, name="unit_idx_author"):
@@ -570,10 +588,58 @@ def test_insert_subtype_allows_omitting_nullable_and_defaulted_columns() -> None
     assert compiled.sql.startswith('INSERT INTO "_cti_dog"')
 
 
-@pytest.mark.xfail(strict=True, reason="F4: pg.func(name) writes raw string into SQL")
 def test_func_name_cannot_smuggle_raw_sql() -> None:
-    with pytest.raises(ValueError):
-        pg.func("now() --")
+    for bad in ("now() --", "a.b.c", "1bad", "", "pg_sleep(1); SELECT 1", "a."):
+        with pytest.raises(ValueError):
+            pg.func(bad)
+
+
+def test_typed_window_frame_and_operator_precedence() -> None:
+    q = pg.select(Parent).columns(
+        pg.sum(Parent.parent_id)
+        .over(
+            order_by=[Parent.parent_id.asc()],
+            frame=pg.rows_between((2, "preceding"), (1, "following"), exclude="ties"),
+        )
+        .alias("s1"),
+        pg.sum(Parent.parent_id)
+        .over(
+            order_by=[Parent.parent_id.asc()],
+            frame=pg.range_between("unbounded_preceding"),
+        )
+        .alias("s2"),
+        pg.sum(Parent.parent_id)
+        .over(
+            order_by=[Parent.parent_id.asc()],
+            frame=pg.groups_between("current_row", "unbounded_following", exclude="no_others"),
+        )
+        .alias("s3"),
+    )
+    compiled = pg.compile(q)
+    assert "ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING EXCLUDE TIES" in compiled.sql
+    assert "RANGE UNBOUNDED PRECEDING" in compiled.sql
+    assert "GROUPS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING EXCLUDE NO OTHERS" in compiled.sql
+
+    # Raw string frame is rejected as a SQL-injection vector
+    raw_frame: Any = "ROWS UNBOUNDED PRECEDING) --"
+    with pytest.raises(TypeError, match="WindowFrame"):
+        pg.sum(Parent.parent_id).over(frame=raw_frame)
+
+    bad_bound: Any = "raw_sql"
+    with pytest.raises(ValueError, match="Unknown window frame bound"):
+        pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_bound))
+
+    bad_offset: Any = (-1, "preceding")
+    with pytest.raises(ValueError, match="non-negative integer"):
+        pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_offset))
+
+    bad_dir: Any = (1, "sideways")
+    with pytest.raises(ValueError, match="preceding"):
+        pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_dir))
+
+    # Non-associative comparison parenthesization (O6)
+    chained = pg.compile(pg.select(Parent).where((Parent.parent_id == 1) == True))  # noqa: E712
+    assert '("parent_id" = $1) = $2' in chained.sql
 
 
 class _Inventory(pg.Table, name="unit_inventory"):

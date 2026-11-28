@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from pgdorm.schema import Col, Expr, ResolvedForeignKey, Table
+from pgdorm.schema import Col, Expr, ResolvedForeignKey, StiVariantInfo, Table
 
 JoinKind = Literal["inner", "left"]
 
@@ -192,7 +192,8 @@ def resolve_join(
         )
 
     chosen = candidates[0]
-    if target_alias is None and chosen.left_cols == chosen.target_cols:
+    has_relation_filter = isinstance(target_base.__pg_inheritance__, StiVariantInfo)
+    if target_alias is None and not has_relation_filter and chosen.left_cols == chosen.target_cols:
         return JoinSpec(
             kind=kind,
             target=TableSource(table=target_base),

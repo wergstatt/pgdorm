@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use ahash::AHasher;
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{Expr, ReturningItem};
+use crate::ast::{validate_func_name, Expr, FrameBound, ReturningItem, WindowFrame};
 use crate::ddl::quote_ident;
 
 #[derive(Debug, Clone)]
@@ -114,7 +114,12 @@ impl SqlWriter {
                 if need_parens {
                     self.sql.push('(');
                 }
-                self.write_expr(left, prec, qualify_tables);
+                let left_prec = if op.is_non_associative() {
+                    prec + 1
+                } else {
+                    prec
+                };
+                self.write_expr(left, left_prec, qualify_tables);
                 self.sql.push(' ');
                 self.sql.push_str(op.as_sql());
                 self.sql.push(' ');
@@ -128,12 +133,12 @@ impl SqlWriter {
                 elem_type,
                 values,
             } => {
-                let prec = 3;
+                let prec = 4;
                 let need_parens = prec < parent_prec;
                 if need_parens {
                     self.sql.push('(');
                 }
-                self.write_expr(expr, prec, qualify_tables);
+                self.write_expr(expr, prec + 1, qualify_tables);
                 self.sql.push_str(" = ANY(");
                 let arr_ty = PgType::Array(Box::new(elem_type.clone()));
                 self.push_param(Value::Array(elem_type.clone(), values.clone()), arr_ty);
@@ -183,6 +188,10 @@ impl SqlWriter {
                 null_treatment,
                 over,
             } => {
+                debug_assert!(
+                    validate_func_name(name).is_ok(),
+                    "invalid func name: {name}"
+                );
                 self.sql.push_str(name);
                 self.sql.push('(');
                 if *distinct {
@@ -246,11 +255,44 @@ impl SqlWriter {
                         if need_space {
                             self.sql.push(' ');
                         }
-                        self.sql.push_str(frame);
+                        self.write_window_frame(frame);
                     }
                     self.sql.push(')');
                 }
             }
+        }
+    }
+
+    fn write_frame_bound(&mut self, bound: FrameBound) {
+        match bound {
+            FrameBound::UnboundedPreceding => self.sql.push_str("UNBOUNDED PRECEDING"),
+            FrameBound::Preceding(n) => {
+                self.sql.push_str(self.itoa_buf.format(n));
+                self.sql.push_str(" PRECEDING");
+            }
+            FrameBound::CurrentRow => self.sql.push_str("CURRENT ROW"),
+            FrameBound::Following(n) => {
+                self.sql.push_str(self.itoa_buf.format(n));
+                self.sql.push_str(" FOLLOWING");
+            }
+            FrameBound::UnboundedFollowing => self.sql.push_str("UNBOUNDED FOLLOWING"),
+        }
+    }
+
+    fn write_window_frame(&mut self, frame: &WindowFrame) {
+        self.sql.push_str(frame.units.as_sql());
+        if let Some(end) = frame.end {
+            self.sql.push_str(" BETWEEN ");
+            self.write_frame_bound(frame.start);
+            self.sql.push_str(" AND ");
+            self.write_frame_bound(end);
+        } else {
+            self.sql.push(' ');
+            self.write_frame_bound(frame.start);
+        }
+        if let Some(ex) = frame.exclude {
+            self.sql.push(' ');
+            self.sql.push_str(ex.as_sql());
         }
     }
 

@@ -96,6 +96,10 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
                     w.push_str(".");
                     w.push_str(&quote_ident(rc));
                 }
+                if let Some(extra) = &j.extra_filter {
+                    w.push_str(" AND ");
+                    w.write_expr(extra, 2, true);
+                }
             }
         }
     }

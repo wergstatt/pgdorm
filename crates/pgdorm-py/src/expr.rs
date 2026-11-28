@@ -1,6 +1,9 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
-use pgdorm_compiler::{BinOp, Expr, NullTreatment, OrderBy, WindowSpec};
+use pgdorm_compiler::{
+    validate_func_name, BinOp, Expr, FrameBound, FrameExclude, FrameUnits, NullTreatment, OrderBy,
+    WindowFrame, WindowSpec,
+};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -8,6 +11,56 @@ use pyo3::types::PyList;
 use crate::convert::{parse_pg_type, py_to_value};
 
 type PyOrderSpec = (Option<String>, String, bool, bool);
+type PyFrameBound = (String, Option<u64>);
+type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>, Option<String>);
+
+fn parse_frame_bound((kind, offset): PyFrameBound) -> PyResult<FrameBound> {
+    match (kind.as_str(), offset) {
+        ("unbounded_preceding", None) => Ok(FrameBound::UnboundedPreceding),
+        ("preceding", Some(n)) => Ok(FrameBound::Preceding(n)),
+        ("current_row", None) => Ok(FrameBound::CurrentRow),
+        ("following", Some(n)) => Ok(FrameBound::Following(n)),
+        ("unbounded_following", None) => Ok(FrameBound::UnboundedFollowing),
+        _ => Err(PyValueError::new_err(format!(
+            "invalid window frame bound: ({kind:?}, {offset:?})"
+        ))),
+    }
+}
+
+fn parse_window_frame(
+    (units_s, start_raw, end_raw, excl_raw): PyFrameSpec,
+) -> PyResult<WindowFrame> {
+    let units = match units_s.as_str() {
+        "rows" => FrameUnits::Rows,
+        "range" => FrameUnits::Range,
+        "groups" => FrameUnits::Groups,
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown window frame units {other:?}: expected 'rows', 'range', or 'groups'"
+            )))
+        }
+    };
+    let start = parse_frame_bound(start_raw)?;
+    let end = end_raw.map(parse_frame_bound).transpose()?;
+    let exclude = match excl_raw.as_deref() {
+        None => None,
+        Some("current_row") => Some(FrameExclude::CurrentRow),
+        Some("group") => Some(FrameExclude::Group),
+        Some("ties") => Some(FrameExclude::Ties),
+        Some("no_others") => Some(FrameExclude::NoOthers),
+        Some(other) => {
+            return Err(PyValueError::new_err(format!(
+                "unknown window frame exclude {other:?}"
+            )))
+        }
+    };
+    Ok(WindowFrame {
+        units,
+        start,
+        end,
+        exclude,
+    })
+}
 
 #[pyclass(name = "RustExpr", frozen, from_py_object)]
 #[derive(Clone)]
@@ -137,8 +190,9 @@ impl PyExpr {
         null_treatment: Option<String>,
         partition_by: Option<Vec<PyExpr>>,
         order_by: Option<Vec<PyOrderSpec>>,
-        frame: Option<String>,
+        frame: Option<PyFrameSpec>,
     ) -> PyResult<Self> {
+        validate_func_name(&name).map_err(PyValueError::new_err)?;
         let nt = match null_treatment.as_deref() {
             None => None,
             Some("ignore") => Some(NullTreatment::IgnoreNulls),
@@ -149,7 +203,8 @@ impl PyExpr {
                 )))
             }
         };
-        let over = if partition_by.is_some() || order_by.is_some() || frame.is_some() {
+        let parsed_frame = frame.map(parse_window_frame).transpose()?;
+        let over = if partition_by.is_some() || order_by.is_some() || parsed_frame.is_some() {
             Some(WindowSpec {
                 partition_by: partition_by
                     .unwrap_or_default()
@@ -166,7 +221,7 @@ impl PyExpr {
                         nulls_last,
                     })
                     .collect(),
-                frame,
+                frame: parsed_frame,
             })
         } else {
             None
