@@ -12,7 +12,7 @@ from pgdorm.runtime._split import SplitRelation, SplitResult
 from pgdorm.runtime._trace import ExecutedStmtInfo, ExplainPlan, PlanNode, Trace, WireFlushInfo
 lazy from pgdorm.runtime._doctor import CheckStatus, DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._listen import Listener, Notification
-lazy from pgdorm.runtime._telemetry import LoggingTelemetry, OtelTelemetry, PoolStats, TelemetryHook
+lazy from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 
 __all__ = [
     "ArrowStreamExportable",
@@ -24,9 +24,7 @@ __all__ = [
     "ExplainPlan",
     "IsolationLevel",
     "Listener",
-    "LoggingTelemetry",
     "Notification",
-    "OtelTelemetry",
     "PipeHandle",
     "Pipeline",
     "PlanNode",

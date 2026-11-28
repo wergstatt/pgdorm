@@ -1,6 +1,5 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -27,27 +26,6 @@ def test_assert_compiles_metadata_and_mismatch() -> None:
 
     with pytest.raises(AssertionError, match="Compiled SQL mismatch"):
         assert_compiles(stmt, "SELECT 1")
-
-
-def test_telemetry_minimal_adapters() -> None:
-    class _SpanNoEnd:
-        pass
-
-    class _MinTracer:
-        def start_span(self, name: str, *, attributes: dict[str, Any]) -> _SpanNoEnd:
-            return _SpanNoEnd()
-
-    flush = pg.WireFlushInfo(
-        wave_index=0,
-        sync_count=1,
-        bytes_sent=1,
-        bytes_recv=1,
-        wall_us=1,
-        pool_wait_us=0,
-        statements=(),
-    )
-    pg.OtelTelemetry(_MinTracer()).on_flush(flush)
-    pg.LoggingTelemetry(slow_query_ms=60_000.0, log_all=False).on_flush(flush)
 
 
 def test_syrupy_extension_and_readme_checks(tmp_path: Path) -> None:
