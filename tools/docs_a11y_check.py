@@ -1,0 +1,164 @@
+"""Local pre-push accessibility & responsive DOM audit for the built MkDocs site (`site/`).
+
+Runs headless Chrome (system Chrome channel via Playwright) + axe-core across every page in
+`site/sitemap.xml` in Light 1440px, Dark 1440px, and Light 390px viewports, plus targeted layout
+and night-shift code-theme assertions.
+
+Usage:
+    uvx --with playwright --with axe-playwright-python python tools/docs_a11y_check.py
+"""
+
+import functools
+import http.server
+import importlib
+import sys
+import threading
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SITE_DIR = REPO_ROOT / "site"
+
+# Upstream Material-for-MkDocs structural landmark rules outside pgdorm's own HTML.
+_UPSTREAM_MATERIAL_ALLOWLIST = frozenset({"region", "landmark-unique"})
+_FAIL_IMPACTS = frozenset({"critical", "serious"})
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        _ = (format, args)
+
+
+def _discover_paths(site_dir: Path) -> list[str]:
+    sitemap = site_dir / "sitemap.xml"
+    if not sitemap.is_file():
+        return ["/"]
+    root = ET.fromstring(sitemap.read_text(encoding="utf-8"))
+    paths: list[str] = []
+    for elem in root.iter():
+        if elem.tag.endswith("loc") and elem.text:
+            parsed = urlparse(elem.text.strip())
+            rel = parsed.path
+            if rel.startswith("/pgdorm/"):
+                rel = rel.removeprefix("/pgdorm")
+            paths.append(rel or "/")
+    return paths or ["/"]
+
+
+def _start_server(site_dir: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
+    handler = functools.partial(_QuietHandler, directory=str(site_dir))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = int(server.server_address[1])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
+
+
+def _audit_site(base_url: str, paths: list[str]) -> list[str]:
+    pw_mod: Any = importlib.import_module("playwright.sync_api")
+    axe_mod: Any = importlib.import_module("axe_playwright_python.sync_playwright")
+    axe: Any = axe_mod.Axe()
+
+    errors: list[str] = []
+    modes: tuple[tuple[str, str, int, int], ...] = (
+        ("light-1440", "default", 1440, 900),
+        ("dark-1440", "slate", 1440, 900),
+        ("light-390", "default", 390, 844),
+    )
+
+    with pw_mod.sync_playwright() as p:
+        browser = p.chromium.launch(channel="chrome", headless=True)
+        try:
+            for mode_name, scheme, width, height in modes:
+                ctx = browser.new_context(
+                    viewport={"width": width, "height": height},
+                    reduced_motion="reduce",
+                )
+                page = ctx.new_page()
+                for rel in paths:
+                    url = f"{base_url}{rel}"
+                    page.goto(url, wait_until="load")
+                    page.evaluate(
+                        "(s) => document.body.setAttribute('data-md-color-scheme', s)",
+                        scheme,
+                    )
+                    res = axe.run(page)
+                    for v in res.response.get("violations", []):
+                        rule_id = str(v.get("id", ""))
+                        impact = str(v.get("impact", ""))
+                        if rule_id in _UPSTREAM_MATERIAL_ALLOWLIST:
+                            continue
+                        if impact in _FAIL_IMPACTS or rule_id in {
+                            "heading-order",
+                            "empty-table-header",
+                        }:
+                            targets = [
+                                ", ".join(n.get("target", [])) for n in v.get("nodes", [])[:3]
+                            ]
+                            errors.append(
+                                f"[{mode_name}] {rel} -> {rule_id} ({impact}, "
+                                f"{len(v.get('nodes', []))} node(s)): {'; '.join(targets)}"
+                            )
+
+                    if mode_name == "light-390":
+                        overflow = page.evaluate(
+                            "() => document.documentElement.scrollWidth "
+                            "- document.documentElement.clientWidth"
+                        )
+                        if overflow > 1:
+                            errors.append(f"[light-390] {rel}: horizontal overflow {overflow}px")
+
+                    if mode_name == "light-1440" and rel.rstrip("/") == "/benchmarks":
+                        scrolling = page.evaluate(
+                            """() => [...document.querySelectorAll('.md-typeset__scrollwrap')]
+                            .filter(el => el.scrollWidth > el.clientWidth + 1).length"""
+                        )
+                        if scrolling > 0:
+                            errors.append(
+                                f"[light-1440] /benchmarks/: {scrolling} table(s) still scroll "
+                                "horizontally at 1440px"
+                            )
+
+                    if mode_name == "light-1440" and rel.rstrip("/") == "/story/01_hello_dorm":
+                        bg = page.evaluate(
+                            "() => getComputedStyle("
+                            "document.querySelector('.md-typeset pre > code')).backgroundColor"
+                        )
+                        if bg != "rgb(15, 20, 36)":
+                            errors.append(
+                                f"[light-1440] /story/01_hello_dorm/: expected dark night-shift "
+                                f"code bg rgb(15, 20, 36), got {bg!r}"
+                            )
+                ctx.close()
+        finally:
+            browser.close()
+    return errors
+
+
+def main() -> int:
+    if not (SITE_DIR / "index.html").is_file():
+        print("FAIL: site/index.html missing; run `mkdocs build --strict` first.", file=sys.stderr)
+        return 1
+    paths = _discover_paths(SITE_DIR)
+    server, port = _start_server(SITE_DIR)
+    try:
+        errors = _audit_site(f"http://127.0.0.1:{port}", paths)
+    finally:
+        server.shutdown()
+
+    if errors:
+        print(f"FAIL: docs a11y/DOM audit found {len(errors)} issue(s):", file=sys.stderr)
+        for err in errors[:30]:
+            print(f"  - {err}", file=sys.stderr)
+        if len(errors) > 30:
+            print(f"  ... and {len(errors) - 30} more", file=sys.stderr)
+        return 1
+
+    print(f"OK: {len(paths)} pages x 3 modes passed axe-core + layout + night-shift DOM checks.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

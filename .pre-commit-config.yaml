@@ -128,3 +128,19 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+
+      - id: docs-fresh-db
+        name: docs fresh-DB onboarding (all 20 examples on plain PG 18 per first-shift.md)
+        entry: uv run --no-sync python tools/docs_fresh_db_check.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: docs-a11y
+        name: docs accessibility & layout audit (local Chrome + axe-core across all pages)
+        entry: sh -c 'uv run --no-sync --group docs mkdocs build --strict && uvx --with playwright --with axe-playwright-python python tools/docs_a11y_check.py'
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
