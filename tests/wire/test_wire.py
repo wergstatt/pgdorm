@@ -361,7 +361,8 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
     # M7: NoResultError / MultipleResultsError inherit from PgdormError & LookupError
     with pytest.raises(pg.NoResultError) as no_res:
         await pg_db.one(pg.select(Account).where(Account.code == "MISSING"))
-    assert isinstance(no_res.value, pg.PgdormError) and isinstance(no_res.value, LookupError)
+    assert isinstance(no_res.value, pg.PgdormError)
+    assert isinstance(no_res.value, LookupError)
 
     with pytest.raises(pg.MultipleResultsError) as multi_res:
         await pg_db.one(pg.select(Account))

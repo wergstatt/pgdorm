@@ -232,7 +232,7 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     q_eng = pg.select(OrgNode).columns(OrgNode.name).where(OrgNode.name == "Engineering")
     q_all = pg.select(OrgNode).columns(OrgNode.name)
 
-    assert sorted(r[0] for r in await pg_db.all(pg.union(q_eng, q_all))) == [
+    assert sorted(str(r[0]) for r in await pg_db.all(pg.union(q_eng, q_all))) == [
         "Engineering",
         "Sales",
     ]
@@ -267,7 +267,13 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     )
     lat_rows = await pg_db.all(lat)
     assert len(lat_rows) == 1
-    assert [p["title"] for p in lat_rows[0][-1]] == ["Alpha", "Beta"]
+    projects = lat_rows[0][-1]
+    assert isinstance(projects, list)
+    titles: list[pg.PgValue] = []
+    for proj in projects:
+        assert isinstance(proj, dict)
+        titles.append(proj["title"])
+    assert titles == ["Alpha", "Beta"]
 
     # Unfiltered lateral_jsonb with limit + tag (direct non-CTE SQL path)
     lat_unfiltered = (
@@ -285,19 +291,19 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     assert len(await pg_db.all(lat_unfiltered)) == 1
 
     # SplitQuery with filtered child `where=` and empty-parent short-circuit
+    alpha_rel = pg.SplitRelation(
+        name="alpha_only",
+        child_table=Project,
+        child_fk=Project.org_node_id,
+        parent_key=OrgNode.org_node_id,
+        where=Project.title == "Alpha",
+    )
     filtered_split = await pg_db.split_load(
         pg.select(OrgNode).where(OrgNode.org_node_id == eng.org_node_id),
-        relations=(
-            pg.SplitRelation(
-                name="alpha_only",
-                child_table=Project,
-                child_fk=Project.org_node_id,
-                parent_key=OrgNode.org_node_id,
-                where=Project.title == "Alpha",
-            ),
-        ),
+        relations=(alpha_rel,),
     )
     assert [p.title for p in filtered_split.for_parent("alpha_only", eng.org_node_id)] == ["Alpha"]
+    assert [p.title for p in filtered_split.for_parent(alpha_rel, eng.org_node_id)] == ["Alpha"]
 
     # QueryTrace.format_report() + ExplainPlan inspection helpers
     async with pg_db.trace() as tr_rep:

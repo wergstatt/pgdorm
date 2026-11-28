@@ -113,7 +113,8 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             .tag("grid.insert_generator")
         )
     assert tr_ins.rtts == 2
-    assert isinstance(sub_north, Substation) and isinstance(sub_north, Vertex)
+    assert isinstance(sub_north, Substation)
+    assert isinstance(sub_north, Vertex)
     assert not hasattr(sub_north, "__dict__")
     assert sub_north.code == "SUB-NORTH" and sub_north.bay_count == 8
     assert gen_wind.rated_mw == Decimal("450.00")

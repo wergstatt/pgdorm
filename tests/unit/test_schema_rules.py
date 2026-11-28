@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from datetime import datetime
 from enum import Enum, IntEnum
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, Any, ClassVar, cast
 from uuid import UUID
 
 import pytest
@@ -568,7 +568,7 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
         class BrokenConstraint(pg.Table, name="unit_broken_constraint"):
             unit_broken_constraint_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
-            __constraints__ = ("not-a-constraint",)
+            __constraints__ = cast(tuple[pg.Unique, ...], ("not-a-constraint",))
 
 
 def test_constraint_referencing_unknown_column_fails_at_class_definition() -> None:
@@ -596,7 +596,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     class _DcItem:
         x: int
 
-    payload = {
+    payload: dict[str, pg.PgValue] = {
         "d": date(2026, 1, 2),
         "t": time(3, 4, 5),
         "u": UUID("00000000-0000-0000-0000-000000000001"),
@@ -616,7 +616,7 @@ def test_dump_json_custom_type_and_literal_type_inference() -> None:
     assert compiled_json.param_types == ("JSONB", "JSONB", "JSON")
 
     with pytest.raises(TypeError, match="not JSON serializable"):
-        pg.compile(pg.select_expr(pg.lit({"bad": object()}, pg_type="jsonb")))
+        pg.compile(pg.select_expr(pg.lit(cast(pg.PgValue, {"bad": object()}), pg_type="jsonb")))
 
     with pytest.raises(ValueError, match="Out of range float"):
         pg.compile(pg.select_expr(pg.lit({"bad": float("nan")}, pg_type="jsonb")))

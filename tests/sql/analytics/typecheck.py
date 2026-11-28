@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Any, assert_type
+from typing import assert_type
 
 import pgdorm as pg
 from tests.sql.analytics.schema import Employee, Sale
@@ -21,7 +21,7 @@ def _check_analytics_types() -> None:
         .qualify(rn <= 3)
         .for_update(skip_locked=True)
     )
-    assert_type(q, pg.Select[tuple[Any, ...]])
+    assert_type(q, pg.Select[pg.ResultRow])
 
     ks = pg.tuple_(Sale.region, Sale.amount) > ("eu", Decimal("10.00"))
     assert_type(ks, pg.Expr)

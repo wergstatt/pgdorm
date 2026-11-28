@@ -199,14 +199,16 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
         .returning(WirePayment)
         .tag("inheritance.insert_wire")
     )
-    assert isinstance(card, CardPayment) and card.payment_type_id is PaymentKind.CARD
-    assert isinstance(wire, WirePayment) and wire.payment_type_id is PaymentKind.WIRE
+    assert isinstance(card, CardPayment)
+    assert card.payment_type_id is PaymentKind.CARD
+    assert isinstance(wire, WirePayment)
+    assert wire.payment_type_id is PaymentKind.WIRE
 
     # Polymorphic query on root `Payment` hydrates exact Python variant subclasses + IntEnum!
     all_payments = await pg_db.all(
         pg.select(Payment).order_by(Payment.payment_id.asc()).tag("inheritance.all_payments")
     )
-    assert [type(p) for p in all_payments] == [CardPayment, WirePayment]
+    assert tuple(type(p) for p in all_payments) == (CardPayment, WirePayment)
     assert all_payments == pg_snapshot(name="polymorphic_payments")
 
     # Variant-scoped query auto-injects `WHERE "payment_type_id" = $1` (INT4)!

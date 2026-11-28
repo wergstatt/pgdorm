@@ -62,7 +62,9 @@ async def test_postgres_container_ready(pg_db: TestDB, pg_info: PgContainerInfo)
     rows = await pg_db.all(
         pg.select_expr(pg.cast(pg.func("current_setting", pg.lit("server_version_num")), "int4"))
     )
-    assert rows[0][0] >= pg.min_postgres_version()
+    ver = rows[0][0]
+    assert isinstance(ver, int)
+    assert ver >= pg.min_postgres_version()
     assert pg_db.schema.startswith("t_")
     assert pg_info.major_version >= 18
 

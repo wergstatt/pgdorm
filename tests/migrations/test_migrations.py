@@ -1191,7 +1191,9 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
 
     async def _py_step(tx: pg.Transaction) -> None:
         val = await tx.one(pg.select_expr(pg.lit(7)))
-        ran.append(val[0])
+        num = val[0]
+        assert isinstance(num, int)
+        ran.append(num)
 
     py_plan = pg.compile_plan(
         (pg.RunPython(name="record_seven", fn=_py_step),),

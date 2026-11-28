@@ -345,6 +345,7 @@ async def test_extended_codecs_type_decorator_typed_json_and_text_fallback(
     # AT TIME ZONE returns naive TIMESTAMP without time zone (OID 1114)
     ts_utc = datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC)
     [(naive_ts,)] = await pg_db.all(pg.select_expr(pg.lit(ts_utc).at_time_zone("UTC")))
+    assert isinstance(naive_ts, datetime)
     assert naive_ts == datetime(2026, 6, 15, 12, 0, 0) and naive_ts.tzinfo is None
 
     # Zero-hydration json() works cleanly on extended codecs & text-format columns

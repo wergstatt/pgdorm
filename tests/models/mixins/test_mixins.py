@@ -123,7 +123,8 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     import pytest
 
     def not_deleted(t: Any) -> pg.Expr:
-        return t.deleted_at.is_null()
+        expr: pg.Expr = t.deleted_at.is_null()
+        return expr
 
     class SoftDeletable(pg.Table, abstract=True, default_filter=not_deleted):
         deleted_at: pg.Col[datetime | None] = pg.col(default=None)
@@ -220,7 +221,10 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
         .unfiltered(reason="audit lateral")
         .order_by(Workspace.name.asc())
     )
-    assert len(lat_all) == 2 and len(lat_all[1][1]) == 2
+    assert len(lat_all) == 2
+    docs = lat_all[1][1]
+    assert isinstance(docs, list)
+    assert len(docs) == 2
 
     # split_load respects child default_filter and SplitRelation.unfiltered_reason
     split_filtered = await pg_db.split_load(
