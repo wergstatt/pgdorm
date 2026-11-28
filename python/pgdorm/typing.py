@@ -13,6 +13,7 @@ from pgdorm.migrate import (
 )
 from pgdorm.migrate import LockMode as DdlLockMode
 from pgdorm.model import (
+    Assign,
     BigInt,
     Col,
     ColBase,
@@ -116,6 +117,7 @@ from pgdorm.runtime import (
 __all__ = [
     "ArrowStream",
     "ArrowStreamExportable",
+    "Assign",
     "BigInt",
     "BoundQuery",
     "Col",

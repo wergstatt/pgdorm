@@ -16,6 +16,7 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.model import (
     UNSET,
+    Assign,
     BigInt,
     Check,
     Col,
@@ -187,6 +188,7 @@ from pgdorm.runtime import (
 __all__ = [
     "UNSET",
     "ArrowStream",
+    "Assign",
     "BigInt",
     "BoundQuery",
     "Check",

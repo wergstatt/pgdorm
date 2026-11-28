@@ -1,4 +1,5 @@
 from pgdorm.model._columns import (
+    Assign,
     Col,
     ColBase,
     col,
@@ -84,6 +85,7 @@ from pgdorm.model._types import (
 
 __all__ = [
     "UNSET",
+    "Assign",
     "BigInt",
     "Check",
     "Col",

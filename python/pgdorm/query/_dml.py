@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from pgdorm.model import (
+    Assign,
     ColBase,
     Create,
     CtiSubtypeInfo,
@@ -45,11 +46,27 @@ class OnConflictDoSelect:
 type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSelect
 
 
+def _merge_assignments(
+    table: type[Table],
+    assignments: Sequence[Assign],
+    target_map: dict[str, UpdateValue],
+) -> None:
+    for item in assignments:
+        col = item.column
+        if table.__pg_columns__.get(col.name) is not col:
+            raise QueryBuildError(
+                f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__}"
+            )
+        if not isinstance(item.value, UnsetType):
+            target_map[col.name] = item.value
+
+
 def _build_on_conflict_do_update(
     table: type[Table],
     target: tuple[ColBase, ...],
     *,
     update_cols: Sequence[ColBase] | None,
+    assignments: Sequence[Assign],
     where: Expr[bool] | None,
     sets: dict[str, UpdateValue | UnsetType],
 ) -> OnConflictDoUpdate:
@@ -64,6 +81,7 @@ def _build_on_conflict_do_update(
                     f"Unknown column {c.name!r} in update_cols for {table.__name__}"
                 )
             merged[c.name] = excluded(c)
+    _merge_assignments(table, assignments, merged)
     unknown = set(sets) - set(table.__pg_columns__)
     if unknown:
         raise QueryBuildError(
@@ -101,11 +119,17 @@ class Insert[T: Table](_ReturningMixin[T], Executable[T]):
         self,
         *target: ColBase,
         update_cols: Sequence[ColBase] | None = None,
+        assignments: Sequence[Assign] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Insert[T]:
         spec = _build_on_conflict_do_update(
-            self._table, target, update_cols=update_cols, where=where, sets=sets
+            self._table,
+            target,
+            update_cols=update_cols,
+            assignments=assignments,
+            where=where,
+            sets=sets,
         )
         return replace(self, _on_conflict=spec)
 
@@ -132,11 +156,17 @@ class InsertMany[T: Table](_ReturningMixin[T], Executable[T]):
         self,
         *target: ColBase,
         update_cols: Sequence[ColBase] | None = None,
+        assignments: Sequence[Assign] = (),
         where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> InsertMany[T]:
         spec = _build_on_conflict_do_update(
-            self._table, target, update_cols=update_cols, where=where, sets=sets
+            self._table,
+            target,
+            update_cols=update_cols,
+            assignments=assignments,
+            where=where,
+            sets=sets,
         )
         return replace(self, _on_conflict=spec)
 
@@ -162,17 +192,18 @@ class Update[T: Table](_FilterableReturningMixin[T], Executable[T]):
     _filter: Expr[bool] | None = None
     _allow_full_table_reason: str | None = None
 
-    def set(self, **values: UpdateValue | UnsetType) -> Update[T]:
+    def set(self, *assignments: Assign, **values: UpdateValue | UnsetType) -> Update[T]:
         unknown = set(values) - set(self._table.__pg_columns__)
         if unknown:
             raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
-        for col_name in values:
-            if self._table.__pg_columns__[col_name].generated is not None:
-                raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
         merged = dict(self._sets)
+        _merge_assignments(self._table, assignments, merged)
         for col_name, val in values.items():
             if not isinstance(val, UnsetType):
                 merged[col_name] = val
+        for col_name in merged:
+            if self._table.__pg_columns__[col_name].generated is not None:
+                raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
         ordered = tuple(
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
         )
