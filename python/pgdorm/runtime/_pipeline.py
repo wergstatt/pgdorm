@@ -1,21 +1,14 @@
 from collections.abc import Callable, Sequence
-from typing import Protocol, cast, overload
+from typing import Protocol, cast
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
 from pgdorm.model import ColBase, Table
 from pgdorm.query import (
-    BoundQuery,
-    CompilableStatement,
-    DmlStatement,
+    Executable,
     HydrationTarget,
-    LateralJsonb,
-    NestedRecords,
     PoolMode,
     QueryRow,
     ResultRow,
-    Select,
-    SetOp,
-    WithQuery,
     compile_stage_batch,
     compile_statement,
     hydration_target,
@@ -78,23 +71,7 @@ class Pipeline:
         self._entries: list[tuple[RustCompiledQuery, _PipeEntry]] = []
         self._waves: list[Callable[[Pipeline], None]] = []
 
-    @overload
-    def add[RetT](self, stmt: Select[RetT] | BoundQuery[RetT]) -> PipeHandle[RetT]: ...
-
-    @overload
-    def add[ParentT: Table, ChildT: Table](
-        self, stmt: NestedRecords[ParentT, ChildT]
-    ) -> PipeHandle[tuple[ParentT, list[ChildT]]]: ...
-
-    @overload
-    def add(self, stmt: SetOp | WithQuery | LateralJsonb) -> PipeHandle[ResultRow]: ...
-
-    @overload
-    def add[T: Table, S: Table, RetT](self, stmt: DmlStatement[T, S, RetT]) -> PipeHandle[RetT]: ...
-
-    def add[T: Table, S: Table, RetT, P: Table, C: Table](
-        self, stmt: CompilableStatement[T, S, RetT, P, C]
-    ) -> PipeHandle[RetT] | PipeHandle[tuple[P, list[C]]] | PipeHandle[ResultRow]:
+    def add[RetT](self, stmt: Executable[RetT]) -> PipeHandle[RetT]:
         compiled = compile_statement(stmt, search_path=self._search_path)
         handle: PipeHandle[RetT] = PipeHandle(hydration_target(stmt))
         self._entries.append((compiled, handle))

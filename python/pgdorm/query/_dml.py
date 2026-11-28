@@ -16,6 +16,7 @@ from pgdorm.model import (
 from pgdorm.query._agg import excluded
 from pgdorm.query._merge import Merge, ensure_writable
 from pgdorm.query._select import (
+    Executable,
     LockMode,
     ResultRow,
     ReturningExpr,
@@ -91,7 +92,7 @@ def _build_on_conflict_do_update(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Insert[T: Table, RetT](_TimeoutMixin):
+class Insert[T: Table, RetT](_TimeoutMixin, Executable[RetT]):
     _table: type[T]
     _instance: T | None = None
     _on_conflict: OnConflictSpec | None = None
@@ -236,7 +237,7 @@ class Insert[T: Table, RetT](_TimeoutMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertMany[T: Table, RetT](_TimeoutMixin):
+class InsertMany[T: Table, RetT](_TimeoutMixin, Executable[RetT]):
     _table: type[T]
     _instances: tuple[T, ...]
     _on_conflict: OnConflictSpec | None = None
@@ -377,7 +378,7 @@ class InsertMany[T: Table, RetT](_TimeoutMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class InsertSubtype[T: Table, RetT](_TimeoutMixin):
+class InsertSubtype[T: Table, RetT](_TimeoutMixin, Executable[RetT]):
     _table: type[T]
     _values: tuple[tuple[str, PgValue | UnsetType], ...]
     _returning: tuple[ReturningRefBase, ...] = ()
@@ -492,7 +493,7 @@ class InsertSubtype[T: Table, RetT](_TimeoutMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T: Table, RetT](_FilterableMixin):
+class Update[T: Table, RetT](_FilterableMixin, Executable[RetT]):
     _table: type[T]
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
     _filter: Expr | None = None
@@ -645,7 +646,7 @@ class Update[T: Table, RetT](_FilterableMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T: Table, RetT](_FilterableMixin):
+class Delete[T: Table, RetT](_FilterableMixin, Executable[RetT]):
     _table: type[T]
     _filter: Expr | None = None
     _returning: tuple[ReturningRefBase, ...] = ()

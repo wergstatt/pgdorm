@@ -18,7 +18,7 @@ from pgdorm._pgdorm import (
 )
 from pgdorm.model import Table
 from pgdorm.query import (
-    CompilableStatement,
+    Executable,
     HydrationTarget,
     PoolMode,
     Select,
@@ -202,9 +202,9 @@ class ReadPool(_ReadExecutor):
     ) -> None:
         await self.close()
 
-    async def explain[T: Table, S: Table, RetT, P: Table, C: Table](
+    async def explain(
         self,
-        stmt: CompilableStatement[T, S, RetT, P, C],
+        stmt: Executable[object],
         *,
         disable_seqscan: bool = True,
         analyze: bool = False,

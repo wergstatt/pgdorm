@@ -25,7 +25,6 @@ from pgdorm.query._agg import (
     tuple_,
 )
 from pgdorm.query._compile import (
-    CompilableStatement,
     CompiledQuery,
     HydrationTarget,
     compile,
@@ -82,8 +81,10 @@ from pgdorm.query._merge import Merge, UnsafeDmlError, merge
 from pgdorm.query._prepare import BoundQuery, PreparedQuery, prepare
 from pgdorm.query._select import (
     CurrvalRef,
+    Executable,
     LockMode,
     QueryRow,
+    ReadQuery,
     ResultRow,
     ReturningRef,
     Select,
@@ -98,7 +99,6 @@ from pgdorm.query._select import (
 
 __all__ = [
     "BoundQuery",
-    "CompilableStatement",
     "CompiledQuery",
     "CopyOnError",
     "Cte",
@@ -107,6 +107,7 @@ __all__ = [
     "CurrvalRef",
     "Delete",
     "DmlStatement",
+    "Executable",
     "GroupBySpec",
     "HydrationTarget",
     "Insert",
@@ -121,6 +122,7 @@ __all__ = [
     "PoolMode",
     "PreparedQuery",
     "QueryRow",
+    "ReadQuery",
     "ResultRow",
     "ReturningRef",
     "RowLockWait",
