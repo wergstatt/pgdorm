@@ -36,6 +36,16 @@ dev = [
 docs = [
     "mkdocs-material>=9.6",
 ]
+bench = [
+    "asyncpg>=0.30",
+    "django>=5.2",
+    "peewee>=3.17",
+    "piccolo>=1.24",
+    "psycopg[binary,pool]>=3.2",
+    "sqlalchemy[asyncio]>=2.0",
+    "sqlmodel>=0.0.24",
+    "tortoise-orm>=0.25",
+]
 
 [tool.maturin]
 python-source = "python"
@@ -46,13 +56,13 @@ features = ["pyo3/extension-module"]
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-src = ["python", "tests", "examples", "tools"]
+src = ["python", "tests", "examples", "tools", "bench"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["pgdorm", "tests", "schema", "_seed", "_tools", "docsgen"]
+known-first-party = ["pgdorm", "tests", "schema", "_seed", "_tools", "docsgen", "bench"]
 
 [tool.ty.environment]
 extra-paths = ["examples", "tools"]

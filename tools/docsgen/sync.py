@@ -3,8 +3,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from docsgen.art import avatar_files
+from docsgen.bench import chart_files
 from docsgen.examples import discover_examples
 from docsgen.paths import (
+    BENCH_README,
     DOCS_DIR,
     EXAMPLES_README,
     MKDOCS_YML,
@@ -33,7 +35,8 @@ def markdown_sources() -> list[Path]:
         for p in sorted(DOCS_DIR.rglob("*.md"))
         if not EXCLUDED_DOC_DIRS.intersection(p.relative_to(DOCS_DIR).parts)
     ]
-    return [*docs, ROOT_README] if ROOT_README.exists() else docs
+    extras = [p for p in (ROOT_README, BENCH_README) if p.exists()]
+    return [*docs, *extras]
 
 
 def _renderer(src: Path, page: Page | None, text: str) -> Callable[[Region], str | None]:
@@ -149,7 +152,7 @@ def planned_changes() -> list[Change]:
     yml = MKDOCS_YML.read_text(encoding="utf-8")
     if (expected_yml := render_mkdocs_yml(yml)) != yml:
         changes.append(Change(path=MKDOCS_YML, expected=expected_yml))
-    for path, svg in avatar_files().items():
+    for path, svg in (*avatar_files().items(), *chart_files().items()):
         if not path.is_file() or path.read_text(encoding="utf-8") != svg:
             changes.append(Change(path=path, expected=svg))
     readme = EXAMPLES_README.read_text(encoding="utf-8") if EXAMPLES_README.exists() else ""

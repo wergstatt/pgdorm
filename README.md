@@ -5,6 +5,7 @@
 `pgdorm` is a 100%-PostgreSQL (18+) typed Python 3.14 ORM backed by a Rust schema IR, SQL compiler, and Tokio binary wire client (PyO3 `abi3-py3.14`). Zero raw SQL escape hatches, 1-RTT pipelines, O(1) `pg_stat_statements` shapes, and zero-copy Apache Arrow integration.
 
 - **Read the illustrated book:** [The Elephant Dormitory](https://jawerg.gitlab.io/pgdorm/) (or browse [`docs/index.md`](docs/index.md) right here in the repo)
+- **Explore the opinionated benchmarks:** [`bench/README.md`](bench/README.md) (7 Python ORMs × 7 PostgreSQL 18 workloads, wire RTTs & CPU instruction counters)
 - **Run the 20 standalone examples:** [`examples/README.md`](examples/README.md)
 - **How every code block & SQL transcript stays verified:** [`docs/backstage/index.md`](docs/backstage/index.md)
 

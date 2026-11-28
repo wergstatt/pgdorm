@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" role="img" aria-label="Bulk OLTP model hydration CPU instructions and retained memory per row">
+<style>
+.b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
+.b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
+.b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
+.b-val{font:600 11.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-sub{font:500 10.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+</style>
+<rect width="760" height="336" class="b-bg"/>
+<text x="20" y="28" class="b-h">3. Bulk OLTP Read (10,000 rows) — CPU &amp; Retained Memory (lower is better)</text>
+<text x="20" y="48" class="b-s">Full typed ORM model hydration; CPU and tracemalloc measured in separate passes</text>
+<line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
+<text x="152" y="79" class="b-sh">Client CPU instructions</text>
+<text x="468" y="79" class="b-sh">Retained Python heap (B/row)</text>
+<text x="142" y="105.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
+<rect x="152" y="92" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="92" width="42.4" height="18" rx="4" class="b-pgdorm"/>
+<text x="360" y="105.0" class="b-val">150.1M instr</text>
+<rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="92" width="37.1" height="18" rx="4" class="b-pgdorm"/>
+<text x="676" y="105.0" class="b-val">385 B/row</text>
+<text x="142" y="135.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="122" width="114.6" height="18" rx="4" class="b-peer"/>
+<text x="360" y="135.0" class="b-val">406.1M instr</text>
+<rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="122" width="51.5" height="18" rx="4" class="b-peer"/>
+<text x="676" y="135.0" class="b-val">535 B/row</text>
+<text x="142" y="165.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="152" y="152" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="152" width="136.0" height="18" rx="4" class="b-peer"/>
+<text x="360" y="165.0" class="b-val">481.9M instr</text>
+<rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="152" width="89.2" height="18" rx="4" class="b-peer"/>
+<text x="676" y="165.0" class="b-val">926 B/row</text>
+<text x="142" y="195.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="152" y="182" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="182" width="136.3" height="18" rx="4" class="b-peer"/>
+<text x="360" y="195.0" class="b-val">482.8M instr</text>
+<rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="182" width="176.4" height="18" rx="4" class="b-peer"/>
+<text x="676" y="195.0" class="b-val">1831 B/row</text>
+<text x="142" y="225.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="152" y="212" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="212" width="158.9" height="18" rx="4" class="b-peer"/>
+<text x="360" y="225.0" class="b-val">563.0M instr</text>
+<rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="212" width="200.0" height="18" rx="4" class="b-peer"/>
+<text x="676" y="225.0" class="b-val">2076 B/row</text>
+<text x="142" y="255.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="152" y="242" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="242" width="188.9" height="18" rx="4" class="b-peer"/>
+<text x="360" y="255.0" class="b-val">669.4M instr</text>
+<rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="242" width="53.2" height="18" rx="4" class="b-peer"/>
+<text x="676" y="255.0" class="b-val">553 B/row</text>
+<text x="142" y="285.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="152" y="272" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="272" width="200.0" height="18" rx="4" class="b-peer"/>
+<text x="360" y="285.0" class="b-val">708.6M instr</text>
+<rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="272" width="51.3" height="18" rx="4" class="b-peer"/>
+<text x="676" y="285.0" class="b-val">532 B/row</text>
+<text x="20" y="326" class="b-s">pgdorm hydrates Rust binary PG v3 tuples straight into __slots__ (no __dict__).</text>
+</svg>

@@ -1,6 +1,18 @@
 from pathlib import Path
 
-from docsgen import art, callouts, cli, comics, components, lint, regions, render, story, wire
+from docsgen import (
+    art,
+    bench,
+    callouts,
+    cli,
+    comics,
+    components,
+    lint,
+    regions,
+    render,
+    story,
+    wire,
+)
 from docsgen.cast import CAST, NARRATOR, character
 
 
@@ -215,3 +227,130 @@ def test_lint_catches_markdown_and_svg_defects(tmp_path: Path) -> None:
 
 def test_docsgen_cli_invalid_command() -> None:
     assert cli.main(["bogus"]) == 2
+
+
+def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
+    def _adapter_block(rtts: int, instr: int, bpr: float, shapes: int) -> dict[str, object]:
+        work = {
+            "instructions_median": instr,
+            "instructions_iqr": instr // 20,
+            "cycles_median": instr // 4,
+            "cpu_ms_median": 1.5,
+            "wall_ms_median": 2.0,
+            "wall_ms_iqr": 0.2,
+            "repeats": 3,
+        }
+        mem = {
+            "retained_py_bytes": int(bpr * 100),
+            "retained_bytes_per_row": bpr,
+            "peak_py_bytes": int(bpr * 120),
+            "phys_delta_bytes": 65536,
+        }
+        w = {"rtts": rtts, "bytes_tx": 2048, "bytes_rx": 4096}
+        return {
+            "pipeline_tx": {"work": work, "memory": mem, "wire": w},
+            "bulk_insert": {
+                "work": work,
+                "memory": mem,
+                "wire": w,
+                "plan_hygiene": {
+                    "batch_sizes": [10, 20],
+                    "insert_sql_shapes": shapes,
+                    "in_list_sizes": [3, 10],
+                    "in_sql_shapes": shapes,
+                },
+            },
+            "bulk_read_oltp": {"work": work, "memory": mem, "wire": w},
+            "api_json": {
+                "work": work,
+                "memory": mem,
+                "wire": w,
+                "pydantic_variant": {"work": work, "memory": mem, "wire": w},
+            },
+            "split_load": {"work": work, "memory": mem, "wire": w},
+            "arrow_polars": {
+                "export": {"work": work, "memory": mem, "wire": w},
+                "ingest": {"work": work, "memory": mem, "wire": w},
+            },
+            "staging_merge": {"work": work, "memory": mem, "wire": w},
+        }
+
+    sample = {
+        "schema_version": 1,
+        "generated_at": "2026-11-28T12:00:00+00:00",
+        "environment": {
+            "os": "Darwin 24.0",
+            "arch": "arm64",
+            "cpu": "Apple M1 Pro",
+            "cpu_cores": 10,
+            "ram_gb": 32,
+            "python": "3.14.5",
+            "postgresql": "18.7",
+            "hw_counters": True,
+            "vcs_revision": "abc/123",
+        },
+        "scale": {
+            "name": "full",
+            "oltp_rows": 10_000,
+            "json_rows": 2_000,
+            "split_parents": 200,
+            "split_children_per_parent": 10,
+            "arrow_rows": 50_000,
+            "merge_initial": 2_000,
+            "merge_updates": 1_000,
+            "merge_inserts": 1_000,
+            "batch_sizes": [10, 37, 100, 250, 500],
+            "in_list_sizes": [3, 17, 50, 120, 300],
+            "warmup": 3,
+            "repeats": 11,
+        },
+        "adapter_order": ["pgdorm", "sqlalchemy"],
+        "scenario_order": [
+            "pipeline_tx",
+            "bulk_insert",
+            "bulk_read_oltp",
+            "api_json",
+            "split_load",
+            "arrow_polars",
+            "staging_merge",
+        ],
+        "adapters": {
+            "pgdorm": {
+                "name": "pgdorm",
+                "label": "pgdorm",
+                "driver": "pgdorm-wire",
+                "sync_orm": False,
+                "version": "0.1.0",
+                "scenarios": _adapter_block(1, 2_000_000, 360.0, 1),
+            },
+            "sqlalchemy": {
+                "name": "sqlalchemy",
+                "label": "SQLAlchemy 2",
+                "driver": "asyncpg",
+                "sync_orm": False,
+                "version": "2.1.9",
+                "scenarios": _adapter_block(4, 12_000_000, 1900.0, 5),
+            },
+        },
+    }
+
+    for section in (
+        "meta",
+        "summary",
+        "pipeline_tx",
+        "bulk_insert",
+        "bulk_read_oltp",
+        "api_json",
+        "split_load",
+        "arrow_polars",
+        "staging_merge",
+    ):
+        md = bench.render_section(section, sample)
+        assert "pgdorm" in md
+
+    charts = bench.chart_files(sample)
+    assert len(charts) == 7
+    for dest, svg in charts.items():
+        tmp_svg = tmp_path / dest.name
+        tmp_svg.write_text(svg, encoding="utf-8")
+        assert lint.check_svg(tmp_svg) == []

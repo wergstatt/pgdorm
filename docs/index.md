@@ -7,7 +7,7 @@
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [Set up in 10 minutes](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [Set up in 10 minutes](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
 <!-- /site:skip -->
 
 ## A 30-second taste

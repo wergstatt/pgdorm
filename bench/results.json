@@ -1,0 +1,1533 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-28T12:46:13+00:00",
+  "environment": {
+    "os": "Darwin 25.6.0",
+    "arch": "arm64",
+    "cpu": "Apple M1 Pro",
+    "cpu_cores": 8,
+    "ram_gb": 32,
+    "python": "3.14.5",
+    "postgresql": "18.7",
+    "hw_counters": true,
+    "vcs_revision": "yzlxksqnnslr/127a1933a4bf"
+  },
+  "scale": {
+    "name": "full",
+    "oltp_rows": 10000,
+    "json_rows": 2000,
+    "split_parents": 200,
+    "split_children_per_parent": 10,
+    "arrow_rows": 50000,
+    "merge_initial": 2000,
+    "merge_updates": 1000,
+    "merge_inserts": 1000,
+    "batch_sizes": [
+      10,
+      37,
+      100,
+      250,
+      500
+    ],
+    "in_list_sizes": [
+      3,
+      17,
+      50,
+      120,
+      300
+    ],
+    "warmup": 3,
+    "repeats": 11
+  },
+  "adapter_order": [
+    "pgdorm",
+    "sqlalchemy",
+    "sqlmodel",
+    "django",
+    "tortoise",
+    "piccolo",
+    "peewee"
+  ],
+  "scenario_order": [
+    "pipeline_tx",
+    "bulk_insert",
+    "bulk_read_oltp",
+    "api_json",
+    "split_load",
+    "arrow_polars",
+    "staging_merge"
+  ],
+  "adapters": {
+    "pgdorm": {
+      "name": "pgdorm",
+      "label": "pgdorm",
+      "driver": "pgdorm-wire (Rust)",
+      "sync_orm": false,
+      "version": "0.1.0",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 2239617,
+            "instructions_iqr": 47414,
+            "cycles_median": 2324391,
+            "cpu_ms_median": 0.75,
+            "wall_ms_median": 2.741,
+            "wall_ms_iqr": 4.429,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 5152,
+            "retained_bytes_per_row": 1288.0,
+            "peak_py_bytes": 15459,
+            "phys_delta_bytes": 16384
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 502,
+            "bytes_rx": 495
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 554454398,
+            "instructions_iqr": 643000,
+            "cycles_median": 103870104,
+            "cpu_ms_median": 32.575,
+            "wall_ms_median": 54.023,
+            "wall_ms_iqr": 1.998,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 3320,
+            "retained_bytes_per_row": 0.3,
+            "peak_py_bytes": 1724760,
+            "phys_delta_bytes": 884736
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 541219,
+            "bytes_rx": 36
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 1,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 1,
+            "pgss_insert_queryids": 1,
+            "pgss_select_queryids": 5
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 150139896,
+            "instructions_iqr": 582133,
+            "cycles_median": 33782809,
+            "cpu_ms_median": 10.68,
+            "wall_ms_median": 15.583,
+            "wall_ms_iqr": 0.434,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 3852546,
+            "retained_bytes_per_row": 385.3,
+            "peak_py_bytes": 3858066,
+            "phys_delta_bytes": 229400
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 49,
+            "bytes_rx": 731084
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 14012508,
+            "instructions_iqr": 51652,
+            "cycles_median": 4194097,
+            "cpu_ms_median": 1.334,
+            "wall_ms_median": 2.968,
+            "wall_ms_iqr": 0.237,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 261880,
+            "retained_bytes_per_row": 130.9,
+            "peak_py_bytes": 267584,
+            "phys_delta_bytes": 0
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 63,
+            "bytes_rx": 146243
+          },
+          "pydantic_variant": {
+            "work": {
+              "instructions_median": 65828886,
+              "instructions_iqr": 77876,
+              "cycles_median": 14219529,
+              "cpu_ms_median": 4.53,
+              "wall_ms_median": 9.966,
+              "wall_ms_iqr": 2.46,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 1028074,
+              "retained_bytes_per_row": 514.0,
+              "peak_py_bytes": 1028666,
+              "phys_delta_bytes": 0
+            },
+            "wire": {
+              "rtts": 1,
+              "bytes_tx": 63,
+              "bytes_rx": 146243
+            }
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 48416130,
+            "instructions_iqr": 202738,
+            "cycles_median": 12434168,
+            "cpu_ms_median": 3.954,
+            "wall_ms_median": 5.7,
+            "wall_ms_iqr": 0.683,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 882068,
+            "retained_bytes_per_row": 400.9,
+            "peak_py_bytes": 1053558,
+            "phys_delta_bytes": 0
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 2669,
+            "bytes_rx": 188132
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 248150928,
+              "instructions_iqr": 511205,
+              "cycles_median": 68125409,
+              "cpu_ms_median": 21.751,
+              "wall_ms_median": 40.231,
+              "wall_ms_iqr": 1.165,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 2822,
+              "retained_bytes_per_row": 0.1,
+              "peak_py_bytes": 9236,
+              "phys_delta_bytes": 0
+            },
+            "wire": {
+              "rtts": 3,
+              "bytes_tx": 320,
+              "bytes_rx": 3655412
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 257433267,
+              "instructions_iqr": 262032,
+              "cycles_median": 47546693,
+              "cpu_ms_median": 16.76,
+              "wall_ms_median": 76.127,
+              "wall_ms_iqr": 15.682,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 1582,
+              "retained_bytes_per_row": 0.0,
+              "peak_py_bytes": 7051,
+              "phys_delta_bytes": 2834432
+            },
+            "wire": {
+              "rtts": 1,
+              "bytes_tx": 2805408,
+              "bytes_rx": 40
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 108807306,
+            "instructions_iqr": 223318,
+            "cycles_median": 23987781,
+            "cpu_ms_median": 7.733,
+            "wall_ms_median": 24.746,
+            "wall_ms_iqr": 1.214,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 897741,
+            "retained_bytes_per_row": 448.9,
+            "peak_py_bytes": 1090661,
+            "phys_delta_bytes": 81920
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 131020,
+            "bytes_rx": 110386
+          }
+        }
+      }
+    },
+    "sqlalchemy": {
+      "name": "sqlalchemy",
+      "label": "SQLAlchemy 2",
+      "driver": "asyncpg",
+      "sync_orm": false,
+      "version": "2.1.9",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 3440481,
+            "instructions_iqr": 26525,
+            "cycles_median": 4252856,
+            "cpu_ms_median": 1.391,
+            "wall_ms_median": 6.357,
+            "wall_ms_iqr": 2.384,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 18850,
+            "retained_bytes_per_row": 4712.5,
+            "peak_py_bytes": 316037,
+            "phys_delta_bytes": 163840
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 395,
+            "bytes_rx": 201
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 719446713,
+            "instructions_iqr": 485923,
+            "cycles_median": 156625526,
+            "cpu_ms_median": 49.557,
+            "wall_ms_median": 86.369,
+            "wall_ms_iqr": 3.31,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 427008,
+            "retained_bytes_per_row": 42.7,
+            "peak_py_bytes": 10984549,
+            "phys_delta_bytes": 9175064
+          },
+          "wire": {
+            "rtts": 3,
+            "bytes_tx": 1081280,
+            "bytes_rx": 210041
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 1,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 5,
+            "pgss_insert_queryids": 2,
+            "pgss_select_queryids": 3
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 482756253,
+            "instructions_iqr": 2658488,
+            "cycles_median": 114492779,
+            "cpu_ms_median": 35.85,
+            "wall_ms_median": 42.73,
+            "wall_ms_iqr": 2.098,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 18311620,
+            "retained_bytes_per_row": 1831.2,
+            "peak_py_bytes": 20454872,
+            "phys_delta_bytes": 10321920
+          },
+          "wire": {
+            "rtts": 3,
+            "bytes_tx": 78,
+            "bytes_rx": 731116
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 111767633,
+            "instructions_iqr": 906765,
+            "cycles_median": 27169645,
+            "cpu_ms_median": 8.715,
+            "wall_ms_median": 13.899,
+            "wall_ms_iqr": 2.219,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 812296,
+            "retained_bytes_per_row": 406.1,
+            "peak_py_bytes": 4181031,
+            "phys_delta_bytes": 0
+          },
+          "wire": {
+            "rtts": 3,
+            "bytes_tx": 86,
+            "bytes_rx": 146275
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 112045617,
+            "instructions_iqr": 140530,
+            "cycles_median": 30194230,
+            "cpu_ms_median": 9.503,
+            "wall_ms_median": 14.667,
+            "wall_ms_iqr": 3.714,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 628201,
+            "retained_bytes_per_row": 285.5,
+            "peak_py_bytes": 4640668,
+            "phys_delta_bytes": 49152
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 2927,
+            "bytes_rx": 188082
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 2260364759,
+              "instructions_iqr": 964309,
+              "cycles_median": 485955886,
+              "cpu_ms_median": 153.987,
+              "wall_ms_median": 166.636,
+              "wall_ms_iqr": 3.756,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 581090,
+              "retained_bytes_per_row": 11.6,
+              "peak_py_bytes": 32675352,
+              "phys_delta_bytes": 19185664
+            },
+            "wire": {
+              "rtts": 3,
+              "bytes_tx": 78,
+              "bytes_rx": 3655316
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 4613887198,
+              "instructions_iqr": 2300971,
+              "cycles_median": 1067019200,
+              "cpu_ms_median": 341.426,
+              "wall_ms_median": 511.603,
+              "wall_ms_iqr": 66.327,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 426328,
+              "retained_bytes_per_row": 8.5,
+              "peak_py_bytes": 32964481,
+              "phys_delta_bytes": 0
+            },
+            "wire": {
+              "rtts": 7,
+              "bytes_tx": 5406300,
+              "bytes_rx": 1050065
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 280053877,
+            "instructions_iqr": 179106,
+            "cycles_median": 68548399,
+            "cpu_ms_median": 21.735,
+            "wall_ms_median": 51.732,
+            "wall_ms_iqr": 0.999,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 866114,
+            "retained_bytes_per_row": 433.1,
+            "peak_py_bytes": 4132980,
+            "phys_delta_bytes": 180224
+          },
+          "wire": {
+            "rtts": 5,
+            "bytes_tx": 265974,
+            "bytes_rx": 114965
+          }
+        }
+      }
+    },
+    "sqlmodel": {
+      "name": "sqlmodel",
+      "label": "SQLModel",
+      "driver": "asyncpg",
+      "sync_orm": false,
+      "version": "0.0.50",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 3949895,
+            "instructions_iqr": 44839,
+            "cycles_median": 4968942,
+            "cpu_ms_median": 1.593,
+            "wall_ms_median": 3.878,
+            "wall_ms_iqr": 4.051,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 19026,
+            "retained_bytes_per_row": 4756.5,
+            "peak_py_bytes": 317997,
+            "phys_delta_bytes": 81920
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 395,
+            "bytes_rx": 201
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 714799063,
+            "instructions_iqr": 259887,
+            "cycles_median": 156475811,
+            "cpu_ms_median": 49.924,
+            "wall_ms_median": 89.046,
+            "wall_ms_iqr": 19.0,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 426836,
+            "retained_bytes_per_row": 42.7,
+            "peak_py_bytes": 10985447,
+            "phys_delta_bytes": 10043392
+          },
+          "wire": {
+            "rtts": 3,
+            "bytes_tx": 1081280,
+            "bytes_rx": 210041
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 1,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 5,
+            "pgss_insert_queryids": 2,
+            "pgss_select_queryids": 3
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 562981988,
+            "instructions_iqr": 4335254,
+            "cycles_median": 137248042,
+            "cpu_ms_median": 42.984,
+            "wall_ms_median": 49.058,
+            "wall_ms_iqr": 1.239,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 20760795,
+            "retained_bytes_per_row": 2076.1,
+            "peak_py_bytes": 22903552,
+            "phys_delta_bytes": 9158680
+          },
+          "wire": {
+            "rtts": 3,
+            "bytes_tx": 78,
+            "bytes_rx": 731116
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 134762139,
+            "instructions_iqr": 135649,
+            "cycles_median": 35200392,
+            "cpu_ms_median": 11.082,
+            "wall_ms_median": 17.493,
+            "wall_ms_iqr": 1.594,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 869791,
+            "retained_bytes_per_row": 434.9,
+            "peak_py_bytes": 4669263,
+            "phys_delta_bytes": 32768
+          },
+          "wire": {
+            "rtts": 3,
+            "bytes_tx": 86,
+            "bytes_rx": 146275
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 129753197,
+            "instructions_iqr": 227121,
+            "cycles_median": 35840113,
+            "cpu_ms_median": 11.409,
+            "wall_ms_median": 17.282,
+            "wall_ms_iqr": 3.494,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 693740,
+            "retained_bytes_per_row": 315.3,
+            "peak_py_bytes": 5143879,
+            "phys_delta_bytes": 49152
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 2927,
+            "bytes_rx": 188082
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 5131798384,
+              "instructions_iqr": 9312516,
+              "cycles_median": 1453431325,
+              "cpu_ms_median": 459.085,
+              "wall_ms_median": 473.242,
+              "wall_ms_iqr": 3.236,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 861593,
+              "retained_bytes_per_row": 17.2,
+              "peak_py_bytes": 115988093,
+              "phys_delta_bytes": 31588424
+            },
+            "wire": {
+              "rtts": 3,
+              "bytes_tx": 78,
+              "bytes_rx": 3655316
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 4597830829,
+              "instructions_iqr": 1997693,
+              "cycles_median": 1077900892,
+              "cpu_ms_median": 343.589,
+              "wall_ms_median": 527.795,
+              "wall_ms_iqr": 35.953,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 426556,
+              "retained_bytes_per_row": 8.5,
+              "peak_py_bytes": 32965529,
+              "phys_delta_bytes": 0
+            },
+            "wire": {
+              "rtts": 7,
+              "bytes_tx": 5406300,
+              "bytes_rx": 1050065
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 289230191,
+            "instructions_iqr": 150502,
+            "cycles_median": 70202839,
+            "cpu_ms_median": 22.528,
+            "wall_ms_median": 53.771,
+            "wall_ms_iqr": 1.683,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 866257,
+            "retained_bytes_per_row": 433.1,
+            "peak_py_bytes": 4356489,
+            "phys_delta_bytes": 2621440
+          },
+          "wire": {
+            "rtts": 5,
+            "bytes_tx": 265974,
+            "bytes_rx": 114965
+          }
+        }
+      }
+    },
+    "django": {
+      "name": "django",
+      "label": "Django ORM",
+      "driver": "psycopg3",
+      "sync_orm": true,
+      "version": "6.1.3",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 2102424,
+            "instructions_iqr": 24532,
+            "cycles_median": 2443954,
+            "cpu_ms_median": 0.825,
+            "wall_ms_median": 4.848,
+            "wall_ms_iqr": 3.01,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 9304,
+            "retained_bytes_per_row": 2326.0,
+            "peak_py_bytes": 21231,
+            "phys_delta_bytes": 65536
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 568,
+            "bytes_rx": 214
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 1847897995,
+            "instructions_iqr": 938711,
+            "cycles_median": 363632127,
+            "cpu_ms_median": 115.503,
+            "wall_ms_median": 168.886,
+            "wall_ms_iqr": 19.626,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 237268,
+            "retained_bytes_per_row": 23.7,
+            "peak_py_bytes": 3988657,
+            "phys_delta_bytes": 4292632
+          },
+          "wire": {
+            "rtts": 12,
+            "bytes_tx": 522043,
+            "bytes_rx": 170685
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 5,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 5,
+            "pgss_insert_queryids": 2,
+            "pgss_select_queryids": 4
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 406149948,
+            "instructions_iqr": 287099,
+            "cycles_median": 86777025,
+            "cpu_ms_median": 27.272,
+            "wall_ms_median": 34.375,
+            "wall_ms_iqr": 1.923,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 5347018,
+            "retained_bytes_per_row": 534.7,
+            "peak_py_bytes": 6207642,
+            "phys_delta_bytes": 3047424
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 231,
+            "bytes_rx": 789264
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 81734103,
+            "instructions_iqr": 257245,
+            "cycles_median": 17478446,
+            "cpu_ms_median": 5.569,
+            "wall_ms_median": 11.122,
+            "wall_ms_iqr": 1.031,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 501087,
+            "retained_bytes_per_row": 250.5,
+            "peak_py_bytes": 1889236,
+            "phys_delta_bytes": 0
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 298,
+            "bytes_rx": 157119
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 145168939,
+            "instructions_iqr": 126724,
+            "cycles_median": 32649787,
+            "cpu_ms_median": 10.228,
+            "wall_ms_median": 15.056,
+            "wall_ms_iqr": 4.339,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 2291771,
+            "retained_bytes_per_row": 1041.7,
+            "peak_py_bytes": 2339603,
+            "phys_delta_bytes": 49152
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 1385,
+            "bytes_rx": 146090
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 1452668271,
+              "instructions_iqr": 3201829,
+              "cycles_median": 325178939,
+              "cpu_ms_median": 102.475,
+              "wall_ms_median": 131.632,
+              "wall_ms_iqr": 3.012,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 209912,
+              "retained_bytes_per_row": 4.2,
+              "peak_py_bytes": 32989754,
+              "phys_delta_bytes": 8617984
+            },
+            "wire": {
+              "rtts": 1,
+              "bytes_tx": 287,
+              "bytes_rx": 4039984
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 10105583876,
+              "instructions_iqr": 3357441,
+              "cycles_median": 1993238499,
+              "cpu_ms_median": 629.272,
+              "wall_ms_median": 855.385,
+              "wall_ms_iqr": 15.816,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 250136,
+              "retained_bytes_per_row": 5.0,
+              "peak_py_bytes": 30870331,
+              "phys_delta_bytes": 3833856
+            },
+            "wire": {
+              "rtts": 52,
+              "bytes_tx": 2654563,
+              "bytes_rx": 903285
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 2339591639,
+            "instructions_iqr": 1475227,
+            "cycles_median": 548591895,
+            "cpu_ms_median": 174.468,
+            "wall_ms_median": 226.111,
+            "wall_ms_iqr": 8.596,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 754947,
+            "retained_bytes_per_row": 377.5,
+            "peak_py_bytes": 8381574,
+            "phys_delta_bytes": 442368
+          },
+          "wire": {
+            "rtts": 6,
+            "bytes_tx": 304440,
+            "bytes_rx": 83949
+          }
+        }
+      }
+    },
+    "tortoise": {
+      "name": "tortoise",
+      "label": "Tortoise ORM",
+      "driver": "asyncpg",
+      "sync_orm": false,
+      "version": "1.1.9",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 1615989,
+            "instructions_iqr": 68764,
+            "cycles_median": 2832029,
+            "cpu_ms_median": 0.932,
+            "wall_ms_median": 5.782,
+            "wall_ms_iqr": 6.463,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 6538,
+            "retained_bytes_per_row": 1634.5,
+            "peak_py_bytes": 274821,
+            "phys_delta_bytes": 81920
+          },
+          "wire": {
+            "rtts": 5,
+            "bytes_tx": 551,
+            "bytes_rx": 322
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 1226136593,
+            "instructions_iqr": 446580,
+            "cycles_median": 275574692,
+            "cpu_ms_median": 89.225,
+            "wall_ms_median": 164.785,
+            "wall_ms_iqr": 4.142,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 39442,
+            "retained_bytes_per_row": 3.9,
+            "peak_py_bytes": 4538224,
+            "phys_delta_bytes": 4243456
+          },
+          "wire": {
+            "rtts": 13,
+            "bytes_tx": 1071397,
+            "bytes_rx": 400221
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 1,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 5,
+            "pgss_insert_queryids": 1,
+            "pgss_select_queryids": 4
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 669406688,
+            "instructions_iqr": 712268,
+            "cycles_median": 140542028,
+            "cpu_ms_median": 44.2,
+            "wall_ms_median": 50.504,
+            "wall_ms_iqr": 5.449,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 5526074,
+            "retained_bytes_per_row": 552.6,
+            "peak_py_bytes": 6723029,
+            "phys_delta_bytes": 3555328
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 123,
+            "bytes_rx": 731205
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 109902706,
+            "instructions_iqr": 91676,
+            "cycles_median": 23124346,
+            "cpu_ms_median": 7.425,
+            "wall_ms_median": 12.441,
+            "wall_ms_iqr": 5.903,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 420760,
+            "retained_bytes_per_row": 210.4,
+            "peak_py_bytes": 1823449,
+            "phys_delta_bytes": 32768
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 135,
+            "bytes_rx": 146364
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 114465053,
+            "instructions_iqr": 418431,
+            "cycles_median": 26185008,
+            "cpu_ms_median": 8.428,
+            "wall_ms_median": 13.34,
+            "wall_ms_iqr": 5.082,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 1115367,
+            "retained_bytes_per_row": 507.0,
+            "peak_py_bytes": 1142698,
+            "phys_delta_bytes": 0
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 3044,
+            "bytes_rx": 188297
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 2290514024,
+              "instructions_iqr": 1943070,
+              "cycles_median": 474598909,
+              "cpu_ms_median": 151.682,
+              "wall_ms_median": 160.859,
+              "wall_ms_iqr": 2.311,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 428128,
+              "retained_bytes_per_row": 8.6,
+              "peak_py_bytes": 34323551,
+              "phys_delta_bytes": 0
+            },
+            "wire": {
+              "rtts": 2,
+              "bytes_tx": 123,
+              "bytes_rx": 3655405
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 7052707909,
+              "instructions_iqr": 2442945,
+              "cycles_median": 1582124787,
+              "cpu_ms_median": 505.206,
+              "wall_ms_median": 858.884,
+              "wall_ms_iqr": 62.781,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 96808,
+              "retained_bytes_per_row": 1.9,
+              "peak_py_bytes": 25058062,
+              "phys_delta_bytes": 25591832
+            },
+            "wire": {
+              "rtts": 53,
+              "bytes_tx": 5406597,
+              "bytes_rx": 2000461
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 719099726,
+            "instructions_iqr": 969060,
+            "cycles_median": 158284462,
+            "cpu_ms_median": 51.465,
+            "wall_ms_median": 93.862,
+            "wall_ms_iqr": 18.577,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 496710,
+            "retained_bytes_per_row": 248.4,
+            "peak_py_bytes": 4043311,
+            "phys_delta_bytes": 344064
+          },
+          "wire": {
+            "rtts": 7,
+            "bytes_tx": 488271,
+            "bytes_rx": 151173
+          }
+        }
+      }
+    },
+    "piccolo": {
+      "name": "piccolo",
+      "label": "Piccolo ORM",
+      "driver": "asyncpg",
+      "sync_orm": false,
+      "version": "1.39.0",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 2290925,
+            "instructions_iqr": 33735,
+            "cycles_median": 2137131,
+            "cpu_ms_median": 0.734,
+            "wall_ms_median": 2.79,
+            "wall_ms_iqr": 0.702,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 6626,
+            "retained_bytes_per_row": 1656.5,
+            "peak_py_bytes": 274384,
+            "phys_delta_bytes": 49152
+          },
+          "wire": {
+            "rtts": 5,
+            "bytes_tx": 465,
+            "bytes_rx": 291
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 3183847954,
+            "instructions_iqr": 1543185,
+            "cycles_median": 635430401,
+            "cpu_ms_median": 201.762,
+            "wall_ms_median": 288.259,
+            "wall_ms_iqr": 18.217,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 27240,
+            "retained_bytes_per_row": 2.7,
+            "peak_py_bytes": 4350141,
+            "phys_delta_bytes": 5177344
+          },
+          "wire": {
+            "rtts": 13,
+            "bytes_tx": 1032067,
+            "bytes_rx": 390981
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 5,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 5,
+            "pgss_insert_queryids": 7,
+            "pgss_select_queryids": 3
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 708574116,
+            "instructions_iqr": 622142,
+            "cycles_median": 137448352,
+            "cpu_ms_median": 43.154,
+            "wall_ms_median": 49.766,
+            "wall_ms_iqr": 38.766,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 5320864,
+            "retained_bytes_per_row": 532.1,
+            "peak_py_bytes": 8835070,
+            "phys_delta_bytes": 4669440
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 123,
+            "bytes_rx": 731205
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 94325765,
+            "instructions_iqr": 131310,
+            "cycles_median": 20689839,
+            "cpu_ms_median": 6.716,
+            "wall_ms_median": 11.009,
+            "wall_ms_iqr": 2.246,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 355419,
+            "retained_bytes_per_row": 177.7,
+            "peak_py_bytes": 1757468,
+            "phys_delta_bytes": 16384
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 123,
+            "bytes_rx": 146364
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 151544353,
+            "instructions_iqr": 515101,
+            "cycles_median": 31529188,
+            "cpu_ms_median": 9.956,
+            "wall_ms_median": 14.169,
+            "wall_ms_iqr": 3.949,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 99614,
+            "retained_bytes_per_row": 45.3,
+            "peak_py_bytes": 1396470,
+            "phys_delta_bytes": 16384
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 3044,
+            "bytes_rx": 188297
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 1761108318,
+              "instructions_iqr": 1242897,
+              "cycles_median": 371764537,
+              "cpu_ms_median": 116.905,
+              "wall_ms_median": 126.804,
+              "wall_ms_iqr": 2.651,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 452583,
+              "retained_bytes_per_row": 9.1,
+              "peak_py_bytes": 33819815,
+              "phys_delta_bytes": 13778944
+            },
+            "wire": {
+              "rtts": 2,
+              "bytes_tx": 123,
+              "bytes_rx": 3655405
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 16981594552,
+              "instructions_iqr": 6469078,
+              "cycles_median": 3436034447,
+              "cpu_ms_median": 1087.822,
+              "wall_ms_median": 1533.276,
+              "wall_ms_iqr": 32.421,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 28080,
+              "retained_bytes_per_row": 0.6,
+              "peak_py_bytes": 26808127,
+              "phys_delta_bytes": 30752792
+            },
+            "wire": {
+              "rtts": 53,
+              "bytes_tx": 5159947,
+              "bytes_rx": 1954261
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 654733549,
+            "instructions_iqr": 265315,
+            "cycles_median": 131687462,
+            "cpu_ms_median": 41.986,
+            "wall_ms_median": 82.005,
+            "wall_ms_iqr": 1.579,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 322481,
+            "retained_bytes_per_row": 161.2,
+            "peak_py_bytes": 2791609,
+            "phys_delta_bytes": 294912
+          },
+          "wire": {
+            "rtts": 6,
+            "bytes_tx": 246386,
+            "bytes_rx": 145251
+          }
+        }
+      }
+    },
+    "peewee": {
+      "name": "peewee",
+      "label": "Peewee",
+      "driver": "psycopg3",
+      "sync_orm": true,
+      "version": "4.5.3",
+      "scenarios": {
+        "pipeline_tx": {
+          "work": {
+            "instructions_median": 1768335,
+            "instructions_iqr": 83576,
+            "cycles_median": 2023180,
+            "cpu_ms_median": 0.65,
+            "wall_ms_median": 2.696,
+            "wall_ms_iqr": 0.88,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 7728,
+            "retained_bytes_per_row": 1932.0,
+            "peak_py_bytes": 16211,
+            "phys_delta_bytes": 65536
+          },
+          "wire": {
+            "rtts": 4,
+            "bytes_tx": 745,
+            "bytes_rx": 234
+          }
+        },
+        "bulk_insert": {
+          "work": {
+            "instructions_median": 2087656075,
+            "instructions_iqr": 842730,
+            "cycles_median": 423596153,
+            "cpu_ms_median": 133.767,
+            "wall_ms_median": 200.865,
+            "wall_ms_iqr": 17.007,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 152567,
+            "retained_bytes_per_row": 15.3,
+            "peak_py_bytes": 4224124,
+            "phys_delta_bytes": 3751936
+          },
+          "wire": {
+            "rtts": 12,
+            "bytes_tx": 560633,
+            "bytes_rx": 170735
+          },
+          "plan_hygiene": {
+            "batch_sizes": [
+              10,
+              37,
+              100,
+              250,
+              500
+            ],
+            "insert_sql_shapes": 5,
+            "in_list_sizes": [
+              3,
+              17,
+              50,
+              120,
+              300
+            ],
+            "in_sql_shapes": 5,
+            "pgss_insert_queryids": 9,
+            "pgss_select_queryids": 4
+          }
+        },
+        "bulk_read_oltp": {
+          "work": {
+            "instructions_median": 481862769,
+            "instructions_iqr": 1431161,
+            "cycles_median": 104902746,
+            "cpu_ms_median": 32.92,
+            "wall_ms_median": 39.695,
+            "wall_ms_iqr": 3.596,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 9258890,
+            "retained_bytes_per_row": 925.9,
+            "peak_py_bytes": 9347901,
+            "phys_delta_bytes": 4636672
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 172,
+            "bytes_rx": 759264
+          }
+        },
+        "api_json": {
+          "work": {
+            "instructions_median": 89467783,
+            "instructions_iqr": 114776,
+            "cycles_median": 19147161,
+            "cpu_ms_median": 6.023,
+            "wall_ms_median": 9.975,
+            "wall_ms_iqr": 3.933,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 294855,
+            "retained_bytes_per_row": 147.4,
+            "peak_py_bytes": 1661464,
+            "phys_delta_bytes": 16384
+          },
+          "wire": {
+            "rtts": 1,
+            "bytes_tx": 233,
+            "bytes_rx": 151129
+          }
+        },
+        "split_load": {
+          "work": {
+            "instructions_median": 113018848,
+            "instructions_iqr": 233403,
+            "cycles_median": 25868299,
+            "cpu_ms_median": 8.288,
+            "wall_ms_median": 12.519,
+            "wall_ms_iqr": 3.415,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 2005110,
+            "retained_bytes_per_row": 911.4,
+            "peak_py_bytes": 2040179,
+            "phys_delta_bytes": 0
+          },
+          "wire": {
+            "rtts": 2,
+            "bytes_tx": 447,
+            "bytes_rx": 146090
+          }
+        },
+        "arrow_polars": {
+          "export": {
+            "work": {
+              "instructions_median": 1900513519,
+              "instructions_iqr": 2475338,
+              "cycles_median": 414909246,
+              "cpu_ms_median": 131.751,
+              "wall_ms_median": 159.19,
+              "wall_ms_iqr": 5.312,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 13600,
+              "retained_bytes_per_row": 0.3,
+              "peak_py_bytes": 27951901,
+              "phys_delta_bytes": 13828096
+            },
+            "wire": {
+              "rtts": 1,
+              "bytes_tx": 172,
+              "bytes_rx": 3889984
+            }
+          },
+          "ingest": {
+            "work": {
+              "instructions_median": 11450224321,
+              "instructions_iqr": 4037772,
+              "cycles_median": 2475811125,
+              "cpu_ms_median": 779.704,
+              "wall_ms_median": 1102.042,
+              "wall_ms_iqr": 102.989,
+              "repeats": 11
+            },
+            "memory": {
+              "retained_py_bytes": 178396,
+              "retained_bytes_per_row": 3.6,
+              "peak_py_bytes": 26943674,
+              "phys_delta_bytes": 28573720
+            },
+            "wire": {
+              "rtts": 52,
+              "bytes_tx": 2893561,
+              "bytes_rx": 903540
+            }
+          }
+        },
+        "staging_merge": {
+          "work": {
+            "instructions_median": 591507972,
+            "instructions_iqr": 1022232,
+            "cycles_median": 123851725,
+            "cpu_ms_median": 39.398,
+            "wall_ms_median": 64.927,
+            "wall_ms_iqr": 6.454,
+            "repeats": 11
+          },
+          "memory": {
+            "retained_py_bytes": 450340,
+            "retained_bytes_per_row": 225.2,
+            "peak_py_bytes": 3518658,
+            "phys_delta_bytes": 376832
+          },
+          "wire": {
+            "rtts": 6,
+            "bytes_tx": 212854,
+            "bytes_rx": 84004
+          }
+        }
+      }
+    }
+  }
+}
