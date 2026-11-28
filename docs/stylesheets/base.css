@@ -98,6 +98,21 @@ body {
   font-size: 0.82rem;
   line-height: 1.72;
 }
+@media screen and (min-width: 37.5em) {
+  .md-content__inner > p,
+  .md-content__inner > :where(ul, ol) li,
+  .md-content__inner > blockquote p,
+  .md-content__inner > .admonition:not(.sticky) :where(p, li),
+  .md-content__inner > details:not(.wire) :where(p, li) {
+    text-align: justify;
+    hyphens: auto;
+    -webkit-hyphens: auto;
+  }
+}
+.md-typeset :where(code, pre, kbd, .admonition-title) {
+  hyphens: none;
+  -webkit-hyphens: none;
+}
 .md-typeset h1,
 .md-typeset h2,
 .md-typeset h3 {
