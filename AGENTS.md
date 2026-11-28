@@ -62,12 +62,27 @@
   - `uv run --no-sync python examples/_tools.py gen-erds` regenerates pure-Rust SVGs in `docs/assets/erd/`.
   - `uv run --no-sync python tools/docsgen check` and `uv run --no-sync --group docs mkdocs build --strict` must pass with zero warnings.
 
-## Toolchain & VCS (`jj`)
+## Benchmarks (`bench/`, `docs/benchmarks/index.md`)
+- **Opinionated 7-ORM × 7-workload suite (`bench/run.py`)**: Compares `pgdorm` against SQLAlchemy 2, SQLModel, Django ORM, Tortoise ORM, Piccolo ORM, and Peewee on PostgreSQL 18 using isolated per-ORM subprocesses, hardware CPU instruction/cycle counters (`proc_pid_rusage`), separate `tracemalloc` passes, and a PG v3 wire-observing RTT/SQL-shape proxy. Third-party ORMs live strictly in `[dependency-groups] bench` (never `dependencies` or `dev`).
+- **Deterministic regression gate (`bench/check.py`)**: Runs `pgdorm` alone (`dev` deps only, ~5s) in the `pre-push` hook stage to enforce zero-flakiness RTT budgets, O(1) SQL shapes (`UNNEST` / `= ANY($1)`), `__slots__` retained heap (`<= 450 B/row`), zero-hydration `pool.json()` peak heap, and zero-copy Arrow Python heap (`<= 64 KiB`).
+- **Zero-drift benchmark docs**: `bench/results.json` drives both `bench/README.md` and top-level `docs/benchmarks/index.md` + 7 theme-aware SVG charts (`docs/assets/art/diagrams/bench-*.svg`) via `<!-- dorm:bench ... -->` regions and `tools/docsgen check`.
+
+## Toolchain, Hooks & Multi-Workspace VCS (`jj`)
 - **Stacked Conventional Commits** in `jj`; keep `main` bookmark aligned with the latest clean commit.
 - Local Rust toolchain is installed via Homebrew at `/opt/homebrew/opt/rustup/bin` (ensure it precedes `~/.cargo/bin` in `PATH`).
 - Always use `uv run --no-sync ...` after `maturin develop` (plain `uv run` can re-sync and strip the editable Rust extension).
-- Before every commit, run:
-  ```bash
-  jj status && uv run --no-sync pre-commit run --all-files
-  ```
-  All hooks (`ruff check`, `ruff format --check`, `ty --error unused-ignore-comment`, `mypy --strict`, `examples/_tools.py check`, `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `maturin develop`, `pytest-unit`, `pytest-core`, `pytest-docs`) must pass with zero warnings.
+- **2-tier hook architecture (`.pre-commit-config.yaml`)**:
+  - **Fast inner-loop (`pre-commit` stage, ~5s, 0 Docker)** — run before every commit:
+    ```bash
+    jj status && uv run --no-sync pre-commit run --all-files
+    ```
+    Runs `ruff check`, `ruff format --check`, `ty --error unused-ignore-comment`, `mypy --strict`, `examples/_tools.py check` (`docsgen check`), `mkdocs build --strict`, `cargo fmt`, `cargo clippy -D warnings`, `cargo test` (including `protocol_faults.rs`), and `pytest-unit` (unit + architecture + typing + `--check-readmes`, 100% pure-layer branch coverage).
+  - **Full verification battery (`pre-push` stage)** — **mandatory** before advancing `main` or pushing:
+    ```bash
+    jj status && uv run --no-sync pre-commit run --hook-stage pre-push --all-files
+    ```
+    Runs every fast gate **plus** `maturin develop`, `pytest-core` (live PG 18 integration + 100% branch coverage), `pytest-docs` (live Elephant Dormitory examples + `# =>` stdout + `examples/__wire__/` snapshots + `docsgen`), and `bench-regression` (`python -m bench.check`).
+- **Mandatory Post-Rebase Verification Rule (parallel `jj` workspaces)**:
+  - `jj` does **not** automatically execute `.git/hooks/pre-commit` or `.git/hooks/pre-push`.
+  - Rebasing parallel workspaces onto `main` frequently merges with **zero textual conflicts** while introducing **semantic regressions** across untouched files (e.g., wire handshake changes breaking `protocol_faults.rs`, or renamed directories breaking `.gitlab-ci.yml`).
+  - **Rule:** Never advance `main` (`jj bookmark set main`) or push after a `jj rebase` without first running the full `pre-push` battery (`jj status && uv run --no-sync pre-commit run --hook-stage pre-push --all-files`) **on the rebased commit** and confirming every hook passes.

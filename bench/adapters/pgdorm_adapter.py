@@ -47,7 +47,7 @@ class BenchFeedItem(pg.Table):
     active: Col[bool] = pg.col()
 
 
-class BenchFeedStage(pg.Table, name="stage_bench_feed", temp=True, on_commit="drop"):
+class BenchFeedStage(pg.Table, temp=True, on_commit="drop"):
     sku: Col[str] = pg.col()
     label: Col[str] = pg.col()
     rate: Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
