@@ -6,6 +6,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+### Added
+- **Assimilation & Onboarding Engine (`pgdorm.migrate`):** Full live-catalog auditing (`audit_schema` / `pgdorm audit-schema`), compliant Python 3.15+ model codegen (`scaffold_from_db` / `pgdorm scaffold`), `AdoptionMap` exact-target planning (`adopt-plan`), rename impact analysis, typed `OperationDependency` topological ordering with `apply_ops` replay, and atomic external-transaction bridge (`execute_plan_tx` / `finalize_external`) for views, triggers, and routines.
+- **Zero-DDL Bind Mode (`--mode bind`) & Modernization Options:** Bind untouched legacy/shared PostgreSQL schemas directly with zero DDL (`strict_pk=False`, ordered `pk_order`, `preserved_constraints`, `plan_migration().ops == ()`), or use the default `--mode assimilate` with optional zero-rewrite `--modernize` (`SERIAL` → `IDENTITY`, `gen_random_uuid()` → `uuidv7()`) and `--surrogate-pk uuidv7`.
+- **PostgreSQL Types & Constraints:** Added `pg.Timestamp` (`TIMESTAMP WITHOUT TIME ZONE`), `ReferentialAction` `"set_default"`, declarative column defaults, unmanaged GIN/expression/INCLUDE index protection, `ignore_tables`, `AddPrimaryKey`, schema-qualified DDL propagation (`Table(..., schema=...)`), partitioned `AddUnique`, and primary-key drift detection.
+- **Arrow `COPY BINARY` Ingest Codecs (`pgdorm-wire`):** Added native binary `COPY FROM STDIN` encoding for `DATE`, `TIME`, naive `TIMESTAMP`, and `INET` (IPv4/IPv6 + optional CIDR prefix) Arrow columns.
+- **Pure-Rust Layered SVG ERD (`pg.to_svg_erd()`):** Deterministic left-to-right Sugiyama-lite layering with 16 barycenter crossing-minimization sweeps, inline `→ *_type` lookup badges + dedicated Lookup Types strip, fixed crow's-foot cardinality & optionality markers, composite FK anchors, light/dark `prefers-color-scheme` CSS tokens, namespaced IDs, `<title>`/`<desc>`, and legend bar.
+- **Real-World Benchmark Schemas & Upstream ORM Benchmarks:** Live PG 18 corpus gate (`pgbench`, derived-from-TPC-C, `pagila`, `chinook`) documented under Assimilation Pathway C, plus direct execution of upstream `tortoise/orm-benchmarks` peer suites alongside `pgdorm` ([bench/orm_benchmarks/](bench/orm_benchmarks/run.py)) surfaced via a featured tile and 4 breakdown charts on `docs/benchmarks/`.
+- **Modular `pgdorm.migrate` Subpackages & Generated Architecture Maps:** Split `pgdorm.migrate` into 5 cleanly layered subpackages (`_catalog`, `_plan`, `_exec`, `_assimilate`, `_cli`), enforced 6 declarative `import-linter` contracts in `pyproject.toml`, and replaced hand-drawn `tests/imports.svg` with `tools/archmap` (`grimp`, `cargo-modules`, Graphviz, `complexipy`), a module/complexity budget ratchet, collapsible `tests/README.md` tier inventory, and the Backstage Architecture & Code Health page (`docs/backstage/architecture.md`).
+
+### Fixed
+- **P0/P1 Migration Correctness:** Skipped `pg_get_functiondef` on aggregates (`prokind = 'a'`), classified FK/PK/UNIQUE `DropConstraint` and existing-table `AddColumn(identity=True)` as `BREAKING` hazards, fixed `2BP01` FK/PK swap ordering and real constraint-name resolution, batched transactional DDL per `RunPython` segment atomically before deferring `CONCURRENTLY` steps, preserved `pg_constraint.conkey` composite PK order (eliminating false `UNINDEXED_FK` findings), filtered inherited partition constraints (`conparentid = 0`), preserved partition keys in PK during `add_surrogate`, preserved quoted mixed-case PG types and `character(n)`/`time`/`numeric(p)` normalization, and fixed `singularize_ident` edge cases.
+- **Benchmark Harness & Docs Accuracy:** Added `WHERE toplevel` to `pg_stat_statements` server-time queries (eliminating 2× double-counting on `COPY (SELECT ...)`), corrected published benchmark accuracy caveats, and applied cast/accessibility polish across *The Elephant Dormitory*.
+
+### Changed
+- **Runtime Hot-Path Optimization:** Cached single-PK `pool.get()` templates via `WeakKeyDictionary` + `RustExpr.param_slot`, replaced `@asynccontextmanager` on `Pool.transaction`, `ReadPool.read_transaction`, and `Pool.pipeline` with slotted async context managers, skipped the redundant post-`pipeline(commit=True)` Tokio commit hop, and trimmed `BoundQuery` binding overhead.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
