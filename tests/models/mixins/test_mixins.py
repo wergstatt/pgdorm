@@ -103,7 +103,7 @@ def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:
     class ExtendedAudit(BaseAudit, abstract=True):
         updated_by: pg.Col[str | None] = pg.col(default=None)
 
-    class Note(ExtendedAudit, name="note"):
+    class Note(ExtendedAudit):
         note_id: pg.Col[int] = pg.pk(default=pg.identity())
         body: pg.Col[str] = pg.col()
 
@@ -129,14 +129,17 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     class SoftDeletable(pg.Table, abstract=True, default_filter=not_deleted):
         deleted_at: pg.Col[datetime | None] = pg.col(default=None)
 
-    class Workspace(SoftDeletable, name="rf_workspace", default_filter=[not_deleted]):
+    class RfWorkspace(SoftDeletable, default_filter=[not_deleted]):
         rf_workspace_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col(unique=True)
 
-    class Doc(SoftDeletable, name="rf_doc"):
+    class RfDoc(SoftDeletable):
         rf_doc_id: pg.Col[int] = pg.pk(default=pg.identity())
-        rf_workspace_id: pg.Col[int] = pg.fk(Workspace.rf_workspace_id)
+        rf_workspace_id: pg.Col[int] = pg.fk(RfWorkspace.rf_workspace_id)
         title: pg.Col[str] = pg.col()
+
+    Workspace = RfWorkspace
+    Doc = RfDoc
 
     await pg_db.create_all(Workspace, Doc)
     now_ts = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
@@ -255,8 +258,10 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     ]
 
     # MERGE scopes target matches by target default_filter
-    class WsPatch(pg.Table, name="rf_ws_patch", temp=True):
+    class RfWsPatch(pg.Table, temp=True):
         name: pg.Col[str] = pg.col()
+
+    WsPatch = RfWsPatch
 
     merged_count = await pg_db.execute(
         pg.merge(Workspace)
@@ -290,13 +295,13 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     bad_not_callable: Any = ["nope"]
     with pytest.raises(pg.SchemaLintError, match="callable"):
 
-        class BadFilterNotCallable(pg.Table, name="bad_rf_1", default_filter=bad_not_callable):
-            bad_rf_1_id: pg.Col[int] = pg.pk(default=pg.identity())
+        class BadFilterNotCallable(pg.Table, default_filter=bad_not_callable):
+            bad_filter_not_callable_id: pg.Col[int] = pg.pk(default=pg.identity())
 
     def _bad_return(_t: Any) -> Any:
         return "not-expr"
 
     with pytest.raises(pg.SchemaLintError, match=r"pg\.Expr"):
 
-        class BadFilterReturn(pg.Table, name="bad_rf_2", default_filter=_bad_return):
-            bad_rf_2_id: pg.Col[int] = pg.pk(default=pg.identity())
+        class BadFilterReturn(pg.Table, default_filter=_bad_return):
+            bad_filter_return_id: pg.Col[int] = pg.pk(default=pg.identity())

@@ -340,7 +340,7 @@ async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> N
     assert "(Delete)" in plan_del.format_structure()
 
     # SplitQuery with dedup=False and on a strict_pk=False table without PK
-    class NoPkNote(pg.Table, name="no_pk_note", strict_pk=False):
+    class NoPkNote(pg.Table, strict_pk=False):
         org_node_id: pg.Col[int] = pg.fk(OrgNode.org_node_id)
         body: pg.Col[str] = pg.col()
 

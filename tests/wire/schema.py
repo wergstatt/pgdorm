@@ -15,6 +15,6 @@ class Transfer(pg.Table):
     amount: Col[int] = pg.col()
 
 
-class StageTransfer(pg.Table, name="stage_transfer", temp=True, on_commit="delete_rows"):
+class StageTransfer(pg.Table, temp=True, on_commit="delete_rows"):
     code: Col[str] = pg.col()
     delta: Col[int] = pg.col()

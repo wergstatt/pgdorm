@@ -5,7 +5,7 @@
 
 `plan_migration()` · `sync_schema()` · `check_drift()` · `CONCURRENTLY` · `NOT VALID`
 
-▶ Run it yourself: [`examples/109_online_migrations.py`](../../examples/109_online_migrations.py)
+▶ Run it yourself: [`examples/111_online_migrations.py`](../../examples/111_online_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -23,7 +23,7 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 
 1. create the initial `dorm_badge` table and record migration `0001_init` in `_pgdorm`,
 2. prove idempotency (`replan.is_empty == True`) and zero catalog drift (`check_drift().in_sync == True`),
-3. evolve `DormBadgeV1` → `DormBadgeV2` using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT` — keeping every live row and every lobby request moving.
+3. evolve `V1.DormBadge` → `V2.DormBadge` using `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT … NOT VALID`, and `VALIDATE CONSTRAINT` — keeping every live row and every lobby request moving.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -34,32 +34,34 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 
 ![Blocking ACCESS EXCLUSIVE migration versus online-safe CONCURRENTLY index and NOT VALID then VALIDATE constraint steps](../assets/art/diagrams/online-migration.svg)
 
-Here is `DormBadgeV1` alongside `DormBadgeV2` (adding `rfid_tag` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
+Here is `V1.DormBadge` alongside `V2.DormBadge` (adding `rfid_tag` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
 
-<!-- dorm:code online_migrations#DormBadgeV1 -->
-```python title="examples/109_online_migrations.py · DormBadgeV1"
-class DormBadgeV1(pg.Table, name="dorm_badge"):
-    dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str] = pg.col(unique=True)
-    holder_name: pg.Col[str] = pg.col()
+<!-- dorm:code online_migrations#V1 -->
+```python title="examples/111_online_migrations.py · V1"
+class V1:
+    class DormBadge(pg.Table):
+        dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
+        code: pg.Col[str] = pg.col(unique=True)
+        holder_name: pg.Col[str] = pg.col()
 ```
 <!-- /dorm:code -->
 
-<!-- dorm:code online_migrations#DormBadgeV2 -->
-```python title="examples/109_online_migrations.py · DormBadgeV2"
-class DormBadgeV2(pg.Table, name="dorm_badge"):
-    dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str] = pg.col(unique=True)
-    holder_name: pg.Col[str] = pg.col()
-    rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
-    tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
+<!-- dorm:code online_migrations#V2 -->
+```python title="examples/111_online_migrations.py · V2"
+class V2:
+    class DormBadge(pg.Table):
+        dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
+        code: pg.Col[str] = pg.col(unique=True)
+        holder_name: pg.Col[str] = pg.col()
+        rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
+        tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
 
-    __constraints__ = (
-        pg.Check(
-            expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
-            name="badge_tusk_positive",
-        ),
-    )
+        __constraints__ = (
+            pg.Check(
+                expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
+                name="badge_tusk_positive",
+            ),
+        )
 ```
 <!-- /dorm:code -->
 
@@ -68,30 +70,30 @@ class DormBadgeV2(pg.Table, name="dorm_badge"):
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/109_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46"
+```python title="examples/111_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46"
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates `dorm_badge` and records the migration in `_pgdorm`.
-    rec1 = await pgm.sync_schema(pool, (DormBadgeV1,), name="init_badges", version="0001_init")
+    rec1 = await pgm.sync_schema(pool, (V1.DormBadge,), name="init_badges", version="0001_init")
     assert rec1 is not None
     print(f"applied {rec1.version}: status={rec1.migration_status_id.name}")
     # => applied 0001_init: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
-    replan = await pgm.plan_migration(pool, (DormBadgeV1,))
-    drift1 = await pgm.check_drift(pool, tables=(DormBadgeV1,))
+    replan = await pgm.plan_migration(pool, (V1.DormBadge,))
+    drift1 = await pgm.check_drift(pool, tables=(V1.DormBadge,))
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
     # => v1 idempotent=True in_sync=True
 
     # Seed live production data before evolving v1 -> v2.
     await pool.execute(
-        pg.insert(DormBadgeV1).values(DormBadgeV1(code="BADGE-01", holder_name="Jumbo Kalahari"))
+        pg.insert(V1.DormBadge).values(V1.DormBadge(code="BADGE-01", holder_name="Jumbo Kalahari"))
     )
 
     # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe PG 18 steps
     #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
     plan_v2 = await pgm.plan_migration(
         pool,
-        (DormBadgeV2,),
+        (V2.DormBadge,),
         name="add_rfid_and_tusk",
         version="0002_v2_online",
     )
@@ -107,21 +109,21 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
     rec2 = await pgm.sync_schema(
         pool,
-        (DormBadgeV2,),
+        (V2.DormBadge,),
         name="add_rfid_and_tusk",
         version="0002_v2_online",
     )
     assert rec2 is not None
-    drift2 = await pgm.check_drift(pool, tables=(DormBadgeV2,))
+    drift2 = await pgm.check_drift(pool, tables=(V2.DormBadge,))
     print(f"applied {rec2.version}: in_sync={drift2.in_sync}")
     # => applied 0002_v2_online: in_sync=True
 
     # Existing row survived the online migration intact and accepts the new columns.
     upgraded = await pool.one(
-        pg.update(DormBadgeV2)
+        pg.update(V2.DormBadge)
         .set(rfid_tag="RFID-JUMBO", tusk_span_cm=185)
-        .where(DormBadgeV2.code == "BADGE-01")
-        .returning(DormBadgeV2)
+        .where(V2.DormBadge.code == "BADGE-01")
+        .returning(V2.DormBadge)
     )
     print(
         f"live row preserved: {upgraded.holder_name} "
@@ -132,9 +134,9 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pgm.sync_schema(pool, (DormBadgeV1,), ...)` creates `dorm_badge` and tracks `0001_init` in pgdorm's internal migration ledger (`status=APPLIED`).
-- Immediately re-planning against `DormBadgeV1` returns `is_empty=True`, and `pgm.check_drift(...)` confirms `in_sync=True` — the golden rule of trustworthy schema diffing.
-- When planning `DormBadgeV1` → `DormBadgeV2`, `pgm.plan_migration(...)` automatically breaks the changes into PostgreSQL's zero-downtime choreography:
+- `pgm.sync_schema(pool, (V1.DormBadge,), ...)` creates `dorm_badge` and tracks `0001_init` in pgdorm's internal migration ledger (`status=APPLIED`).
+- Immediately re-planning against `V1.DormBadge` returns `is_empty=True`, and `pgm.check_drift(...)` confirms `in_sync=True` — the golden rule of trustworthy schema diffing.
+- When planning `V1.DormBadge` → `V2.DormBadge`, `pgm.plan_migration(...)` automatically breaks the changes into PostgreSQL's zero-downtime choreography:
   1. `ADD COLUMN` for nullable columns (instant metadata-only change),
   2. `CREATE UNIQUE INDEX CONCURRENTLY` (builds the index without blocking reads or writes),
   3. `ADD CONSTRAINT "badge_tusk_positive" CHECK (...) NOT VALID` (instant metadata lock; enforces for all *new* writes immediately),
@@ -312,33 +314,33 @@ ORDER BY "idx_cls"."relname" ASC;
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
-SELECT "migration_mode_id", "code"
-FROM "_pgdorm"."migration_mode"
-ORDER BY "migration_mode_id" ASC;
+SELECT "migration_mode_type_id", "code"
+FROM "_pgdorm"."migration_mode_type"
+ORDER BY "migration_mode_type_id" ASC;
 -- → 3 rows
-SELECT "migration_status_id", "code"
-FROM "_pgdorm"."migration_status"
-ORDER BY "migration_status_id" ASC;
+SELECT "migration_status_type_id", "code"
+FROM "_pgdorm"."migration_status_type"
+ORDER BY "migration_status_type_id" ASC;
 -- → 4 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC;
 -- → 7 rows
-SELECT "hazard_level_id", "code"
-FROM "_pgdorm"."hazard_level"
-ORDER BY "hazard_level_id" ASC;
+SELECT "hazard_level_type_id", "code"
+FROM "_pgdorm"."hazard_level_type"
+ORDER BY "hazard_level_type_id" ASC;
 -- → 4 rows
-SELECT "lock_mode_id", "code"
-FROM "_pgdorm"."lock_mode"
-ORDER BY "lock_mode_id" ASC;
+SELECT "lock_mode_type_id", "code"
+FROM "_pgdorm"."lock_mode_type"
+ORDER BY "lock_mode_type_id" ASC;
 -- → 5 rows
-SELECT "cli_command_id", "code"
-FROM "_pgdorm"."cli_command"
-ORDER BY "cli_command_id" ASC;
+SELECT "cli_command_type_id", "code"
+FROM "_pgdorm"."cli_command_type"
+ORDER BY "cli_command_type_id" ASC;
 -- → 9 rows
-SELECT "cli_outcome_id", "code"
-FROM "_pgdorm"."cli_outcome"
-ORDER BY "cli_outcome_id" ASC;
+SELECT "cli_outcome_type_id", "code"
+FROM "_pgdorm"."cli_outcome_type"
+ORDER BY "cli_outcome_type_id" ASC;
 -- → 5 rows
 
 -- ── round trip 11 ──

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Self
 
+from pgdorm.model._rules import validate_schema_set
 from pgdorm.model._table import Table, to_svg_erd
 from pgdorm.model._types import SchemaLintError, StiVariantInfo, TableIrSpec
 
@@ -56,16 +57,11 @@ class Registry:
 
     def freeze(self) -> FrozenRegistry:
         """Freeze all registered tables (and their STI/CTI roots) into an immutable schema IR."""
+        validate_schema_set(self._tables)
         by_key: dict[tuple[str | None, str], type[Table]] = {}
         ir_specs: list[TableIrSpec] = []
         for tbl in self._tables:
-            key = (tbl.__pg_schema__, tbl.__pg_table__)
-            if key in by_key:
-                raise SchemaLintError(
-                    f"Duplicate physical table {tbl.__pg_table__!r} (schema={tbl.__pg_schema__!r}) "
-                    f"in Registry: {by_key[key].__name__} and {tbl.__name__}"
-                )
-            by_key[key] = tbl
+            by_key[(tbl.__pg_schema__, tbl.__pg_table__)] = tbl
             for base in tbl.__mro__:
                 if issubclass(base, Table) and base is not Table and not base.__pg_abstract__:
                     base.__pg_frozen__ = True

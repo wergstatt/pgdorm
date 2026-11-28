@@ -12,7 +12,7 @@ import pgdorm.typing as pgt
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-class _Widget(pg.Table, name="typed_widget"):
+class TypedWidget(pg.Table):
     typed_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
     note: pg.Col[str | None] = pg.col(default=None)
@@ -28,29 +28,29 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(p_any, pgt.UntypedParamRef)
 
     pred = (
-        (_Widget.name == "a")
-        & (_Widget.name == p_name)
-        & (_Widget.name == p_any)
-        & (_Widget.note == _Widget.name)
-        & (_Widget.typed_widget_id.in_any([1, 2]))
-        & (_Widget.typed_widget_id.in_any(p_ids))
-        & (_Widget.typed_widget_id.in_any(p_any))
-        & (_Widget.price > Decimal("1.50"))
-        & (pg.tuple_(_Widget.name, _Widget.price) > ("a", Decimal("1.00")))
+        (TypedWidget.name == "a")
+        & (TypedWidget.name == p_name)
+        & (TypedWidget.name == p_any)
+        & (TypedWidget.note == TypedWidget.name)
+        & (TypedWidget.typed_widget_id.in_any([1, 2]))
+        & (TypedWidget.typed_widget_id.in_any(p_ids))
+        & (TypedWidget.typed_widget_id.in_any(p_any))
+        & (TypedWidget.price > Decimal("1.50"))
+        & (pg.tuple_(TypedWidget.name, TypedWidget.price) > ("a", Decimal("1.00")))
     )
     assert_type(pred, pg.Expr[bool])
 
-    total_expr = _Widget.price + Decimal("1.00")
+    total_expr = TypedWidget.price + Decimal("1.00")
     assert_type(total_expr, pg.Expr[Decimal])
-    qty_expr = _Widget.qty + 1
+    qty_expr = TypedWidget.qty + 1
     assert_type(qty_expr, pg.Expr[int])
     lit_expr = pg.lit(42)
     assert_type(lit_expr, pg.Expr[int])
     pid_expr = pg.func("pg_backend_pid", returns=int)
     assert_type(pid_expr, pg.Expr[int])
-    cast_expr = _Widget.qty.cast("text", returns=str)
+    cast_expr = TypedWidget.qty.cast("text", returns=str)
     assert_type(cast_expr, pg.Expr[str])
-    cast_expr2 = pg.cast(_Widget.qty, "text", returns=str)
+    cast_expr2 = pg.cast(TypedWidget.qty, "text", returns=str)
     assert_type(cast_expr2, pg.Expr[str])
     cast_expr3 = pg.cast(1, "text", returns=str)
     assert_type(cast_expr3, pg.Expr[str])
@@ -58,15 +58,15 @@ def test_typed_expr_positive_inference() -> None:
     assert_type(cast_expr4, pg.Expr[str])
     cref = pg.col_ref("name", returns=str)
     assert_type(cref, pg.Expr[str])
-    case_req = pg.case((_Widget.qty > 0, "ok"), else_="empty")
+    case_req = pg.case((TypedWidget.qty > 0, "ok"), else_="empty")
     assert_type(case_req, pg.Expr[str])
-    case_opt = pg.case((_Widget.qty > 0, "ok"))
+    case_opt = pg.case((TypedWidget.qty > 0, "ok"))
     assert_type(case_opt, pg.Expr[str | None])
 
     q_scalar = pg.select_expr(pid_expr)
     assert_type(q_scalar, pg.Select[tuple[int]])
-    q_agg = pg.select(_Widget).columns(
-        _Widget.name, pg.count(), pg.sum(_Widget.price), pg.min(_Widget.qty)
+    q_agg = pg.select(TypedWidget).columns(
+        TypedWidget.name, pg.count(), pg.sum(TypedWidget.price), pg.min(TypedWidget.qty)
     )
     assert_type(q_agg, pg.Select[tuple[str, int, Decimal | None, int | None]])
     assert pg.compile(q_agg).sql.startswith("SELECT")
@@ -82,22 +82,22 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
                 "from decimal import Decimal",
                 "import pgdorm as pg",
                 "",
-                "class Item(pg.Table, name='bad_item'):",
+                "class BadItem(pg.Table):",
                 "    bad_item_id: pg.Col[int] = pg.pk(default=pg.identity())",
                 "    name: pg.Col[str] = pg.col()",
                 "    price: pg.Col[Decimal] = pg.col()",
                 "",
                 "def bad() -> None:",
-                "    _ = pg.select(Item).where(Item.name == 5)",
-                "    _ = Item.bad_item_id > 'abc'",
-                "    _ = Item.bad_item_id.in_any(['bad'])",
-                "    _ = pg.select(Item).where(Item.name == pg.param('id', int))",
-                "    _ = pg.select(Item).where(pg.lit(42))",
-                "    _ = Item.price + 1",
-                "    _ = pg.tuple_(Item.name, Item.price) > (123, 'bad')",
+                "    _ = pg.select(BadItem).where(BadItem.name == 5)",
+                "    _ = BadItem.bad_item_id > 'abc'",
+                "    _ = BadItem.bad_item_id.in_any(['bad'])",
+                "    _ = pg.select(BadItem).where(BadItem.name == pg.param('id', int))",
+                "    _ = pg.select(BadItem).where(pg.lit(42))",
+                "    _ = BadItem.price + 1",
+                "    _ = pg.tuple_(BadItem.name, BadItem.price) > (123, 'bad')",
                 "    _ = pg.lit(1) & pg.lit(2)",
-                "    _ = Item.name.to(123)",
-                "    _ = Item.price.to(Item.name)",
+                "    _ = BadItem.name.to(123)",
+                "    _ = BadItem.price.to(BadItem.name)",
             ]
         ),
         encoding="utf-8",
@@ -144,78 +144,81 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
 
 
 def test_typed_col_to_assignments_for_dml_and_merge() -> None:
-    class _Other(pg.Table, name="typed_other"):
+    class TypedOther(pg.Table):
         typed_other_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col()
 
-    class _Stage(pg.Table, name="typed_widget_stage", temp=True):
+    class TypedWidgetStage(pg.Table, temp=True):
         name: pg.Col[str] = pg.col()
         price: pg.Col[Decimal] = pg.col()
         qty: pg.Col[int] = pg.col()
 
     upd = (
-        pg.update(_Widget)
+        pg.update(TypedWidget)
         .set(
-            _Widget.name.to("renamed"),
-            _Widget.qty.to(_Widget.qty + 1),
-            _Widget.note.to(pg.UNSET),
+            TypedWidget.name.to("renamed"),
+            TypedWidget.qty.to(TypedWidget.qty + 1),
+            TypedWidget.note.to(pg.UNSET),
         )
-        .where(_Widget.typed_widget_id == 1)
+        .where(TypedWidget.typed_widget_id == 1)
     )
     assert '"name" = $1,\n  "qty" = "qty" + $2' in pg.compile(upd).sql
 
     ins_one = (
-        pg.insert(_Widget)
-        .values(_Widget(name="a", price=Decimal("1.00"), qty=1))
+        pg.insert(TypedWidget)
+        .values(TypedWidget(name="a", price=Decimal("1.00"), qty=1))
         .on_conflict_do_update(
-            _Widget.name,
-            assignments=[_Widget.qty.to(_Widget.qty + 1), _Widget.note.to(pg.UNSET)],
+            TypedWidget.name,
+            assignments=[TypedWidget.qty.to(TypedWidget.qty + 1), TypedWidget.note.to(pg.UNSET)],
         )
     )
     assert "ON CONFLICT" in pg.compile(ins_one).sql
 
     ins_many = pg.insert_many(
-        _Widget, [_Widget(name="a", price=Decimal("1.00"), qty=1)]
+        TypedWidget, [TypedWidget(name="a", price=Decimal("1.00"), qty=1)]
     ).on_conflict_do_update(
-        _Widget.name,
-        assignments=[_Widget.price.to(pg.excluded(_Widget.price))],
+        TypedWidget.name,
+        assignments=[TypedWidget.price.to(pg.excluded(TypedWidget.price))],
     )
     assert "EXCLUDED" in pg.compile(ins_many).sql
 
     mrg = (
-        pg.merge(_Widget)
-        .using(_Stage)
-        .on((_Widget.name, _Stage.name))
-        .when_matched_update(_Widget.price.to(_Stage.price), _Widget.qty.to(_Stage.qty))
+        pg.merge(TypedWidget)
+        .using(TypedWidgetStage)
+        .on((TypedWidget.name, TypedWidgetStage.name))
+        .when_matched_update(
+            TypedWidget.price.to(TypedWidgetStage.price),
+            TypedWidget.qty.to(TypedWidgetStage.qty),
+        )
         .when_not_matched_insert(
-            _Widget.name.to(_Stage.name),
-            _Widget.price.to(_Stage.price),
-            _Widget.qty.to(_Stage.qty),
+            TypedWidget.name.to(TypedWidgetStage.name),
+            TypedWidget.price.to(TypedWidgetStage.price),
+            TypedWidget.qty.to(TypedWidgetStage.qty),
         )
     )
     assert "MERGE INTO" in pg.compile(mrg).sql
 
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.update(_Widget).set(_Other.name.to("wrong"))
+        pg.update(TypedWidget).set(TypedOther.name.to("wrong"))
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
-        pg.merge(_Widget).using(_Stage).on(_Widget.name).when_matched_update(
-            _Other.name.to(_Stage.name)
+        pg.merge(TypedWidget).using(TypedWidgetStage).on(TypedWidget.name).when_matched_update(
+            TypedOther.name.to(TypedWidgetStage.name)
         )
     with pytest.raises(pg.QueryBuildError, match="requires a source column"):
-        pg.merge(_Widget).using(_Stage).on(_Widget.name).when_matched_update(
-            _Widget.price.to(Decimal("1.00"))
+        pg.merge(TypedWidget).using(TypedWidgetStage).on(TypedWidget.name).when_matched_update(
+            TypedWidget.price.to(Decimal("1.00"))
         )
 
 
 def test_col_hash_and_expr_param_rhs() -> None:
-    col_set = {_Widget.name, _Widget.qty}
-    assert _Widget.name in col_set
-    assert hash(_Widget.qty) == object.__hash__(_Widget.qty)
+    col_set = {TypedWidget.name, TypedWidget.qty}
+    assert TypedWidget.name in col_set
+    assert hash(TypedWidget.qty) == object.__hash__(TypedWidget.qty)
 
     # Typed param on Expr RHS compiles cleanly
-    q = pg.select(_Widget).where((_Widget.qty + 1) == pg.param("target", int))
+    q = pg.select(TypedWidget).where((TypedWidget.qty + 1) == pg.param("target", int))
     assert "$2" in pg.compile(q).sql
 
     # Untyped param on untyped Expr RHS raises TypeError
     with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
-        _ = pg.func("abs", _Widget.qty) == pg.param("target")
+        _ = pg.func("abs", TypedWidget.qty) == pg.param("target")

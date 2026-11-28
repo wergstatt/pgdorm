@@ -183,17 +183,21 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
 
     # DB-enforced strict disjointness on discriminated CTI (ZERO triggers, verified via
     # unconstrained shadow pg.Table models bypassing Python's subtype guards):
-    class RawPowerLine(pg.Table, name="power_line", strict_pk=False):
-        edge_id: pg.Col[int] = pg.col()
-        edge_type_id: pg.Col[pg.Int4] = pg.col()
-        length_km: pg.Col[Decimal] = pg.col()
-        max_amps: pg.Col[int] = pg.col()
+    class _Raw:
+        class PowerLine(pg.Table, strict_pk=False):
+            edge_id: pg.Col[int] = pg.col()
+            edge_type_id: pg.Col[pg.Int4] = pg.col()
+            length_km: pg.Col[Decimal] = pg.col()
+            max_amps: pg.Col[int] = pg.col()
 
-    class RawEdge(pg.Table, name="edge", strict_pk=False):
-        edge_type_id: pg.Col[pg.Int4] = pg.col()
-        from_vertex_id: pg.Col[int] = pg.col()
-        to_vertex_id: pg.Col[int] = pg.col()
-        name: pg.Col[str] = pg.col()
+        class Edge(pg.Table, strict_pk=False):
+            edge_type_id: pg.Col[pg.Int4] = pg.col()
+            from_vertex_id: pg.Col[int] = pg.col()
+            to_vertex_id: pg.Col[int] = pg.col()
+            name: pg.Col[str] = pg.col()
+
+    RawPowerLine = _Raw.PowerLine
+    RawEdge = _Raw.Edge
 
     # 1. Cannot attach a `power_line` row to a `transformer` edge (composite FK rejects mismatch)
     with pytest.raises(pg.ForeignKeyViolationError) as fk_mismatch:

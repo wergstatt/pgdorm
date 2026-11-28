@@ -11,7 +11,7 @@ SCHEMA = "ex_multitenancy_rls"
 RLS_ROLE = "pgdorm_rls_user"
 
 
-class DeskNote(pg.Table, name="desk_note"):
+class DeskNote(pg.Table):
     desk_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     dorm_code: pg.Col[str] = pg.col()
     room_number: pg.Col[str] = pg.col()

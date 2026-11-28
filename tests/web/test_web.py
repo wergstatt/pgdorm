@@ -401,7 +401,7 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
     assert int_range_ta.validate_python(parsed) is parsed
 
     # 2. Single-column table Pydantic validation & serialization
-    class Solo(pg.Table, name="solo"):
+    class Solo(pg.Table):
         solo_id: pg.Col[int] = pg.pk()
 
     solo_ta = TypeAdapter(Solo)
@@ -415,12 +415,12 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
         CARD = 1
         WIRE = 2
 
-    class PayKindType(pg.TypeTable, name="pay_kind", enum=PayKind):
-        pay_kind_id: pg.Col[PayKind] = pg.pk()
+    class PayKindType(pg.TypeTable, enum=PayKind):
+        pay_kind_type_id: pg.Col[PayKind] = pg.pk()
 
-    class PayBase(pg.Table, name="pay_base"):
+    class PayBase(pg.Table):
         pay_base_id: pg.Col[int] = pg.pk(default=pg.identity())
-        pay_kind_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_id)
+        pay_kind_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_type_id)
         amount: pg.Col[Decimal] = pg.col()
         fee: pg.Col[Decimal] = pg.generated("amount * 0.02", mode="virtual")
 

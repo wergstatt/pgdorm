@@ -9,50 +9,52 @@ from schema import DATABASE_URL
 SCHEMA = "ex_online_migrations"
 
 
-class DormBadgeV1(pg.Table, name="dorm_badge"):
-    dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str] = pg.col(unique=True)
-    holder_name: pg.Col[str] = pg.col()
+class V1:
+    class DormBadge(pg.Table):
+        dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
+        code: pg.Col[str] = pg.col(unique=True)
+        holder_name: pg.Col[str] = pg.col()
 
 
-class DormBadgeV2(pg.Table, name="dorm_badge"):
-    dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-    code: pg.Col[str] = pg.col(unique=True)
-    holder_name: pg.Col[str] = pg.col()
-    rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
-    tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
+class V2:
+    class DormBadge(pg.Table):
+        dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
+        code: pg.Col[str] = pg.col(unique=True)
+        holder_name: pg.Col[str] = pg.col()
+        rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
+        tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
 
-    __constraints__ = (
-        pg.Check(
-            expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
-            name="badge_tusk_positive",
-        ),
-    )
+        __constraints__ = (
+            pg.Check(
+                expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
+                name="badge_tusk_positive",
+            ),
+        )
 
 
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates `dorm_badge` and records the migration in `_pgdorm`.
-    rec1 = await pgm.sync_schema(pool, (DormBadgeV1,), name="init_badges", version="0001_init")
+    rec1 = await pgm.sync_schema(pool, (V1.DormBadge,), name="init_badges", version="0001_init")
     assert rec1 is not None
     print(f"applied {rec1.version}: status={rec1.migration_status_id.name}")
     # => applied 0001_init: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
-    replan = await pgm.plan_migration(pool, (DormBadgeV1,))
-    drift1 = await pgm.check_drift(pool, tables=(DormBadgeV1,))
+    replan = await pgm.plan_migration(pool, (V1.DormBadge,))
+    drift1 = await pgm.check_drift(pool, tables=(V1.DormBadge,))
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
     # => v1 idempotent=True in_sync=True
 
     # Seed live production data before evolving v1 -> v2.
     await pool.execute(
-        pg.insert(DormBadgeV1).values(DormBadgeV1(code="BADGE-01", holder_name="Jumbo Kalahari"))
+        pg.insert(V1.DormBadge).values(V1.DormBadge(code="BADGE-01", holder_name="Jumbo Kalahari"))
     )
 
     # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe PG 18 steps
     #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
     plan_v2 = await pgm.plan_migration(
         pool,
-        (DormBadgeV2,),
+        (V2.DormBadge,),
         name="add_rfid_and_tusk",
         version="0002_v2_online",
     )
@@ -68,21 +70,21 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
     rec2 = await pgm.sync_schema(
         pool,
-        (DormBadgeV2,),
+        (V2.DormBadge,),
         name="add_rfid_and_tusk",
         version="0002_v2_online",
     )
     assert rec2 is not None
-    drift2 = await pgm.check_drift(pool, tables=(DormBadgeV2,))
+    drift2 = await pgm.check_drift(pool, tables=(V2.DormBadge,))
     print(f"applied {rec2.version}: in_sync={drift2.in_sync}")
     # => applied 0002_v2_online: in_sync=True
 
     # Existing row survived the online migration intact and accepts the new columns.
     upgraded = await pool.one(
-        pg.update(DormBadgeV2)
+        pg.update(V2.DormBadge)
         .set(rfid_tag="RFID-JUMBO", tusk_span_cm=185)
-        .where(DormBadgeV2.code == "BADGE-01")
-        .returning(DormBadgeV2)
+        .where(V2.DormBadge.code == "BADGE-01")
+        .returning(V2.DormBadge)
     )
     print(
         f"live row preserved: {upgraded.holder_name} "

@@ -139,9 +139,12 @@ async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
     assert fk_exc.value.constraint is not None
 
     # NotNullViolationError (23502) exposes table + column
-    class RawAccount(pg.Table, name="account", strict_pk=False):
-        code: pg.Col[str | None] = pg.col(default=None)
-        balance: pg.Col[int] = pg.col(default=0)
+    class _Raw:
+        class Account(pg.Table, strict_pk=False):
+            code: pg.Col[str | None] = pg.col(default=None)
+            balance: pg.Col[int] = pg.col(default=0)
+
+    RawAccount = _Raw.Account
 
     with pytest.raises(pg.NotNullViolationError) as nn_exc:
         await pg_db.execute(pg.insert(RawAccount).values(RawAccount(code=None, balance=0)))
@@ -404,11 +407,11 @@ async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
         async with ro.read_transaction() as _rtx:
             raise RuntimeError("boom-ro")
 
-    class _MissingTable(pg.Table, name="nonexistent_split_tbl"):
+    class NonexistentSplitTbl(pg.Table):
         nonexistent_split_tbl_id: pg.Col[int] = pg.pk(default=pg.identity())
 
     with pytest.raises(pg.PostgresError):
-        await ro.split_load(pg.select(_MissingTable), relations=())
+        await ro.split_load(pg.select(NonexistentSplitTbl), relations=())
 
 
 async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeouts(

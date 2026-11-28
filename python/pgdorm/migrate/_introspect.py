@@ -30,7 +30,7 @@ from pgdorm.migrate._models import (
     normalize_sql_expr,
     quote_ident,
 )
-from pgdorm.model import PgValue, StiVariantInfo, Table
+from pgdorm.model import PgValue, StiVariantInfo, Table, validate_schema_set
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
 
@@ -102,6 +102,7 @@ def _decode_confdeltype(
 
 def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot:
     """Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection."""
+    validate_schema_set(tables)
     table_snaps: dict[str, TableSnapshot] = {}
     for tbl in tables:
         if tbl.__pg_abstract__ or tbl.__pg_read_only__ or tbl.__pg_temp_mode__ is not None:

@@ -145,7 +145,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert (await pgm.check_drift(pg_db, tables=v2_tables)).in_sync
 
     statuses = await pg_db.all(
-        pg.select(OrderStatusTypeV2).order_by(OrderStatusTypeV2.order_status_id.asc())
+        pg.select(OrderStatusTypeV2).order_by(OrderStatusTypeV2.order_status_type_id.asc())
     )
     assert [s.code for s in statuses] == ["draft", "open", "shipped"]
 
@@ -207,7 +207,7 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
         .where((pgm.PgNamespace.nspname == pg_db.schema) & (pgm.PgClass.relkind == "r"))
         .order_by(pgm.PgClass.relname.asc())
     )
-    assert [r.relname for r in rel_rows] == ["account", "customer_order", "order_status"]
+    assert [r.relname for r in rel_rows] == ["account", "customer_order", "order_status_type"]
 
     # Query PG 18 `pg_constraint` (`contype = 'n'` NOT NULL) & `pg_index` directly!
     nn_rows = await ro.all(
@@ -245,13 +245,18 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
 async def test_pg18_online_not_null_and_separate_tx_boundary(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
-    class ProfileV1(pg.Table, name="profile"):
-        profile_id: pg.Col[int] = pg.pk(default=pg.identity())
-        bio: pg.Col[str | None] = pg.col(default=None)
+    class V1:
+        class Profile(pg.Table):
+            profile_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bio: pg.Col[str | None] = pg.col(default=None)
 
-    class ProfileV2(pg.Table, name="profile"):
-        profile_id: pg.Col[int] = pg.pk(default=pg.identity())
-        bio: pg.Col[str]
+    class V2:
+        class Profile(pg.Table):
+            profile_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bio: pg.Col[str]
+
+    ProfileV1 = V1.Profile
+    ProfileV2 = V2.Profile
 
     await pgm.sync_schema(pg_db, (ProfileV1,), version="0001")
     await pg_db.execute(pg.insert(ProfileV1).values(ProfileV1(bio="hello")))
@@ -295,7 +300,7 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
 async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
     pg_db: TestDB,
 ) -> None:
-    class Tag(pg.Table, name="tag"):
+    class Tag(pg.Table):
         tag_id: pg.Col[int] = pg.pk(default=pg.identity())
         slug: pg.Col[str]
         label: pg.Col[str | None] = pg.col(default=None)
@@ -325,10 +330,13 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
 
     await pg_db.execute(pg.delete(Tag).where(Tag.tag_id == 2))
 
-    class TagV2(pg.Table, name="tag"):
-        tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-        slug: pg.Col[str]
-        label: pg.Col[str]
+    class V2:
+        class Tag(pg.Table):
+            tag_id: pg.Col[int] = pg.pk(default=pg.identity())
+            slug: pg.Col[str]
+            label: pg.Col[str]
+
+    TagV2 = V2.Tag
 
     plan = await pgm.plan_migration(pg_db, (TagV2,), version="0002", name="recover")
     op_kinds = [op.op_kind for op in plan.ops]
@@ -350,31 +358,35 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
 async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     pg_db: TestDB,
 ) -> None:
-    class ItemV1(pg.Table, name="item"):
-        item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
-        price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
-        qty: pg.Col[pg.Int4]
-        rank: pg.Col[pg.Int4] = pg.col(default=0)
-        legacy: pg.Col[str | None] = pg.col(default=None)
+    class V1:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[pg.Int4] = pg.col(default=0)
+            legacy: pg.Col[str | None] = pg.col(default=None)
 
+    ItemV1 = V1.Item
     await pgm.sync_schema(pg_db, (ItemV1,), version="0001")
 
-    class ItemVolatile(pg.Table, name="item"):
-        item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
-        price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
-        qty: pg.Col[pg.Int4]
-        rank: pg.Col[pg.Int4] = pg.col(default=0)
-        legacy: pg.Col[str | None] = pg.col(default=None)
-        tok: pg.Col[UUID] = pg.col(default=pg.uuidv7())
-        stored_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
-            "price * qty", mode="stored"
-        )
-        virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
-            "price * qty", mode="virtual"
-        )
+    class VVol:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[pg.Int4] = pg.col(default=0)
+            legacy: pg.Col[str | None] = pg.col(default=None)
+            tok: pg.Col[UUID] = pg.col(default=pg.uuidv7())
+            stored_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
+                pg.generated("price * qty", mode="stored")
+            )
+            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
+                pg.generated("price * qty", mode="virtual")
+            )
 
+    ItemVolatile = VVol.Item
     p_vol = await pgm.plan_migration(pg_db, (ItemVolatile,))
     hazard_codes = {h.code for h in p_vol.hazards}
     assert "volatile_column_default_rewrite" in hazard_codes
@@ -382,32 +394,37 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     with pytest.raises(pgm.UnsafeMigrationError):
         await pgm.sync_schema(pg_db, (ItemVolatile,))
 
-    class ItemWidened(pg.Table, name="item"):
-        item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str]
-        price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
-        qty: pg.Col[pg.Int4]
-        rank: pg.Col[pg.Int4] = pg.col(default=0)
-        legacy: pg.Col[str | None] = pg.col(default=None)
-        virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
-            "price * qty", mode="virtual"
-        )
+    class VWide:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[str]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[pg.Int4] = pg.col(default=0)
+            legacy: pg.Col[str | None] = pg.col(default=None)
+            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
+                pg.generated("price * qty", mode="virtual")
+            )
 
+    ItemWidened = VWide.Item
     p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), version="0002", name="safe_widen")
     assert not p_wide.has_destructive
     assert not p_wide.has_breaking
     await pgm.sync_schema(pg_db, (ItemWidened,), version="0002", name="safe_widen")
     assert (await pgm.plan_migration(pg_db, (ItemWidened,))).ops == ()
 
-    class ItemDestructive(pg.Table, name="item"):
-        item_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str]
-        price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
-        qty: pg.Col[pg.Int4]
-        rank: pg.Col[int] = pg.col(default=0)
-        virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
-            "price * qty", mode="virtual"
-        )
+    class VDest:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[str]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[int] = pg.col(default=0)
+            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
+                pg.generated("price * qty", mode="virtual")
+            )
+
+    ItemDestructive = VDest.Item
 
     with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
         await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003")
@@ -430,27 +447,28 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
 
 
 async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
-    class ReservedOrder(pg.Table, name="order"):
-        order_id: pg.Col[int] = pg.pk(default=pg.identity())
-        from_src: pg.Col[str] = pg.col(default="web")
-        CamelCase: pg.Col[str | None] = pg.col(default=None)
+    class _ReservedScope:
+        class Order(pg.Table):
+            order_id: pg.Col[int] = pg.pk(default=pg.identity())
+            from_src: pg.Col[str] = pg.col(default="web")
+            CamelCase: pg.Col[str | None] = pg.col(default=None)
 
-    class Employee(pg.Table, name="employee"):
+    ReservedOrder = _ReservedScope.Order
+
+    class Employee(pg.Table):
         employee_id: pg.Col[int] = pg.pk(default=pg.identity())
         manager_id: pg.Col[int | None] = pg.col(default=None)
 
-    class VeryLongChildTable(
-        pg.Table,
-        name="very_long_enterprise_order_fulfillment_audit_record",
-    ):
+    class VeryLongEnterpriseOrderFulfillmentAuditRecord(pg.Table):
         very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk(
             default=pg.identity()
         )
         order_id: pg.Col[int] = pg.fk(ReservedOrder.order_id, on_delete="cascade")
 
+    VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
+
     class MetricEvent(
         pg.Table,
-        name="metric_event",
         partition_by=pg.PartitionBy(strategy="range", columns=("occurred_on",)),
     ):
         metric_event_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -588,13 +606,16 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
 ) -> None:
     await pgm.sync_schema(pg_db, (Account,), version="0001")
 
-    class AccountAdd(pg.Table, name="account"):
-        account_id: pg.Col[int] = pg.pk(default=pg.identity())
-        email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
-        full_name: pg.Col[str] = pg.col()
-        active: pg.Col[bool] = pg.col(default=True)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-        bio: pg.Col[str | None] = pg.col(default=None)
+    class _VAdd:
+        class Account(pg.Table):
+            account_id: pg.Col[int] = pg.pk(default=pg.identity())
+            email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
+            full_name: pg.Col[str] = pg.col()
+            active: pg.Col[bool] = pg.col(default=True)
+            created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+            bio: pg.Col[str | None] = pg.col(default=None)
+
+    AccountAdd = _VAdd.Account
 
     blocker_pool = await pg.Pool.connect(
         pg_info.dsn, max_size=2, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
@@ -663,13 +684,16 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
         )
     )
 
-    class AccountNext(pg.Table, name="account"):
-        account_id: pg.Col[int] = pg.pk(default=pg.identity())
-        email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
-        full_name: pg.Col[str] = pg.col()
-        active: pg.Col[bool] = pg.col(default=True)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-        extra: pg.Col[str | None] = pg.col(default=None)
+    class _VNext:
+        class Account(pg.Table):
+            account_id: pg.Col[int] = pg.pk(default=pg.identity())
+            email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col(unique=True)
+            full_name: pg.Col[str] = pg.col()
+            active: pg.Col[bool] = pg.col(default=True)
+            created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+            extra: pg.Col[str | None] = pg.col(default=None)
+
+    AccountNext = _VNext.Account
 
     with pytest.raises(pgm.MigrationLockError):
         await pgm.sync_schema(pg_db, (AccountNext,), version="0002_contend")
@@ -749,10 +773,13 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
     m0001 = ns["M0001_INIT"]
     assert isinstance(m0001, pgm.Migration)
 
-    class AccountRenamed(pg.Table, name="account"):
-        account_id: pg.Col[int] = pg.pk(default=pg.identity())
-        email: pg.Col[str] = pg.col(unique=True)
-        display_name: pg.Col[str] = pg.col()
+    class _VRenamed:
+        class Account(pg.Table):
+            account_id: pg.Col[int] = pg.pk(default=pg.identity())
+            email: pg.Col[str] = pg.col(unique=True)
+            display_name: pg.Col[str] = pg.col()
+
+    AccountRenamed = _VRenamed.Account
 
     async def _backfill_display(tx: pg.Transaction) -> None:
         await tx.execute(
@@ -883,21 +910,21 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
     await pgm.apply_ddl(pg_db, pgm.create_schema(ref_schema, if_not_exists=True))
     try:
 
-        class RefTenant(pg.Table, name="ref_tenant", schema=ref_schema):
+        class RefTenant(pg.Table, schema=ref_schema):
             ref_tenant_id: pg.Col[int] = pg.pk(default=pg.identity())
             slug: pg.Col[str] = pg.col(unique=True)
 
-        class TeamMember(pg.Table, name="team_member"):
+        class TeamMember(pg.Table):
             team_member_id: pg.Col[int] = pg.pk(default=pg.identity())
             ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="restrict")
             member_code: pg.Col[int] = pg.col()
             __constraints__ = (pg.Unique(ref_tenant_id, member_code, name="uq_member_tenant_code"),)
 
-        class FallbackOwner(pg.Table, name="fallback_owner"):
+        class FallbackOwner(pg.Table):
             fallback_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
-        class Ticket(pg.Table, name="ticket"):
+        class Ticket(pg.Table):
             ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
             ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="cascade")
             assignee_code: pg.Col[int | None] = pg.col(default=None)
@@ -949,23 +976,28 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
         EU = UUID("00000000-0000-0000-0000-000000000001")
         US = UUID("00000000-0000-0000-0000-000000000002")
 
-    class RegionType(pg.TypeTable, name="region_type", enum=RegionCode):
+    class RegionType(pg.TypeTable, enum=RegionCode):
         region_type_id: pg.Col[RegionCode] = pg.pk()
 
-    class ProductV1(pg.Table, name="product"):
-        product_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
-        price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
-            default=Decimal("0.00")
-        )
-        region_type_id: pg.Col[RegionCode] = pg.fk(RegionType.region_type_id, on_delete="restrict")
-        legacy_tag: pg.Col[str] = pg.col(default="old")
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-        __constraints__ = (
-            pg.Unique(sku, name="uq_product_sku"),
-            pg.Check(expr_sql="price >= 0", name="chk_product_price"),
-            pg.Index(legacy_tag, name="idx_product_legacy"),
-        )
+    class V1:
+        class Product(pg.Table):
+            product_id: pg.Col[int] = pg.pk(default=pg.identity())
+            sku: pg.Col[Annotated[str, pg.MaxLen(length=32)]] = pg.col()
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(
+                default=Decimal("0.00")
+            )
+            region_type_id: pg.Col[RegionCode] = pg.fk(
+                RegionType.region_type_id, on_delete="restrict"
+            )
+            legacy_tag: pg.Col[str] = pg.col(default="old")
+            created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+            __constraints__ = (
+                pg.Unique(sku, name="uq_product_sku"),
+                pg.Check(expr_sql="price >= 0", name="chk_product_price"),
+                pg.Index(legacy_tag, name="idx_product_legacy"),
+            )
+
+    ProductV1 = V1.Product
 
     # sync_type_table helper validation
     assert pgm.sync_type_table(RegionType).pk_pg_type == "uuid"
@@ -981,13 +1013,16 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     ]
 
     # V2: safe varchar widening, drop default/NOT NULL/unique/check/idx/FK
-    class ProductV2(pg.Table, name="product"):
-        product_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-        price: pg.Col[Decimal] = pg.col()
-        region_type_id: pg.Col[RegionCode] = pg.col()
-        legacy_tag: pg.Col[str | None] = pg.col()
-        created_at: pg.Col[datetime] = pg.col()
+    class V2:
+        class Product(pg.Table):
+            product_id: pg.Col[int] = pg.pk(default=pg.identity())
+            sku: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
+            price: pg.Col[Decimal] = pg.col()
+            region_type_id: pg.Col[RegionCode] = pg.col()
+            legacy_tag: pg.Col[str | None] = pg.col()
+            created_at: pg.Col[datetime] = pg.col()
+
+    ProductV2 = V2.Product
 
     live_v1 = await pgm.introspect_schema(pg_db, pg_db.schema, type_tables=(RegionType,))
     desired_v2 = pgm.snapshot_from_tables(RegionType, ProductV2, schema=pg_db.schema)
@@ -1016,9 +1051,12 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     )
 
     # Exercise typed op helpers, DropTable(cascade=True), offline DDL, and ident hazard
-    class ProductHelper(pg.Table, name="product"):
-        product_id: pg.Col[int] = pg.pk(default=pg.identity())
-        notes: pg.Col[str | None] = pg.col(default=None)
+    class VHelper:
+        class Product(pg.Table):
+            product_id: pg.Col[int] = pg.pk(default=pg.identity())
+            notes: pg.Col[str | None] = pg.col(default=None)
+
+    ProductHelper = VHelper.Product
 
     m_helpers = pgm.Migration(
         version="0003_helpers",
@@ -1232,14 +1270,16 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
     await pg_db.create_schema(other)
     try:
 
-        class Owner(pg.Table, name="mig_fk_owner"):
+        class MigFkOwner(pg.Table):
             mig_fk_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
 
-        class Pet(pg.Table, schema=other, name="mig_fk_pet"):
+        class MigFkPet(pg.Table, schema=other):
             mig_fk_pet_id: pg.Col[int] = pg.pk(default=pg.identity())
-            mig_fk_owner_id: pg.Col[int] = pg.fk(Owner.mig_fk_owner_id)
+            mig_fk_owner_id: pg.Col[int] = pg.fk(MigFkOwner.mig_fk_owner_id)
 
+        Owner = MigFkOwner
+        Pet = MigFkPet
         await pg_db.create_all(Owner, Pet)
         owner = await pg_db.one(pg.insert(Owner).values(Owner(label="o")).returning(Owner))
         pet = await pg_db.one(
@@ -1248,15 +1288,15 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
         assert pet.mig_fk_owner_id == owner.mig_fk_owner_id
 
         # O9: transactional create_all rolls back earlier tables if a later table fails DDL
-        class GoodRollbackTbl(pg.Table, name="mig_atomic_good"):
+        class MigAtomicGood(pg.Table):
             mig_atomic_good_id: pg.Col[int] = pg.pk(default=pg.identity())
 
-        class BadRollbackTbl(pg.Table, name="mig_atomic_bad"):
+        class MigAtomicBad(pg.Table):
             mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
             __constraints__ = (pg.Check(expr_sql="nonexistent_col > 0", name="chk_bad_col"),)
 
         with pytest.raises(pg.PostgresError):
-            await pg_db.create_all(GoodRollbackTbl, BadRollbackTbl)
+            await pg_db.create_all(MigAtomicGood, MigAtomicBad)
         live = await pgm.introspect_schema(pg_db, pg_db.schema)
         assert "mig_atomic_good" not in live.tables
     finally:
@@ -1270,62 +1310,72 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
         CIRCLE = 1
         SQUARE = 2
 
-    class ShapeKindType(pg.TypeTable, name="ev_shape_kind", enum=ShapeKind):
-        ev_shape_kind_id: pg.Col[ShapeKind] = pg.pk()
+    class EvShapeKindType(pg.TypeTable, enum=ShapeKind):
+        ev_shape_kind_type_id: pg.Col[ShapeKind] = pg.pk()
 
-    class FigV1(pg.Table, name="ev_fig"):
-        ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-        ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(ShapeKindType.ev_shape_kind_id)
-        net: pg.Col[int] = pg.col()
-        gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
-        __constraints__ = (pg.Check(expr_sql="net > 0", name="chk_ev_fig_net"),)
+    class V1:
+        class EvFig(pg.Table):
+            ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(
+                EvShapeKindType.ev_shape_kind_type_id
+            )
+            net: pg.Col[int] = pg.col()
+            gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
+            __constraints__ = (pg.Check(expr_sql="net > 0", name="chk_ev_fig_net"),)
 
-    class CircleV1(FigV1, variant=ShapeKind.CIRCLE):
-        radius: pg.Col[int] = pg.col()
+        class Circle(EvFig, variant=ShapeKind.CIRCLE):
+            radius: pg.Col[int] = pg.col()
 
-    class CountryV1(pg.Table, name="ev_country"):
-        ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
-        label: pg.Col[str] = pg.col()
+        class EvCountry(pg.Table):
+            ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
 
-    assert CircleV1 is not None
-    await pgm.sync_schema(pg_db, (ShapeKindType, FigV1, CountryV1), online=False)
+    assert V1.Circle is not None
+    await pgm.sync_schema(pg_db, (EvShapeKindType, V1.EvFig, V1.EvCountry), online=False)
 
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
-    class FigV2(pg.Table, name="ev_fig"):
-        ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
-        ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(ShapeKindType.ev_shape_kind_id)
-        net: pg.Col[int] = pg.col()
-        gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
-        __constraints__ = (pg.Check(expr_sql="net > 5", name="chk_ev_fig_net"),)
+    class V2:
+        class EvFig(pg.Table):
+            ev_fig_id: pg.Col[int] = pg.pk(default=pg.identity())
+            ev_shape_kind_id: pg.Col[ShapeKind] = pg.discriminator(
+                EvShapeKindType.ev_shape_kind_type_id
+            )
+            net: pg.Col[int] = pg.col()
+            gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
+            __constraints__ = (pg.Check(expr_sql="net > 5", name="chk_ev_fig_net"),)
 
-    class CircleV2(FigV2, variant=ShapeKind.CIRCLE):
-        radius: pg.Col[int] = pg.col()
+        class Circle(EvFig, variant=ShapeKind.CIRCLE):
+            radius: pg.Col[int] = pg.col()
 
-    class SquareV2(FigV2, variant=ShapeKind.SQUARE):
-        side: pg.Col[int] = pg.col()
+        class Square(EvFig, variant=ShapeKind.SQUARE):
+            side: pg.Col[int] = pg.col()
 
-    class CountryV2(pg.Table, name="ev_country"):
-        ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
-        label: pg.Col[str] = pg.col()
-        iso: pg.Col[str] = pg.col(unique=True)
+        class EvCountry(pg.Table):
+            ev_country_id: pg.Col[int] = pg.pk(default=pg.identity())
+            label: pg.Col[str] = pg.col()
+            iso: pg.Col[str] = pg.col(unique=True)
 
-    class CityV2(pg.Table, name="ev_city"):
+    class EvCity(pg.Table):
         ev_city_id: pg.Col[int] = pg.pk(default=pg.identity())
-        country_iso: pg.Col[str] = pg.fk(CountryV2.iso)
+        country_iso: pg.Col[str] = pg.fk(V2.EvCountry.iso)
 
-    assert CircleV2 is not None
+    assert V2.Circle is not None
     await pgm.sync_schema(
         pg_db,
-        (ShapeKindType, FigV2, CountryV2, CityV2),
+        (EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity),
         online=False,
         allow_breaking=True,
     )
 
     # Verify newly widened STI variant inserts cleanly and generated column computes `net * 3`!
-    sq = await pg_db.one(pg.insert(SquareV2).values(SquareV2(net=10, side=4)).returning(SquareV2))
+    sq = await pg_db.one(
+        pg.insert(V2.Square).values(V2.Square(net=10, side=4)).returning(V2.Square)
+    )
     assert sq.gross == 30 and sq.side == 4
 
     # Convergence invariant: planning again on live PG 18 yields ZERO ops (PG canonicalization)!
-    plan_after = await pgm.plan_migration(pg_db, (ShapeKindType, FigV2, CountryV2, CityV2))
+    plan_after = await pgm.plan_migration(pg_db, (EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity))
     assert plan_after.ops == (), plan_after.ops
-    assert (await pgm.check_drift(pg_db, tables=(ShapeKindType, FigV2, CountryV2, CityV2))).in_sync
+    assert (
+        await pgm.check_drift(pg_db, tables=(EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity))
+    ).in_sync

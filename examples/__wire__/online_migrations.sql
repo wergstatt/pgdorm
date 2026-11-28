@@ -168,33 +168,33 @@ SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
 -- [6] → 3 rows
-SELECT "migration_mode_id", "code"
-FROM "_pgdorm"."migration_mode"
-ORDER BY "migration_mode_id" ASC
+SELECT "migration_mode_type_id", "code"
+FROM "_pgdorm"."migration_mode_type"
+ORDER BY "migration_mode_type_id" ASC
 -- [7] → 4 rows
-SELECT "migration_status_id", "code"
-FROM "_pgdorm"."migration_status"
-ORDER BY "migration_status_id" ASC
+SELECT "migration_status_type_id", "code"
+FROM "_pgdorm"."migration_status_type"
+ORDER BY "migration_status_type_id" ASC
 -- [8] → 7 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC
 -- [9] → 4 rows
-SELECT "hazard_level_id", "code"
-FROM "_pgdorm"."hazard_level"
-ORDER BY "hazard_level_id" ASC
+SELECT "hazard_level_type_id", "code"
+FROM "_pgdorm"."hazard_level_type"
+ORDER BY "hazard_level_type_id" ASC
 -- [10] → 5 rows
-SELECT "lock_mode_id", "code"
-FROM "_pgdorm"."lock_mode"
-ORDER BY "lock_mode_id" ASC
+SELECT "lock_mode_type_id", "code"
+FROM "_pgdorm"."lock_mode_type"
+ORDER BY "lock_mode_type_id" ASC
 -- [11] → 9 rows
-SELECT "cli_command_id", "code"
-FROM "_pgdorm"."cli_command"
-ORDER BY "cli_command_id" ASC
+SELECT "cli_command_type_id", "code"
+FROM "_pgdorm"."cli_command_type"
+ORDER BY "cli_command_type_id" ASC
 -- [12] → 5 rows
-SELECT "cli_outcome_id", "code"
-FROM "_pgdorm"."cli_outcome"
-ORDER BY "cli_outcome_id" ASC
+SELECT "cli_outcome_type_id", "code"
+FROM "_pgdorm"."cli_outcome_type"
+ORDER BY "cli_outcome_type_id" ASC
 
 -- flush 11 · 1 RTT
 -- [1]
@@ -908,33 +908,33 @@ SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
 -- [6] → 3 rows
-SELECT "migration_mode_id", "code"
-FROM "_pgdorm"."migration_mode"
-ORDER BY "migration_mode_id" ASC
+SELECT "migration_mode_type_id", "code"
+FROM "_pgdorm"."migration_mode_type"
+ORDER BY "migration_mode_type_id" ASC
 -- [7] → 4 rows
-SELECT "migration_status_id", "code"
-FROM "_pgdorm"."migration_status"
-ORDER BY "migration_status_id" ASC
+SELECT "migration_status_type_id", "code"
+FROM "_pgdorm"."migration_status_type"
+ORDER BY "migration_status_type_id" ASC
 -- [8] → 7 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC
 -- [9] → 4 rows
-SELECT "hazard_level_id", "code"
-FROM "_pgdorm"."hazard_level"
-ORDER BY "hazard_level_id" ASC
+SELECT "hazard_level_type_id", "code"
+FROM "_pgdorm"."hazard_level_type"
+ORDER BY "hazard_level_type_id" ASC
 -- [10] → 5 rows
-SELECT "lock_mode_id", "code"
-FROM "_pgdorm"."lock_mode"
-ORDER BY "lock_mode_id" ASC
+SELECT "lock_mode_type_id", "code"
+FROM "_pgdorm"."lock_mode_type"
+ORDER BY "lock_mode_type_id" ASC
 -- [11] → 9 rows
-SELECT "cli_command_id", "code"
-FROM "_pgdorm"."cli_command"
-ORDER BY "cli_command_id" ASC
+SELECT "cli_command_type_id", "code"
+FROM "_pgdorm"."cli_command_type"
+ORDER BY "cli_command_type_id" ASC
 -- [12] → 5 rows
-SELECT "cli_outcome_id", "code"
-FROM "_pgdorm"."cli_outcome"
-ORDER BY "cli_outcome_id" ASC
+SELECT "cli_outcome_type_id", "code"
+FROM "_pgdorm"."cli_outcome_type"
+ORDER BY "cli_outcome_type_id" ASC
 
 -- flush 55 · 1 RTT
 -- [1]

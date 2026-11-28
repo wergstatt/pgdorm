@@ -19,10 +19,17 @@ def test_schema_hygiene_singular_names_and_own_pk_lint() -> None:
 
     assert WorkOrder.__pg_table__ == "work_order"
 
-    class CustomNamed(pg.Table, name="billing_item"):
-        billing_item_id: Col[int] = pg.pk(default=pg.identity())
+    # Explicit `name=` overrides are forbidden (strict 1-to-1 ClassName <-> snake_case)
+    with pytest.raises(pg.SchemaLintError, match="name="):
 
-    assert CustomNamed.__pg_table__ == "billing_item"
+        class CustomNamed(pg.Table, name="billing_item"):
+            billing_item_id: Col[int] = pg.pk(default=pg.identity())
+
+    # Non-TypeTable ending in `Type` is forbidden
+    with pytest.raises(pg.SchemaLintError, match="TypeTable"):
+
+        class DeviceType(pg.Table):
+            device_type_id: Col[int] = pg.pk(default=pg.identity())
 
     # Missing PK rejected
     with pytest.raises(pg.SchemaLintError, match="no_pk_id"):
@@ -50,12 +57,12 @@ def test_schema_hygiene_singular_names_and_own_pk_lint() -> None:
             event_id: Col[int] = pg.pk(default=pg.identity())
             logged_at: Col[datetime] = pg.pk()
 
-    # Explicit opt-out for brownfield/legacy schemas works cleanly
-    class LegacyJoin(pg.Table, name="legacy_joins", strict_pk=False):
+    # Explicit opt-out for composite PK schemas works cleanly
+    class LegacyJoins(pg.Table, strict_pk=False):
         left_id: Col[int] = pg.pk()
         right_id: Col[int] = pg.pk()
 
-    assert LegacyJoin.__pg_table__ == "legacy_joins"
+    assert LegacyJoins.__pg_table__ == "legacy_joins"
 
 
 async def test_postgres_container_ready(pg_db: TestDB, pg_info: PgContainerInfo) -> None:

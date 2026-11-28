@@ -80,39 +80,49 @@ def test_strict_type_table_and_non_string_discriminator_lint() -> None:
 
 
 async def test_type_table_pk_widths_and_code_formatting_options(pg_db: TestDB) -> None:
-    class DeliveryKind(IntEnum):
+    class DeliveryDefaultKind(IntEnum):
+        DROP_OFF = 1
+        HAND_OVER = 2
+
+    class DeliveryCompactKind(IntEnum):
+        DROP_OFF = 1
+        HAND_OVER = 2
+
+    class DeliveryBigKind(IntEnum):
         DROP_OFF = 1
         HAND_OVER = 2
 
     # Default: INTEGER (int4) PK + lowercase snake_case code (`hand_over`)
-    class DeliveryDefault(pg.TypeTable, enum=DeliveryKind):
-        delivery_default_id: Col[DeliveryKind] = pg.pk()
+    class DeliveryDefaultType(pg.TypeTable, enum=DeliveryDefaultKind):
+        delivery_default_type_id: Col[DeliveryDefaultKind] = pg.pk()
 
     # SMALLINT (int2) PK + kebab-case `code_fn` (`hand-over`)
-    class DeliveryCompact(
+    class DeliveryCompactType(
         pg.TypeTable,
-        enum=DeliveryKind,
+        enum=DeliveryCompactKind,
         code_fn=lambda m: m.name.lower().replace("_", "-"),
     ):
-        delivery_compact_id: Col[Annotated[DeliveryKind, pg.Int2]] = pg.pk()
+        delivery_compact_type_id: Col[Annotated[DeliveryCompactKind, pg.Int2]] = pg.pk()
 
     # BIGINT (int8) PK + explicit `codes=` override (partial override falls back to default)
-    class DeliveryBig(
+    class DeliveryBigType(
         pg.TypeTable,
-        enum=DeliveryKind,
-        codes={DeliveryKind.HAND_OVER: "in_person"},
+        enum=DeliveryBigKind,
+        codes={DeliveryBigKind.HAND_OVER: "in_person"},
     ):
-        delivery_big_id: Col[Annotated[DeliveryKind, pg.BigInt]] = pg.pk()
+        delivery_big_type_id: Col[Annotated[DeliveryBigKind, pg.BigInt]] = pg.pk()
 
     # UUID PK + preserved uppercase `code_fn` (`HAND_OVER`)
     class UuidKind(Enum):
         DROP_OFF = UUID("01960000-0000-7000-8000-000000000001")
         HAND_OVER = UUID("01960000-0000-7000-8000-000000000002")
 
-    class DeliveryUuid(pg.TypeTable, enum=UuidKind, code_fn=lambda m: m.name):
-        delivery_uuid_id: Col[UuidKind] = pg.pk()
+    class DeliveryUuidType(pg.TypeTable, enum=UuidKind, code_fn=lambda m: m.name):
+        delivery_uuid_type_id: Col[UuidKind] = pg.pk()
 
-    await pg_db.create_all(DeliveryDefault, DeliveryCompact, DeliveryBig, DeliveryUuid)
+    await pg_db.create_all(
+        DeliveryDefaultType, DeliveryCompactType, DeliveryBigType, DeliveryUuidType
+    )
 
     # Verify physical PostgreSQL PK data types via read-only pg_catalog ORM
     col_types = await pg_db.all(
@@ -133,44 +143,46 @@ async def test_type_table_pk_widths_and_code_formatting_options(pg_db: TestDB) -
         .order_by(pgm.PgClass.relname.asc())
     )
     assert col_types == [
-        ("delivery_big", "bigint"),
-        ("delivery_compact", "smallint"),
-        ("delivery_default", "integer"),
-        ("delivery_uuid", "uuid"),
+        ("delivery_big_type", "bigint"),
+        ("delivery_compact_type", "smallint"),
+        ("delivery_default_type", "integer"),
+        ("delivery_uuid_type", "uuid"),
     ]
 
     # Verify auto-seeded rows and typed enum hydration for all 4 strategies
     def_rows = await pg_db.all(
-        pg.select(DeliveryDefault).order_by(DeliveryDefault.delivery_default_id.asc())
+        pg.select(DeliveryDefaultType).order_by(DeliveryDefaultType.delivery_default_type_id.asc())
     )
-    assert [(r.delivery_default_id, r.code) for r in def_rows] == [
-        (DeliveryKind.DROP_OFF, "drop_off"),
-        (DeliveryKind.HAND_OVER, "hand_over"),
+    assert [(r.delivery_default_type_id, r.code) for r in def_rows] == [
+        (DeliveryDefaultKind.DROP_OFF, "drop_off"),
+        (DeliveryDefaultKind.HAND_OVER, "hand_over"),
     ]
-    assert def_rows[1].delivery_default_id is DeliveryKind.HAND_OVER
+    assert def_rows[1].delivery_default_type_id is DeliveryDefaultKind.HAND_OVER
 
     cmp_rows = await pg_db.all(
-        pg.select(DeliveryCompact).order_by(DeliveryCompact.delivery_compact_id.asc())
+        pg.select(DeliveryCompactType).order_by(DeliveryCompactType.delivery_compact_type_id.asc())
     )
-    assert [(r.delivery_compact_id, r.code) for r in cmp_rows] == [
-        (DeliveryKind.DROP_OFF, "drop-off"),
-        (DeliveryKind.HAND_OVER, "hand-over"),
+    assert [(r.delivery_compact_type_id, r.code) for r in cmp_rows] == [
+        (DeliveryCompactKind.DROP_OFF, "drop-off"),
+        (DeliveryCompactKind.HAND_OVER, "hand-over"),
     ]
 
-    big_rows = await pg_db.all(pg.select(DeliveryBig).order_by(DeliveryBig.delivery_big_id.asc()))
-    assert [(r.delivery_big_id, r.code) for r in big_rows] == [
-        (DeliveryKind.DROP_OFF, "drop_off"),
-        (DeliveryKind.HAND_OVER, "in_person"),
+    big_rows = await pg_db.all(
+        pg.select(DeliveryBigType).order_by(DeliveryBigType.delivery_big_type_id.asc())
+    )
+    assert [(r.delivery_big_type_id, r.code) for r in big_rows] == [
+        (DeliveryBigKind.DROP_OFF, "drop_off"),
+        (DeliveryBigKind.HAND_OVER, "in_person"),
     ]
 
     uuid_rows = await pg_db.all(
-        pg.select(DeliveryUuid).order_by(DeliveryUuid.delivery_uuid_id.asc())
+        pg.select(DeliveryUuidType).order_by(DeliveryUuidType.delivery_uuid_type_id.asc())
     )
-    assert [(r.delivery_uuid_id, r.code) for r in uuid_rows] == [
+    assert [(r.delivery_uuid_type_id, r.code) for r in uuid_rows] == [
         (UuidKind.DROP_OFF, "DROP_OFF"),
         (UuidKind.HAND_OVER, "HAND_OVER"),
     ]
-    assert uuid_rows[1].delivery_uuid_id is UuidKind.HAND_OVER
+    assert uuid_rows[1].delivery_uuid_type_id is UuidKind.HAND_OVER
 
 
 async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
@@ -231,11 +243,14 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     ]
 
     # Auto-generated PostgreSQL CHECK + FK constraints enforce strict variant invariants!
-    class RawPayment(pg.Table, name="payment", strict_pk=False):
-        payment_type_id: Col[pg.Int4] = pg.col()
-        amount: Col[Decimal] = pg.col()
-        card_last4: Col[str | None] = pg.col(default=None)
-        iban: Col[str | None] = pg.col(default=None)
+    class _Raw:
+        class Payment(pg.Table, strict_pk=False):
+            payment_type_id: Col[pg.Int4] = pg.col()
+            amount: Col[Decimal] = pg.col()
+            card_last4: Col[str | None] = pg.col(default=None)
+            iban: Col[str | None] = pg.col(default=None)
+
+    RawPayment = _Raw.Payment
 
     with pytest.raises(pg.CheckViolationError) as chk_card:
         await pg_db.execute(
