@@ -12,8 +12,12 @@ from pgdorm.migrate._catalog import (
 from pgdorm.migrate._cli import main as cli_main
 from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._ddl import compile_plan
-from pgdorm.migrate._diff import detect_drift, diff_snapshots
-from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
+from pgdorm.migrate._diff import detect_drift, detect_potential_renames, diff_snapshots
+from pgdorm.migrate._introspect import (
+    canonicalize_snapshot_with_pg,
+    introspect_schema,
+    snapshot_from_tables,
+)
 from pgdorm.migrate._ledger import (
     cli_audit_log,
     ensure_pgdorm_schema,
@@ -54,8 +58,11 @@ from pgdorm.migrate._models import (
 from pgdorm.migrate._ops import (
     AddCheck,
     AddColumn,
+    AddColumnIdentity,
     AddForeignKey,
+    AddTemporalConstraint,
     AddUnique,
+    AlterColumnExpression,
     AlterColumnType,
     AnalyzeTable,
     CreateIndex,
@@ -64,6 +71,7 @@ from pgdorm.migrate._ops import (
     CreateTable,
     DropColumn,
     DropColumnDefault,
+    DropColumnIdentity,
     DropConstraint,
     DropIndex,
     DropNotNull,
@@ -130,8 +138,11 @@ __all__ = [
     "PGDORM_SCHEMA",
     "AddCheck",
     "AddColumn",
+    "AddColumnIdentity",
     "AddForeignKey",
+    "AddTemporalConstraint",
     "AddUnique",
+    "AlterColumnExpression",
     "AlterColumnType",
     "AnalyzeTable",
     "CheckSnapshot",
@@ -152,6 +163,7 @@ __all__ = [
     "DriftReport",
     "DropColumn",
     "DropColumnDefault",
+    "DropColumnIdentity",
     "DropConstraint",
     "DropIndex",
     "DropNotNull",
@@ -212,6 +224,7 @@ __all__ = [
     "analyze_table",
     "apply_ddl",
     "baseline_schema",
+    "canonicalize_snapshot_with_pg",
     "check_drift",
     "cli_audit_log",
     "cli_main",
@@ -220,6 +233,7 @@ __all__ = [
     "create_policy",
     "create_schema",
     "detect_drift",
+    "detect_potential_renames",
     "diff_snapshots",
     "drop_column",
     "drop_not_null",

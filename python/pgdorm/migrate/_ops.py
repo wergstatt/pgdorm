@@ -10,6 +10,7 @@ from pgdorm.migrate._models import (
     FkSnapshot,
     IndexSnapshot,
     TableSnapshot,
+    TemporalSnapshot,
     UniqueSnapshot,
     clamp_pg_ident,
     normalize_pg_type,
@@ -71,6 +72,37 @@ class AlterColumnType:
     old_type: str | None = None
     new_type: str
     using_sql: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AlterColumnExpression:
+    op_kind: ClassVar[str] = "alter_column_expression"
+    table: str
+    column: str
+    old_expr: str | None = None
+    new_expr: str
+    stored: bool = False
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AddColumnIdentity:
+    op_kind: ClassVar[str] = "add_column_identity"
+    table: str
+    column: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropColumnIdentity:
+    op_kind: ClassVar[str] = "drop_column_identity"
+    table: str
+    column: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AddTemporalConstraint:
+    op_kind: ClassVar[str] = "add_temporal_constraint"
+    table: str
+    temporal: TemporalSnapshot
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -229,6 +261,10 @@ type MigrationOp = (
     | DropColumn
     | RenameColumn
     | AlterColumnType
+    | AlterColumnExpression
+    | AddColumnIdentity
+    | DropColumnIdentity
+    | AddTemporalConstraint
     | SetColumnDefault
     | DropColumnDefault
     | SetNotNull
@@ -266,6 +302,10 @@ def op_target_table(op: MigrationOp) -> str | None:
             | DropColumn(table=t)
             | RenameColumn(table=t)
             | AlterColumnType(table=t)
+            | AlterColumnExpression(table=t)
+            | AddColumnIdentity(table=t)
+            | DropColumnIdentity(table=t)
+            | AddTemporalConstraint(table=t)
             | SetColumnDefault(table=t)
             | DropColumnDefault(table=t)
             | SetNotNull(table=t)

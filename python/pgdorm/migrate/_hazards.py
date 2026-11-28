@@ -11,8 +11,11 @@ from pgdorm.migrate._models import (
 from pgdorm.migrate._ops import (
     AddCheck,
     AddColumn,
+    AddColumnIdentity,
     AddForeignKey,
+    AddTemporalConstraint,
     AddUnique,
+    AlterColumnExpression,
     AlterColumnType,
     AnalyzeTable,
     CreateIndex,
@@ -21,6 +24,7 @@ from pgdorm.migrate._ops import (
     CreateTable,
     DropColumn,
     DropColumnDefault,
+    DropColumnIdentity,
     DropConstraint,
     DropIndex,
     DropNotNull,
@@ -265,8 +269,29 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
         case CreatePolicy():
             return _ident_len_hazards(op.name, op.table)
 
+        case AlterColumnExpression():
+            if not op.stored:
+                return ()
+            return (
+                MigrationHazard(
+                    level=HazardLevel.BREAKING,
+                    code="stored_generated_column_rewrite",
+                    table=op.table,
+                    message=(
+                        f"Changing STORED generated expression on {op.table}.{op.column} "
+                        "rewrites the table under ACCESS EXCLUSIVE lock."
+                    ),
+                    suggestion="Use PG 18 VIRTUAL generated columns or pass allow_breaking=True.",
+                ),
+            )
+
+        case AddTemporalConstraint():
+            return _ident_len_hazards(op.temporal.name, op.table)
+
         case (
             CreateSchema()
+            | AddColumnIdentity()
+            | DropColumnIdentity()
             | SetColumnDefault()
             | DropColumnDefault()
             | DropNotNull()

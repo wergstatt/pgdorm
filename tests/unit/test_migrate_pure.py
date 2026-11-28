@@ -281,9 +281,6 @@ def _diff_tables(
     )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F5: changed CHECK expression with stable name is ignored by differ"
-)
 def test_changed_check_expression_with_stable_name_is_migrated() -> None:
     class WidgetV1(pg.Table, name="unit_widget"):
         unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -296,15 +293,15 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
         __constraints__ = (pg.Check(expr_sql="qty > 10", name="chk_unit_widget_qty"),)
 
     ops = _diff_tables((WidgetV1,), (WidgetV2,))
-    assert any(isinstance(op, pg.AddCheck) for op in ops), ops
-    assert any(
-        isinstance(op, pg.DropConstraint) and op.name == "chk_unit_widget_qty" for op in ops
-    ), ops
+    drop_idx = next(
+        i
+        for i, op in enumerate(ops)
+        if isinstance(op, pg.DropConstraint) and op.name == "chk_unit_widget_qty"
+    )
+    add_idx = next(i for i, op in enumerate(ops) if isinstance(op, pg.AddCheck))
+    assert drop_idx < add_idx, ops
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F5: adding an STI variant does not widen auto-named CHECK constraints"
-)
 def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     class Shape(IntEnum):
         CIRCLE = 1
@@ -336,13 +333,11 @@ def test_adding_an_sti_variant_widens_the_generated_variant_check() -> None:
     added_checks = {op.check.name for op in ops if isinstance(op, pg.AddCheck)}
     assert {
         "chk_unit_figure_unit_shape_id_variants",
-        "chk_unit_figure_circlev2",
+        "chk_unit_figure_circle",
+        "chk_unit_figure_square",
     } <= added_checks, ops
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F6: changed generated column expression is invisible to differ"
-)
 def test_changed_generated_column_expression_is_detected() -> None:
     class TotalsV1(pg.Table, name="unit_totals"):
         unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -354,12 +349,24 @@ def test_changed_generated_column_expression_is_detected() -> None:
         net: pg.Col[int] = pg.col()
         gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
 
-    assert _diff_tables((TotalsV1,), (TotalsV2,)) != ()
+    ops = _diff_tables((TotalsV1,), (TotalsV2,))
+    assert any(
+        isinstance(op, pg.AlterColumnExpression) and op.column == "gross" and op.stored
+        for op in ops
+    ), ops
+
+    # Virtual <-> Stored flip falls back to DropColumn + AddColumn in dependency order
+    class TotalsV3(pg.Table, name="unit_totals"):
+        unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
+        net: pg.Col[int] = pg.col()
+        gross: pg.Col[int] = pg.generated("net * 3", mode="virtual")
+
+    flip_ops = _diff_tables((TotalsV2,), (TotalsV3,))
+    drop_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pg.DropColumn))
+    add_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pg.AddColumn))
+    assert drop_i < add_i
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F7: CreateTable runs before AlterTable adds referenced column/UNIQUE"
-)
 def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() -> None:
     class CountryV1(pg.Table, name="unit_country"):
         unit_country_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -392,3 +399,184 @@ def test_new_table_fk_is_created_after_the_referenced_column_and_unique_exist() 
     else:
         fk_at = create_city_at
     assert fk_at > add_unique_at, [type(op).__name__ for op in ops]
+
+
+def test_identity_temporal_check_sig_and_rename_hints() -> None:
+    s1 = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "t": pg.TableSnapshot(
+                name="t",
+                columns=(
+                    pg.ColumnSnapshot(
+                        name="t_id", pg_type="bigint", primary_key=True, identity=True
+                    ),
+                    pg.ColumnSnapshot(name="seq", pg_type="bigint", identity=False),
+                    pg.ColumnSnapshot(name="old_title", pg_type="text", nullable=False),
+                    pg.ColumnSnapshot(name="during", pg_type="tstzrange", nullable=False),
+                ),
+                checks=(
+                    pg.CheckSnapshot(name="chk_old_sig", expr_sql="seq > 0", validated=False),
+                    pg.CheckSnapshot(name="chk_drop_me", expr_sql="seq < 100", validated=True),
+                ),
+                temporal_constraints=(
+                    pg.TemporalSnapshot(
+                        name="t_old_uq",
+                        columns=("seq",),
+                        range_column="during",
+                        is_primary_key=False,
+                    ),
+                ),
+            )
+        },
+    )
+    s2 = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "t": pg.TableSnapshot(
+                name="t",
+                columns=(
+                    pg.ColumnSnapshot(
+                        name="t_id", pg_type="bigint", primary_key=True, identity=False
+                    ),
+                    pg.ColumnSnapshot(name="seq", pg_type="bigint", identity=True),
+                    pg.ColumnSnapshot(name="new_title", pg_type="text", nullable=False),
+                    pg.ColumnSnapshot(name="during", pg_type="tstzrange", nullable=False),
+                ),
+                checks=(
+                    pg.CheckSnapshot(name="chk_renamed_sig", expr_sql="seq > 0", validated=True),
+                    pg.CheckSnapshot(name="chk_brand_new", expr_sql="seq < 50", validated=True),
+                ),
+                temporal_constraints=(
+                    pg.TemporalSnapshot(
+                        name="t_new_uq",
+                        columns=("t_id",),
+                        range_column="during",
+                        is_primary_key=False,
+                    ),
+                ),
+            )
+        },
+    )
+    ops = pg.diff_snapshots(s1, s2)
+    kinds = {op.op_kind for op in ops}
+    assert {
+        "add_column_identity",
+        "drop_column_identity",
+        "add_temporal_constraint",
+        "drop_constraint",
+        "validate_constraint",
+        "add_check",
+    } <= kinds
+    assert pg.detect_potential_renames(s1, s2) == (("t", "old_title", "new_title"),)
+
+    # Compile & render coverage for all 4 new ops (including virtual vs stored expression hazards)
+    extra_ops: tuple[pg.MigrationOp, ...] = (
+        pg.AlterColumnExpression(table="t", column="g", new_expr="a * 2", stored=False),
+        pg.AlterColumnExpression(table="t", column="gs", new_expr="a * 3", stored=True),
+        pg.AddColumnIdentity(table="t", column="seq"),
+        pg.DropColumnIdentity(table="t", column="t_id"),
+        pg.AddTemporalConstraint(
+            table="t",
+            temporal=pg.TemporalSnapshot(
+                name="t_new_uq", columns=("t_id",), range_column="during", is_primary_key=False
+            ),
+        ),
+    )
+    plan = pg.compile_plan(extra_ops, version="0099", name="extra", schema="public")
+    assert any(h.code == "stored_generated_column_rewrite" for h in plan.hazards)
+    rendered = pg.render_python_migration(plan)
+    assert "AlterColumnExpression" in rendered and "AddTemporalConstraint" in rendered
+
+    # Self-referential FK + cyclic deferred FKs combined with existing-table AddColumn,
+    # renamed validated check, partition_by change, and ambiguous rename detection.
+    s_cur = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "base": pg.TableSnapshot(
+                name="base",
+                columns=(
+                    pg.ColumnSnapshot(name="base_id", pg_type="bigint", primary_key=True),
+                    pg.ColumnSnapshot(name="x", pg_type="text", nullable=False),
+                    pg.ColumnSnapshot(name="y", pg_type="text", nullable=False),
+                ),
+                checks=(
+                    pg.CheckSnapshot(name="chk_old_val", expr_sql="base_id > 0", validated=True),
+                ),
+            ),
+            "ev": pg.TableSnapshot(
+                name="ev",
+                columns=(pg.ColumnSnapshot(name="ev_id", pg_type="bigint", primary_key=True),),
+            ),
+        },
+    )
+    s_des = pg.SchemaSnapshot(
+        schema="public",
+        tables={
+            "base": pg.TableSnapshot(
+                name="base",
+                columns=(
+                    pg.ColumnSnapshot(name="base_id", pg_type="bigint", primary_key=True),
+                    pg.ColumnSnapshot(name="code", pg_type="text", nullable=False),
+                    pg.ColumnSnapshot(name="a", pg_type="text", nullable=False),
+                    pg.ColumnSnapshot(name="b", pg_type="text", nullable=False),
+                ),
+                checks=(
+                    pg.CheckSnapshot(name="chk_new_val", expr_sql="base_id > 0", validated=True),
+                ),
+            ),
+            "ev": pg.TableSnapshot(
+                name="ev",
+                columns=(pg.ColumnSnapshot(name="ev_id", pg_type="bigint", primary_key=True),),
+                partition_by=pg.PartitionSnapshot(strategy="range", columns=("ev_id",)),
+            ),
+            "node": pg.TableSnapshot(
+                name="node",
+                columns=(
+                    pg.ColumnSnapshot(name="node_id", pg_type="bigint", primary_key=True),
+                    pg.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+                    pg.ColumnSnapshot(name="other_id", pg_type="bigint", nullable=True),
+                ),
+                foreign_keys=(
+                    pg.FkSnapshot(
+                        name="fk_node_self",
+                        columns=("parent_id",),
+                        ref_table="node",
+                        ref_columns=("node_id",),
+                    ),
+                    pg.FkSnapshot(
+                        name="fk_node_other",
+                        columns=("other_id",),
+                        ref_table="other",
+                        ref_columns=("other_id",),
+                    ),
+                ),
+            ),
+            "other": pg.TableSnapshot(
+                name="other",
+                columns=(
+                    pg.ColumnSnapshot(name="other_id", pg_type="bigint", primary_key=True),
+                    pg.ColumnSnapshot(name="node_id", pg_type="bigint", nullable=True),
+                ),
+                foreign_keys=(
+                    pg.FkSnapshot(
+                        name="fk_other_node",
+                        columns=("node_id",),
+                        ref_table="node",
+                        ref_columns=("node_id",),
+                    ),
+                ),
+            ),
+        },
+    )
+    ops_mix = pg.diff_snapshots(s_cur, s_des)
+    drop_ev = next(
+        i for i, op in enumerate(ops_mix) if isinstance(op, pg.DropTable) and op.table == "ev"
+    )
+    create_ev = next(
+        i
+        for i, op in enumerate(ops_mix)
+        if isinstance(op, pg.CreateTable) and op.table.name == "ev"
+    )
+    assert drop_ev < create_ev
+    assert pg.detect_potential_renames(s_cur, s_des) == ()
