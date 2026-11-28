@@ -1,7 +1,9 @@
 import inspect
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from types import TracebackType
 from typing import Literal, Protocol, Self, cast
+from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import (
     ArrowStream,
@@ -58,6 +60,64 @@ class ArrowStreamExportable(Protocol):
 
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
+
+
+_GET_TEMPLATE_CACHE: WeakKeyDictionary[
+    type[Table], tuple[ColBase, dict[str | None, RustCompiledQuery]]
+] = WeakKeyDictionary()
+
+
+def _get_template_for[T: Table](
+    table: type[T], search_path: str | None
+) -> tuple[ColBase, RustCompiledQuery]:
+    entry = _GET_TEMPLATE_CACHE.get(table)
+    if entry is None:
+        pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
+        if len(pk_cols) != 1:
+            raise QueryBuildError(
+                f"{table.__name__} has {len(pk_cols)} primary key columns; "
+                "get() requires a single-column primary key"
+            )
+        entry = (pk_cols[0], {})
+        _GET_TEMPLATE_CACHE[table] = entry
+    pk_col, by_schema = entry
+    tmpl = by_schema.get(search_path)
+    if tmpl is None:
+        stmt = build_select(table).where(
+            Expr(
+                RustExpr.binary(
+                    pk_col._rust_col(), "=", RustExpr.param_slot("pk", pk_col.rust_pg_type)
+                )
+            )
+        )
+        tmpl = compile_statement(stmt, search_path=search_path)
+        by_schema[search_path] = tmpl
+    return pk_col, tmpl
+
+
+class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
+    """Slotted async context manager avoiding `@asynccontextmanager` generator overhead."""
+
+    __slots__ = ("_commit", "_owner_tx", "_pipe")
+
+    def __init__(self, pipe: Pipeline, *, owner_tx: Transaction | None = None) -> None:
+        self._pipe = pipe
+        self._owner_tx = owner_tx
+        self._commit = pipe._commit
+
+    async def __aenter__(self) -> Pipeline:
+        return self._pipe
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if exc_type is None:
+            await self._pipe._finish()
+            if self._commit and self._owner_tx is not None:
+                self._owner_tx._committed = True
 
 
 def _pick_one[R](rows: Sequence[R]) -> R:
@@ -137,11 +197,16 @@ class _ReadExecutor:
     ) -> ArrowStream:
         return await self._rust.copy_to_arrow(copy_sql, col_specs, batch_size=batch_size)
 
-    async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
-        compiled = self._compile(stmt)
-        rows = await self._run_read_compiled(compiled, hydrate_cls=hydration_target(stmt))
+    async def _fetch_compiled[RetT](
+        self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
+    ) -> list[RetT]:
+        rows = await self._run_read_compiled(compiled, hydrate_cls=hydrate_cls)
         # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         return cast(list[RetT], rows)
+
+    async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]:
+        compiled = self._compile(stmt)
+        return await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
 
     async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT:
         return _pick_one(await self.all(stmt))
@@ -154,13 +219,10 @@ class _ReadExecutor:
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
         """Fetch a single row by its single-column primary key in 1 RTT (ER3)."""
-        pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
-        if len(pk_cols) != 1:
-            raise QueryBuildError(
-                f"{table.__name__} has {len(pk_cols)} primary key columns; "
-                "get() requires a single-column primary key"
-            )
-        return await self.one_or_none(build_select(table).where(pk_cols[0]._eq_raw(pk_value)))
+        pk_col, tmpl = _get_template_for(table, self._search_path)
+        compiled = tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
+        rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
+        return rows[0] if rows else None
 
     def _stream_compiled[RetT](
         self,
@@ -209,11 +271,15 @@ class _WriteExecutor(_ReadExecutor):
 
     __slots__ = ()
 
+    async def _run_read_compiled(
+        self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
+    ) -> Sequence[object]:
+        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
+        return rows
+
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]:
         compiled = self._compile(stmt)
-        rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydration_target(stmt))
-        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
-        return cast(list[RetT], rows)
+        return await self._fetch_compiled(compiled, hydrate_cls=hydration_target(stmt))
 
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
         return _pick_one(await self.all(stmt))
@@ -330,7 +396,7 @@ class ReadTransaction(_ReadExecutor):
 class Transaction(_WriteExecutor, ReadTransaction):
     """Read-write transaction with DML, staging, savepoints, on_commit hooks, and pipelines."""
 
-    __slots__ = ("_on_commit_callbacks",)
+    __slots__ = ("_committed", "_on_commit_callbacks")
 
     def __init__(
         self,
@@ -340,6 +406,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         pool_mode: PoolMode = "direct",
     ) -> None:
         super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
+        self._committed = False
         self._on_commit_callbacks: list[Callable[[], object]] = []
 
     def on_commit(self, callback: Callable[[], object]) -> None:
@@ -380,16 +447,16 @@ class Transaction(_WriteExecutor, ReadTransaction):
         )
         await self._rust.execute_pipeline(queries, commit=False)
 
-    @asynccontextmanager
-    async def pipeline(self, *, commit: bool = False) -> AsyncGenerator[Pipeline]:
-        pipe = Pipeline(
-            self._rust,
-            search_path=self._search_path,
-            pool_mode=self._pool_mode,
-            commit=commit,
+    def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]:
+        return _PipelineContext(
+            Pipeline(
+                self._rust,
+                search_path=self._search_path,
+                pool_mode=self._pool_mode,
+                commit=commit,
+            ),
+            owner_tx=self,
         )
-        yield pipe
-        await pipe._finish()
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncGenerator[str]:
