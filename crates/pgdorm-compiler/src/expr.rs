@@ -189,10 +189,9 @@ impl SqlWriter {
                 filter,
                 over,
             } => {
-                debug_assert!(
-                    validate_func_name(name).is_ok(),
-                    "invalid func name: {name}"
-                );
+                if let Err(err) = validate_func_name(name) {
+                    panic!("invalid func name {name:?}: {err}");
+                }
                 self.sql.push_str(name);
                 self.with_parens(true, |w| {
                     if *distinct {
@@ -271,5 +270,24 @@ impl SqlWriter {
             self.sql.push(' ');
             self.write_frame_bound(frame.start);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "invalid func name")]
+    fn write_expr_rejects_invalid_func_name_at_runtime() {
+        let mut w = SqlWriter::new(None);
+        let bad = Expr::Func {
+            name: "bad; DROP TABLE users".into(),
+            args: vec![],
+            distinct: false,
+            filter: None,
+            over: None,
+        };
+        w.write_expr(&bad, 0, false);
     }
 }
