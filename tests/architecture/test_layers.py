@@ -50,13 +50,12 @@ _SVG_CSS = """\
       .edge-trans {
         fill: none; stroke: #cbd5e1; stroke-width: 0.9; stroke-dasharray: 3 3; opacity: 0.7;
       }
-      .legend-lbl { font: 400 10px -apple-system, BlinkMacSystemFont, sans-serif; fill: #64748b; }
+      .legend-bar { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1; }
+      .legend-lbl { font: 400 10.5px -apple-system, BlinkMacSystemFont, sans-serif; fill: #475569; }
       .tcard { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1; }
       .tcard-hdr { fill: #334155; }
       .tcard-title { font: 600 11.5px ui-monospace, Menlo, monospace; fill: #f8fafc; }
-      .tcard-sub { font: 400 9.5px ui-monospace, Menlo, monospace; fill: #cbd5e1; }
-      .tfile { font: 400 10.5px ui-monospace, Menlo, monospace; fill: #1e293b; }
-      .tbadge { font: 700 8.5px -apple-system, BlinkMacSystemFont, sans-serif; }"""
+      .tcard-sub { font: 400 9.5px ui-monospace, Menlo, monospace; fill: #cbd5e1; }"""
 
 
 def _module_name(path: Path, root: Path, prefix: str) -> str:
@@ -432,32 +431,19 @@ def _card_height_for_depth(depth: int) -> int:
     return 26 + 16 + depth * mod_h + max(0, depth - 1) * mod_gap_y + 16
 
 
-def _render_imports_svg(
-    pkg_dag: dict[str, list[str]],
-    tests_internal: dict[str, list[str]],
-) -> str:
+def _render_imports_svg(pkg_dag: dict[str, list[str]]) -> str:
     pad = 24
-    groups: dict[str, list[str]] = {}
-    for mod in sorted(tests_internal):
-        groups.setdefault(_package_of(mod), []).append(mod)
-    group_keys = sorted(groups)
-
-    # Wide 3-column test grid (344px cards) so long scope/file labels never overflow.
-    card_w, cols_per_row, card_gap_x, card_gap_y = 344, 3, 18, 16
-    grid_w = cols_per_row * card_w + (cols_per_row - 1) * card_gap_x
-    pw = grid_w + 32
+    pw = 1100
     total_w = pw + pad * 2
-    card_heights = [32 + len(groups[g]) * 22 + 10 for g in group_keys]
-    row_hs = [
-        max(card_heights[i : i + cols_per_row]) for i in range(0, len(group_keys), cols_per_row)
-    ]
+    sub_gap = 18
+    sub_x0 = pad + 16
 
     # Panel 1 geometry: Top-level Package Spine + 3 Core ORM Subpackage Cards.
     core_dags = {s: _subpackage_internal_dag(pkg_dag, s) for s in CORE_SUBPACKAGES}
     core_max_depth = max(len(_compute_dag_layers(d)) for d in core_dags.values())
     core_card_h = _card_height_for_depth(core_max_depth)
     p1_spine_h = 166
-    p1_h = 32 + p1_spine_h + core_card_h + 26
+    p1_h = 32 + p1_spine_h + core_card_h + 20
 
     # Panel 2 geometry: pgdorm.migrate/ Internal Spine + 5 Nested Subpackage Cards (3 + 2 rows).
     mig_dags = {n: _subpackage_internal_dag(pkg_dag, f"migrate.{n}") for n in MIGRATE_LAYERS}
@@ -468,14 +454,17 @@ def _render_imports_svg(
     p2_spine_h = 152
     p2_h = 32 + p2_spine_h + mig_r1_h + 16 + mig_r2_h + 20
 
-    # Panel 3 geometry: tests/ strict directory tree.
-    p3_h = 44 + sum(row_hs) + max(0, len(row_hs) - 1) * card_gap_y + 20
-    total_h = pad + p1_h + 22 + p2_h + 22 + p3_h + pad
+    # Unified self-contained legend bar below Panel 2.
+    leg_h = 34
+    y1 = pad
+    y2 = y1 + p1_h + 22
+    y_leg = y2 + p2_h + 16
+    total_h = y_leg + leg_h + pad
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {total_w} {total_h}" '
         f'width="{total_w}" height="{total_h}" role="img" '
-        'aria-label="pgdorm Import Architecture">',
+        'aria-label="pgdorm Module Import Architecture">',
         "  <defs>",
         '    <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" '
         'markerWidth="5.5" markerHeight="5.5" orient="auto">',
@@ -497,7 +486,6 @@ def _render_imports_svg(
     ]
 
     # Panel 1: python/pgdorm Core Layered Architecture
-    y1 = pad
     p1_hdr = _rounded_top_path(pad, y1, pw, 32, 10)
     pkg_edges = _package_edges(pkg_dag)
     non_facade_edges = sum(len(v) for k, v in pkg_edges.items() if k != "pgdorm")
@@ -528,9 +516,7 @@ def _render_imports_svg(
         rust_nodes=frozenset({"_pgdorm"}),
     )
 
-    sub_gap = 18
     sub_card_w = (pw - 32 - sub_gap * (len(CORE_SUBPACKAGES) - 1)) // len(CORE_SUBPACKAGES)
-    sub_x0 = pad + 16
     sub_y0 = y1 + 32 + p1_spine_h
     for si, subpkg in enumerate(CORE_SUBPACKAGES):
         _draw_dag_card(
@@ -543,23 +529,7 @@ def _render_imports_svg(
             card_h=core_card_h,
         )
 
-    # Compact legend at bottom-right of Panel 1
-    leg_y = y1 + p1_h - 11
-    lines.extend(
-        [
-            f'  <line class="edge-local" x1="{pad + pw - 295}" y1="{leg_y}" '
-            f'x2="{pad + pw - 270}" y2="{leg_y}"/>',
-            f'  <text class="legend-lbl" x="{pad + pw - 264}" y="{leg_y}" '
-            'dominant-baseline="central">direct (Hasse) edge</text>',
-            f'  <line class="edge-trans" x1="{pad + pw - 155}" y1="{leg_y}" '
-            f'x2="{pad + pw - 130}" y2="{leg_y}"/>',
-            f'  <text class="legend-lbl" x="{pad + pw - 124}" y="{leg_y}" '
-            'dominant-baseline="central">transitive shortcut</text>',
-        ]
-    )
-
     # Panel 2: pgdorm.migrate/ Nested Layered Subsystems
-    y2 = y1 + p1_h + 22
     p2_hdr = _rounded_top_path(pad, y2, pw, 32, 10)
     mig_spine_edges = _nested_layer_edges(pkg_dag, "migrate", MIGRATE_LAYERS)
     mig_layer_edges = sum(len(v) for k, v in mig_spine_edges.items() if k != "migrate")
@@ -619,98 +589,106 @@ def _render_imports_svg(
             card_h=mig_r2_h,
         )
 
-    # Panel 3: tests/ strict directory tree
-    y3 = y2 + p2_h + 22
-    p3_hdr = _rounded_top_path(pad, y3, pw, 32, 10)
-    p3_sub = f"{len(group_keys)} scopes · {len(tests_internal)} modules · 0 cross-branch edges"
-    lines.extend(
-        [
-            f'  <rect class="panel" x="{pad}" y="{y3}" width="{pw}" height="{p3_h}" rx="10"/>',
-            f'  <path class="panel-hdr" d="{p3_hdr}"/>',
-            f'  <text class="panel-title" x="{pad + 14}" y="{y3 + 17}" '
-            'dominant-baseline="central">'
-            "tests/ — Strict Import Tree (public API + local/ancestor only)</text>",
-            f'  <text class="panel-sub" x="{pad + pw - 14}" y="{y3 + 17}" text-anchor="end" '
-            f'dominant-baseline="central">{p3_sub}</text>',
-        ]
+    # Unified legend bar
+    lines.append(
+        f'  <rect class="legend-bar" x="{pad}" y="{y_leg}" width="{pw}" height="{leg_h}" rx="8"/>'
     )
-
-    gx0 = pad + (pw - grid_w) // 2
-    cur_y = y3 + 44
-    for row_idx, rh in enumerate(row_hs):
-        start = row_idx * cols_per_row
-        for col_idx, gkey in enumerate(group_keys[start : start + cols_per_row]):
-            cx = gx0 + col_idx * (card_w + card_gap_x)
-            ch = card_heights[start + col_idx]
-            title = gkey.removeprefix("tests.") if gkey != "tests" else "tests (root)"
-            card_hdr = _rounded_top_path(cx, cur_y, card_w, 26, 7)
-            lines.extend(
-                [
-                    f'  <rect class="tcard" x="{cx}" y="{cur_y}" '
-                    f'width="{card_w}" height="{ch}" rx="7"/>',
-                    f'  <path class="tcard-hdr" d="{card_hdr}"/>',
-                    f'  <text class="tcard-title" x="{cx + 10}" y="{cur_y + 14}" '
-                    f'dominant-baseline="central">{escape(title)}</text>',
-                ]
+    leg_items: tuple[tuple[str, str, str, str], ...] = (
+        ("node", "dag-rust", "", "Rust FFI"),
+        ("node", "dag-pure", "", "Pure (0 DB)"),
+        ("node", "dag-node", "", "Subpackage"),
+        ("node", "dag-facade", "", "Public facade"),
+        ("edge", "edge-local", "url(#arr)", "direct (Hasse)"),
+        ("edge", "edge-trans", "url(#arr-t)", "transitive shortcut"),
+        ("edge", "edge-facade", "url(#arr-f)", "facade fan-out"),
+    )
+    item_gap = 24
+    item_ws = [
+        (14 if kind == "node" else 24) + 7 + int(len(lbl) * 6.0) for kind, _, _, lbl in leg_items
+    ]
+    total_leg_w = sum(item_ws) + item_gap * (len(leg_items) - 1)
+    lx = pad + (pw - total_leg_w) // 2
+    ly = y_leg + leg_h // 2
+    for (kind, cls_name, marker, lbl), iw in zip(leg_items, item_ws, strict=True):
+        if kind == "node":
+            lines.append(
+                f'  <rect class="{cls_name}" x="{lx}" y="{ly - 5}" width="14" height="10" rx="3"/>'
             )
-            for fi, mod in enumerate(groups[gkey]):
-                fy = cur_y + 32 + fi * 22 + 9
-                fname = mod.rsplit(".", 1)[-1]
-                deps = [d.rsplit(".", 1)[-1] for d in tests_internal[mod]]
-                label = f"{fname} → {', '.join(deps)}" if deps else fname
-                if fname == "schema":
-                    bg, fg, tag = "#fef3c7", "#b45309", "SCH"
-                elif fname == "typecheck":
-                    bg, fg, tag = "#e0e7ff", "#4338ca", "TYP"
-                elif fname.startswith("test_"):
-                    bg, fg, tag = "#dcfce7", "#15803d", "TST"
-                else:
-                    bg, fg, tag = "#f1f5f9", "#475569", "CFG"
-                lines.extend(
-                    [
-                        f'  <rect x="{cx + 8}" y="{fy - 7}" width="26" height="14" '
-                        f'rx="3" fill="{bg}"/>',
-                        f'  <text class="tbadge" x="{cx + 21}" y="{fy}" text-anchor="middle" '
-                        f'dominant-baseline="central" fill="{fg}">{tag}</text>',
-                        f'  <text class="tfile" x="{cx + 40}" y="{fy}" '
-                        f'dominant-baseline="central">{escape(label)}</text>',
-                    ]
-                )
-        cur_y += rh + card_gap_y
+            tx = lx + 21
+        else:
+            lines.append(
+                f'  <path class="{cls_name}" d="M {lx} {ly} L {lx + 24} {ly}" '
+                f'marker-end="{marker}"/>'
+            )
+            tx = lx + 31
+        lines.append(
+            f'  <text class="legend-lbl" x="{tx}" y="{ly}" '
+            f'dominant-baseline="central">{escape(lbl)}</text>'
+        )
+        lx += iw + item_gap
 
     lines.append("</svg>\n")
     return "\n".join(lines)
 
 
-def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
+def _render_tests_readme(
+    tests_internal: dict[str, list[str]],
+    tests_pgdorm_refs: dict[str, list[str]],
+) -> str:
     tiers = (
-        ("`tests/unit/`", "unit", "Fast pure-Python unit tests (0 Docker, 100% pure-layer gate)"),
         (
-            "`tests/integration/`",
+            "unit",
+            "tests/unit/",
+            "unit",
+            "Fast pure-Python unit tests (0 Docker, 100% pure-layer gate)",
+        ),
+        (
+            "integration",
+            "tests/integration/",
             "integration",
             "Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas)",
         ),
         (
-            "`tests/docs/`",
+            "docs",
+            "tests/docs/",
             "docs",
             "Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks",
         ),
         (
-            "`tests/typing/`",
+            "typing",
+            "tests/typing/",
             "typing",
             "Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`)",
         ),
         (
-            "`tests/architecture/`",
+            "architecture",
+            "tests/architecture/",
             "architecture",
             "AST layering, zero-raw-SQL, zero-mocking, and immutable dataclass invariants",
         ),
         (
-            "`tests/test_support/`",
+            "test_support",
+            "tests/test_support/",
             "—",
-            "Shared Elephant Dormitory re-exports, seed factories, markers & 3-tier DB fixtures",
+            "Root `conftest.py`, shared Elephant Dormitory re-exports, "
+            "seed factories & 3-tier DB fixtures",
         ),
     )
+
+    # Group modules by directory so `test_support/__init__.py` stays in `test_support/`.
+    by_dir: dict[Path, list[tuple[str, str]]] = {}
+    for p in sorted(TESTS_ROOT.rglob("*.py")):
+        rel_dir = p.parent.relative_to(TESTS_ROOT)
+        mod = _module_name(p, TESTS_ROOT, "tests")
+        by_dir.setdefault(rel_dir, []).append((p.stem, mod))
+
+    tier_scopes: dict[str, list[Path]] = {key: [] for key, _, _, _ in tiers}
+    for rel_dir in sorted(by_dir):
+        if rel_dir == Path(".") or rel_dir.parts[0] == "test_support":
+            tier_scopes["test_support"].append(rel_dir)
+        else:
+            tier_scopes[rel_dir.parts[0]].append(rel_dir)
+
     lines = [
         "# `pgdorm` Test Suite & Import Architecture",
         "",
@@ -745,16 +723,64 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "",
         "## Test Pyramid",
         "",
-        "| Tier | Marker | Scope |",
-        "| :--- | :--- | :--- |",
+        "| Tier | Marker | Scopes | Modules | Purpose |",
+        "| :--- | :--- | :---: | :---: | :--- |",
     ]
-    for path_col, marker, desc in tiers:
-        lines.append(f"| {path_col} | `{marker}` | {desc} |")
+    for tier_key, path_label, marker, desc in tiers:
+        scopes = tier_scopes[tier_key]
+        mod_count = sum(len(by_dir[s]) for s in scopes)
+        link = f"[`{path_label}`](./{tier_key}/)"
+        lines.append(f"| {link} | `{marker}` | {len(scopes)} | {mod_count} | {desc} |")
+
+    lines.extend(["", "## Test Suite Inventory", ""])
+    for tier_key, path_label, _, _ in tiers:
+        scopes = tier_scopes[tier_key]
+        mod_count = sum(len(by_dir[s]) for s in scopes)
+        scope_word = "scope" if len(scopes) == 1 else "scopes"
+        mod_word = "module" if mod_count == 1 else "modules"
+        lines.extend(
+            [
+                "<details>",
+                f"<summary><strong><code>{path_label}</code></strong> — "
+                f"{len(scopes)} {scope_word} · {mod_count} {mod_word}</summary>",
+                "",
+                "| Scope | Modules | Test Helpers Used | Public `pgdorm` Facades |",
+                "| :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for rel_dir in scopes:
+            entries = by_dir[rel_dir]
+            if rel_dir == Path("."):
+                scope_cell = "[`tests/` (root)](./)"
+                scope_pkg = "tests"
+            else:
+                posix = rel_dir.as_posix()
+                short = posix.removeprefix(f"{tier_key}/") if posix != tier_key else path_label
+                if not short.endswith("/"):
+                    short += "/"
+                scope_cell = f"[`{short}`](./{posix}/)"
+                scope_pkg = "tests." + ".".join(rel_dir.parts)
+
+            mod_cell = ", ".join(f"`{stem}`" for stem, _ in entries)
+            helper_deps: set[str] = set()
+            facade_refs: set[str] = set()
+            for _, mod in entries:
+                for dep in tests_internal.get(mod, ()):
+                    if dep.startswith(f"{scope_pkg}."):
+                        helper_deps.add(dep.removeprefix(f"{scope_pkg}."))
+                    else:
+                        helper_deps.add(dep.removeprefix("tests."))
+                facade_refs.update(tests_pgdorm_refs.get(mod, ()))
+            helpers_cell = ", ".join(f"`{d}`" for d in sorted(helper_deps)) if helper_deps else "—"
+            facades_cell = ", ".join(f"`{f}`" for f in sorted(facade_refs)) if facade_refs else "—"
+            lines.append(f"| {scope_cell} | {mod_cell} | {helpers_cell} | {facades_cell} |")
+        lines.extend(["", "</details>", ""])
+
     lines.extend(
         [
-            "",
             f"> Verified automatically by `pytest --check-readmes` ({len(tests_internal)} test "
-            "modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.",
+            f"modules across {len(by_dir)} scopes checked; 0 cross-branch edges). "
+            "Regenerate with `uv run --no-sync pytest --update-readmes`.",
             "",
         ]
     )
@@ -1154,9 +1180,9 @@ def test_zero_raw_sql_api_and_internal_discipline() -> None:
 
 def test_architecture_readme_and_svg_up_to_date(request: pytest.FixtureRequest) -> None:
     pkg_dag = _collect_pkg_dag()
-    tests_internal, _ = _collect_tests_graph()
-    svg = _render_imports_svg(pkg_dag, tests_internal)
-    readme = _render_tests_readme(tests_internal)
+    tests_internal, tests_pgdorm_refs = _collect_tests_graph()
+    svg = _render_imports_svg(pkg_dag)
+    readme = _render_tests_readme(tests_internal, tests_pgdorm_refs)
     write_or_check_readme(
         TESTS_ROOT / "README.md",
         readme,
