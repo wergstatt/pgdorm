@@ -34,7 +34,7 @@ def _generate_ephemeral_pki(cert_dir: Path) -> dict[str, Path]:
         "distinguished_name=dn\n"
         "[dn]\n"
         "[v3_server]\n"
-        "subjectAltName=DNS:localhost,IP:127.0.0.1\n"
+        "subjectAltName=DNS:localhost,DNS:docker,IP:127.0.0.1\n"
         "extendedKeyUsage=serverAuth\n"
         "[v3_client]\n"
         "extendedKeyUsage=clientAuth\n",
@@ -243,8 +243,9 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
 
         host = container.get_container_host_ip()
         port = int(container.get_exposed_port(5432))
+        verify_host = "localhost" if host in ("localhost", "127.0.0.1") else host
         base = f"postgresql://postgres:tls_init_pw@{host}:{port}/pgdorm_tls"
-        localhost_base = f"postgresql://postgres:tls_init_pw@localhost:{port}/pgdorm_tls"
+        localhost_base = f"postgresql://postgres:tls_init_pw@{verify_host}:{port}/pgdorm_tls"
 
         # 1. Default sslmode=prefer auto-upgrades to TLS + SCRAM-SHA-256-PLUS
         async with await pg.Pool.connect(base, max_size=2) as pool:
