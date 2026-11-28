@@ -4,6 +4,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import assert_type
 
+import pytest
+
 import pgdorm as pg
 import pgdorm.typing as pgt
 
@@ -94,6 +96,8 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
                 "    _ = Item.price + 1",
                 "    _ = pg.tuple_(Item.name, Item.price) > (123, 'bad')",
                 "    _ = pg.lit(1) & pg.lit(2)",
+                "    _ = Item.name.to(123)",
+                "    _ = Item.price.to(Item.name)",
             ]
         ),
         encoding="utf-8",
@@ -113,7 +117,7 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
         check=False,
     )
     assert ty_proc.returncode != 0, ty_proc.stdout + ty_proc.stderr
-    assert "Found 8 diagnostics" in (ty_proc.stdout + ty_proc.stderr), (
+    assert "Found 10 diagnostics" in (ty_proc.stdout + ty_proc.stderr), (
         ty_proc.stdout + ty_proc.stderr
     )
 
@@ -133,7 +137,71 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
     )
     mypy_out = mypy_proc.stdout + mypy_proc.stderr
     assert mypy_proc.returncode != 0, mypy_out
-    for line_no in range(10, 18):
+    for line_no in range(10, 20):
         assert f":{line_no}: error:" in mypy_out, (
             f"Expected mypy error on line {line_no}:\n{mypy_out}"
+        )
+
+
+def test_typed_col_to_assignments_for_dml_and_merge() -> None:
+    class _Other(pg.Table, name="typed_other"):
+        typed_other_id: pg.Col[int] = pg.pk(default=pg.identity())
+        name: pg.Col[str] = pg.col()
+
+    class _Stage(pg.Table, name="typed_widget_stage", temp=True):
+        name: pg.Col[str] = pg.col()
+        price: pg.Col[Decimal] = pg.col()
+        qty: pg.Col[int] = pg.col()
+
+    upd = (
+        pg.update(_Widget)
+        .set(
+            _Widget.name.to("renamed"),
+            _Widget.qty.to(_Widget.qty + 1),
+            _Widget.note.to(pg.UNSET),
+        )
+        .where(_Widget.typed_widget_id == 1)
+    )
+    assert '"name" = $1,\n  "qty" = "qty" + $2' in pg.compile(upd).sql
+
+    ins_one = (
+        pg.insert(_Widget)
+        .values(_Widget(name="a", price=Decimal("1.00"), qty=1))
+        .on_conflict_do_update(
+            _Widget.name,
+            assignments=[_Widget.qty.to(_Widget.qty + 1), _Widget.note.to(pg.UNSET)],
+        )
+    )
+    assert "ON CONFLICT" in pg.compile(ins_one).sql
+
+    ins_many = pg.insert_many(
+        _Widget, [_Widget(name="a", price=Decimal("1.00"), qty=1)]
+    ).on_conflict_do_update(
+        _Widget.name,
+        assignments=[_Widget.price.to(pg.excluded(_Widget.price))],
+    )
+    assert "EXCLUDED" in pg.compile(ins_many).sql
+
+    mrg = (
+        pg.merge(_Widget)
+        .using(_Stage)
+        .on((_Widget.name, _Stage.name))
+        .when_matched_update(_Widget.price.to(_Stage.price), _Widget.qty.to(_Stage.qty))
+        .when_not_matched_insert(
+            _Widget.name.to(_Stage.name),
+            _Widget.price.to(_Stage.price),
+            _Widget.qty.to(_Stage.qty),
+        )
+    )
+    assert "MERGE INTO" in pg.compile(mrg).sql
+
+    with pytest.raises(pg.QueryBuildError, match="does not belong"):
+        pg.update(_Widget).set(_Other.name.to("wrong"))
+    with pytest.raises(pg.QueryBuildError, match="does not belong"):
+        pg.merge(_Widget).using(_Stage).on(_Widget.name).when_matched_update(
+            _Other.name.to(_Stage.name)
+        )
+    with pytest.raises(pg.QueryBuildError, match="requires a source column"):
+        pg.merge(_Widget).using(_Stage).on(_Widget.name).when_matched_update(
+            _Widget.price.to(Decimal("1.00"))
         )

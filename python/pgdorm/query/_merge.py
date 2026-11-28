@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import assert_never, cast, overload
 
-from pgdorm.model import ColBase, QueryBuildError, Table
+from pgdorm.model import Assign, ColBase, QueryBuildError, Table
 from pgdorm.query._select import (
     Executable,
     QueryRow,
@@ -79,6 +79,31 @@ def _validate_merge_target_cols(table: type[Table], cols: dict[str, ColBase], cl
             )
 
 
+def _collect_merge_col_map(
+    table: type[Table],
+    assignments: Sequence[Assign],
+    kwargs: dict[str, ColBase],
+    clause: str,
+) -> dict[str, ColBase]:
+    merged: dict[str, ColBase] = {}
+    for item in assignments:
+        col = item.column
+        if table.__pg_columns__.get(col.name) is not col:
+            raise QueryBuildError(
+                f"Column {col.owner.__name__}.{col.name} does not belong to {table.__name__} "
+                f"in Merge.{clause}"
+            )
+        if not isinstance(item.value, ColBase):
+            raise QueryBuildError(
+                f"Merge.{clause} requires a source column on the right-hand side of "
+                f"{col.owner.__name__}.{col.name}.to(...)"
+            )
+        merged[col.name] = item.value
+    merged.update(kwargs)
+    _validate_merge_target_cols(table, merged, clause)
+    return merged
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Merge[TargetT: Table, SourceT: Table](
     _FilterableReturningMixin[TargetT], Executable[TargetT]
@@ -123,17 +148,19 @@ class Merge[TargetT: Table, SourceT: Table](
                     assert_never(k)
         return replace(self, _on=(*self._on, *pairs))
 
-    def when_matched_update(self, **sets: ColBase) -> Merge[TargetT, SourceT]:
-        _validate_merge_target_cols(self._table, sets, "when_matched_update")
-        pairs = tuple((tcol, scol.name) for tcol, scol in sets.items())
+    def when_matched_update(self, *assignments: Assign, **sets: ColBase) -> Merge[TargetT, SourceT]:
+        col_map = _collect_merge_col_map(self._table, assignments, sets, "when_matched_update")
+        pairs = tuple((tcol, scol.name) for tcol, scol in col_map.items())
         return replace(self, _clauses=(*self._clauses, MergeMatchedUpdate(sets=pairs)))
 
     def when_matched_delete(self) -> Merge[TargetT, SourceT]:
         return replace(self, _clauses=(*self._clauses, _MERGE_MATCHED_DELETE))
 
-    def when_not_matched_insert(self, **cols: ColBase) -> Merge[TargetT, SourceT]:
-        _validate_merge_target_cols(self._table, cols, "when_not_matched_insert")
-        pairs = tuple((tcol, scol.name) for tcol, scol in cols.items())
+    def when_not_matched_insert(
+        self, *assignments: Assign, **cols: ColBase
+    ) -> Merge[TargetT, SourceT]:
+        col_map = _collect_merge_col_map(self._table, assignments, cols, "when_not_matched_insert")
+        pairs = tuple((tcol, scol.name) for tcol, scol in col_map.items())
         return replace(self, _clauses=(*self._clauses, MergeNotMatchedInsert(columns=pairs)))
 
     def when_not_matched_do_nothing(self) -> Merge[TargetT, SourceT]:

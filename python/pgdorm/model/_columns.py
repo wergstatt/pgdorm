@@ -215,6 +215,14 @@ class ColBase:
         )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Assign:
+    """Type-checked column assignment created via `Col[T].to(value)`."""
+
+    column: ColBase
+    value: PgValue | ExprBase | ColBase | UnsetType
+
+
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
 
@@ -240,6 +248,13 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
 
     def contains(self, other: ExprArg) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
+
+    def to(self, value: TypedOperand[T] | UnsetType) -> Assign:
+        """Create a type-checked assignment for `Update.set`, `ON CONFLICT`, or `Merge` (ER2)."""
+        return Assign(
+            column=self,
+            value=cast(PgValue | ExprBase | ColBase | UnsetType, value),
+        )
 
     @classmethod
     def from_resolved(
