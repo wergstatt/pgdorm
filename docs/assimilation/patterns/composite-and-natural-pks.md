@@ -281,23 +281,27 @@ INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, '
 ## Live audit
 
 <!-- dorm:assimilation-case cases/05_composite_pk_and_cycles audit -->
-**Audit status:** `migratable: true` (exit `0`) · **13** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `categories` | `categories_parent_id_fkey` | FK 'categories_parent_id_fkey' on categories(parent_id) has no covering B-tree index. |
-| `UNINDEXED_FK` | `migration_required` | `user_roles` | `user_roles_role_id_fkey` | FK 'user_roles_role_id_fkey' on user_roles(role_id) has no covering B-tree index. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `categories` | `categories` | Table 'categories' appears plural; assimilate to singular snake_case. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `countries` | `countries` | Table 'countries' appears plural; assimilate to singular snake_case. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `roles` | `roles` | Table 'roles' appears plural; assimilate to singular snake_case. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `user_roles` | `user_roles` | Table 'user_roles' appears plural; assimilate to singular snake_case. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `users` | `users` | Table 'users' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `categories` | `id` | Table 'categories' PK is 'id' instead of 'categories_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `countries` | `iso_code` | Table 'countries' PK is 'iso_code' instead of 'countries_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `roles` | `id` | Table 'roles' PK is 'id' instead of 'roles_id'. |
-| `PK_COMPOSITE` | `migration_required` | `user_roles` | `user_id,role_id` | Table 'user_roles' uses composite PK (user_id, role_id). |
-| `PK_NAME_MISMATCH` | `migration_required` | `users` | `id` | Table 'users' PK is 'id' instead of 'users_id'. |
-| `TYPE_TABLE_CANDIDATE` | `info` | `roles` | `roles` | Table 'roles' looks like a lookup table (Single bigint PK + unique text `label`, referenced by user_roles.) |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">12 migration</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">categories · categories_parent_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;categories_parent_id_fkey&#x27; on categories(parent_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">user_roles · user_roles_role_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;user_roles_role_id_fkey&#x27; on user_roles(role_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">categories</span></div><div class="dorm-audit__detail">Table &#x27;categories&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">countries</span></div><div class="dorm-audit__detail">Table &#x27;countries&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">roles</span></div><div class="dorm-audit__detail">Table &#x27;roles&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">user_roles</span></div><div class="dorm-audit__detail">Table &#x27;user_roles&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">users</span></div><div class="dorm-audit__detail">Table &#x27;users&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">categories · id</span></div><div class="dorm-audit__detail">Table &#x27;categories&#x27; PK is &#x27;id&#x27; instead of &#x27;categories_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">countries · iso_code</span></div><div class="dorm-audit__detail">Table &#x27;countries&#x27; PK is &#x27;iso_code&#x27; instead of &#x27;countries_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">roles · id</span></div><div class="dorm-audit__detail">Table &#x27;roles&#x27; PK is &#x27;id&#x27; instead of &#x27;roles_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">user_roles · user_id,role_id</span></div><div class="dorm-audit__detail">Table &#x27;user_roles&#x27; uses composite PK (user_id, role_id).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">users · id</span></div><div class="dorm-audit__detail">Table &#x27;users&#x27; PK is &#x27;id&#x27; instead of &#x27;users_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">roles</span></div><div class="dorm-audit__detail">Table &#x27;roles&#x27; looks like a lookup table (Single bigint PK + unique text <code>label</code>, referenced by user_roles.)</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/__captured__/audit.json)</summary>

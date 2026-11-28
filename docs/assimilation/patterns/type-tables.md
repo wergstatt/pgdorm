@@ -189,19 +189,23 @@ INSERT INTO invoices (status_id, content_type_id) VALUES (1, 1), (2, 2);
 ## Live audit
 
 <!-- dorm:assimilation-case cases/02_type_tables_and_naming_clash audit -->
-**Audit status:** `migratable: true` (exit `0`) · **9** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `invoices` | `invoices_content_type_id_fkey` | FK 'invoices_content_type_id_fkey' on invoices(content_type_id) has no covering B-tree index. |
-| `UNINDEXED_FK` | `migration_required` | `invoices` | `invoices_status_id_fkey` | FK 'invoices_status_id_fkey' on invoices(status_id) has no covering B-tree index. |
-| `NON_TYPE_TABLE_ENDS_WITH_TYPE` | `migration_required` | `content_type` | `content_type` | Table 'content_type' ends with `_type` (reserved for pg.TypeTable). |
-| `TABLE_NAME_PLURAL` | `migration_required` | `invoices` | `invoices` | Table 'invoices' appears plural; assimilate to singular snake_case. |
-| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` | `order_statuses` | Table 'order_statuses' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `content_type` | `id` | Table 'content_type' PK is 'id' instead of 'content_type_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `invoices` | `id` | Table 'invoices' PK is 'id' instead of 'invoices_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `order_statuses` | `id` | Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'. |
-| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` | `order_statuses` | Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `slug`, referenced by invoices.) |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">8 migration</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">invoices · invoices_content_type_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;invoices_content_type_id_fkey&#x27; on invoices(content_type_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">invoices · invoices_status_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;invoices_status_id_fkey&#x27; on invoices(status_id) has no covering B-tree index.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">NON_TYPE_TABLE_ENDS_WITH_TYPE</span></div><span class="dorm-audit__target">content_type</span></div><div class="dorm-audit__detail">Table &#x27;content_type&#x27; ends with <code>_type</code> (reserved for pg.TypeTable).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">invoices</span></div><div class="dorm-audit__detail">Table &#x27;invoices&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">order_statuses</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">content_type · id</span></div><div class="dorm-audit__detail">Table &#x27;content_type&#x27; PK is &#x27;id&#x27; instead of &#x27;content_type_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">invoices · id</span></div><div class="dorm-audit__detail">Table &#x27;invoices&#x27; PK is &#x27;id&#x27; instead of &#x27;invoices_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">order_statuses · id</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; PK is &#x27;id&#x27; instead of &#x27;order_statuses_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">order_statuses</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>slug</code>, referenced by invoices.)</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/__captured__/audit.json)</summary>

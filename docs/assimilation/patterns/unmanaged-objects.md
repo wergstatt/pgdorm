@@ -179,21 +179,25 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
 ## Live audit
 
 <!-- dorm:assimilation-case cases/03_unmanaged_functions_triggers_views audit -->
-**Audit status:** `migratable: true` (exit `0`) · **11** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` | `accounts` | Table 'accounts' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `accounts` | `id` | Table 'accounts' PK is 'id' instead of 'accounts_id'. |
-| `VIEW_PRESENT` | `unmanaged` | — | `mv_account_counts` | Materialized view 'mv_account_counts' (depends on: accounts) is unmanaged by pgdorm.migrate. |
-| `FUNCTION_OR_PROC_PRESENT` | `unmanaged` | — | `noop_account_proc` | Procedure 'noop_account_proc' is unmanaged by pgdorm.migrate. |
-| `FUNCTION_OR_PROC_PRESENT` | `unmanaged` | — | `touch_account_fn` | Function 'touch_account_fn' is unmanaged by pgdorm.migrate. |
-| `VIEW_PRESENT` | `unmanaged` | — | `v_active_accounts` | View 'v_active_accounts' (depends on: accounts) is unmanaged by pgdorm.migrate. |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `accounts` | `idx_accounts_active_inc` | Index 'idx_accounts_active_inc' on 'accounts' (btree, include_columns) will be preserved untouched. |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `accounts` | `idx_accounts_lower_email` | Index 'idx_accounts_lower_email' on 'accounts' (btree, expression_index) will be preserved untouched. |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `accounts` | `idx_accounts_tags_gin` | Index 'idx_accounts_tags_gin' on 'accounts' (gin, non_btree:gin) will be preserved untouched. |
-| `TRIGGER_PRESENT` | `unmanaged` | `accounts` | `trg_accounts_touch` | Trigger 'trg_accounts_touch' on 'accounts' -> touch_account_fn() is unmanaged by pgdorm.migrate. |
-| `SERIAL_COLUMN` | `info` | `accounts` | `id` | Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)). |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--ok">migratable · exit 0</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">2 migration</span><span class="dorm-pill dorm-pill--warn">8 unmanaged</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; PK is &#x27;id&#x27; instead of &#x27;accounts_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">mv_account_counts</span></div><div class="dorm-audit__detail">Materialized view &#x27;mv_account_counts&#x27; (depends on: accounts) is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">noop_account_proc</span></div><div class="dorm-audit__detail">Procedure &#x27;noop_account_proc&#x27; is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">touch_account_fn</span></div><div class="dorm-audit__detail">Function &#x27;touch_account_fn&#x27; is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">v_active_accounts</span></div><div class="dorm-audit__detail">View &#x27;v_active_accounts&#x27; (depends on: accounts) is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts · idx_accounts_active_inc</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_active_inc&#x27; on &#x27;accounts&#x27; (btree, include_columns) will be preserved untouched.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts · idx_accounts_lower_email</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_lower_email&#x27; on &#x27;accounts&#x27; (btree, expression_index) will be preserved untouched.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts · idx_accounts_tags_gin</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_tags_gin&#x27; on &#x27;accounts&#x27; (gin, non_btree:gin) will be preserved untouched.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">TRIGGER_PRESENT</span></div><span class="dorm-audit__target">accounts · trg_accounts_touch</span></div><div class="dorm-audit__detail">Trigger &#x27;trg_accounts_touch&#x27; on &#x27;accounts&#x27; -&gt; touch_account_fn() is unmanaged by pgdorm.migrate.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">accounts · id</span></div><div class="dorm-audit__detail">Column accounts.id uses owned SERIAL sequence default (nextval(&#x27;accounts_id_seq&#x27;::regclass)).</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/__captured__/audit.json)</summary>

@@ -41,17 +41,21 @@ CREATE TABLE bookings (
 <!-- /dorm:assimilation-case -->
 
 <!-- dorm:assimilation-case cases/06_unsupported_blockers audit -->
-**Audit status:** `migratable: false` (exit `3`) · **7** finding(s)
-
-| Rule code | Severity | Table | Target | Detail |
-| :--- | :---: | :--- | :--- | :--- |
-| `EXCLUSION_CONSTRAINT` | `blocker` | `bookings` | `bookings_room_no_span_excl` | Exclusion constraint 'bookings_room_no_span_excl' on 'bookings': EXCLUDE USING gist (room_no WITH =, span WITH &&) |
-| `PG_TABLE_INHERITANCE` | `blocker` | `child_item` | `child_item` | Table 'child_item' uses classical PostgreSQL INHERITS ('base_item'). |
-| `TABLE_NAME_PLURAL` | `migration_required` | `bookings` | `bookings` | Table 'bookings' appears plural; assimilate to singular snake_case. |
-| `PK_NAME_MISMATCH` | `migration_required` | `base_item` | `id` | Table 'base_item' PK is 'id' instead of 'base_item_id'. |
-| `PK_NAME_MISMATCH` | `migration_required` | `bookings` | `id` | Table 'bookings' PK is 'id' instead of 'bookings_id'. |
-| `PK_MISSING` | `migration_required` | `child_item` | `child_item` | Table 'child_item' has no primary key. |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `bookings` | `bookings_room_no_span_excl` | Index 'bookings_room_no_span_excl' on 'bookings' (gist, non_btree:gist) will be preserved untouched. |
+<div class="dorm-audit">
+<div class="dorm-audit__head">
+<div><span class="dorm-pill dorm-pill--danger">blocked · exit 3</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--danger">2 blocker</span><span class="dorm-pill dorm-pill--primary">4 migration</span><span class="dorm-pill dorm-pill--warn">1 unmanaged</span></div>
+</div>
+<ul class="dorm-audit__list">
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--danger">BLOCKER</span><span class="dorm-audit__code">EXCLUSION_CONSTRAINT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Exclusion constraint &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27;: EXCLUDE USING gist (room_no WITH =, span WITH &amp;&amp;)</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--danger">BLOCKER</span><span class="dorm-audit__code">PG_TABLE_INHERITANCE</span></div><span class="dorm-audit__target">child_item</span></div><div class="dorm-audit__detail">Table &#x27;child_item&#x27; uses classical PostgreSQL INHERITS (&#x27;base_item&#x27;).</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">bookings</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; appears plural; assimilate to singular snake_case.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">base_item · id</span></div><div class="dorm-audit__detail">Table &#x27;base_item&#x27; PK is &#x27;id&#x27; instead of &#x27;base_item_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">bookings · id</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; PK is &#x27;id&#x27; instead of &#x27;bookings_id&#x27;.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_MISSING</span></div><span class="dorm-audit__target">child_item</span></div><div class="dorm-audit__detail">Table &#x27;child_item&#x27; has no primary key.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Index &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27; (gist, non_btree:gist) will be preserved untouched.</div></li>
+</ul>
+</div>
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/06_unsupported_blockers/__captured__/audit.json)</summary>
