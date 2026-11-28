@@ -610,8 +610,8 @@ PAGES: tuple[Page, ...] = (
     ),
     Page(
         path="benchmarks/orm-benchmarks.md",
-        title="Standard 11-Op (A\u2013K) \u00d7 3-Model ORM Benchmark",
-        nav="★ Standard 11-Op (A\u2013K)",
+        title="External ORM Benchmarks (tortoise/orm-benchmarks)",
+        nav="★ ORM Benchmarks (A\u2013K)",
         kind="ref",
         section="Benchmarks",
     ),

@@ -1,122 +1,160 @@
-# Standard 11-Op (A–K) × 3-Model ORM Benchmark
+# External ORM Benchmarks (`tortoise/orm-benchmarks`)
 
-[← All benchmarks](index.md) · **Runner:** [`bench/orm_benchmarks/`](../../bench/orm_benchmarks/run.py)
+[← All benchmarks](index.md) · **Runner:** [`bench/orm_benchmarks/run.py`](../../bench/orm_benchmarks/run.py) · **pgdorm adapter:** [`pgdorm_bench.py`](../../bench/orm_benchmarks/pgdorm_bench.py)
+
+## What this benchmark measures (and how to read the charts)
+
+Our main [10 PostgreSQL workloads](index.md) are deliberately opinionated — they measure client CPU instructions and wire round trips (where **lower is better**). To answer *"how does `pgdorm` perform on a standard benchmark written by someone else?"*, we run the well-known third-party **[`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks)** suite directly against PostgreSQL 18.
+
+- **Metric: Throughput in rows per second (`rows/s`) — HIGHER IS BETTER.** Longer bars mean more rows processed per second.
+- **33 workloads (3 models × 11 operations):** Every ORM runs the same 11 CRUD operations (**A–K**) across three progressively heavier schemas:
+  1. **Test 1 · Simple** (4 columns: `id`, `timestamp`, indexed `level`, indexed `text`).
+  2. **Test 2 · Relations** (adds a self-referencing `parent` foreign key and a many-to-many `related` link table).
+  3. **Test 3 · Wide** (35 columns: 4 copies each of `FLOAT`, `SMALLINT`, `INT`, `BIGINT`, `VARCHAR`, `TEXT`, `NUMERIC(12,8)`, and `JSONB`, split half defaulted / half nullable).
+- **Concurrency:** Async ORMs (`pgdorm`, Tortoise, Piccolo, SQLAlchemy 2 async, SQLModel) run **10 concurrent coroutines** (`CONCURRENTS=10`, upstream's default) with `ITERATIONS=1000`. Synchronous ORMs (Django, Peewee) run sequentially just as upstream configures them.
+- **Why Geometric Mean?** Bulk inserts run at 50k–200k rows/s while single-row writes run at 2k–10k rows/s. A plain average would be completely drowned out by bulk scans; the **geometric mean** weights every operation equally on a relative scale.
 
 > [!NOTE]
-> **Clean-room third-party specification.** To answer *"what happens on a benchmark you didn't write?"*, we implemented the published 11-operation (**A–K**) × 3-model (**Simple**, **Relations**, **Wide 36-col**) specification from [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) cleanly from scratch (zero upstream code copied, as the upstream repository currently carries no open-source licence). Every contender runs in its own isolated Python 3.15 subprocess against the exact same PostgreSQL 18 schema and indexes, alongside a **raw `asyncpg` driver floor**.
+> **Upstream peer code & licence note.** Rather than rewriting other ORMs ourselves, [`bench/orm_benchmarks/run.py`](../../bench/orm_benchmarks/run.py) clones and executes the **verbatim peer ORM scripts** directly from [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) so upstream improvements to Tortoise, Piccolo, SQLAlchemy, SQLModel, Django, and Peewee propagate automatically when refreshed.
+>
+> At the time of writing, `tortoise/orm-benchmarks` does not ship a `LICENSE` file in its repository. We do **not** copy or redistribute upstream peer source files inside `pgdorm`; we only execute their public repository locally to generate the charts below. Our sincere apologies if running and referencing the suite here is unintended — please [open an issue on GitLab](https://gitlab.com/wergstatt/pgdorm/-/issues) and we will promptly adjust or remove it.
 
-## Overall Geometric Mean (33 workloads)
+---
 
-![Standard 11-op x 3-model ORM benchmark geometric mean chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
+## 1. Overall Scoreboard (Geometric Mean across all 33 workloads)
 
-<!-- dorm:bench-orm geomean -->
-| Contender | Driver | Simple (4c) | Relations (FK+M2M) | Wide (36c) | Overall Geomean | % of `asyncpg` |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm (prepared + pipe)** | `pgdorm-wire (Rust)` | 3,952 | 3,817 | 2,372 | **3,295 ops/s** | 111% |
-| asyncpg (raw floor) | `asyncpg` | 3,587 | 3,443 | 2,134 | **2,976 ops/s** | 100% |
-| **pgdorm (ad-hoc)** | `pgdorm-wire (Rust)` | 2,991 | 2,848 | 1,971 | **2,560 ops/s** | 86% |
-| Peewee | `psycopg3` | 2,537 | 2,436 | 1,132 | **1,913 ops/s** | 64% |
-| Django ORM | `psycopg3` | 2,155 | 2,066 | 1,149 | **1,723 ops/s** | 58% |
-| Tortoise ORM | `asyncpg` | 1,587 | 1,558 | 1,090 | **1,392 ops/s** | 47% |
-| Piccolo ORM | `asyncpg` | 1,335 | 1,369 | 844.8 | **1,156 ops/s** | 39% |
-| SQLAlchemy 2 | `asyncpg` | 1,306 | 1,328 | 767.6 | **1,100 ops/s** | 37% |
-| SQLModel | `asyncpg` | 958.8 | 1,318 | 709.2 | **964.0 ops/s** | 32% |
-<!-- /dorm:bench-orm -->
+![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
+
+We show **two** `pgdorm` bars so the comparison stays completely transparent:
+
+- **`pgdorm` (standard):** Matches the exact sequential-loop-inside-a-transaction structure used by upstream peers in Ops **B**, **I**, **J**, and **K** (one `await` per statement, ad-hoc query construction).
+- **`pgdorm (prep+pipe)`:** Uses `pgdorm`'s idiomatic compile-once `pg.prepare()` and `tx.pipeline(commit=True)` so statements inside a transaction flush in **1 wire round trip** instead of 100–300 sequential round trips.
 
 > [!IMPORTANT]
-> **Honest read of the numbers:**
+> **Honest read — where `pgdorm` wins and where peers still beat it:**
 >
-> - **Where `pgdorm` shines:** multi-row reads (**D** filter large, **G** dicts, **H** tuples), bulk inserts (**C** via `UNNEST` — **111k rows/s** Simple / **30.1k rows/s** Wide), wide 36-column binary decoding (**Wide** model geomean **2,372 ops/s** vs best peer 1,149 ops/s), and batched transactions when pipelined (**B** with `tx.pipeline(commit=True)` — **33.1k rows/s**).
-> - **Where `pgdorm` trails on 0 ms localhost:** single-row operations still trail the raw `asyncpg` driver floor (**F** get by PK: 3,126 vs `asyncpg` 3,974 ops/s; **A/I/J/K** single-row writes) because each await crosses the PyO3 `future_into_py` ↔ Tokio boundary. On Simple and Relations single-row updates/deletes (**I**, **J**, **K**), Peewee's thin synchronous `psycopg3` path also edges out `pgdorm` on 0 ms localhost.
-> - **Schema hygiene note:** the standard `Journal(id, timestamp, level, text)` model uses a bare `id` primary key instead of `ob_journal_id`, so `pgdorm` binds it with `strict_pk=False` — the exact same opt-out used by `pgdorm scaffold --mode bind`.
+> - **Where `pgdorm` leads:** Under 10 concurrent coroutines, Tokio multiplexes PostgreSQL I/O cleanly while Rust decodes binary tuples straight into `__slots__` — pushing `pgdorm` ahead of every peer on **filtered reads (D, E)**, **bulk `UNNEST` inserts (C)**, **random PK lookups (F)**, and **overall geometric mean** even *without* pipelining.
+> - **Where sequential `pgdorm` trails peers:** When running a naive Python `for` loop that awaits one statement at a time inside a transaction (**B** batch insert, **I/J** single-row updates, **K** deletes), **Tortoise ORM** and **Piccolo ORM** beat unpipelined `pgdorm` (e.g. ~15k–17k vs ~9.5k–10.7k rows/s in Test 1) because each individual `await` crosses the PyO3 ↔ Tokio boundary. Switching that exact loop to `tx.pipeline(commit=True)` flips it into a **10×–18× lead** (~119k–195k rows/s).
+> - **Where Piccolo leads on wide dicts:** In **Test 3 (Wide) Op G (Filter dicts)**, Piccolo ORM (`189.5k rows/s`) beats `pgdorm` (`122.1k rows/s`) because `asyncpg` materializes dict-like rows directly without a Python `dict(zip(...))` pass.
+> - **Two deliberate API notes:** Upstream's `Journal` model uses a bare `id` PK (`pgdorm` binds it with `strict_pk=False`), and upstream's Op **E** uses `LIMIT 20 OFFSET <random>` (since `pgdorm` intentionally omits `OFFSET` in favor of keyset pagination, `pgdorm` runs an equivalent 20-row keyset window `WHERE level = $1 AND id > $2 ORDER BY id LIMIT 20`).
 
 ---
 
-## Model 1 · Simple (`ob_journal`, 4 columns)
+## 2. How Model Width Affects Throughput (Simple vs. Wide)
 
-`id` (`INT4` identity PK), `timestamp` (`TIMESTAMPTZ`), `level` (`INT2`, indexed), `text` (`VARCHAR(255)`, indexed). Bold marks the highest-throughput ORM per row (raw `asyncpg` is the non-ORM control floor in the final column).
+Moving from a 4-column table (**Test 1**) to a 35-column table with `NUMERIC(12,8)` and `JSONB` (**Test 3**) stresses wire decoding and object hydration. Every ORM slows down on wider rows; Rust binary decoding + `__slots__` retains a wide lead on both ends.
 
-<!-- dorm:bench-orm simple -->
-| Op (ops/s, higher is better) | pgdorm | pgdorm (prep) | SA 2 | SQLModel | Django | Tortoise | Piccolo | Peewee | asyncpg |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| A · Insert single | 2,151 | **2,318** | 826.3 | 519.2 | 1,644 | 1,233 | 1,285 | 2,192 | 2,522 |
-| B · Insert batch (tx) | 3,073 | **33.1k** | 14.3k | 7,566 | 2,482 | 3,127 | 2,798 | 3,172 | 4,404 |
-| C · Insert bulk | 103k | **111k** | 53.2k | 48.3k | 53.6k | 49.2k | 39.3k | 53.3k | 89.8k |
-| D · Filter large (200) | **1,767** | 1,749 | 498.0 | 344.9 | 925.0 | 558.6 | 598.5 | 910.1 | 1,819 |
-| E · Filter small (20) | 1,922 | **2,318** | 619.2 | 400.8 | 1,514 | 1,063 | 752.8 | 1,994 | 2,849 |
-| F · Get by PK | **3,126** | 2,992 | 942.2 | 635.8 | 2,210 | 1,415 | 973.1 | 2,366 | 3,974 |
-| G · Filter dicts (200) | 1,530 | **1,691** | 488.9 | 349.9 | 1,339 | 926.2 | 716.8 | 1,235 | 1,863 |
-| H · Filter tuples (200) | 1,768 | **1,861** | 525.4 | 357.5 | 1,377 | 730.5 | 659.7 | 1,289 | 1,975 |
-| I · Update whole | 2,023 | 2,134 | 677.4 | 611.4 | 1,905 | 1,042 | 912.7 | **2,196** | 2,476 |
-| J · Update partial | 1,990 | 2,086 | 719.5 | 622.9 | 1,855 | 1,178 | 923.9 | **2,407** | 2,455 |
-| K · Delete | 2,174 | **2,546** | 826.6 | 791.9 | 1,056 | 1,218 | 973.1 | 2,094 | 2,750 |
-| **Geometric Mean** | 2,991 | **3,952** | 1,306 | 958.8 | 2,155 | 1,587 | 1,335 | 2,537 | 3,587 |
+![Simple 4-column vs Wide 35-column geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-models.svg)
+
+---
+
+## 3. Breakdown by Operation Family
+
+Instead of making you squint at 250+ raw numbers, the two charts below group the 11 upstream operations (**A–K**) into their four natural workload families (geometric mean across Tests 1, 2, and 3; **higher rows/s is better**):
+
+### Writes (`A–C`) vs. Reads (`D–F`)
+
+- **Writes:** **A** single row insert · **B** transactional batch insert (loop inside 1 tx) · **C** bulk insert.
+- **Reads:** **D** filter large (~600 rows per level as ORM models) · **E** filter small (20-row page) · **F** random primary-key `get()`.
+
+![Writes A-C vs Reads D-F geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-writes-reads.svg)
+
+### Raw Projections (`G–H`) vs. In-Transaction Mutations (`I–K`)
+
+- **Projections:** **G** filter as Python `dict`s · **H** filter as raw `tuple`s (skipping full ORM model hydration).
+- **Mutations:** **I** update whole row · **J** update single column (`level`) · **K** delete row — all run in transactions across ~3,000 rows split over 10 coroutines. Notice the sharp contrast between sequential awaits (`pgdorm`) and 1-RTT pipelining (`pgdorm prep+pipe`).
+
+![Projections G-H vs Mutations I-K geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-proj-mut.svg)
+
+---
+
+## 4. Dive Deeper: Exact Per-Operation Numbers (A–K)
+
+Want to inspect every individual operation (`A` through `K`) for a specific model? Expand any drawer below:
+
+<!-- dorm:bench-orm raw-drawers -->
+<details class="wire" markdown="1">
+<summary>Test 1 · Simple model (4 columns) — raw rows/sec per operation (A–K)</summary>
+
+| Op (rows/s, higher is better) | pgdorm | pgdorm (pipe) | Tortoise | Piccolo | Django | Peewee | SA 2 | SQLModel |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · Insert single | 7,399 | **7,763** | 5,836 | 5,351 | 1,907 | 2,214 | 3,201 | 2,217 |
+| B · Insert batch (tx) | 9,718 | **119k** | 15.8k | 14.2k | 2,525 | 3,402 | 24.3k | 10.6k |
+| C · Insert bulk | 152k | **195k** | 65.1k | 43.0k | 25.1k | 50.5k | 28.7k | 11.2k |
+| D · Filter large | 1.32M | **1.42M** | 225k | 272k | 159k | 279k | 198k | 172k |
+| E · Filter small (20) | 130k | **182k** | 43.6k | 36.0k | 18.6k | 33.4k | 46.3k | 43.9k |
+| F · Get by PK | **11.4k** | 9,353 | 5,657 | 5,503 | 2,240 | 3,028 | 7,357 | 7,899 |
+| G · Filter dicts | **1.01M** | 992k | 526k | 754k | 311k | 451k | 210k | 153k |
+| H · Filter tuples | 1.57M | **1.63M** | 478k | 677k | 309k | 450k | 608k | 635k |
+| I · Update whole | 9,435 | **135k** | 15.3k | 13.3k | 2,490 | 3,139 | 3,557 | 3,477 |
+| J · Update partial | 9,862 | **124k** | 16.4k | 13.6k | 2,464 | 3,461 | 3,787 | 3,834 |
+| K · Delete | 10.7k | **183k** | 17.1k | 15.2k | 2,734 | 3,685 | 3,839 | 3,827 |
+| **Geometric Mean** | 59.6k | **163k** | 39.4k | 38.1k | 12.6k | 18.5k | 23.1k | 18.3k |
+
+</details>
+
+<details class="wire" markdown="1">
+<summary>Test 2 · Relations model (self-FK + M2M) — raw rows/sec per operation (A–K)</summary>
+
+| Op (rows/s, higher is better) | pgdorm | pgdorm (pipe) | Tortoise | Piccolo | Django | Peewee | SA 2 | SQLModel |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · Insert single | **7,648** | 7,191 | 5,719 | 5,076 | 1,991 | 2,225 | 2,834 | 2,306 |
+| B · Insert batch (tx) | 10.5k | **128k** | 14.9k | 11.5k | 2,572 | 3,359 | 19.6k | 9,901 |
+| C · Insert bulk | 177k | **200k** | 55.7k | 22.2k | 20.1k | 44.2k | 20.8k | 10.5k |
+| D · Filter large | 1.15M | **1.29M** | 218k | 210k | 142k | 224k | 198k | 173k |
+| E · Filter small (20) | 136k | **166k** | 45.7k | 36.6k | 20.2k | 30.1k | 47.6k | 42.9k |
+| F · Get by PK | **11.3k** | 10.8k | 5,519 | 5,197 | 2,030 | 2,974 | 6,795 | 7,286 |
+| G · Filter dicts | 939k | **995k** | 503k | 704k | 273k | 424k | 206k | 144k |
+| H · Filter tuples | 1.63M | **1.86M** | 438k | 653k | 356k | 430k | 630k | 584k |
+| I · Update whole | 9,611 | **149k** | 14.7k | 12.6k | 2,238 | 3,382 | 3,038 | 3,472 |
+| J · Update partial | 9,662 | **128k** | 15.7k | 13.0k | 2,507 | 3,435 | 3,289 | 3,954 |
+| K · Delete | 9,909 | **93.6k** | 10.7k | 10.4k | 690 | 3,670 | 1,251 | 3,270 |
+| **Geometric Mean** | 59.9k | **157k** | 36.3k | 32.4k | 10.8k | 17.6k | 19.0k | 17.6k |
+
+</details>
+
+<details class="wire" markdown="1">
+<summary>Test 3 · Wide model (35 columns + JSONB/Numeric) — raw rows/sec (A–K)</summary>
+
+| Op (rows/s, higher is better) | pgdorm | pgdorm (pipe) | Tortoise | Piccolo | Django | Peewee | SA 2 | SQLModel |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · Insert single | 5,987 | **7,650** | 4,086 | 3,894 | 1,037 | 1,753 | 2,896 | 2,012 |
+| B · Insert batch (tx) | 7,308 | **83.5k** | 5,645 | 6,117 | 1,551 | 2,553 | 11.5k | 4,892 |
+| C · Insert bulk | 35.0k | **36.5k** | 13.8k | 8,077 | 8,910 | 11.4k | 14.5k | 5,360 |
+| D · Filter large | 157k | **161k** | 50.9k | 42.6k | 52.3k | 43.2k | 72.5k | 61.2k |
+| E · Filter small (20) | 68.3k | **86.8k** | 26.3k | 17.9k | 10.7k | 9,517 | 35.7k | 29.1k |
+| F · Get by PK | **9,400** | 9,227 | 3,837 | 3,525 | 1,347 | 1,016 | 7,066 | 6,249 |
+| G · Filter dicts | 120k | 122k | 93.6k | **190k** | 70.0k | 71.9k | 64.2k | 44.5k |
+| H · Filter tuples | 177k | 177k | 86.8k | **178k** | 86.4k | 73.3k | 123k | 99.9k |
+| I · Update whole | 9,026 | **115k** | 11.4k | 6,013 | 1,319 | 1,854 | 2,995 | 2,921 |
+| J · Update partial | 9,591 | **133k** | 13.6k | 6,425 | 2,228 | 3,302 | 3,289 | 3,127 |
+| K · Delete | 10.7k | **196k** | 15.5k | 15.8k | 2,899 | 4,122 | 3,202 | 3,290 |
+| **Geometric Mean** | 25.6k | **69.9k** | 16.9k | 15.3k | 6,236 | 7,235 | 13.2k | 9,782 |
+
+</details>
 <!-- /dorm:bench-orm -->
 
 ---
 
-## Model 2 · Relations (`ob_rel_node` + self-FK + M2M tags)
-
-Base 4 columns plus self-referential `parent_id` FK (`ON DELETE SET NULL`), tag lookup table, and M2M link table.
-
-<!-- dorm:bench-orm relations -->
-| Op (ops/s, higher is better) | pgdorm | pgdorm (prep) | SA 2 | SQLModel | Django | Tortoise | Piccolo | Peewee | asyncpg |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| A · Insert single | 2,000 | 2,147 | 807.8 | 829.5 | 2,001 | 1,337 | 935.5 | **2,233** | 2,541 |
-| B · Insert batch (tx) | 2,986 | **29.8k** | 14.0k | 12.6k | 2,639 | 3,002 | 2,153 | 3,118 | 3,974 |
-| C · Insert bulk | 94.5k | **101k** | 58.7k | 57.1k | 47.9k | 45.1k | 21.1k | 44.0k | 73.6k |
-| D · Filter large (200) | 1,564 | **1,776** | 476.5 | 457.9 | 779.6 | 548.3 | 407.8 | 807.9 | 2,006 |
-| E · Filter small (20) | 2,035 | **2,448** | 673.6 | 658.8 | 1,463 | 1,028 | 766.9 | 1,857 | 3,166 |
-| F · Get by PK | **2,991** | 2,927 | 856.5 | 939.2 | 2,099 | 1,414 | 1,345 | 2,458 | 3,464 |
-| G · Filter dicts (200) | 1,384 | **1,551** | 545.7 | 509.6 | 1,159 | 765.4 | 968.4 | 1,166 | 1,657 |
-| H · Filter tuples (200) | 1,644 | **1,800** | 599.8 | 603.5 | 1,309 | 672.8 | 908.1 | 1,179 | 1,745 |
-| I · Update whole | 2,018 | 2,390 | 661.5 | 697.5 | 1,578 | 1,229 | 1,519 | **2,410** | 2,327 |
-| J · Update partial | 2,034 | **2,172** | 741.3 | 692.5 | 1,927 | 1,190 | 1,124 | 2,134 | 2,773 |
-| K · Delete | 1,992 | 2,102 | 775.2 | 826.3 | 1,049 | 1,210 | 1,181 | **2,238** | 2,642 |
-| **Geometric Mean** | 2,848 | **3,817** | 1,328 | 1,318 | 2,066 | 1,558 | 1,369 | 2,436 | 3,443 |
-<!-- /dorm:bench-orm -->
-
----
-
-## Model 3 · Wide (`ob_wide`, 36 typed columns)
-
-Base 4 columns plus **32 extra typed columns** (4 each of `INT4`, `INT8`, `FLOAT8`, `VARCHAR(64)`, `BOOL`, `NUMERIC(12,2)`, `DATE`, `TIMESTAMPTZ` — split half `NOT NULL`, half nullable). Wide rows amplify binary wire decoding and Python hydration overhead.
-
-<!-- dorm:bench-orm wide -->
-| Op (ops/s, higher is better) | pgdorm | pgdorm (prep) | SA 2 | SQLModel | Django | Tortoise | Piccolo | Peewee | asyncpg |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| A · Insert single | **1,899** | 1,837 | 700.9 | 739.4 | 1,313 | 1,170 | 1,046 | 1,585 | 2,386 |
-| B · Insert batch (tx) | 2,397 | **10.5k** | 6,590 | 3,318 | 1,629 | 2,581 | 1,981 | 1,962 | 3,152 |
-| C · Insert bulk | 29.5k | **30.1k** | 2,596 | 2,558 | 12.0k | 16.6k | 5,624 | 6,878 | 7,116 |
-| D · Filter large (200) | 701.0 | **762.0** | 317.0 | 306.4 | 396.4 | 238.9 | 167.3 | 259.8 | 916.9 |
-| E · Filter small (20) | 1,727 | **1,800** | 643.7 | 621.3 | 784.2 | 741.0 | 524.6 | 1,048 | 2,121 |
-| F · Get by PK | 2,501 | **2,614** | 905.4 | 821.6 | 1,652 | 1,252 | 1,117 | 1,670 | 3,590 |
-| G · Filter dicts (200) | 671.1 | **704.9** | 316.9 | 320.1 | 382.4 | 425.0 | 319.2 | 285.5 | 733.0 |
-| H · Filter tuples (200) | 861.6 | **925.4** | 387.9 | 389.1 | 397.3 | 372.6 | 277.8 | 272.0 | 909.1 |
-| I · Update whole | 1,744 | **1,788** | 341.3 | 399.3 | 1,164 | 896.5 | 860.3 | 1,197 | 2,425 |
-| J · Update partial | 2,017 | **2,243** | 687.1 | 574.3 | 1,694 | 1,303 | 1,316 | 1,800 | 2,763 |
-| K · Delete | 2,109 | **2,446** | 853.4 | 814.1 | 1,163 | 1,252 | 1,364 | 2,410 | 2,502 |
-| **Geometric Mean** | 1,971 | **2,372** | 767.6 | 709.2 | 1,149 | 1,090 | 844.8 | 1,132 | 2,134 |
-<!-- /dorm:bench-orm -->
-
----
-
-## Environment & Reproduction
+## 5. Environment & How to Reproduce
 
 <!-- dorm:bench-orm meta -->
-- **Spec:** clean-room A-K x 3-model (inspired by tortoise/orm-benchmarks, zero copied code)
+- **Upstream suite:** [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) @ `6a5b4eb` (peer ORMs executed verbatim; `pgdorm` via `bench/orm_benchmarks/pgdorm_bench.py`)
+- **Metric:** Throughput in **rows/sec** (**higher is better**), summarized via geometric mean across all 11 operations (A–K) × 3 model schemas
+- **Parameters:** `ITERATIONS=1000` · `CONCURRENTS=10` (async ORMs run 10 concurrent coroutines; sync Django/Peewee run sequentially as configured upstream)
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `18.7`
-- **Dataset:** 2,000 seeded rows/model · batch=50 · bulk=500 · isolated subprocess per contender
-- **Contenders:** **pgdorm (ad-hoc)** `0.1.0` (pgdorm-wire (Rust)) · **pgdorm (prepared + pipe)** `0.1.0` (pgdorm-wire (Rust)) · **SQLAlchemy 2** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg) · **Django ORM** `6.1.3` (psycopg3) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Peewee** `4.5.3` (psycopg3) · **asyncpg (raw floor)** `0.32.0` (asyncpg)
-- **Snapshot:** `2026-11-28T20:01:43+00:00` · rev `pnwpzomktkkm/febc7b770867`
+- **Libraries:** **pgdorm** `0.2.0` (pgdorm-wire (Rust)) · **pgdorm (prepared + pipe)** `0.2.0` (pgdorm-wire (Rust)) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Django ORM** `6.1.3` (psycopg3) · **Peewee** `4.5.3` (psycopg3) · **SQLAlchemy 2 (async)** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg)
+- **Snapshot:** `2026-11-28T20:25:24+00:00` · rev `rlktosxmqxpz/282ea16a1350`
 <!-- /dorm:bench-orm -->
 
 ```bash
-# Compile pgdorm in release mode and run all 9 contenders on a fresh PostgreSQL 18 container
+# Install benchmark peer ORMs and compile pgdorm in --release mode
 uv sync --group dev --group docs --group bench
 uv run --no-sync maturin develop --release
-uv run --no-sync python -m bench.orm_benchmarks.run
+
+# Clones upstream tortoise/orm-benchmarks into a temp directory and runs all 8 contenders on PG 18
+uv run --no-sync python -m bench.orm_benchmarks.run --iterations 1000 --concurrents 10
 ```
 
 <!-- dorm:nav -->

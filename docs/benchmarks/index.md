@@ -5,25 +5,25 @@
 >
 > **This is not a critique of SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee.** General-purpose ORMs make battle-tested trade-offs to support multiple databases and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Wherever `pgdorm` does *not* win, we report that openly below.
 
-## External spec · Standard 11-Op (A–K) × 3-Model ORM Benchmark
+## External benchmark · `tortoise/orm-benchmarks` (11 Ops × 3 Models)
 
-Before our 10 PostgreSQL-specialized workloads below, here is how `pgdorm` fares on a **third-party micro-benchmark matrix** we did *not* design — including single-row localhost CRUD operations (`F_get_pk`, `A_insert_single`, `I/J_update`, `K_delete`) alongside a raw `asyncpg` driver floor.
+Before our 10 PostgreSQL-specialized workloads below (which measure CPU instructions & wire RTTs, **lower is better**), here is how `pgdorm` performs on the third-party [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) suite — executing the **verbatim upstream peer ORM scripts** on PostgreSQL 18 and measuring **throughput in rows/sec (higher is better)**.
 
 <!-- dorm:bench-orm-tile -->
 <article class="dorm-tile dorm-tile--featured" markdown="1">
 <div class="dorm-tile__featured-body" markdown="1">
-<div class="dorm-tile__kicker">Featured · Third-Party Spec (Clean-Room)</div>
+<div class="dorm-tile__kicker">Featured · Third-Party Suite (tortoise/orm-benchmarks)</div>
 
-### [Standard 11-Op (A–K) × 3-Model ORM Benchmark](orm-benchmarks.md){ .dorm-tile__link }
+### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">11 ops (A-K) x 3 models</span><span class="dorm-pill dorm-pill--ok">pgdorm prep: 3,295 ops/s geomean</span><span class="dorm-pill dorm-pill--warn">ad-hoc: 2,560 vs Peewee: 1,913</span><span class="dorm-pill dorm-pill--muted">Includes raw asyncpg floor</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 45.0k / 121k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 28.9k</span><span class="dorm-pill dorm-pill--warn">Upstream peer code verbatim</span></div>
 
-<p class="dorm-tile__blurb" markdown="span">An independent clean-room run of the `tortoise/orm-benchmarks` workload matrix (Simple, FK/M2M Relations, and 36-column Wide models across single-row CRUD, batch/bulk inserts, filtered reads, dicts, tuples, updates, and deletes) across all 7 ORMs plus a raw `asyncpg` driver floor — showing both where `pgdorm` leads and where single-row localhost ops still trail.</p>
+<p class="dorm-tile__blurb" markdown="span">Runs the **verbatim upstream peer suites** from `tortoise/orm-benchmarks` (Tortoise, Piccolo, SQLAlchemy 2, SQLModel, Peewee, Django) alongside `pgdorm` on PostgreSQL 18 at 10 concurrent coroutines — measuring **throughput in rows/sec (higher is better)** across 33 CRUD workloads, from single inserts to wide 35-column JSONB scans.</p>
 
-<div class="dorm-tile__cta" aria-hidden="true">Open full 33-workload scoreboard, geometric means &amp; honest trade-offs →</div>
+<div class="dorm-tile__cta" aria-hidden="true">Explore all 4 breakdown charts &amp; honest trade-offs →</div>
 </div>
 <div class="dorm-tile__featured-chart" markdown="1">
-![Standard 11-op x 3-model ORM benchmark geometric mean chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
+![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
 </div>
 </article>
 <!-- /dorm:bench-orm-tile -->
@@ -284,5 +284,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← Epilogue](../story/epilogue.md) | [★ Standard 11-Op (A–K) →](orm-benchmarks.md) |
+| [← Epilogue](../story/epilogue.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->

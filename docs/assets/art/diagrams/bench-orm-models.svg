@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Geometric mean rows/sec by model width: Test 1 Simple (4 columns) vs Test 3 Wide (35 columns with JSONB and Numeric), higher is better">
+<style>
+.b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
+.b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
+.b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
+.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+</style>
+<rect width="760" height="366" class="b-bg"/>
+<text x="20" y="28" class="b-h">By Model Width — Simple 4-Col vs. Wide 35-Col (rows/sec, higher is better)</text>
+<text x="20" y="48" class="b-s">Geometric mean across all 11 operations (A-K) per model complexity</text>
+<line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
+<text x="152" y="79" class="b-sh">Test 1: Simple (4 cols)</text>
+<text x="468" y="79" class="b-sh">Test 3: Wide (35 cols + JSONB)</text>
+<text x="142" y="105.0" text-anchor="end" class="b-lbl-ok">pgdorm (prep+pipe)</text>
+<rect x="152" y="92" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="92" width="200.0" height="18" rx="4" class="b-fast"/>
+<text x="360" y="105.0" class="b-val">163k/s</text>
+<rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="92" width="200.0" height="18" rx="4" class="b-fast"/>
+<text x="676" y="105.0" class="b-val">69.9k/s</text>
+<text x="142" y="135.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
+<rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="122" width="73.1" height="18" rx="4" class="b-pgdorm"/>
+<text x="360" y="135.0" class="b-val">59.6k/s</text>
+<rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="122" width="73.2" height="18" rx="4" class="b-pgdorm"/>
+<text x="676" y="135.0" class="b-val">25.6k/s</text>
+<text x="142" y="165.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="152" y="152" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="152" width="48.4" height="18" rx="4" class="b-peer"/>
+<text x="360" y="165.0" class="b-val">39.4k/s</text>
+<rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="152" width="48.3" height="18" rx="4" class="b-peer"/>
+<text x="676" y="165.0" class="b-val">16.9k/s</text>
+<text x="142" y="195.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="152" y="182" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="182" width="46.8" height="18" rx="4" class="b-peer"/>
+<text x="360" y="195.0" class="b-val">38.1k/s</text>
+<rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="182" width="43.7" height="18" rx="4" class="b-peer"/>
+<text x="676" y="195.0" class="b-val">15.3k/s</text>
+<text x="142" y="225.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="152" y="212" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="212" width="28.3" height="18" rx="4" class="b-peer"/>
+<text x="360" y="225.0" class="b-val">23.1k/s</text>
+<rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="212" width="37.9" height="18" rx="4" class="b-peer"/>
+<text x="676" y="225.0" class="b-val">13.2k/s</text>
+<text x="142" y="255.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="152" y="242" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="242" width="22.7" height="18" rx="4" class="b-peer"/>
+<text x="360" y="255.0" class="b-val">18.5k/s</text>
+<rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="242" width="20.7" height="18" rx="4" class="b-peer"/>
+<text x="676" y="255.0" class="b-val">7,235/s</text>
+<text x="142" y="285.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="152" y="272" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="272" width="22.5" height="18" rx="4" class="b-peer"/>
+<text x="360" y="285.0" class="b-val">18.3k/s</text>
+<rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="272" width="28.0" height="18" rx="4" class="b-peer"/>
+<text x="676" y="285.0" class="b-val">9,782/s</text>
+<text x="142" y="315.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="152" y="302" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="302" width="15.5" height="18" rx="4" class="b-peer"/>
+<text x="360" y="315.0" class="b-val">12.6k/s</text>
+<rect x="468" y="302" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="302" width="17.8" height="18" rx="4" class="b-peer"/>
+<text x="676" y="315.0" class="b-val">6,236/s</text>
+<text x="20" y="356" class="b-s">Metric: rows/sec (higher is better) · upstream tortoise/orm-benchmarks (6a5b4eb) · ITERATIONS=1000, CONCURRENTS=10, PG 18</text>
+</svg>
