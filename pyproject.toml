@@ -46,20 +46,20 @@ features = ["pyo3/extension-module"]
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-src = ["python", "tests", "examples"]
+src = ["python", "tests", "examples", "tools"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["pgdorm", "tests", "schema", "_seed", "_tools"]
+known-first-party = ["pgdorm", "tests", "schema", "_seed", "_tools", "docsgen"]
 
 [tool.ty.environment]
-extra-paths = ["examples"]
+extra-paths = ["examples", "tools"]
 
 [tool.mypy]
 python_version = "3.14"
-mypy_path = "python"
+mypy_path = "python,tools"
 explicit_package_bases = true
 namespace_packages = true
 strict = true
@@ -74,7 +74,7 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-pythonpath = ["."]
+pythonpath = [".", "tools"]
 testpaths = ["tests"]
 addopts = "-q --import-mode=importlib"
 

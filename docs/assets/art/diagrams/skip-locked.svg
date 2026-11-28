@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" role="img" aria-label="Three housekeepers claim tasks concurrently; the second skips the locked row and the third finds nothing">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="skip-locked-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="260" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">FOR UPDATE SKIP LOCKED: nobody waits, nobody collides</text>
+<rect x="280" y="60" width="200" height="150" rx="10" class="d-box"/><text x="380" y="84" class="d-s" text-anchor="middle">task queue</text>
+<rect x="298" y="98" width="164" height="40" rx="8" class="d-panel"/><text x="312" y="123" class="d-m" text-anchor="start">#1 sweep shells  🔒</text>
+<rect x="298" y="150" width="164" height="40" rx="8" class="d-panel"/><text x="312" y="175" class="d-m" text-anchor="start">#2 refill mud tub</text>
+<rect x="40" y="96" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="114.5" class="d-tw" text-anchor="middle">Maya</text>
+<path d="M156 110 L292 110" class="d-arrow d-sok" marker-end="url(#skip-locked-a)"/>
+<text x="500" y="114" class="d-s" text-anchor="start">locks #1</text>
+<rect x="40" y="154" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="172.5" class="d-tw" text-anchor="middle">Bruno</text>
+<path d="M156 168 L292 168" class="d-arrow d-sok" marker-end="url(#skip-locked-a)"/>
+<text x="500" y="172" class="d-s" text-anchor="start">skips #1, takes #2</text>
+<rect x="40" y="212" width="110" height="28" rx="14.0" class="d-prim"/><text x="95.0" y="230.5" class="d-tw" text-anchor="middle">Sofia</text>
+<path d="M156 226 L292 200" class="d-arrow d-smuted" marker-end="url(#skip-locked-a)" stroke-dasharray="6 5"/>
+<text x="500" y="230" class="d-s" text-anchor="start">nothing left → None</text>
+</svg>

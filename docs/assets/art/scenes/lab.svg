@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" role="img" aria-label="Moby's test lab at the docks" preserveAspectRatio="xMidYMid slice">
+<rect width="300" height="400" fill="#e0f2ff"/>
+<rect x="0" y="210" width="300" height="190" fill="#3b82f6"/>
+<path d="M0 214 q25 -10 50 0 t50 0 t50 0 t50 0 t50 0 t50 0" fill="none" stroke="#cfe6ff" stroke-width="4"/>
+<path d="M0 250 q25 -8 50 0 t50 0 t50 0 t50 0 t50 0 t50 0" fill="none" stroke="#9fd3ff" stroke-width="3"/>
+<g stroke="#141827" stroke-width="3">
+<rect x="30" y="150" width="70" height="40" rx="3" fill="#f59e0b"/><rect x="100" y="150" width="70" height="40" rx="3" fill="#f43f5e"/><rect x="65" y="110" width="70" height="40" rx="3" fill="#10b981"/>
+<rect x="190" y="70" width="12" height="140" fill="#94a3b8"/><path d="M196 74 H270 V90" fill="none"/><rect x="258" y="90" width="24" height="16" rx="2" fill="#8b5cf6"/>
+</g>
+<g stroke="#ffffff" stroke-width="2" opacity="0.7"><path d="M42 155 V185"/><path d="M54 155 V185"/><path d="M66 155 V185"/><path d="M78 155 V185"/><path d="M90 155 V185"/><path d="M102 155 V185"/><path d="M114 155 V185"/><path d="M126 155 V185"/><path d="M138 155 V185"/><path d="M150 155 V185"/><path d="M162 155 V185"/></g>
+<rect x="-10" y="190" width="320" height="22" fill="#7a4e2d" stroke="#141827" stroke-width="3"/>
+<circle cx="60" cy="52" r="20" fill="#ffe58a"/>
+</svg>

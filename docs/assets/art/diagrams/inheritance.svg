@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 272" role="img" aria-label="Single-table inheritance stores all payment variants in one table; class-table inheritance splits tasks into a parent table and subtype tables">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="inheritance-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="272" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">Single-table: payment</text>
+<text x="420" y="34" class="d-h" text-anchor="start">Class-table: task + subtype tables</text>
+<rect x="40" y="56" width="56" height="26" rx="4" class="d-pbox"/><text x="68" y="73" class="d-s" text-anchor="middle">id</text>
+<rect x="98" y="56" width="56" height="26" rx="4" class="d-pbox"/><text x="126" y="73" class="d-s" text-anchor="middle">method</text>
+<rect x="156" y="56" width="56" height="26" rx="4" class="d-pbox"/><text x="184" y="73" class="d-s" text-anchor="middle">amount</text>
+<rect x="214" y="56" width="56" height="26" rx="4" class="d-pbox"/><text x="242" y="73" class="d-s" text-anchor="middle">card</text>
+<rect x="272" y="56" width="56" height="26" rx="4" class="d-pbox"/><text x="300" y="73" class="d-s" text-anchor="middle">iban</text>
+<rect x="330" y="56" width="56" height="26" rx="4" class="d-pbox"/><text x="358" y="73" class="d-s" text-anchor="middle">voucher</text>
+<text x="68" y="108" class="d-m" text-anchor="middle">1</text>
+<text x="126" y="108" class="d-m" text-anchor="middle">card</text>
+<text x="184" y="108" class="d-m" text-anchor="middle">180</text>
+<text x="242" y="108" class="d-m" text-anchor="middle">4242</text>
+<text x="300" y="108" class="d-m" text-anchor="middle">—</text>
+<text x="358" y="108" class="d-m" text-anchor="middle">—</text>
+<text x="68" y="136" class="d-m" text-anchor="middle">2</text>
+<text x="126" y="136" class="d-m" text-anchor="middle">transfer</text>
+<text x="184" y="136" class="d-m" text-anchor="middle">240</text>
+<text x="242" y="136" class="d-m" text-anchor="middle">—</text>
+<text x="300" y="136" class="d-m" text-anchor="middle">PT50…</text>
+<text x="358" y="136" class="d-m" text-anchor="middle">—</text>
+<text x="68" y="164" class="d-m" text-anchor="middle">3</text>
+<text x="126" y="164" class="d-m" text-anchor="middle">voucher</text>
+<text x="184" y="164" class="d-m" text-anchor="middle">50</text>
+<text x="242" y="164" class="d-m" text-anchor="middle">—</text>
+<text x="300" y="164" class="d-m" text-anchor="middle">—</text>
+<text x="358" y="164" class="d-m" text-anchor="middle">VIP</text>
+<text x="40" y="210" class="d-s" text-anchor="start">One table, CHECK constraints keep variants disjoint.</text>
+<text x="40" y="228" class="d-s" text-anchor="start">Discriminator is an FK to payment_method_type.</text>
+<rect x="470" y="52" width="220" height="70" rx="10" class="d-box"/><text x="580" y="76" class="d-t" text-anchor="middle">task</text><text x="580" y="98" class="d-s" text-anchor="middle">task_id · room_id · summary</text>
+<rect x="420" y="168" width="150" height="62" rx="10" class="d-box"/><text x="495" y="192" class="d-t" text-anchor="middle">cleaning_task</text><text x="495" y="212" class="d-s" text-anchor="middle">towels · peanuts_kg</text>
+<rect x="590" y="168" width="150" height="62" rx="10" class="d-box"/><text x="665" y="192" class="d-t" text-anchor="middle">maintenance_task</text><text x="665" y="212" class="d-s" text-anchor="middle">welder · parts_cost</text>
+<path d="M520 166 L560 126" class="d-arrow d-sprim" marker-end="url(#inheritance-a)"/><path d="M640 166 L600 126" class="d-arrow d-sprim" marker-end="url(#inheritance-a)"/>
+<text x="580" y="256" class="d-s" text-anchor="middle">Shared primary key, inserted atomically in 1 round trip</text>
+</svg>

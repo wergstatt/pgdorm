@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 260" role="img" aria-label="A June query touches only the June partition; May and the default partition are pruned">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="partitions-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="260" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">door_event PARTITION BY RANGE (scanned_at)</text>
+<rect x="60" y="110" width="190" height="100" rx="10" class="d-pbox"/><text x="155" y="150" class="d-t" text-anchor="middle">door_event_2026_05</text>
+<text x="155" y="176" class="d-s" text-anchor="middle">pruned</text>
+<path d="M70 120 L240 200 M240 120 L70 200" class="d-smuted" stroke-width="1.5" opacity="0.5"/>
+<rect x="290" y="110" width="190" height="100" rx="10" class="d-box"/><text x="385" y="150" class="d-t" text-anchor="middle">door_event_2026_06</text>
+<text x="385" y="176" class="d-s" text-anchor="middle">scanned</text>
+<rect x="520" y="110" width="190" height="100" rx="10" class="d-pbox"/><text x="615" y="150" class="d-t" text-anchor="middle">door_event_default</text>
+<text x="615" y="176" class="d-s" text-anchor="middle">pruned</text>
+<path d="M530 120 L700 200 M700 120 L530 200" class="d-smuted" stroke-width="1.5" opacity="0.5"/>
+<rect x="250" y="52" width="260" height="30" rx="15.0" class="d-ok"/><text x="380.0" y="71.5" class="d-tw" text-anchor="middle">WHERE scanned_at in June</text>
+<path d="M380 84 L380 104" class="d-arrow d-sok" marker-end="url(#partitions-a)"/>
+<text x="380" y="240" class="d-s" text-anchor="middle">The planner skips partitions that can&#x27;t match. Old months can be dropped instead of DELETEd.</text>
+</svg>

@@ -1,18 +1,263 @@
-# Act I · Chapter 1 — First Check-In (CRUD)
+# Chapter 1 — First Check-In
 
-Five minutes past midnight, **Jumbo Kalahari** — a polite five-ton Savanna elephant carrying a brass suitcase — strolls into the lobby. Maya needs the four basics working right now: open the dormitory record, check Jumbo in, look him up, upgrade his loyalty tier, and check him out cleanly.
+<!-- dorm:hero -->
+**Act I · Chapter 1** · 🕛 Night 1 · 00:05 · ⏱ 6 min read · 🥜◌◌◌◌
 
-## Why `pgdorm` Shines Even on Trivial CRUD
+`create_all()` · `insert().returning()` · `one_or_none()` · `update().set()` · `delete()`
 
-- `await pool.create_all(*ACT1_TABLES)` creates tables in topological dependency order and **idempotently seeds** every `TypeTable` (`SpeciesType`, `RoomCategoryType`, `LoyaltyTierType`).
-- `.returning(Guest)` hands back everything PostgreSQL 18 generated on the server — the identity PK, the `UUIDv7` badge ID, defaults (`check_in=15:00`, `loyalty_tier=CALF`), and the PG 18 `VIRTUAL` generated `full_name` — in the **same round trip**.
-- `.one()` returns a strict `Guest` (raising `pg.NoResultError` if missing), while `.one_or_none()` returns `Guest | None` when "not found" is an expected outcome.
+▶ Run it yourself: [`examples/097_hello_dorm.py`](../../examples/097_hello_dorm.py)
+<!-- /dorm:hero -->
 
-## Complete Runnable Example
+<!-- dorm:comic scene=lobby -->
+> *00:05. The lobby door creaks open. Something very large is breathing very politely.*
+>
+> **🐘 Jumbo (happy):** Good evening! Jumbo Kalahari, from Botswana. I believe I have a reservation. Somewhere.
+>
+> **👩‍💻 Maya (worried):** You absolutely do. Give me ninety seconds to… invent the guest database.
+>
+> **🦀 Ferris (smug):** Ninety seconds? Fine. But every question you ask PostgreSQL costs one round trip, so don't ask twice.
 
-Notice the inline `# =>` comments beneath each `print(...)`: they document the exact live output and are verified automatically against PostgreSQL 18 in `tests/test_examples.py`.
+## The mission
 
-{{code: hello_dorm}}
+Every database app starts with four verbs: **create, read, update and delete** (CRUD for short). Before Jumbo's brass suitcase touches the floor, Maya needs all four:
 
-!!! note "Deep Dive"
-    Want to inspect the compiled SQL, `syrupy` snapshots, and `EXPLAIN` plans behind core CRUD? See `tests/quickstart/README.md` in the repository.
+1. open the Lisbon dormitory,
+2. check Jumbo in,
+3. look him up (and confirm a ghost is *not* staying here),
+4. upgrade his loyalty tier and, eventually, check him out.
+
+The whole chapter is one runnable script. You'll walk through it step by step.
+
+> [!WARNING]
+> **🐼 The Panda's plan**
+>
+> "Easy! `INSERT` the guest, then `SELECT` him right back, so we learn which ID the database gave him. Oh, and his badge number. And his default tier. That's just two trips to the database per guest. What could go wrong at 01:00 when the herd arrives?"
+>
+> Two round trips per check-in, and a window in which another receptionist can change the row between your `INSERT` and your `SELECT`.
+
+## 1. Open the dormitory
+
+Tables first. `pgdorm` describes tables as Python classes (`Dormitory`, `Room`, `Guest`, … in the shared [`examples/schema.py`](../../examples/schema.py)), and `create_all()` turns them into real PostgreSQL tables:
+
+<!-- dorm:code hello_dorm#open_dormitory -->
+```python title="examples/097_hello_dorm.py · open_dormitory" hl_lines="20"
+async def open_dormitory(pool: pg.Pool) -> Dormitory:
+    # create_all() creates tables in dependency order and seeds every TypeTable.
+    await pool.create_all(*ACT1_TABLES)
+    dorm = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                city_tax=Decimal("4.00"),
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    print(f"opened {dorm.name} (check-in {dorm.check_in:%H:%M})")
+    # => opened The Elephant Dormitory — Lisbon (check-in 15:00)
+    return dorm
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `create_all(*ACT1_TABLES)` created every Act I table **in dependency order** (dormitories before rooms, rooms before guests) and seeded the lookup tables such as `species_type` with their fixed values. Running it twice is harmless.
+- `pg.insert(Dormitory).values(Dormitory(...))` builds the `INSERT` from a typed object. Misspell a column and your editor complains before PostgreSQL ever sees it.
+- We never set `check_in`, yet the output says `15:00`. That's the column default from the schema, handed back by `.returning(Dormitory)`.
+
+## 2. Check Jumbo in
+
+<!-- dorm:code hello_dorm#check_in -->
+```python title="examples/097_hello_dorm.py · check_in" hl_lines="16"
+async def check_in(pool: pg.Pool) -> Guest:
+    jumbo = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                species=Species.SAVANNA,
+                country="BW",
+            )
+        )
+        .returning(Guest)
+    )
+    print(f"checked in {jumbo.full_name} [{jumbo.species.name}] tier={jumbo.loyalty_tier.name}")
+    # => checked in Jumbo Kalahari [SAVANNA] tier=CALF
+    return jumbo
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `.returning(Guest)` asks PostgreSQL to send back the **whole row it just stored**, including everything *it* generated: the identity `guest_id`, a time-ordered UUIDv7 `public_id` badge, the default `loyalty_tier` (`CALF`) and `full_name`, a PostgreSQL 18 **virtual generated column** that is computed on read and never stored.
+- All of that arrives **in the same round trip** as the insert. The Panda's second trip simply doesn't exist.
+- `pool.one(...)` means "exactly one row, please", and you get a real `Guest` object back, not a dictionary.
+
+## 3. Look him up, and look up a ghost
+
+<!-- dorm:code hello_dorm#look_up -->
+```python title="examples/097_hello_dorm.py · look_up"
+async def look_up(pool: pg.Pool, guest_id: int) -> None:
+    found = await pool.one(pg.select(Guest).where(Guest.guest_id == guest_id))
+    missing = await pool.one_or_none(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
+    print(f"lookup: found={found.first_name}, missing={missing}")
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `.where(Guest.guest_id == guest_id)` is ordinary Python comparison syntax that compiles into a parameterised `WHERE "guest_id" = $1`. Values travel separately from the SQL text, so there's no string concatenation and no SQL injection.
+- `pool.one(...)` raises `pg.NoResultError` if nothing matches. Use it when "not found" is a bug.
+- `pool.one_or_none(...)` returns `Guest | None`. Use it when "not found" is a perfectly normal answer, like a ghost who never checked in.
+
+## 4. Upgrade, then check out
+
+<!-- dorm:code hello_dorm#upgrade_and_check_out -->
+```python title="examples/097_hello_dorm.py · upgrade_and_check_out" hl_lines="11"
+async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
+    upgraded = await pool.one(
+        pg.update(Guest)
+        .set(loyalty_tier=LoyaltyTier.SILVER, peanut_points=500)
+        .where(Guest.guest_id == guest_id)
+        .returning(Guest)
+    )
+    print(
+        f"upgraded {upgraded.full_name}: {upgraded.loyalty_tier.name}, {upgraded.peanut_points} pts"
+    )
+    # => upgraded Jumbo Kalahari: SILVER, 500 pts
+
+    deleted = await pool.execute(pg.delete(Guest).where(Guest.guest_id == guest_id))
+    print(f"checked out {deleted} guest")
+```
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `pg.update(Guest).set(...)` names exactly the columns to change; everything else stays untouched.
+- `pool.execute(...)` returns how many rows were affected, which is handy for "did that actually delete anything?" checks.
+- Both statements carry a `.where(...)`. Try leaving it out in the next chapter and watch `pgdorm` refuse to run it.
+
+> [!TIP]
+> **🦀 Ferris' basement: why one question costs one round trip**
+>
+> Each `pool.one(...)` above is a single exchange in PostgreSQL's extended query protocol: `Parse` (only the first time; after that the prepared statement is reused), `Bind` with the parameters, `Execute`, then `Sync`, and PostgreSQL answers. That's **one network round trip (RTT)**. `INSERT … RETURNING` is what lets the ID, the badge and the computed name ride back on the same trip, instead of costing a second `SELECT`.
+
+## What PostgreSQL actually received
+
+Every statement this chapter sent was captured from a live PostgreSQL 18 while the test suite ran. Open it up. This is the real SQL, not a hand-written approximation:
+
+<!-- dorm:wire hello_dorm -->
+<details class="wire" markdown="1">
+<summary>🔭 What PostgreSQL received: 6 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+
+```sql
+-- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/hello_dorm.sql
+
+-- ── round trip 1 ──
+INSERT INTO "dormitory" ("region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING "dormitory_id", "region_id", "code", "name", "city", "country", "timezone", "check_in", "check_out", "city_tax", "opened_on";
+-- → 1 row
+
+-- ── round trip 2 ──
+INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 1 row
+
+-- ── round trip 3 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "guest_id" = $1;
+-- → 1 row
+
+-- ── round trip 4 ──
+SELECT
+  "guest_id",
+  "public_id",
+  "email",
+  "first_name",
+  "last_name",
+  "full_name",
+  "species",
+  "phone",
+  "country",
+  "birth_date",
+  "loyalty_tier",
+  "peanut_points",
+  "preferences",
+  "marketing_opt_in",
+  "created_at"
+FROM "guest"
+WHERE "email" = $1;
+
+-- ── round trip 5 ──
+UPDATE "guest"
+SET
+  "loyalty_tier" = $1,
+  "peanut_points" = $2
+WHERE "guest_id" = $3
+RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
+-- → 1 row
+
+-- ── round trip 6 ──
+DELETE FROM "guest"
+WHERE "guest_id" = $1;
+-- → 1 affected
+```
+
+</details>
+<!-- /dorm:wire -->
+
+> [!NOTE]
+> **📋 Shift report**
+>
+> - [x] Created tables and seeded lookup values with `create_all()`
+> - [x] Inserted a typed row and received server-generated values with `.returning()`
+> - [x] Told "exactly one" (`one`) apart from "maybe none" (`one_or_none`)
+> - [x] Updated and deleted one row by primary key
+
+> [!TIP]
+> **🧪 Try it yourself**
+>
+> Run the script linked at the top of this page. Then change Jumbo's `country="BW"` to `country="BWA"` and run it again. Which error do you get, and which layer raised it? (Hint: look up `Country` in `examples/schema.py`.)
+
+<!-- dorm:dives -->
+**Go deeper:** [`tests/quickstart/README.md`](../../tests/quickstart/README.md) (generated specs with the exact SQL, plans and snapshots)
+<!-- /dorm:dives -->
+
+> [!NOTE]
+> **📝 Sticky note from Management**
+>
+> *"Guest in room 2B wants to change ONE thing on her profile. Do NOT erase the rest of it this time."*
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Act I · The First Night](act1/index.md) | [Chapter 2 · Partial Updates & Guardrails →](02_patch_and_returning.md) |
+<!-- /dorm:nav -->

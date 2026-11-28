@@ -1,23 +1,88 @@
-# Welcome to The Elephant Dormitory
+<!-- site:skip -->
+# The Elephant Dormitory
 
-![The Elephant Dormitory](assets/cover_dormitory.svg)
+![The Elephant Dormitory, a hostel for elephants in Lisbon, at night](assets/art/brand/cover.svg)
 
-Learning an ORM from synthetic `Foo` and `Bar` tables is forgettable. Learning **`pgdorm`** by helping a young night-shift developer keep a chaotic hostel for elephants from collapsing under double bookings, 9-ton penthouses, and millions of trunk-keycard scans? That sticks.
+**pgdorm is the PostgreSQL ORM that never takes a night off.** It's a typed Python ORM built for exactly one database: one-round-trip pipelines, PostgreSQL 18 features on day one, a Rust wire client, and not a single string of raw SQL.
 
-## How This Book Works
+This book teaches it over one very long night shift at a hostel for elephants.
 
-Every code snippet in this tutorial is **absorbed verbatim** from a standalone, runnable Python 3.14 script in `examples/` — zero copy-pasted docs, zero drift.
+**[Start your first shift →](story/00_prologue.md)** · [Set up in 10 minutes](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Story map](story/index.md)
+<!-- /site:skip -->
 
-- **Complexity-indexed filenames:** Each example is prefixed with its exact zero-padded line count (`083_hello_dorm.py`, `156_arrow_polars_analytics.py`), so `ls examples/` reads naturally from trivial CRUD to partitioned Arrow/Polars analytics.
-- **One canonical schema:** All examples share `examples/schema.py`, revealed progressively as the story unfolds alongside pure-Rust `pg.to_svg_erd(...)` diagrams.
-- **Pythonic `sqllogictest` verification:** Inline `# =>` comments show exact output right beneath every `print(...)` and are executed live against PostgreSQL 18 by `tests/test_examples.py` on every commit.
+## A 30-second taste
 
-## Run Any Example Locally
+Chapter 1, verbatim: check in a five-ton guest and get everything PostgreSQL generated back **in the same round trip**. Highlighted lines are outputs verified against PostgreSQL 18.
 
-```bash
-docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18
-export DATABASE_URL=postgresql://postgres:dorm@localhost:5432/postgres
-uv run --no-sync python examples/083_hello_dorm.py
+<!-- dorm:code hello_dorm#check_in -->
+```python title="examples/097_hello_dorm.py · check_in" hl_lines="16"
+async def check_in(pool: pg.Pool) -> Guest:
+    jumbo = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                species=Species.SAVANNA,
+                country="BW",
+            )
+        )
+        .returning(Guest)
+    )
+    print(f"checked in {jumbo.full_name} [{jumbo.species.name}] tier={jumbo.loyalty_tier.name}")
+    # => checked in Jumbo Kalahari [SAVANNA] tier=CALF
+    return jumbo
 ```
+<!-- /dorm:code -->
 
-Ready for your first shift? Start at the **[Prologue — Night Shift Begins](story/00_prologue.md)**.
+<!-- site:skip -->
+## A tutorial that can't lie to you
+
+<!-- dorm:stats -->
+**20** runnable programs · **116** outputs verified on every test run · **966** SQL statements captured live from PostgreSQL 18
+<!-- /dorm:stats -->
+
+Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL 18, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.
+
+## Twenty chapters, twenty superpowers
+
+<!-- dorm:features -->
+- **[First Check-In](story/01_hello_dorm.md)**: Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip.
+- **[Partial Updates & Guardrails](story/02_patch_and_returning.md)**: PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything.
+- **[The 01:00 Herd](story/03_bulk_insert_and_upsert.md)**: Insert 3 or 3,000 rows with one statement, one round trip and one pg_stat_statements entry.
+- **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns.
+- **[Group Bookings & Folios](story/05_joins_and_folios.md)**: Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips.
+- **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL 18 makes double bookings impossible inside the primary key itself.
+- **[Payments & Chores](story/07_inheritance_payments_tasks.md)**: Polymorphic models backed by real foreign keys instead of magic strings.
+- **[The 3 AM Task Board](story/08_transactions_locks_queue.md)**: A transactional work queue with no broker: PostgreSQL does the locking and the messaging.
+- **[The Endless Guest List](story/09_keyset_pagination_plans.md)**: Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests.
+- **[Harbour Wi-Fi](story/10_pipelining_prepared_stream.md)**: BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi.
+- **[The Morning Revenue Digest](story/11_analytics_revenue_report.md)**: Subtotals, grand totals and top-N per group without pulling a single row into Python.
+- **[Mapping the Empire](story/12_hierarchy_regions_cte.md)**: Walk a whole tree in one typed recursive query, with cycle protection built in.
+- **[The Nightly Feed](story/13_staging_and_merge_import.md)**: Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip.
+- **[Lisbon Can't See Porto](story/14_multitenancy_rls.md)**: Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer.
+- **[A Million Door Scans](story/15_partitioning_door_events.md)**: Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped.
+- **[The Polar Bears Arrive](story/16_arrow_polars_analytics.md)**: PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects.
+- **[The Ducks Audit the Dorm](story/17_arrow_duckdb_lakehouse.md)**: An Arrow relay between PostgreSQL, DuckDB and Polars without a single CSV.
+- **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON serialized by PostgreSQL itself.
+- **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
+- **[Moby's Test Lab](story/20_testing_your_app.md)**: Round-trip budgets, index assertions and SQL shape checks that run in CI.
+<!-- /dorm:features -->
+
+## Meet the night shift
+
+Maya the developer, Jumbo the polite elephant, Ferris the Rust crab in the basement, and a Panda from Legacy Finance whose plans always involve a `for`-loop. [Meet the full cast →](story/cast.md)
+
+**Ready?** It's Friday, 23:45, in Lisbon. A woolly mammoth just crashed the spreadsheet. **[Clock in →](story/00_prologue.md)**
+<!-- /site:skip -->
+
+<!-- site:skip -->
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+|  | [Before Your First Shift →](guide/first-shift.md) |
+<!-- /dorm:nav -->
+<!-- /site:skip -->

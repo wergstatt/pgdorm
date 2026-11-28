@@ -1,0 +1,189 @@
+/* Chapter hero card, chips, pager cards, ERD cards, cast table, progress tracker. */
+
+.dorm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.dorm-chip--act {
+  background: var(--dorm-lamp);
+  color: #fff;
+}
+
+.md-typeset .dorm-hero {
+  position: relative;
+  margin: 0 0 1.6rem;
+  padding: 1.1rem 1.2rem 1.2rem;
+  border-radius: var(--dorm-radius);
+  background:
+    linear-gradient(var(--dorm-surface), var(--dorm-surface)) padding-box,
+    var(--dorm-lamp) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--dorm-shadow);
+}
+.md-typeset .dorm-hero__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  font-size: 0.7rem;
+  color: var(--dorm-muted);
+}
+.md-typeset .dorm-hero__level {
+  letter-spacing: 0.08em;
+}
+.md-typeset .dorm-hero__pitch {
+  margin: 0.7rem 0 0.6rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--dorm-ink);
+}
+.md-typeset .dorm-hero__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.md-typeset .dorm-hero__chips code {
+  background: var(--dorm-primary-soft);
+  border-color: transparent;
+  color: var(--dorm-primary);
+  font-size: 0.66rem;
+}
+.md-typeset .dorm-hero__run {
+  display: inline-block;
+  margin-top: 0.8rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+/* Prev / next shift cards */
+.md-typeset .dorm-pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+  margin: 2.6rem 0 0.5rem;
+}
+.md-typeset .dorm-pager p {
+  display: contents;
+}
+.md-typeset .dorm-pager__link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--dorm-line);
+  border-radius: var(--dorm-radius-sm);
+  background: var(--dorm-surface);
+  color: var(--dorm-ink);
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.md-typeset .dorm-pager__link:hover {
+  border-color: var(--dorm-primary);
+  box-shadow: var(--dorm-shadow);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+.md-typeset .dorm-pager__link--next {
+  grid-column: 2;
+  text-align: right;
+}
+.md-typeset .dorm-pager__dir {
+  font-size: 0.64rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dorm-muted);
+}
+.md-typeset .dorm-pager__title {
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+/* Generated ERDs keep their own light canvas */
+.md-typeset a > img[src*="assets/erd/"] {
+  display: block;
+  max-height: 34rem;
+  width: auto;
+  margin: 1rem auto;
+  padding: 0.8rem;
+  border-radius: var(--dorm-radius-sm);
+  border: 1px solid var(--dorm-line);
+  background: #ffffff;
+}
+
+/* Inlined, theme-aware diagrams */
+.md-typeset svg.dorm-diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 1.4rem 0;
+  border-radius: var(--dorm-radius);
+  border: 1px solid var(--dorm-line);
+  background: var(--dorm-surface);
+  --dorm-d-bg: var(--dorm-surface);
+  --dorm-d-panel: var(--dorm-surface-2);
+  --dorm-d-ink: var(--dorm-ink);
+  --dorm-d-muted: var(--dorm-muted);
+  --dorm-d-line: var(--dorm-line);
+  --dorm-d-primary: var(--dorm-primary);
+  --dorm-d-ok: var(--dorm-ok);
+  --dorm-d-bad: var(--dorm-panda);
+  --dorm-d-rust: var(--dorm-rust);
+}
+
+/* Cast table */
+.md-typeset table:not([class]) td img[src*="art/cast/"] {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+/* Reading progress (filled in by progress.js) */
+.md-typeset .dorm-progress:empty {
+  display: none;
+}
+.md-typeset .dorm-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.8rem 1rem;
+  margin: 1rem 0 1.6rem;
+  border-radius: var(--dorm-radius-sm);
+  background: var(--dorm-lamp-soft);
+  border: 1px solid var(--dorm-line);
+  font-size: 0.74rem;
+}
+.md-typeset .dorm-progress__bar {
+  flex: 1;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--dorm-line);
+  overflow: hidden;
+}
+.md-typeset .dorm-progress__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--dorm-lamp);
+}
+.md-typeset .dorm-progress strong {
+  white-space: nowrap;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .dorm-pager {
+    grid-template-columns: 1fr;
+  }
+  .md-typeset .dorm-pager__link--next {
+    grid-column: 1;
+  }
+}

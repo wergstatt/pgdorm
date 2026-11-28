@@ -13,3 +13,5 @@ coverage.xml
 *.dylib
 *.pyd
 site/
+.DS_Store
+public/

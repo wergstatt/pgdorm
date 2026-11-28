@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" role="img" aria-label="Launch day with bunting and a live dashboard" preserveAspectRatio="xMidYMid slice">
+<rect width="300" height="400" fill="#fff7ed"/>
+<path d="M0 30 Q75 70 150 30 Q225 70 300 30" fill="none" stroke="#141827" stroke-width="2.5"/>
+<g stroke="#141827" stroke-width="2"><path d="M10 34.977777777777774 l10 22 l10 -22 Z" fill="#f59e0b"/><path d="M38 45.132444444444445 l10 22 l10 -22 Z" fill="#f43f5e"/><path d="M66 49.712 l10 22 l10 -22 Z" fill="#3b82f6"/><path d="M94 48.71644444444445 l10 22 l10 -22 Z" fill="#10b981"/><path d="M122 42.145777777777774 l10 22 l10 -22 Z" fill="#8b5cf6"/><path d="M150 30.0 l10 22 l10 -22 Z" fill="#f59e0b"/><path d="M178 42.145777777777774 l10 22 l10 -22 Z" fill="#f43f5e"/><path d="M206 48.71644444444445 l10 22 l10 -22 Z" fill="#3b82f6"/><path d="M234 49.712 l10 22 l10 -22 Z" fill="#10b981"/><path d="M262 45.132444444444445 l10 22 l10 -22 Z" fill="#8b5cf6"/></g>
+<rect x="40" y="90" width="220" height="130" rx="10" fill="#121a2e" stroke="#141827" stroke-width="3"/>
+<circle cx="64" cy="112" r="6" fill="#f43f5e"/><text x="76" y="117" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#ffffff">LIVE</text>
+<path d="M60 190 L100 170 L130 180 L170 140 L200 150 L240 120" fill="none" stroke="#3dd6b5" stroke-width="4" stroke-linejoin="round"/>
+<g fill="#f59e0b"><rect x="30" y="250" width="6" height="10" rx="1" transform="rotate(20 30 250)"/><rect x="80" y="236" width="6" height="10" rx="1" transform="rotate(-30 80 236)"/><rect x="250" y="244" width="6" height="10" rx="1" transform="rotate(45 250 244)"/><rect x="210" y="262" width="6" height="10" rx="1" transform="rotate(-15 210 262)"/><rect x="120" y="250" width="6" height="10" rx="1" transform="rotate(60 120 250)"/><rect x="280" y="230" width="6" height="10" rx="1" transform="rotate(10 280 230)"/></g>
+<rect x="0" y="320" width="300" height="80" fill="#fde7c7"/>
+<rect x="-10" y="272" width="320" height="14" rx="4" fill="#d98e1a" stroke="#141827" stroke-width="3"/>
+</svg>

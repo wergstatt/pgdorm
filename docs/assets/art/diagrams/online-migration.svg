@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" role="img" aria-label="The five lock-friendly steps of an online migration that adds a unique column and a check constraint">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="online-migration-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="300" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">plan_migration(): v1 → v2 while the lobby stays open</text>
+<circle cx="60" cy="72" r="12" class="d-ok"/><text x="60" y="77" class="d-tw" text-anchor="middle">1</text>
+<text x="84" y="77" class="d-m" text-anchor="start">ADD COLUMN rfid_tag, tusk_span_cm</text><text x="420" y="77" class="d-s" text-anchor="start">instant</text>
+<path d="M60 86 V100" class="d-stroke" stroke-width="2"/>
+<circle cx="60" cy="114" r="12" class="d-ok"/><text x="60" y="119" class="d-tw" text-anchor="middle">2</text>
+<text x="84" y="119" class="d-m" text-anchor="start">CREATE UNIQUE INDEX CONCURRENTLY</text><text x="420" y="119" class="d-s" text-anchor="start">no write lock</text>
+<path d="M60 128 V142" class="d-stroke" stroke-width="2"/>
+<circle cx="60" cy="156" r="12" class="d-amber"/><text x="60" y="161" class="d-tw" text-anchor="middle">3</text>
+<text x="84" y="161" class="d-m" text-anchor="start">ADD CONSTRAINT … UNIQUE USING INDEX</text><text x="420" y="161" class="d-s" text-anchor="start">brief lock</text>
+<path d="M60 170 V184" class="d-stroke" stroke-width="2"/>
+<circle cx="60" cy="198" r="12" class="d-amber"/><text x="60" y="203" class="d-tw" text-anchor="middle">4</text>
+<text x="84" y="203" class="d-m" text-anchor="start">ADD CONSTRAINT … CHECK … NOT VALID</text><text x="420" y="203" class="d-s" text-anchor="start">brief lock</text>
+<path d="M60 212 V226" class="d-stroke" stroke-width="2"/>
+<circle cx="60" cy="240" r="12" class="d-ok"/><text x="60" y="245" class="d-tw" text-anchor="middle">5</text>
+<text x="84" y="245" class="d-m" text-anchor="start">VALIDATE CONSTRAINT</text><text x="420" y="245" class="d-s" text-anchor="start">SHARE UPDATE EXCLUSIVE: reads &amp; writes go on</text>
+<text x="40" y="284" class="d-s" text-anchor="start">Every step is recorded in pgdorm&#x27;s _pgdorm ledger; check_drift() confirms the result.</text>
+</svg>

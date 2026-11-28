@@ -1,0 +1,195 @@
+/* Comic strips: bold ink outlines, pop shadows, real-text speech bubbles. */
+
+.md-typeset .dorm-comic {
+  display: grid;
+  grid-template-columns: repeat(var(--dorm-panels, 3), minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1.6rem 0 2rem;
+}
+.md-typeset .dorm-comic--n1 {
+  --dorm-panels: 1;
+  max-width: 24rem;
+}
+.md-typeset .dorm-comic--n2 {
+  --dorm-panels: 2;
+}
+.md-typeset .dorm-comic--n3 {
+  --dorm-panels: 3;
+}
+.md-typeset .dorm-comic--n4,
+.md-typeset .dorm-comic--n5 {
+  --dorm-panels: 4;
+}
+
+.md-typeset .dorm-comic__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 17rem;
+  padding: 0.6rem 0.6rem 5.4rem;
+  border: 3px solid var(--dorm-comic-line);
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 5px 5px 0 var(--dorm-comic-line);
+  overflow: hidden;
+  isolation: isolate;
+}
+[data-md-color-scheme="slate"] .md-typeset .dorm-comic__panel {
+  border-color: #000;
+  box-shadow: 5px 5px 0 rgb(0 0 0 / 70%);
+}
+.md-typeset .dorm-comic__scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  margin: 0;
+}
+
+.md-typeset .dorm-comic__caption {
+  align-self: flex-start;
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.55rem;
+  max-width: 92%;
+  background: var(--dorm-sticky);
+  color: var(--dorm-sticky-ink);
+  border: 2px solid var(--dorm-comic-line);
+  border-radius: 3px;
+  font-family: var(--dorm-comic-font);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.md-typeset .dorm-comic__bubble {
+  position: relative;
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  background: #ffffff;
+  color: #141827;
+  border: 2.5px solid var(--dorm-comic-line);
+  border-radius: 16px;
+  font-family: var(--dorm-comic-font);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.32;
+}
+.md-typeset .dorm-comic__bubble code {
+  background: #eef0f7;
+  border: 0;
+  color: #141827;
+  font-size: 0.72rem;
+}
+.md-typeset .dorm-comic__bubble::after,
+.md-typeset .dorm-comic__bubble::before {
+  content: "";
+  position: absolute;
+  left: 1.6rem;
+  border-style: solid;
+}
+.md-typeset .dorm-comic__bubble::before {
+  bottom: -15px;
+  border-width: 15px 12px 0 0;
+  border-color: var(--dorm-comic-line) transparent transparent transparent;
+}
+.md-typeset .dorm-comic__bubble::after {
+  bottom: -10px;
+  left: calc(1.6rem + 2.5px);
+  border-width: 10px 8px 0 0;
+  border-color: #ffffff transparent transparent transparent;
+}
+
+.md-typeset .dorm-comic__speaker {
+  position: absolute;
+  left: 0.55rem;
+  bottom: 0.5rem;
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35rem;
+  margin: 0;
+}
+.md-typeset .dorm-comic__avatar {
+  width: 4.6rem;
+  height: 4.6rem;
+  margin: 0;
+  border-radius: 50%;
+  border: 3px solid var(--dorm-comic-line);
+  background: #ffffff;
+}
+.md-typeset .dorm-comic__speaker span {
+  margin-bottom: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--dorm-comic-line);
+  color: #ffffff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* Every other panel faces the other way. */
+.md-typeset .dorm-comic__panel:nth-child(even) .dorm-comic__speaker {
+  left: auto;
+  right: 0.55rem;
+  flex-direction: row-reverse;
+}
+.md-typeset .dorm-comic__panel:nth-child(even) .dorm-comic__bubble::before {
+  left: auto;
+  right: 1.6rem;
+  border-width: 15px 0 0 12px;
+}
+.md-typeset .dorm-comic__panel:nth-child(even) .dorm-comic__bubble::after {
+  left: auto;
+  right: calc(1.6rem + 2.5px);
+  border-width: 10px 0 0 8px;
+}
+
+.md-typeset .dorm-comic__panel--caption {
+  justify-content: center;
+  padding-bottom: 0.6rem;
+}
+.md-typeset .dorm-comic__panel--caption .dorm-comic__caption {
+  align-self: center;
+  font-size: 0.85rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .md-typeset .dorm-comic__panel {
+    animation: dorm-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  }
+  .md-typeset .dorm-comic__panel:nth-child(2) {
+    animation-delay: 0.08s;
+  }
+  .md-typeset .dorm-comic__panel:nth-child(3) {
+    animation-delay: 0.16s;
+  }
+  .md-typeset .dorm-comic__panel:nth-child(4) {
+    animation-delay: 0.24s;
+  }
+}
+@keyframes dorm-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media screen and (max-width: 59.9375em) {
+  .md-typeset .dorm-comic {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media screen and (max-width: 37.4375em) {
+  .md-typeset .dorm-comic {
+    grid-template-columns: 1fr;
+  }
+  .md-typeset .dorm-comic__panel {
+    min-height: 13rem;
+  }
+}

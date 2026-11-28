@@ -1,38 +1,84 @@
-site_name: pgdorm — The Elephant Dormitory
-site_description: A 100%-PostgreSQL 18+ Python ORM tutorial told through a night-shift developer's journey at The Elephant Dormitory.
+site_name: pgdorm
+site_description: >-
+  The PostgreSQL 18 ORM for Python, taught as a night shift at a hostel for elephants.
+  Every line of code, output and SQL in this book is verified against a live PostgreSQL.
+site_url: https://jawerg.gitlab.io/pgdorm/
+repo_url: https://gitlab.com/jawerg/pgdorm
+repo_name: jawerg/pgdorm
+edit_uri: -/edit/main/docs/
 docs_dir: docs
 site_dir: site
+exclude_docs: |
+  includes/
 hooks:
-  - docs/hooks.py
+  - tools/docsgen/mkdocs_hooks.py
+
+validation:
+  omitted_files: warn
+  absolute_links: warn
+  unrecognized_links: warn
+  anchors: warn
 
 theme:
   name: material
+  custom_dir: tools/docsgen/overrides
+  logo: assets/art/brand/logo.svg
+  favicon: assets/art/brand/favicon.svg
+  font: false
+  icon:
+    repo: fontawesome/brands/gitlab
+    edit: material/pencil-outline
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
-        icon: material/brightness-7
-        name: Switch to dark mode
+        icon: material/weather-night
+        name: Switch to the night shift
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: amber
+      primary: custom
+      accent: custom
       toggle:
-        icon: material/brightness-4
-        name: Switch to light mode
+        icon: material/weather-sunny
+        name: Switch to the day shift
   features:
-    - navigation.sections
-    - navigation.footer
-    - navigation.top
+    - announce.dismiss
+    - content.action.edit
     - content.code.copy
-    - content.code.annotate
-    - search.suggest
+    - content.tooltips
+    - navigation.indexes
+    - navigation.instant
+    - navigation.instant.progress
+    - navigation.sections
+    - navigation.tabs
+    - navigation.top
+    - navigation.tracking
     - search.highlight
+    - search.suggest
+    - toc.follow
+
+extra_css:
+  - stylesheets/tokens.css
+  - stylesheets/base.css
+  - stylesheets/code.css
+  - stylesheets/components.css
+  - stylesheets/comics.css
+  - stylesheets/home.css
+
+extra_javascript:
+  - javascripts/progress.js
 
 markdown_extensions:
+  - abbr
   - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: "#"
   - pymdownx.details
   - pymdownx.highlight:
       anchor_linenums: true
@@ -40,33 +86,57 @@ markdown_extensions:
       pygments_lang_class: true
   - pymdownx.inlinehilite
   - pymdownx.superfences
-  - pymdownx.tabbed:
-      alternate_style: true
-  - tables
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.snippets:
+      auto_append:
+        - docs/includes/abbreviations.md
+      check_paths: true
 
 nav:
-  - Welcome: index.md
-  - The Story:
-      - Prologue — Night Shift Begins: story/00_prologue.md
-      - "Act I · Ch. 1: First Check-In (CRUD)": story/01_hello_dorm.md
-      - "Act I · Ch. 2: PATCH, RETURNING OLD/NEW & Guardrails": story/02_patch_and_returning.md
-      - "Act I · Ch. 3: Outfitting 20 Rooms & Herd Upserts": story/03_bulk_insert_and_upsert.md
-      - "Act I · Ch. 4: Species, UUIDv7, Virtual Columns & JSONB": story/04_column_types_and_ddl.md
-      - "Act II · Ch. 5: Herd Bookings, Links & 2-RTT Folios": story/05_joins_and_folios.md
-      - "Act II · Ch. 6: No Double Bookings (WITHOUT OVERLAPS)": story/06_temporal_bookings.md
-      - "Act II · Ch. 7: Payments (STI) & Staff Tasks (CTI)": story/07_inheritance_payments_tasks.md
-      - "Act II · Ch. 8: Savepoints, SKIP LOCKED & LISTEN/NOTIFY": story/08_transactions_locks_queue.md
-      - "Act III · Ch. 9: Keyset Pagination & LATERAL JSONB": story/09_keyset_pagination_plans.md
-      - "Act III · Ch. 10: 1-RTT Pipelines, pg.prepare() & Streaming": story/10_pipelining_prepared_stream.md
-      - "Act III · Ch. 11: Revenue Analytics (ROLLUP & QUALIFY)": story/11_analytics_revenue_report.md
-      - "Act III · Ch. 12: Regional Trees (recursive_cte & Set Ops)": story/12_hierarchy_regions_cte.md
-      - "Act IV · Ch. 13: Nightly Feeds (pg_temp Staging & MERGE)": story/13_staging_and_merge_import.md
-      - "Act IV · Ch. 14: Multi-Dormitory Isolation (RLS)": story/14_multitenancy_rls.md
-      - "Act IV · Ch. 15: Monthly Range Partitioning & Pruning": story/15_partitioning_door_events.md
-      - "Act IV · Ch. 16: Polar Bears Meet the Elephants (Polars)": story/16_arrow_polars_analytics.md
-      - "Act IV · Ch. 17: When Ducks & Polar Bears Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
-      - "Act V · Ch. 18: FastAPI Booking Desk & Pool Telemetry": story/18_web_api_and_telemetry.md
-      - "Act V · Ch. 19: Zero-Downtime Online Migrations": story/19_online_migrations.md
-      - "Act V · Ch. 20: Testing Your App (With Moby the Whale)": story/20_testing_your_app.md
-  - Reference:
-      - Full Elephant Dormitory Schema: story/schema_reference.md
+  # >>> dorm:nav (generated by `python tools/docsgen sync` from tools/docsgen/story.py)
+  - "Home": index.md
+  - "Get Started":
+      - "Before Your First Shift": guide/first-shift.md
+      - "Coming From Another ORM?": guide/coming-from-other-orms.md
+  - "The Story":
+      - story/index.md
+      - "Prologue": story/00_prologue.md
+      - "Act I · The First Night":
+          - story/act1/index.md
+          - "1 · First Check-In": story/01_hello_dorm.md
+          - "2 · Partial Updates & Guardrails": story/02_patch_and_returning.md
+          - "3 · The 01:00 Herd": story/03_bulk_insert_and_upsert.md
+          - "4 · A Mammoth at the Kiosk": story/04_column_types_and_ddl.md
+      - "Act II · Full House":
+          - story/act2/index.md
+          - "5 · Group Bookings & Folios": story/05_joins_and_folios.md
+          - "6 · No Double Bookings": story/06_temporal_bookings.md
+          - "7 · Payments & Chores": story/07_inheritance_payments_tasks.md
+          - "8 · The 3 AM Task Board": story/08_transactions_locks_queue.md
+      - "Act III · The Wi-Fi Era":
+          - story/act3/index.md
+          - "9 · The Endless Guest List": story/09_keyset_pagination_plans.md
+          - "10 · Harbour Wi-Fi": story/10_pipelining_prepared_stream.md
+          - "11 · The Morning Revenue Digest": story/11_analytics_revenue_report.md
+          - "12 · Mapping the Empire": story/12_hierarchy_regions_cte.md
+      - "Act IV · Expansion":
+          - story/act4/index.md
+          - "13 · The Nightly Feed": story/13_staging_and_merge_import.md
+          - "14 · Lisbon Can't See Porto": story/14_multitenancy_rls.md
+          - "15 · A Million Door Scans": story/15_partitioning_door_events.md
+          - "16 · The Polar Bears Arrive": story/16_arrow_polars_analytics.md
+          - "17 · The Ducks Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
+      - "Act V · Going Live":
+          - story/act5/index.md
+          - "18 · The Booking Desk API": story/18_web_api_and_telemetry.md
+          - "19 · Renovating While Open": story/19_online_migrations.md
+          - "20 · Moby's Test Lab": story/20_testing_your_app.md
+      - "Epilogue": story/epilogue.md
+  - "Reference":
+      - "Cast": story/cast.md
+      - "Schema Reference": story/schema_reference.md
+      - "Glossary": guide/glossary.md
+  - "Backstage":
+      - backstage/index.md
+  # <<< dorm:nav

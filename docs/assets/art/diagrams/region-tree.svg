@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 310" role="img" aria-label="Region tree from Europe to Lisbon Coast and Madrid with depth-first traversal order">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="region-tree-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="310" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">WITH RECURSIVE … SEARCH DEPTH FIRST</text>
+<path d="M380 84 L380 116" class="d-stroke" stroke-width="2"/>
+<path d="M380 144 L250 176" class="d-stroke" stroke-width="2"/>
+<path d="M380 144 L510 176" class="d-stroke" stroke-width="2"/>
+<path d="M250 204 L250 236" class="d-stroke" stroke-width="2"/>
+<path d="M510 204 L510 236" class="d-stroke" stroke-width="2"/>
+<rect x="328" y="56" width="104" height="28" rx="14.0" class="d-prim"/><text x="380.0" y="74.5" class="d-tw" text-anchor="middle">EU</text>
+<circle cx="444" cy="70" r="11" class="d-amber"/><text x="444" y="74" class="d-tw" text-anchor="middle">1</text>
+<rect x="328" y="116" width="104" height="28" rx="14.0" class="d-prim"/><text x="380.0" y="134.5" class="d-tw" text-anchor="middle">IBER</text>
+<circle cx="444" cy="130" r="11" class="d-amber"/><text x="444" y="134" class="d-tw" text-anchor="middle">2</text>
+<rect x="198" y="176" width="104" height="28" rx="14.0" class="d-prim"/><text x="250.0" y="194.5" class="d-tw" text-anchor="middle">PT</text>
+<circle cx="314" cy="190" r="11" class="d-amber"/><text x="314" y="194" class="d-tw" text-anchor="middle">3</text>
+<rect x="458" y="176" width="104" height="28" rx="14.0" class="d-prim"/><text x="510.0" y="194.5" class="d-tw" text-anchor="middle">ES</text>
+<circle cx="574" cy="190" r="11" class="d-amber"/><text x="574" y="194" class="d-tw" text-anchor="middle">5</text>
+<rect x="198" y="236" width="104" height="28" rx="14.0" class="d-ok"/><text x="250.0" y="254.5" class="d-tw" text-anchor="middle">PT-LIS</text>
+<circle cx="314" cy="250" r="11" class="d-amber"/><text x="314" y="254" class="d-tw" text-anchor="middle">4</text>
+<rect x="458" y="236" width="104" height="28" rx="14.0" class="d-ok"/><text x="510.0" y="254.5" class="d-tw" text-anchor="middle">ES-MAD</text>
+<circle cx="574" cy="250" r="11" class="d-amber"/><text x="574" y="254" class="d-tw" text-anchor="middle">6</text>
+<text x="380" y="292" class="d-s" text-anchor="middle">Numbers show the depth-first order PostgreSQL returns. Green regions host a dormitory.</text>
+</svg>

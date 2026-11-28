@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" role="img" aria-label="Regional office with a map of Iberia" preserveAspectRatio="xMidYMid slice">
+<rect width="300" height="400" fill="#f1f5f9"/>
+<rect x="0" y="320" width="300" height="80" fill="#dde3ea"/>
+<rect x="20" y="30" width="150" height="130" rx="6" fill="#dff3ff" stroke="#141827" stroke-width="3"/>
+<path d="M56 70 L120 58 L150 76 L146 120 L110 140 L64 132 L44 110 Z" fill="#ffe7bd" stroke="#141827" stroke-width="2.5"/>
+<path d="M56 70 L68 72 L66 128 L44 110 Z" fill="#c7f0d8" stroke="#141827" stroke-width="2"/>
+<circle cx="58" cy="112" r="5" fill="#f43f5e" stroke="#141827" stroke-width="2"/><circle cx="62" cy="80" r="5" fill="#f59e0b" stroke="#141827" stroke-width="2"/><circle cx="104" cy="96" r="5" fill="#3b82f6" stroke="#141827" stroke-width="2"/>
+<rect x="190" y="40" width="92" height="110" rx="6" fill="#ffffff" stroke="#141827" stroke-width="3"/>
+<g fill="#3b4bdb"><rect x="204" y="110" width="12" height="28"/><rect x="222" y="94" width="12" height="44"/><rect x="240" y="76" width="12" height="62"/><rect x="258" y="58" width="12" height="80"/></g>
+<path d="M204 92 L222 82 L240 64 L266 50" fill="none" stroke="#f43f5e" stroke-width="3"/>
+<rect x="-10" y="270" width="320" height="14" rx="4" fill="#94a3b8" stroke="#141827" stroke-width="3"/>
+<rect x="110" y="232" width="80" height="38" rx="4" fill="#121a2e" stroke="#141827" stroke-width="3"/>
+</svg>

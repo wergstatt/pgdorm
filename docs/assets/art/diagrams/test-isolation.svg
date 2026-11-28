@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 276" role="img" aria-label="Four pytest workers share one PostgreSQL container, each test in its own schema">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="test-isolation-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="276" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">One PostgreSQL container, one schema per test</text>
+<rect x="200" y="56" width="520" height="180" rx="14" class="d-pbox"/><text x="220" y="80" class="d-s" text-anchor="start">postgres:18 (started once by Moby, shared by all workers)</text>
+<rect x="220" y="100" width="110" height="110" rx="10" class="d-box"/><text x="275" y="130" class="d-m" text-anchor="middle">t_3fa1…</text>
+<text x="275" y="156" class="d-s" text-anchor="middle">real COMMIT</text><text x="275" y="176" class="d-s" text-anchor="middle">SAVEPOINT</text><text x="275" y="196" class="d-s" text-anchor="middle">pools, LISTEN</text>
+<rect x="344" y="100" width="110" height="110" rx="10" class="d-box"/><text x="399" y="130" class="d-m" text-anchor="middle">t_9c07…</text>
+<text x="399" y="156" class="d-s" text-anchor="middle">real COMMIT</text><text x="399" y="176" class="d-s" text-anchor="middle">SAVEPOINT</text><text x="399" y="196" class="d-s" text-anchor="middle">pools, LISTEN</text>
+<rect x="468" y="100" width="110" height="110" rx="10" class="d-box"/><text x="523" y="130" class="d-m" text-anchor="middle">t_b2d4…</text>
+<text x="523" y="156" class="d-s" text-anchor="middle">real COMMIT</text><text x="523" y="176" class="d-s" text-anchor="middle">SAVEPOINT</text><text x="523" y="196" class="d-s" text-anchor="middle">pools, LISTEN</text>
+<rect x="592" y="100" width="110" height="110" rx="10" class="d-box"/><text x="647" y="130" class="d-m" text-anchor="middle">t_e815…</text>
+<text x="647" y="156" class="d-s" text-anchor="middle">real COMMIT</text><text x="647" y="176" class="d-s" text-anchor="middle">SAVEPOINT</text><text x="647" y="196" class="d-s" text-anchor="middle">pools, LISTEN</text>
+<rect x="40" y="74" width="120" height="28" rx="14.0" class="d-prim"/><text x="100.0" y="92.5" class="d-tw" text-anchor="middle">worker gw0</text>
+<rect x="40" y="116" width="120" height="28" rx="14.0" class="d-prim"/><text x="100.0" y="134.5" class="d-tw" text-anchor="middle">worker gw1</text>
+<rect x="40" y="158" width="120" height="28" rx="14.0" class="d-prim"/><text x="100.0" y="176.5" class="d-tw" text-anchor="middle">worker gw2</text>
+<rect x="40" y="200" width="120" height="28" rx="14.0" class="d-prim"/><text x="100.0" y="218.5" class="d-tw" text-anchor="middle">worker gw3</text>
+<path d="M164 150 L214 150" class="d-arrow d-sprim" marker-end="url(#test-isolation-a)"/>
+<text x="460" y="258" class="d-s" text-anchor="middle">pytest -n 4: parallel, isolated, and identical to production behaviour</text>
+</svg>

@@ -1,0 +1,155 @@
+import re
+from pathlib import Path
+
+from docsgen import comics, wire
+from docsgen.cast import CAST, character
+from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
+from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, REPO_ROOT
+from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
+from docsgen.story import ACTS, PAGES
+from docsgen.sync import markdown_sources, planned_changes
+
+_LEGACY_RE = re.compile(r"\{\{\s*(code|schema|erd):")
+_HARDCODED_EXAMPLE_RE = re.compile(r"\b\d{3}_[a-z][a-z0-9_]*\.py\b")
+_EMPTY_ALT_MD_RE = re.compile(r"!\[\s*\]\(")
+_IMG_TAG_RE = re.compile(r"<img\b[^>]*>")
+_SVG_ROOT_RE = re.compile(r"<svg\b[^>]*>", re.DOTALL)
+_SVG_ID_RE = re.compile(r'\bid="([^"]+)"')
+_FENCED_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
+_MD_TARGET_RE = re.compile(r"\]\(([^)\s]+)\)")
+_SRC_RE = re.compile(r'\ssrc="([^"]+)"')
+
+
+def _rel(p: Path) -> str:
+    return p.relative_to(REPO_ROOT).as_posix()
+
+
+def check_freshness() -> list[str]:
+    return [
+        f"{_rel(c.path)} is out of date (run `uv run --no-sync python tools/docsgen sync`)"
+        for c in planned_changes()
+    ]
+
+
+def check_registry() -> list[str]:
+    errors: list[str] = []
+    registered = {p.path for p in PAGES}
+    for page in PAGES:
+        if not (DOCS_DIR / page.path).is_file():
+            errors.append(f"registry page docs/{page.path} does not exist")
+    for src in markdown_sources():
+        if src.is_relative_to(DOCS_DIR) and src.relative_to(DOCS_DIR).as_posix() not in registered:
+            errors.append(f"{_rel(src)} is not registered in tools/docsgen/story.py")
+    slugs = {ex.slug for ex in discover_examples()}
+    chapter_slugs = {p.example for p in PAGES if p.example}
+    errors += [f"example {s!r} has no chapter in the registry" for s in sorted(slugs - chapter_slugs)]
+    errors += [f"chapter example {s!r} does not exist" for s in sorted(chapter_slugs - slugs)]
+    for page in PAGES:
+        for dive in page.deep_dives:
+            if not (REPO_ROOT / dive).is_file():
+                errors.append(f"docs/{page.path}: deep dive {dive} does not exist")
+        if page.example and page.wire and not wire.wire_path(page.example).is_file():
+            errors.append(f"missing wire snapshot examples/__wire__/{page.example}.sql")
+    return errors
+
+
+def check_markdown(src: Path, text: str) -> list[str]:
+    rel = _rel(src)
+    errors: list[str] = []
+    if _LEGACY_RE.search(text):
+        errors.append(f"{rel}: legacy {{{{code|schema|erd: ...}}}} directive (use <!-- dorm:... --> regions)")
+    errors += [f"{rel}: unclosed region marker {m}" for m in unclosed_markers(text)]
+    errors += [
+        f"{rel}: unknown region kind {r.kind!r}" for r in find_regions(text) if r.kind not in REGION_KINDS
+    ]
+    prose = _FENCED_RE.sub("", strip_regions(text, REGION_KINDS))
+    for hit in sorted(set(_HARDCODED_EXAMPLE_RE.findall(prose))):
+        if EXAMPLE_FILE_RE.match(hit):
+            errors.append(f"{rel}: hardcoded example filename {hit} (use a region or the slug)")
+    if _EMPTY_ALT_MD_RE.search(text):
+        errors.append(f"{rel}: image without alt text")
+    for tag in _IMG_TAG_RE.findall(text):
+        if "alt=" not in tag:
+            errors.append(f"{rel}: <img> without alt attribute: {tag[:60]}")
+    for comic in comics.find_comics(text):
+        errors += [f"{rel}: {p}" for p in comics.problems(comic)]
+        if comic.scene and not (ART_DIR / "scenes" / f"{comic.scene}.svg").is_file():
+            errors.append(f"{rel}: comic scene {comic.scene!r} has no art/scenes/{comic.scene}.svg")
+        for line in comic.lines:
+            c = character(line.speaker)
+            if c is not None and not (ASSETS_DIR / c.avatar(line.expression)).is_file():
+                errors.append(f"{rel}: missing avatar docs/assets/{c.avatar(line.expression)}")
+    errors += check_links(src, text)
+    return errors
+
+
+def check_links(src: Path, text: str) -> list[str]:
+    errors: list[str] = []
+    stripped = _FENCED_RE.sub("", text)
+    targets = _MD_TARGET_RE.findall(stripped) + _SRC_RE.findall(stripped)
+    for target in targets:
+        if "://" in target or target.startswith(("#", "mailto:", "{")):
+            continue
+        path = (src.parent / target.split("#")[0]).resolve()
+        if not path.exists():
+            errors.append(f"{_rel(src)}: broken link {target}")
+    return errors
+
+
+def check_svg(path: Path) -> list[str]:
+    rel = _rel(path)
+    text = path.read_text(encoding="utf-8")
+    root = _SVG_ROOT_RE.search(text)
+    if root is None:
+        return [f"{rel}: no <svg> root element"]
+    tag = root.group(0)
+    errors: list[str] = []
+    if "viewBox=" not in tag:
+        errors.append(f"{rel}: missing viewBox")
+    if re.search(r'\s(width|height)="', tag):
+        errors.append(f"{rel}: fixed width/height on <svg> root (keep it responsive)")
+    if 'role="img"' not in tag or "aria-label=" not in tag:
+        errors.append(f'{rel}: needs role="img" and aria-label')
+    for ident in _SVG_ID_RE.findall(text):
+        if not ident.startswith(f"{path.stem}-"):
+            errors.append(f"{rel}: id {ident!r} must be prefixed with {path.stem!r}-")
+    if "@import" in text or "fonts.googleapis" in text:
+        errors.append(f"{rel}: external font import")
+    return errors
+
+
+def check_assets(texts: dict[Path, str]) -> list[str]:
+    errors: list[str] = []
+    art = sorted(ART_DIR.rglob("*.svg")) if ART_DIR.exists() else []
+    for svg in art:
+        errors += check_svg(svg)
+    used_scenes = {p.scene for p in PAGES if p.scene} | {a.scene for a in ACTS}
+    used_avatars = {f"{c.key}-{e}.svg" for c in CAST for e in c.expressions}
+    corpus = "\n".join(texts.values())
+    extra = [REPO_ROOT / "tools/docsgen/overrides", DOCS_DIR / "stylesheets"]
+    for folder in extra:
+        if folder.exists():
+            corpus += "\n".join(p.read_text(encoding="utf-8") for p in folder.rglob("*") if p.is_file())
+    for svg in art:
+        rel_asset = svg.relative_to(ASSETS_DIR).as_posix()
+        kind = svg.parent.name
+        if kind == "cast" and svg.name in used_avatars:
+            continue
+        if kind == "scenes" and svg.stem in used_scenes:
+            continue
+        if f"assets/{rel_asset}" in corpus or svg.name in corpus:
+            continue
+        errors.append(f"{_rel(svg)} is not referenced anywhere")
+    return errors
+
+
+def check_all() -> list[str]:
+    errors = check_registry()
+    texts = {src: src.read_text(encoding="utf-8") for src in markdown_sources()}
+    for src, text in texts.items():
+        errors += check_markdown(src, text)
+    errors += check_assets(texts)
+    if not errors:
+        errors += check_freshness()
+    return errors
+

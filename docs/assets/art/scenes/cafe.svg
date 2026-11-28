@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" role="img" aria-label="Harbour café with flaky Wi-Fi" preserveAspectRatio="xMidYMid slice">
+<rect width="300" height="400" fill="#fff4e6"/>
+<rect x="18" y="30" width="264" height="150" rx="8" fill="#9fd3ff" stroke="#141827" stroke-width="3"/>
+<path d="M18 130 H282 V180 H18 Z" fill="#3b82f6"/>
+<path d="M18 140 q20 -8 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t24 0" fill="none" stroke="#cfe6ff" stroke-width="3"/>
+<path d="M60 128 l30 0 l-6 10 h-18 Z" fill="#ffffff" stroke="#141827" stroke-width="2.5"/><path d="M75 128 V98 l18 22 Z" fill="#ffd447" stroke="#141827" stroke-width="2.5"/>
+<rect x="170" y="96" width="70" height="34" rx="6" fill="#ffd447" stroke="#141827" stroke-width="2.5"/>
+<rect x="178" y="104" width="14" height="12" fill="#9fd3ff"/><rect x="198" y="104" width="14" height="12" fill="#9fd3ff"/><rect x="218" y="104" width="14" height="12" fill="#9fd3ff"/>
+<path d="M150 30 V180" stroke="#141827" stroke-width="3"/>
+<g transform="translate(230 210)"><path d="M-22 -6 a32 32 0 0 1 44 0" fill="none" stroke="#c9cedb" stroke-width="5" stroke-linecap="round"/>
+<path d="M-14 4 a20 20 0 0 1 28 0" fill="none" stroke="#c9cedb" stroke-width="5" stroke-linecap="round"/>
+<circle cx="0" cy="14" r="4.5" fill="#f43f5e"/></g>
+<rect x="0" y="300" width="300" height="100" fill="#c8945f"/>
+<rect x="60" y="270" width="180" height="16" rx="6" fill="#7a4e2d" stroke="#141827" stroke-width="3"/>
+<path d="M130 270 v-26 h30 v26" fill="#ffffff" stroke="#141827" stroke-width="2.5"/><path d="M160 250 h8 a6 6 0 0 1 0 12 h-8" fill="none" stroke="#141827" stroke-width="2.5"/>
+<path d="M138 236 q4 -8 0 -14 M150 236 q4 -8 0 -14" fill="none" stroke="#c9cedb" stroke-width="2.5" stroke-linecap="round"/>
+</svg>

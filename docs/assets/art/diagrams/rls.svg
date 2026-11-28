@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 276" role="img" aria-label="Row-level security lets the Lisbon desk see only Lisbon rows and the Porto desk only Porto rows">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="rls-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="276" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">One table, two front desks, a wall built by PostgreSQL</text>
+<rect x="250" y="60" width="260" height="170" rx="10" class="d-box"/><text x="380" y="84" class="d-s" text-anchor="middle">desk_note (FORCE ROW LEVEL SECURITY)</text>
+<rect x="266" y="98" width="228" height="34" rx="8" class="d-panel"/><text x="280" y="120" class="d-m" text-anchor="start">LIS · 304 · Extra peanuts</text>
+<rect x="266" y="142" width="228" height="34" rx="8" class="d-panel"/><text x="280" y="164" class="d-m" text-anchor="start">OPO · 201 · Warm mud bath</text>
+<path d="M380 96 V226" class="d-sbad" stroke-width="3" stroke-dasharray="7 5"/>
+<rect x="40" y="100" width="160" height="30" rx="15.0" class="d-prim"/><text x="120.0" y="119.5" class="d-tw" text-anchor="middle">Lisbon desk</text><text x="40" y="150" class="d-m" text-anchor="start">app.dorm_code = &#x27;LIS&#x27;</text>
+<rect x="560" y="144" width="160" height="30" rx="15.0" class="d-ok"/><text x="640.0" y="163.5" class="d-tw" text-anchor="middle">Porto desk</text><text x="560" y="194" class="d-m" text-anchor="start">app.dorm_code = &#x27;OPO&#x27;</text>
+<path d="M204 115 L262 115" class="d-arrow d-sprim" marker-end="url(#rls-a)"/><path d="M556 159 L498 159" class="d-arrow d-sok" marker-end="url(#rls-a)"/>
+<text x="380" y="256" class="d-s" text-anchor="middle">set_config(…, true) rides in the same round trip and resets at COMMIT: safe behind PgBouncer</text>
+</svg>

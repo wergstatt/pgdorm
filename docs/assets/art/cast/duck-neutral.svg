@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Duck (neutral)">
+<defs><clipPath id="duck-neutral-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
+<circle cx="64" cy="64" r="60" fill="#dff6f0"/>
+<g clip-path="url(#duck-neutral-clip)">
+<path d="M26 132 C28 106 44 96 64 96 C84 96 100 106 102 132 Z" fill="#ffd447" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="64" cy="58" r="32" fill="#ffd447" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M56 30 C58 18 70 18 72 28" fill="#ffd447" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 74 C52 66 76 66 88 74 C80 88 48 88 40 74 Z" fill="#ff9f1c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 76 C56 80 72 80 84 76" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+<circle cx="52" cy="56" r="10" fill="rgba(255,255,255,0.4)" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="76" cy="56" r="10" fill="rgba(255,255,255,0.4)" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M62 56 L66 56" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+<rect x="84" y="104" width="22" height="16" rx="3" fill="#ffffff" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M89 110 L101 110 M89 115 L97 115" stroke="#141827" stroke-width="2" stroke-linecap="round"/>
+<circle cx="52" cy="56" r="3.2" fill="#141827"/><circle cx="53.12" cy="54.72" r="1.1199999999999999" fill="#ffffff"/><circle cx="76" cy="56" r="3.2" fill="#141827"/><circle cx="77.12" cy="54.72" r="1.1199999999999999" fill="#ffffff"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+</svg>

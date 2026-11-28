@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" role="img" aria-label="OFFSET pagination scans and discards rows while keyset pagination seeks directly to the cursor through an index">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="keyset-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="250" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">OFFSET 45000 LIMIT 50</text>
+<text x="420" y="34" class="d-h" text-anchor="start">WHERE (last_name, guest_id) &gt; cursor</text>
+<rect x="40" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="51" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="62" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="73" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="84" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="95" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="106" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="117" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="128" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="139" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="150" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="161" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="172" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="183" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="194" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="205" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="216" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="227" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="238" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="249" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="260" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="271" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="282" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="293" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="304" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="315" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="326" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="337" y="60" width="8" height="120" rx="2" class="d-pbox"/>
+<rect x="348" y="60" width="8" height="120" rx="2" class="d-ok"/>
+<rect x="359" y="60" width="8" height="120" rx="2" class="d-ok"/>
+<text x="40" y="204" class="d-s" text-anchor="start">reads and throws away 45,000 rows to return 50</text>
+<text x="40" y="224" class="d-s" text-anchor="start">slower on every page, and rows shift when guests check in</text>
+<rect x="420" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="431" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="442" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="453" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="464" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="475" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="486" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="497" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="508" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="519" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="530" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="541" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="552" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="563" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="574" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="585" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="596" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="607" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="618" y="60" width="8" height="120" rx="2" class="d-ok" opacity="1"/>
+<rect x="629" y="60" width="8" height="120" rx="2" class="d-ok" opacity="1"/>
+<rect x="640" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="651" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="662" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="673" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="684" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="695" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="706" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="717" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="728" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<rect x="739" y="60" width="8" height="120" rx="2" class="d-pbox" opacity="0.45"/>
+<path d="M520 200 L616 186" class="d-arrow d-sok" marker-end="url(#keyset-a)"/>
+<text x="420" y="214" class="d-s" text-anchor="start">index seek straight to the cursor in idx_guest_directory</text>
+<text x="420" y="234" class="d-s" text-anchor="start">same speed on page 1 and page 10,000</text>
+</svg>

@@ -1,22 +1,96 @@
-# Act I · Chapter 3 — Outfitting 20 Rooms & Herd Upserts
+# Chapter 3 — The 01:00 Herd
 
-Night 3: a travel agency books an entire migrating herd — Savanna, Forest, and Mammoth guests arriving on the same ferry. Meanwhile, Maya still hasn't populated the hostel's 12 rooms across three floors.
+<!-- dorm:hero -->
+<!-- /dorm:hero -->
 
-If Maya runs a `for` loop calling `insert(...)` 12 times, that's 12 network round trips. If she builds a dynamic `IN ($1, $2, ..., $N)` query for guest lookups, PostgreSQL caches a **different prepared statement** for every batch size and pollutes `pg_stat_statements`.
+<!-- dorm:comic scene=lobby -->
+> *01:00. The ferry is in. The hill is shaking.*
+>
+> **🐘 Jumbo (worried):** Maya, there are forty of them. They booked through a travel agency. The agency sent a list.
+>
+> **🐼 Panda (smug):** Simple! A `for` loop. Forty elephants, forty `INSERT`s. Then forty `SELECT`s to check who's already here.
+>
+> **🦀 Ferris (smug):** Or one statement that carries the whole list. Three elephants or three thousand: same SQL, same single trip.
 
-## Atomic Multi-Row Outfitting
+## The mission
 
-Wrapping the dormitory creation and `pg.insert_many(Room, rooms).returning(Room)` inside `async with pool.transaction() as tx:` guarantees the hostel and all its rooms appear together or not at all, returned in exact input order:
+Two jobs before the herd reaches the door:
 
-{{code: bulk_insert_and_upsert#outfit_dormitory}}
+1. **Outfit the building.** Twelve rooms across three floors need to exist, all together or not at all.
+2. **Import the herd.** Insert new guests, look up who's already registered, and refresh the agency's updated profiles without wiping loyalty tiers.
 
-## `O(1)` `pg_stat_statements`: `UNNEST`, `= ANY($1)` & Herd Upserts
+> [!WARNING]
+> **🐼 The Panda's plan**
+>
+> ```python
+> for guest in herd:
+>     await pool.execute(pg.insert(Guest).values(guest))
+> ```
+>
+> Forty elephants means forty statements and forty round trips. The lookup is worse: building `WHERE email IN ($1, $2, …, $40)` creates a different SQL text for every list length, so PostgreSQL's `pg_stat_statements` fills up with near-identical entries and prepared statements can't be reused.
 
-- **`pg.insert_many(Guest, ...)`** binds one binary array per column through `UNNEST(...) WITH ORDINALITY ORDER BY u.ord`. Three guests or 3,000 share the **exact same SQL text** and a single prepared statement.
-- **`.in_any([...])`** always emits `= ANY($1)` instead of variable-length `IN (...)`.
-- **`.on_conflict_do_update(Guest.email, update_cols=...)`** lets Maya sync refreshed travel-agency profiles in one statement: known guests update only their name and phone (preserving loyalty tier and opt-in!), while newcomers like Pip are inserted cleanly.
+<!-- dorm:comic scene=lobby -->
+> **🦀 Ferris (happy):** Here's the trick. Instead of forty rows, send PostgreSQL a few *arrays*: every email, every name, every species. One per column.
 
-{{code: bulk_insert_and_upsert#import_and_sync_herd}}
+![Forty single INSERTs versus one insert_many that ships one array per column through UNNEST](../assets/art/diagrams/bulk-unnest.svg)
 
-!!! note "Watch the SQL invariants"
-    Notice how the example asserts `'unnest(' in compiled_bulk.sql` and `'ANY($1)' in compiled_lookup.sql` right inside its verified `# =>` output. If an ORM refactor ever regressed those invariants, `tests/test_examples.py` would fail immediately.
+## 1. Outfit twelve rooms in one transaction
+
+<!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `async with pool.transaction() as tx:` opens a transaction. Either the dormitory **and** all twelve rooms exist afterwards, or none of them do. If anything inside the block raises, everything is rolled back.
+- `pg.insert_many(Room, rooms)` sends all twelve rooms in **one statement**, and `.returning(Room)` hands them back **in input order**, with their new `room_id`s.
+- The list comprehension builds plain `Room` objects. There's no session to attach them to and nothing to flush. What you build is what gets sent.
+
+## 2. Import, look up and sync the herd
+
+<!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
+<!-- /dorm:code -->
+
+**What just happened**
+
+- `insert_many` compiled to `INSERT … SELECT … FROM unnest($1, $2, …) WITH ORDINALITY … ORDER BY u.ord`. Each parameter is **one array per column**, and `WITH ORDINALITY` keeps the rows in your order. The example prints `UNNEST=True` because it checks the compiled SQL.
+- `Guest.email.in_any([...])` always compiles to `= ANY($1)` with a single array parameter. Two emails or two hundred, the SQL text never changes.
+- `.on_conflict_do_update(Guest.email, update_cols=(...))` is an **upsert**: Koko already exists (same email), so only the first name, last name and phone change, and her loyalty tier is untouched. Pip is new, so she's inserted.
+
+Here's the upsert exactly as PostgreSQL received it, captured during the last test run:
+
+<!-- dorm:sql bulk_insert_and_upsert match="ON CONFLICT" -->
+<!-- /dorm:sql -->
+
+> [!TIP]
+> **🦀 Ferris' basement: one SQL text, forever**
+>
+> PostgreSQL identifies a query by its *text shape*. `pg_stat_statements` groups statistics by that shape, and pgdorm caches prepared statements by it. Because `insert_many` and `in_any` produce the same text for any number of rows, the herd of 3 in this example and a herd of 3,000 next month share **one** cached plan and **one** line in your monitoring. This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
+
+## What PostgreSQL actually received
+
+<!-- dorm:wire bulk_insert_and_upsert -->
+<!-- /dorm:wire -->
+
+> [!NOTE]
+> **📋 Shift report**
+>
+> - [x] Grouped writes in a transaction that's all-or-nothing
+> - [x] Inserted many rows with one statement and got them back in order
+> - [x] Looked up a list with `= ANY($1)` instead of `IN (…)`
+> - [x] Upserted with `ON CONFLICT DO UPDATE`, choosing exactly which columns change
+
+> [!TIP]
+> **🧪 Try it yourself**
+>
+> Double the herd: copy the three `Guest(...)` entries in `import_and_sync_herd` with new emails and run the script again. Compare the SQL in the wire transcript before and after. What changed?
+
+<!-- dorm:dives -->
+<!-- /dorm:dives -->
+
+> [!NOTE]
+> **📝 Sticky note from Management**
+>
+> *"The mammoth typed his email in CAPITALS with spaces. Twice. Also he wants a glacier-foam pillow. FIX THE KIOSK."*
+
+<!-- dorm:nav -->
+<!-- /dorm:nav -->
