@@ -289,34 +289,24 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
         if stmt._joins
         else None
     )
-    group_by_spec: list[tuple[str, list[list[RustExpr]]]] | None = (
-        [(str(g.kind), [list(s) for s in g.sets]) for g in stmt._group_by]
-        if stmt._group_by
-        else None
-    )
-    for_lock_spec = (
-        (stmt._for_lock.mode, list(stmt._for_lock.of_tables), stmt._for_lock.wait)
-        if stmt._for_lock is not None
-        else None
-    )
     return RustCompiledQuery.compile_select(
-        schema,
-        table_name,
-        cols,
-        joins_spec,
-        eff_filter._rust if eff_filter is not None else None,
-        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
-        if stmt._order_by
-        else None,
-        stmt._limit,
-        stmt._tag,
-        table_alias=table_alias,
-        select_exprs=select_exprs,
-        group_by=group_by_spec,
-        having=stmt._having._rust if stmt._having is not None else None,
-        qualify=stmt._qualify._rust if stmt._qualify is not None else None,
-        for_lock=for_lock_spec,
-        is_cte_ref=isinstance(stmt._source, CteSource),
+        {
+            "schema": schema,
+            "table": table_name,
+            "columns": cols,
+            "joins": joins_spec,
+            "filter": eff_filter._rust if eff_filter is not None else None,
+            "order_by": stmt._order_by or None,
+            "limit": stmt._limit,
+            "tag": stmt._tag,
+            "table_alias": table_alias,
+            "select_exprs": select_exprs,
+            "group_by": stmt._group_by or None,
+            "having": stmt._having._rust if stmt._having is not None else None,
+            "qualify": stmt._qualify._rust if stmt._qualify is not None else None,
+            "for_lock": stmt._for_lock,
+            "is_cte_ref": isinstance(stmt._source, CteSource),
+        }
     )
 
 

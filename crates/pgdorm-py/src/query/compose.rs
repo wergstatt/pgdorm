@@ -14,33 +14,14 @@ use pyo3::types::{PyDict, PyList};
 
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
+use crate::query::specs::{
+    PyCteDefSpec, PyCtiInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
+    PyOrderBySpec, PyReturningSpec,
+};
 use crate::query::PyCompiledQuery;
 
-pub(super) type PyMergeClause = (bool, String, Vec<(String, String)>);
-pub(super) type PyOrderBySpec = (Option<String>, String, bool, bool);
-pub(super) type PyCteSearchSpec = (String, Vec<String>, String);
-pub(super) type PyCteCycleSpec = (Vec<String>, String, String);
-pub(super) type PyCteDefSpec = (
-    String,
-    Vec<String>,
-    bool,
-    Option<bool>,
-    PyCompiledQuery,
-    Option<(bool, PyCompiledQuery)>,
-    Option<PyCteSearchSpec>,
-    Option<PyCteCycleSpec>,
-);
-
 pub(super) fn map_order_by(v: Option<Vec<PyOrderBySpec>>) -> Vec<OrderBy> {
-    v.unwrap_or_default()
-        .into_iter()
-        .map(|(table, column, descending, nulls_last)| OrderBy {
-            table,
-            column,
-            descending,
-            nulls_last,
-        })
-        .collect()
+    v.unwrap_or_default().into_iter().map(Into::into).collect()
 }
 
 pub(super) fn parse_insert_values(
@@ -78,13 +59,13 @@ pub(super) fn parse_insert_values(
     Ok(typed_vals)
 }
 
-pub(super) fn parse_returning_items(items: Vec<(String, String)>) -> PyResult<Vec<ReturningItem>> {
+pub(super) fn parse_returning_items(items: Vec<PyReturningSpec>) -> PyResult<Vec<ReturningItem>> {
     items
         .into_iter()
-        .map(|(kind, col)| match kind.as_str() {
-            "col" => Ok(ReturningItem::Column(col)),
-            "old" => Ok(ReturningItem::Old(col)),
-            "new" => Ok(ReturningItem::New(col)),
+        .map(|r| match r.kind.as_str() {
+            "col" => Ok(ReturningItem::Column(r.column)),
+            "old" => Ok(ReturningItem::Old(r.column)),
+            "new" => Ok(ReturningItem::New(r.column)),
             other => Err(PyValueError::new_err(format!(
                 "unknown returning kind: {other}"
             ))),
@@ -169,18 +150,8 @@ pub(super) fn parse_on_conflict(oc: Option<&Bound<'_, PyAny>>) -> PyResult<Optio
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_merge(
-    target_schema: Option<String>,
-    target_table: String,
-    source: &Bound<'_, PyAny>,
-    on_pairs: Vec<(String, String)>,
-    clauses: Vec<PyMergeClause>,
-    returning: Vec<(String, String)>,
-    target_filter: Option<PyExpr>,
-    tag: Option<String>,
-) -> PyResult<PyCompiledQuery> {
-    let (src_kind, src_payload): (String, Bound<'_, PyAny>) = source.extract()?;
+pub(super) fn build_merge(spec: PyMergeSpec<'_>) -> PyResult<PyCompiledQuery> {
+    let (src_kind, src_payload): (String, Bound<'_, PyAny>) = spec.source.extract()?;
     let parsed_source = match src_kind.as_str() {
         "table" => {
             let (schema, table, is_temp): (Option<String>, String, bool) = src_payload.extract()?;
@@ -229,8 +200,8 @@ pub(super) fn build_merge(
             )))
         }
     };
-    let mut parsed_clauses = Vec::with_capacity(clauses.len());
-    for (matched, kind, pairs) in clauses {
+    let mut parsed_clauses = Vec::with_capacity(spec.clauses.len());
+    for (matched, kind, pairs) in spec.clauses {
         let action = match kind.as_str() {
             "update" => MergeAction::Update { sets: pairs },
             "insert" => MergeAction::Insert { columns: pairs },
@@ -245,13 +216,13 @@ pub(super) fn build_merge(
         parsed_clauses.push(MergeClause { matched, action });
     }
 
-    let mut parsed_ret = Vec::with_capacity(returning.len());
-    for (kind, col) in returning {
-        match kind.as_str() {
+    let mut parsed_ret = Vec::with_capacity(spec.returning.len());
+    for r in spec.returning {
+        match r.kind.as_str() {
             "merge_action" => parsed_ret.push(MergeReturningItem::MergeAction),
-            "col" => parsed_ret.push(MergeReturningItem::TargetCol(col)),
-            "old" => parsed_ret.push(MergeReturningItem::Old(col)),
-            "new" => parsed_ret.push(MergeReturningItem::New(col)),
+            "col" => parsed_ret.push(MergeReturningItem::TargetCol(r.column)),
+            "old" => parsed_ret.push(MergeReturningItem::Old(r.column)),
+            "new" => parsed_ret.push(MergeReturningItem::New(r.column)),
             other => {
                 return Err(PyValueError::new_err(format!(
                     "unknown merge returning kind: {other}"
@@ -261,14 +232,14 @@ pub(super) fn build_merge(
     }
 
     Ok(PyCompiledQuery::from_compiled(compile_merge(&MergeStmt {
-        target_schema,
-        target_table,
+        target_schema: spec.target_schema,
+        target_table: spec.target_table,
         source: parsed_source,
-        on: on_pairs,
-        target_filter: target_filter.map(|e| e.inner),
+        on: spec.on_pairs,
+        target_filter: spec.target_filter.map(|e| e.inner),
         clauses: parsed_clauses,
         returning: parsed_ret,
-        tag,
+        tag: spec.tag,
     })))
 }
 
@@ -389,58 +360,30 @@ pub(super) fn build_with_ctes(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_lateral_jsonb(
-    parent_schema: Option<String>,
-    parent_table: String,
-    parent_cols: Vec<String>,
-    parent_key: String,
-    child_schema: Option<String>,
-    child_table: String,
-    child_fk: String,
-    json_fields: Vec<(String, String)>,
-    alias: String,
-    child_order_by: Option<Vec<PyOrderBySpec>>,
-    parent_filter: Option<PyExpr>,
-    child_filter: Option<PyExpr>,
-    order_by: Option<Vec<PyOrderBySpec>>,
-    limit: Option<i64>,
-    tag: Option<String>,
-) -> PyCompiledQuery {
+pub(super) fn build_lateral_jsonb(spec: PyLateralJsonbSpec) -> PyCompiledQuery {
     PyCompiledQuery::from_compiled(compile_lateral_jsonb(&LateralJsonbStmt {
-        parent_schema,
-        parent_table,
-        parent_cols,
-        parent_key,
-        child_schema,
-        child_table,
-        child_fk,
-        json_fields,
-        alias,
-        child_order_by: map_order_by(child_order_by),
-        parent_filter: parent_filter.map(|e| e.inner),
-        child_filter: child_filter.map(|e| e.inner),
-        order_by: map_order_by(order_by),
-        limit,
-        tag,
+        parent_schema: spec.parent_schema,
+        parent_table: spec.parent_table,
+        parent_cols: spec.parent_cols,
+        parent_key: spec.parent_key,
+        child_schema: spec.child_schema,
+        child_table: spec.child_table,
+        child_fk: spec.child_fk,
+        json_fields: spec.json_fields,
+        alias: spec.alias,
+        child_order_by: map_order_by(spec.child_order_by),
+        parent_filter: spec.parent_filter.map(|e| e.inner),
+        child_filter: spec.child_filter.map(|e| e.inner),
+        order_by: map_order_by(spec.order_by),
+        limit: spec.limit,
+        tag: spec.tag,
     }))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_cti_insert(
-    root_schema: Option<String>,
-    root_table: String,
-    root_cols: Vec<String>,
-    root_values: &Bound<'_, PyList>,
-    root_types: &Bound<'_, PyList>,
-    root_returning_cols: Vec<String>,
-    steps: &Bound<'_, PyList>,
-    returning: Vec<(String, String)>,
-    tag: Option<String>,
-) -> PyResult<PyCompiledQuery> {
-    let typed_root = parse_insert_values(root_values, root_types)?;
-    let mut parsed_steps = Vec::with_capacity(steps.len());
-    for item in steps.iter() {
+pub(super) fn build_cti_insert(spec: PyCtiInsertSpec<'_>) -> PyResult<PyCompiledQuery> {
+    let typed_root = parse_insert_values(&spec.root_values, &spec.root_types)?;
+    let mut parsed_steps = Vec::with_capacity(spec.steps.len());
+    for item in spec.steps.iter() {
         let (schema, table, pk_name, disc_name, extra_cols, ret_cols): (
             Option<String>,
             String,
@@ -468,45 +411,32 @@ pub(super) fn build_cti_insert(
     }
     Ok(PyCompiledQuery::from_compiled(compile_cti_insert(
         &CtiInsertStmt {
-            root_schema,
-            root_table,
-            root_cols,
+            root_schema: spec.root_schema,
+            root_table: spec.root_table,
+            root_cols: spec.root_cols,
             root_values: typed_root,
-            root_returning_cols,
+            root_returning_cols: spec.root_returning_cols,
             steps: parsed_steps,
-            returning,
-            tag,
+            returning: spec.returning,
+            tag: spec.tag,
         },
     )))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_insert_subtype(
-    schema: Option<String>,
-    table: String,
-    pk_name: String,
-    columns: Vec<String>,
-    values: &Bound<'_, PyList>,
-    value_types: &Bound<'_, PyList>,
-    sub_returning_cols: Vec<String>,
-    ancestors: Vec<(Option<String>, String)>,
-    hydrate_table: bool,
-    returning: Vec<(String, String)>,
-    tag: Option<String>,
-) -> PyResult<PyCompiledQuery> {
-    let typed_vals = parse_insert_values(values, value_types)?;
+pub(super) fn build_insert_subtype(spec: PyInsertSubtypeSpec<'_>) -> PyResult<PyCompiledQuery> {
+    let typed_vals = parse_insert_values(&spec.values, &spec.value_types)?;
     Ok(PyCompiledQuery::from_compiled(compile_insert_subtype(
         &InsertSubtypeStmt {
-            schema,
-            table,
-            pk_name,
-            columns,
+            schema: spec.schema,
+            table: spec.table,
+            pk_name: spec.pk_name,
+            columns: spec.columns,
             values: typed_vals,
-            sub_returning_cols,
-            ancestors,
-            hydrate_table,
-            returning,
-            tag,
+            sub_returning_cols: spec.sub_returning_cols,
+            ancestors: spec.ancestors,
+            hydrate_table: spec.hydrate_table,
+            returning: spec.returning,
+            tag: spec.tag,
         },
     )))
 }
