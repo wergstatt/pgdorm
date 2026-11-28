@@ -5,12 +5,14 @@ from datetime import UTC, datetime
 from enum import Enum
 from functools import singledispatch
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from pgdorm import (
+    CompilableStatement,
     CompiledQuery,
     ExplainPlan,
+    PgValue,
     Pool,
     PoolMode,
     Range,
@@ -19,6 +21,28 @@ from pgdorm import (
     to_svg_erd,
 )
 from pgdorm import compile as compile_query
+
+type _SnapshotAtom = Table | Trace | ExplainPlan | PgValue
+type SnapshotValue = _SnapshotAtom | Sequence[SnapshotValue]
+
+
+class _TestLocationProto(Protocol):
+    @property
+    def snapshot_name(self) -> str: ...
+
+
+class _SnapshotExtensionProto(Protocol):
+    def __init__(self) -> None: ...
+    @classmethod
+    def get_snapshot_name(
+        cls, *, test_location: _TestLocationProto, index: int | str = 0
+    ) -> str: ...
+    def serialize(
+        self,
+        # typing-boundary: syrupy AmberSnapshotExtension.serialize accepts arbitrary values
+        data: Any,
+        **kwargs: Any,
+    ) -> str: ...
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -74,8 +98,8 @@ def normalize_sql_for_docs(sql: str) -> str:
     return _SCHEMA_QUAL_RE.sub("", sql)
 
 
-def assert_compiles(
-    stmt: Any,
+def assert_compiles[T: Table, S: Table, RetT](
+    stmt: CompilableStatement[T, S, RetT],
     expected_sql: str,
     *,
     param_types: Sequence[str] | None = None,
@@ -99,7 +123,7 @@ def assert_compiles(
     return compiled
 
 
-def _format_type_name(val: Any) -> str:
+def _format_type_name(val: SnapshotValue) -> str:
     match val:
         case list() if not val:
             return "list"
@@ -111,7 +135,7 @@ def _format_type_name(val: Any) -> str:
 
 
 @singledispatch
-def _format_value(val: Any, indent: int = 0) -> str:
+def _format_value(val: SnapshotValue, indent: int = 0) -> str:
     return repr(val)
 
 
@@ -122,7 +146,7 @@ def _(val: Table, indent: int = 0) -> str:
     lines = [f"{cls.__name__}("]
     for col_name in cls.__pg_column_order__:
         c = cls.__pg_columns__[col_name]
-        v = getattr(val, c.slot_name)
+        v: SnapshotValue = getattr(val, c.slot_name)
         lines.append(
             f"{inner_pad}{col_name}: {_format_type_name(v)} = {_format_value(v, indent + 2)},"
         )
@@ -131,7 +155,7 @@ def _(val: Table, indent: int = 0) -> str:
 
 
 @_format_value.register(Range)
-def _(val: Range[Any], indent: int = 0) -> str:
+def _(val: Range[PgValue], indent: int = 0) -> str:
     if val.empty:
         return "Range(empty)"
     lb = "[" if val.lower_inc else "("
@@ -186,7 +210,7 @@ def _(val: Trace, indent: int = 0) -> str:
 
 
 @_format_value.register(list)
-def _(val: list[Any], indent: int = 0) -> str:
+def _(val: list[SnapshotValue], indent: int = 0) -> str:
     if not val:
         return "[]"
     match val[0]:
@@ -202,17 +226,19 @@ def _(val: list[Any], indent: int = 0) -> str:
 
 
 @_format_value.register(tuple)
-def _(val: tuple[Any, ...], indent: int = 0) -> str:
+def _(val: tuple[SnapshotValue, ...], indent: int = 0) -> str:
     return "(" + ", ".join(_format_value(x, indent) for x in val) + ")"
 
 
-def make_syrupy_extension() -> type[Any]:
+def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
     """Build a `syrupy` `AmberSnapshotExtension` tailored for typed `pgdorm` models & traces."""
     from syrupy.extensions.amber import AmberSnapshotExtension
 
     class PgdormSnapshotExtension(AmberSnapshotExtension):
         @classmethod
-        def get_snapshot_name(cls, *, test_location: Any, index: Any = 0) -> str:
+        def get_snapshot_name(
+            cls, *, test_location: _TestLocationProto, index: int | str = 0
+        ) -> str:
             base = _PG_PARAM_SUFFIX_RE.sub("", str(test_location.snapshot_name))
             match index:
                 case str():
@@ -222,7 +248,11 @@ def make_syrupy_extension() -> type[Any]:
                 case _:
                     return base
 
-        def serialize(self, data: Any, **kwargs: Any) -> str:
+        def serialize(
+            self,
+            data: Any,  # typing-boundary: syrupy AmberSnapshotExtension.serialize override
+            **kwargs: Any,  # typing-boundary: syrupy AmberSnapshotExtension.serialize override
+        ) -> str:
             if isinstance(data, _SNAPSHOT_TYPES) or (
                 isinstance(data, list) and bool(data) and isinstance(data[0], _SNAPSHOT_LIST_ELEMS)
             ):

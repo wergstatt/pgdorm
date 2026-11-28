@@ -9,7 +9,6 @@ import tomllib
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from pgdorm.migrate._ledger import (
     cli_audit_log,
@@ -25,10 +24,9 @@ from pgdorm.migrate._models import (
     DriftError,
     DriftReport,
     MigrationError,
-    MigrationPlan,
     UnsafeMigrationError,
 )
-from pgdorm.migrate._ops import MigrationApp
+from pgdorm.migrate._ops import MigrationApp, MigrationPlan
 from pgdorm.migrate._render import render_python_migration
 from pgdorm.migrate._runner import (
     baseline_schema,
@@ -39,6 +37,7 @@ from pgdorm.migrate._runner import (
 )
 from pgdorm.migrate._schema import CliInvocationRecord, MigrationRecord
 from pgdorm.runtime import Pool
+from pgdorm.schema import JsonObject, JsonValue
 
 _CMD_ENUM: dict[str, CliCommandEnum] = {
     "status": CliCommandEnum.STATUS,
@@ -71,7 +70,7 @@ def _sanitize_argv(raw_argv: Sequence[str]) -> list[str]:
     return out
 
 
-def _load_pyproject_config(config_path: Path | None = None) -> dict[str, Any]:
+def _load_pyproject_config(config_path: Path | None = None) -> JsonObject:
     path = config_path or Path.cwd() / "pyproject.toml"
     if not path.is_file():
         return {}
@@ -160,7 +159,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _extract_flags(args: argparse.Namespace) -> dict[str, Any]:
+def _extract_flags(args: argparse.Namespace) -> JsonObject:
     return {
         "pool_mode": args.pool_mode,
         "as_json": bool(args.as_json),
@@ -173,7 +172,7 @@ def _extract_flags(args: argparse.Namespace) -> dict[str, Any]:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class _CmdResult:
     output: str
-    summary: dict[str, Any]
+    summary: JsonObject
     outcome: CliOutcomeEnum = CliOutcomeEnum.SUCCEEDED
     exit_code: int = 0
     linked_migration_ids: tuple[int, ...] = ()
@@ -250,7 +249,7 @@ def _format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
 def _format_drift(
     report: DriftReport,
     target_schema: str,
-    summary: dict[str, Any],
+    summary: JsonObject,
     *,
     as_json: bool,
 ) -> str:
@@ -270,7 +269,7 @@ def _format_drift(
 
 def _format_history(
     hist: Sequence[MigrationRecord],
-    rows_payload: list[dict[str, Any]],
+    rows_payload: list[JsonObject],
     *,
     as_json: bool,
 ) -> str:
@@ -289,7 +288,7 @@ async def _cmd_status(
     hist = await migration_history(pool, schema=target_schema)
     drift = await check_drift(pool, schema=target_schema, tables=app.tables)
     plan = await plan_migration(pool, app.tables, schema=target_schema, online=app.online)
-    summary = {
+    summary: JsonObject = {
         "schema": target_schema,
         "ledger_schema": PGDORM_SCHEMA,
         "applied_count": len(hist),
@@ -317,7 +316,7 @@ async def _cmd_plan(
     plan = await plan_migration(
         pool, app.tables, schema=target_schema, name=args.name, online=app.online
     )
-    summary = {
+    summary: JsonObject = {
         "version": plan.version,
         "name": plan.name,
         "checksum": plan.checksum,
@@ -345,7 +344,7 @@ async def _cmd_sync(
         allow_drift=args.allow_drift,
     )
     if rec is None:
-        summary: dict[str, Any] = {"noop": True}
+        summary: JsonObject = {"noop": True}
         output = json.dumps(None, indent=2) if args.as_json else "Already up to date."
         return _CmdResult(output=output, summary=summary)
     summary = {
@@ -378,7 +377,7 @@ async def _cmd_upgrade(
         allow_destructive=args.allow_destructive,
         allow_breaking=args.allow_breaking,
     )
-    rows_payload = [
+    rows_payload: list[JsonValue] = [
         {"version": r.version, "name": r.name, "status": r.migration_status_id.name}
         for r in applied
     ]
@@ -398,7 +397,7 @@ async def _cmd_drift(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
     report = await check_drift(pool, schema=target_schema, tables=app.tables)
-    summary = {
+    summary: JsonObject = {
         "in_sync": report.in_sync,
         "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
         "invalid_indexes": [list(x) for x in report.invalid_indexes],
@@ -422,7 +421,7 @@ async def _cmd_baseline(
         version=args.version,
         name=args.name,
     )
-    summary = {"version": rec.version, "name": rec.name}
+    summary: JsonObject = {"version": rec.version, "name": rec.name}
     output = (
         json.dumps(summary, indent=2)
         if args.as_json
@@ -435,7 +434,7 @@ async def _cmd_history(
     pool: Pool, _app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
     hist = await migration_history(pool, schema=target_schema)
-    rows_payload = [
+    rows_payload: list[JsonObject] = [
         {
             "version": r.version,
             "name": r.name,
@@ -526,7 +525,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
         )
         exit_code = 0
         outcome = CliOutcomeEnum.SUCCEEDED
-        summary: dict[str, Any] = {}
+        summary: JsonObject = {}
         error_detail: str | None = None
         linked_migration_ids: tuple[int, ...] = ()
 

@@ -32,14 +32,13 @@ from pgdorm.migrate._models import (
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationModeEnum,
-    MigrationPlan,
     MigrationStatusEnum,
     MigrationStep,
     PythonAction,
     QueryAction,
     UnsafeMigrationError,
 )
-from pgdorm.migrate._ops import Migration, MigrationOp, compute_checksum
+from pgdorm.migrate._ops import Migration, MigrationOp, MigrationPlan, compute_checksum
 from pgdorm.migrate._schema import MigrationRecord
 from pgdorm.runtime import Pool, Transaction
 from pgdorm.schema import Table

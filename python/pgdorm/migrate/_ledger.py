@@ -2,7 +2,7 @@ import getpass
 import os
 import socket
 from datetime import UTC, datetime, timedelta
-from typing import Any, assert_never
+from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import PgClass, PgNamespace
@@ -19,13 +19,12 @@ from pgdorm.migrate._models import (
     MigrationEventTypeEnum,
     MigrationLockError,
     MigrationModeEnum,
-    MigrationPlan,
     MigrationStatusEnum,
     PythonAction,
     QueryAction,
     SchemaSnapshot,
 )
-from pgdorm.migrate._ops import op_to_dict
+from pgdorm.migrate._ops import MigrationPlan, op_to_dict
 from pgdorm.migrate._schema import (
     PGDORM_LEDGER_TABLES,
     CliInvocationMigration,
@@ -36,6 +35,7 @@ from pgdorm.migrate._schema import (
 )
 from pgdorm.query import insert, select, update
 from pgdorm.runtime import Pool
+from pgdorm.schema import JsonObject
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
 
@@ -380,7 +380,7 @@ async def start_cli_invocation(
     target_schema: str,
     app_target: str,
     argv: list[str],
-    flags: dict[str, Any],
+    flags: JsonObject,
 ) -> CliInvocationRecord:
     """Insert a RUNNING CLI audit row in `_pgdorm.cli_invocation`."""
     await ensure_pgdorm_schema(pool)
@@ -421,7 +421,7 @@ async def finish_cli_invocation(
     outcome: CliOutcomeEnum,
     exit_code: int,
     duration_ms: int,
-    summary: dict[str, Any],
+    summary: JsonObject,
     error_detail: str | None = None,
 ) -> CliInvocationRecord:
     """Finalize a CLI audit row with outcome, exit code, effect summary, and timing."""

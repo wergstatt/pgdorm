@@ -2,13 +2,17 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal, assert_never
+from typing import ClassVar, Literal, assert_never, cast
 
 from pgdorm.migrate._models import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
+    HazardLevel,
     IndexSnapshot,
+    MigrationHazard,
+    MigrationStep,
+    SchemaSnapshot,
     TableSnapshot,
     TemporalSnapshot,
     UniqueSnapshot,
@@ -18,7 +22,7 @@ from pgdorm.migrate._models import (
     to_json_data,
 )
 from pgdorm.runtime import Transaction
-from pgdorm.schema import Col, Table
+from pgdorm.schema import ColBase, JsonObject, Table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -328,6 +332,29 @@ def op_target_table(op: MigrationOp) -> str | None:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationPlan:
+    version: str
+    name: str
+    ops: tuple[MigrationOp, ...]
+    steps: tuple[MigrationStep, ...]
+    hazards: tuple[MigrationHazard, ...]
+    checksum: str
+    target_snapshot: SchemaSnapshot | None = None
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.steps
+
+    @property
+    def has_destructive(self) -> bool:
+        return any(h.level is HazardLevel.DESTRUCTIVE for h in self.hazards)
+
+    @property
+    def has_breaking(self) -> bool:
+        return any(h.level is HazardLevel.BREAKING for h in self.hazards)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Migration:
     """Pure immutable migration value (no subclassing ceremony required)."""
 
@@ -354,9 +381,8 @@ def _table_name(table: type[Table] | str) -> str:
     return table if isinstance(table, str) else table.__pg_table__
 
 
-def _col_info(col: Col[Any]) -> tuple[str, ColumnSnapshot]:
+def _col_info(col: ColBase) -> tuple[str, ColumnSnapshot]:
     owner = col.owner
-    assert owner is not None
     spec = ColumnSnapshot(
         name=col.name,
         pg_type=normalize_pg_type(col.pg_type),
@@ -374,13 +400,13 @@ def _col_info(col: Col[Any]) -> tuple[str, ColumnSnapshot]:
     return owner.__pg_table__, spec
 
 
-def add_column(col: Col[Any]) -> AddColumn:
+def add_column(col: ColBase) -> AddColumn:
     """Build an `AddColumn` op directly from a typed `Table.col` descriptor."""
     tname, spec = _col_info(col)
     return AddColumn(table=tname, column=spec)
 
 
-def drop_column(table: type[Table] | str, column: Col[Any] | str) -> DropColumn:
+def drop_column(table: type[Table] | str, column: ColBase | str) -> DropColumn:
     cname = column if isinstance(column, str) else column.name
     return DropColumn(table=_table_name(table), column=cname)
 
@@ -388,8 +414,8 @@ def drop_column(table: type[Table] | str, column: Col[Any] | str) -> DropColumn:
 def rename_column(
     table: type[Table] | str,
     *,
-    old: Col[Any] | str,
-    new: Col[Any] | str,
+    old: ColBase | str,
+    new: ColBase | str,
 ) -> RenameColumn:
     old_name = old if isinstance(old, str) else old.name
     new_name = new if isinstance(new, str) else new.name
@@ -400,19 +426,19 @@ def rename_table(*, old: type[Table] | str, new: type[Table] | str) -> RenameTab
     return RenameTable(old_name=_table_name(old), new_name=_table_name(new))
 
 
-def set_not_null(col: Col[Any], *, constraint_name: str | None = None) -> SetNotNull:
+def set_not_null(col: ColBase, *, constraint_name: str | None = None) -> SetNotNull:
     tname, _ = _col_info(col)
     return SetNotNull(table=tname, column=col.name, constraint_name=constraint_name)
 
 
-def drop_not_null(col: Col[Any]) -> DropNotNull:
+def drop_not_null(col: ColBase) -> DropNotNull:
     tname, _ = _col_info(col)
     return DropNotNull(table=tname, column=col.name)
 
 
 def create_index(
     table: type[Table] | str,
-    *columns: Col[Any] | str,
+    *columns: ColBase | str,
     name: str | None = None,
     unique: bool = False,
     where_sql: str | None = None,
@@ -436,7 +462,7 @@ def create_index(
 
 def add_unique(
     table: type[Table] | str,
-    *columns: Col[Any] | str,
+    *columns: ColBase | str,
     name: str | None = None,
 ) -> AddUnique:
     tname = _table_name(table)
@@ -506,7 +532,7 @@ def sync_type_table(table: type[Table]) -> SyncTypeTable:
     )
 
 
-def op_to_dict(op: MigrationOp) -> dict[str, Any]:
+def op_to_dict(op: MigrationOp) -> JsonObject:
     if isinstance(op, RunPython):
         fn_mod = getattr(op.fn, "__module__", "")
         fn_qual = getattr(op.fn, "__qualname__", repr(op.fn))
@@ -516,7 +542,7 @@ def op_to_dict(op: MigrationOp) -> dict[str, Any]:
             "fn": f"{fn_mod}.{fn_qual}",
             "target_table": op.target_table,
         }
-    return {"op": op.op_kind, **to_json_data(op)}
+    return {"op": op.op_kind, **cast(JsonObject, to_json_data(op))}
 
 
 def compute_checksum(version: str, name: str, ops: Sequence[MigrationOp]) -> str:

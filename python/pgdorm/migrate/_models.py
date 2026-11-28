@@ -1,9 +1,9 @@
 import re
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, is_dataclass
 from enum import IntEnum
 from types import MappingProxyType
-from typing import Any, assert_never
+from typing import assert_never, cast
 
 from pgdorm._pgdorm import (
     RustCompiledDdl,
@@ -12,10 +12,12 @@ from pgdorm._pgdorm import (
 from pgdorm._pgdorm import (
     clamp_pg_ident as _rust_clamp_pg_ident,
 )
-from pgdorm.schema import PgdormError
+from pgdorm.runtime import Transaction
+from pgdorm.schema import JsonObject, JsonValue, PgdormError
 
 
-def to_json_data(obj: Any) -> Any:
+# typing-boundary: stdlib dataclasses.is_dataclass/fields accepts arbitrary dataclass instances
+def to_json_data(obj: object) -> JsonValue:
     """Recursively convert frozen dataclasses, tuples, and mappings into JSON-ready values."""
     if is_dataclass(obj) and not isinstance(obj, type):
         return {f.name: to_json_data(getattr(obj, f.name)) for f in fields(obj)}
@@ -23,7 +25,20 @@ def to_json_data(obj: Any) -> Any:
         return {str(k): to_json_data(v) for k, v in sorted(obj.items())}
     if isinstance(obj, (tuple, list)):
         return [to_json_data(item) for item in obj]
-    return obj
+    return cast(JsonValue, obj)
+
+
+# typing-boundary: dataclass-to-JSON helper matching to_json_data
+def _as_dict(obj: object) -> JsonObject:
+    return cast(JsonObject, to_json_data(obj))
+
+
+def _opt_str(val: JsonValue) -> str | None:
+    return None if val is None else str(val)
+
+
+def _str_tuple(val: JsonValue) -> tuple[str, ...]:
+    return tuple(str(x) for x in cast(Sequence[JsonValue], val))
 
 
 PGDORM_SCHEMA = "_pgdorm"
@@ -247,21 +262,21 @@ class ColumnSnapshot:
     generated_expr: str | None = None
     generated_stored: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ColumnSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> ColumnSnapshot:
         return cls(
             name=str(data["name"]),
             pg_type=normalize_pg_type(str(data["pg_type"])),
             nullable=bool(data.get("nullable", False)),
-            not_null_constraint=data.get("not_null_constraint"),
+            not_null_constraint=_opt_str(data.get("not_null_constraint")),
             not_null_validated=bool(data.get("not_null_validated", True)),
             primary_key=bool(data.get("primary_key", False)),
             identity=bool(data.get("identity", False)),
-            default_sql=data.get("default_sql"),
-            generated_expr=data.get("generated_expr"),
+            default_sql=_opt_str(data.get("default_sql")),
+            generated_expr=_opt_str(data.get("generated_expr")),
             generated_stored=bool(data.get("generated_stored", False)),
         )
 
@@ -276,18 +291,18 @@ class FkSnapshot:
     on_delete: str | None = None
     validated: bool = True
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> FkSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> FkSnapshot:
         return cls(
             name=str(data["name"]),
-            columns=tuple(data["columns"]),
-            ref_schema=data.get("ref_schema"),
+            columns=_str_tuple(data["columns"]),
+            ref_schema=_opt_str(data.get("ref_schema")),
             ref_table=str(data["ref_table"]),
-            ref_columns=tuple(data["ref_columns"]),
-            on_delete=data.get("on_delete"),
+            ref_columns=_str_tuple(data["ref_columns"]),
+            on_delete=_opt_str(data.get("on_delete")),
             validated=bool(data.get("validated", True)),
         )
 
@@ -297,12 +312,12 @@ class UniqueSnapshot:
     name: str
     columns: tuple[str, ...]
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> UniqueSnapshot:
-        return cls(name=str(data["name"]), columns=tuple(data["columns"]))
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> UniqueSnapshot:
+        return cls(name=str(data["name"]), columns=_str_tuple(data["columns"]))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -311,11 +326,11 @@ class CheckSnapshot:
     expr_sql: str
     validated: bool = True
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> CheckSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> CheckSnapshot:
         return cls(
             name=str(data["name"]),
             expr_sql=str(data["expr_sql"]),
@@ -330,14 +345,14 @@ class TemporalSnapshot:
     range_column: str
     is_primary_key: bool
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> TemporalSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> TemporalSnapshot:
         return cls(
             name=str(data["name"]),
-            columns=tuple(data["columns"]),
+            columns=_str_tuple(data["columns"]),
             range_column=str(data["range_column"]),
             is_primary_key=bool(data["is_primary_key"]),
         )
@@ -351,16 +366,16 @@ class IndexSnapshot:
     where_sql: str | None = None
     valid: bool = True
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> IndexSnapshot:
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> IndexSnapshot:
         return cls(
             name=str(data["name"]),
-            columns=tuple(data["columns"]),
+            columns=_str_tuple(data["columns"]),
             unique=bool(data.get("unique", False)),
-            where_sql=data.get("where_sql"),
+            where_sql=_opt_str(data.get("where_sql")),
             valid=bool(data.get("valid", True)),
         )
 
@@ -370,12 +385,12 @@ class PartitionSnapshot:
     strategy: str
     columns: tuple[str, ...]
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> PartitionSnapshot:
-        return cls(strategy=str(data["strategy"]).upper(), columns=tuple(data["columns"]))
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> PartitionSnapshot:
+        return cls(strategy=str(data["strategy"]).upper(), columns=_str_tuple(data["columns"]))
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -393,26 +408,29 @@ class TableSnapshot:
     def column_map(self) -> dict[str, ColumnSnapshot]:
         return {c.name: c for c in self.columns}
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> TableSnapshot:
-        part_raw = data.get("partition_by")
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> TableSnapshot:
+        part_raw = cast(Mapping[str, JsonValue] | None, data.get("partition_by"))
+        raw_cols = cast(Sequence[Mapping[str, JsonValue]], data.get("columns", ()))
+        raw_fks = cast(Sequence[Mapping[str, JsonValue]], data.get("foreign_keys", ()))
+        raw_uqs = cast(Sequence[Mapping[str, JsonValue]], data.get("unique_constraints", ()))
+        raw_chks = cast(Sequence[Mapping[str, JsonValue]], data.get("checks", ()))
+        raw_tcs = cast(Sequence[Mapping[str, JsonValue]], data.get("temporal_constraints", ()))
+        raw_idxs = cast(Sequence[Mapping[str, JsonValue]], data.get("indexes", ()))
+        raw_seeds = cast(Sequence[Sequence[JsonValue]], data.get("type_seeds", ()))
         return cls(
             name=str(data["name"]),
-            columns=tuple(ColumnSnapshot.from_dict(c) for c in data.get("columns", ())),
-            foreign_keys=tuple(FkSnapshot.from_dict(f) for f in data.get("foreign_keys", ())),
-            unique_constraints=tuple(
-                UniqueSnapshot.from_dict(u) for u in data.get("unique_constraints", ())
-            ),
-            checks=tuple(CheckSnapshot.from_dict(c) for c in data.get("checks", ())),
-            temporal_constraints=tuple(
-                TemporalSnapshot.from_dict(t) for t in data.get("temporal_constraints", ())
-            ),
-            indexes=tuple(IndexSnapshot.from_dict(i) for i in data.get("indexes", ())),
+            columns=tuple(ColumnSnapshot.from_dict(c) for c in raw_cols),
+            foreign_keys=tuple(FkSnapshot.from_dict(f) for f in raw_fks),
+            unique_constraints=tuple(UniqueSnapshot.from_dict(u) for u in raw_uqs),
+            checks=tuple(CheckSnapshot.from_dict(c) for c in raw_chks),
+            temporal_constraints=tuple(TemporalSnapshot.from_dict(t) for t in raw_tcs),
+            indexes=tuple(IndexSnapshot.from_dict(i) for i in raw_idxs),
             partition_by=PartitionSnapshot.from_dict(part_raw) if part_raw else None,
-            type_seeds=tuple((str(k), str(v)) for k, v in data.get("type_seeds", ())),
+            type_seeds=tuple((str(pair[0]), str(pair[1])) for pair in raw_seeds),
         )
 
 
@@ -450,12 +468,12 @@ class SchemaSnapshot:
                     found.append((tname, chk.name))
         return tuple(found)
 
-    def to_dict(self) -> dict[str, Any]:
-        return to_json_data(self)
+    def to_dict(self) -> JsonObject:
+        return _as_dict(self)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> SchemaSnapshot:
-        raw_tables = data.get("tables", {})
+    def from_dict(cls, data: Mapping[str, JsonValue]) -> SchemaSnapshot:
+        raw_tables = cast(Mapping[str, Mapping[str, JsonValue]], data.get("tables", {}))
         return cls(
             schema=str(data.get("schema", "public")),
             tables={k: TableSnapshot.from_dict(v) for k, v in sorted(raw_tables.items())},
@@ -484,7 +502,7 @@ class QueryAction:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PythonAction:
     name: str
-    fn: Any
+    fn: Callable[[Transaction], Awaitable[None]]
 
 
 type StepAction = DdlAction | QueryAction | PythonAction
@@ -513,29 +531,6 @@ class MigrationStep:
                 return None
             case _:
                 assert_never(self.action)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationPlan:
-    version: str
-    name: str
-    ops: tuple[Any, ...]
-    steps: tuple[MigrationStep, ...]
-    hazards: tuple[MigrationHazard, ...]
-    checksum: str
-    target_snapshot: SchemaSnapshot | None = None
-
-    @property
-    def is_empty(self) -> bool:
-        return not self.steps
-
-    @property
-    def has_destructive(self) -> bool:
-        return any(h.level is HazardLevel.DESTRUCTIVE for h in self.hazards)
-
-    @property
-    def has_breaking(self) -> bool:
-        return any(h.level is HazardLevel.BREAKING for h in self.hazards)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
