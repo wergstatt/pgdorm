@@ -2,8 +2,9 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Literal, Self, assert_never, cast, overload
+from typing import Literal, Self, assert_never, cast, overload
 
+from pgdorm._pgdorm import RustExpr
 from pgdorm.query._agg import GroupBySpec, RowLockWait
 from pgdorm.query._joins import (
     CteSource,
@@ -19,14 +20,19 @@ from pgdorm.query._joins import (
 )
 from pgdorm.schema import (
     Col,
+    ColBase,
     CtiSubtypeInfo,
     Expr,
     OrderSpec,
+    PgValue,
     Table,
     TableRef,
 )
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
+type ResultRow = tuple[PgValue, ...]
+type QueryRow = Table | ResultRow
+type UpdateValue = PgValue | Expr | ColBase
 
 
 def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
@@ -36,22 +42,24 @@ def _parse_timeout_ms(timeout: float | int | timedelta) -> int:
     return max(1, round(secs * 1000))
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _TimeoutMixin:
-    __slots__ = ()
+    _timeout_ms: int | None = None
 
     def timeout(self, duration: float | int | timedelta) -> Self:
         """Apply a per-statement PostgreSQL `statement_timeout` fused at 0 extra RTT."""
-        return cast(Self, replace(cast(Any, self), _timeout_ms=_parse_timeout_ms(duration)))
+        return replace(self, _timeout_ms=_parse_timeout_ms(duration))
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
 class _FilterableMixin(_TimeoutMixin):
-    __slots__ = ()
+    _unfiltered_reason: str | None = None
 
     def unfiltered(self, *, reason: str) -> Self:
         """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
         if not reason.strip():
             raise ValueError("unfiltered requires a non-empty reason")
-        return cast(Self, replace(cast(Any, self), _unfiltered_reason=reason))
+        return replace(self, _unfiltered_reason=reason)
 
 
 def quote_ident(name: str) -> str:
@@ -59,20 +67,24 @@ def quote_ident(name: str) -> str:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ReturningRef:
+class ReturningRefBase:
     kind: Literal["col", "old", "new", "merge_action"]
     column: str
 
 
-def old(col: Col[Any]) -> ReturningRef:
+class ReturningRef[T = PgValue](ReturningRefBase):
+    __slots__ = ()
+
+
+def old[T: PgValue](col: Col[T]) -> ReturningRef[T]:
     return ReturningRef(kind="old", column=col.name)
 
 
-def new(col: Col[Any]) -> ReturningRef:
+def new[T: PgValue](col: Col[T]) -> ReturningRef[T]:
     return ReturningRef(kind="new", column=col.name)
 
 
-def merge_action() -> ReturningRef:
+def merge_action() -> ReturningRef[str]:
     return ReturningRef(kind="merge_action", column="")
 
 
@@ -86,22 +98,28 @@ def currval(col: Col[int]) -> int:
     return cast(int, CurrvalRef(table=col.owner, column=col.name))
 
 
+type ReturningExpr[T: PgValue] = Col[T] | ReturningRef[T]
+type ReturningTarget = type[Table] | ColBase | ReturningRefBase
+
+
 def normalize_returning(
     table: type[Table],
-    targets: tuple[Any, ...],
-) -> tuple[bool, tuple[ReturningRef, ...]]:
+    targets: tuple[ReturningTarget, ...],
+) -> tuple[bool, tuple[ReturningRefBase, ...]]:
     if len(targets) == 1 and targets[0] is table:
-        cols = [ReturningRef(kind="col", column=name) for name in table.__pg_column_order__]
+        cols: list[ReturningRefBase] = [
+            ReturningRef(kind="col", column=name) for name in table.__pg_column_order__
+        ]
         if table.__pg_optimistic_lock__:
             cols.append(ReturningRef(kind="col", column="xmin"))
         return True, tuple(cols)
 
-    refs: list[ReturningRef] = []
+    refs: list[ReturningRefBase] = []
     for item in targets:
         match item:
-            case ReturningRef():
+            case ReturningRefBase():
                 refs.append(item)
-            case Col():
+            case ColBase():
                 refs.append(ReturningRef(kind="col", column=item.name))
             case _:
                 raise TypeError(f"Invalid RETURNING target: {item!r}")
@@ -127,7 +145,7 @@ class SelectedCols:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SelectedExprs:
-    exprs: tuple[tuple[Any, str | None], ...]
+    exprs: tuple[tuple[RustExpr, str | None], ...]
 
 
 type Projection = AllTableCols | SelectedCols | SelectedExprs
@@ -137,12 +155,13 @@ _SCALAR_SOURCE = ScalarSource()
 
 
 def _extract_cte_join_col(
-    item: Col[Any] | Expr, *, side: str, default_qual: str = ""
+    item: ColBase | Expr, *, side: str, default_qual: str = ""
 ) -> tuple[str, str]:
-    if isinstance(item, Col):
-        return item.qualifier, item.name
-    if isinstance(item, Expr) and item._col_ref is not None:
-        return item._col_ref[0] or default_qual, item._col_ref[1]
+    raw: object = item  # typing-boundary: runtime guard for untyped callers
+    if isinstance(raw, ColBase):
+        return raw.qualifier, raw.name
+    if isinstance(raw, Expr) and raw._col_ref is not None:
+        return raw._col_ref[0] or default_qual, raw._col_ref[1]
     raise TypeError(f"Unsupported {side} join column: {item!r}")
 
 
@@ -159,8 +178,6 @@ class Select[RetT](_FilterableMixin):
     _limit: int | None = None
     _for_lock: RowLockSpec | None = None
     _tag: str | None = None
-    _timeout_ms: int | None = None
-    _unfiltered_reason: str | None = None
     _allow_seq_scan_reason: str | None = None
 
     def join(
@@ -168,7 +185,7 @@ class Select[RetT](_FilterableMixin):
         target: type[Table],
         *,
         kind: JoinKind = "inner",
-        via: Col[Any] | tuple[Col[Any], ...] | None = None,
+        via: ColBase | tuple[ColBase, ...] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
         if getattr(target, "__pg_is_cte__", False):
@@ -203,8 +220,8 @@ class Select[RetT](_FilterableMixin):
     def join_cte(
         self,
         target: CteTarget,
-        left: Col[Any] | Expr,
-        right: Col[Any] | Expr,
+        left: ColBase | Expr,
+        right: ColBase | Expr,
         *,
         kind: JoinKind = "inner",
     ) -> Select[RetT]:
@@ -226,33 +243,43 @@ class Select[RetT](_FilterableMixin):
         return replace(self, _joins=(*self._joins, spec))
 
     @overload
-    def columns[T1](self, c1: Col[T1], /) -> Select[tuple[T1]]: ...
+    def columns[T1: PgValue](self, c1: Col[T1], /) -> Select[tuple[T1]]: ...
 
     @overload
-    def columns[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
+    def columns[T1: PgValue, T2: PgValue](
+        self, c1: Col[T1], c2: Col[T2], /
+    ) -> Select[tuple[T1, T2]]: ...
 
     @overload
-    def columns[T1, T2, T3](
+    def columns[T1: PgValue, T2: PgValue, T3: PgValue](
         self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
     ) -> Select[tuple[T1, T2, T3]]: ...
 
     @overload
-    def columns[T1, T2, T3, T4](
+    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
         self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
     ) -> Select[tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def columns[T1, T2, T3, T4, T5](
+    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
         self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
     ) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
 
     @overload
-    def columns[T1, T2, T3, T4, T5, T6](
+    def columns[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
         self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
     ) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
 
     @overload
-    def columns[T1, T2, T3, T4, T5, T6, T7](
+    def columns[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
         self,
         c1: Col[T1],
         c2: Col[T2],
@@ -265,7 +292,16 @@ class Select[RetT](_FilterableMixin):
     ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
 
     @overload
-    def columns[T1, T2, T3, T4, T5, T6, T7, T8](
+    def columns[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
         self,
         c1: Col[T1],
         c2: Col[T2],
@@ -279,36 +315,36 @@ class Select[RetT](_FilterableMixin):
     ) -> Select[tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
-    def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]: ...
+    def columns(self, *items: ColBase | Expr) -> Select[ResultRow]: ...
 
-    def columns(self, *items: Col[Any] | Expr) -> Select[tuple[Any, ...]]:
-        if all(isinstance(it, Col) for it in items):
-            projected = tuple((c.qualifier, c.name) for c in cast(tuple[Col[Any], ...], items))
+    def columns(self, *items: ColBase | Expr) -> Select[ResultRow]:
+        if all(isinstance(it, ColBase) for it in items):
+            projected = tuple((c.qualifier, c.name) for c in cast(tuple[ColBase, ...], items))
             return cast(
-                Select[tuple[Any, ...]],
+                Select[ResultRow],
                 replace(self, _projection=SelectedCols(cols=projected)),
             )
-        expr_items: list[tuple[Any, str | None]] = []
+        expr_items: list[tuple[RustExpr, str | None]] = []
         for it in items:
             match it:
-                case Col():
+                case ColBase():
                     expr_items.append((it._rust_col(), None))
                 case Expr():
                     expr_items.append((it._rust, it._alias))
                 case _:
                     assert_never(it)
         return cast(
-            Select[tuple[Any, ...]],
+            Select[ResultRow],
             replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
         )
 
-    def group_by(self, *items: Col[Any] | Expr | GroupBySpec) -> Select[RetT]:
+    def group_by(self, *items: ColBase | Expr | GroupBySpec) -> Select[RetT]:
         specs: list[GroupBySpec] = []
         for it in items:
             match it:
                 case GroupBySpec():
                     specs.append(it)
-                case Col():
+                case ColBase():
                     specs.append(GroupBySpec(kind="expr", sets=((it._rust_col(),),)))
                 case Expr():
                     specs.append(GroupBySpec(kind="expr", sets=((it._rust,),)))
@@ -398,10 +434,10 @@ def select[T: Table](table: type[T]) -> Select[T]: ...
 
 
 @overload
-def select(table: CteTarget) -> Select[tuple[Any, ...]]: ...
+def select(table: CteTarget) -> Select[ResultRow]: ...
 
 
-def select(table: type[Table] | CteTarget) -> Select[Any]:
+def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
     if getattr(table, "__pg_is_cte__", False):
         cte_target = cast(CteTarget, table)
         return Select(_source=CteSource(name=cte_target.name))
@@ -427,39 +463,47 @@ def select(table: type[Table] | CteTarget) -> Select[Any]:
 
 
 @overload
-def select_expr[T1](c1: Col[T1], /) -> Select[tuple[T1]]: ...
+def select_expr[T1: PgValue](c1: Col[T1], /) -> Select[tuple[T1]]: ...
 
 
 @overload
-def select_expr[T1, T2](c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
+def select_expr[T1: PgValue, T2: PgValue](c1: Col[T1], c2: Col[T2], /) -> Select[tuple[T1, T2]]: ...
 
 
 @overload
-def select_expr[T1, T2, T3](
+def select_expr[T1: PgValue, T2: PgValue, T3: PgValue](
     c1: Col[T1], c2: Col[T2], c3: Col[T3], /
 ) -> Select[tuple[T1, T2, T3]]: ...
 
 
 @overload
-def select_expr[T1, T2, T3, T4](
+def select_expr[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
     c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
 ) -> Select[tuple[T1, T2, T3, T4]]: ...
 
 
 @overload
-def select_expr[T1, T2, T3, T4, T5](
+def select_expr[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
     c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
 ) -> Select[tuple[T1, T2, T3, T4, T5]]: ...
 
 
 @overload
-def select_expr[T1, T2, T3, T4, T5, T6](
+def select_expr[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
     c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
 ) -> Select[tuple[T1, T2, T3, T4, T5, T6]]: ...
 
 
 @overload
-def select_expr[T1, T2, T3, T4, T5, T6, T7](
+def select_expr[
+    T1: PgValue,
+    T2: PgValue,
+    T3: PgValue,
+    T4: PgValue,
+    T5: PgValue,
+    T6: PgValue,
+    T7: PgValue,
+](
     c1: Col[T1],
     c2: Col[T2],
     c3: Col[T3],
@@ -472,7 +516,16 @@ def select_expr[T1, T2, T3, T4, T5, T6, T7](
 
 
 @overload
-def select_expr[T1, T2, T3, T4, T5, T6, T7, T8](
+def select_expr[
+    T1: PgValue,
+    T2: PgValue,
+    T3: PgValue,
+    T4: PgValue,
+    T5: PgValue,
+    T6: PgValue,
+    T7: PgValue,
+    T8: PgValue,
+](
     c1: Col[T1],
     c2: Col[T2],
     c3: Col[T3],
@@ -486,15 +539,15 @@ def select_expr[T1, T2, T3, T4, T5, T6, T7, T8](
 
 
 @overload
-def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]: ...
+def select_expr(first: Expr | ColBase, *rest: Expr | ColBase) -> Select[ResultRow]: ...
 
 
-def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[Any, ...]]:
+def select_expr(first: Expr | ColBase, *rest: Expr | ColBase) -> Select[ResultRow]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
-    expr_items: list[tuple[Any, str | None]] = []
+    expr_items: list[tuple[RustExpr, str | None]] = []
     for it in (first, *rest):
         match it:
-            case Col():
+            case ColBase():
                 expr_items.append((it._rust_col(), None))
             case Expr():
                 expr_items.append((it._rust, it._alias))

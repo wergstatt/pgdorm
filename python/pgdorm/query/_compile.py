@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol, assert_never, runtime_checkable
+from typing import Protocol, assert_never, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.query._compile_dml import (
@@ -30,8 +30,20 @@ from pgdorm.query._dml import (
 )
 from pgdorm.query._joins import TableSource
 from pgdorm.query._merge import Merge
-from pgdorm.query._select import AllTableCols, Select, SelectedCols
-from pgdorm.schema import Col, Table
+from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols
+from pgdorm.schema import ColBase, Table
+
+type HydrationTarget = type[Table] | tuple[type[Table], type[Table]] | None
+type _CteWireSpec = tuple[
+    str,
+    list[str],
+    bool,
+    bool | None,
+    RustCompiledQuery,
+    tuple[bool, RustCompiledQuery] | None,
+    tuple[str, list[str], str] | None,
+    tuple[list[str], str, str] | None,
+]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -48,16 +60,27 @@ class CompiledQuery:
 class _BoundQueryProto(Protocol):
     def _compile_bound(self, *, search_path: str | None) -> RustCompiledQuery: ...
     @property
-    def _bound_hydrate_cls(self) -> type[Table] | None: ...
+    def _bound_hydrate_cls(self) -> HydrationTarget: ...
 
 
-def compile(
-    stmt: Statement[Any]
+type CompilableStatement[
+    T: Table = Table,
+    S: Table = Table,
+    RetT = QueryRow,
+    P: Table = Table,
+    C: Table = Table,
+] = (
+    Statement[T, S, RetT]
     | _BoundQueryProto
     | SetOp
     | WithQuery
     | LateralJsonb
-    | NestedRecords[Any, Any],
+    | NestedRecords[P, C]
+)
+
+
+def compile[T: Table, S: Table, RetT, P: Table, C: Table](
+    stmt: CompilableStatement[T, S, RetT, P, C],
     *,
     search_path: str | None = None,
 ) -> CompiledQuery:
@@ -79,7 +102,7 @@ def compile_stage_batch[T: Table](
     *,
     search_path: str | None = None,
     pool_mode: PoolMode = "direct",
-    index_on: Sequence[Col[Any]] = (),
+    index_on: Sequence[ColBase] = (),
     analyze: bool = True,
 ) -> list[RustCompiledQuery]:
     if table.__pg_temp_mode__ is None:
@@ -130,7 +153,7 @@ def _compile_set_op(stmt: SetOp, *, search_path: str | None) -> RustCompiledQuer
     )
 
 
-def _compile_subquery(q: Select[Any] | SetOp, *, search_path: str | None) -> RustCompiledQuery:
+def _compile_subquery(q: Select[QueryRow] | SetOp, *, search_path: str | None) -> RustCompiledQuery:
     match q:
         case Select():
             return compile_select(q, search_path=search_path)
@@ -141,7 +164,7 @@ def _compile_subquery(q: Select[Any] | SetOp, *, search_path: str | None) -> Rus
 
 
 def _compile_with_query(stmt: WithQuery, *, search_path: str | None) -> RustCompiledQuery:
-    cte_specs: list[Any] = []
+    cte_specs: list[_CteWireSpec] = []
     for c in stmt._ctes:
         base_q = _compile_subquery(c.base, search_path=search_path)
         rec_step = (
@@ -209,8 +232,8 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
     )
 
 
-def _compile_nested_records(
-    stmt: NestedRecords[Any, Any], *, search_path: str | None
+def _compile_nested_records[ParentT: Table, ChildT: Table](
+    stmt: NestedRecords[ParentT, ChildT], *, search_path: str | None
 ) -> RustCompiledQuery:
     p_schema = resolve_schema(stmt._parent, search_path)
     c_schema = resolve_schema(stmt._child, search_path)
@@ -257,14 +280,9 @@ def _compile_nested_records(
     )
 
 
-def hydration_target(
-    stmt: Statement[Any]
-    | _BoundQueryProto
-    | SetOp
-    | WithQuery
-    | LateralJsonb
-    | NestedRecords[Any, Any],
-) -> type[Table] | tuple[type[Table], type[Table]] | None:
+def hydration_target[T: Table, S: Table, RetT, P: Table, C: Table](
+    stmt: CompilableStatement[T, S, RetT, P, C],
+) -> HydrationTarget:
     """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
@@ -281,10 +299,10 @@ def hydration_target(
             assert_never(stmt)
 
 
-def _result_formats_for_stmt(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | NestedRecords[Any, Any],
+def _result_formats_for_stmt[T: Table, S: Table, RetT, P: Table, C: Table](
+    stmt: Statement[T, S, RetT] | SetOp | WithQuery | LateralJsonb | NestedRecords[P, C],
 ) -> list[int] | None:
-    cols: list[Col[Any] | None] | None = None
+    cols: list[ColBase | None] | None = None
     match stmt:
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             cols = [tbl.__pg_columns__[n] for n in tbl.__pg_column_order__]
@@ -315,8 +333,8 @@ def _result_formats_for_stmt(
     return None
 
 
-def _attach_custom_result_formats(
-    stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb | NestedRecords[Any, Any],
+def _attach_custom_result_formats[T: Table, S: Table, RetT, P: Table, C: Table](
+    stmt: Statement[T, S, RetT] | SetOp | WithQuery | LateralJsonb | NestedRecords[P, C],
     compiled: RustCompiledQuery,
 ) -> RustCompiledQuery:
     formats = _result_formats_for_stmt(stmt)
@@ -325,13 +343,8 @@ def _attach_custom_result_formats(
     return compiled
 
 
-def compile_statement(
-    stmt: Statement[Any]
-    | _BoundQueryProto
-    | SetOp
-    | WithQuery
-    | LateralJsonb
-    | NestedRecords[Any, Any],
+def compile_statement[T: Table, S: Table, RetT, P: Table, C: Table](
+    stmt: CompilableStatement[T, S, RetT, P, C],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:

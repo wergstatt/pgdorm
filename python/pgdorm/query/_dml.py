@@ -1,26 +1,31 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any, overload
+from typing import cast, overload
 
 from pgdorm.query._agg import excluded
 from pgdorm.query._merge import Merge, ensure_writable
 from pgdorm.query._select import (
     LockMode,
-    ReturningRef,
+    ResultRow,
+    ReturningExpr,
+    ReturningRefBase,
+    ReturningTarget,
     Select,
+    UpdateValue,
     _FilterableMixin,
     _TimeoutMixin,
     normalize_returning,
 )
 from pgdorm.schema import (
-    UNSET,
-    Col,
+    ColBase,
     Create,
     CtiSubtypeInfo,
     Expr,
     Patch,
+    PgValue,
     QueryBuildError,
     Table,
+    UnsetType,
 )
 
 
@@ -32,7 +37,7 @@ class OnConflictDoNothing:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OnConflictDoUpdate:
     target: tuple[str, ...]
-    sets: tuple[tuple[str, Any], ...]
+    sets: tuple[tuple[str, UpdateValue], ...]
     where: Expr | None = None
 
 
@@ -47,16 +52,16 @@ type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSel
 
 def _build_on_conflict_do_update(
     table: type[Table],
-    target: tuple[Col[Any], ...],
+    target: tuple[ColBase, ...],
     *,
-    update_cols: Sequence[Col[Any]] | None,
+    update_cols: Sequence[ColBase] | None,
     where: Expr | None,
-    sets: dict[str, Any],
+    sets: dict[str, UpdateValue | UnsetType],
 ) -> OnConflictDoUpdate:
     if not target:
         raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
     target_names = tuple(c.name for c in target)
-    merged: dict[str, Any] = {}
+    merged: dict[str, UpdateValue] = {}
     if update_cols is not None:
         for c in update_cols:
             if c.name not in table.__pg_columns__:
@@ -70,7 +75,7 @@ def _build_on_conflict_do_update(
             f"Unknown columns in on_conflict_do_update for {table.__name__}: {sorted(unknown)}"
         )
     for col_name, val in sets.items():
-        if val is not UNSET:
+        if not isinstance(val, UnsetType):
             merged[col_name] = val
     for col_name in merged:
         if table.__pg_columns__[col_name].generated is not None:
@@ -90,24 +95,23 @@ class Insert[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _instance: T | None = None
     _on_conflict: OnConflictSpec | None = None
-    _returning: tuple[ReturningRef, ...] = ()
+    _returning: tuple[ReturningRefBase, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
-    _timeout_ms: int | None = None
 
     def values(self, instance: T | Create[T]) -> Insert[T, RetT]:
         resolved = instance.to_model() if isinstance(instance, Create) else instance
         return replace(self, _instance=resolved)
 
-    def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T, RetT]:
+    def on_conflict_do_nothing(self, *target: ColBase) -> Insert[T, RetT]:
         return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
 
     def on_conflict_do_update(
         self,
-        *target: Col[Any],
-        update_cols: Sequence[Col[Any]] | None = None,
+        *target: ColBase,
+        update_cols: Sequence[ColBase] | None = None,
         where: Expr | None = None,
-        **sets: Any,
+        **sets: UpdateValue | UnsetType,
     ) -> Insert[T, RetT]:
         spec = _build_on_conflict_do_update(
             self._table, target, update_cols=update_cols, where=where, sets=sets
@@ -116,7 +120,7 @@ class Insert[T: Table, RetT](_TimeoutMixin):
 
     def on_conflict_do_select(
         self,
-        *target: Col[Any],
+        *target: ColBase,
         for_lock: LockMode | None = None,
     ) -> Insert[T, RetT]:
         return replace(
@@ -125,67 +129,107 @@ class Insert[T: Table, RetT](_TimeoutMixin):
         )
 
     @overload
-    def returning(self, target: type[T]) -> Insert[T, T]: ...
+    def returning(self, target: type[T], /) -> Insert[T, T]: ...
 
     @overload
-    def returning[T1](self, c1: Col[T1], /) -> Insert[T, tuple[T1]]: ...
+    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Insert[T, tuple[T1]]: ...
 
     @overload
-    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Insert[T, tuple[T1, T2]]: ...
+    def returning[T1: PgValue, T2: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
+    ) -> Insert[T, tuple[T1, T2]]: ...
 
     @overload
-    def returning[T1, T2, T3](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
     ) -> Insert[T, tuple[T1, T2, T3]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        /,
     ) -> Insert[T, tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
     ) -> Insert[T, tuple[T1, T2, T3, T4, T5]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
     ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
         /,
     ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        c8: Col[T8],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
         /,
     ) -> Insert[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
-    def returning(self, *targets: Col[Any] | ReturningRef) -> Insert[T, tuple[Any, ...]]: ...
+    def returning(self, *targets: ColBase | ReturningRefBase) -> Insert[T, ResultRow]: ...
 
-    def returning(self, *targets: Any) -> Insert[T, Any]:
+    def returning(self, *targets: ReturningTarget) -> Insert[T, T | ResultRow]:
         hydrate_table, refs = normalize_returning(self._table, targets)
-        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+        return cast(
+            Insert[T, T | ResultRow],
+            replace(self, _returning=refs, _hydrate_table=hydrate_table),
+        )
 
     def tag(self, op_name: str) -> Insert[T, RetT]:
         return replace(self, _tag=op_name)
@@ -196,20 +240,19 @@ class InsertMany[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
     _instances: tuple[T, ...]
     _on_conflict: OnConflictSpec | None = None
-    _returning: tuple[ReturningRef, ...] = ()
+    _returning: tuple[ReturningRefBase, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
-    _timeout_ms: int | None = None
 
-    def on_conflict_do_nothing(self, *target: Col[Any]) -> InsertMany[T, RetT]:
+    def on_conflict_do_nothing(self, *target: ColBase) -> InsertMany[T, RetT]:
         return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
 
     def on_conflict_do_update(
         self,
-        *target: Col[Any],
-        update_cols: Sequence[Col[Any]] | None = None,
+        *target: ColBase,
+        update_cols: Sequence[ColBase] | None = None,
         where: Expr | None = None,
-        **sets: Any,
+        **sets: UpdateValue | UnsetType,
     ) -> InsertMany[T, RetT]:
         spec = _build_on_conflict_do_update(
             self._table, target, update_cols=update_cols, where=where, sets=sets
@@ -218,7 +261,7 @@ class InsertMany[T: Table, RetT](_TimeoutMixin):
 
     def on_conflict_do_select(
         self,
-        *target: Col[Any],
+        *target: ColBase,
         for_lock: LockMode | None = None,
     ) -> InsertMany[T, RetT]:
         return replace(
@@ -227,67 +270,107 @@ class InsertMany[T: Table, RetT](_TimeoutMixin):
         )
 
     @overload
-    def returning(self, target: type[T]) -> InsertMany[T, T]: ...
+    def returning(self, target: type[T], /) -> InsertMany[T, T]: ...
 
     @overload
-    def returning[T1](self, c1: Col[T1], /) -> InsertMany[T, tuple[T1]]: ...
+    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> InsertMany[T, tuple[T1]]: ...
 
     @overload
-    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> InsertMany[T, tuple[T1, T2]]: ...
+    def returning[T1: PgValue, T2: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
+    ) -> InsertMany[T, tuple[T1, T2]]: ...
 
     @overload
-    def returning[T1, T2, T3](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
     ) -> InsertMany[T, tuple[T1, T2, T3]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        /,
     ) -> InsertMany[T, tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
     ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
     ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
         /,
     ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        c8: Col[T8],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
         /,
     ) -> InsertMany[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
-    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertMany[T, tuple[Any, ...]]: ...
+    def returning(self, *targets: ColBase | ReturningRefBase) -> InsertMany[T, ResultRow]: ...
 
-    def returning(self, *targets: Any) -> InsertMany[T, Any]:
+    def returning(self, *targets: ReturningTarget) -> InsertMany[T, T | ResultRow]:
         hydrate_table, refs = normalize_returning(self._table, targets)
-        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+        return cast(
+            InsertMany[T, T | ResultRow],
+            replace(self, _returning=refs, _hydrate_table=hydrate_table),
+        )
 
     def tag(self, op_name: str) -> InsertMany[T, RetT]:
         return replace(self, _tag=op_name)
@@ -296,74 +379,113 @@ class InsertMany[T: Table, RetT](_TimeoutMixin):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class InsertSubtype[T: Table, RetT](_TimeoutMixin):
     _table: type[T]
-    _values: tuple[tuple[str, Any], ...]
-    _returning: tuple[ReturningRef, ...] = ()
+    _values: tuple[tuple[str, PgValue | UnsetType], ...]
+    _returning: tuple[ReturningRefBase, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
-    _timeout_ms: int | None = None
 
     @overload
-    def returning(self, target: type[T]) -> InsertSubtype[T, T]: ...
+    def returning(self, target: type[T], /) -> InsertSubtype[T, T]: ...
 
     @overload
-    def returning[T1](self, c1: Col[T1], /) -> InsertSubtype[T, tuple[T1]]: ...
+    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> InsertSubtype[T, tuple[T1]]: ...
 
     @overload
-    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> InsertSubtype[T, tuple[T1, T2]]: ...
+    def returning[T1: PgValue, T2: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
+    ) -> InsertSubtype[T, tuple[T1, T2]]: ...
 
     @overload
-    def returning[T1, T2, T3](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
     ) -> InsertSubtype[T, tuple[T1, T2, T3]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        /,
     ) -> InsertSubtype[T, tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
     ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
     ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
         /,
     ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        c8: Col[T8],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
         /,
     ) -> InsertSubtype[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
-    def returning(self, *targets: Col[Any] | ReturningRef) -> InsertSubtype[T, tuple[Any, ...]]: ...
+    def returning(self, *targets: ColBase | ReturningRefBase) -> InsertSubtype[T, ResultRow]: ...
 
-    def returning(self, *targets: Any) -> InsertSubtype[T, Any]:
+    def returning(self, *targets: ReturningTarget) -> InsertSubtype[T, T | ResultRow]:
         hydrate_table, refs = normalize_returning(self._table, targets)
-        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+        return cast(
+            InsertSubtype[T, T | ResultRow],
+            replace(self, _returning=refs, _hydrate_table=hydrate_table),
+        )
 
     def tag(self, op_name: str) -> InsertSubtype[T, RetT]:
         return replace(self, _tag=op_name)
@@ -372,16 +494,14 @@ class InsertSubtype[T: Table, RetT](_TimeoutMixin):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table, RetT](_FilterableMixin):
     _table: type[T]
-    _sets: tuple[tuple[str, Any], ...] = ()
+    _sets: tuple[tuple[str, UpdateValue], ...] = ()
     _filter: Expr | None = None
-    _returning: tuple[ReturningRef, ...] = ()
+    _returning: tuple[ReturningRefBase, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
-    _timeout_ms: int | None = None
-    _unfiltered_reason: str | None = None
     _allow_full_table_reason: str | None = None
 
-    def set(self, **values: Any) -> Update[T, RetT]:
+    def set(self, **values: UpdateValue | UnsetType) -> Update[T, RetT]:
         unknown = set(values) - set(self._table.__pg_columns__)
         if unknown:
             raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
@@ -390,7 +510,7 @@ class Update[T: Table, RetT](_FilterableMixin):
                 raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
         merged = dict(self._sets)
         for col_name, val in values.items():
-            if val is not UNSET:
+            if not isinstance(val, UnsetType):
                 merged[col_name] = val
         ordered = tuple(
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
@@ -418,67 +538,107 @@ class Update[T: Table, RetT](_FilterableMixin):
         return replace(self, _filter=combined)
 
     @overload
-    def returning(self, target: type[T]) -> Update[T, T]: ...
+    def returning(self, target: type[T], /) -> Update[T, T]: ...
 
     @overload
-    def returning[T1](self, c1: Col[T1], /) -> Update[T, tuple[T1]]: ...
+    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Update[T, tuple[T1]]: ...
 
     @overload
-    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Update[T, tuple[T1, T2]]: ...
+    def returning[T1: PgValue, T2: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
+    ) -> Update[T, tuple[T1, T2]]: ...
 
     @overload
-    def returning[T1, T2, T3](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
     ) -> Update[T, tuple[T1, T2, T3]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        /,
     ) -> Update[T, tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
     ) -> Update[T, tuple[T1, T2, T3, T4, T5]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
     ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
         /,
     ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        c8: Col[T8],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
         /,
     ) -> Update[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
-    def returning(self, *targets: Col[Any] | ReturningRef) -> Update[T, tuple[Any, ...]]: ...
+    def returning(self, *targets: ColBase | ReturningRefBase) -> Update[T, ResultRow]: ...
 
-    def returning(self, *targets: Any) -> Update[T, Any]:
+    def returning(self, *targets: ReturningTarget) -> Update[T, T | ResultRow]:
         hydrate_table, refs = normalize_returning(self._table, targets)
-        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+        return cast(
+            Update[T, T | ResultRow],
+            replace(self, _returning=refs, _hydrate_table=hydrate_table),
+        )
 
     def tag(self, op_name: str) -> Update[T, RetT]:
         return replace(self, _tag=op_name)
@@ -488,11 +648,9 @@ class Update[T: Table, RetT](_FilterableMixin):
 class Delete[T: Table, RetT](_FilterableMixin):
     _table: type[T]
     _filter: Expr | None = None
-    _returning: tuple[ReturningRef, ...] = ()
+    _returning: tuple[ReturningRefBase, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
-    _timeout_ms: int | None = None
-    _unfiltered_reason: str | None = None
     _allow_full_table_reason: str | None = None
 
     def allow_full_table(self, *, reason: str) -> Delete[T, RetT]:
@@ -505,81 +663,121 @@ class Delete[T: Table, RetT](_FilterableMixin):
         return replace(self, _filter=combined)
 
     @overload
-    def returning(self, target: type[T]) -> Delete[T, T]: ...
+    def returning(self, target: type[T], /) -> Delete[T, T]: ...
 
     @overload
-    def returning[T1](self, c1: Col[T1], /) -> Delete[T, tuple[T1]]: ...
+    def returning[T1: PgValue](self, c1: ReturningExpr[T1], /) -> Delete[T, tuple[T1]]: ...
 
     @overload
-    def returning[T1, T2](self, c1: Col[T1], c2: Col[T2], /) -> Delete[T, tuple[T1, T2]]: ...
+    def returning[T1: PgValue, T2: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], /
+    ) -> Delete[T, tuple[T1, T2]]: ...
 
     @overload
-    def returning[T1, T2, T3](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue](
+        self, c1: ReturningExpr[T1], c2: ReturningExpr[T2], c3: ReturningExpr[T3], /
     ) -> Delete[T, tuple[T1, T2, T3]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        /,
     ) -> Delete[T, tuple[T1, T2, T3, T4]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        /,
     ) -> Delete[T, tuple[T1, T2, T3, T4, T5]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6](
-        self, c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], c5: Col[T5], c6: Col[T6], /
+    def returning[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue, T5: PgValue, T6: PgValue](
+        self,
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        /,
     ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
         /,
     ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6, T7]]: ...
 
     @overload
-    def returning[T1, T2, T3, T4, T5, T6, T7, T8](
+    def returning[
+        T1: PgValue,
+        T2: PgValue,
+        T3: PgValue,
+        T4: PgValue,
+        T5: PgValue,
+        T6: PgValue,
+        T7: PgValue,
+        T8: PgValue,
+    ](
         self,
-        c1: Col[T1],
-        c2: Col[T2],
-        c3: Col[T3],
-        c4: Col[T4],
-        c5: Col[T5],
-        c6: Col[T6],
-        c7: Col[T7],
-        c8: Col[T8],
+        c1: ReturningExpr[T1],
+        c2: ReturningExpr[T2],
+        c3: ReturningExpr[T3],
+        c4: ReturningExpr[T4],
+        c5: ReturningExpr[T5],
+        c6: ReturningExpr[T6],
+        c7: ReturningExpr[T7],
+        c8: ReturningExpr[T8],
         /,
     ) -> Delete[T, tuple[T1, T2, T3, T4, T5, T6, T7, T8]]: ...
 
     @overload
-    def returning(self, *targets: Col[Any] | ReturningRef) -> Delete[T, tuple[Any, ...]]: ...
+    def returning(self, *targets: ColBase | ReturningRefBase) -> Delete[T, ResultRow]: ...
 
-    def returning(self, *targets: Any) -> Delete[T, Any]:
+    def returning(self, *targets: ReturningTarget) -> Delete[T, T | ResultRow]:
         hydrate_table, refs = normalize_returning(self._table, targets)
-        return replace(self, _returning=refs, _hydrate_table=hydrate_table)
+        return cast(
+            Delete[T, T | ResultRow],
+            replace(self, _returning=refs, _hydrate_table=hydrate_table),
+        )
 
     def tag(self, op_name: str) -> Delete[T, RetT]:
         return replace(self, _tag=op_name)
 
 
-type Statement[RetT] = (
-    Select[RetT]
-    | Insert[Any, RetT]
-    | InsertMany[Any, RetT]
-    | InsertSubtype[Any, RetT]
-    | Update[Any, RetT]
-    | Delete[Any, RetT]
-    | Merge[Any, Any, RetT]
+type DmlStatement[T: Table, S: Table, RetT] = (
+    Insert[T, RetT]
+    | InsertMany[T, RetT]
+    | InsertSubtype[T, RetT]
+    | Update[T, RetT]
+    | Delete[T, RetT]
+    | Merge[T, S, RetT]
 )
+type Statement[T: Table, S: Table, RetT] = Select[RetT] | DmlStatement[T, S, RetT]
 
 
 def insert[T: Table](table: type[T]) -> Insert[T, T]:
@@ -587,7 +785,7 @@ def insert[T: Table](table: type[T]) -> Insert[T, T]:
     return Insert(_table=table)
 
 
-def insert_subtype[T: Table](table: type[T], **values: Any) -> InsertSubtype[T, T]:
+def insert_subtype[T: Table](table: type[T], **values: PgValue | UnsetType) -> InsertSubtype[T, T]:
     ensure_writable(table, "INSERT into")
     if not isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
         raise ValueError(f"{table.__name__} is not a joined=True CTI subtype")

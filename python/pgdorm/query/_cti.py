@@ -1,14 +1,16 @@
-from typing import Any
-
-from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm._pgdorm import RustCompiledQuery, RustPgType
 from pgdorm.query._dml import Insert, InsertSubtype
-from pgdorm.query._select import CurrvalRef
-from pgdorm.schema import UNSET, CtiSubtypeInfo, Table
+from pgdorm.query._select import CurrvalRef, ReturningRefBase
+from pgdorm.schema import CtiSubtypeInfo, PgValue, Table, UnsetType
+
+type _InsertParam = PgValue | tuple[str | None, str, str]
 
 
-def cti_chain(cls: type[Table]) -> tuple[type[Table], list[tuple[type[Table], CtiSubtypeInfo]]]:
+def cti_chain(
+    cls: type[Table],
+) -> tuple[type[Table], list[tuple[type[Table], CtiSubtypeInfo[type[Table]]]]]:
     """Return `(root_table, [(subtype, info), ...])` ordered root -> ... -> leaf."""
-    subtypes: list[tuple[type[Table], CtiSubtypeInfo]] = []
+    subtypes: list[tuple[type[Table], CtiSubtypeInfo[type[Table]]]] = []
     cur: type[Table] = cls
     while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):
         info = cur.__pg_inheritance__
@@ -20,7 +22,7 @@ def cti_chain(cls: type[Table]) -> tuple[type[Table], list[tuple[type[Table], Ct
 
 def _returning_pairs(
     cls: type[Table],
-    stmt_returning: tuple[Any, ...],
+    stmt_returning: tuple[ReturningRefBase, ...],
     owner_to_alias: dict[str, str],
 ) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
@@ -32,8 +34,8 @@ def _returning_pairs(
     return pairs
 
 
-def compile_cti_insert(
-    stmt: Insert[Any, Any],
+def compile_cti_insert[T: Table, RetT](
+    stmt: Insert[T, RetT],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
@@ -50,13 +52,13 @@ def compile_cti_insert(
 
     root_schema = root.__pg_schema__ or search_path
     root_cols: list[str] = []
-    root_vals: list[Any] = []
-    root_types: list[Any] = []
+    root_vals: list[_InsertParam] = []
+    root_types: list[RustPgType | str] = []
     for name in root.__pg_own_columns__:
         c = root.__pg_columns__[name]
         if c.generated is not None:
             continue
-        val = getattr(inst, c.slot_name)
+        val: PgValue | CurrvalRef = getattr(inst, c.slot_name)
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
             root_cols.append(c.name)
@@ -69,23 +71,27 @@ def compile_cti_insert(
         root_vals.append(c._bind_value(val))
         root_types.append(c.rust_pg_type)
 
-    steps: list[tuple[str | None, str, str, str | None, list[tuple[str, Any, Any]], list[str]]] = []
+    steps: list[
+        tuple[
+            str | None, str, str, str | None, list[tuple[str, PgValue, RustPgType | str]], list[str]
+        ]
+    ] = []
     for idx, (step, info) in enumerate(subtypes, start=1):
         owner_to_alias[step.__pg_table__] = f"_pgdorm_cti_{idx}"
         step_schema = step.__pg_schema__ or search_path
         pk_name = info.pk_name
         disc_name = info.disjoint.discriminator_col if info.disjoint is not None else None
-        extra_cols: list[tuple[str, Any, Any]] = []
+        extra_cols: list[tuple[str, PgValue, RustPgType | str]] = []
         for name in step.__pg_own_columns__:
             if name in (pk_name, disc_name):
                 continue
             c = step.__pg_columns__[name]
             if c.generated is not None:
                 continue
-            val = getattr(inst, c.slot_name)
-            if val is None and (c.identity or c.default_sql is not None or c.server_managed):
+            sub_val: PgValue = getattr(inst, c.slot_name)
+            if sub_val is None and (c.identity or c.default_sql is not None or c.server_managed):
                 continue
-            extra_cols.append((c.name, c._bind_value(val), c.rust_pg_type))
+            extra_cols.append((c.name, c._bind_value(sub_val), c.rust_pg_type))
         steps.append(
             (
                 step_schema,
@@ -111,8 +117,8 @@ def compile_cti_insert(
     )
 
 
-def compile_insert_subtype(
-    stmt: InsertSubtype[Any, Any],
+def compile_insert_subtype[T: Table, RetT](
+    stmt: InsertSubtype[T, RetT],
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
@@ -125,8 +131,8 @@ def compile_insert_subtype(
 
     schema = cls.__pg_schema__ or search_path
     ins_cols: list[str] = []
-    vals: list[Any] = []
-    types: list[Any] = []
+    vals: list[PgValue] = []
+    types: list[RustPgType | str] = []
 
     values_map = dict(stmt._values)
     if info.disjoint is not None and info.disjoint.discriminator_col not in values_map:
@@ -136,11 +142,12 @@ def compile_insert_subtype(
         c = cls.__pg_columns__[name]
         if c.generated is not None:
             continue
-        if name in values_map and values_map[name] is not UNSET:
-            val = values_map[name]
+        raw_val = values_map.get(name)
+        if name in values_map and not isinstance(raw_val, UnsetType):
+            val: PgValue = raw_val
         elif c.default_factory is not None:
             val = c.default_factory()
-        elif c.default is not UNSET:
+        elif not isinstance(c.default, UnsetType):
             val = c.default
         elif c.identity or c.default_sql is not None or c.server_managed or c.nullable:
             continue
