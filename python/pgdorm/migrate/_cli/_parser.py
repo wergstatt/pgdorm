@@ -1,46 +1,11 @@
 import argparse
 import importlib
 import tomllib
-from collections.abc import Sequence
 from pathlib import Path
 
 from pgdorm.migrate._assimilate import AdoptionMap
-from pgdorm.migrate._catalog import CliCommandEnum
 from pgdorm.migrate._plan import MigrationApp
 from pgdorm.model import JsonObject
-
-CMD_ENUM: dict[str, CliCommandEnum] = {
-    "status": CliCommandEnum.STATUS,
-    "plan": CliCommandEnum.PLAN,
-    "sync": CliCommandEnum.SYNC,
-    "upgrade": CliCommandEnum.UPGRADE,
-    "drift": CliCommandEnum.DRIFT,
-    "baseline": CliCommandEnum.BASELINE,
-    "history": CliCommandEnum.HISTORY,
-    "render": CliCommandEnum.RENDER,
-    "audit": CliCommandEnum.AUDIT,
-    "audit-schema": CliCommandEnum.AUDIT_SCHEMA,
-    "scaffold": CliCommandEnum.SCAFFOLD,
-    "adopt-plan": CliCommandEnum.ADOPT_PLAN,
-}
-
-
-def sanitize_argv(raw_argv: Sequence[str]) -> list[str]:
-    """Redact `--dsn` values before persisting CLI invocations in `_pgdorm.cli_invocation`."""
-    out: list[str] = []
-    redact_next = False
-    for tok in raw_argv:
-        if redact_next:
-            out.append("<redacted>")
-            redact_next = False
-        elif tok == "--dsn":
-            out.append(tok)
-            redact_next = True
-        elif tok.startswith("--dsn="):
-            out.append("--dsn=<redacted>")
-        else:
-            out.append(tok)
-    return out
 
 
 def load_pyproject_config(config_path: Path | None = None) -> JsonObject:
@@ -146,8 +111,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--name", default="auto")
     p_ren.add_argument("--var-name", default=None)
 
-    sub.add_parser("audit", help="Print full DB-stored CLI invocation audit log.")
-
     p_doc = sub.add_parser(
         "doctor", help="Probe live PostgreSQL 18+ compatibility (works without --app)."
     )
@@ -239,13 +202,3 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output format (use 'sql' for a 4-phase external-TX SQL blueprint).",
     )
     return parser
-
-
-def extract_flags(args: argparse.Namespace) -> JsonObject:
-    return {
-        "pool_mode": args.pool_mode,
-        "as_json": bool(args.as_json),
-        "allow_destructive": bool(getattr(args, "allow_destructive", False)),
-        "allow_breaking": bool(getattr(args, "allow_breaking", False)),
-        "allow_drift": bool(getattr(args, "allow_drift", False)),
-    }

@@ -326,17 +326,10 @@ async def pg_db(pg_info: PgContainerInfo) -> AsyncIterator[TestDB]:
             .join(pgm.PgNamespace)
             .where(
                 (pgm.PgNamespace.nspname == pgm.PGDORM_SCHEMA)
-                & pgm.PgClass.relname.in_any(["migration", "cli_invocation"])
+                & (pgm.PgClass.relname == "migration")
             )
         )
-        ledger_tables = {row[0] for row in ledger_rows}
-        if "cli_invocation" in ledger_tables:
-            await admin.execute(
-                pg.delete(pgm.CliInvocationRecord).where(
-                    pgm.CliInvocationRecord.target_schema == schema_name
-                )
-            )
-        if "migration" in ledger_tables:
+        if ledger_rows:
             await admin.execute(
                 pg.delete(pgm.MigrationRecord).where(
                     pgm.MigrationRecord.target_schema == schema_name

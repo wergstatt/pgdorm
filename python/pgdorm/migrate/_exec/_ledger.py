@@ -1,4 +1,3 @@
-import getpass
 import os
 import socket
 from datetime import UTC, datetime, timedelta
@@ -7,8 +6,6 @@ from typing import assert_never
 from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
-    CliCommandEnum,
-    CliOutcomeEnum,
     DdlAction,
     HazardLevel,
     LockMode,
@@ -26,14 +23,11 @@ from pgdorm.migrate._catalog import (
 )
 from pgdorm.migrate._exec._schema import (
     PGDORM_LEDGER_TABLES,
-    CliInvocationMigration,
-    CliInvocationRecord,
     MigrationEventRecord,
     MigrationRecord,
     MigrationStepRecord,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
-from pgdorm.model import JsonObject
 from pgdorm.query import insert, select, update
 from pgdorm.runtime import Pool
 
@@ -42,14 +36,6 @@ _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_ta
 
 def _runner_id() -> str:
     return f"{socket.gethostname()}:{os.getpid()}"
-
-
-def _actor_host() -> str:
-    try:
-        user = getpass.getuser()
-    except OSError:  # pragma: no cover - OS fallback when uid has no passwd entry
-        user = "unknown"
-    return f"{user}@{socket.gethostname()}:{os.getpid()}"
 
 
 async def pgdorm_table_exists(pool: Pool, table_name: str = "migration") -> bool:
@@ -371,84 +357,3 @@ async def record_baseline(
         detail=f"Baselined schema {target_schema!r} at {version!r}",
     )
     return inserted
-
-
-async def start_cli_invocation(
-    pool: Pool,
-    *,
-    command: CliCommandEnum,
-    target_schema: str,
-    app_target: str,
-    argv: list[str],
-    flags: JsonObject,
-) -> CliInvocationRecord:
-    """Insert a RUNNING CLI audit row in `_pgdorm.cli_invocation`."""
-    await ensure_pgdorm_schema(pool)
-    row = CliInvocationRecord(
-        cli_command_id=command,
-        cli_outcome_id=CliOutcomeEnum.RUNNING,
-        target_schema=target_schema,
-        app_target=app_target,
-        argv_json=argv,
-        flags_json=flags,
-        actor_host=_actor_host(),
-        summary_json={},
-    )
-    return await pool.one(insert(CliInvocationRecord).values(row).returning(CliInvocationRecord))
-
-
-async def link_cli_migration(
-    pool: Pool,
-    *,
-    cli_invocation_id: int,
-    migration_id: int,
-) -> None:
-    """Link a CLI audit record to a `_pgdorm.migration` row it executed."""
-    await pool.execute(
-        insert(CliInvocationMigration).values(
-            CliInvocationMigration(
-                cli_invocation_id=cli_invocation_id,
-                migration_id=migration_id,
-            )
-        )
-    )
-
-
-async def finish_cli_invocation(
-    pool: Pool,
-    *,
-    cli_invocation_id: int,
-    outcome: CliOutcomeEnum,
-    exit_code: int,
-    duration_ms: int,
-    summary: JsonObject,
-    error_detail: str | None = None,
-) -> CliInvocationRecord:
-    """Finalize a CLI audit row with outcome, exit code, effect summary, and timing."""
-    return await pool.one(
-        update(CliInvocationRecord)
-        .set(
-            cli_outcome_id=outcome,
-            exit_code=exit_code,
-            summary_json=summary,
-            error_detail=error_detail,
-            finished_at=datetime.now(UTC),
-            duration_ms=duration_ms,
-        )
-        .where(CliInvocationRecord.cli_invocation_id == cli_invocation_id)
-        .returning(CliInvocationRecord)
-    )
-
-
-async def cli_audit_log(pool: Pool, *, schema: str | None = None) -> list[CliInvocationRecord]:
-    """Return all `_pgdorm.cli_invocation` audit records for `schema`."""
-    target_schema = schema or pool._search_path or "public"
-    if not await pgdorm_table_exists(
-        pool, "cli_invocation"
-    ):  # pragma: no cover - cold cluster before _pgdorm
-        return []
-    return await pool.all(
-        select(CliInvocationRecord)
-        .where(CliInvocationRecord.target_schema == target_schema)
-        .order_by(CliInvocationRecord.cli_invocation_id.asc())
-    )

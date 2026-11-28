@@ -39,8 +39,6 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
     hist: list[pgm.MigrationRecord] = await pgm.migration_history(pool)
     steps: list[pgm.MigrationStepRecord] = await pgm.migration_steps(pool)
     events: list[pgm.MigrationEventRecord] = await pgm.migration_events(pool)
-    audit: list[pgm.CliInvocationRecord] = await pgm.cli_audit_log(pool)
-    links: list[pgm.CliInvocationMigration] = await ro.all(pg.select(pgm.CliInvocationMigration))
 
     # Read-only pg_catalog ORM queries & typed pg.func() work cleanly on ReadPool too!
     namespaces: list[pgm.PgNamespace] = await ro.all(pg.select(pgm.PgNamespace))
@@ -62,8 +60,6 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
         hist,
         steps,
         events,
-        audit,
-        links,
         namespaces,
         classes,
         defs,
