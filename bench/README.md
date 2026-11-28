@@ -30,17 +30,17 @@ For the full illustrated write-up (including day/night interactive charts and **
 <!-- dorm:bench summary -->
 | Scenario | RTTs (`pgdorm` vs Best Peer) | `pgdorm` Instr | Best Peer Instr | CPU Ratio |
 | :--- | ---: | ---: | ---: | ---: |
-| 1. Multi-Stmt Tx (`pg.prepare()`) | **1** vs 4 | **1.2M** | 1.7M (Tortoise ORM) | 1.4× |
-| 2. Bulk Insert (10k) | **1** vs 3 | **645.5M** | 783.5M (SQLModel) | 1.2× |
-| 3. OLTP Read (10k) | **1** vs 1 | **141.1M** | 434.4M (Django ORM) | 3.1× |
-| 4. API JSON (2k) | **1** vs 1 | **13.8M** | 81.3M (Django ORM) | 5.9× |
-| 5. Split Load (200+2k) | **2** vs 2 | **50.2M** | 121.6M (SQLAlchemy 2) | 2.4× |
-| 6a. PG → Polars (50k) | **1** vs 1 | **249.3M** | 1.52B (Django ORM) | 6.1× |
-| 6b. Polars → PG (50k) | **2** vs 3 | **253.7M** | 4.94B (SQLModel) | 19.5× |
-| 7. Nightly Merge (2k) | **1** vs 5 | **118.9M** | 303.1M (SQLAlchemy 2) | 2.5× |
-| 8. Multi-Tenant RLS | **1** vs 5 | **1.9M** | 3.2M (Peewee) | 1.7× |
-| 9. Nested JSON API (200+2k) | **1** vs 2 | **2.7M** | 63.8M (Piccolo ORM) | 23.8× |
-| 10. Reverse ETL DuckDB (20k) | **5** vs 4 | **250.5M** | 794.9M (Django ORM) | 3.2× |
+| [1. Multi-Stmt Tx (`pg.prepare()`)](../docs/benchmarks/pipeline-tx.md) | **1** vs 4 | **1.2M** | 1.7M (Tortoise ORM) | 1.4× |
+| [2. Bulk Insert (10k)](../docs/benchmarks/bulk-insert.md) | **1** vs 3 | **645.5M** | 783.5M (SQLModel) | 1.2× |
+| [3. OLTP Read (10k)](../docs/benchmarks/bulk-read-oltp.md) | **1** vs 1 | **141.1M** | 434.4M (Django ORM) | 3.1× |
+| [4. API JSON (2k)](../docs/benchmarks/api-json.md) | **1** vs 1 | **13.8M** | 81.3M (Django ORM) | 5.9× |
+| [5. Split Load (200+2k)](../docs/benchmarks/split-load.md) | **2** vs 2 | **50.2M** | 121.6M (SQLAlchemy 2) | 2.4× |
+| [6a. PG → Polars (50k)](../docs/benchmarks/arrow-polars.md) | **1** vs 1 | **249.3M** | 1.52B (Django ORM) | 6.1× |
+| [6b. Polars → PG (50k)](../docs/benchmarks/arrow-polars.md) | **2** vs 3 | **253.7M** | 4.94B (SQLModel) | 19.5× |
+| [7. Nightly Merge (2k)](../docs/benchmarks/staging-merge.md) | **1** vs 5 | **118.9M** | 303.1M (SQLAlchemy 2) | 2.5× |
+| [8. Multi-Tenant RLS](../docs/benchmarks/rls-tenant-query.md) | **1** vs 5 | **1.9M** | 3.2M (Peewee) | 1.7× |
+| [9. Nested JSON API (200+2k)](../docs/benchmarks/nested-json-api.md) | **1** vs 2 | **2.7M** | 63.8M (Piccolo ORM) | 23.8× |
+| [10. Reverse ETL DuckDB (20k)](../docs/benchmarks/reverse-etl-duckdb.md) | **5** vs 4 | **250.5M** | 794.9M (Django ORM) | 3.2× |
 <!-- /dorm:bench -->
 
 ## Detailed Results

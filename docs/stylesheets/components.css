@@ -186,6 +186,174 @@
   white-space: nowrap;
 }
 
+/* Mosaic grid & stretched-link tiles (Benchmarks & Assimilation) */
+.md-typeset .dorm-mosaic {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.05rem;
+  margin: 1.4rem 0 2rem;
+}
+.md-typeset .dorm-mosaic--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.md-typeset .dorm-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.05rem 1.15rem 1rem;
+  border: 1px solid var(--dorm-line);
+  border-radius: var(--dorm-radius);
+  background: var(--dorm-surface);
+  color: var(--dorm-text);
+  overflow: hidden;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.md-typeset .dorm-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--dorm-primary);
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+.md-typeset .dorm-tile--ok::before {
+  background: var(--dorm-ok);
+}
+.md-typeset .dorm-tile--warn::before {
+  background: var(--dorm-rust);
+}
+.md-typeset .dorm-tile--danger::before {
+  background: var(--dorm-panda);
+}
+.md-typeset .dorm-tile:hover,
+.md-typeset .dorm-tile:focus-within {
+  border-color: var(--dorm-primary);
+  box-shadow: var(--dorm-shadow);
+  transform: translateY(-2px);
+}
+.md-typeset .dorm-tile:hover::before,
+.md-typeset .dorm-tile:focus-within::before {
+  opacity: 1;
+}
+.md-typeset .dorm-tile__kicker {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dorm-muted);
+}
+.md-typeset .dorm-tile h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.3;
+  color: var(--dorm-ink);
+}
+.md-typeset .dorm-tile h3 .headerlink {
+  display: none;
+}
+.md-typeset .dorm-tile__link {
+  color: var(--dorm-ink);
+  text-decoration: none;
+}
+.md-typeset .dorm-tile__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.md-typeset .dorm-tile__link:focus-visible {
+  outline: 2px solid var(--dorm-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.md-typeset .dorm-tile__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.md-typeset .dorm-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.md-typeset .dorm-pill--primary {
+  background: var(--dorm-primary-soft);
+  color: var(--dorm-primary);
+}
+.md-typeset .dorm-pill--ok {
+  background: var(--dorm-ok-soft);
+  color: var(--dorm-ok);
+}
+.md-typeset .dorm-pill--warn {
+  background: var(--dorm-rust-soft);
+  color: var(--dorm-rust);
+}
+.md-typeset .dorm-pill--danger {
+  background: var(--dorm-panda-soft);
+  color: var(--dorm-panda);
+}
+.md-typeset .dorm-tile__chart {
+  margin: 0.15rem 0;
+}
+.md-typeset .dorm-tile__chart p {
+  margin: 0;
+}
+.md-typeset .dorm-tile__chart svg.dorm-diagram {
+  margin: 0;
+  border-radius: var(--dorm-radius-sm);
+}
+.md-typeset .dorm-tile__blurb {
+  flex: 1;
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--dorm-muted);
+}
+.md-typeset .dorm-tile__cta {
+  margin-top: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: var(--dorm-primary);
+}
+
+/* Tabbed contender / framework code explorer polish */
+.md-typeset .tabbed-set {
+  border: 1px solid var(--dorm-line);
+  border-radius: var(--dorm-radius-sm);
+  background: var(--dorm-surface);
+  padding: 0.25rem 0.85rem 0.85rem;
+  margin: 1rem 0 1.6rem;
+  overflow: hidden;
+}
+.md-typeset .tabbed-set .highlight {
+  margin-left: 0;
+  margin-right: 0;
+}
+.md-typeset .tabbed-labels > label {
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+@media screen and (max-width: 60em) {
+  .md-typeset .dorm-mosaic--three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media screen and (max-width: 48em) {
+  .md-typeset .dorm-mosaic,
+  .md-typeset .dorm-mosaic--three {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media screen and (max-width: 44.9375em) {
   .md-typeset .dorm-pager {
     grid-template-columns: 1fr;

@@ -6,7 +6,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from docsgen.paths import BENCH_RESULTS, DIAGRAMS_DIR
+from docsgen.paths import BENCH_RESULTS, DIAGRAMS_DIR, DOCS_DIR, rel_link
 
 _MULT = "\u00d7"
 _SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
@@ -723,7 +723,12 @@ def _render_meta(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, Any
     )
 
 
-def _render_summary(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, Any]]]) -> str:
+def _render_summary(
+    loaded: dict[str, Any],
+    adapters: list[tuple[str, dict[str, Any]]],
+    *,
+    src: Path | None = None,
+) -> str:
     pg_sc = loaded["adapters"].get("pgdorm", {}).get("scenarios", {})
     rows = [
         "| Scenario | RTTs (`pgdorm` vs Best Peer) | `pgdorm` Instr "
@@ -731,7 +736,7 @@ def _render_summary(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, 
         "| :--- | ---: | ---: | ---: | ---: |",
     ]
 
-    def _add(title: str, extract_sc: Any) -> None:
+    def _add(title: str, slug: str, extract_sc: Any) -> None:
         pg_item = extract_sc(pg_sc)
         pg_rtt = int(pg_item["wire"]["rtts"])
         pg_instr = _instr_key(pg_item)
@@ -742,28 +747,38 @@ def _render_summary(loaded: dict[str, Any], adapters: list[tuple[str, dict[str, 
         best_cpu_peer = min(peer_items, key=lambda p: _instr_key(p[1]))
         b_rtt = int(best_rtt_peer[1]["wire"]["rtts"])
         b_cpu = _instr_key(best_cpu_peer[1])
+        cell = (
+            f"[{title}]({rel_link(src, DOCS_DIR / 'benchmarks' / f'{slug}.md')})"
+            if src is not None
+            else title
+        )
         rows.append(
-            f"| {title} | **{pg_rtt}** vs {b_rtt} | **{_fmt_instr(int(pg_instr))}** | "
+            f"| {cell} | **{pg_rtt}** vs {b_rtt} | **{_fmt_instr(int(pg_instr))}** | "
             f"{_fmt_instr(int(b_cpu))} ({best_cpu_peer[0]}) | {_ratio(b_cpu, pg_instr)} |"
         )
 
     _add(
         "1. Multi-Stmt Tx (`pg.prepare()`)",
+        "pipeline-tx",
         lambda s: s["pipeline_tx"].get("prepared_variant", s["pipeline_tx"]),
     )
-    _add("2. Bulk Insert (10k)", lambda s: s["bulk_insert"])
-    _add("3. OLTP Read (10k)", lambda s: s["bulk_read_oltp"])
-    _add("4. API JSON (2k)", lambda s: s["api_json"])
-    _add("5. Split Load (200+2k)", lambda s: s["split_load"])
-    _add("6a. PG \u2192 Polars (50k)", lambda s: s["arrow_polars"]["export"])
-    _add("6b. Polars \u2192 PG (50k)", lambda s: s["arrow_polars"]["ingest"])
-    _add("7. Nightly Merge (2k)", lambda s: s["staging_merge"])
+    _add("2. Bulk Insert (10k)", "bulk-insert", lambda s: s["bulk_insert"])
+    _add("3. OLTP Read (10k)", "bulk-read-oltp", lambda s: s["bulk_read_oltp"])
+    _add("4. API JSON (2k)", "api-json", lambda s: s["api_json"])
+    _add("5. Split Load (200+2k)", "split-load", lambda s: s["split_load"])
+    _add("6a. PG \u2192 Polars (50k)", "arrow-polars", lambda s: s["arrow_polars"]["export"])
+    _add("6b. Polars \u2192 PG (50k)", "arrow-polars", lambda s: s["arrow_polars"]["ingest"])
+    _add("7. Nightly Merge (2k)", "staging-merge", lambda s: s["staging_merge"])
     if "rls_tenant_query" in pg_sc:
-        _add("8. Multi-Tenant RLS", lambda s: s["rls_tenant_query"])
+        _add("8. Multi-Tenant RLS", "rls-tenant-query", lambda s: s["rls_tenant_query"])
     if "nested_json_api" in pg_sc:
-        _add("9. Nested JSON API (200+2k)", lambda s: s["nested_json_api"])
+        _add("9. Nested JSON API (200+2k)", "nested-json-api", lambda s: s["nested_json_api"])
     if "reverse_etl_duckdb" in pg_sc:
-        _add("10. Reverse ETL DuckDB (20k)", lambda s: s["reverse_etl_duckdb"])
+        _add(
+            "10. Reverse ETL DuckDB (20k)",
+            "reverse-etl-duckdb",
+            lambda s: s["reverse_etl_duckdb"],
+        )
     return "\n".join(rows)
 
 
@@ -1057,7 +1072,12 @@ def render_value(key: str, data: dict[str, Any] | None = None) -> str:
     raise KeyError(f"Unknown benchval metric in {key!r}")
 
 
-def render_section(section: str, data: dict[str, Any] | None = None) -> str:
+def render_section(
+    section: str,
+    data: dict[str, Any] | None = None,
+    *,
+    src: Path | None = None,
+) -> str:
     """Render a Markdown table or metadata block for `<!-- dorm:bench <section> -->`."""
     loaded = load_results() if data is None else data
     if loaded is None:
@@ -1069,5 +1089,5 @@ def render_section(section: str, data: dict[str, Any] | None = None) -> str:
     if section == "meta":
         return _render_meta(loaded, adapters)
     if section == "summary":
-        return _render_summary(loaded, adapters)
+        return _render_summary(loaded, adapters, src=src)
     return _render_scenario_table(section, adapters)
