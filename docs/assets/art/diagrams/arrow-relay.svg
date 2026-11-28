@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 272" role="img" aria-label="ETL, lakehouse, and Reverse ETL flows between PostgreSQL 18, Polars, DuckDB, and Parquet via Apache Arrow C Stream">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 272" role="img" aria-label="ETL, lakehouse, and Reverse ETL flows between PostgreSQL, Polars, DuckDB, and Parquet via Apache Arrow C Stream">
 <style>
 .d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
 .d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
@@ -20,7 +20,7 @@
 <defs><marker id="arrow-relay-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="272" class="d-bg"/>
 <text x="40" y="34" class="d-h" text-anchor="start">ETL, Lakehouse &amp; Reverse ETL over Arrow C Stream</text>
-<rect x="30" y="70" width="156" height="90" rx="12" class="d-prim"/><text x="108" y="108" class="d-tw" text-anchor="middle">PostgreSQL 18</text><text x="108" y="130" class="d-tws" text-anchor="middle">OLTP source &amp; target</text>
+<rect x="30" y="70" width="156" height="90" rx="12" class="d-prim"/><text x="108" y="108" class="d-tw" text-anchor="middle">PostgreSQL</text><text x="108" y="130" class="d-tws" text-anchor="middle">OLTP source &amp; target</text>
 <rect x="302" y="70" width="156" height="90" rx="12" class="d-ok"/><text x="380" y="108" class="d-tw" text-anchor="middle">Polars</text><text x="380" y="130" class="d-tws" text-anchor="middle">DataFrames &amp; EtLT</text>
 <rect x="574" y="70" width="156" height="90" rx="12" class="d-rust"/><text x="652" y="108" class="d-tw" text-anchor="middle">DuckDB</text><text x="652" y="130" class="d-tws" text-anchor="middle">Analytical SQL &amp; Parquet</text>
 <path d="M190 98 L298 98" class="d-arrow d-sink" marker-end="url(#arrow-relay-a)"/><text x="244" y="90" class="d-m" text-anchor="middle">copy_to_arrow()</text>

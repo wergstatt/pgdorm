@@ -153,7 +153,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 160 statements in 90 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 160 statements in 90 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -491,7 +491,7 @@ WHERE "partrelid" = ANY($1);
 > After `evolve_schema_online` finishes, try updating Jumbo's badge with `tusk_span_cm=-5`. Watch PostgreSQL's newly validated `badge_tusk_positive` constraint reject it with `pg.CheckViolationError`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/migrations/test_sync_lifecycle.py`](../../tests/integration/migrations/test_sync_lifecycle.py) · [`tests/integration/migrations/test_online_ddl_and_hazards.py`](../../tests/integration/migrations/test_online_ddl_and_hazards.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/migrations/test_sync_lifecycle.py`](../../tests/integration/migrations/test_sync_lifecycle.py) · [`tests/integration/migrations/test_online_ddl_and_hazards.py`](../../tests/integration/migrations/test_online_ddl_and_hazards.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

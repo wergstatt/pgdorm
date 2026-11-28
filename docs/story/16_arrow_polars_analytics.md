@@ -22,7 +22,7 @@
 Moving analytical datasets between PostgreSQL and Polars through Python dicts or CSVs burns client CPU and Python heap on per-row serialization (see our [PG ↔ Polars benchmark](../benchmarks/arrow-polars.md) for measured numbers). Maya connects PostgreSQL and Polars directly through **Apache Arrow**:
 
 1. **Columnar ingest (`pool.copy_from_arrow()`):** feed a Polars DataFrame into Rust and ship it via PostgreSQL `COPY FROM STDIN (FORMAT binary)` without Python row objects, routing across monthly partitions automatically,
-2. **Fault-tolerant ingest (`on_error="ignore"`):** keep valid sensor rows even when a flaky door scanner sends `"not-a-timestamp"` (using PG 17+ `COPY … ON_ERROR ignore`, where `pgdorm` switches from binary to text `COPY` automatically because PostgreSQL restricts `ON_ERROR` to text/CSV),
+2. **Fault-tolerant ingest (`on_error="ignore"`):** keep valid sensor rows even when a flaky door scanner sends `"not-a-timestamp"` (using PostgreSQL `COPY … ON_ERROR ignore`, where `pgdorm` switches from binary to text `COPY` automatically because PostgreSQL restricts `ON_ERROR` to text/CSV),
 3. **Zero-Python-row analytical reads (`pool.arrow()` & `pool.copy_to_arrow()`):** decode parameterized queries and bulk `COPY TO STDOUT (FORMAT binary)` payloads inside Rust into Arrow `RecordBatch`es and hand them off zero-copy to Polars via `__arrow_c_stream__`.
 
 > [!WARNING]
@@ -122,7 +122,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
 **What just happened**
 
 - `scans_df` carries `Datetime("us", "UTC")`, `Int64`, `Decimal(10, 2)`, booleans, floats, and `list[str]` tags — all encoded directly to PostgreSQL binary wire format in Rust without creating a single Python row object.
-- When a noisy sensor sends `"not-a-timestamp"` alongside a good row, `on_error="ignore"` uses PostgreSQL 17+'s native `COPY … (FORMAT text, ON_ERROR ignore)` — `pgdorm` switches from binary to text `COPY` automatically when `on_error` is set, dropping only the malformed row and loading the valid one (`kept 1/2 valid rows`) instead of aborting the whole batch!
+- When a noisy sensor sends `"not-a-timestamp"` alongside a good row, `on_error="ignore"` uses PostgreSQL's native `COPY … (FORMAT text, ON_ERROR ignore)` — `pgdorm` switches from binary to text `COPY` automatically when `on_error` is set, dropping only the malformed row and loading the valid one (`kept 1/2 valid rows`) instead of aborting the whole batch!
 
 ## 3. Arrow queries and binary `COPY` export into Polars
 
@@ -188,7 +188,7 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
 
 <!-- dorm:wire arrow_polars_analytics -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 21 statements omitted · full transcript in examples/__wire__/arrow_polars_analytics.sql
@@ -255,7 +255,7 @@ ORDER BY "scanned_at" ASC
 > **📋 Shift report**
 >
 > - [x] Loaded a Polars DataFrame directly into partitioned `DoorEvent` via `copy_from_arrow()`
-> - [x] Survived corrupted IoT rows using `on_error="ignore"` (PG 17+ text `COPY`)
+> - [x] Survived corrupted IoT rows using `on_error="ignore"` (text `COPY`)
 > - [x] Queried parameterized results straight into Polars in 1 RTT via `pool.arrow()`
 > - [x] Exported bulk RecordBatches over binary `COPY` via `pool.copy_to_arrow()`
 
@@ -265,7 +265,7 @@ ORDER BY "scanned_at" ASC
 > Change `batch_size=3` to `batch_size=2` in `analyze_with_polars` and watch `export_stream.num_batches` become `3` while `export_stream.num_rows` stays `6`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/arrow/test_arrow.py`](../../tests/integration/arrow/test_arrow.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/arrow/test_arrow.py`](../../tests/integration/arrow/test_arrow.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

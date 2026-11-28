@@ -48,7 +48,7 @@
   mask-image: none;
 }
 .md-typeset .highlight:has(.hll) span.filename::after {
-  content: "✓ outputs verified on PostgreSQL 18";
+  content: "✓ outputs verified on PostgreSQL";
   margin-left: auto;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
@@ -73,7 +73,7 @@
     box-shadow: 0.72rem 0 0 #febc2e, 1.44rem 0 0 #28c840;
   }
   .md-typeset .highlight:has(.hll) span.filename::after {
-    content: "✓ verified on PG 18";
+    content: "✓ verified on PostgreSQL";
   }
 }
 

@@ -355,7 +355,7 @@ Pass `--ignore-table alembic_version` so Alembic's revision history is neither a
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "accounts"
     },
     {
@@ -367,7 +367,7 @@ Pass `--ignore-table alembic_version` so Alembic's revision history is neither a
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "orders"
     },
     {
@@ -379,7 +379,7 @@ Pass `--ignore-table alembic_version` so Alembic's revision history is neither a
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "tags"
     },
     {

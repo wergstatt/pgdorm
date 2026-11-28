@@ -31,7 +31,7 @@ Checking "is this room free?" in Python before inserting a booking is a classic 
 >
 > Under concurrent check-ins, both transactions run that `SELECT` at the exact same millisecond, both see `0`, and both `INSERT` succeed. You've now put five tons of Savanna elephant and eight tons of woolly mammoth into one penthouse.
 
-## 1. PostgreSQL 18 `WITHOUT OVERLAPS` primary keys
+## 1. PostgreSQL `WITHOUT OVERLAPS` primary keys
 
 ![Half-open date ranges allowing back-to-back stays while WITHOUT OVERLAPS rejects overlapping dates](../assets/art/diagrams/overlaps.svg)
 
@@ -58,7 +58,7 @@ class Rate(pg.Table):
 ```
 <!-- /dorm:schema -->
 
-`pg.TemporalPrimaryKey(room_id, stay)` compiles to PostgreSQL 18's native `PRIMARY KEY ("room_id", "stay" WITHOUT OVERLAPS)`, backed automatically by a GiST index. `pg.TemporalUnique(...)` does the same for `UNIQUE (... WITHOUT OVERLAPS)` on `Rate`.
+`pg.TemporalPrimaryKey(room_id, stay)` compiles to PostgreSQL's native `PRIMARY KEY ("room_id", "stay" WITHOUT OVERLAPS)`, backed automatically by a GiST index. `pg.TemporalUnique(...)` does the same for `UNIQUE (... WITHOUT OVERLAPS)` on `Rate`.
 
 <!-- dorm:code temporal_bookings#guard_room_assignments -->
 ```python title="examples/171_temporal_bookings.py · guard_room_assignments" hl_lines="48 63 78"
@@ -208,15 +208,15 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 - Inserting an overlapping August 15 – September 15 rate trips `pg.TemporalUnique` and raises `pg.ExclusionViolationError` (`23P01`).
 
 > [!TIP]
-> **🦀 Ferris' basement: why PostgreSQL 18 temporal keys are a big deal**
+> **🦀 Ferris' basement: why PostgreSQL temporal keys are a big deal**
 >
-> Before PostgreSQL 18, preventing overlapping ranges meant installing the `btree_gist` extension and writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL 18 implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively. Note that PostgreSQL 18 still requires `CREATE EXTENSION IF NOT EXISTS btree_gist;` once per database (as a privileged role, shown in [Before Your First Shift](../guide/first-shift.md)) for the scalar `room_id` key column; if it's missing, `create_all()` surfaces a clear `SchemaLintError` telling you to enable it. Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
+> In older PostgreSQL releases, preventing overlapping ranges meant installing the `btree_gist` extension and writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively. Note that PostgreSQL still requires `CREATE EXTENSION IF NOT EXISTS btree_gist;` once per database (as a privileged role, shown in [Before Your First Shift](../guide/first-shift.md)) for the scalar `room_id` key column; if it's missing, `create_all()` surfaces a clear `SchemaLintError` telling you to enable it. Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
 
 ## What PostgreSQL actually received
 
 <!-- dorm:wire temporal_bookings -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 12 statements in 11 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 12 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/temporal_bookings.sql
@@ -319,7 +319,7 @@ VALUES ($1, $2, $3, $4);
 > Change `july_13_to_16` in `guard_room_assignments` to `pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16), lower_inc=True)` and `july_10_to_13` to `upper_inc=True` (closed `[Jul 10, Jul 13]`). Run the script — why does Pip's back-to-back check-in now get rejected?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

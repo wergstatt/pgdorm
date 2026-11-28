@@ -15,7 +15,7 @@
 *[STI]: Single-Table Inheritance: polymorphic subtypes stored together in one table
 *[CTI]: Class-Table Inheritance: polymorphic subtypes split across joined child tables
 *[JSONB]: Binary JSON column type in PostgreSQL supporting indexing and typed codecs
-*[UUIDv7]: Time-ordered version 7 UUID built natively into PostgreSQL 18
+*[UUIDv7]: Time-ordered version 7 UUID built natively into PostgreSQL
 *[WAL]: Write-Ahead Log: PostgreSQL's crash-safe durability log
 *[ORM]: Object-Relational Mapper
 *[GiST]: Generalized Search Tree index used by PostgreSQL for ranges and WITHOUT OVERLAPS

@@ -64,5 +64,5 @@
 <g fill="none" stroke="url(#cover-lamp)" stroke-width="5" stroke-linecap="round">
   <path d="M64 384 H220"/>
 </g>
-<text x="64" y="404" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#c9cedb">pgdorm · the PostgreSQL 18 ORM for Python</text>
+<text x="64" y="404" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="700" fill="#c9cedb">pgdorm · the PostgreSQL ORM for Python</text>
 </svg>

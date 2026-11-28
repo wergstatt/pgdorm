@@ -302,7 +302,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "accounts"
     },
     {
@@ -314,7 +314,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "orders"
     },
     {
@@ -326,7 +326,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "tags"
     },
     {

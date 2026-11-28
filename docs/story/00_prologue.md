@@ -9,7 +9,7 @@
 >
 > **🦀 Ferris (happy):** Then you came to the right basement. I live down here with the Elephant. You write Python; I get it to PostgreSQL in as few round trips as physics allows.
 
-Welcome to **The Elephant Dormitory**, a hostel in Lisbon whose guests weigh between two and eight tons. Over one very long night (and the six months that follow it), you'll help Maya replace a crashed spreadsheet with a real application, built on **PostgreSQL 18** and **pgdorm**.
+Welcome to **The Elephant Dormitory**, a hostel in Lisbon whose guests weigh between two and eight tons. Over one very long night (and the six months that follow it), you'll help Maya replace a crashed spreadsheet with a real application, built on **PostgreSQL** and **pgdorm**.
 
 Each chapter is a problem the hostel actually has: double-booked penthouses, a herd that arrives all at once, housekeepers fighting over the same task, a partner feed of ten thousand guests at midnight. Each problem gets solved with one runnable Python script.
 
@@ -17,7 +17,7 @@ Each chapter is a problem the hostel actually has: double-booked penthouses, a h
 
 **You're starting your very first project.** You'll learn what a table, a query and a transaction are by watching them solve real problems, in an order that builds on itself. Every term is explained the first time it shows up, and key abbreviations like RTT or CTE link directly to the [Glossary](../guide/glossary.md) (with hover tooltips on desktop). If you've never installed PostgreSQL, start with [Before Your First Shift](../guide/first-shift.md).
 
-**You're thinking about switching stacks.** The chapters double as a tour of what you get when an ORM commits to one database instead of supporting five: PostgreSQL 18 temporal keys, `MERGE … RETURNING`, row-level security, pipelined round trips, zero-copy Arrow. [Coming From Another ORM?](../guide/coming-from-other-orms.md) maps your existing vocabulary onto pgdorm in one page, and the [Story Map](index.md) lets you jump straight to the feature you care about.
+**You're thinking about switching stacks.** The chapters double as a tour of what you get when an ORM commits to one database instead of supporting five: PostgreSQL temporal keys, `MERGE … RETURNING`, row-level security, pipelined round trips, zero-copy Arrow. [Coming From Another ORM?](../guide/coming-from-other-orms.md) maps your existing vocabulary onto pgdorm in one page, and the [Story Map](index.md) lets you jump straight to the feature you care about.
 
 ## How to read a chapter
 
@@ -34,7 +34,7 @@ Every chapter follows the same rhythm, so you always know where you are:
 | 📝 **Sticky notes** | Management's next demand. They're never optional. |
 
 > [!IMPORTANT]
-> **Every chapter's Python listing, output, and wire SQL transcript is live-verified.** Each numbered code block is copied verbatim from a script in `examples/`. The test suite runs every script against a live PostgreSQL 18 and fails if any `# =>` output comment disagrees with reality, or if a single captured SQL statement changes. Highlighted lines in code blocks are exactly those verified outputs.
+> **Every chapter's Python listing, output, and wire SQL transcript is live-verified.** Each numbered code block is copied verbatim from a script in `examples/`. The test suite runs every script against a live PostgreSQL and fails if any `# =>` output comment disagrees with reality, or if a single captured SQL statement changes. Highlighted lines in code blocks are exactly those verified outputs.
 
 ## The guests
 
@@ -51,7 +51,7 @@ In the database, species won't be free-text strings that someone eventually miss
 
 ## Why pgdorm, in one paragraph
 
-pgdorm is a typed Python ORM that targets exactly one database, PostgreSQL 18, and refuses to pretend otherwise. You describe tables as Python classes and build queries from typed expressions; a compiler written in Rust turns them into canonical SQL, and a Rust wire client sends them with as few **round trips** as possible. There is no raw SQL escape hatch: if pgdorm can express it, it's typed, and if it's typed, your editor catches mistakes before PostgreSQL does.
+pgdorm is a typed Python ORM that targets exactly one database, PostgreSQL, and refuses to pretend otherwise. You describe tables as Python classes and build queries from typed expressions; a compiler written in Rust turns them into canonical SQL, and a Rust wire client sends them with as few **round trips** as possible. There is no raw SQL escape hatch: if pgdorm can express it, it's typed, and if it's typed, your editor catches mistakes before PostgreSQL does.
 
 > [!TIP]
 > **🦀 Ferris' basement: what's a round trip, and why do we keep counting them?**

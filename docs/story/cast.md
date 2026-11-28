@@ -26,7 +26,7 @@ Throughout the book, cast members jump into the margins with branded callouts:
 - 🦀 **Ferris' basement** — optional collapsible deep dives into PostgreSQL's wire protocol, planner, and Rust core.
 - 💡 **Maya's tips** — quick practical rules of thumb from the front desk.
 - 📋 **Shift report** — end-of-chapter checklist of what you just mastered.
-- 🧪 **Try it yourself** — one tiny experiment to run against your own PostgreSQL 18.
+- 🧪 **Try it yourself** — one tiny experiment to run against your own PostgreSQL.
 - 📝 **Sticky notes from Management** — the cliffhanger that sets up the next chapter.
 
 <!-- dorm:nav -->

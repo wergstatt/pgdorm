@@ -224,7 +224,7 @@ Here is the actual writable CTE that PostgreSQL executed for `CleaningTask`:
 
 <!-- dorm:sql inheritance_payments_tasks match="_pgdorm_cti_" -->
 ```sql
--- captured live from PostgreSQL 18 · examples/__wire__/inheritance_payments_tasks.sql
+-- captured live from PostgreSQL · examples/__wire__/inheritance_payments_tasks.sql
 WITH "_pgdorm_cti_0" AS (
   INSERT INTO "task" ("task_kind_id", "room_id", "summary", "claimed_by", "done")
   VALUES ($1, $2, $3, $4, $5)
@@ -258,7 +258,7 @@ INNER JOIN "_pgdorm_cti_1" USING ("task_id");
 
 <!-- dorm:wire inheritance_payments_tasks -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 16 statements in 15 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 16 statements in 15 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/inheritance_payments_tasks.sql
@@ -447,7 +447,7 @@ ORDER BY "task_id" ASC;
 > Open the wire transcript above and find the `CREATE TABLE "payment"` setup in `examples/__wire__/inheritance_payments_tasks.sql`. Look at the disjoint `CHECK` constraints pgdorm generated automatically for each payment variant.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/models/inheritance/test_inheritance.py`](../../tests/integration/models/inheritance/test_inheritance.py) · [`tests/integration/models/grid/test_grid.py`](../../tests/integration/models/grid/test_grid.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/models/inheritance/test_inheritance.py`](../../tests/integration/models/inheritance/test_inheritance.py) · [`tests/integration/models/grid/test_grid.py`](../../tests/integration/models/grid/test_grid.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

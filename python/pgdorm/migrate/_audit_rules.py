@@ -145,7 +145,7 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         summary="SMALLSERIAL/SERIAL/BIGSERIAL and custom sequences work via `pg.default_expr()`.",
         action=(
             "Preserved safely by default; set `migrate_serial_to_identity=True` "
-            "to upgrade to PG 18 IDENTITY."
+            "to upgrade to PostgreSQL IDENTITY."
         ),
         auto_fixable=True,
         doc_anchor="primary-keys-and-serials",
@@ -355,7 +355,7 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         support_status="unsupported",
         title="Exclusion constraint (`EXCLUDE USING ...`)",
         summary="Arbitrary `EXCLUDE USING` constraints are not modeled (use `WITHOUT OVERLAPS`).",
-        action="Replace range overlaps with PG 18 `WITHOUT OVERLAPS` or pass `--ignore-table`.",
+        action="Replace range overlaps with `WITHOUT OVERLAPS` or pass `--ignore-table`.",
         auto_fixable=False,
         doc_anchor="unsupported-blockers",
     ),

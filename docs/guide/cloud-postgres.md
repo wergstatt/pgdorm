@@ -1,10 +1,10 @@
 # Cloud & Managed Postgres
 
-`pgdorm` is **all-in on PostgreSQL 18+**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL 18+ works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
+`pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
 
 Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
 
-1. **Engine reality** — does the service run real PostgreSQL 18+ underneath, or is it a wire-protocol rewrite?
+1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
 2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
 
 ---
@@ -29,9 +29,9 @@ For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure)
 
 ## Compatibility Matrix (3 Architectural Tiers)
 
-### Tier 1 — Compatible (Upstream PostgreSQL 18+)
+### Tier 1 — Compatible (Upstream PostgreSQL)
 
-All of these run genuine upstream PostgreSQL 18+ backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream `postgres:18` and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify provider-specific extension allow-lists (such as `btree_gist`):
+All of these run genuine upstream PostgreSQL backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream PostgreSQL and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify server compatibility and provider-specific extension allow-lists (such as `btree_gist`):
 
 | Provider | Notes & Connection Profile |
 | :--- | :--- |
@@ -39,29 +39,29 @@ All of these run genuine upstream PostgreSQL 18+ backends (some with decoupled s
 | **Amazon Aurora PostgreSQL** | Same as RDS; multi-host `writer,reader?target_session_attrs=read-write` or `prefer-standby` + `connect_timeout=5` |
 | **AWS RDS Proxy** | `pool_mode="transaction"`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
 | **Google Cloud SQL** | Cloud SQL Auth Proxy (Unix socket `?host=/cloudsql/...` or localhost TCP), or direct mTLS (`sslcert`/`sslkey`) + IAM |
-| **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL 18+; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
+| **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
 | **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode="transaction"`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
 | **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode="transaction"` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
-| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL 18 support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
+| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
 | **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
 | **Supabase** | Direct port `5432` (`pool_mode="direct"`) or Supavisor port `6543` (`pool_mode="transaction", prepared_statements=False`) |
-| **TigerData (formerly Timescale)** | PG 18 + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
+| **TigerData (formerly Timescale)** | PostgreSQL + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
 | **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
-| **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PG 18+ DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |
+| **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PostgreSQL DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |
 
 ### Tier 2 — PG-Forked Distributed Engines (Tracks Upstream PG)
 
 | Engine | Status |
 | :--- | :--- |
-| **YugabyteDB (YSQL)** | Reuses a forked PostgreSQL query layer, but tracks an older upstream PG major version (`server_version_num < 180000`). `pgdorm` rejects `< 18` at handshake; support unlocks once YSQL rebases onto PostgreSQL 18+. |
-| **Citus** | Sharded PostgreSQL extension; supported on PostgreSQL 18+ builds (note distributed-table FK/DDL rules from Citus apply). |
+| **YugabyteDB (YSQL)** | Reuses a forked PostgreSQL query layer, but tracks an older upstream PostgreSQL major version below `pgdorm`'s baseline (`pgdorm doctor` checks this at handshake). |
+| **Citus** | Sharded PostgreSQL extension; supported on current upstream PostgreSQL builds (note distributed-table FK/DDL rules from Citus apply). |
 
 ### Tier 3 — Wire-Protocol Rewrites (Explicitly Unsupported)
 
 > [!WARNING]
-> **All-in on PostgreSQL 18+**
+> **All-in on genuine PostgreSQL**
 >
-> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`, which also requires `btree_gist` to be installable/allow-listed on managed services), `pg_temp` staging + `MERGE`, binary `COPY` Arrow transfers, `pg_catalog` online migrations, and PostgreSQL 18 `RETURNING OLD/NEW`.
+> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`, which also requires `btree_gist` to be installable/allow-listed on managed services), `pg_temp` staging + `MERGE`, binary `COPY` Arrow transfers, `pg_catalog` online migrations, and `RETURNING OLD/NEW`.
 
 ---
 
@@ -209,7 +209,7 @@ uv run --no-sync pytest -m cloud_smoke \
   -v
 ```
 
-You can also run the local Docker suite against any vendor-packaged PostgreSQL 18 Docker image using `--pg-image`:
+You can also run the local Docker suite against any vendor-packaged PostgreSQL Docker image using `--pg-image`:
 
 ```bash
 uv run --no-sync pytest -m cloud_smoke \

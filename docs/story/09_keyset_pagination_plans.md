@@ -153,7 +153,7 @@ async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
 
 <!-- dorm:wire keyset_pagination_plans -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 10 statements in 9 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 10 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/keyset_pagination_plans.sql
@@ -315,7 +315,7 @@ LEFT JOIN LATERAL (
 > Change the `order_by` on `page2_q` to `Guest.first_name.asc(), Guest.guest_id.asc()` and run the script. Watch `plan.assert_uses_index("idx_guest_directory")` catch the mismatch immediately.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/analytics/test_keyset_and_locks.py`](../../tests/integration/analytics/test_keyset_and_locks.py) · [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/analytics/test_keyset_and_locks.py`](../../tests/integration/analytics/test_keyset_and_locks.py) · [`tests/integration/plans/test_plans.py`](../../tests/integration/plans/test_plans.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

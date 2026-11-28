@@ -1,9 +1,9 @@
 # Story Map
 
-Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL 18 script in [`examples/`](../../examples/README.md). Read straight through from Friday night to sunrise, or jump straight to the superpower your app needs today.
+Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL script in [`examples/`](../../examples/README.md). Read straight through from Friday night to sunrise, or jump straight to the superpower your app needs today.
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL 18
+**20** runnable programs · **116** outputs verified on every test run · **941** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-chapters="20"></div>
@@ -25,7 +25,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 1 | [First Check-In](01_hello_dorm.md) | Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip. | `create_all()` `insert().returning()` `one_or_none()` |
 | 2 | [Partial Updates & Guardrails](02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pg.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
 | 3 | [The 01:00 Herd](03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
-| 4 | [A Mammoth at the Kiosk](04_column_types_and_ddl.md) | Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns. | `TypeTable` `TypeDecorator` `uuidv7()` |
+| 4 | [A Mammoth at the Kiosk](04_column_types_and_ddl.md) | Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns. | `TypeTable` `TypeDecorator` `uuidv7()` |
 
 ## [Act II — Full House](act2/index.md)
 
@@ -34,7 +34,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
 | 5 | [Group Bookings & Folios](05_joins_and_folios.md) | Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips. | `JOIN … USING` `JoinLintError` `link tables` |
-| 6 | [No Double Bookings](06_temporal_bookings.md) | PostgreSQL 18 makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
+| 6 | [No Double Bookings](06_temporal_bookings.md) | PostgreSQL makes double bookings impossible inside the primary key itself. | `TemporalPrimaryKey` `WITHOUT OVERLAPS` `Range[date]` |
 | 7 | [Payments & Chores](07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `class-table inheritance` |
 | 8 | [The 3 AM Task Board](08_transactions_locks_queue.md) | A transactional work queue with no broker: PostgreSQL does the locking and the messaging. | `savepoint()` `advisory_xact_lock()` `retry_transaction()` |
 
@@ -59,7 +59,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 14 | [Lisbon Can't See Porto](14_multitenancy_rls.md) | Tenant isolation enforced by PostgreSQL itself, and still one round trip behind PgBouncer. | `enable_rls()` `create_policy()` `local_settings=` |
 | 15 | [A Million Door Scans](15_partitioning_door_events.md) | Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped. | `PartitionBy.range()` `create_partition()` `default partition` |
 | 16 | [The Polar Bears Arrive](16_arrow_polars_analytics.md) | PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects. | `copy_from_arrow()` `on_error="ignore"` `pool.arrow()` |
-| 17 | [ETL, Lakehouse & Reverse ETL](17_arrow_duckdb_lakehouse.md) | Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL 18, Polars, and DuckDB. | `__arrow_c_stream__` `ETL / EtLT` `Reverse ETL` |
+| 17 | [ETL, Lakehouse & Reverse ETL](17_arrow_duckdb_lakehouse.md) | Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB. | `__arrow_c_stream__` `ETL / EtLT` `Reverse ETL` |
 
 ## [Act V — Going Live](act5/index.md)
 

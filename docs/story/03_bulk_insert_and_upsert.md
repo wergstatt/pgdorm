@@ -175,7 +175,7 @@ Here's the upsert exactly as PostgreSQL received it, captured during the last te
 
 <!-- dorm:sql bulk_insert_and_upsert match='ON CONFLICT ("email")' -->
 ```sql
--- captured live from PostgreSQL 18 · examples/__wire__/bulk_insert_and_upsert.sql
+-- captured live from PostgreSQL · examples/__wire__/bulk_insert_and_upsert.sql
 INSERT INTO "guest" ("email", "first_name", "last_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8, u.c9, u.c10
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, ord)
@@ -191,13 +191,13 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 > [!TIP]
 > **🦀 Ferris' basement: one SQL text, forever**
 >
-> One SQL text means **one client-side prepared statement** and **one cached plan** per query, so PostgreSQL runs `Parse` once regardless of list or batch length. (PostgreSQL 18 also squashes variable `IN` lists inside `pg_stat_statements`; `pgdorm` gives you the same shape stability at the wire protocol level, in query logs, and for bulk `UNNEST` inserts too — which `IN`-list squashing doesn't cover.) This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
+> One SQL text means **one client-side prepared statement** and **one cached plan** per query, so PostgreSQL runs `Parse` once regardless of list or batch length. (modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; `pgdorm` gives you the same shape stability at the wire protocol level, in query logs, and for bulk `UNNEST` inserts too — which `IN`-list squashing doesn't cover.) This is a house rule of pgdorm: no variable-length `IN (…)` lists, ever.
 
 ## What PostgreSQL actually received
 
 <!-- dorm:wire bulk_insert_and_upsert -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 7 statements in 6 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 7 statements in 6 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/bulk_insert_and_upsert.sql
@@ -289,7 +289,7 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 > Double the herd: copy the three `Guest(...)` entries in `import_and_sync_herd` with new emails and run the script again. Compare the SQL in the wire transcript before and after. What changed?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

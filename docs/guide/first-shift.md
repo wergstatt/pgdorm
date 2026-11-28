@@ -1,17 +1,17 @@
 # Before Your First Shift
 
-Never run PostgreSQL 18 or `pgdorm` on your machine before? Ten minutes from now you'll have a live PostgreSQL 18 container humming on localhost and your first elephant checked in.
+Never run PostgreSQL or `pgdorm` on your machine before? Ten minutes from now you'll have a live PostgreSQL container humming on localhost and your first elephant checked in.
 
 ## What you need
 
-- **Python 3.15+** (pgdorm targets Python 3.15+ with free-threaded `abi3t` wheels, native `lazy import`, `TypeForm`, and `frozendict`)
-- **PostgreSQL 18+** (easiest via Docker, OrbStack, or Colima — or a local Homebrew/native install)
+- **Python** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
+- **PostgreSQL** (run `pgdorm doctor` to verify server compatibility — easiest via Docker, OrbStack, or Colima, or a local Homebrew/native install)
 - **`uv`** (recommended Python package manager) or `pip`
-- **Rust toolchain** (`rustup` / `cargo`) — only if you clone this repository to build from source and run the book's `examples/`
+- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only if you clone this repository to build from source and run the book's `examples/`
 
-## 1. Start PostgreSQL 18
+## 1. Start PostgreSQL
 
-Spin up a disposable PostgreSQL 18 instance in Docker:
+Spin up a disposable PostgreSQL instance in Docker:
 
 ```bash
 docker run -d \
@@ -21,7 +21,7 @@ docker run -d \
   postgres:18
 ```
 
-Enable `btree_gist` once (required by PostgreSQL 18 for `PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` in Chapters 5–8 and 10–11) and create the non-superuser role used by Chapter 14's Row-Level Security demo:
+Enable `btree_gist` once (required by PostgreSQL for `PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` in Chapters 5–8 and 10–11) and create the non-superuser role used by Chapter 14's Row-Level Security demo:
 
 ```bash
 docker exec -i dorm-pg psql -U postgres \
@@ -72,7 +72,7 @@ You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and 
 
 ## 4. Verify the whole book
 
-Want to run all 20 chapters against PostgreSQL 18 and check every output and wire SQL snapshot?
+Want to run all 20 chapters against PostgreSQL and check every output and wire SQL snapshot?
 
 ```bash
 uv run --no-sync pytest tests/docs/test_examples.py -v

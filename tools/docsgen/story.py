@@ -270,7 +270,7 @@ PAGES: tuple[Page, ...] = (
             "partial indexes",
         ),
         pitch=(
-            "Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns."
+            "Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns."
         ),
         scene="lobby",
         deep_dives=(
@@ -309,7 +309,7 @@ PAGES: tuple[Page, ...] = (
             "Range[date]",
             "ExclusionViolationError",
         ),
-        pitch="PostgreSQL 18 makes double bookings impossible inside the primary key itself.",
+        pitch="PostgreSQL makes double bookings impossible inside the primary key itself.",
         scene="desk",
         deep_dives=("tests/integration/features/pg18/test_pg18.py",),
     ),
@@ -523,8 +523,7 @@ PAGES: tuple[Page, ...] = (
         difficulty=3,
         features=("__arrow_c_stream__", "ETL / EtLT", "Reverse ETL", "DuckDB & Parquet"),
         pitch=(
-            "Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL 18, "
-            "Polars, and DuckDB."
+            "Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB."
         ),
         scene="arctic",
         deep_dives=("tests/integration/arrow/test_arrow.py",),

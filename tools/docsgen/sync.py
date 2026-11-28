@@ -105,7 +105,7 @@ def render_examples_readme() -> str:
     lines = [
         "# `pgdorm` Examples — The Elephant Dormitory",
         "",
-        "Every numbered file in this folder is a standalone, runnable PostgreSQL 18 program, "
+        "Every numbered file in this folder is a standalone, runnable PostgreSQL program, "
         "prefixed with its **exact zero-padded line count (`<NNN>_<slug>.py`)** so the folder "
         "reads naturally from trivial CRUD up to partitioned Arrow/Polars pipelines.",
         "",
@@ -123,7 +123,7 @@ def render_examples_readme() -> str:
         "```",
         "",
         "Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments "
-        "are checked against live PostgreSQL 18 output by "
+        "are checked against live PostgreSQL output by "
         "[tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement "
         "a script sends is snapshotted in [`__wire__/`](./__wire__/).",
         "",

@@ -140,7 +140,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL 18 `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge.
+- `"Raja@Savanna.ORG"` passed straight through `LowerEmail` on insert and returned `raja@savanna.org` plus the PostgreSQL virtual `full_name` (`Raja Ngorongoro`) and `UUIDv7` badge.
 - `PATCH /guests/{id}` with `{"phone": "+255 754 000 111"}` marked **only** `dirty=['phone']`, leaving every other column untouched.
 - `GET /guests-raw` returned valid UTF-8 JSON encoded in Rust directly from PostgreSQL's binary wire rows without constructing a single Python `Guest` object.
 - `pool.stats()` confirmed `+3 queries executed, open_conns=1` — and every query carried its `/* op:api.* */` comment tag for `pg_stat_statements` and APM dashboards.
@@ -154,7 +154,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
 
 <!-- dorm:wire web_api_and_telemetry -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 3 statements in 3 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 3 statements in 3 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/web_api_and_telemetry.sql
@@ -214,7 +214,7 @@ ORDER BY "guest_id" ASC
 > Send a second `PATCH` in `exercise_desk_api` with `json={"phone": None}` and inspect `dirty_fields` and the updated row. Notice `pg.Patch[Guest]` distinguishes an explicit `null` from an omitted key cleanly!
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/runtime/web/test_web.py`](../../tests/integration/runtime/web/test_web.py) · [`tests/integration/runtime/telemetry/test_telemetry.py`](../../tests/integration/runtime/telemetry/test_telemetry.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/web/test_web.py`](../../tests/integration/runtime/web/test_web.py) · [`tests/integration/runtime/telemetry/test_telemetry.py`](../../tests/integration/runtime/telemetry/test_telemetry.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

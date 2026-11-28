@@ -148,7 +148,7 @@ INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "accounts"
     },
     {
@@ -160,7 +160,7 @@ INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99,
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PG 18 IDENTITY.",
+      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
       "table": "orders"
     },
     {

@@ -171,7 +171,7 @@ Open the transcript and notice `round trip 6 · 4 statements pipelined` — `BEG
 
 <!-- dorm:wire pipelining_prepared_stream -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 19 statements in 11 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 19 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 53 statements omitted · full transcript in examples/__wire__/pipelining_prepared_stream.sql
@@ -340,7 +340,7 @@ BEGIN READ ONLY;
 > In `book_and_bill_in_one_rtt`, try removing `commit=True` from `tx.pipeline()`. How many RTTs does `tr.rtts` report now, and which statement moved into the extra round trip?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/crud/test_readonly.py`](../../tests/integration/crud/test_readonly.py) · [`tests/integration/runtime/wire/test_wire.py`](../../tests/integration/runtime/wire/test_wire.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/crud/test_readonly.py`](../../tests/integration/crud/test_readonly.py) · [`tests/integration/runtime/wire/test_wire.py`](../../tests/integration/runtime/wire/test_wire.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

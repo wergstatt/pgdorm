@@ -15,7 +15,7 @@
       "object_kind": "constraint",
       "object_name": "bookings_room_no_span_excl",
       "severity": "blocker",
-      "suggestion": "Replace range overlaps with PG 18 `WITHOUT OVERLAPS` or pass `--ignore-table`.",
+      "suggestion": "Replace range overlaps with `WITHOUT OVERLAPS` or pass `--ignore-table`.",
       "table": "bookings"
     },
     {

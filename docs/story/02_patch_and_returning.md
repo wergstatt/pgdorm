@@ -111,7 +111,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
 **What just happened**
 
 - `Guest.peanut_points + 1_250` is an expression, not a Python number. It compiles to `SET "peanut_points" = "peanut_points" + $1`, so PostgreSQL applies it atomically under the row lock. Two desks can run this at once and both credits land.
-- `pg.old(...)` and `pg.new(...)` use **`RETURNING OLD/NEW`, new in PostgreSQL 18**. You get the before and after values of the same row, in the same round trip (`1 RTT`, measured by `pool.trace()`).
+- `pg.old(...)` and `pg.new(...)` use **`RETURNING OLD/NEW` in PostgreSQL**. You get the before and after values of the same row, in the same round trip (`1 RTT`, measured by `pool.trace()`).
 
 ## 3. Typed errors and a refusal to delete everything
 
@@ -187,13 +187,13 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
 > [!TIP]
 > **🦀 Ferris' basement: why RETURNING OLD/NEW matters**
 >
-> Before PostgreSQL 18, getting the previous value of an updated row meant either a second `SELECT … FOR UPDATE` round trip before the update, or a self-joining CTE trick. `RETURNING old.col, new.col` does it natively. pgdorm treats PostgreSQL 18 as its baseline, so it can use syntax like this everywhere; newer PostgreSQL 19 features are checked against the server's version before they're ever sent.
+> In older PostgreSQL releases, getting the previous value of an updated row meant either a second `SELECT … FOR UPDATE` round trip before the update, or a self-joining CTE trick. `RETURNING old.col, new.col` does it natively. pgdorm assumes modern PostgreSQL as its baseline so it can use syntax like this everywhere, while capability-gating newer server features before anything hits the wire.
 
 ## What PostgreSQL actually received
 
 <!-- dorm:wire patch_and_returning -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 9 statements in 9 round trips (captured live on PostgreSQL 18)</summary>
+<summary>🔭 What PostgreSQL received: 9 statements in 9 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 19 statements omitted · full transcript in examples/__wire__/patch_and_returning.sql
@@ -260,7 +260,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 >
 > - [x] Sent partial updates with `pg.UNSET`, and deliberate `NULL`s with `None`
 > - [x] Did arithmetic on the server instead of read-modify-write in Python
-> - [x] Read before and after values with PostgreSQL 18 `RETURNING OLD/NEW`
+> - [x] Read before and after values with PostgreSQL `RETURNING OLD/NEW`
 > - [x] Caught constraint violations as typed exceptions
 > - [x] Watched pgdorm refuse a `DELETE` without `WHERE`
 
@@ -270,7 +270,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 > In `reject_bad_writes`, swap `pg.delete(Room)` for `pg.update(Room).set(out_of_service=True)`. Does pgdorm treat a full-table `UPDATE` like a full-table `DELETE`?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]
