@@ -2,6 +2,17 @@ from enum import Enum
 from typing import ClassVar
 
 from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._constraints import (
+    CtiDisjointSpec,
+    CtiSubtypeInfo,
+    DiscriminatedRootInfo,
+    DiscriminatorSpec,
+    ResolvedCheck,
+    ResolvedForeignKey,
+    ResolvedUnique,
+    StiVariantInfo,
+    _FieldSpec,
+)
 from pgdorm.model._rules import (
     InheritanceTableCls,
     camel_to_snake,
@@ -12,19 +23,10 @@ from pgdorm.model._rules import (
 )
 from pgdorm.model._types import (
     UNSET,
-    CtiDisjointSpec,
-    CtiSubtypeInfo,
-    DiscriminatedRootInfo,
-    DiscriminatorSpec,
     PgValue,
-    ResolvedCheck,
-    ResolvedForeignKey,
-    ResolvedUnique,
     SchemaLintError,
-    StiVariantInfo,
     TableRef,
     TypeFormLike,
-    _FieldSpec,
     get_type_origin,
     resolve_pg_type,
 )

@@ -1,6 +1,7 @@
 from typing import Self, cast, get_args, overload
 
 from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._constraints import DiscriminatedRootInfo, fixed_variant
 from pgdorm.model._pydantic import (
     PydanticCoreSchema,
     PydanticSchemaHandler,
@@ -10,11 +11,9 @@ from pgdorm.model._pydantic import (
 from pgdorm.model._table import Table
 from pgdorm.model._types import (
     UNSET,
-    DiscriminatedRootInfo,
     PgValue,
     TypeFormLike,
     UnsetType,
-    fixed_variant,
 )
 
 

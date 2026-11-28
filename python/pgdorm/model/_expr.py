@@ -1,15 +1,20 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from datetime import datetime
 from enum import Enum
-from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
 from typing import Literal, Protocol, Self, cast, disjoint_base, overload, runtime_checkable
-from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model._types import UNSET, JsonValue, PgValue, QueryBuildError, UnsetType, is_plain_int
+from pgdorm.model._types import (
+    SCALAR_PG_TYPES,
+    UNSET,
+    JsonValue,
+    PgValue,
+    QueryBuildError,
+    UnsetType,
+    is_plain_int,
+)
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
 
@@ -144,34 +149,15 @@ def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFr
     return WindowFrame(units="groups", start=start, end=end)
 
 
+_VALUE_PG_TYPES: frozendict[object, str] = frozendict(
+    {**SCALAR_PG_TYPES, bytearray: "bytea", dict: "jsonb", list: "jsonb"}
+)
+
+
 def _infer_scalar_pg_type(value: PgValue) -> str:
-    if isinstance(value, bool):
-        return "bool"
     if isinstance(value, Enum):
         return _infer_scalar_pg_type(value.value)
-    if isinstance(value, int):
-        return "int8"
-    if isinstance(value, float):
-        return "float8"
-    if isinstance(value, Decimal):
-        return "numeric"
-    if isinstance(value, UUID):
-        return "uuid"
-    if isinstance(value, datetime):
-        return "timestamptz"
-    if isinstance(value, date):
-        return "date"
-    if isinstance(value, time):
-        return "time"
-    if isinstance(value, timedelta):
-        return "interval"
-    if isinstance(value, (IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
-        return "inet"
-    if isinstance(value, (dict, list)):
-        return "jsonb"
-    if isinstance(value, (bytes, bytearray)):
-        return "bytea"
-    return "text"
+    return _VALUE_PG_TYPES.get(type(value), "text")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -7,14 +7,8 @@ from typing import Protocol
 lazy from pydantic_core import core_schema
 
 from pgdorm.model._columns import ColBase
-from pgdorm.model._types import (
-    UNSET,
-    DiscriminatedRootInfo,
-    InheritanceInfo,
-    PgValue,
-    TypeFormLike,
-    fixed_variant,
-)
+from pgdorm.model._constraints import DiscriminatedRootInfo, InheritanceInfo, fixed_variant
+from pgdorm.model._types import UNSET, PgValue, TypeFormLike
 
 type PydanticCoreSchema = core_schema.CoreSchema
 

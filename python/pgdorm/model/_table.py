@@ -13,6 +13,25 @@ from typing import (
 
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.model._columns import Col, ColBase, col, discriminator, fk, generated, pk
+from pgdorm.model._constraints import (
+    PLAIN_INHERITANCE,
+    ColumnIrSpec,
+    CtiDisjointSpec,
+    CtiSubtypeInfo,
+    DiscriminatedRootInfo,
+    InheritanceInfo,
+    PartitionBy,
+    ResolvedCheck,
+    ResolvedForeignKey,
+    ResolvedIndex,
+    ResolvedTemporal,
+    ResolvedUnique,
+    StiVariantInfo,
+    TableConstraint,
+    TableIrSpec,
+    _FieldSpec,
+    fixed_variant,
+)
 from pgdorm.model._expr import Expr
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._meta import TableMeta, extract_class_annotations
@@ -33,28 +52,11 @@ from pgdorm.model._rules import (
     validate_variant_member,
 )
 from pgdorm.model._types import (
-    PLAIN_INHERITANCE,
     UNSET,
-    ColumnIrSpec,
-    CtiDisjointSpec,
-    CtiSubtypeInfo,
-    DiscriminatedRootInfo,
-    InheritanceInfo,
-    PartitionBy,
     PgValue,
-    ResolvedCheck,
-    ResolvedForeignKey,
-    ResolvedIndex,
-    ResolvedTemporal,
-    ResolvedUnique,
     SchemaLintError,
-    StiVariantInfo,
-    TableConstraint,
-    TableIrSpec,
     TypeFormLike,
     UnsetType,
-    _FieldSpec,
-    fixed_variant,
     get_type_origin,
     resolve_pg_type,
 )
