@@ -89,8 +89,9 @@
 .md-typeset .dorm-comic__bubble :is(strong, em, a) {
   color: #141827;
 }
+.md-typeset .dorm-comic__bubble > code,
 .md-typeset .dorm-comic__bubble :not(pre) > code {
-  background: #ecebe6;
+  background: rgb(20 24 39 / 7%);
   border: 0;
   color: #141827;
   font-size: 0.72rem;
