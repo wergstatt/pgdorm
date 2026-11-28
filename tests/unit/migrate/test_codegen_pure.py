@@ -380,3 +380,134 @@ def test_scaffold_defaults_and_single_table_options() -> None:
     )
     assert "ADOPTION_MAP = pgm.AdoptionMap(\n)" in empty_res.code
     _exec_scaffold(empty_res.code)
+
+
+def test_modernize_and_uuidv7_surrogate_pure() -> None:
+    """Zero-rewrite modernize upgrades SERIAL->IDENTITY, uuid_v4->uuidv7, and uuidv7 surrogates."""
+    # Cover every modernize branch via public `pgm.suggest_adoption_map` + `pgm.scaffold_models`:
+    # - already-compliant `account.account_id` (BIGSERIAL -> IDENTITY)
+    # - TypeTable `order_statuses` (must NOT modernize)
+    # - legacy UUIDv4 PK (`public.uuid_generate_v4()`) and `gen_random_uuid()` -> `uuidv7()`
+    # - UUID PK without default and UUID PK already on `uuidv7()` (left unchanged)
+    # - composite PK (`user_roles`) promoted with `surrogate_pk="uuidv7"`
+    snap = pgm.SchemaSnapshot(
+        schema="app",
+        tables={
+            "order_statuses": pgm.TableSnapshot(
+                name="order_statuses",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="id",
+                        pg_type="integer",
+                        primary_key=True,
+                        default_sql="nextval('order_statuses_id_seq'::regclass)",
+                    ),
+                    pgm.ColumnSnapshot(name="code", pg_type="text"),
+                ),
+            ),
+            "account": pgm.TableSnapshot(
+                name="account",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="account_id",
+                        pg_type="bigint",
+                        primary_key=True,
+                        default_sql="nextval('account_account_id_seq'::regclass)",
+                    ),
+                    pgm.ColumnSnapshot(
+                        name="ext_token",
+                        pg_type="uuid",
+                        default_sql="gen_random_uuid()",
+                    ),
+                ),
+            ),
+            "sessions": pgm.TableSnapshot(
+                name="sessions",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="id",
+                        pg_type="uuid",
+                        primary_key=True,
+                        default_sql="public.uuid_generate_v4()",
+                    ),
+                    pgm.ColumnSnapshot(name="payload", pg_type="text"),
+                ),
+            ),
+            "token": pgm.TableSnapshot(
+                name="token",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="token_id",
+                        pg_type="uuid",
+                        primary_key=True,
+                        default_sql="gen_random_uuid()",
+                    ),
+                ),
+            ),
+            "event": pgm.TableSnapshot(
+                name="event",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="event_id",
+                        pg_type="uuid",
+                        primary_key=True,
+                        default_sql="uuidv7()",
+                    ),
+                ),
+            ),
+            "manual_ref": pgm.TableSnapshot(
+                name="manual_ref",
+                columns=(
+                    pgm.ColumnSnapshot(
+                        name="manual_ref_id",
+                        pg_type="uuid",
+                        primary_key=True,
+                        default_sql=None,
+                    ),
+                ),
+            ),
+            "user_roles": pgm.TableSnapshot(
+                name="user_roles",
+                columns=(
+                    pgm.ColumnSnapshot(name="user_id", pg_type="bigint", primary_key=True),
+                    pgm.ColumnSnapshot(name="role_id", pg_type="bigint", primary_key=True),
+                ),
+            ),
+        },
+    )
+
+    adoption = pgm.suggest_adoption_map(
+        snap,
+        type_tables=frozenset({"order_statuses"}),
+        modernize=True,
+        surrogate_pk="uuidv7",
+    )
+    assert adoption.tables["account"].migrate_serial_to_identity is True
+    assert adoption.tables["account"].migrate_uuid_to_uuidv7 is False
+    assert adoption.tables["sessions"].migrate_uuid_to_uuidv7 is True
+    assert adoption.tables["token"].migrate_uuid_to_uuidv7 is True
+    assert "event" not in adoption.tables
+    assert "manual_ref" not in adoption.tables
+    assert adoption.tables["order_statuses"].migrate_serial_to_identity is False
+    assert adoption.tables["user_roles"].surrogate_pk == "uuidv7"
+
+    res = pgm.scaffold_models(
+        snap,
+        adoption=adoption,
+        type_table_rows={"order_statuses": (("1", "open"),)},
+    )
+    assert "account_id: pg.Col[int] = pg.pk(default=pg.identity())" in res.code
+    assert (
+        "ext_token: pg.Col[UUID] = pg.col(default=pg.default_expr('gen_random_uuid()'))" in res.code
+    )
+    assert "session_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
+    assert "token_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
+    assert "user_role_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
+    assert "migrate_serial_to_identity=True" in res.code
+    assert "migrate_uuid_to_uuidv7=True" in res.code
+    assert "surrogate_pk='uuidv7'" in res.code
+
+    ns = _exec_scaffold(res.code)
+    app_obj = ns["APP"]
+    assert isinstance(app_obj, pgm.MigrationApp)
+    pg.Registry(*app_obj.tables).freeze()

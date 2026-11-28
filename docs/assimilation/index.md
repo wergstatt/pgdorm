@@ -126,9 +126,12 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 
 # 3. Scaffold compliant Python models + ADOPTION_MAP + APP directly from PostgreSQL.
 #    Repeat the same --ignore-table flags you passed to audit-schema.
+#    Optional zero-rewrite cleanup flags:
+#      --modernize              Upgrade SERIAL/BIGSERIAL PKs -> IDENTITY and gen_random_uuid() -> uuidv7()
+#      --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
 pgdorm --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
-  scaffold --type-table order_statuses --out app/models.py
+  scaffold --type-table order_statuses --modernize --out app/models.py
 
 # 4. Preview the exact 4-phase SQL plan + rename impact warnings (read-only).
 #    Include PYTHONPATH=. when app/models.py is not installed as a package yet.
@@ -251,7 +254,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 | :--- | :--- |
 | **Table & column names** | Normalized to singular `snake_case` (`OrderItem` ↔ `order_item`), `<table_name>_id` PKs, and aligned FKs for automatic `JOIN ... USING`. |
 | **Lookup tables** | Regular `pg.Table` by default; pass `--type-table <table>` to promote to an `Enum`-backed `pg.TypeTable` (`*_type`). Regular tables ending in `_type` auto-rename (`content_type` → `content_kind`). |
-| **Serials & defaults** | `SERIAL` / `BIGSERIAL` preserved safely via `pg.default_expr(...)`, or opt into `IDENTITY` + `sync_identity_from_max()`. Declarative defaults map to `pg.default_literal(...)` / `pg.default_expr(...)`. |
+| **Serials, UUIDs & defaults** | Conservative by default (`SERIAL`/`BIGSERIAL` preserved via `pg.default_expr(...)`, `gen_random_uuid()` kept). Pass `--modernize` for zero-rewrite metadata upgrades (`SERIAL` → `IDENTITY` + `sync_identity_from_max()`, legacy UUID PK defaults → `pg.uuidv7()`), and `--surrogate-pk uuidv7` to emit `UUID DEFAULT uuidv7()` on newly added surrogate PKs. |
 | **Missing FK indexes & `NOT VALID` constraints** | Auto-planned online (`CREATE INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT`) in Phase 4 without blocking reads/writes. |
 | **Legacy migration tables** | Left completely untouched via `--ignore-table` / `MigrationApp(ignore_tables=...)` (`alembic_version`, `django_migrations`, `django_content_type`). |
 | **Views, matviews, triggers, routines, GIN/GiST/expression/`INCLUDE` indexes** | **Unmanaged** — never dropped, altered, or versioned in `_pgdorm`. Live SQL definitions are exported in `audit-schema --json`, and impact warnings flag every rename dependency. |
