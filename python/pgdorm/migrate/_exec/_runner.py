@@ -22,6 +22,7 @@ from pgdorm.migrate._catalog import (
     UnsafeMigrationError,
     canonicalize_snapshot_with_pg,
     introspect_schema,
+    pooler_search_path,
     snapshot_from_tables,
 )
 from pgdorm.migrate._exec._ledger import (
@@ -195,15 +196,14 @@ async def _run_tx_group(
     needs_retry = any(step.retry_on_lock_timeout for _, step in group)
     attempts = max(1, lock_retries) if needs_retry else 1
 
-    for attempt in range(
-        1, attempts + 1
-    ):  # pragma: no branch - always returns or raises inside loop
+    for attempt in range(1, attempts + 1):  # pragma: no branch - returns or raises in loop
         t0 = time.monotonic()
         try:
             async with pool.transaction(
                 local_settings={
                     "lock_timeout": lock_timeout,
                     "statement_timeout": statement_timeout,
+                    **pooler_search_path(pool),
                 }
             ) as tx:
                 await tx.advisory_xact_lock(f"pgdorm_ddl:{target_schema}")

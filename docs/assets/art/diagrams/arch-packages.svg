@@ -1,4 +1,4 @@
-<!-- archmap source sha256=c4290820377dd8583cdb21d058654fef6a572017f08fd96a25b84e2eea58e889 -->
+<!-- archmap source sha256=9c482718285cce4e9e176e086d423e759c609e26c8574757bd697950f982e87a -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 307.00 690.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:409px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -90,12 +90,12 @@
 <title>pgdorm.migrate._catalog</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M224.28,-279.8C224.28,-279.8 123.72,-279.8 123.72,-279.8 118.26,-279.8 112.8,-274.34 112.8,-268.88 112.8,-268.88 112.8,-257.96 112.8,-257.96 112.8,-252.5 118.26,-247.04 123.72,-247.04 123.72,-247.04 224.28,-247.04 224.28,-247.04 229.74,-247.04 235.2,-252.5 235.2,-257.96 235.2,-257.96 235.2,-268.88 235.2,-268.88 235.2,-274.34 229.74,-279.8 224.28,-279.8"/>
 <text xml:space="preserve" text-anchor="middle" x="174" y="-266.47" font-family="Courier,monospace" font-size="11.00">migrate._catalog</text>
-<text xml:space="preserve" text-anchor="middle" x="174" y="-252.97" font-family="Courier,monospace" font-size="11.00">6 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="174" y="-252.97" font-family="Courier,monospace" font-size="11.00">7 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.migrate._catalog&#45;&gt;pgdorm.runtime</title>
-<path fill="none" stroke="black" stroke-width="1.4" d="M160.64,-246.57C151.45,-235.66 139.14,-221.05 129.08,-209.11"/>
-<polygon fill="black" stroke="black" stroke-width="1.4" points="130.72,-208.08 125.71,-205.11 127.78,-210.56 130.72,-208.08"/>
+<path fill="none" stroke="black" stroke-width="2" d="M160.64,-246.57C151.62,-235.86 139.59,-221.58 129.63,-209.77"/>
+<polygon fill="black" stroke="black" stroke-width="2" points="131.31,-208.77 126.29,-205.81 128.36,-211.25 131.31,-208.77"/>
 </g>
 <g class="node k&#45;migrate">
 <title>pgdorm.migrate._plan</title>

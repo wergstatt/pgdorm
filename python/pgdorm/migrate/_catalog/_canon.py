@@ -4,6 +4,7 @@ from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog._from_pg import as_int, strip_check_wrapper
 from pgdorm.migrate._catalog._models import SchemaSnapshot, TableSnapshot, normalize_sql_expr
 from pgdorm.migrate._catalog._pg_catalog import PgAttrdef, PgAttribute, PgClass, PgConstraint
+from pgdorm.migrate._catalog._pooler import pooler_search_path
 from pgdorm.query import func, select
 from pgdorm.runtime import Pool
 
@@ -29,7 +30,7 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
     canon_defs: dict[tuple[str, str], str] = {}
     canon_checks: dict[tuple[str, str], str] = {}
     try:
-        async with pool.transaction() as tx:
+        async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
             for idx, tbl in enumerate(targets):
                 scratch_name = f"_pgdorm_canon_{idx}"
                 scratch_to_orig[scratch_name] = tbl.name

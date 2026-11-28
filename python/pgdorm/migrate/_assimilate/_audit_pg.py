@@ -26,6 +26,7 @@ from pgdorm.migrate._catalog import (
     PgTrigger,
     PgType,
     as_int,
+    catalog_pipeline,
     introspect_schema,
 )
 from pgdorm.query import func, lit, select
@@ -151,7 +152,7 @@ async def introspect_catalog_extras(
     serial_owned: set[tuple[str, str]] = set()
     multidim_cols: set[tuple[str, str]] = set()
 
-    async with conn.pipeline() as pipe2:
+    async with catalog_pipeline(conn) as pipe2:
         h_proc_defs = (
             pipe2.add(
                 select(PgProc)
@@ -302,9 +303,7 @@ async def introspect_catalog_extras(
                     name=str(trg_name_r),
                     table=str(tname_r),
                     function_name=str(fn_name_r),
-                    definition=str(tdef_r)
-                    if (include_definitions and tdef_r is not None)
-                    else None,
+                    definition=str(tdef_r) if include_definitions and tdef_r is not None else None,
                 )
             )
 

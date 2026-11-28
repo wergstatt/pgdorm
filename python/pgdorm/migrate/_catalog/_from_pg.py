@@ -28,6 +28,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgNamespace,
     PgPartitionedTable,
 )
+from pgdorm.migrate._catalog._pooler import catalog_pipeline
 from pgdorm.model import PgValue, Table
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
@@ -36,6 +37,7 @@ _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNOREC
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
 _FALSE = False
 _PART_STRATEGIES: dict[str, str] = {"r": "RANGE", "l": "LIST", "h": "HASH"}
+_FK_ACTIONS: dict[str, str] = {"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"}
 
 
 def strip_check_wrapper(condef: str) -> str:
@@ -60,14 +62,6 @@ def _as_int_list(v: PgValue) -> list[int]:
 def _decode_confdeltype(
     code: str, setnull_attnums: Sequence[int] | None, col_by_attnum: dict[int, str]
 ) -> str | None:
-    if code == "a":
-        return None
-    if code == "r":
-        return "RESTRICT"
-    if code == "c":
-        return "CASCADE"
-    if code == "d":
-        return "SET DEFAULT"
     if code == "n":
         if setnull_attnums:
             names = ", ".join(
@@ -75,7 +69,7 @@ def _decode_confdeltype(
             )
             return f"SET NULL ({names})"
         return "SET NULL"
-    return None  # pragma: no cover - defensive fallback for unknown PG confdeltype code
+    return _FK_ACTIONS.get(code)  # `a` (NO ACTION) is PostgreSQL's default: no clause
 
 
 async def introspect_schema(
@@ -107,7 +101,7 @@ async def introspect_schema(
 
     # Wave 2: fuse ALL pg_catalog reads + TypeTable seed reads into ONE pipelined RTT!
     seed_handles: list[tuple[str, str, PipeHandle[Table]]] = []
-    async with conn.pipeline() as pipe:
+    async with catalog_pipeline(conn) as pipe:
         h_attrs = pipe.add(
             select(PgAttribute)
             .columns(
