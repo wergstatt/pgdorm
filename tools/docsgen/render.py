@@ -233,6 +233,57 @@ def render_run(ctx: Ctx, region: Region) -> str:
     return _fence("bash", f"uv run --no-sync python examples/{path.name}")
 
 
+def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
+    _ = (ctx, region)
+    from pgdorm.migrate import ONBOARDING_RULES
+
+    groups: tuple[tuple[str, str, str], ...] = (
+        (
+            "supported",
+            "Supported out of the box",
+            "Handled natively by `pgdorm` models and `pgdorm scaffold` without schema rewrites.",
+        ),
+        (
+            "migratable",
+            "Auto-migratable during assimilation",
+            "Flagged by `pgdorm audit-schema` and automatically planned by `AdoptionMap` + "
+            "`plan_adoption()`.",
+        ),
+        (
+            "unmanaged",
+            "Preserved untouched (unmanaged)",
+            "Never altered, dropped, or versioned in `_pgdorm`; live SQL definitions are exported "
+            "for review and impact warnings are raised whenever referenced tables/columns rename.",
+        ),
+        (
+            "unsupported",
+            "Unsupported blockers",
+            "Detected as `BLOCKER` findings (`migratable=false`, CLI exit code `3`). Resolve or "
+            "isolate with `--ignore-table` before assimilating.",
+        ),
+    )
+
+    out: list[str] = []
+    for status, heading, blurb in groups:
+        rules = [r for r in ONBOARDING_RULES if r.support_status == status]
+        out.extend(
+            [
+                f"### {heading}",
+                "",
+                blurb,
+                "",
+                "| Rule code | Severity | Feature / pattern | Recommended action |",
+                "| :--- | :---: | :--- | :--- |",
+            ]
+        )
+        for r in rules:
+            out.append(
+                f"| `{r.code}` | `{r.severity.label}` | **{r.title}** — {r.summary} | {r.action} |"
+            )
+        out.append("")
+    return "\n".join(out).rstrip()
+
+
 RENDERERS = {
     "code": render_code,
     "schema": render_schema,
@@ -249,4 +300,5 @@ RENDERERS = {
     "bench": render_bench,
     "benchval": render_benchval,
     "run": render_run,
+    "onboarding-matrix": render_onboarding_matrix,
 }

@@ -162,7 +162,9 @@ SELECT
   "pg_class"."relname",
   "pg_class"."relnamespace",
   "pg_class"."relkind",
-  "pg_class"."relispartition"
+  "pg_class"."relispartition",
+  "pg_class"."relam",
+  "pg_class"."relrowsecurity"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
@@ -204,7 +206,9 @@ SELECT
   "pg_class"."relname",
   "pg_class"."relnamespace",
   "pg_class"."relkind",
-  "pg_class"."relispartition"
+  "pg_class"."relispartition",
+  "pg_class"."relam",
+  "pg_class"."relrowsecurity"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
@@ -257,7 +261,9 @@ SELECT
   "pg_class"."relname",
   "pg_class"."relnamespace",
   "pg_class"."relkind",
-  "pg_class"."relispartition"
+  "pg_class"."relispartition",
+  "pg_class"."relam",
+  "pg_class"."relrowsecurity"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
@@ -302,13 +308,17 @@ SELECT
   "pg_index"."indexrelid",
   "idx_cls"."relname",
   "pg_index"."indkey",
+  "pg_index"."indnatts",
   "pg_index"."indnkeyatts",
   "pg_index"."indisunique",
   "pg_index"."indisprimary",
   "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid")
+  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
+  "pg_am"."amname",
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
+INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
 -- → 23 rows
@@ -338,7 +348,7 @@ ORDER BY "lock_mode_type_id" ASC;
 SELECT "cli_command_type_id", "code"
 FROM "_pgdorm"."cli_command_type"
 ORDER BY "cli_command_type_id" ASC;
--- → 9 rows
+-- → 12 rows
 SELECT "cli_outcome_type_id", "code"
 FROM "_pgdorm"."cli_outcome_type"
 ORDER BY "cli_outcome_type_id" ASC;
@@ -397,7 +407,9 @@ SELECT
   "pg_class"."relname",
   "pg_class"."relnamespace",
   "pg_class"."relkind",
-  "pg_class"."relispartition"
+  "pg_class"."relispartition",
+  "pg_class"."relam",
+  "pg_class"."relrowsecurity"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
@@ -441,13 +453,17 @@ SELECT
   "pg_index"."indexrelid",
   "idx_cls"."relname",
   "pg_index"."indkey",
+  "pg_index"."indnatts",
   "pg_index"."indnkeyatts",
   "pg_index"."indisunique",
   "pg_index"."indisprimary",
   "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid")
+  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
+  "pg_am"."amname",
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
+INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
 -- → 1 row
