@@ -11,6 +11,16 @@ from pgdorm._pgdorm import (
     RustSession,
     RustTx,
 )
+from pgdorm.model import (
+    ColBase,
+    MultipleResultsError,
+    NoResultError,
+    OptimisticLockError,
+    Patch,
+    SchemaLintError,
+    Table,
+    xmin,
+)
 from pgdorm.query import (
     BoundQuery,
     CompilableStatement,
@@ -39,16 +49,6 @@ from pgdorm.query import (
 )
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._pipeline import Pipeline
-from pgdorm.schema import (
-    ColBase,
-    MultipleResultsError,
-    NoResultError,
-    OptimisticLockError,
-    Patch,
-    SchemaLintError,
-    Table,
-    xmin,
-)
 
 
 class ArrowStreamExportable(Protocol):

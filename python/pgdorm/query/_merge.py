@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import assert_never, cast, overload
 
+from pgdorm.model import ColBase, PgValue, QueryBuildError, Table
 from pgdorm.query._select import (
     QueryRow,
     ResultRow,
@@ -12,7 +13,6 @@ from pgdorm.query._select import (
     _FilterableMixin,
     normalize_returning,
 )
-from pgdorm.schema import ColBase, PgValue, QueryBuildError, Table
 
 
 class UnsafeDmlError(QueryBuildError):

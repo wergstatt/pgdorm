@@ -13,7 +13,7 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset({"pgdorm", "pgdorm.testing"})
 
 # Strict bottom-up layer order for `python/pgdorm/`.
 # Cross-package imports must only point strictly downward to a subpackage's `__init__` facade.
-SUBPACKAGES = ("schema", "query", "runtime", "migrate")
+SUBPACKAGES = ("model", "query", "runtime", "migrate")
 PKG_LAYERS = ("_pgdorm", *SUBPACKAGES, "pgdorm", "testing")
 LAYER_RANK = {name: i for i, name in enumerate(PKG_LAYERS)}
 
@@ -460,10 +460,10 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "",
         "1. **Acyclic core (`python/pgdorm/`)**: Zero circular imports and zero "
         "`if TYPE_CHECKING:` escape hatches anywhere in `python/pgdorm/`.",
-        "2. **Strict layered subpackages (`_pgdorm` ← `schema` ← `query` ← `runtime` ← `pgdorm` ← "
-        "`testing`)**: Cross-package imports must flow strictly downward through each subpackage's "
-        "`__init__.py` facade; internal implementation files are `_`-prefixed and private to their "
-        "own subpackage.",
+        "2. **Strict layered subpackages (`_pgdorm` ← `model` ← `query` ← `runtime` ← `migrate` ← "
+        "`pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward through each "
+        "subpackage's `__init__.py` facade; internal implementation files are `_`-prefixed and "
+        "private to their own subpackage.",
         "3. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — "
         "never private `pgdorm.*` internals.",
         "4. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import "

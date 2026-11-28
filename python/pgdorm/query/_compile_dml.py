@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
+from pgdorm.model import ColBase, CtiSubtypeInfo, Expr, PgValue, Table
 from pgdorm.query._compile_select import (
     and_filter,
     compile_select,
@@ -31,7 +32,6 @@ from pgdorm.query._merge import (
     UnsafeDmlError,
 )
 from pgdorm.query._select import CurrvalRef, UpdateValue
-from pgdorm.schema import ColBase, CtiSubtypeInfo, Expr, PgValue, Table
 
 type _InsertParam = PgValue | tuple[str | None, str, str]
 type _UpdateParam = PgValue | RustExpr

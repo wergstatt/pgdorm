@@ -4,8 +4,8 @@ from enum import Enum
 from typing import Literal, Protocol
 from uuid import UUID
 
-from pgdorm.schema._columns import ColBase
-from pgdorm.schema._types import (
+from pgdorm.model._columns import ColBase
+from pgdorm.model._types import (
     Check,
     ColRefArg,
     DiscriminatorSpec,

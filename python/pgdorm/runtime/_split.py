@@ -2,8 +2,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, overload
 
+from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
 from pgdorm.query import Select, select
-from pgdorm.schema import ColBase, Expr, OrderSpec, PgValue, Table
 
 
 class SplitRelationProto(Protocol):

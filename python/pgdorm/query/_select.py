@@ -5,6 +5,16 @@ from datetime import timedelta
 from typing import Literal, Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.model import (
+    Col,
+    ColBase,
+    CtiSubtypeInfo,
+    Expr,
+    OrderSpec,
+    PgValue,
+    Table,
+    TableRef,
+)
 from pgdorm.query._agg import GroupBySpec, RowLockWait
 from pgdorm.query._joins import (
     CteSource,
@@ -17,16 +27,6 @@ from pgdorm.query._joins import (
     TableSource,
     UsingJoin,
     resolve_join,
-)
-from pgdorm.schema import (
-    Col,
-    ColBase,
-    CtiSubtypeInfo,
-    Expr,
-    OrderSpec,
-    PgValue,
-    Table,
-    TableRef,
 )
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]

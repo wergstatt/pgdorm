@@ -1,15 +1,15 @@
 from enum import Enum
 from typing import ClassVar, cast
 
-from pgdorm.schema._columns import Col, ColBase
-from pgdorm.schema._rules import (
+from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._rules import (
     InheritanceTableCls,
     camel_to_snake,
     format_sql_literal,
     resolve_constraints,
     validate_variant_member,
 )
-from pgdorm.schema._types import (
+from pgdorm.model._types import (
     UNSET,
     CtiDisjointSpec,
     CtiSubtypeInfo,

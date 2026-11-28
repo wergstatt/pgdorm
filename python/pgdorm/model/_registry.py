@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Self
 
-from pgdorm.schema._table import Table, to_svg_erd
-from pgdorm.schema._types import SchemaLintError, StiVariantInfo, TableIrSpec
+from pgdorm.model._table import Table, to_svg_erd
+from pgdorm.model._types import SchemaLintError, StiVariantInfo, TableIrSpec
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

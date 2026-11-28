@@ -33,9 +33,9 @@ from pgdorm.migrate._schema import (
     MigrationRecord,
     MigrationStepRecord,
 )
+from pgdorm.model import JsonObject
 from pgdorm.query import insert, select, update
 from pgdorm.runtime import Pool
-from pgdorm.schema import JsonObject
 
 _PGDORM_TYPE_TABLES = tuple(t for t in PGDORM_LEDGER_TABLES if t.__pg_is_type_table__)
 

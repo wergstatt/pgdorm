@@ -12,8 +12,8 @@ from pgdorm._pgdorm import (
 from pgdorm._pgdorm import (
     clamp_pg_ident as _rust_clamp_pg_ident,
 )
+from pgdorm.model import JsonObject, JsonValue, PgdormError
 from pgdorm.runtime import Transaction
-from pgdorm.schema import JsonObject, JsonValue, PgdormError
 
 
 # typing-boundary: stdlib dataclasses.is_dataclass/fields accepts arbitrary dataclass instances

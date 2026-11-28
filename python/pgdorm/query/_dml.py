@@ -2,6 +2,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import cast, overload
 
+from pgdorm.model import (
+    ColBase,
+    Create,
+    CtiSubtypeInfo,
+    Expr,
+    Patch,
+    PgValue,
+    QueryBuildError,
+    Table,
+    UnsetType,
+)
 from pgdorm.query._agg import excluded
 from pgdorm.query._merge import Merge, ensure_writable
 from pgdorm.query._select import (
@@ -15,17 +26,6 @@ from pgdorm.query._select import (
     _FilterableMixin,
     _TimeoutMixin,
     normalize_returning,
-)
-from pgdorm.schema import (
-    ColBase,
-    Create,
-    CtiSubtypeInfo,
-    Expr,
-    Patch,
-    PgValue,
-    QueryBuildError,
-    Table,
-    UnsetType,
 )
 
 

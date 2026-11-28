@@ -53,7 +53,7 @@
   <rect class="dag-rust" x="56" y="120" width="104" height="28" rx="6"/>
   <text class="dag-lbl" x="108" y="134" text-anchor="middle" dominant-baseline="central">_pgdorm</text>
   <rect class="dag-node" x="190" y="120" width="104" height="28" rx="6"/>
-  <text class="dag-lbl" x="242" y="134" text-anchor="middle" dominant-baseline="central">schema</text>
+  <text class="dag-lbl" x="242" y="134" text-anchor="middle" dominant-baseline="central">model</text>
   <rect class="dag-node" x="324" y="120" width="104" height="28" rx="6"/>
   <text class="dag-lbl" x="376" y="134" text-anchor="middle" dominant-baseline="central">query</text>
   <rect class="dag-node" x="458" y="120" width="104" height="28" rx="6"/>
@@ -66,7 +66,7 @@
   <text class="dag-lbl" x="912" y="134" text-anchor="middle" dominant-baseline="central">testing</text>
   <rect class="tcard" x="40" y="214" width="221" height="402" rx="7"/>
   <path class="tcard-hdr" d="M 47 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
-  <text class="tcard-title" x="50" y="228" dominant-baseline="central">pgdorm.schema/</text>
+  <text class="tcard-title" x="50" y="228" dominant-baseline="central">pgdorm.model/</text>
   <text class="tcard-sub" x="251" y="228" text-anchor="end" dominant-baseline="central">10 files · 25 edges</text>
   <path class="edge-local" d="M 150 480 C 150 488, 150 488, 150 496" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 114 468 C 56 468, 56 548, 114 548" marker-end="url(#arr)"/>

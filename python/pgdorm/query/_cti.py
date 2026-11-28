@@ -1,7 +1,7 @@
 from pgdorm._pgdorm import RustCompiledQuery, RustPgType
+from pgdorm.model import CtiSubtypeInfo, PgValue, Table, UnsetType
 from pgdorm.query._dml import Insert, InsertSubtype
 from pgdorm.query._select import CurrvalRef, ReturningRefBase
-from pgdorm.schema import CtiSubtypeInfo, PgValue, Table, UnsetType
 
 type _InsertParam = PgValue | tuple[str | None, str, str]
 

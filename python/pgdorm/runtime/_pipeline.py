@@ -2,6 +2,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol, cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
+from pgdorm.model import ColBase, Table
 from pgdorm.query import (
     BoundQuery,
     CompilableStatement,
@@ -19,7 +20,6 @@ from pgdorm.query import (
     compile_statement,
     hydration_target,
 )
-from pgdorm.schema import ColBase, Table
 
 type _PipelineRow = QueryRow | tuple[Table, list[Table]]
 

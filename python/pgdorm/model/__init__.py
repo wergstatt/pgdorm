@@ -1,4 +1,4 @@
-from pgdorm.schema._columns import (
+from pgdorm.model._columns import (
     Col,
     ColBase,
     col,
@@ -12,8 +12,8 @@ from pgdorm.schema._columns import (
     uuidv7,
     xmin,
 )
-from pgdorm.schema._dto import Create, Patch
-from pgdorm.schema._expr import (
+from pgdorm.model._dto import Create, Patch
+from pgdorm.model._expr import (
     Expr,
     ExprArg,
     FrameBound,
@@ -29,10 +29,10 @@ from pgdorm.schema._expr import (
     range_between,
     rows_between,
 )
-from pgdorm.schema._meta import TableMeta
-from pgdorm.schema._registry import FrozenRegistry, Registry
-from pgdorm.schema._table import Table, TypeTable, to_svg_erd
-from pgdorm.schema._types import (
+from pgdorm.model._meta import TableMeta
+from pgdorm.model._registry import FrozenRegistry, Registry
+from pgdorm.model._table import Table, TypeTable, to_svg_erd
+from pgdorm.model._types import (
     UNSET,
     BigInt,
     Check,

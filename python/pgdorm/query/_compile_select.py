@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
+from pgdorm.model import ColBase, Expr, StiVariantInfo, Table
 from pgdorm.query._joins import (
     CteSource,
     JoinLintError,
@@ -19,7 +20,6 @@ from pgdorm.query._select import (
     SelectedExprs,
     quote_ident,
 )
-from pgdorm.schema import ColBase, Expr, StiVariantInfo, Table
 
 PoolMode = Literal["direct", "transaction"]
 CopyOnError = Literal["stop", "ignore", "set_null"]

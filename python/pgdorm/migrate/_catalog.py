@@ -1,4 +1,4 @@
-from pgdorm.schema import Col, Int2, Int4, Table, col, fk, pk
+from pgdorm.model import Col, Int2, Int4, Table, col, fk, pk
 
 
 class PgNamespace(Table, schema="pg_catalog", name="pg_namespace", read_only=True):
