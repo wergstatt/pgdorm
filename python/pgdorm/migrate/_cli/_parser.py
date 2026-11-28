@@ -4,9 +4,9 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from pgdorm.migrate._adoption import AdoptionMap
-from pgdorm.migrate._models import CliCommandEnum
-from pgdorm.migrate._ops import MigrationApp
+from pgdorm.migrate._assimilate import AdoptionMap
+from pgdorm.migrate._catalog import CliCommandEnum
+from pgdorm.migrate._plan import MigrationApp
 from pgdorm.model import JsonObject
 
 CMD_ENUM: dict[str, CliCommandEnum] = {

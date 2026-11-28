@@ -4,26 +4,27 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from pgdorm.migrate._audit import CatalogExtras, TypeTableCandidate, is_likely_plural
-from pgdorm.migrate._audit_rules import LEGACY_MIGRATION_TABLES
-from pgdorm.migrate._diff import diff_snapshots
-from pgdorm.migrate._diff_order import expr_referenced_columns, order_ops_by_dependencies
-from pgdorm.migrate._models import (
+from pgdorm.migrate._assimilate._audit import CatalogExtras, TypeTableCandidate, is_likely_plural
+from pgdorm.migrate._assimilate._rules import LEGACY_MIGRATION_TABLES
+from pgdorm.migrate._catalog import (
     AdoptionTargetError,
     SchemaSnapshot,
     TableSnapshot,
     clamp_pg_ident,
     dataclass_to_json_dict,
 )
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan import (
     AddPrimaryKey,
     DropConstraint,
     MigrationOp,
     MigrationPlan,
     RenameColumn,
     RenameTable,
+    apply_ops,
+    diff_snapshots,
+    expr_referenced_columns,
+    order_ops_by_dependencies,
 )
-from pgdorm.migrate._replay import apply_ops
 from pgdorm.model import JsonObject
 
 type PkStrategy = Literal["rename", "add_surrogate", "keep"]

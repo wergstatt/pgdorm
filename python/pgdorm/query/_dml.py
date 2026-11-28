@@ -14,14 +14,13 @@ from pgdorm.model import (
     UnsetType,
 )
 from pgdorm.query._agg import excluded
-from pgdorm.query._merge import Merge, ensure_writable
 from pgdorm.query._select import (
     Executable,
     LockMode,
-    Select,
     UpdateValue,
     _FilterableReturningMixin,
     _ReturningMixin,
+    ensure_writable,
 )
 
 
@@ -249,12 +248,6 @@ class Delete[T: Table](_FilterableReturningMixin[T], Executable[T]):
     def where(self, predicate: Expr[bool]) -> Delete[T]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
-
-
-type DmlStatement[T: Table = Table, S: Table = Table] = (
-    Insert[T] | InsertMany[T] | InsertSubtype[T] | Update[T] | Delete[T] | Merge[T, S]
-)
-type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | DmlStatement[T, S]
 
 
 def insert[T: Table](table: type[T]) -> Insert[T]:

@@ -2,7 +2,15 @@ from collections.abc import Sequence
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.migrate._ddl_ops import (
+from pgdorm.migrate._catalog import (
+    HazardLevel,
+    LockMode,
+    MigrationHazard,
+    MigrationStep,
+    PythonAction,
+    SchemaSnapshot,
+)
+from pgdorm.migrate._plan._ddl_ops import (
     compile_add_check,
     compile_add_column,
     compile_add_foreign_key,
@@ -16,16 +24,8 @@ from pgdorm.migrate._ddl_ops import (
     compile_sync_type_table,
     ddl_step,
 )
-from pgdorm.migrate._hazards import analyze_op_hazards
-from pgdorm.migrate._models import (
-    HazardLevel,
-    LockMode,
-    MigrationHazard,
-    MigrationStep,
-    PythonAction,
-    SchemaSnapshot,
-)
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan._hazards import analyze_op_hazards
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddColumnIdentity,

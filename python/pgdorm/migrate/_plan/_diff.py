@@ -1,7 +1,6 @@
 from collections import defaultdict
 
-from pgdorm.migrate._diff_order import expr_referenced_columns, order_ops_by_dependencies
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     CheckSnapshot,
     DriftItem,
     DriftReport,
@@ -13,7 +12,7 @@ from pgdorm.migrate._models import (
     UniqueSnapshot,
     normalize_sql_expr,
 )
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddColumnIdentity,
@@ -38,6 +37,7 @@ from pgdorm.migrate._ops import (
     ValidateConstraint,
     op_target_table,
 )
+from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
 
 
 def _topo_sort_tables(

@@ -1,8 +1,8 @@
 from dataclasses import dataclass
 
-from pgdorm.migrate._adoption import AdoptionPlan
-from pgdorm.migrate._models import MigrationStep, QueryAction
-from pgdorm.migrate._ops import MigrationPlan
+from pgdorm.migrate._assimilate._adoption import AdoptionPlan
+from pgdorm.migrate._catalog import MigrationStep, QueryAction
+from pgdorm.migrate._plan import MigrationPlan
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

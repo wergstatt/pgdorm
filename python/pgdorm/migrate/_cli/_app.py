@@ -7,15 +7,26 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._adoption_runner import plan_adoption, scaffold_from_db
-from pgdorm.migrate._audit_catalog import audit_schema
-from pgdorm.migrate._cli_format import (
+from pgdorm.migrate._assimilate import (
+    audit_schema,
+    plan_adoption,
+    render_phased_sql,
+    scaffold_from_db,
+)
+from pgdorm.migrate._catalog import (
+    PGDORM_SCHEMA,
+    CliOutcomeEnum,
+    DriftError,
+    MigrationError,
+    UnsafeMigrationError,
+)
+from pgdorm.migrate._cli._format import (
     format_audit,
     format_drift,
     format_history,
     format_plan,
 )
-from pgdorm.migrate._cli_parser import (
+from pgdorm.migrate._cli._parser import (
     CMD_ENUM,
     build_parser,
     extract_flags,
@@ -24,30 +35,19 @@ from pgdorm.migrate._cli_parser import (
     load_pyproject_config,
     sanitize_argv,
 )
-from pgdorm.migrate._external import render_phased_sql
-from pgdorm.migrate._ledger import (
+from pgdorm.migrate._exec import (
+    baseline_schema,
+    check_drift,
     cli_audit_log,
     finish_cli_invocation,
     link_cli_migration,
     migration_history,
-    start_cli_invocation,
-)
-from pgdorm.migrate._models import (
-    PGDORM_SCHEMA,
-    CliOutcomeEnum,
-    DriftError,
-    MigrationError,
-    UnsafeMigrationError,
-)
-from pgdorm.migrate._ops import MigrationApp
-from pgdorm.migrate._render import render_python_migration
-from pgdorm.migrate._runner import (
-    baseline_schema,
-    check_drift,
     plan_migration,
+    start_cli_invocation,
     sync_schema,
     upgrade_schema,
 )
+from pgdorm.migrate._plan import MigrationApp, render_python_migration
 from pgdorm.model import JsonObject, JsonValue
 from pgdorm.runtime import Pool, doctor
 

@@ -3,17 +3,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from enum import Enum
 
-from pgdorm.migrate._catalog import (
-    PgAm,
-    PgAttrdef,
-    PgAttribute,
-    PgClass,
-    PgConstraint,
-    PgIndex,
-    PgNamespace,
-    PgPartitionedTable,
-)
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,
@@ -27,6 +17,16 @@ from pgdorm.migrate._models import (
     normalize_pg_type,
     normalize_sql_expr,
     quote_ident,
+)
+from pgdorm.migrate._catalog._pg_catalog import (
+    PgAm,
+    PgAttrdef,
+    PgAttribute,
+    PgClass,
+    PgConstraint,
+    PgIndex,
+    PgNamespace,
+    PgPartitionedTable,
 )
 from pgdorm.model import PgValue, Table
 from pgdorm.query import ResultRow, func, select

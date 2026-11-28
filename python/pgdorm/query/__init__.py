@@ -1,3 +1,4 @@
+from pgdorm.model import Table
 from pgdorm.query._agg import (
     GroupBySpec,
     RowLockWait,
@@ -64,11 +65,9 @@ from pgdorm.query._compose import (
 )
 from pgdorm.query._dml import (
     Delete,
-    DmlStatement,
     Insert,
     InsertMany,
     InsertSubtype,
-    Statement,
     Update,
     delete,
     insert,
@@ -77,7 +76,7 @@ from pgdorm.query._dml import (
     update,
 )
 from pgdorm.query._joins import CteTarget, JoinKind, JoinLintError
-from pgdorm.query._merge import Merge, UnsafeDmlError, merge
+from pgdorm.query._merge import Merge, merge
 from pgdorm.query._prepare import (
     BoundQuery,
     PreparedQuery,
@@ -95,6 +94,7 @@ from pgdorm.query._select import (
     Returning,
     ReturningRef,
     Select,
+    UnsafeDmlError,
     currval,
     merge_action,
     new,
@@ -103,6 +103,11 @@ from pgdorm.query._select import (
     select,
     select_expr,
 )
+
+type DmlStatement[T: Table = Table, S: Table = Table] = (
+    Insert[T] | InsertMany[T] | InsertSubtype[T] | Update[T] | Delete[T] | Merge[T, S]
+)
+type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | DmlStatement[T, S]
 
 __all__ = [
     "BoundQuery",

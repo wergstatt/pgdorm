@@ -1,9 +1,9 @@
 import json
 from collections.abc import Sequence
 
-from pgdorm.migrate._models import DriftReport
-from pgdorm.migrate._ops import MigrationPlan
-from pgdorm.migrate._schema import CliInvocationRecord, MigrationRecord
+from pgdorm.migrate._catalog import DriftReport
+from pgdorm.migrate._exec import CliInvocationRecord, MigrationRecord
+from pgdorm.migrate._plan import MigrationPlan
 from pgdorm.model import JsonObject
 
 

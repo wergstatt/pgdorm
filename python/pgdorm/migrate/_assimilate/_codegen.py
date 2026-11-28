@@ -3,13 +3,13 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from pgdorm.migrate._adoption import (
+from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
     TableMapping,
     is_legacy_uuid_default,
     suggest_adoption_map,
 )
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     FkSnapshot,
     SchemaSnapshot,
@@ -243,7 +243,7 @@ def _project_table(
             )
         )
 
-    from pgdorm.migrate._models import (
+    from pgdorm.migrate._catalog import (
         CheckSnapshot,
         IndexSnapshot,
         PartitionSnapshot,

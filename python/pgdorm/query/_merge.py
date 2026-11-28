@@ -8,18 +8,8 @@ from pgdorm.query._select import (
     QueryRow,
     Select,
     _FilterableReturningMixin,
+    ensure_writable,
 )
-
-
-class UnsafeDmlError(QueryBuildError):
-    """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a `read_only=True` table."""
-
-
-def ensure_writable(table: type[Table], op: str) -> None:
-    if table.__pg_read_only__:
-        raise UnsafeDmlError(
-            f"Cannot {op} read_only=True table {table.__name__!r} ({table.__pg_table__!r})"
-        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

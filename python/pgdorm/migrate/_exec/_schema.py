@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     CliCommandEnum,
     CliOutcomeEnum,

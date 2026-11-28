@@ -1,7 +1,7 @@
 from collections import defaultdict
 from typing import Literal
 
-from pgdorm.migrate._audit import (
+from pgdorm.migrate._assimilate._audit import (
     CatalogExtras,
     ExclusionConstraintInfo,
     FkMetaInfo,
@@ -25,8 +25,9 @@ from pgdorm.migrate._catalog import (
     PgRewrite,
     PgTrigger,
     PgType,
+    as_int,
+    introspect_schema,
 )
-from pgdorm.migrate._introspect_catalog import as_int, introspect_schema
 from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction
 

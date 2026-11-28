@@ -1,14 +1,14 @@
 import re
 from typing import assert_never
 
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     PG_MAX_IDENT_BYTES,
     HazardLevel,
     MigrationHazard,
     clamp_pg_ident,
     normalize_pg_type,
 )
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddColumnIdentity,

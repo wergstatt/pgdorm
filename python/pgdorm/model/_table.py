@@ -127,7 +127,7 @@ class Table(metaclass=TableMeta):
                 f"{cls.__name__}: explicit `name=` table overrides are forbidden; "
                 "table names are derived strictly from the class name in snake_case."
             )
-        if schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._schema":
+        if schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._exec._schema":
             raise SchemaLintError(
                 f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm's internal "
                 "migration ledger."

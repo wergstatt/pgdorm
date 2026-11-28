@@ -1,8 +1,7 @@
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
-from pgdorm.migrate._hazards import is_safe_type_widening
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     ColumnSnapshot,
     DdlAction,
     FkSnapshot,
@@ -14,7 +13,8 @@ from pgdorm.migrate._models import (
     clamp_pg_ident,
     normalize_pg_type,
 )
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan._hazards import is_safe_type_widening
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddForeignKey,
