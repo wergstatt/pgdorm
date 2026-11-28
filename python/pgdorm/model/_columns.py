@@ -1,5 +1,7 @@
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import Enum
 from typing import Any, Literal, TypeForm, cast, disjoint_base, overload
 
@@ -376,6 +378,34 @@ def uuidv7(*, client_generated: bool = False) -> ServerDefault:
         sql="uuidv7()",
         client_factory=new_uuidv7 if client_generated else None,
     )
+
+
+def default_literal(value: bool | int | float | str | Decimal) -> ServerDefault:
+    """Declare a typed PostgreSQL literal column `DEFAULT` (e.g. `default_literal(False)`)."""
+    if isinstance(value, bool):
+        return ServerDefault(sql="true" if value else "false")
+    if isinstance(value, int):
+        return ServerDefault(sql=str(value))
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError(f"default_literal() requires a finite Decimal, got {value!r}")
+        return ServerDefault(sql=str(value))
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"default_literal() requires a finite float, got {value!r}")
+        return ServerDefault(sql=repr(value))
+    if isinstance(value, str):
+        escaped = value.replace("'", "''")
+        return ServerDefault(sql=f"'{escaped}'")
+    raise TypeError(f"Unsupported default_literal() value type: {type(value).__name__}")
+
+
+def default_expr(expr_sql: str) -> ServerDefault:
+    """Declare a PostgreSQL server-side column `DEFAULT` expression (e.g. `nextval(...)`)."""
+    stripped = expr_sql.strip()
+    if not stripped:
+        raise ValueError("default_expr() requires a non-empty SQL expression")
+    return ServerDefault(sql=stripped)
 
 
 def generated(

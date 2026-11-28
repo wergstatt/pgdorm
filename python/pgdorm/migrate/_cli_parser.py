@@ -81,6 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--schema", help="Override target PostgreSQL schema.")
     parser.add_argument(
+        "--ignore-table",
+        dest="ignore_tables",
+        action="append",
+        default=[],
+        help="Table name to leave untouched during introspection/diffing (repeatable).",
+    )
+    parser.add_argument(
         "--pool-mode",
         choices=("direct", "transaction"),
         default="direct",

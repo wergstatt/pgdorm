@@ -6,6 +6,7 @@ from pgdorm.migrate._ops import (
     AddColumn,
     AddColumnIdentity,
     AddForeignKey,
+    AddPrimaryKey,
     AddTemporalConstraint,
     AddUnique,
     AlterColumnExpression,
@@ -29,6 +30,7 @@ from pgdorm.migrate._ops import (
     MigrationPlan,
     RenameColumn,
     RenameTable,
+    RestartIdentity,
     RunPython,
     SetColumnDefault,
     SetNotNull,
@@ -133,6 +135,15 @@ def _render_op_expr(op: MigrationOp) -> str:
             return (
                 f"pgm.AddUnique(table={op.table!r}, "
                 f"unique=pgm.UniqueSnapshot.from_dict({op.unique.to_dict()!r}))"
+            )
+        case AddPrimaryKey():
+            return (
+                f"pgm.AddPrimaryKey(table={op.table!r}, name={op.name!r}, columns={op.columns!r})"
+            )
+        case RestartIdentity():
+            return (
+                f"pgm.RestartIdentity(table={op.table!r}, column={op.column!r}, "
+                f"start_with={op.start_with!r})"
             )
         case DropConstraint():
             return f"pgm.DropConstraint(table={op.table!r}, name={op.name!r})"

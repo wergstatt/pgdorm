@@ -191,6 +191,7 @@ Int2 = Annotated[int, _PgTypeHint(pg_type="int2", explicit_int_width=True)]
 Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
 Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
+Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
 
 type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
 type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]

@@ -30,6 +30,7 @@ from pgdorm.migrate._ops import (
     AddColumn,
     AddColumnIdentity,
     AddForeignKey,
+    AddPrimaryKey,
     AddTemporalConstraint,
     AddUnique,
     AlterColumnExpression,
@@ -53,6 +54,7 @@ from pgdorm.migrate._ops import (
     MigrationPlan,
     RenameColumn,
     RenameTable,
+    RestartIdentity,
     RunPython,
     SetColumnDefault,
     SetNotNull,
@@ -271,6 +273,31 @@ def compile_op_steps(
 
         case AddUnique():
             return compile_add_unique(op, schema=schema, online=online, is_new_table=is_new_table)
+
+        case AddPrimaryKey():
+            return (
+                ddl_step(
+                    RustCompiledDdl.add_primary_key(schema, op.table, op.name, list(op.columns)),
+                    description=f"Add PRIMARY KEY {op.name} on {op.table}",
+                    op_kind=op.op_kind,
+                    target_table=op.table,
+                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                    hazard_level=HazardLevel.LOCK_SENSITIVE,
+                    retry_on_lock_timeout=not is_new_table,
+                ),
+            )
+
+        case RestartIdentity():
+            return (
+                ddl_step(
+                    RustCompiledDdl.restart_identity(schema, op.table, op.column, op.start_with),
+                    description=f"Restart identity {op.table}.{op.column} at {op.start_with}",
+                    op_kind=op.op_kind,
+                    target_table=op.table,
+                    lock_mode=LockMode.ACCESS_EXCLUSIVE,
+                    retry_on_lock_timeout=not is_new_table,
+                ),
+            )
 
         case DropConstraint():
             return (

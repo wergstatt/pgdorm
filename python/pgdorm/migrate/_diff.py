@@ -201,6 +201,8 @@ def _diff_table_columns(
                 )
             )
         if not old.identity and col.identity:
+            if old.default_sql is not None:
+                ops.append(DropColumnDefault(table=tname, column=col.name))
             ops.append(AddColumnIdentity(table=tname, column=col.name))
         elif old.identity and not col.identity:
             ops.append(DropColumnIdentity(table=tname, column=col.name))

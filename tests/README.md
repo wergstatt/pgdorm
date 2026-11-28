@@ -26,4 +26,4 @@ User-facing executable tutorials live in [The Elephant Dormitory](../docs/index.
 | `tests/architecture/` | `architecture` | AST layering, zero-raw-SQL, zero-mocking, and immutable dataclass invariants |
 | `tests/test_support/` | `—` | Shared Elephant Dormitory re-exports, seed factories, markers & 3-tier DB fixtures |
 
-> Verified automatically by `pytest --check-readmes` (90 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (91 test modules checked). Regenerate with `uv run --no-sync pytest --update-readmes`.

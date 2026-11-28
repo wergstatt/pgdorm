@@ -177,6 +177,18 @@ pub enum DdlStmt {
         name: String,
         index_name: String,
     },
+    AddPrimaryKey {
+        schema: String,
+        table: String,
+        name: String,
+        columns: Vec<String>,
+    },
+    RestartIdentity {
+        schema: String,
+        table: String,
+        column: String,
+        start_with: i64,
+    },
     DropConstraint {
         schema: String,
         table: String,
@@ -625,6 +637,31 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
                 "ALTER TABLE {qtable} ADD CONSTRAINT {} UNIQUE USING INDEX {}",
                 quote_ident(name),
                 quote_ident(index_name)
+            )
+        }
+        DdlStmt::AddPrimaryKey {
+            schema,
+            table,
+            name,
+            columns,
+        } => {
+            let qtable = qualify_table(Some(schema), table);
+            format!(
+                "ALTER TABLE {qtable} ADD CONSTRAINT {} PRIMARY KEY ({})",
+                quote_ident(name),
+                format_ident_list(columns)
+            )
+        }
+        DdlStmt::RestartIdentity {
+            schema,
+            table,
+            column,
+            start_with,
+        } => {
+            let qtable = qualify_table(Some(schema), table);
+            format!(
+                "ALTER TABLE {qtable} ALTER COLUMN {} RESTART WITH {start_with}",
+                quote_ident(column)
             )
         }
         DdlStmt::DropConstraint {

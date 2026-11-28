@@ -13,6 +13,7 @@ from pgdorm.migrate._ops import (
     AddColumn,
     AddColumnIdentity,
     AddForeignKey,
+    AddPrimaryKey,
     AddTemporalConstraint,
     AddUnique,
     AlterColumnExpression,
@@ -35,6 +36,7 @@ from pgdorm.migrate._ops import (
     MigrationOp,
     RenameColumn,
     RenameTable,
+    RestartIdentity,
     RunPython,
     SetColumnDefault,
     SetNotNull,
@@ -252,6 +254,9 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
         case AddUnique():
             return _ident_len_hazards(op.unique.name, op.table)
 
+        case AddPrimaryKey():
+            return _ident_len_hazards(op.name, op.table)
+
         case CreateIndex():
             return _ident_len_hazards(op.index.name, op.table)
 
@@ -302,6 +307,7 @@ def analyze_op_hazards(op: MigrationOp, *, is_new_table: bool) -> tuple[Migratio
             | AnalyzeTable()
             | EnableRls()
             | GrantSchema()
+            | RestartIdentity()
             | RunPython()
         ):
             return ()

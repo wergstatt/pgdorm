@@ -58,12 +58,28 @@ class _CmdResult:
     trailing_newline: bool = True
 
 
+def _effective_ignore_tables(
+    app: MigrationApp, args: argparse.Namespace, cfg: JsonObject
+) -> frozenset[str]:
+    cfg_raw = cfg.get("ignore_tables", ())
+    cfg_items = (
+        tuple(str(x) for x in cfg_raw)
+        if isinstance(cfg_raw, Sequence) and not isinstance(cfg_raw, (str, bytes))
+        else ()
+    )
+    cli_items = tuple(str(x) for x in getattr(args, "ignore_tables", ()))
+    return app.ignore_tables | frozenset(cfg_items) | frozenset(cli_items)
+
+
 async def _cmd_status(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
     hist = await migration_history(pool, schema=target_schema)
-    drift = await check_drift(pool, schema=target_schema, tables=app.tables)
-    plan = await plan_migration(pool, app.tables, schema=target_schema, online=app.online)
+    drift = await check_drift(pool, schema=target_schema, tables=app.tables, ignore_tables=ignore)
+    plan = await plan_migration(
+        pool, app.tables, schema=target_schema, online=app.online, ignore_tables=ignore
+    )
     summary: JsonObject = {
         "schema": target_schema,
         "ledger_schema": PGDORM_SCHEMA,
@@ -89,8 +105,14 @@ async def _cmd_status(
 async def _cmd_plan(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
     plan = await plan_migration(
-        pool, app.tables, schema=target_schema, name=args.name, online=app.online
+        pool,
+        app.tables,
+        schema=target_schema,
+        name=args.name,
+        online=app.online,
+        ignore_tables=ignore,
     )
     summary: JsonObject = {
         "version": plan.version,
@@ -105,6 +127,7 @@ async def _cmd_plan(
 async def _cmd_sync(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
     rec = await sync_schema(
         pool,
         app.tables,
@@ -118,6 +141,7 @@ async def _cmd_sync(
         allow_destructive=args.allow_destructive,
         allow_breaking=args.allow_breaking,
         allow_drift=args.allow_drift,
+        ignore_tables=ignore,
     )
     if rec is None:
         summary: JsonObject = {"noop": True}
@@ -140,6 +164,7 @@ async def _cmd_sync(
 async def _cmd_upgrade(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
     applied = await upgrade_schema(
         pool,
         app.migrations,
@@ -152,6 +177,7 @@ async def _cmd_upgrade(
         lock_retry_delay=app.lock_retry_delay,
         allow_destructive=args.allow_destructive,
         allow_breaking=args.allow_breaking,
+        ignore_tables=ignore,
     )
     rows_payload: list[JsonValue] = [
         {"version": r.version, "name": r.name, "status": r.migration_status_id.name}
@@ -172,7 +198,8 @@ async def _cmd_upgrade(
 async def _cmd_drift(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
-    report = await check_drift(pool, schema=target_schema, tables=app.tables)
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
+    report = await check_drift(pool, schema=target_schema, tables=app.tables, ignore_tables=ignore)
     summary: JsonObject = {
         "in_sync": report.in_sync,
         "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
@@ -190,12 +217,14 @@ async def _cmd_drift(
 async def _cmd_baseline(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
     rec = await baseline_schema(
         pool,
         app.tables,
         schema=target_schema,
         version=args.version,
         name=args.name,
+        ignore_tables=ignore,
     )
     summary: JsonObject = {"version": rec.version, "name": rec.name}
     output = (
@@ -229,6 +258,7 @@ async def _cmd_history(
 async def _cmd_render(
     pool: Pool, app: MigrationApp, target_schema: str, args: argparse.Namespace
 ) -> _CmdResult:
+    ignore = frozenset(getattr(args, "_effective_ignore", app.ignore_tables))
     plan = await plan_migration(
         pool,
         app.tables,
@@ -236,6 +266,7 @@ async def _cmd_render(
         version=args.version,
         name=args.name,
         online=app.online,
+        ignore_tables=ignore,
     )
     return _CmdResult(
         output=render_python_migration(plan, var_name=args.var_name),
@@ -291,6 +322,7 @@ async def _dispatch(args: argparse.Namespace, raw_argv: Sequence[str]) -> int:
 
     app = import_migration_app(str(app_target))
     target_schema = args.schema or app.schema
+    args._effective_ignore = _effective_ignore_tables(app, args, cfg)
 
     async with await Pool.connect(
         str(dsn),
