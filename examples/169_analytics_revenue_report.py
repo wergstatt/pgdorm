@@ -142,8 +142,8 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
     )
     print("Top charge per city (QUALIFY rn = 1):")
     # => Top charge per city (QUALIFY rn = 1):
-    for city, desc, amount, tier, _, run_tot in await pool.all(top_q):
-        print(f"  {city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
+    for top_city, desc, amount, tier, _, run_tot in await pool.all(top_q):
+        print(f"  {top_city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
         # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)
         # =>   Porto: Mammoth loft = EUR 440.00 [mammoth_ticket] (running=440.00)
 
