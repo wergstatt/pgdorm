@@ -1,3 +1,4 @@
+import subprocess
 from datetime import date
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from release import (
     BumpLevel,
     Version,
     bump_version_files,
+    check_mr,
     compute_required_bump,
     extract_changelog_section,
     parse_conventional_commit,
@@ -99,15 +101,18 @@ def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
     assert notes == "- Initial release."
 
     out = tmp_path / "notes.md"
+    env_out = tmp_path / "release.env"
     ver = verify_release(
         tag="v0.1.0",
         check_signature=False,
         check_commits=False,
         write_notes=out,
+        write_dotenv=env_out,
         root=tmp_path,
     )
     assert ver == Version(0, 1, 0)
     assert out.read_text() == "- Initial release.\n"
+    assert env_out.read_text() == "RELEASE_VERSION=0.1.0\nRELEASE_TAG=v0.1.0\n"
 
     with pytest.raises(ValueError, match="Version mismatch"):
         verify_release(tag="v0.2.0", check_commits=False, root=tmp_path)
@@ -116,3 +121,70 @@ def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
     assert 'version = "0.2.0"' in (tmp_path / "Cargo.toml").read_text()
     cl = (tmp_path / "CHANGELOG.md").read_text()
     assert "## [Unreleased]\n\n## [0.2.0] - 2026-12-01\n\n- Added new feature" in cl
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+
+
+def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+
+    def _write_ver(v: str) -> None:
+        (tmp_path / "Cargo.toml").write_text(
+            "[workspace]\nmembers = []\n\n[workspace.package]\n"
+            f'version = "{v}"\nedition = "2021"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "Cargo.lock").write_text(
+            f'[[package]]\nname = "pgdorm-py"\nversion = "{v}"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "CHANGELOG.md").write_text(
+            f"# Changelog\n\n## [Unreleased]\n\n## [{v}] - 2026-11-28\n\n- Release {v}.\n",
+            encoding="utf-8",
+        )
+
+    _write_ver("0.1.0")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "chore: init")
+
+    # Pre-0.1.0 (no v* tag yet): MR keeping 0.1.0 is allowed.
+    _git(tmp_path, "checkout", "-b", "pre-rel")
+    (tmp_path / "README.md").write_text("# pgdorm\n", encoding="utf-8")
+    _git(tmp_path, "add", "README.md")
+    _git(tmp_path, "commit", "-m", "docs: clear readme")
+    ver, _ = check_mr(base_ref="main", root=tmp_path)
+    assert ver == Version(0, 1, 0)
+
+    # Now tag v0.1.0 on main: duplicate release & non-incrementing MRs must fail!
+    _git(tmp_path, "checkout", "main")
+    _git(tmp_path, "tag", "v0.1.0")
+    with pytest.raises(ValueError, match="Duplicate release blocked"):
+        verify_release(tag="v0.1.0", check_commits=False, check_unique=True, root=tmp_path)
+
+    _git(tmp_path, "checkout", "-b", "feat-mr")
+    (tmp_path / "a.txt").write_text("hi\n", encoding="utf-8")
+    _git(tmp_path, "add", "a.txt")
+    _git(tmp_path, "commit", "-m", "feat(query): add new op")
+
+    # Same version as tagged v0.1.0 -> rejected.
+    with pytest.raises(ValueError, match=r"already released as tag v0\.1\.0"):
+        check_mr(base_ref="main", root=tmp_path)
+
+    # Patch bump (0.1.1) for a feat: commit -> rejected (needs >= 0.2.0).
+    _write_ver("0.1.1")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "chore: bump patch")
+    with pytest.raises(ValueError, match="Insufficient SemVer bump"):
+        check_mr(base_ref="main", root=tmp_path)
+
+    # Minor bump (0.2.0) -> accepted!
+    _write_ver("0.2.0")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "chore: bump minor")
+    ver2, bump2 = check_mr(base_ref="main", root=tmp_path)
+    assert ver2 == Version(0, 2, 0)
+    assert bump2 is BumpLevel.MINOR

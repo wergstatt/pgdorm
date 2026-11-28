@@ -11,7 +11,6 @@ from docsgen.paths import (
     EXAMPLES_README,
     MKDOCS_YML,
     REPO_ROOT,
-    ROOT_README,
     rel_link,
 )
 from docsgen.regions import REGION_KINDS, Region, replace_regions
@@ -35,7 +34,7 @@ def markdown_sources() -> list[Path]:
         for p in sorted(DOCS_DIR.rglob("*.md"))
         if not EXCLUDED_DOC_DIRS.intersection(p.relative_to(DOCS_DIR).parts)
     ]
-    extras = [p for p in (ROOT_README, BENCH_README) if p.exists()]
+    extras = [p for p in (BENCH_README,) if p.exists()]
     return [*docs, *extras]
 
 

@@ -54,6 +54,7 @@
   - Rust crates (`pgdorm-ir`, `pgdorm-compiler` golden SQL tests, `pgdorm-wire` TCP fault-injector): `cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 55`.
 
 ## Documentation & The Elephant Dormitory (`docs/`, `tools/docsgen/`, `examples/`)
+- **Root `README.md` is strictly human-written**: `README.md` is the **only** human-authored document in this repository. Agents and `tools/docsgen` must **never** overwrite, expand, or auto-sync `README.md` unless explicitly instructed by the user.
 - **Single source of truth (`tools/docsgen/story.py`)**: One chapter/page registry drives `mkdocs.yml` nav, prev/next links, `examples/README.md`, Story Map tables, and the landing page.
 - **GitLab-native & MkDocs-upgraded Markdown**: Never use legacy `{{code:...}}` directives. Embed runnable code, schema models, ERDs, hero metadata, wire SQL transcripts, and nav via invisible `<!-- dorm:... -->` / `<!-- /dorm:... -->` regions synced straight into `.md` files (`uv run --no-sync python tools/docsgen sync`). Comics use `<!-- dorm:comic scene=<name> -->` + blockquotes; callouts use GitHub/GitLab alert syntax (`> [!TIP]`, `> [!WARNING]`) with cast emojis.
 - **Live PostgreSQL 18 verification**: `tests/docs/test_examples.py` executes every `examples/<NNN>_<slug>.py` script against PG 18, diffs `# =>` comments against stdout, and snapshots every wire SQL flush into `examples/__wire__/<slug>.sql` (`--update-examples` to refresh).
