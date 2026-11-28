@@ -262,138 +262,124 @@ impl Default for ParsedQueryParams {
     }
 }
 
-fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
-    let mut parsed = ParsedQueryParams::default();
-    for pair in query.split('&') {
-        if pair.is_empty() {
-            continue;
+fn parse_sslmode(val: &str) -> Result<SslMode, WireError> {
+    match val {
+        "disable" => Ok(SslMode::Disable),
+        "allow" => Ok(SslMode::Allow),
+        "prefer" => Ok(SslMode::Prefer),
+        "require" => Ok(SslMode::Require),
+        "verify-ca" => Ok(SslMode::VerifyCa),
+        "verify-full" => Ok(SslMode::VerifyFull),
+        _ => Err(WireError::InvalidDsn(format!(
+            "unknown sslmode value: {val:?}"
+        ))),
+    }
+}
+
+fn require_non_empty(val: String, msg: &str) -> Result<String, WireError> {
+    if val.is_empty() {
+        return Err(WireError::InvalidDsn(msg.into()));
+    }
+    Ok(val)
+}
+
+fn apply_query_param(
+    parsed: &mut ParsedQueryParams,
+    key: &str,
+    val: String,
+) -> Result<(), WireError> {
+    match key {
+        "sslmode" => parsed.sslmode = parse_sslmode(&val)?,
+        "sslrootcert" => {
+            let v =
+                require_non_empty(val, "sslrootcert must be 'system' or a non-empty file path")?;
+            parsed.sslrootcert = if v == "system" {
+                SslRootCert::System
+            } else {
+                SslRootCert::File(v)
+            };
         }
-        let (raw_k, raw_v) = pair.split_once('=').ok_or_else(|| {
-            WireError::InvalidDsn(format!("malformed DSN query parameter: {pair:?}"))
-        })?;
-        let key = percent_decode(raw_k)?;
-        let val = percent_decode(raw_v)?;
-        match key.as_str() {
-            "sslmode" => {
-                parsed.sslmode = match val.as_str() {
-                    "disable" => SslMode::Disable,
-                    "allow" => SslMode::Allow,
-                    "prefer" => SslMode::Prefer,
-                    "require" => SslMode::Require,
-                    "verify-ca" => SslMode::VerifyCa,
-                    "verify-full" => SslMode::VerifyFull,
-                    _ => {
-                        return Err(WireError::InvalidDsn(format!(
-                            "unknown sslmode value: {val:?}"
-                        )));
-                    }
-                };
-            }
-            "sslrootcert" => {
-                if val.is_empty() {
-                    return Err(WireError::InvalidDsn(
-                        "sslrootcert must be 'system' or a non-empty file path".into(),
-                    ));
+        "sslcert" => {
+            parsed.sslcert = Some(require_non_empty(
+                val,
+                "sslcert must be a non-empty file path",
+            )?)
+        }
+        "sslkey" => {
+            parsed.sslkey = Some(require_non_empty(
+                val,
+                "sslkey must be a non-empty file path",
+            )?)
+        }
+        "sslnegotiation" => {
+            parsed.sslnegotiation = match val.as_str() {
+                "postgres" => SslNegotiation::Postgres,
+                "direct" => SslNegotiation::Direct,
+                _ => {
+                    return Err(WireError::InvalidDsn(format!(
+                        "unknown sslnegotiation value: {val:?} (expected 'postgres' or 'direct')"
+                    )));
                 }
-                parsed.sslrootcert = if val == "system" {
-                    SslRootCert::System
-                } else {
-                    SslRootCert::File(val)
-                };
-            }
-            "sslcert" => {
-                if val.is_empty() {
-                    return Err(WireError::InvalidDsn(
-                        "sslcert must be a non-empty file path".into(),
-                    ));
+            };
+        }
+        "channel_binding" => {
+            parsed.channel_binding = match val.as_str() {
+                "disable" => ChannelBindingMode::Disable,
+                "prefer" => ChannelBindingMode::Prefer,
+                "require" => ChannelBindingMode::Require,
+                _ => {
+                    return Err(WireError::InvalidDsn(format!(
+                        "unknown channel_binding value: {val:?} (expected 'disable', 'prefer', or 'require')"
+                    )));
                 }
-                parsed.sslcert = Some(val);
-            }
-            "sslkey" => {
-                if val.is_empty() {
-                    return Err(WireError::InvalidDsn(
-                        "sslkey must be a non-empty file path".into(),
-                    ));
+            };
+        }
+        "target_session_attrs" => {
+            parsed.target_session_attrs = match val.as_str() {
+                "any" => TargetSessionAttrs::Any,
+                "read-write" => TargetSessionAttrs::ReadWrite,
+                "read-only" => TargetSessionAttrs::ReadOnly,
+                "prefer-standby" => TargetSessionAttrs::PreferStandby,
+                _ => {
+                    return Err(WireError::InvalidDsn(format!(
+                        "unknown target_session_attrs value: {val:?}"
+                    )));
                 }
-                parsed.sslkey = Some(val);
-            }
-            "sslnegotiation" => {
-                parsed.sslnegotiation = match val.as_str() {
-                    "postgres" => SslNegotiation::Postgres,
-                    "direct" => SslNegotiation::Direct,
-                    _ => {
-                        return Err(WireError::InvalidDsn(format!(
-                            "unknown sslnegotiation value: {val:?} (expected 'postgres' or 'direct')"
-                        )));
-                    }
-                };
-            }
-            "channel_binding" => {
-                parsed.channel_binding = match val.as_str() {
-                    "disable" => ChannelBindingMode::Disable,
-                    "prefer" => ChannelBindingMode::Prefer,
-                    "require" => ChannelBindingMode::Require,
-                    _ => {
-                        return Err(WireError::InvalidDsn(format!(
-                            "unknown channel_binding value: {val:?} (expected 'disable', 'prefer', or 'require')"
-                        )));
-                    }
-                };
-            }
-            "target_session_attrs" => {
-                parsed.target_session_attrs = match val.as_str() {
-                    "any" => TargetSessionAttrs::Any,
-                    "read-write" => TargetSessionAttrs::ReadWrite,
-                    "read-only" => TargetSessionAttrs::ReadOnly,
-                    "prefer-standby" => TargetSessionAttrs::PreferStandby,
-                    _ => {
-                        return Err(WireError::InvalidDsn(format!(
-                            "unknown target_session_attrs value: {val:?}"
-                        )));
-                    }
-                };
-            }
-            "application_name" => {
-                parsed.application_name = Some(val);
-            }
-            "options" => {
-                if !val.is_empty() {
-                    parsed.options = Some(val);
-                }
-            }
-            "connect_timeout" => {
-                let secs = val.parse::<u64>().map_err(|_| {
-                    WireError::InvalidDsn(format!(
-                        "invalid connect_timeout value: {val:?} (expected non-negative integer seconds)"
-                    ))
-                })?;
-                parsed.connect_timeout = if secs == 0 {
-                    None
-                } else {
-                    Some(Duration::from_secs(secs))
-                };
-            }
-            "host" => {
-                if val.is_empty() {
-                    return Err(WireError::InvalidDsn(
-                        "DSN host query parameter must be non-empty".into(),
-                    ));
-                }
-                parsed.host_override = Some(val);
-            }
-            "port" => {
-                let p = val
-                    .parse::<u16>()
-                    .map_err(|_| WireError::InvalidDsn(format!("invalid port: {val}")))?;
-                parsed.port_override = Some(p);
-            }
-            _ => {
-                return Err(WireError::InvalidDsn(format!(
-                    "unsupported DSN query parameter: {key:?}"
-                )));
-            }
+            };
+        }
+        "application_name" => parsed.application_name = Some(val),
+        "options" if !val.is_empty() => parsed.options = Some(val),
+        "options" => {}
+        "connect_timeout" => {
+            let secs = val.parse::<u64>().map_err(|_| {
+                WireError::InvalidDsn(format!(
+                    "invalid connect_timeout value: {val:?} (expected non-negative integer seconds)"
+                ))
+            })?;
+            parsed.connect_timeout = (secs > 0).then(|| Duration::from_secs(secs));
+        }
+        "host" => {
+            parsed.host_override = Some(require_non_empty(
+                val,
+                "DSN host query parameter must be non-empty",
+            )?);
+        }
+        "port" => {
+            parsed.port_override = Some(
+                val.parse::<u16>()
+                    .map_err(|_| WireError::InvalidDsn(format!("invalid port: {val}")))?,
+            );
+        }
+        _ => {
+            return Err(WireError::InvalidDsn(format!(
+                "unsupported DSN query parameter: {key:?}"
+            )))
         }
     }
+    Ok(())
+}
+
+fn validate_query_params(parsed: &ParsedQueryParams) -> Result<(), WireError> {
     if parsed.sslnegotiation == SslNegotiation::Direct
         && matches!(parsed.sslmode, SslMode::Disable | SslMode::Allow)
     {
@@ -412,6 +398,23 @@ fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
                 .into(),
         ));
     }
+    Ok(())
+}
+
+fn parse_query_params(query: &str) -> Result<ParsedQueryParams, WireError> {
+    let mut parsed = ParsedQueryParams::default();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (raw_k, raw_v) = pair.split_once('=').ok_or_else(|| {
+            WireError::InvalidDsn(format!("malformed DSN query parameter: {pair:?}"))
+        })?;
+        let key = percent_decode(raw_k)?;
+        let val = percent_decode(raw_v)?;
+        apply_query_param(&mut parsed, &key, val)?;
+    }
+    validate_query_params(&parsed)?;
     Ok(parsed)
 }
 
@@ -449,22 +452,16 @@ impl PgConfig {
         };
 
         let default_port = qp.port_override.unwrap_or(5432);
-        let hosts: Vec<PgHost> = if let Some(h_override) = qp.host_override {
-            h_override
-                .split(',')
-                .map(|part| parse_single_host_port(part.trim(), default_port))
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            if host_part.is_empty() {
-                return Err(WireError::InvalidDsn(
-                    "DSN missing host (provide host in authority or ?host=/socket/dir)".into(),
-                ));
-            }
-            host_part
-                .split(',')
-                .map(|part| parse_single_host_port(part.trim(), default_port))
-                .collect::<Result<Vec<_>, _>>()?
-        };
+        let raw_hosts = qp.host_override.as_deref().unwrap_or(host_part);
+        if raw_hosts.is_empty() {
+            return Err(WireError::InvalidDsn(
+                "DSN missing host (provide host in authority or ?host=/socket/dir)".into(),
+            ));
+        }
+        let hosts: Vec<PgHost> = raw_hosts
+            .split(',')
+            .map(|part| parse_single_host_port(part.trim(), default_port))
+            .collect::<Result<Vec<_>, _>>()?;
         if hosts.is_empty() {
             return Err(WireError::InvalidDsn("DSN has no hosts".into()));
         }

@@ -8,8 +8,7 @@ pub use compose::PyTraceRecorder;
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
     compile_select, compile_type_table_seed, compile_update, CompiledQuery, DdlStmt, DeleteStmt,
-    GroupByItem, InsertManyStmt, InsertStmt, JoinClause, JoinCondition, JoinKind, LockMode,
-    QueryAst, RowLock, RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    InsertManyStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
@@ -26,8 +25,9 @@ use compose::{
     parse_update_sets,
 };
 use specs::{
-    PyCteDefSpec, PyCtiInsertSpec, PyInsertManySpec, PyInsertSpec, PyInsertSubtypeSpec,
-    PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
+    parse_group_by, parse_join_clauses, parse_row_lock, PyCteDefSpec, PyCtiInsertSpec,
+    PyInsertManySpec, PyInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
+    PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -81,98 +81,19 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_select(spec: PySelectSpec) -> PyResult<Self> {
-        let items: Vec<SelectItem> = if let Some(exprs) = spec.select_exprs {
-            exprs
+        let items: Vec<SelectItem> = match spec.select_exprs {
+            Some(exprs) => exprs
                 .into_iter()
                 .map(|(e, alias)| SelectItem::Expr {
                     expr: e.inner,
                     alias,
                 })
-                .collect()
-        } else {
-            spec.columns
+                .collect(),
+            None => spec
+                .columns
                 .into_iter()
-                .map(|(t, name)| SelectItem::Column(SelectColumn { table: t, name }))
-                .collect()
-        };
-        let mut join_clauses = Vec::new();
-        for (kind_str, j_schema, j_table, j_alias, using_cols, on_pairs, extra_filter) in
-            spec.joins.unwrap_or_default()
-        {
-            let kind = match kind_str.as_str() {
-                "inner" => JoinKind::Inner,
-                "left" => JoinKind::Left,
-                other => return Err(PyValueError::new_err(format!("unknown join kind: {other}"))),
-            };
-            let condition = if let Some(u) = using_cols {
-                JoinCondition::Using(u)
-            } else if let Some(on) = on_pairs {
-                JoinCondition::On(on)
-            } else {
-                return Err(PyValueError::new_err(
-                    "join requires using_cols or on_pairs",
-                ));
-            };
-            join_clauses.push(JoinClause {
-                kind,
-                schema: j_schema,
-                table: j_table,
-                alias: j_alias,
-                condition,
-                extra_filter: extra_filter.map(|e| e.inner),
-            });
-        }
-        let mut group_items = Vec::new();
-        for g in spec.group_by.unwrap_or_default() {
-            match g.kind.as_str() {
-                "expr" => {
-                    for s in g.sets {
-                        for e in s {
-                            group_items.push(GroupByItem::Expr(e.inner));
-                        }
-                    }
-                }
-                "rollup" => {
-                    let exprs = g.sets.into_iter().flatten().map(|e| e.inner).collect();
-                    group_items.push(GroupByItem::Rollup(exprs));
-                }
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "unknown group_by kind: {other}"
-                    )))
-                }
-            }
-        }
-        let parsed_lock = match spec.for_lock {
-            None => None,
-            Some(lock) => {
-                let mode = match lock.mode.as_str() {
-                    "update" => LockMode::ForUpdate,
-                    "no_key_update" => LockMode::ForNoKeyUpdate,
-                    "share" => LockMode::ForShare,
-                    "key_share" => LockMode::ForKeyShare,
-                    other => {
-                        return Err(PyValueError::new_err(format!(
-                            "unknown row lock mode: {other}"
-                        )))
-                    }
-                };
-                let wait = match lock.wait.as_str() {
-                    "wait" => RowLockWait::Wait,
-                    "nowait" => RowLockWait::Nowait,
-                    "skip_locked" => RowLockWait::SkipLocked,
-                    other => {
-                        return Err(PyValueError::new_err(format!(
-                            "unknown row lock wait policy: {other}"
-                        )))
-                    }
-                };
-                Some(RowLock {
-                    mode,
-                    of_tables: lock.of_tables,
-                    wait,
-                })
-            }
+                .map(|(table, name)| SelectItem::Column(SelectColumn { table, name }))
+                .collect(),
         };
         let stmt = SelectStmt {
             schema: spec.schema,
@@ -180,14 +101,14 @@ impl PyCompiledQuery {
             table_alias: spec.table_alias,
             is_cte_ref: spec.is_cte_ref,
             items,
-            joins: join_clauses,
+            joins: parse_join_clauses(spec.joins)?,
             filter: spec.filter.map(|e| e.inner),
-            group_by: group_items,
+            group_by: parse_group_by(spec.group_by)?,
             having: spec.having.map(|e| e.inner),
             qualify: spec.qualify.map(|e| e.inner),
             order_by: map_order_by(spec.order_by),
             limit: spec.limit,
-            for_lock: parsed_lock,
+            for_lock: parse_row_lock(spec.for_lock)?,
             tag: spec.tag,
         };
         let inner = compile_select(&stmt);
@@ -418,11 +339,14 @@ impl PyCompiledQuery {
     fn bind_slots(&self, bound: &Bound<'_, PyDict>) -> PyResult<Self> {
         let mut inner = self.inner.clone();
         let mut expected: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for (idx, slot_opt) in self.inner.param_slots.iter().enumerate() {
-            let Some(name) = slot_opt else {
-                continue;
-            };
-            expected.insert(name.as_str());
+        for (idx, name) in self
+            .inner
+            .param_slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.as_deref().map(|n| (i, n)))
+        {
+            expected.insert(name);
             let py_val = bound.get_item(name)?.ok_or_else(|| {
                 PyValueError::new_err(format!(
                     "missing bind parameter {name:?} for prepared query"

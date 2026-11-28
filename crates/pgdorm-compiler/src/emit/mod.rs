@@ -245,61 +245,40 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     w.finish()
 }
 
-pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
-    w.push_str("INSERT INTO ");
-    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    w.push_str(" (");
-    w.write_idents(&stmt.columns);
-
-    // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
-    // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.
-    let has_array_col = stmt
-        .column_types
-        .iter()
-        .any(|t| matches!(t, PgType::Array(_)));
-    let has_exprless_mixed_default = stmt
-        .column_defaults
-        .iter()
-        .any(|d| matches!(d, Some((_, None))));
-    if has_array_col || has_exprless_mixed_default {
-        let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
-        w.push_str(")\nVALUES\n");
-        for row_idx in 0..row_count {
-            if row_idx > 0 {
-                w.push_str(",\n");
-            }
-            w.push_str("  (");
-            for (col_idx, (ty, arr)) in stmt
-                .column_types
-                .iter()
-                .zip(stmt.column_arrays.iter())
-                .enumerate()
-            {
-                if col_idx > 0 {
-                    w.push_str(", ");
-                }
-                let is_omitted = stmt
-                    .column_defaults
-                    .get(col_idx)
-                    .and_then(|d| d.as_ref())
-                    .is_some_and(|(provided, _)| !provided[row_idx]);
-                if is_omitted {
-                    w.push_str("DEFAULT");
-                } else {
-                    w.push_param(arr[row_idx].clone(), ty.clone());
-                }
-            }
-            w.push_str(")");
+fn write_insert_many_values(w: &mut SqlWriter, stmt: &InsertManyStmt) {
+    let row_count = stmt.column_arrays.first().map_or(0, Vec::len);
+    w.push_str(")\nVALUES\n");
+    for row_idx in 0..row_count {
+        if row_idx > 0 {
+            w.push_str(",\n");
         }
-        w.mark_uncacheable();
-        if let Some(oc) = &stmt.on_conflict {
-            write_on_conflict(&mut w, oc);
+        w.push_str("  (");
+        for (col_idx, (ty, arr)) in stmt
+            .column_types
+            .iter()
+            .zip(stmt.column_arrays.iter())
+            .enumerate()
+        {
+            if col_idx > 0 {
+                w.push_str(", ");
+            }
+            let is_omitted = stmt
+                .column_defaults
+                .get(col_idx)
+                .and_then(|d| d.as_ref())
+                .is_some_and(|(provided, _)| !provided[row_idx]);
+            if is_omitted {
+                w.push_str("DEFAULT");
+            } else {
+                w.push_param(arr[row_idx].clone(), ty.clone());
+            }
         }
-        w.write_returning(&stmt.returning);
-        return w.finish();
+        w.push_str(")");
     }
+    w.mark_uncacheable();
+}
 
+fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
     w.push_str(")\nSELECT ");
     for i in 0..stmt.columns.len() {
         if i > 0 {
@@ -337,19 +316,40 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         }
     }
     w.push_str(") WITH ORDINALITY AS u(");
-    let mut alias_count = 0usize;
     for i in 0..stmt.columns.len() {
-        if alias_count > 0 {
+        if i > 0 {
             w.push_str(", ");
         }
         w.push_str(&format!("c{i}"));
-        alias_count += 1;
         if let Some(Some((_, Some(_)))) = stmt.column_defaults.get(i) {
             w.push_str(&format!(", p{i}"));
-            alias_count += 1;
         }
     }
     w.push_str(", ord)\nORDER BY u.ord");
+}
+
+pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.push_str("INSERT INTO ");
+    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+    w.push_str(" (");
+    w.write_idents(&stmt.columns);
+
+    // PostgreSQL `unnest()` flattens multidimensional arrays and forbids jagged lengths, and
+    // server-managed defaults without a SQL expression require literal `DEFAULT` in `VALUES`.
+    let needs_values = stmt
+        .column_types
+        .iter()
+        .any(|t| matches!(t, PgType::Array(_)))
+        || stmt
+            .column_defaults
+            .iter()
+            .any(|d| matches!(d, Some((_, None))));
+    if needs_values {
+        write_insert_many_values(&mut w, stmt);
+    } else {
+        write_insert_many_unnest(&mut w, stmt);
+    }
     if let Some(oc) = &stmt.on_conflict {
         write_on_conflict(&mut w, oc);
     }

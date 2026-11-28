@@ -100,6 +100,58 @@ pub fn render_svg_erd(table_specs: Vec<PyTableIrSpec>) -> PyResult<String> {
     Ok(to_svg_erd(&defs))
 }
 
+fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
+    let on_delete = match fk.on_delete.as_deref() {
+        None => None,
+        Some("no_action") => Some(ReferentialAction::NoAction),
+        Some("restrict") => Some(ReferentialAction::Restrict),
+        Some("cascade") => Some(ReferentialAction::Cascade),
+        Some("set_default") => Some(ReferentialAction::SetDefault),
+        Some("set_null") => Some(ReferentialAction::SetNull(fk.on_delete_columns)),
+        Some(other) => {
+            return Err(PyValueError::new_err(format!("unknown on_delete: {other}")));
+        }
+    };
+    Ok(ForeignKeyDef {
+        name: fk.name,
+        columns: fk.columns,
+        ref_schema: fk.ref_schema,
+        ref_table: fk.ref_table,
+        ref_columns: fk.ref_columns,
+        on_delete,
+        auto_index: fk.auto_index,
+    })
+}
+
+fn parse_partition_by(spec: Option<PyPartitionSpec>) -> PyResult<Option<PartitionSpec>> {
+    let Some(p) = spec else {
+        return Ok(None);
+    };
+    let strategy = match p.strategy.as_str() {
+        "range" => PartitionStrategy::Range,
+        "list" => PartitionStrategy::List,
+        "hash" => PartitionStrategy::Hash,
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown partition strategy: {other}"
+            )));
+        }
+    };
+    Ok(Some(PartitionSpec {
+        strategy,
+        columns: p.columns,
+    }))
+}
+
+fn parse_temp_mode(temp_mode: Option<&str>) -> PyResult<Option<TempMode>> {
+    match temp_mode {
+        None => Ok(None),
+        Some("delete_rows") => Ok(Some(TempMode::DeleteRows)),
+        Some("drop") => Ok(Some(TempMode::Drop)),
+        Some(other) => Err(PyValueError::new_err(format!("unknown temp_mode: {other}"))),
+    }
+}
+
 pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
     let columns = spec
         .columns
@@ -119,34 +171,11 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             }),
         })
         .collect();
-
     let foreign_keys = spec
         .foreign_keys
         .into_iter()
-        .map(|fk| {
-            let on_delete = match fk.on_delete.as_deref() {
-                None => None,
-                Some("no_action") => Some(ReferentialAction::NoAction),
-                Some("restrict") => Some(ReferentialAction::Restrict),
-                Some("cascade") => Some(ReferentialAction::Cascade),
-                Some("set_default") => Some(ReferentialAction::SetDefault),
-                Some("set_null") => Some(ReferentialAction::SetNull(fk.on_delete_columns)),
-                Some(other) => {
-                    return Err(PyValueError::new_err(format!("unknown on_delete: {other}")));
-                }
-            };
-            Ok(ForeignKeyDef {
-                name: fk.name,
-                columns: fk.columns,
-                ref_schema: fk.ref_schema,
-                ref_table: fk.ref_table,
-                ref_columns: fk.ref_columns,
-                on_delete,
-                auto_index: fk.auto_index,
-            })
-        })
+        .map(parse_foreign_key)
         .collect::<PyResult<_>>()?;
-
     let unique_constraints = spec
         .unique_constraints
         .into_iter()
@@ -155,7 +184,6 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             columns: uq.columns,
         })
         .collect();
-
     let indexes = spec
         .indexes
         .into_iter()
@@ -166,7 +194,6 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             where_sql: idx.where_sql,
         })
         .collect();
-
     let temporal_constraints = spec
         .temporal_constraints
         .into_iter()
@@ -177,7 +204,6 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             is_primary_key: tc.is_primary_key,
         })
         .collect();
-
     let checks = spec
         .checks
         .into_iter()
@@ -186,35 +212,6 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
             expr_sql: chk.expr_sql,
         })
         .collect();
-
-    let partition_by = match spec.partition_by {
-        None => None,
-        Some(p) => {
-            let strategy = match p.strategy.as_str() {
-                "range" => PartitionStrategy::Range,
-                "list" => PartitionStrategy::List,
-                "hash" => PartitionStrategy::Hash,
-                other => {
-                    return Err(PyValueError::new_err(format!(
-                        "unknown partition strategy: {other}"
-                    )));
-                }
-            };
-            Some(PartitionSpec {
-                strategy,
-                columns: p.columns,
-            })
-        }
-    };
-
-    let temp_mode = match spec.temp_mode.as_deref() {
-        None => None,
-        Some("delete_rows") => Some(TempMode::DeleteRows),
-        Some("drop") => Some(TempMode::Drop),
-        Some(other) => {
-            return Err(PyValueError::new_err(format!("unknown temp_mode: {other}")));
-        }
-    };
 
     Ok(TableDef {
         schema: spec.schema,
@@ -226,8 +223,8 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         indexes,
         temporal_constraints,
         checks,
-        partition_by,
-        temp_mode,
+        partition_by: parse_partition_by(spec.partition_by)?,
+        temp_mode: parse_temp_mode(spec.temp_mode.as_deref())?,
     })
 }
 

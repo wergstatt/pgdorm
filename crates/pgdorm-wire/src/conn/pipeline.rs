@@ -31,6 +31,12 @@ pub(crate) struct PreparedBind {
     pub(crate) result_formats: Vec<i16>,
 }
 
+struct PipelineResponses {
+    results: Vec<QueryResult>,
+    newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)>,
+    pg_err: Option<WireError>,
+}
+
 /// Overlay `Bind`'s requested result formats onto `ColumnMeta` (`Describe` always reports `0`).
 pub(crate) fn overlay_result_formats(cols: &mut [ColumnMeta], result_formats: &[i16]) {
     for (i, col) in cols.iter_mut().enumerate() {
@@ -54,6 +60,31 @@ impl PgConn {
         Ok(())
     }
 
+    fn should_cache_shape(
+        &mut self,
+        query: &CompiledQuery,
+        cache_key: &(u64, Vec<u32>),
+        force_unnamed: bool,
+    ) -> bool {
+        let base_cacheable = !force_unnamed
+            && self.prepared_statements
+            && query.is_safe_to_cache_prepared
+            && query.shape_hash != 0
+            && !self.unnamed_pinned.contains(cache_key);
+        if !base_cacheable {
+            return false;
+        }
+        if self.prepare_threshold <= 1 || self.stmt_cache.contains(cache_key) {
+            return true;
+        }
+        if self.shape_counts.len() >= 4096 && !self.shape_counts.contains_key(cache_key) {
+            self.shape_counts.clear();
+        }
+        let count = self.shape_counts.entry(cache_key.clone()).or_insert(0);
+        *count = count.saturating_add(1);
+        *count >= self.prepare_threshold
+    }
+
     /// Encode `Parse` (if cold) + `Bind` + optional `Describe(P)` + `Execute("", 0)` + `Close(P)`
     /// into `stmt_buf`, queuing any LRU eviction `Close(S)` onto `self.write_buf` first.
     pub(crate) fn prepare_and_bind(
@@ -65,39 +96,18 @@ impl PgConn {
     ) -> Result<PreparedBind, WireError> {
         let param_oids: Vec<u32> = query.param_types.iter().map(|t| t.pg_oid()).collect();
         let cache_key = (query.shape_hash, param_oids.clone());
-
-        let base_cacheable = !force_unnamed
-            && self.prepared_statements
-            && query.is_safe_to_cache_prepared
-            && query.shape_hash != 0
-            && !self.unnamed_pinned.contains(&cache_key);
-        let meets_threshold = if !base_cacheable {
-            false
-        } else if self.prepare_threshold <= 1 || self.stmt_cache.contains(&cache_key) {
-            true
-        } else {
-            if self.shape_counts.len() >= 4096 && !self.shape_counts.contains_key(&cache_key) {
-                self.shape_counts.clear();
-            }
-            let count = self.shape_counts.entry(cache_key.clone()).or_insert(0);
-            *count = count.saturating_add(1);
-            *count >= self.prepare_threshold
-        };
-        let cacheable = base_cacheable && meets_threshold;
-        let cached = if cacheable {
-            self.stmt_cache.get(&cache_key).cloned()
-        } else {
-            None
-        };
-        let in_batch = if cached.is_none() && cacheable {
-            batch_parsed
-                .iter()
-                .find(|(k, _)| k == &cache_key)
-                .map(|(_, name)| name.clone())
-        } else {
-            None
-        };
-
+        let cacheable = self.should_cache_shape(query, &cache_key, force_unnamed);
+        let cached = cacheable
+            .then(|| self.stmt_cache.get(&cache_key).cloned())
+            .flatten();
+        let in_batch = (cached.is_none() && cacheable)
+            .then(|| {
+                batch_parsed
+                    .iter()
+                    .find(|(k, _)| k == &cache_key)
+                    .map(|(_, n)| n.clone())
+            })
+            .flatten();
         let (stmt_name, need_parse, cached_columns) = if let Some(entry) = cached {
             (entry.name, false, Some(entry.columns))
         } else if let Some(name) = in_batch {
@@ -115,29 +125,22 @@ impl PgConn {
         } else {
             (String::new(), true, None)
         };
-
         if need_parse {
             frontend::parse(&stmt_name, &query.sql, param_oids.iter().copied(), stmt_buf)?;
             frontend::describe(b'S', &stmt_name, stmt_buf)?;
         }
-
-        let param_formats = query.param_types.iter().map(|ty| {
-            if matches!(ty, pgdorm_ir::PgType::Custom(_)) {
-                0i16
-            } else {
-                1i16
-            }
-        });
+        let param_formats = query
+            .param_types
+            .iter()
+            .map(|ty| i16::from(!matches!(ty, pgdorm_ir::PgType::Custom(_))));
         let result_formats: Vec<i16> = if !query.result_formats.is_empty() {
             query.result_formats.clone()
+        } else if let Some(cols) = cached_columns.as_deref().filter(|c| !c.is_empty()) {
+            cols.iter()
+                .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
+                .collect()
         } else {
-            match &cached_columns {
-                Some(cols) if !cols.is_empty() => cols
-                    .iter()
-                    .map(|c| i16::from(is_binary_supported_oid(c.pg_oid)))
-                    .collect(),
-                _ => vec![1i16],
-            }
+            vec![1i16]
         };
         let cached_columns = cached_columns.map(|cols| {
             let mut updated: Vec<ColumnMeta> = cols.as_ref().clone();
@@ -160,20 +163,12 @@ impl PgConn {
             frontend::BindError::Conversion(err) => WireError::Codec(err.to_string()),
             frontend::BindError::Serialization(io) => WireError::Io(io),
         })?;
-
-        // Under transaction pooling (PgBouncer), a cache hit can land on a different PG
-        // backend that freshly prepared the statement after an ALTER COLUMN TYPE (no 0A000).
-        // Sending Describe(Portal) in the same pipeline costs 0 RTTs and keeps RowDescription
-        // OIDs exact for binary decoding.
+        // Transaction pooling (PgBouncer) can switch backends after ALTER COLUMN TYPE without 0A000.
         if !need_parse && self.pool_mode == PoolMode::Transaction {
             frontend::describe(b'P', "", stmt_buf)?;
         }
-
-        // Always `max_rows = 0` so PG never disables parallel query workers!
         frontend::execute("", 0, stmt_buf)?;
-        // Eagerly release portal memory
         frontend::close(b'P', "", stmt_buf)?;
-
         Ok(PreparedBind {
             sql: query.sql.clone(),
             op_tag: query.op_tag.clone(),
@@ -260,36 +255,10 @@ impl PgConn {
         }
     }
 
-    async fn exec_pipeline_once(
+    async fn read_pipeline_responses(
         &mut self,
-        queries: &[CompiledQuery],
-        hooks: &FlushHooks,
-        force_unnamed: bool,
-    ) -> Result<Vec<QueryResult>, WireError> {
-        self.write_buf.clear();
-        let mut pending: Vec<PreparedBind> = Vec::with_capacity(queries.len());
-        // Track statements newly parsed earlier inside this same pipeline batch so duplicate
-        // shapes in one pipeline reuse the same statement name cleanly without re-parsing!
-        let mut batch_parsed: Vec<((u64, Vec<u32>), String)> = Vec::new();
-        // Queue all LRU eviction Close(S) messages at the front of the pipeline so a mid-pipeline
-        // error in user statements can never cause PostgreSQL to skip statement deallocation.
-        let mut stmt_buf = BytesMut::with_capacity(2048);
-
-        for query in queries {
-            let prep =
-                self.prepare_and_bind(query, force_unnamed, &mut batch_parsed, &mut stmt_buf)?;
-            pending.push(prep);
-        }
-
-        self.write_buf.extend_from_slice(&stmt_buf);
-        // Single Sync for the ENTIRE pipeline batch => 1 network round-trip!
-        frontend::sync(&mut self.write_buf);
-
-        let bytes_sent = self.write_buf.len();
-        let recv_before = self.bytes_read_counter;
-        let started = Instant::now();
-        self.flush_write().await?;
-
+        pending: &[PreparedBind],
+    ) -> Result<PipelineResponses, WireError> {
         let mut results: Vec<QueryResult> = Vec::with_capacity(pending.len());
         let mut idx = 0usize;
         let mut cur_cols: Arc<Vec<ColumnMeta>> = pending[0]
@@ -298,8 +267,6 @@ impl PgConn {
             .unwrap_or_else(|| Arc::new(Vec::new()));
         let mut cur_rows: Vec<PgRow> = Vec::new();
         let mut pg_err: Option<WireError> = None;
-
-        // Track newly described column metadata within this pipeline so duplicate shapes share it
         let mut newly_described: Vec<(String, Arc<Vec<ColumnMeta>>)> = Vec::new();
 
         loop {
@@ -374,9 +341,44 @@ impl PgConn {
                 _ => {}
             }
         }
+        Ok(PipelineResponses {
+            results,
+            newly_described,
+            pg_err,
+        })
+    }
 
-        // Commit statements that actually completed Parse+Describe on the backend before any error
-        // (prepared statements survive transaction rollback, so skipping them would leak past cap).
+    async fn exec_pipeline_once(
+        &mut self,
+        queries: &[CompiledQuery],
+        hooks: &FlushHooks,
+        force_unnamed: bool,
+    ) -> Result<Vec<QueryResult>, WireError> {
+        self.write_buf.clear();
+        let mut pending: Vec<PreparedBind> = Vec::with_capacity(queries.len());
+        let mut batch_parsed: Vec<((u64, Vec<u32>), String)> = Vec::new();
+        // Queue all LRU eviction Close(S) messages at the front of the pipeline so a mid-pipeline
+        // error in user statements can never cause PostgreSQL to skip statement deallocation.
+        let mut stmt_buf = BytesMut::with_capacity(2048);
+        for query in queries {
+            let prep =
+                self.prepare_and_bind(query, force_unnamed, &mut batch_parsed, &mut stmt_buf)?;
+            pending.push(prep);
+        }
+
+        self.write_buf.extend_from_slice(&stmt_buf);
+        frontend::sync(&mut self.write_buf);
+
+        let bytes_sent = self.write_buf.len();
+        let recv_before = self.bytes_read_counter;
+        let started = Instant::now();
+        self.flush_write().await?;
+
+        let PipelineResponses {
+            results,
+            newly_described,
+            pg_err,
+        } = self.read_pipeline_responses(&pending).await?;
         for p in &pending {
             if p.need_parse && p.cacheable {
                 if let Some((_, cols)) = newly_described.iter().find(|(n, _)| n == &p.stmt_name) {
@@ -390,37 +392,32 @@ impl PgConn {
                 }
             }
         }
-
         let wall_us = started.elapsed().as_micros() as u64;
         let bytes_recv = self.bytes_read_counter.saturating_sub(recv_before);
         self.queries_executed = self.queries_executed.saturating_add(pending.len() as u64);
-
         let stmt_count = pending.len() as u64;
         let hits = pending.iter().filter(|p| !p.need_parse).count() as u64;
 
-        // Cold unknown-OID text-format fallback (E1): if a cold single-statement read returned
-        // an unknown/extension OID in binary format, re-execute once now that `stmt_cache` has
-        // `RowDescription` so `Bind` requests text format (`format = 0`) for those columns.
+        // Cold unknown-OID text-format fallback (E1): re-execute once with `format = 0` for unknown OIDs.
         if pg_err.is_none()
             && queries.len() == 1
             && results.len() == 1
             && pending[0].need_parse
             && pending[0].cacheable
-        {
-            let trimmed = pending[0].sql.trim_start();
-            let is_read = trimmed.starts_with("SELECT") || trimmed.starts_with("WITH");
-            let has_unknown_binary = results[0]
-                .columns
-                .iter()
-                .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid));
-            if is_read && has_unknown_binary {
-                if let Some(counters) = &hooks.counters {
-                    counters.record_flush(stmt_count, hits, stmt_count.saturating_sub(hits), false);
-                }
-                return Box::pin(self.exec_pipeline_once(queries, hooks, false)).await;
+            && {
+                let s = pending[0].sql.trim_start();
+                (s.starts_with("SELECT") || s.starts_with("WITH"))
+                    && results[0]
+                        .columns
+                        .iter()
+                        .any(|c| c.format == 1 && !is_binary_supported_oid(c.pg_oid))
             }
+        {
+            if let Some(counters) = &hooks.counters {
+                counters.record_flush(stmt_count, hits, stmt_count.saturating_sub(hits), false);
+            }
+            return Box::pin(self.exec_pipeline_once(queries, hooks, false)).await;
         }
-
         hooks.emit_result(
             FlushSummary {
                 stmt_count,
@@ -448,7 +445,6 @@ impl PgConn {
                     .collect()
             },
         );
-
         match pg_err {
             Some(err) => Err(err),
             None => Ok(results),

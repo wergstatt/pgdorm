@@ -51,129 +51,140 @@ pub fn arrow_cell_to_value(
                 .map_err(|_| WireError::Codec(format!("INT4 overflow: {v}")))
         }
         PgType::Int8 => Ok(Value::Int8(extract_i64(array, row_idx)?)),
-        PgType::Float4 => {
-            if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
-                Ok(Value::Float4(a.value(row_idx)))
-            } else if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
-                Ok(Value::Float4(a.value(row_idx) as f32))
-            } else {
-                Err(arrow_type_err("Float32", array))
-            }
-        }
-        PgType::Float8 => {
-            if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
-                Ok(Value::Float8(a.value(row_idx)))
-            } else if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
-                Ok(Value::Float8(f64::from(a.value(row_idx))))
-            } else if let Ok(i) = extract_i64(array, row_idx) {
-                Ok(Value::Float8(i as f64))
-            } else {
-                Err(arrow_type_err("Float64", array))
-            }
-        }
+        PgType::Float4 => extract_f32_value(array, row_idx),
+        PgType::Float8 => extract_f64_value(array, row_idx),
         PgType::Text | PgType::Varchar(_) | PgType::Custom(_) => {
             Ok(Value::Text(extract_str(array, row_idx)?))
         }
         PgType::Json => Ok(Value::Json(extract_str(array, row_idx)?)),
         PgType::Jsonb => Ok(Value::Jsonb(extract_str(array, row_idx)?)),
         PgType::Bytea => Ok(Value::Bytea(extract_bytes(array, row_idx)?)),
-        PgType::Uuid => {
-            if let Some(a) = array.as_any().downcast_ref::<FixedSizeBinaryArray>() {
-                let raw: [u8; 16] = a.value(row_idx).try_into().map_err(|_| {
-                    WireError::Codec("UUID FixedSizeBinary must be 16 bytes".into())
-                })?;
-                Ok(Value::Uuid(Uuid::from_bytes(raw)))
-            } else {
-                let s = extract_str(array, row_idx)?;
-                let u = Uuid::parse_str(&s)
-                    .map_err(|e| WireError::Codec(format!("invalid UUID '{s}': {e}")))?;
-                Ok(Value::Uuid(u))
-            }
-        }
-        PgType::Date => {
-            if let Some(a) = array.as_any().downcast_ref::<Date32Array>() {
-                Ok(Value::DateDays(a.value(row_idx) - PG_EPOCH_UNIX_DAYS))
-            } else if let Some(a) = array.as_any().downcast_ref::<Date64Array>() {
-                let days = (a.value(row_idx) / 86_400_000) as i32;
-                Ok(Value::DateDays(days - PG_EPOCH_UNIX_DAYS))
-            } else {
-                Err(arrow_type_err("Date32/Date64", array))
-            }
-        }
-        PgType::Time => {
-            let micros = if let Some(a) = array.as_any().downcast_ref::<Time64MicrosecondArray>() {
-                a.value(row_idx)
-            } else if let Some(a) = array.as_any().downcast_ref::<Time64NanosecondArray>() {
-                a.value(row_idx) / 1_000
-            } else if let Some(a) = array.as_any().downcast_ref::<Time32MillisecondArray>() {
-                i64::from(a.value(row_idx)) * 1_000
-            } else if let Some(a) = array.as_any().downcast_ref::<Time32SecondArray>() {
-                i64::from(a.value(row_idx)) * 1_000_000
-            } else {
-                return Err(arrow_type_err("Time32/Time64", array));
-            };
-            Ok(Value::TimeMicros(micros))
-        }
-        PgType::Timestamp => {
-            let unix_us = extract_timestamp_us(array, row_idx)?;
-            Ok(Value::TimestampMicros(
-                unix_us.saturating_sub(PG_EPOCH_UNIX_US),
-            ))
-        }
-        PgType::Timestamptz => {
-            let unix_us = extract_timestamp_us(array, row_idx)?;
-            Ok(Value::TimestamptzMicros(
-                unix_us.saturating_sub(PG_EPOCH_UNIX_US),
-            ))
-        }
-        PgType::Inet => {
-            let raw = extract_str(array, row_idx)?;
-            parse_inet_value(&raw)
-        }
-        PgType::Numeric { .. } => {
-            if let Some(a) = array.as_any().downcast_ref::<Decimal128Array>() {
-                let DataType::Decimal128(_, scale) = a.data_type() else {
-                    unreachable!();
-                };
-                if *scale < 0 {
-                    return Err(WireError::Codec(
-                        "negative Decimal128 scale unsupported".into(),
-                    ));
-                }
-                let n = PgNumeric::from_i128_with_scale(a.value(row_idx), *scale as u32);
-                Ok(Value::Numeric(n))
-            } else if let Ok(s) = extract_str(array, row_idx) {
-                let n: PgNumeric = s
-                    .parse()
-                    .map_err(|e| WireError::Codec(format!("invalid Decimal '{s}': {e}")))?;
-                Ok(Value::Numeric(n))
-            } else if let Ok(i) = extract_i64(array, row_idx) {
-                Ok(Value::Numeric(PgNumeric::from_i64(i)))
-            } else {
-                Err(arrow_type_err("Decimal128/String", array))
-            }
-        }
-        PgType::Array(inner) => {
-            let child_array: ArrayRef = if let Some(a) = array.as_any().downcast_ref::<ListArray>()
-            {
-                a.value(row_idx)
-            } else if let Some(a) = array.as_any().downcast_ref::<LargeListArray>() {
-                a.value(row_idx)
-            } else {
-                return Err(arrow_type_err("List", array));
-            };
-            let mut items = Vec::with_capacity(child_array.len());
-            for i in 0..child_array.len() {
-                items.push(arrow_cell_to_value(child_array.as_ref(), i, inner)?);
-            }
-            Ok(Value::Array((**inner).clone(), items))
-        }
+        PgType::Uuid => extract_uuid_value(array, row_idx),
+        PgType::Date => extract_date_value(array, row_idx),
+        PgType::Time => extract_time_value(array, row_idx),
+        PgType::Timestamp => Ok(Value::TimestampMicros(
+            extract_timestamp_us(array, row_idx)?.saturating_sub(PG_EPOCH_UNIX_US),
+        )),
+        PgType::Timestamptz => Ok(Value::TimestamptzMicros(
+            extract_timestamp_us(array, row_idx)?.saturating_sub(PG_EPOCH_UNIX_US),
+        )),
+        PgType::Inet => parse_inet_value(&extract_str(array, row_idx)?),
+        PgType::Numeric { .. } => extract_numeric_value(array, row_idx),
+        PgType::Array(inner) => extract_array_value(array, row_idx, inner),
         PgType::Range(_) | PgType::Interval | PgType::Xid | PgType::Record => {
             Err(WireError::Codec(format!(
                 "{pg_type:?} columns are not supported in COPY BINARY from Arrow"
             )))
         }
     }
+}
+
+fn extract_f32_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
+    if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
+        Ok(Value::Float4(a.value(row_idx)))
+    } else if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
+        Ok(Value::Float4(a.value(row_idx) as f32))
+    } else {
+        Err(arrow_type_err("Float32", array))
+    }
+}
+
+fn extract_f64_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
+    if let Some(a) = array.as_any().downcast_ref::<Float64Array>() {
+        Ok(Value::Float8(a.value(row_idx)))
+    } else if let Some(a) = array.as_any().downcast_ref::<Float32Array>() {
+        Ok(Value::Float8(f64::from(a.value(row_idx))))
+    } else if let Ok(i) = extract_i64(array, row_idx) {
+        Ok(Value::Float8(i as f64))
+    } else {
+        Err(arrow_type_err("Float64", array))
+    }
+}
+
+fn extract_uuid_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
+    if let Some(a) = array.as_any().downcast_ref::<FixedSizeBinaryArray>() {
+        let raw: [u8; 16] = a
+            .value(row_idx)
+            .try_into()
+            .map_err(|_| WireError::Codec("UUID FixedSizeBinary must be 16 bytes".into()))?;
+        Ok(Value::Uuid(Uuid::from_bytes(raw)))
+    } else {
+        let s = extract_str(array, row_idx)?;
+        let u = Uuid::parse_str(&s)
+            .map_err(|e| WireError::Codec(format!("invalid UUID '{s}': {e}")))?;
+        Ok(Value::Uuid(u))
+    }
+}
+
+fn extract_date_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
+    if let Some(a) = array.as_any().downcast_ref::<Date32Array>() {
+        Ok(Value::DateDays(a.value(row_idx) - PG_EPOCH_UNIX_DAYS))
+    } else if let Some(a) = array.as_any().downcast_ref::<Date64Array>() {
+        let days = (a.value(row_idx) / 86_400_000) as i32;
+        Ok(Value::DateDays(days - PG_EPOCH_UNIX_DAYS))
+    } else {
+        Err(arrow_type_err("Date32/Date64", array))
+    }
+}
+
+fn extract_time_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
+    let micros = if let Some(a) = array.as_any().downcast_ref::<Time64MicrosecondArray>() {
+        a.value(row_idx)
+    } else if let Some(a) = array.as_any().downcast_ref::<Time64NanosecondArray>() {
+        a.value(row_idx) / 1_000
+    } else if let Some(a) = array.as_any().downcast_ref::<Time32MillisecondArray>() {
+        i64::from(a.value(row_idx)) * 1_000
+    } else if let Some(a) = array.as_any().downcast_ref::<Time32SecondArray>() {
+        i64::from(a.value(row_idx)) * 1_000_000
+    } else {
+        return Err(arrow_type_err("Time32/Time64", array));
+    };
+    Ok(Value::TimeMicros(micros))
+}
+
+fn extract_numeric_value(array: &dyn Array, row_idx: usize) -> Result<Value, WireError> {
+    if let Some(a) = array.as_any().downcast_ref::<Decimal128Array>() {
+        let DataType::Decimal128(_, scale) = a.data_type() else {
+            unreachable!();
+        };
+        if *scale < 0 {
+            return Err(WireError::Codec(
+                "negative Decimal128 scale unsupported".into(),
+            ));
+        }
+        Ok(Value::Numeric(PgNumeric::from_i128_with_scale(
+            a.value(row_idx),
+            *scale as u32,
+        )))
+    } else if let Ok(s) = extract_str(array, row_idx) {
+        let n: PgNumeric = s
+            .parse()
+            .map_err(|e| WireError::Codec(format!("invalid Decimal '{s}': {e}")))?;
+        Ok(Value::Numeric(n))
+    } else if let Ok(i) = extract_i64(array, row_idx) {
+        Ok(Value::Numeric(PgNumeric::from_i64(i)))
+    } else {
+        Err(arrow_type_err("Decimal128/String", array))
+    }
+}
+
+fn extract_array_value(
+    array: &dyn Array,
+    row_idx: usize,
+    inner: &PgType,
+) -> Result<Value, WireError> {
+    let child_array: ArrayRef = if let Some(a) = array.as_any().downcast_ref::<ListArray>() {
+        a.value(row_idx)
+    } else if let Some(a) = array.as_any().downcast_ref::<LargeListArray>() {
+        a.value(row_idx)
+    } else {
+        return Err(arrow_type_err("List", array));
+    };
+    let mut items = Vec::with_capacity(child_array.len());
+    for i in 0..child_array.len() {
+        items.push(arrow_cell_to_value(child_array.as_ref(), i, inner)?);
+    }
+    Ok(Value::Array(inner.clone(), items))
 }
 
 fn extract_timestamp_us(array: &dyn Array, row_idx: usize) -> Result<i64, WireError> {
@@ -198,34 +209,17 @@ fn parse_inet_value(raw: &str) -> Result<Value, WireError> {
     let ip: IpAddr = ip_part
         .parse()
         .map_err(|e| WireError::Codec(format!("invalid INET '{raw}': {e}")))?;
-    match ip {
-        IpAddr::V4(v4) => {
-            let bits = match prefix_opt {
-                Some(p) => p
-                    .parse::<u8>()
-                    .map_err(|e| WireError::Codec(format!("invalid INET prefix '{raw}': {e}")))?,
-                None => 32,
-            };
-            Ok(Value::Inet {
-                family: 2,
-                bits,
-                addr: v4.octets().to_vec(),
-            })
-        }
-        IpAddr::V6(v6) => {
-            let bits = match prefix_opt {
-                Some(p) => p
-                    .parse::<u8>()
-                    .map_err(|e| WireError::Codec(format!("invalid INET prefix '{raw}': {e}")))?,
-                None => 128,
-            };
-            Ok(Value::Inet {
-                family: 3,
-                bits,
-                addr: v6.octets().to_vec(),
-            })
-        }
-    }
+    let (family, default_bits, addr) = match ip {
+        IpAddr::V4(v4) => (2u8, 32u8, v4.octets().to_vec()),
+        IpAddr::V6(v6) => (3u8, 128u8, v6.octets().to_vec()),
+    };
+    let bits = match prefix_opt {
+        Some(p) => p
+            .parse::<u8>()
+            .map_err(|e| WireError::Codec(format!("invalid INET prefix '{raw}': {e}")))?,
+        None => default_bits,
+    };
+    Ok(Value::Inet { family, bits, addr })
 }
 
 fn extract_i64(array: &dyn Array, row_idx: usize) -> Result<i64, WireError> {

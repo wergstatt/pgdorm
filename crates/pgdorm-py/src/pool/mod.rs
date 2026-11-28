@@ -5,8 +5,12 @@ mod tx;
 use exec::ExecTarget;
 pub use tx::{PyRowStream, PyTx};
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
+
+type PyAnyFut = Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send>>;
 
 use pgdorm_wire::{
     AfterConnectHook, FlushHooks, IsolationLevel, PasswordProvider, PgConfig, PgConn, PgPool,
@@ -110,6 +114,87 @@ impl PyPool {
     }
 }
 
+fn parse_password_option(
+    py: Python<'_>,
+    password: Option<Py<PyAny>>,
+) -> PyResult<(Option<String>, Option<PasswordProvider>)> {
+    let Some(pw_obj) = password else {
+        return Ok((None, None));
+    };
+    let bound = pw_obj.bind(py);
+    if bound.is_instance_of::<PyString>() {
+        return Ok((Some(bound.extract::<String>()?), None));
+    }
+    if !bound.is_callable() {
+        return Err(PyTypeError::new_err(
+            "password must be a str, a callable returning str or Awaitable[str], or None",
+        ));
+    }
+    let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
+    let provider: PasswordProvider = Arc::new(move || {
+        let cb = Python::attach(|py| pw_obj.clone_ref(py));
+        let locals = locals.clone();
+        Box::pin(async move {
+            let step: Result<String, PyAnyFut> = Python::attach(|py| {
+                let res = cb.bind(py).call0()?;
+                if res.is_instance_of::<PyString>() {
+                    return Ok(Ok(res.extract::<String>()?));
+                }
+                let fut = pyo3_async_runtimes::into_future_with_locals(&locals, res)?;
+                Ok(Err(Box::pin(fut) as PyAnyFut))
+            })
+            .map_err(|e: PyErr| WireError::Protocol(format!("password provider failed: {e}")))?;
+            match step {
+                Ok(s) => Ok(s),
+                Err(fut) => {
+                    let awaited = fut.await.map_err(|e| {
+                        WireError::Protocol(format!("password provider failed: {e}"))
+                    })?;
+                    Python::attach(|py| awaited.extract::<String>(py)).map_err(|e| {
+                        WireError::Protocol(format!("password provider must return str: {e}"))
+                    })
+                }
+            }
+        })
+    });
+    Ok((None, Some(provider)))
+}
+
+fn wrap_after_connect(
+    py: Python<'_>,
+    after_connect: Option<Py<PyAny>>,
+) -> PyResult<Option<AfterConnectHook>> {
+    let Some(cb) = after_connect else {
+        return Ok(None);
+    };
+    let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
+    Ok(Some(Arc::new(move |conn: PgConn| {
+        let cb = Python::attach(|py| cb.clone_ref(py));
+        let locals = locals.clone();
+        Box::pin(async move {
+            let slot = Arc::new(AsyncMutex::new(Some(conn)));
+            let fut = Python::attach(|py| -> PyResult<_> {
+                let py_sess = Py::new(
+                    py,
+                    PySession {
+                        conn: Arc::clone(&slot),
+                    },
+                )?;
+                let coro = cb.bind(py).call1((py_sess,))?;
+                pyo3_async_runtimes::into_future_with_locals(&locals, coro)
+            })
+            .map_err(|e| WireError::Protocol(format!("after_connect failed: {e}")))?;
+            fut.await
+                .map_err(|e| WireError::Protocol(format!("after_connect failed: {e}")))?;
+            let conn =
+                slot.lock().await.take().ok_or_else(|| {
+                    WireError::Protocol("after_connect dropped connection".into())
+                })?;
+            Ok(conn)
+        })
+    })))
+}
+
 #[pymethods]
 impl PyPool {
     #[staticmethod]
@@ -121,100 +206,15 @@ impl PyPool {
             other => {
                 return Err(PyValueError::new_err(format!(
                     "unknown pool_mode {other:?}: expected 'direct' or 'transaction'"
-                )));
+                )))
             }
         };
         let timeout_dur = parse_opt_duration("acquire_timeout", opts.acquire_timeout)?;
         let max_lt_dur = parse_opt_duration("max_lifetime", opts.max_lifetime)?;
         let idle_dur = parse_opt_duration("idle_timeout", opts.idle_timeout)?;
+        let (password_override, password_provider) = parse_password_option(py, opts.password)?;
+        let hook = wrap_after_connect(py, opts.after_connect)?;
 
-        let mut password_override: Option<String> = None;
-        let mut password_provider: Option<PasswordProvider> = None;
-        if let Some(pw_obj) = opts.password {
-            let bound = pw_obj.bind(py);
-            if bound.is_instance_of::<PyString>() {
-                password_override = Some(bound.extract::<String>()?);
-            } else if bound.is_callable() {
-                let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
-                password_provider = Some(Arc::new(move || {
-                    let cb = Python::attach(|py| pw_obj.clone_ref(py));
-                    let locals = locals.clone();
-                    Box::pin(async move {
-                        enum PwStep {
-                            Ready(String),
-                            Await(
-                                std::pin::Pin<
-                                    Box<
-                                        dyn std::future::Future<Output = PyResult<Py<PyAny>>>
-                                            + Send,
-                                    >,
-                                >,
-                            ),
-                        }
-                        let step = Python::attach(|py| -> PyResult<PwStep> {
-                            let res = cb.bind(py).call0()?;
-                            if res.is_instance_of::<PyString>() {
-                                return Ok(PwStep::Ready(res.extract::<String>()?));
-                            }
-                            let fut = pyo3_async_runtimes::into_future_with_locals(&locals, res)?;
-                            Ok(PwStep::Await(Box::pin(fut)))
-                        })
-                        .map_err(|e| {
-                            WireError::Protocol(format!("password provider failed: {e}"))
-                        })?;
-                        match step {
-                            PwStep::Ready(s) => Ok(s),
-                            PwStep::Await(fut) => {
-                                let awaited = fut.await.map_err(|e| {
-                                    WireError::Protocol(format!("password provider failed: {e}"))
-                                })?;
-                                Python::attach(|py| awaited.extract::<String>(py)).map_err(|e| {
-                                    WireError::Protocol(format!(
-                                        "password provider must return str: {e}"
-                                    ))
-                                })
-                            }
-                        }
-                    })
-                }));
-            } else {
-                return Err(PyTypeError::new_err(
-                    "password must be a str, a callable returning str or Awaitable[str], or None",
-                ));
-            }
-        }
-
-        let hook: Option<AfterConnectHook> = match opts.after_connect {
-            None => None,
-            Some(cb) => {
-                let locals = pyo3_async_runtimes::tokio::get_current_locals(py)?;
-                Some(Arc::new(move |conn: PgConn| {
-                    let cb = Python::attach(|py| cb.clone_ref(py));
-                    let locals = locals.clone();
-                    Box::pin(async move {
-                        let slot = Arc::new(AsyncMutex::new(Some(conn)));
-                        let fut = Python::attach(|py| -> PyResult<_> {
-                            let py_sess = Py::new(
-                                py,
-                                PySession {
-                                    conn: Arc::clone(&slot),
-                                },
-                            )?;
-                            let coro = cb.bind(py).call1((py_sess,))?;
-                            pyo3_async_runtimes::into_future_with_locals(&locals, coro)
-                        })
-                        .map_err(|e| WireError::Protocol(format!("after_connect failed: {e}")))?;
-                        fut.await.map_err(|e| {
-                            WireError::Protocol(format!("after_connect failed: {e}"))
-                        })?;
-                        let conn = slot.lock().await.take().ok_or_else(|| {
-                            WireError::Protocol("after_connect dropped connection".into())
-                        })?;
-                        Ok(conn)
-                    })
-                }))
-            }
-        };
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let mut cfg = PgConfig::from_dsn(&dsn, opts.search_path)
                 .map_err(wire_err_to_py)?

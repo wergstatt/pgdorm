@@ -125,6 +125,59 @@ pub fn rows_to_record_batch(
         .map_err(|e| WireError::Codec(format!("failed to build Arrow RecordBatch: {e}")))
 }
 
+macro_rules! build_scalar_col {
+    ($rows:expr, $col_idx:expr, $builder:expr, $label:expr, $( $pat:pat => $val:expr ),+ $(,)?) => {{
+        let mut b = $builder;
+        for r in $rows {
+            match &r[$col_idx] {
+                Value::Null => b.append_null(),
+                $( $pat => b.append_value($val), )+
+                other => return Err(unexpected_val($label, other)),
+            }
+        }
+        Ok(Arc::new(b.finish()))
+    }};
+}
+
+fn build_text_col(rows: &[Vec<Value>], col_idx: usize) -> ArrayRef {
+    let mut b = StringViewBuilder::with_capacity(rows.len());
+    for r in rows {
+        match &r[col_idx] {
+            Value::Null => b.append_null(),
+            Value::Text(s) | Value::Json(s) | Value::Jsonb(s) => b.append_value(s),
+            Value::Uuid(u) => b.append_value(u.to_string()),
+            other => b.append_value(format!("{other:?}")),
+        }
+    }
+    Arc::new(b.finish())
+}
+
+fn build_numeric_col(
+    scale: Option<u16>,
+    numeric_scale: u8,
+    rows: &[Vec<Value>],
+    col_idx: usize,
+) -> Result<ArrayRef, WireError> {
+    let eff_scale = scale
+        .map(|v| v.min(28) as u32)
+        .unwrap_or(numeric_scale as u32);
+    let mut b = Decimal128Builder::with_capacity(rows.len())
+        .with_data_type(DataType::Decimal128(38, eff_scale as i8));
+    for r in rows {
+        match &r[col_idx] {
+            Value::Null => b.append_null(),
+            Value::Numeric(n) => {
+                let mantissa = n
+                    .to_i128_rescaled(eff_scale)
+                    .map_err(|e| WireError::Codec(e.to_string()))?;
+                b.append_value(mantissa);
+            }
+            other => return Err(unexpected_val("NUMERIC", other)),
+        }
+    }
+    Ok(Arc::new(b.finish()))
+}
+
 fn build_column_array(
     ty: &PgType,
     numeric_scale: u8,
@@ -133,62 +186,42 @@ fn build_column_array(
 ) -> Result<ArrayRef, WireError> {
     let n = rows.len();
     match ty {
-        PgType::Bool => {
-            let mut b = BooleanBuilder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Bool(v) => b.append_value(*v),
-                    other => return Err(unexpected_val("BOOL", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Int2 => {
-            let mut b = Int16Builder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Int2(v) => b.append_value(*v),
-                    other => return Err(unexpected_val("INT2", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Int4 => {
-            let mut b = Int32Builder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Int4(v) => b.append_value(*v),
-                    other => return Err(unexpected_val("INT4", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Int8 => {
-            let mut b = Int64Builder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Int8(v) => b.append_value(*v),
-                    other => return Err(unexpected_val("INT8", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Float4 | PgType::Float8 => {
-            let mut b = Float64Builder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Float4(v) => b.append_value(f64::from(*v)),
-                    Value::Float8(v) => b.append_value(*v),
-                    other => return Err(unexpected_val("FLOAT8", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
+        PgType::Bool => build_scalar_col!(
+            rows,
+            col_idx,
+            BooleanBuilder::with_capacity(n),
+            "BOOL",
+            Value::Bool(v) => *v
+        ),
+        PgType::Int2 => build_scalar_col!(
+            rows,
+            col_idx,
+            Int16Builder::with_capacity(n),
+            "INT2",
+            Value::Int2(v) => *v
+        ),
+        PgType::Int4 => build_scalar_col!(
+            rows,
+            col_idx,
+            Int32Builder::with_capacity(n),
+            "INT4",
+            Value::Int4(v) => *v
+        ),
+        PgType::Int8 => build_scalar_col!(
+            rows,
+            col_idx,
+            Int64Builder::with_capacity(n),
+            "INT8",
+            Value::Int8(v) => *v
+        ),
+        PgType::Float4 | PgType::Float8 => build_scalar_col!(
+            rows,
+            col_idx,
+            Float64Builder::with_capacity(n),
+            "FLOAT8",
+            Value::Float4(v) => f64::from(*v),
+            Value::Float8(v) => *v
+        ),
         PgType::Text
         | PgType::Varchar(_)
         | PgType::Json
@@ -200,82 +233,36 @@ fn build_column_array(
         | PgType::Interval
         | PgType::Inet
         | PgType::Range(_)
-        | PgType::Custom(_) => {
-            let mut b = StringViewBuilder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Text(s) | Value::Json(s) | Value::Jsonb(s) => b.append_value(s),
-                    Value::Uuid(u) => b.append_value(u.to_string()),
-                    other => b.append_value(format!("{other:?}")),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Bytea => {
-            let mut b = BinaryViewBuilder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Bytea(bytes) => b.append_value(bytes),
-                    other => return Err(unexpected_val("BYTEA", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Timestamptz => {
-            let mut b = TimestampMicrosecondBuilder::with_capacity(n).with_timezone("UTC");
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::TimestamptzMicros(pg_us) => {
-                        b.append_value(pg_us.saturating_add(PG_EPOCH_UNIX_US));
-                    }
-                    other => return Err(unexpected_val("TIMESTAMPTZ", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Numeric { scale, .. } => {
-            let eff_scale = scale
-                .map(|v| v.min(28) as u32)
-                .unwrap_or(numeric_scale as u32);
-            let mut b = Decimal128Builder::with_capacity(n)
-                .with_data_type(DataType::Decimal128(38, eff_scale as i8));
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Numeric(n) => {
-                        let mantissa = n.to_i128_rescaled(eff_scale).map_err(WireError::Codec)?;
-                        b.append_value(mantissa);
-                    }
-                    other => return Err(unexpected_val("NUMERIC", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Xid => {
-            let mut b = Int64Builder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Int8(v) => b.append_value(*v),
-                    other => return Err(unexpected_val("XID", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
-        PgType::Record => {
-            let mut b = StringViewBuilder::with_capacity(n);
-            for r in rows {
-                match &r[col_idx] {
-                    Value::Null => b.append_null(),
-                    Value::Record(fields) => b.append_value(format!("{fields:?}")),
-                    other => return Err(unexpected_val("RECORD", other)),
-                }
-            }
-            Ok(Arc::new(b.finish()))
-        }
+        | PgType::Custom(_) => Ok(build_text_col(rows, col_idx)),
+        PgType::Bytea => build_scalar_col!(
+            rows,
+            col_idx,
+            BinaryViewBuilder::with_capacity(n),
+            "BYTEA",
+            Value::Bytea(bytes) => bytes
+        ),
+        PgType::Timestamptz => build_scalar_col!(
+            rows,
+            col_idx,
+            TimestampMicrosecondBuilder::with_capacity(n).with_timezone("UTC"),
+            "TIMESTAMPTZ",
+            Value::TimestamptzMicros(pg_us) => pg_us.saturating_add(PG_EPOCH_UNIX_US)
+        ),
+        PgType::Numeric { scale, .. } => build_numeric_col(*scale, numeric_scale, rows, col_idx),
+        PgType::Xid => build_scalar_col!(
+            rows,
+            col_idx,
+            Int64Builder::with_capacity(n),
+            "XID",
+            Value::Int8(v) => *v
+        ),
+        PgType::Record => build_scalar_col!(
+            rows,
+            col_idx,
+            StringViewBuilder::with_capacity(n),
+            "RECORD",
+            Value::Record(fields) => format!("{fields:?}")
+        ),
         PgType::Array(inner) => build_list_array(inner, rows, col_idx),
     }
 }

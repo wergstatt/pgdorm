@@ -1,3 +1,5 @@
+#![allow(clippy::cognitive_complexity, clippy::too_many_lines)]
+
 use pgdorm_compiler::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 
 fn col(name: &str, pg_type: &str) -> DdlColumn {
