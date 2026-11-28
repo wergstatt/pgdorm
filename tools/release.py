@@ -1,8 +1,11 @@
 import argparse
+import json
 import re
 import subprocess
 import sys
 import tomllib
+import urllib.error
+import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -295,12 +298,116 @@ def verify_tag_signature(tag: str, *, root: Path = REPO_ROOT) -> None:
     print(f"Verified SSH signature on tag {tag} against {allowed.relative_to(root)}.")
 
 
+def list_release_tags(*, root: Path = REPO_ROOT) -> list[str]:
+    res = _run_git(["tag", "--list", "v*", "--sort=-version:refname"], root=root)
+    if res.returncode != 0:
+        return []
+    tags: list[str] = []
+    for line in res.stdout.splitlines():
+        tag = line.strip()
+        if not tag:
+            continue
+        try:
+            Version.from_tag(tag)
+        except ValueError:
+            continue
+        tags.append(tag)
+    return tags
+
+
+def tag_exists(tag: str, *, root: Path = REPO_ROOT) -> bool:
+    res = _run_git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], root=root)
+    return res.returncode == 0
+
+
+def read_cargo_version_at_ref(ref: str, *, root: Path = REPO_ROOT) -> Version:
+    res = _run_git(["show", f"{ref}:Cargo.toml"], root=root)
+    if res.returncode != 0:
+        raise RuntimeError(f"git show {ref}:Cargo.toml failed: {res.stderr.strip()}")
+    data = tomllib.loads(res.stdout)
+    raw = data["workspace"]["package"]["version"]
+    if not isinstance(raw, str):
+        raise ValueError(f"{ref}:Cargo.toml [workspace.package].version must be a string.")
+    return Version.parse(raw)
+
+
+def check_pypi_version_free(version: Version, *, package: str = "pgdorm") -> None:
+    url = f"https://pypi.org/pypi/{package}/json"
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return
+        raise ValueError(f"PyPI lookup failed for {package} (HTTP {exc.code}).") from exc
+    except urllib.error.URLError as exc:
+        raise ValueError(f"PyPI lookup failed for {package}: {exc.reason}") from exc
+
+    releases = payload.get("releases", {})
+    if isinstance(releases, dict) and str(version) in releases:
+        raise ValueError(
+            f"Version {version} is already published on PyPI ({url}); "
+            "increment Cargo.toml before releasing again."
+        )
+
+
+def check_mr(
+    *,
+    base_ref: str,
+    root: Path = REPO_ROOT,
+) -> tuple[Version, BumpLevel]:
+    mr_ver = read_cargo_version(root)
+    lock_ver = read_cargo_lock_version(root)
+    if lock_ver != mr_ver:
+        raise ValueError(
+            f"Version mismatch: Cargo.toml is '{mr_ver}', "
+            f"but Cargo.lock pgdorm-py is '{lock_ver}'. "
+            "Run `cargo check --workspace` to sync Cargo.lock."
+        )
+
+    messages = read_commit_messages(f"{base_ref}..HEAD", root=root)
+    req_bump, invalid = compute_required_bump(messages)
+    if invalid:
+        joined = "\n  - ".join(invalid)
+        raise ValueError(f"Non-conventional commits in {base_ref}..HEAD:\n  - {joined}")
+
+    existing_tags = list_release_tags(root=root)
+    if f"v{mr_ver}" in existing_tags:
+        raise ValueError(
+            f"Version {mr_ver} is already released as tag v{mr_ver}; "
+            "increment Cargo.toml [workspace.package].version in this MR."
+        )
+
+    # Once at least one v* release tag exists (post-0.1.0), every MR must strictly
+    # increment SemVer above the target branch and satisfy its Conventional Commits bump.
+    if existing_tags:
+        base_ver = read_cargo_version_at_ref(base_ref, root=root)
+        min_bump = req_bump if req_bump is not BumpLevel.NONE else BumpLevel.PATCH
+        min_next = base_ver.bump(min_bump)
+        if mr_ver <= base_ver:
+            raise ValueError(
+                f"Every MR must increment SemVer: target {base_ref} is at {base_ver}, "
+                f"MR is still at {mr_ver} (minimum required: {min_next})."
+            )
+        if mr_ver < min_next:
+            raise ValueError(
+                f"Insufficient SemVer bump: commits require at least a {min_bump.label()} bump "
+                f"from {base_ver} (>= {min_next}), but MR sets {mr_ver}."
+            )
+
+    return mr_ver, req_bump
+
+
 def verify_release(
     *,
     tag: str,
     check_signature: bool = False,
     check_commits: bool = True,
+    check_unique: bool = False,
+    check_pypi: bool = False,
     write_notes: Path | None = None,
+    write_dotenv: Path | None = None,
     root: Path = REPO_ROOT,
 ) -> Version:
     tag_version = Version.from_tag(tag)
@@ -317,6 +424,15 @@ def verify_release(
             f"Version mismatch: Cargo.lock pgdorm-py is '{lock_version}', "
             f"expected '{cargo_version}'. Run `cargo check --workspace` to sync Cargo.lock."
         )
+
+    if check_unique and tag_exists(tag, root=root):
+        raise ValueError(
+            f"Duplicate release blocked: Git tag '{tag}' already exists. "
+            "Merge an MR that increments Cargo.toml before running a new release."
+        )
+
+    if check_pypi:
+        check_pypi_version_free(tag_version)
 
     changelog_text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     notes = extract_changelog_section(changelog_text, tag_version)
@@ -343,6 +459,12 @@ def verify_release(
 
     if write_notes is not None:
         write_notes.write_text(notes + "\n", encoding="utf-8")
+
+    if write_dotenv is not None:
+        write_dotenv.write_text(
+            f"RELEASE_VERSION={tag_version}\nRELEASE_TAG={tag}\n",
+            encoding="utf-8",
+        )
 
     return tag_version
 
@@ -413,15 +535,31 @@ def _cmd_next_version(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_check_mr(args: argparse.Namespace) -> int:
+    try:
+        ver, bump = check_mr(base_ref=args.base_ref)
+    except (ValueError, RuntimeError) as exc:
+        print(f"MR SemVer check failed: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"OK: MR version {ver} passes SemVer & Conventional Commits check (bump: {bump.label()})."
+    )
+    return 0
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     tag = args.tag or f"v{read_cargo_version()}"
     notes_path = Path(args.write_notes) if args.write_notes else None
+    dotenv_path = Path(args.write_dotenv) if args.write_dotenv else None
     try:
         ver = verify_release(
             tag=tag,
             check_signature=args.check_signature,
             check_commits=not args.skip_commits,
+            check_unique=args.check_unique,
+            check_pypi=args.check_pypi,
             write_notes=notes_path,
+            write_dotenv=dotenv_path,
         )
     except ValueError as exc:
         print(f"Release verification failed: {exc}", file=sys.stderr)
@@ -506,6 +644,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p_check.set_defaults(func=_cmd_check_commits)
 
+    p_mr = sub.add_parser(
+        "check-mr",
+        help="Enforce Conventional Commits, SemVer increment, and non-duplicate version on an MR.",
+    )
+    p_mr.add_argument("--base-ref", required=True, help="Target branch ref (e.g. origin/main).")
+    p_mr.set_defaults(func=_cmd_check_mr)
+
     p_next = sub.add_parser(
         "next-version", help="Compute minimum SemVer bump since last reachable v* tag."
     )
@@ -527,10 +672,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--check-signature", action="store_true", help="Verify SSH tag signature."
     )
     p_verify.add_argument(
+        "--check-unique", action="store_true", help="Fail if release Git tag already exists."
+    )
+    p_verify.add_argument(
+        "--check-pypi", action="store_true", help="Fail if version is already published on PyPI."
+    )
+    p_verify.add_argument(
         "--skip-commits", action="store_true", help="Skip commit range SemVer check."
     )
     p_verify.add_argument(
         "--write-notes", default=None, help="Write extracted CHANGELOG section to path."
+    )
+    p_verify.add_argument(
+        "--write-dotenv", default=None, help="Write RELEASE_VERSION/RELEASE_TAG dotenv file."
     )
     p_verify.set_defaults(func=_cmd_verify)
 

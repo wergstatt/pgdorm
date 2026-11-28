@@ -1,14 +1,21 @@
 # GitLab CI/CD for pgdorm (optimized for GitLab Free tier — 400 compute min/month, zero PATs).
 #
-# Tier 0 (lint):    Automatic, cheap, zero-Docker checks on every MR push.
-# Tier 1 (gate):    Manual blocking gate on MRs — maintainer inspects diff, clicks Play,
-#                   and self-assigns as reviewer in the GitLab UI. Unlocks build-once wheel
-#                   + unit 100% cov, PG 18 core 100% cov, PG 18 live docs, PG 19, PgBouncer,
-#                   clean-venv wheel smoke test, and manual benchmark check.
-# Tier 2 (main):    Auto-runs full integration suite, cargo audit, and GitLab Pages deploy.
-# Tier 3 (v* tags): Verifies SemVer + CHANGELOG + SSH tag signature (.gitlab/allowed_signers),
-#                   builds sdist + Linux x86_64 & aarch64 abi3t-py315 wheels, enforces size
-#                   budgets, smoke-tests, and publishes via PyPI Trusted Publishing (OIDC).
+# Merge Requests:
+#   - Tier 0 (lint): Automatic cheap checks (ruff, ty, mypy, repo hygiene, docsgen, per-MR SemVer
+#                    increment & anti-duplicate check via `tools/release.py check-mr`, path-filtered
+#                    docs/Rust checks).
+#   - Tier 1 (gate): Manual blocking `approve-and-run-integration` button — maintainer inspects
+#                    diff, clicks Play, and self-assigns as reviewer in the UI. Unlocks build-once
+#                    dev wheel + unit 100% cov, PG 18 core 100% cov, live docs, PG 19, PgBouncer,
+#                    and 3.15 / 3.15t wheel smoke test.
+#
+# `main` & `release/*` (One-Click Manual Release):
+#   - Automatic: Fast lint/typecheck/docs verification (~35s).
+#   - Manual `release` button: Clicking Play triggers `verify-release` (blocks duplicate versions
+#     against BOTH Git tags and PyPI before building anything), then runs the FULL test suite +
+#     release wheels (sdist + Linux x86_64/aarch64 abi3t-py315) + GitLab Pages. Iff EVERY job
+#     succeeds, `publish-pypi` (OIDC Trusted Publishing + PEP 740) and `gitlab-release` (auto-creates
+#     the protected `vX.Y.Z` Git tag + GitLab Release via CI_JOB_TOKEN) execute automatically.
 
 workflow:
   auto_cancel:
@@ -19,7 +26,6 @@ workflow:
       when: never
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
-    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+((a|b|rc)\d+)?$/'
     - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
 
 default:
@@ -30,8 +36,8 @@ stages:
   - gate
   - build
   - test
-  - publish
   - docs
+  - publish
 
 variables:
   UV_IMAGE: "ghcr.io/astral-sh/uv:python3.15-trixie-slim"
@@ -50,17 +56,11 @@ variables:
 .is-mr: &is-mr
   if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
-.is-release-branch: &is-release-branch
-  if: '$CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
-
 .is-default-branch: &is-default-branch
   if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
 .is-default-or-release-branch: &is-default-or-release-branch
   if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
-
-.is-release-tag: &is-release-tag
-  if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+((a|b|rc)\d+)?$/'
 
 .is-web-or-schedule: &is-web-or-schedule
   if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
@@ -113,11 +113,8 @@ variables:
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   rules:
     - *is-mr
-    - *is-release-branch
+    - *is-default-or-release-branch
     - *is-web-or-schedule
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
 
 # ---------------------------------------------------------------------------
 # Stage 1: lint (Tier 0 — Cheap & Automatic, Zero Docker, Zero Wheel Build)
@@ -139,8 +136,8 @@ python-lint:
     - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py -q
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
-        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
-        uv run --no-sync python tools/release.py check-commits --range "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}..HEAD"
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --tags --depth=50 || true
+        uv run --no-sync python tools/release.py check-mr --base-ref "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
       fi
   rules:
     - *is-mr
@@ -174,16 +171,77 @@ docs-check:
         - examples/**/*
         - tools/docsgen/**/*
         - mkdocs.yml
-        - README.md
         - bench/README.md
         - bench/results.json
     - *is-default-or-release-branch
     - *is-web-or-schedule
 
+# ---------------------------------------------------------------------------
+# Stage 2: gate (Manual Approval on MRs / One-Click Release Button on main)
+# ---------------------------------------------------------------------------
+
+approve-and-run-integration:
+  image: alpine:3.21
+  stage: gate
+  needs: []
+  script:
+    - 'echo "Integration suite approved by ${GITLAB_USER_LOGIN:-maintainer} for MR !${CI_MERGE_REQUEST_IID}."'
+    - 'echo "Reminder: assign yourself as reviewer in the GitLab MR sidebar."'
+  rules:
+    - <<: *is-mr
+      when: manual
+      allow_failure: false
+
+release:
+  image: alpine:3.21
+  stage: gate
+  interruptible: false
+  needs:
+    - job: python-lint
+    - job: python-typecheck
+    - job: docs-check
+  script:
+    - 'echo "One-click release triggered by ${GITLAB_USER_LOGIN:-maintainer} on ${CI_COMMIT_BRANCH} (${CI_COMMIT_SHORT_SHA})."'
+  rules:
+    - <<: *is-default-or-release-branch
+      when: manual
+      allow_failure: true
+
+# ---------------------------------------------------------------------------
+# Stage 3: build (Verify Unique Version First, Then Compile & Package)
+# ---------------------------------------------------------------------------
+
+verify-release:
+  image: "${UV_IMAGE}"
+  stage: build
+  interruptible: false
+  needs:
+    - job: release
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+  script:
+    - git fetch --tags || true
+    - python3 tools/release.py verify --check-unique --check-pypi --write-notes release_notes.md --write-dotenv release.env
+    - cat release.env
+    - cat release_notes.md
+  artifacts:
+    paths:
+      - release_notes.md
+    reports:
+      dotenv: release.env
+    expire_in: 1 month
+  rules:
+    - *is-default-or-release-branch
+
 rust-checks:
   image: "${RUST_IMAGE}"
-  stage: lint
+  stage: build
   extends: .rust-cache
+  needs:
+    - job: verify-release
+      optional: true
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
     - rustup component add rustfmt clippy llvm-tools-preview
@@ -211,32 +269,8 @@ rust-checks:
         - Cargo.toml
         - Cargo.lock
         - rust-toolchain.toml
-    - *is-release-branch
-    - *is-release-tag
+    - *is-default-or-release-branch
     - *is-web-or-schedule
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
-
-# ---------------------------------------------------------------------------
-# Stage 2: gate (Tier 1 — Zero-PAT Maintainer Approval Gate on MRs)
-# ---------------------------------------------------------------------------
-
-approve-and-run-integration:
-  image: alpine:3.21
-  stage: gate
-  needs: []
-  script:
-    - 'echo "Integration suite approved by ${GITLAB_USER_LOGIN:-maintainer} for MR !${CI_MERGE_REQUEST_IID}."'
-    - 'echo "Reminder: assign yourself as reviewer in the GitLab MR sidebar."'
-  rules:
-    - <<: *is-mr
-      when: manual
-      allow_failure: false
-
-# ---------------------------------------------------------------------------
-# Stage 3: build (Compile Rust ONCE per pipeline)
-# ---------------------------------------------------------------------------
 
 build-dev-wheel:
   image: "${RUST_IMAGE}"
@@ -244,6 +278,8 @@ build-dev-wheel:
   extends: .rust-cache
   needs:
     - job: approve-and-run-integration
+      optional: true
+    - job: verify-release
       optional: true
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
@@ -261,71 +297,56 @@ build-dev-wheel:
     expire_in: 2 hours
   rules:
     - *is-mr
-    - *is-release-branch
+    - *is-default-or-release-branch
     - *is-web-or-schedule
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
 
-# --- Release Tag Verification & Multi-Platform abi3t-py315 Builds ---
-
-verify-release:
-  image: "${UV_IMAGE}"
-  stage: build
-  needs: []
-  variables:
-    GIT_DEPTH: 0
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git openssh-client
-  script:
-    - python3 tools/release.py verify --tag "${CI_COMMIT_TAG}" --check-signature --write-notes release_notes.md
-    - cat release_notes.md
-  artifacts:
-    paths:
-      - release_notes.md
-    expire_in: 1 month
-  rules:
-    - *is-release-tag
+# --- Multi-Platform abi3t-py315 Release Builds (triggered ONLY by `release` button) ---
 
 build-sdist:
   image: "${MATURIN_IMAGE}"
   stage: build
+  interruptible: false
   needs:
     - job: verify-release
+      artifacts: true
   script:
     - maturin sdist --out dist
     - ls -lh dist/
   artifacts:
-    name: "pgdorm-sdist-${CI_COMMIT_TAG}"
+    name: "pgdorm-sdist-${RELEASE_TAG}"
     paths:
       - dist/*.tar.gz
     expire_in: 1 month
   rules:
-    - *is-release-tag
+    - *is-default-or-release-branch
 
 build-wheel-linux-x86_64:
   image: "${MATURIN_IMAGE}"
   stage: build
+  interruptible: false
   extends: .rust-cache
   needs:
     - job: verify-release
+      artifacts: true
   script:
     - maturin build --release --strip --manylinux 2_28 --out dist
     - ls -lh dist/
   artifacts:
-    name: "pgdorm-wheel-linux-x86_64-${CI_COMMIT_TAG}"
+    name: "pgdorm-wheel-linux-x86_64-${RELEASE_TAG}"
     paths:
       - dist/*.whl
     expire_in: 1 month
   rules:
-    - *is-release-tag
+    - *is-default-or-release-branch
 
 build-wheel-linux-aarch64:
   image: "${RUST_IMAGE}"
   stage: build
+  interruptible: false
   extends: .rust-cache
   needs:
     - job: verify-release
+      artifacts: true
   variables:
     # Ensures ring's ARM64 assembly compiles cleanly via zig cc on Free-tier x86_64 runners.
     CC_aarch64_unknown_linux_gnu: "zig cc -target aarch64-linux-gnu.2.28"
@@ -342,12 +363,12 @@ build-wheel-linux-aarch64:
     - uvx --python 3.15 --with ziglang maturin build --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 --out dist
     - ls -lh dist/
   artifacts:
-    name: "pgdorm-wheel-linux-aarch64-${CI_COMMIT_TAG}"
+    name: "pgdorm-wheel-linux-aarch64-${RELEASE_TAG}"
     paths:
       - dist/*.whl
     expire_in: 1 month
   rules:
-    - *is-release-tag
+    - *is-default-or-release-branch
 
 # Optional macOS arm64 wheel (uncomment when attaching a self-hosted Mac runner or using GitLab OSS Program):
 # build-wheel-macos-arm64:
@@ -360,10 +381,10 @@ build-wheel-linux-aarch64:
 #     paths: [dist/*.whl]
 #     expire_in: 1 month
 #   rules:
-#     - *is-release-tag
+#     - *is-default-or-release-branch
 
 # ---------------------------------------------------------------------------
-# Stage 4: test (Unit, Smoke, Docker PG Integration & Benchmarks)
+# Stage 4: test (Unit, Smoke, Docker PG Integration, Benchmarks & Security)
 # ---------------------------------------------------------------------------
 
 unit-and-architecture:
@@ -390,11 +411,8 @@ unit-and-architecture:
       junit: junit-unit.xml
   rules:
     - *is-mr
-    - *is-release-branch
+    - *is-default-or-release-branch
     - *is-web-or-schedule
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
 
 wheel-smoke-test:
   image: "${UV_IMAGE}"
@@ -421,16 +439,16 @@ wheel-smoke-test:
     - /tmp/smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False; print('pgdorm 3.15t free-threaded OK:', pgdorm.__version__)"
   rules:
     - *is-mr
-    - *is-release-branch
+    - *is-default-or-release-branch
     - *is-web-or-schedule
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
 
 release-smoke-test:
   image: "${UV_IMAGE}"
   stage: test
+  interruptible: false
   needs:
+    - job: verify-release
+      artifacts: true
     - job: build-sdist
       artifacts: true
     - job: build-wheel-linux-x86_64
@@ -461,13 +479,13 @@ release-smoke-test:
       PY
     - uv venv /tmp/rel-smoke --python 3.15
     - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
-    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm; expected = os.environ['CI_COMMIT_TAG'].lstrip('v'); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules"
+    - /tmp/rel-smoke/bin/python -c "import os, sys, pgdorm; expected = os.environ['RELEASE_VERSION']; assert pgdorm.__version__ == expected, (pgdorm.__version__, expected); assert 'pydantic' not in sys.modules"
     - /tmp/rel-smoke/bin/pgdorm --help
     - uv venv /tmp/rel-smoke-ft --python 3.15t
     - uv pip install --python /tmp/rel-smoke-ft/bin/python dist/pgdorm-*x86_64.whl
     - /tmp/rel-smoke-ft/bin/python -c "import sys, pgdorm; assert sys._is_gil_enabled() is False"
   rules:
-    - *is-release-tag
+    - *is-default-or-release-branch
 
 integration-pg18:
   extends: .integration-base
@@ -527,16 +545,15 @@ bench-regression:
     - <<: *is-mr
       when: manual
       allow_failure: true
-    - *is-release-branch
+    - *is-default-or-release-branch
     - *is-web-or-schedule
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
 
 security-audit:
   image: "${RUST_IMAGE}"
   stage: test
-  needs: []
+  needs:
+    - job: verify-release
+      optional: true
   allow_failure: true
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
@@ -549,17 +566,37 @@ security-audit:
   script:
     - cargo audit
   rules:
-    - *is-release-tag
+    - *is-default-or-release-branch
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
-    - <<: *is-default-branch
-      when: manual
-      allow_failure: true
 
 # ---------------------------------------------------------------------------
-# Stage 5: publish (Tokenless PyPI Trusted Publishing via OIDC + GitLab Release)
+# Stage 5: docs (GitLab Pages — deployed as part of release on main)
 # ---------------------------------------------------------------------------
 
-.publish-base:
+pages:
+  image: "${UV_IMAGE}"
+  stage: docs
+  interruptible: false
+  extends: .uv-cache
+  needs:
+    - job: verify-release
+    - job: docs-check
+  script:
+    - uv sync --no-install-project --only-group docs
+    - uv run --no-sync --only-group docs python tools/docsgen check
+    - uv run --no-sync --only-group docs mkdocs build --strict -d public
+  artifacts:
+    paths:
+      - public
+    expire_in: 1 week
+  rules:
+    - *is-default-branch
+
+# ---------------------------------------------------------------------------
+# Stage 6: publish (Automatic PyPI OIDC + Auto-Tagged GitLab Release iff ALL pass)
+# ---------------------------------------------------------------------------
+
+publish-testpypi:
   image: "${UV_IMAGE}"
   stage: publish
   interruptible: false
@@ -573,9 +610,6 @@ security-audit:
     - job: build-wheel-linux-aarch64
       artifacts: true
     - job: release-smoke-test
-
-publish-testpypi:
-  extends: .publish-base
   environment:
     name: testpypi
     url: https://test.pypi.org/project/pgdorm/
@@ -587,11 +621,34 @@ publish-testpypi:
     - uvx twine check dist/*
     - uvx twine upload --verbose --repository testpypi dist/*
   rules:
-    - <<: *is-release-tag
+    - <<: *is-default-or-release-branch
       when: manual
+      allow_failure: true
 
 publish-pypi:
-  extends: .publish-base
+  image: "${UV_IMAGE}"
+  stage: publish
+  interruptible: false
+  needs:
+    - job: verify-release
+      artifacts: true
+    - job: rust-checks
+    - job: unit-and-architecture
+    - job: wheel-smoke-test
+    - job: integration-pg18
+    - job: docs-examples
+    - job: integration-pg19
+    - job: integration-pgbouncer
+    - job: bench-regression
+    - job: build-sdist
+      artifacts: true
+    - job: build-wheel-linux-x86_64
+      artifacts: true
+    - job: build-wheel-linux-aarch64
+      artifacts: true
+    - job: release-smoke-test
+    - job: pages
+      optional: true
   environment:
     name: pypi
     url: https://pypi.org/project/pgdorm/
@@ -612,8 +669,7 @@ publish-pypi:
       - SHA256SUMS
     expire_in: 1 month
   rules:
-    - <<: *is-release-tag
-      when: manual
+    - *is-default-or-release-branch
 
 gitlab-release:
   image: registry.gitlab.com/gitlab-org/release-cli:latest
@@ -625,33 +681,11 @@ gitlab-release:
     - job: publish-pypi
       artifacts: true
   script:
-    - echo "Creating GitLab Release for ${CI_COMMIT_TAG}"
+    - echo "Creating tagged GitLab Release ${RELEASE_TAG} at ${CI_COMMIT_SHA}"
   release:
-    tag_name: "$CI_COMMIT_TAG"
-    name: "pgdorm $CI_COMMIT_TAG"
+    tag_name: "$RELEASE_TAG"
+    ref: "$CI_COMMIT_SHA"
+    name: "pgdorm $RELEASE_TAG"
     description: "./release_notes.md"
   rules:
-    - <<: *is-release-tag
-      when: manual
-
-# ---------------------------------------------------------------------------
-# Stage 6: docs (GitLab Pages — The Elephant Dormitory)
-# ---------------------------------------------------------------------------
-
-pages:
-  image: "${UV_IMAGE}"
-  stage: docs
-  extends: .uv-cache
-  needs:
-    - job: docs-check
-      optional: true
-  script:
-    - uv sync --no-install-project --only-group docs
-    - uv run --no-sync --only-group docs python tools/docsgen check
-    - uv run --no-sync --only-group docs mkdocs build --strict -d public
-  artifacts:
-    paths:
-      - public
-    expire_in: 1 week
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - *is-default-or-release-branch

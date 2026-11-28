@@ -233,10 +233,15 @@ body {
 .md-typeset .maya > .admonition-title,
 .md-typeset .report > .admonition-title,
 .md-typeset .exercise > .admonition-title {
+  display: block;
   padding-left: 2.9rem;
-  min-height: 2.2rem;
-  display: flex;
-  align-items: center;
+  padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
+  min-height: 2.4rem;
+  line-height: 1.45;
+}
+.md-typeset .ferris > summary {
+  padding-right: 2.2rem;
 }
 .md-typeset .panda > .admonition-title::before,
 .md-typeset .ferris > .admonition-title::before,
@@ -260,13 +265,17 @@ body {
 .md-typeset .panda > .admonition-title {
   background: var(--dorm-panda-soft);
   color: var(--dorm-panda);
+  padding-right: 7rem;
 }
 .md-typeset .panda > .admonition-title::before {
   background-image: url("../assets/art/cast/panda-smug.svg");
 }
 .md-typeset .panda > .admonition-title::after {
   content: "the naive way";
-  margin-left: auto;
+  position: absolute;
+  right: 0.85rem;
+  top: 50%;
+  transform: translateY(-50%);
   font-size: 0.62rem;
   font-weight: 600;
   letter-spacing: 0.06em;
