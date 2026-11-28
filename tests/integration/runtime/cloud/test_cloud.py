@@ -6,13 +6,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
-from pgdorm.testing import PgContainerInfo, TestDB
+from pgdorm.testing import PgContainerInfo, TestDB, postgres_container
 from tests.integration.runtime.cloud.schema import CloudEventStage, CloudTenant
 
 
@@ -435,17 +434,7 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
 
     network = Network()
     network.create()
-    pg_box = (
-        PostgresContainer(
-            image="postgres:18-alpine",
-            username="postgres",
-            password="pgdorm_test_password",
-            dbname="pgdorm",
-            driver=None,
-        )
-        .with_network(network)
-        .with_network_aliases("pg0")
-    )
+    pg_box = postgres_container().with_network(network).with_network_aliases("pg0")
     bouncer = (
         DockerContainer("edoburu/pgbouncer:latest")
         .with_network(network)

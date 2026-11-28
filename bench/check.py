@@ -15,10 +15,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-from testcontainers.community.postgres import PostgresContainer
-
 from bench.base import RLS_ROLE
 from bench.worker import ALL_SCENARIOS, run_worker
+from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE_PATH = REPO_ROOT / "bench" / "results.json"
@@ -193,13 +192,7 @@ def main() -> None:
     if args.dsn:
         raise SystemExit(_run_check(args.dsn, check_cpu=args.check_cpu))
 
-    with PostgresContainer(
-        image="postgres:18-alpine",
-        username="postgres",
-        password="pgdorm_bench_password",
-        dbname="pgdorm",
-        driver=None,
-    ) as pg_ctr:
+    with postgres_container(password="pgdorm_bench_password") as pg_ctr:
         pg_ctr.exec(
             [
                 "psql",

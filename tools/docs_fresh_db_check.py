@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from testcontainers.community.postgres import PostgresContainer
+from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
@@ -29,13 +29,7 @@ def main() -> int:
         print("FAIL: no example scripts found in examples/", file=sys.stderr)
         return 1
 
-    with PostgresContainer(
-        image="postgres:18-alpine",
-        username="postgres",
-        password="dorm",
-        dbname="postgres",
-        driver=None,
-    ) as pg_ctr:
+    with postgres_container(password="dorm", dbname="postgres") as pg_ctr:
         container_id = pg_ctr.get_wrapped_container().id
         # Apply ONLY the exact setup commands documented in docs/guide/first-shift.md.
         setup_cmd = [

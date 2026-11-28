@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
+lazy from testcontainers.community.postgres import PostgresContainer
+
 from pgdorm import (
     CompiledQuery,
     Executable,
@@ -20,6 +22,8 @@ from pgdorm import (
     Trace,
 )
 from pgdorm import compile as compile_query
+
+PG18_IMAGE = "postgres:18-alpine"
 
 type _SnapshotAtom = Table | Trace | ExplainPlan | PgValue
 type SnapshotValue = _SnapshotAtom | Sequence[SnapshotValue]
@@ -259,6 +263,27 @@ def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
             return super().serialize(data, **kwargs)
 
     return PgdormSnapshotExtension
+
+
+def postgres_container(
+    *,
+    image: str = PG18_IMAGE,
+    username: str = "postgres",
+    password: str = "pgdorm_test_password",
+    dbname: str = "pgdorm",
+    command: str | None = None,
+) -> PostgresContainer:
+    """Build a configured `testcontainers` PostgreSQL container (`driver=None`, PG 18 default)."""
+    container = PostgresContainer(
+        image=image,
+        username=username,
+        password=password,
+        dbname=dbname,
+        driver=None,
+    )
+    if command is not None:
+        container = container.with_command(command)
+    return container
 
 
 def write_or_check_readme(readme_path: Path, content: str, *, update: bool, check: bool) -> None:

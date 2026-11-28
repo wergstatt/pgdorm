@@ -23,9 +23,9 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
-from testcontainers.community.postgres import PostgresContainer
 
 from bench.run import cpu_model, pg_server_version, ram_gb, vcs_revision
+from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "bench" / "orm_benchmarks_results.json"
@@ -243,7 +243,7 @@ def _run_suite(
     password = "benchpassword"
     with (
         tempfile.TemporaryDirectory(prefix="pgdorm_upstream_ormb_") as tmp,
-        PostgresContainer("postgres:18-alpine", username="postgres", password=password) as pg,
+        postgres_container(password=password) as pg,
     ):
         repo_dir, upstream_commit = _resolve_upstream(upstream_dir, Path(tmp))
         bench_dir = repo_dir / "benchmarks"
