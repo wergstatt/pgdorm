@@ -11,6 +11,7 @@
 .md-typeset pre > code {
   font-size: 0.74rem;
   line-height: 1.6;
+  font-variant-ligatures: none;
 }
 .md-typeset .highlight code {
   scrollbar-color: #2b3350 transparent;

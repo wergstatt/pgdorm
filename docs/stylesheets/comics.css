@@ -63,6 +63,16 @@
   line-height: 1.3;
 }
 
+.md-typeset .dorm-comic__caption :is(strong, em, a) {
+  color: var(--dorm-sticky-ink);
+}
+.md-typeset .dorm-comic__caption :not(pre) > code {
+  background: rgb(61 50 0 / 11%);
+  border: 0;
+  color: var(--dorm-sticky-ink);
+  font-size: 0.68rem;
+}
+
 .md-typeset .dorm-comic__bubble {
   position: relative;
   margin: 0;
@@ -76,8 +86,11 @@
   font-weight: 700;
   line-height: 1.32;
 }
-.md-typeset .dorm-comic__bubble code {
-  background: #eef0f7;
+.md-typeset .dorm-comic__bubble :is(strong, em, a) {
+  color: #141827;
+}
+.md-typeset .dorm-comic__bubble :not(pre) > code {
+  background: #ecebe6;
   border: 0;
   color: #141827;
   font-size: 0.72rem;
