@@ -21,8 +21,8 @@ class TableMeta(type):
         mcs,
         cls_name: str,
         bases: tuple[type, ...],
-        namespace: dict[str, Any],
-        **kwargs: Any,
+        namespace: dict[str, Any],  # typing-boundary: metaclass __new__ class namespace dict
+        **kwargs: Any,  # typing-boundary: metaclass __new__ keyword arguments
     ) -> TableMeta:
         if bases and "__slots__" not in namespace:
             if kwargs.get("abstract", False):

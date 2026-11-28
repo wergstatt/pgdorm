@@ -26,7 +26,7 @@ type JsonScalar = bool | int | float | str | None
 type JsonValue = JsonScalar | Sequence[JsonValue] | Mapping[str, JsonValue]
 type JsonObject = dict[str, JsonValue]
 
-type TypeFormLike = TypeForm[Any]
+type TypeFormLike = TypeForm[Any]  # typing-boundary: PEP 747 TypeForm accepts any annotation
 
 
 class _RangeLike(Protocol):

@@ -1,5 +1,7 @@
 import ast
+import io
 import re
+import tokenize
 import tomllib
 from pathlib import Path
 
@@ -388,20 +390,127 @@ def test_pgdorm_subpackage_layout_and_no_ancestor_imports() -> None:
     )
 
 
+def _has_typing_boundary_comment(lines: list[str], lineno: int) -> bool:
+    window = [lines[lineno - 1]]
+    prev = lineno - 2
+    while prev >= 0 and not lines[prev].strip():
+        prev -= 1
+    if prev >= 0:
+        window.append(lines[prev])
+    return any(_TYPING_BOUNDARY_RE.search(line) for line in window)
+
+
+def test_pgdorm_any_requires_typing_boundary_comment() -> None:
+    """Every `typing.Any` reference in `python/pgdorm/` must carry `# typing-boundary: <reason>`."""
+    unannotated: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        src = p.read_text(encoding="utf-8")
+        lines = src.splitlines()
+        tree = ast.parse(src, filename=str(p))
+
+        any_aliases: set[str] = set()
+        typing_aliases: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "typing":
+                for alias in node.names:
+                    if alias.name == "Any":
+                        any_aliases.add(alias.asname or alias.name)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "typing":
+                        typing_aliases.add(alias.asname or alias.name)
+
+        if not any_aliases and not typing_aliases:
+            continue
+
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Name, ast.Attribute)):
+                continue
+            is_any = (isinstance(node, ast.Name) and node.id in any_aliases) or (
+                isinstance(node, ast.Attribute)
+                and node.attr == "Any"
+                and isinstance(node.value, ast.Name)
+                and node.value.id in typing_aliases
+            )
+            if is_any and not _has_typing_boundary_comment(lines, node.lineno):
+                unannotated.append(f"{p.relative_to(PKG_ROOT)}:{node.lineno}")
+
+    assert not unannotated, (
+        "Every typing.Any reference in python/pgdorm/ must be documented with "
+        "`# typing-boundary: <reason>` on the same or preceding line:\n  "
+        + "\n  ".join(unannotated)
+    )
+
+
+def test_pgdorm_ir_spec_stub_field_parity() -> None:
+    """`_pgdorm.pyi` `_*IrSpecProto` properties must stay in exact parity with `model/_types.py`."""
+    types_tree = ast.parse((PKG_ROOT / "model" / "_types.py").read_text(encoding="utf-8"))
+    stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
+
+    dc_fields: dict[str, set[str]] = {}
+    for node in types_tree.body:
+        if isinstance(node, ast.ClassDef):
+            dc_fields[node.name] = {
+                stmt.target.id
+                for stmt in node.body
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
+            }
+
+    proto_props: dict[str, set[str]] = {}
+    for node in stub_tree.body:
+        if isinstance(node, ast.ClassDef):
+            proto_props[node.name] = {
+                stmt.name
+                for stmt in node.body
+                if isinstance(stmt, ast.FunctionDef)
+                and any(isinstance(d, ast.Name) and d.id == "property" for d in stmt.decorator_list)
+            }
+
+    pairs = (
+        ("GeneratedSpec", "_GeneratedSpecProto"),
+        ("ColumnIrSpec", "_ColumnIrSpecProto"),
+        ("ResolvedForeignKey", "_ForeignKeyIrSpecProto"),
+        ("ResolvedUnique", "_UniqueIrSpecProto"),
+        ("ResolvedIndex", "_IndexIrSpecProto"),
+        ("ResolvedTemporal", "_TemporalIrSpecProto"),
+        ("ResolvedCheck", "_CheckIrSpecProto"),
+        ("PartitionBy", "_PartitionByProto"),
+        ("TableIrSpec", "_TableIrSpecProto"),
+    )
+    mismatches: list[str] = []
+    for dc_name, proto_name in pairs:
+        expected = dc_fields.get(dc_name, set())
+        actual = proto_props.get(proto_name, set())
+        if expected != actual:
+            missing = sorted(expected - actual)
+            extra = sorted(actual - expected)
+            mismatches.append(f"{proto_name} vs {dc_name}: missing={missing}, extra={extra}")
+    assert not mismatches, "IR spec stub parity drift detected:\n  " + "\n  ".join(mismatches)
+
+
+def _is_dataclass_class(node: ast.ClassDef) -> ast.AST | None:
+    for dec in node.decorator_list:
+        is_dc = (isinstance(dec, ast.Name) and dec.id == "dataclass") or (
+            isinstance(dec, ast.Call)
+            and isinstance(dec.func, ast.Name)
+            and dec.func.id == "dataclass"
+        )
+        if is_dc:
+            return dec
+    return None
+
+
 def test_pgdorm_dataclasses_are_frozen_kw_only_and_slotted() -> None:
     violations: list[str] = []
-    for p in sorted(PKG_ROOT.rglob("*.py")):
-        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for dec in node.decorator_list:
-                is_dc = (isinstance(dec, ast.Name) and dec.id == "dataclass") or (
-                    isinstance(dec, ast.Call)
-                    and isinstance(dec.func, ast.Name)
-                    and dec.func.id == "dataclass"
-                )
-                if not is_dc:
+    roots = (PKG_ROOT, REPO_ROOT / "tools", REPO_ROOT / "bench")
+    for root in roots:
+        for p in sorted(root.rglob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                dec = _is_dataclass_class(node)
+                if dec is None:
                     continue
                 kws = (
                     {
@@ -413,10 +522,95 @@ def test_pgdorm_dataclasses_are_frozen_kw_only_and_slotted() -> None:
                 )
                 missing = [k for k in ("frozen", "kw_only", "slots") if not kws.get(k, False)]
                 if missing:
-                    violations.append(f"{p.relative_to(PKG_ROOT)}:{node.name} missing {missing}")
+                    violations.append(f"{p.relative_to(REPO_ROOT)}:{node.name} missing {missing}")
     assert not violations, (
-        "All pgdorm dataclasses must set frozen=True, kw_only=True, slots=True:\n"
+        "All pgdorm/tools/bench dataclasses must set frozen=True, kw_only=True, slots=True:\n"
         + "\n".join(violations)
+    )
+
+
+def test_pgdorm_dataclasses_use_replace_not_manual_reconstruction() -> None:
+    """Forbid manual `Cls(a=self.a, b=self.b, ...)` (>=4 `self.*` kwargs) on `@dataclass`es."""
+    violations: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for cls_node in ast.walk(tree):
+            if not isinstance(cls_node, ast.ClassDef) or _is_dataclass_class(cls_node) is None:
+                continue
+            for item in cls_node.body:
+                if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                for node in ast.walk(item):
+                    if not (
+                        isinstance(node, ast.Call)
+                        and isinstance(node.func, ast.Name)
+                        and node.func.id == cls_node.name
+                    ):
+                        continue
+                    self_kwargs = sum(
+                        1
+                        for kw in node.keywords
+                        if kw.arg is not None
+                        and any(
+                            isinstance(sub, ast.Attribute)
+                            and isinstance(sub.value, ast.Name)
+                            and sub.value.id == "self"
+                            for sub in ast.walk(kw.value)
+                        )
+                    )
+                    if self_kwargs >= 4:
+                        violations.append(
+                            f"{p.relative_to(PKG_ROOT)}:{node.lineno} "
+                            f"{cls_node.name}.{item.name} copies {self_kwargs} self.* fields "
+                            "(use dataclasses.replace)"
+                        )
+    assert not violations, (
+        "Use dataclasses.replace(self, ...) instead of manual multi-field reconstruction:\n  "
+        + "\n  ".join(violations)
+    )
+
+
+_TYPE_IGNORE_RE = re.compile(r"#\s*type:\s*ignore\b")
+_TY_IGNORE_RE = re.compile(r"#\s*ty:\s*ignore\b")
+_CORE_BENCH_FILES = (
+    "bench/check.py",
+    "bench/run.py",
+    "bench/worker.py",
+    "bench/profile.py",
+    "bench/proxy.py",
+    "bench/base.py",
+    "bench/dataset.py",
+    "bench/metrics.py",
+    "bench/adapters/pgdorm_adapter.py",
+    "bench/orm_benchmarks/pgdorm_bench.py",
+)
+
+
+def test_type_ignore_has_ty_ignore_parity() -> None:
+    """Every `# type: ignore` comment must carry matching `# ty: ignore` parity on the same line."""
+    paths: list[Path] = []
+    for root in (PKG_ROOT, TESTS_ROOT, REPO_ROOT / "tools", REPO_ROOT / "examples"):
+        paths.extend(sorted(root.rglob("*.py")))
+    paths.extend(REPO_ROOT / rel for rel in _CORE_BENCH_FILES)
+
+    violations: list[str] = []
+    for p in paths:
+        src = p.read_text(encoding="utf-8")
+        lines = src.splitlines()
+        seen_lines: set[int] = set()
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            if tok.type != tokenize.COMMENT:
+                continue
+            lineno = tok.start[0]
+            if lineno in seen_lines:
+                continue
+            if _TYPE_IGNORE_RE.search(tok.string):
+                seen_lines.add(lineno)
+                if not _TY_IGNORE_RE.search(lines[lineno - 1]):
+                    violations.append(f"{p.relative_to(REPO_ROOT)}:{lineno}")
+    assert not violations, (
+        "Every `# type: ignore[...]` must have matching `# ty: ignore[...]` on the same line:\n  "
+        + "\n  ".join(violations)
     )
 
 

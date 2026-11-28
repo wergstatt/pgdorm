@@ -38,9 +38,8 @@ class _SnapshotExtensionProto(Protocol):
     ) -> str: ...
     def serialize(
         self,
-        # typing-boundary: syrupy AmberSnapshotExtension.serialize accepts arbitrary values
-        data: Any,
-        **kwargs: Any,
+        data: Any,  # typing-boundary: syrupy AmberSnapshotExtension.serialize accepts any value
+        **kwargs: Any,  # typing-boundary: syrupy AmberSnapshotExtension.serialize kwargs
     ) -> str: ...
 
 
