@@ -1,0 +1,208 @@
+//! Pure-Rust SVG Entity-Relationship Diagram generator directly from `pgdorm-ir` `TableDef`s.
+//!
+//! Uses a deterministic layered left-to-right Sugiyama-lite layout with barycenter crossing
+//! minimization, collapses `*_type` lookup foreign keys into crisp column badges plus a
+//! dedicated Lookup Types strip, fixes crow's-foot cardinality + optionality markers, supports
+//! light/dark theming via CSS custom properties + `prefers-color-scheme`, namespaces SVG IDs,
+//! and emits `<title>`/`<desc>` accessibility metadata.
+
+mod cards;
+mod connectors;
+mod graph;
+mod layout;
+mod style;
+
+use std::fmt::Write;
+
+use crate::schema::TableDef;
+
+use cards::{render_card, render_defs, render_legend};
+use connectors::{render_fk_connectors, render_fk_labels};
+use layout::{build_layout, ErdLayout};
+use style::{schema_hash_hex, EMPTY_ERD_SVG, PAD};
+
+/// Render a deterministic, visually crisp, theme-aware SVG ERD for `tables`.
+pub fn to_svg_erd(tables: &[TableDef]) -> String {
+    if tables.is_empty() {
+        return String::from(EMPTY_ERD_SVG);
+    }
+    let id_prefix = format!("erd-{}", schema_hash_hex(tables));
+    let erd_layout = build_layout(tables);
+    render_svg(&erd_layout, &id_prefix)
+}
+
+fn render_svg(layout: &ErdLayout<'_>, id_prefix: &str) -> String {
+    let mut svg = String::with_capacity(8192);
+    let (total_w, total_h) = (layout.total_w, layout.total_h);
+
+    let _ = writeln!(
+        svg,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {total_h}\" \
+width=\"{total_w}\" height=\"{total_h}\" role=\"img\" aria-label=\"PostgreSQL Schema ERD\">"
+    );
+    let _ = writeln!(svg, "  <title>PostgreSQL Schema ERD</title>");
+    let _ = writeln!(
+        svg,
+        "  <desc>{} entity table(s), {} lookup type table(s), and {} foreign key(s).</desc>",
+        layout.n_entities, layout.n_lookups, layout.total_fks
+    );
+
+    render_defs(&mut svg, layout, id_prefix);
+    let _ = writeln!(
+        svg,
+        "  <rect class=\"bg\" x=\"0\" y=\"0\" width=\"{total_w}\" height=\"{total_h}\" rx=\"12\"/>"
+    );
+
+    if let Some(sy) = layout.lookup_strip_top {
+        let _ = writeln!(
+            svg,
+            "  <line class=\"footer-line\" x1=\"{PAD}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>",
+            sy - 14,
+            total_w - PAD,
+            sy - 14
+        );
+        let _ = writeln!(
+            svg,
+            "  <text class=\"strip-title\" x=\"{PAD}\" y=\"{}\">Lookup Type Tables (*_type) — referenced via inline column badges</text>",
+            sy + 8
+        );
+    }
+
+    // Draw table cards first so connectors & labels can route crisply over channel gaps.
+    for card in &layout.layouts {
+        render_card(&mut svg, card, id_prefix);
+    }
+
+    let fk_labels = render_fk_connectors(&mut svg, layout);
+    render_fk_labels(&mut svg, &fk_labels);
+    render_legend(&mut svg, layout.content_w, layout.legend_y);
+
+    svg.push_str("</svg>\n");
+    svg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ColumnDef, ForeignKeyDef, PgType, ReferentialAction};
+
+    fn col(name: &str, pg_type: PgType, pk: bool, nullable: bool) -> ColumnDef {
+        ColumnDef {
+            name: name.into(),
+            pg_type,
+            nullable,
+            primary_key: pk,
+            unique: false,
+            identity: pk,
+            is_discriminator: false,
+            default_sql: None,
+            generated: None,
+        }
+    }
+
+    fn sample_tables() -> Vec<TableDef> {
+        let species_type = TableDef {
+            schema: None,
+            name: "species_type".into(),
+            columns: vec![
+                col("species_type_id", PgType::Int4, true, false),
+                col("code", PgType::Text, false, false),
+            ],
+            pk_order: vec![],
+            foreign_keys: vec![],
+            unique_constraints: vec![],
+            indexes: vec![],
+            temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
+            temp_mode: None,
+        };
+        let users = TableDef {
+            schema: None,
+            name: "users".into(),
+            columns: vec![
+                col("id", PgType::Int8, true, false),
+                col("species_type_id", PgType::Int4, false, false),
+                col(
+                    "balance",
+                    PgType::Numeric {
+                        precision: Some(12),
+                        scale: Some(2),
+                    },
+                    false,
+                    false,
+                ),
+            ],
+            pk_order: vec![],
+            foreign_keys: vec![ForeignKeyDef {
+                name: None,
+                columns: vec!["species_type_id".into()],
+                ref_schema: None,
+                ref_table: "species_type".into(),
+                ref_columns: vec!["species_type_id".into()],
+                on_delete: Some(ReferentialAction::Restrict),
+                auto_index: true,
+            }],
+            unique_constraints: vec![],
+            indexes: vec![],
+            temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
+            temp_mode: None,
+        };
+        let posts = TableDef {
+            schema: None,
+            name: "posts".into(),
+            columns: vec![
+                col("id", PgType::Int8, true, false),
+                col("author_id", PgType::Int8, false, true),
+            ],
+            foreign_keys: vec![ForeignKeyDef {
+                name: None,
+                columns: vec!["author_id".into()],
+                ref_schema: None,
+                ref_table: "users".into(),
+                ref_columns: vec!["id".into()],
+                on_delete: Some(ReferentialAction::Cascade),
+                auto_index: true,
+            }],
+            pk_order: vec![],
+            unique_constraints: vec![],
+            indexes: vec![],
+            temporal_constraints: vec![],
+            checks: vec![],
+            partition_by: None,
+            temp_mode: None,
+        };
+        vec![species_type, users, posts]
+    }
+
+    #[test]
+    fn generates_layered_theme_aware_svg_with_lookup_badges_and_fixed_crows_foot() {
+        let svg = to_svg_erd(&sample_tables());
+        assert!(svg.starts_with("<svg "));
+        assert!(svg.ends_with("</svg>\n"));
+        assert!(svg.contains("<title>PostgreSQL Schema ERD</title>"));
+        assert!(svg.contains(
+            "<desc>2 entity table(s), 1 lookup type table(s), and 2 foreign key(s).</desc>"
+        ));
+        assert!(svg.contains("prefers-color-scheme: dark"));
+        assert!(svg.contains("-clip-0\""));
+        assert!(svg.contains("-shadow\""));
+        assert!(svg.contains("→ species_type"));
+        assert!(svg.contains("Lookup Type Tables (*_type)"));
+        assert!(svg.contains("NUMERIC(12, 2)"));
+        assert!(svg.contains("idx_posts_author_id"));
+        assert!(svg.contains("1:N · cascade"));
+        assert!(svg.contains("class=\"fk-opt\""));
+        assert!(svg.contains("Legend:"));
+        assert_eq!(svg, to_svg_erd(&sample_tables()));
+    }
+
+    #[test]
+    fn empty_erd_has_accessible_role_and_title() {
+        let svg = to_svg_erd(&[]);
+        assert!(svg.contains("role=\"img\""));
+        assert!(svg.contains("<title>Empty PostgreSQL Schema ERD</title>"));
+    }
+}
