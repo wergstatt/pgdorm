@@ -100,6 +100,8 @@ async def test_onboarding_sql_case(
     ignore_tables = frozenset(str(t) for t in cfg.get("ignore_tables", ()))
     type_tables = frozenset(str(t) for t in cfg.get("type_tables", ()))
     expect_migratable = bool(cfg.get("expect_migratable", True))
+    live_before = await pgm.introspect_schema(pg_db, pg_db.schema, ignore_tables=ignore_tables)
+    fks_before = sum(len(t.foreign_keys) for t in live_before.tables.values())
 
     report = await pgm.audit_schema(pg_db, schema=pg_db.schema, ignore_tables=ignore_tables)
     assert report.migratable is expect_migratable
@@ -275,11 +277,25 @@ async def test_onboarding_sql_case(
         )
         assert next_id == 3
 
-    # 5. Verify post-assimilation drift is clean and existing data survived.
+    # 5. Verify post-assimilation drift, zero silent FK loss, and true re-plan idempotence.
     drift = await pgm.check_drift(
         pg_db, schema=pg_db.schema, tables=app.tables, ignore_tables=ignore_tables
     )
     assert drift.in_sync, f"{case_id}: post-assimilation drift: {drift.items}"
+
+    live_post = await pgm.introspect_schema(pg_db, pg_db.schema, ignore_tables=ignore_tables)
+    fks_after = sum(len(t.foreign_keys) for t in live_post.tables.values())
+    assert fks_after >= fks_before, (
+        f"{case_id}: foreign keys dropped during assimilation ({fks_before} -> {fks_after})"
+    )
+
+    replan = await pgm.plan_migration(
+        pg_db,
+        app.tables,
+        schema=pg_db.schema,
+        ignore_tables=ignore_tables,
+    )
+    assert replan.ops == (), f"{case_id}: post-assimilation re-plan not empty: {replan.ops}"
 
     # Verify every assimilated table can be queried cleanly via typed pgdorm ORM.
     for tbl_cls in app.tables:
