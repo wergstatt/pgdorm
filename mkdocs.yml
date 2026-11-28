@@ -56,6 +56,10 @@ nav:
       - "Act II · Ch. 6: No Double Bookings (WITHOUT OVERLAPS)": story/06_temporal_bookings.md
       - "Act II · Ch. 7: Payments (STI) & Staff Tasks (CTI)": story/07_inheritance_payments_tasks.md
       - "Act II · Ch. 8: Savepoints, SKIP LOCKED & LISTEN/NOTIFY": story/08_transactions_locks_queue.md
+      - "Act III · Ch. 9: Keyset Pagination & LATERAL JSONB": story/09_keyset_pagination_plans.md
+      - "Act III · Ch. 10: 1-RTT Pipelines, pg.prepare() & Streaming": story/10_pipelining_prepared_stream.md
+      - "Act III · Ch. 11: Revenue Analytics (ROLLUP & QUALIFY)": story/11_analytics_revenue_report.md
+      - "Act III · Ch. 12: Regional Trees (recursive_cte & Set Ops)": story/12_hierarchy_regions_cte.md
       - "Act IV · Ch. 16: Polar Bears Meet the Elephants (Polars)": story/16_arrow_polars_analytics.md
       - "Act IV · Ch. 17: When Ducks & Polar Bears Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
   - Reference:

@@ -1,0 +1,169 @@
+# Revenue analytics with FILTER, ROLLUP/GROUPING, CASE, window frames, and QUALIFY.
+
+import asyncio
+from datetime import date
+from decimal import Decimal
+
+import pgdorm as pg
+from _seed import seed_lisbon_dorm
+from schema import ACT2_TABLES, DATABASE_URL, Booking, Charge, ChargeKind, Dormitory, Guest
+
+SCHEMA = "ex_analytics_revenue_report"
+
+
+async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
+    porto = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="OPO",
+                name="The Elephant Dormitory — Porto",
+                city="Porto",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2025, 3, 1),
+            )
+        )
+        .returning(Dormitory)
+    )
+    b_lis, b_opo = await pool.all(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=lisbon.dormitory_id,
+                    primary_guest_id=guests[0].guest_id,
+                    stay=pg.Range(lower=date(2026, 7, 1), upper=date(2026, 7, 4)),
+                    reference_code="REV-LIS-1",
+                ),
+                Booking(
+                    dormitory_id=porto.dormitory_id,
+                    primary_guest_id=guests[2].guest_id,
+                    stay=pg.Range(lower=date(2026, 7, 2), upper=date(2026, 7, 5)),
+                    reference_code="REV-OPO-1",
+                ),
+            ],
+        ).returning(Booking)
+    )
+    await pool.execute(
+        pg.insert_many(
+            Charge,
+            [
+                Charge(
+                    booking_id=b_lis.booking_id,
+                    kind=ChargeKind.NIGHTLY_RATE,
+                    description="Savanna suite",
+                    quantity=3,
+                    unit_price=Decimal("120.00"),
+                ),
+                Charge(
+                    booking_id=b_lis.booking_id,
+                    kind=ChargeKind.PEANUT_BAR,
+                    description="Roasted peanuts",
+                    quantity=4,
+                    unit_price=Decimal("10.00"),
+                ),
+                Charge(
+                    booking_id=b_opo.booking_id,
+                    kind=ChargeKind.NIGHTLY_RATE,
+                    description="Mammoth loft",
+                    quantity=2,
+                    unit_price=Decimal("220.00"),
+                ),
+                Charge(
+                    booking_id=b_opo.booking_id,
+                    kind=ChargeKind.MUD_SPA,
+                    description="Douro river mud bath",
+                    quantity=1,
+                    unit_price=Decimal("90.00"),
+                ),
+            ],
+        )
+    )
+
+
+async def run_revenue_reports(pool: pg.Pool) -> None:
+    # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
+    peanut_rev = (
+        pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR).alias("peanut_rev")
+    )
+    rollup_q = (
+        pg.select(Charge)
+        .join(Booking, require_using=True)
+        .join(Dormitory, require_using=True)
+        .columns(
+            Dormitory.city,
+            pg.grouping(Dormitory.city).alias("is_total"),
+            pg.sum(Charge.amount).alias("gross"),
+            peanut_rev,
+        )
+        .group_by(pg.rollup(Dormitory.city))
+        .order_by(pg.col_ref("is_total").asc(), Dormitory.city.asc(nulls_last=True))
+    )
+    print("ROLLUP revenue by city:")
+    # => ROLLUP revenue by city:
+    for city, is_total, gross, peanuts in await pool.all(rollup_q):
+        label = "ALL CITIES" if is_total else city
+        print(f"  {label}: gross=EUR {gross}, peanuts=EUR {peanuts or Decimal('0.00')}")
+        # =>   Lisbon: gross=EUR 400.00, peanuts=EUR 40.00
+        # =>   Porto: gross=EUR 530.00, peanuts=EUR 0.00
+        # =>   ALL CITIES: gross=EUR 930.00, peanuts=EUR 40.00
+
+    # 2. Window functions + running frame + CASE + .qualify(rn == 1) for top charge per city.
+    rn = (
+        pg.row_number()
+        .over(
+            partition_by=[Dormitory.city],
+            order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
+        )
+        .alias("rn")
+    )
+    running_city = (
+        pg.sum(Charge.amount)
+        .over(
+            partition_by=[Dormitory.city],
+            order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
+            frame=pg.rows_between("unbounded_preceding", "current_row"),
+        )
+        .alias("running")
+    )
+    bucket = pg.case(
+        (Charge.amount >= Decimal("200.00"), "mammoth_ticket"),
+        else_="regular_ticket",
+    ).alias("bucket")
+
+    top_q = (
+        pg.select(Charge)
+        .join(Booking, require_using=True)
+        .join(Dormitory, require_using=True)
+        .columns(Dormitory.city, Charge.description, Charge.amount, bucket, rn, running_city)
+        .qualify(rn == 1)
+        .order_by(Dormitory.city.asc())
+    )
+    print("Top charge per city (QUALIFY rn = 1):")
+    # => Top charge per city (QUALIFY rn = 1):
+    for city, desc, amount, tier, _, run_tot in await pool.all(top_q):
+        print(f"  {city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
+        # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)
+        # =>   Porto: Mammoth loft = EUR 440.00 [mammoth_ticket] (running=440.00)
+
+
+async def run(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT2_TABLES)
+    lisbon, _, guests = await seed_lisbon_dorm(pool)
+    await seed_multi_city_folios(pool, lisbon, guests)
+    await run_revenue_reports(pool)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

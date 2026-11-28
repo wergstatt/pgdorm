@@ -44,6 +44,22 @@ CHAPTER_INDEX: dict[str, tuple[str, str]] = {
         "Act II · Ch. 8 — Savepoints, SKIP LOCKED & LISTEN/NOTIFY",
         "../docs/story/08_transactions_locks_queue.md",
     ),
+    "keyset_pagination_plans": (
+        "Act III · Ch. 9 — Keyset Pagination & LATERAL JSONB",
+        "../docs/story/09_keyset_pagination_plans.md",
+    ),
+    "pipelining_prepared_stream": (
+        "Act III · Ch. 10 — 1-RTT Pipelines, pg.prepare() & Streaming",
+        "../docs/story/10_pipelining_prepared_stream.md",
+    ),
+    "analytics_revenue_report": (
+        "Act III · Ch. 11 — Revenue Analytics (FILTER, ROLLUP & QUALIFY)",
+        "../docs/story/11_analytics_revenue_report.md",
+    ),
+    "hierarchy_regions_cte": (
+        "Act III · Ch. 12 — Regional Trees (recursive_cte & Set Ops)",
+        "../docs/story/12_hierarchy_regions_cte.md",
+    ),
     "arrow_polars_analytics": (
         "Act IV · Ch. 16 — Polar Bears Meet the Elephants (Polars)",
         "../docs/story/16_arrow_polars_analytics.md",
