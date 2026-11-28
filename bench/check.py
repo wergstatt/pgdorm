@@ -1,0 +1,193 @@
+"""Fast, deterministic pgdorm benchmark regression guard (no third-party ORMs required).
+
+Verifies zero-flakiness architectural invariants across all 7 benchmark scenarios against live
+PostgreSQL 18: exact wire RTT budgets, O(1) SQL plan shapes, __slots__ retained heap density,
+zero-hydration pool.json() peak heap, and zero-copy Arrow Python heap.
+
+Usage:
+    uv run --no-sync python -m bench.check
+    uv run --no-sync python -m bench.check --check-cpu   # run after `maturin develop --release`
+"""
+
+import argparse
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+from testcontainers.community.postgres import PostgresContainer
+
+from bench.worker import ALL_SCENARIOS, run_worker
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BASELINE_PATH = REPO_ROOT / "bench" / "results.json"
+
+EXPECTED_RTTS: dict[str, int] = {
+    "pipeline_tx": 1,
+    "bulk_insert": 1,
+    "bulk_read_oltp": 1,
+    "api_json": 1,
+    "split_load": 2,
+    "staging_merge": 1,
+}
+MAX_RETAINED_BYTES_PER_ROW = 450.0
+MAX_ARROW_PEAK_PY_BYTES = 65_536
+MAX_CPU_REGRESSION_RATIO = 1.35
+
+
+def check_invariants(
+    result: dict[str, Any],
+    *,
+    baseline: dict[str, Any] | None = None,
+    check_cpu: bool = False,
+) -> list[str]:
+    """Return a list of invariant violations (empty list means all checks passed)."""
+    errors: list[str] = []
+    scenarios: dict[str, Any] = result["scenarios"]
+
+    for name, expected_rtts in EXPECTED_RTTS.items():
+        actual_rtts = int(scenarios[name]["wire"]["rtts"])
+        if actual_rtts != expected_rtts:
+            errors.append(f"{name}: expected {expected_rtts} wire RTT(s), got {actual_rtts}")
+
+    hygiene = scenarios["bulk_insert"]["plan_hygiene"]
+    if int(hygiene["insert_sql_shapes"]) != 1:
+        errors.append(
+            f"bulk_insert: expected 1 UNNEST SQL shape, got {hygiene['insert_sql_shapes']}"
+        )
+    if int(hygiene["in_sql_shapes"]) != 1:
+        errors.append(
+            f"bulk_insert: expected 1 = ANY($1) SQL shape, got {hygiene['in_sql_shapes']}"
+        )
+
+    bpr = scenarios["bulk_read_oltp"]["memory"]["retained_bytes_per_row"]
+    if bpr is None or float(bpr) > MAX_RETAINED_BYTES_PER_ROW:
+        errors.append(
+            f"bulk_read_oltp: retained heap {bpr} B/row exceeds __slots__ budget "
+            f"({MAX_RETAINED_BYTES_PER_ROW:.0f} B/row)"
+        )
+
+    json_peak = int(scenarios["api_json"]["memory"]["peak_py_bytes"])
+    pyd_peak = int(scenarios["api_json"]["pydantic_variant"]["memory"]["peak_py_bytes"])
+    if json_peak >= pyd_peak * 0.5:
+        errors.append(
+            f"api_json: zero-hydration pool.json() peak heap ({json_peak:,} B) is not <50% "
+            f"of OLTP+Pydantic peak heap ({pyd_peak:,} B)"
+        )
+
+    for direction in ("export", "ingest"):
+        peak = int(scenarios["arrow_polars"][direction]["memory"]["peak_py_bytes"])
+        if peak > MAX_ARROW_PEAK_PY_BYTES:
+            errors.append(
+                f"arrow_polars.{direction}: peak Python heap {peak:,} B exceeds zero-copy "
+                f"budget ({MAX_ARROW_PEAK_PY_BYTES:,} B)"
+            )
+
+    if check_cpu and baseline is not None:
+        errors.extend(_check_cpu_against_baseline(scenarios, baseline))
+
+    return errors
+
+
+def _check_cpu_against_baseline(scenarios: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
+    """Compare per-row hardware CPU instructions against checked-in release baseline."""
+    errors: list[str] = []
+    base_scale = baseline["scale"]
+    base_sc = baseline["adapters"]["pgdorm"]["scenarios"]
+
+    checks = (
+        (
+            "bulk_read_oltp",
+            scenarios["bulk_read_oltp"],
+            base_sc["bulk_read_oltp"],
+            500,
+            base_scale["oltp_rows"],
+        ),
+        ("api_json", scenarios["api_json"], base_sc["api_json"], 200, base_scale["json_rows"]),
+        (
+            "arrow_polars.export",
+            scenarios["arrow_polars"]["export"],
+            base_sc["arrow_polars"]["export"],
+            2_000,
+            base_scale["arrow_rows"],
+        ),
+        (
+            "arrow_polars.ingest",
+            scenarios["arrow_polars"]["ingest"],
+            base_sc["arrow_polars"]["ingest"],
+            2_000,
+            base_scale["arrow_rows"],
+        ),
+    )
+    for label, cur, base, cur_rows, base_rows in checks:
+        cur_instr = cur["work"].get("instructions_median")
+        base_instr = base["work"].get("instructions_median")
+        if not isinstance(cur_instr, int) or not isinstance(base_instr, int) or base_instr <= 0:
+            continue
+        cur_per_row = cur_instr / cur_rows
+        base_per_row = base_instr / base_rows
+        if cur_per_row > base_per_row * MAX_CPU_REGRESSION_RATIO:
+            errors.append(
+                f"{label}: {cur_per_row:,.0f} instr/row regressed >{MAX_CPU_REGRESSION_RATIO}x "
+                f"vs baseline {base_per_row:,.0f} instr/row"
+            )
+    return errors
+
+
+def _run_check(dsn: str, *, check_cpu: bool) -> int:
+    result = asyncio.run(
+        run_worker(
+            "pgdorm", dsn, "quick", list(ALL_SCENARIOS), repeats_override=3, warmup_override=1
+        )
+    )
+    baseline = (
+        json.loads(BASELINE_PATH.read_text(encoding="utf-8")) if BASELINE_PATH.is_file() else None
+    )
+    errors = check_invariants(result, baseline=baseline, check_cpu=check_cpu)
+    sc = result["scenarios"]
+    rtts = ", ".join(f"{k}={sc[k]['wire']['rtts']}" for k in EXPECTED_RTTS)
+    bpr = sc["bulk_read_oltp"]["memory"]["retained_bytes_per_row"]
+    ex_pk = sc["arrow_polars"]["export"]["memory"]["peak_py_bytes"]
+    in_pk = sc["arrow_polars"]["ingest"]["memory"]["peak_py_bytes"]
+    print(f"bench.check: RTTs[{rtts}] | OLTP {bpr:.0f} B/row | Arrow peak py {ex_pk}/{in_pk} B")
+    if errors:
+        for err in errors:
+            print(f"FAIL: {err}")
+        return 1
+    print("OK: all pgdorm benchmark invariants passed")
+    return 0
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Verify pgdorm benchmark architectural invariants."
+    )
+    parser.add_argument(
+        "--dsn", type=str, default=None, help="Optional existing PostgreSQL 18 DSN."
+    )
+    parser.add_argument(
+        "--check-cpu",
+        action="store_true",
+        help="Also enforce hardware CPU instruction ratchet against bench/results.json (release).",
+    )
+    args = parser.parse_args()
+
+    if args.dsn:
+        raise SystemExit(_run_check(args.dsn, check_cpu=args.check_cpu))
+
+    with PostgresContainer(
+        image="postgres:18-alpine",
+        username="postgres",
+        password="pgdorm_bench_password",
+        dbname="pgdorm",
+        driver=None,
+    ) as pg_ctr:
+        dsn = (
+            f"postgresql://postgres:pgdorm_bench_password@"
+            f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
+        )
+        raise SystemExit(_run_check(dsn, check_cpu=args.check_cpu))
+
+
+if __name__ == "__main__":
+    main()

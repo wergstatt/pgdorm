@@ -1,6 +1,9 @@
+default_stages: [pre-commit, pre-push]
+
 repos:
   - repo: local
     hooks:
+      # ── Fast inner-loop gates (0 Docker, ~5s; also run on pre-push) ──────────────
       - id: ruff-check
         name: ruff check
         entry: uv run --no-sync ruff check python tests examples tools bench
@@ -64,19 +67,21 @@ repos:
         pass_filenames: false
         types: [rust]
 
+      - id: pytest-unit
+        name: pytest unit + architecture + typing (0 Docker, 100% pure-layer branch coverage)
+        entry: uv run --no-sync pytest -m "unit or architecture or typing" --check-readmes --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      # ── Full integration, live docs & benchmark gates (pre-push / before advancing main) ──
       - id: maturin-develop
         name: maturin develop (rebuild PyO3 extension)
         entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop'
         language: system
         pass_filenames: false
         types: [rust]
-
-      - id: pytest-unit
-        name: pytest unit (0 Docker, 100% pure-layer branch coverage)
-        entry: uv run --no-sync pytest -m unit --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100
-        language: system
-        pass_filenames: false
-        always_run: true
+        stages: [pre-push]
 
       - id: pytest-core
         name: pytest core (PG 18 integration + architecture + typing, 100% branch coverage)
@@ -84,6 +89,7 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        stages: [pre-push]
 
       - id: pytest-docs
         name: pytest docs (live Elephant Dormitory examples & docsgen)
@@ -91,3 +97,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        stages: [pre-push]
+
+      - id: bench-regression
+        name: bench regression (PG 18 RTT, O(1) SQL shapes, __slots__ & Arrow heap invariants)
+        entry: uv run --no-sync python -m bench.check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
