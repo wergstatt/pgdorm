@@ -69,21 +69,21 @@ INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, '
 <!-- dorm:assimilation-case cases/05_composite_pk_and_cycles audit -->
 **Audit status:** `migratable: true` (exit `0`) · **13** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `categories_parent_id_fkey` |  |
-| `UNINDEXED_FK` | `migration_required` | `user_roles_role_id_fkey` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `categories` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `countries` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `roles` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `user_roles` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `users` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `iso_code` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_COMPOSITE` | `migration_required` | `user_id,role_id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `roles` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `UNINDEXED_FK` | `migration_required` | `categories` | `categories_parent_id_fkey` | FK 'categories_parent_id_fkey' on categories(parent_id) has no covering B-tree index. |
+| `UNINDEXED_FK` | `migration_required` | `user_roles` | `user_roles_role_id_fkey` | FK 'user_roles_role_id_fkey' on user_roles(role_id) has no covering B-tree index. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `categories` | `categories` | Table 'categories' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `countries` | `countries` | Table 'countries' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `roles` | `roles` | Table 'roles' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `user_roles` | `user_roles` | Table 'user_roles' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `users` | `users` | Table 'users' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `categories` | `id` | Table 'categories' PK is 'id' instead of 'categories_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `countries` | `iso_code` | Table 'countries' PK is 'iso_code' instead of 'countries_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `roles` | `id` | Table 'roles' PK is 'id' instead of 'roles_id'. |
+| `PK_COMPOSITE` | `migration_required` | `user_roles` | `user_id,role_id` | Table 'user_roles' uses composite PK (user_id, role_id). |
+| `PK_NAME_MISMATCH` | `migration_required` | `users` | `id` | Table 'users' PK is 'id' instead of 'users_id'. |
+| `TYPE_TABLE_CANDIDATE` | `info` | `roles` | `roles` | Table 'roles' looks like a lookup table (Single bigint PK + unique text `label`, referenced by user_roles.) |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/__captured__/audit.json)</summary>

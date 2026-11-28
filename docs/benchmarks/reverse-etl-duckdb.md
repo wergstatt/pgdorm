@@ -23,7 +23,7 @@ Extract **20,000 events** from PostgreSQL into an in-process **DuckDB** analytic
 > [!TIP]
 > **🦀 Ferris' basement: Zero-CSV, zero-dict lakehouse round trips**
 >
-> Because both `pgdorm` and DuckDB speak the Arrow C Stream interface natively, 20,000 rows flow from PostgreSQL `COPY BINARY` into DuckDB and the 200 aggregated buckets flow right back into a `pg_temp` staging table with only **<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->82.5 KiB<!-- /dorm:benchval -->** of peak Python heap (compared to 10–44 MiB for row/dict ORM loops).
+> Because both `pgdorm` and DuckDB speak the Arrow C Stream interface natively, 20,000 rows flow from PostgreSQL `COPY BINARY` into DuckDB and the 200 aggregated buckets flow right back into a `pg_temp` staging table with only **<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->82.5 KiB<!-- /dorm:benchval -->** of peak Python heap (compared to 10–44 MiB for row/dict ORM loops). Notice the honest RTT trade-off: `pgdorm` takes **5 RTTs** (`copy_to_arrow` + `tx.stage` + 2-RTT `COPY FROM STDIN` + `MERGE … RETURNING`) versus Peewee's **4 RTTs** (`INSERT … ON CONFLICT`), trading 1 extra RTT and slightly higher server-side staging time for **3.2×–9.5× lower client CPU** and near-zero Python GC pressure.
 
 ## Contender implementations
 

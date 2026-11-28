@@ -20,8 +20,9 @@ Already comfortable with SQLAlchemy, Django ORM, Tortoise, Piccolo, or Peewee? W
 | `exclude_unset=True` PATCH boilerplate | `pg.UNSET` + `pg.Patch[T]` + `.patch(body)` | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | String `polymorphic_identity` | `pg.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
-| Multiple sequential `await`s in a tx | `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
+| Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
 | Alembic autogenerate | `pgdorm.migrate` (`plan_migration`, `sync_schema`, `check_drift`) | [Ch. 19](../story/19_online_migrations.md) |
+| `inspectdb` / `sqlacodegen` | `pgdorm audit-schema` + `pgdorm scaffold` + `adopt-plan` | [Assimilation](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | Pandas `read_sql` / CSV ETL | `pool.arrow()`, `copy_to_arrow()`, `copy_from_arrow()` | [Ch. 16](../story/16_arrow_polars_analytics.md), [Ch. 17](../story/17_arrow_duckdb_lakehouse.md) |
 

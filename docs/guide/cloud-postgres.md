@@ -14,14 +14,16 @@ Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust,
 Before migrating any application code, point `pgdorm doctor` at your cloud database (read-only by default; add `--write-probe` to also test `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside an immediately rolled-back transaction):
 
 ```bash
-uv run pgdorm --dsn "$DATABASE_URL" doctor --write-probe
+pgdorm --dsn "$DATABASE_URL" doctor --write-probe
 ```
 
 Behind a transaction pooler (Neon `-pooler`, Supabase Supavisor, AWS RDS Proxy, Azure PgBouncer):
 
 ```bash
-uv run pgdorm --dsn "$DATABASE_URL" --pool-mode transaction doctor --write-probe
+pgdorm --dsn "$DATABASE_URL" --pool-mode transaction doctor --write-probe
 ```
+
+*(If running from a source clone of this repository, prefix commands with `uv run --no-sync`.)*
 
 For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure) or call `await pg.doctor(pool, write_probe=True)` from Python.
 
@@ -200,7 +202,7 @@ pooled = await pg.Pool.connect(
 
 ## Running the Conformance Suite Against Your Own Cloud DB
 
-`pgdorm` ships a portable `@pytest.mark.cloud_smoke` conformance suite that isolates every test inside a temporary `t_<hex>` schema and requires zero superuser privileges:
+`pgdorm` ships a portable `@pytest.mark.cloud_smoke` conformance suite in this repository (requires cloning the repo; `tests/` is excluded from the published wheel) that isolates every test inside a temporary `t_<hex>` schema and requires zero superuser privileges:
 
 ```bash
 uv run --no-sync pytest -m cloud_smoke \

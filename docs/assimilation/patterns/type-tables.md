@@ -56,17 +56,17 @@ INSERT INTO invoices (status_id, content_type_id) VALUES (1, 1), (2, 2);
 <!-- dorm:assimilation-case cases/02_type_tables_and_naming_clash audit -->
 **Audit status:** `migratable: true` (exit `0`) · **9** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `invoices_content_type_id_fkey` |  |
-| `UNINDEXED_FK` | `migration_required` | `invoices_status_id_fkey` |  |
-| `NON_TYPE_TABLE_ENDS_WITH_TYPE` | `migration_required` | `content_type` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `invoices` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `UNINDEXED_FK` | `migration_required` | `invoices` | `invoices_content_type_id_fkey` | FK 'invoices_content_type_id_fkey' on invoices(content_type_id) has no covering B-tree index. |
+| `UNINDEXED_FK` | `migration_required` | `invoices` | `invoices_status_id_fkey` | FK 'invoices_status_id_fkey' on invoices(status_id) has no covering B-tree index. |
+| `NON_TYPE_TABLE_ENDS_WITH_TYPE` | `migration_required` | `content_type` | `content_type` | Table 'content_type' ends with `_type` (reserved for pg.TypeTable). |
+| `TABLE_NAME_PLURAL` | `migration_required` | `invoices` | `invoices` | Table 'invoices' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` | `order_statuses` | Table 'order_statuses' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `content_type` | `id` | Table 'content_type' PK is 'id' instead of 'content_type_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `invoices` | `id` | Table 'invoices' PK is 'id' instead of 'invoices_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `order_statuses` | `id` | Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'. |
+| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` | `order_statuses` | Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `slug`, referenced by invoices.) |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/__captured__/audit.json)</summary>

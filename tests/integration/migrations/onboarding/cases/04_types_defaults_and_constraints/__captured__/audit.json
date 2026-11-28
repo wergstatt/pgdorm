@@ -2,10 +2,22 @@
   "counts": {
     "blocker": 0,
     "info": 2,
-    "migration_required": 2,
+    "migration_required": 3,
     "unmanaged": 0
   },
   "findings": [
+    {
+      "auto_fixable": true,
+      "category": "constraints",
+      "code": "UNVALIDATED_CONSTRAINT",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "CHECK 'chk_retries' on 'tickets' is NOT VALID.",
+      "object_kind": "constraint",
+      "object_name": "chk_retries",
+      "severity": "migration_required",
+      "suggestion": "Assimilation schedules online `VALIDATE CONSTRAINT` under SHARE UPDATE EXCLUSIVE.",
+      "table": "tickets"
+    },
     {
       "auto_fixable": true,
       "category": "naming",

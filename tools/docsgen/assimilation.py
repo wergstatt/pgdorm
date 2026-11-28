@@ -299,15 +299,16 @@ def render_case_part(src: Path, case_rel: str, part: str) -> str:
         rows = [
             f"**Audit status:** {status} · **{len(findings)}** finding(s)",
             "",
-            "| Rule code | Severity | Target | Detail |",
-            "| :--- | :---: | :--- | :--- |",
+            "| Rule code | Severity | Table | Target | Detail |",
+            "| :--- | :---: | :--- | :--- | :--- |",
         ]
         for f in findings:
             code = f"`{f['code']}`"
             sev = f"`{f['severity']}`"
+            tbl = f"`{f['table']}`" if f.get("table") else "—"
             target = f"`{f['object_name']}`"
-            detail = str(f.get("detail", "")).replace("|", "\\|")
-            rows.append(f"| {code} | {sev} | {target} | {detail} |")
+            detail = str(f.get("message", "")).replace("|", "\\|")
+            rows.append(f"| {code} | {sev} | {tbl} | {target} | {detail} |")
         raw_json = (captured / "audit.json").read_text(encoding="utf-8")
         rel_audit = (captured / "audit.json").relative_to(REPO_ROOT).as_posix()
         rows.extend(
