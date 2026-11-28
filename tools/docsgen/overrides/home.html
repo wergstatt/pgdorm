@@ -1,0 +1,146 @@
+{% extends "main.html" %}
+
+{% block tabs %}
+  {{ super() }}
+  <section class="dorm-home" aria-label="Introduction">
+    <div class="dorm-home__glow" aria-hidden="true"></div>
+    <div class="md-grid dorm-home__hero">
+      <div class="dorm-home__copy">
+        <p class="dorm-home__eyebrow">
+          <span>PostgreSQL 18</span><span>Python 3.14</span><span>Rust wire client</span>
+        </p>
+        <h1>The PostgreSQL ORM <span class="dorm-gradient-text">that never takes a night off.</span></h1>
+        <p class="dorm-home__lead">
+          <strong>pgdorm</strong> is a typed Python ORM built for exactly one database, and it shows:
+          one-round-trip pipelines, PostgreSQL 18 features on day one, and not a single string of raw SQL.
+          Learn it the fun way, over one very long night shift at a hostel for elephants.
+        </p>
+        <div class="dorm-home__ctas">
+          <a class="dorm-btn dorm-btn--primary" href="{{ 'story/00_prologue/' | url }}">Start your first shift →</a>
+          <a class="dorm-btn" href="#superpowers">See the 20 superpowers</a>
+        </div>
+        <p class="dorm-home__proof">
+          <strong>{{ dorm.stats.examples }}</strong> runnable chapters ·
+          <strong>{{ dorm.stats.outputs }}</strong> verified outputs ·
+          <strong>{{ "{:,}".format(dorm.stats.statements) }}</strong> SQL statements captured live
+        </p>
+      </div>
+      <div class="dorm-home__demo">
+        <div class="dorm-home__strip" aria-label="Comic teaser">
+          <div class="dorm-mini">
+            <img src="{{ 'assets/art/cast/jumbo-happy.svg' | url }}" alt="">
+            <p><b>Jumbo:</b> A herd of 40 is arriving at 01:00. Can you check them all in?</p>
+          </div>
+          <div class="dorm-mini dorm-mini--panda">
+            <img src="{{ 'assets/art/cast/panda-smug.svg' | url }}" alt="">
+            <p><b>Panda:</b> Easy! Loop over the herd and INSERT them one by one.</p>
+          </div>
+          <div class="dorm-mini dorm-mini--ferris">
+            <img src="{{ 'assets/art/cast/ferris-smug.svg' | url }}" alt="">
+            <p><b>Ferris:</b> Or send all 40 in <em>one</em> statement and one round trip.</p>
+          </div>
+        </div>
+        <div class="dorm-home__code md-typeset">
+          {{ page.content }}
+        </div>
+      </div>
+    </div>
+  </section>
+{% endblock %}
+
+{% block content %}
+  <div class="md-typeset dorm-home-body">
+    <section class="dorm-doors" aria-label="Pick your door">
+      <h2 class="dorm-section-title">Pick your door</h2>
+      <div class="dorm-doors__grid">
+        <a class="dorm-door" href="{{ 'guide/first-shift/' | url }}">
+          <span class="dorm-door__icon">🐣</span>
+          <strong>First project ever?</strong>
+          <span>Install Python, Docker and PostgreSQL 18 in ten minutes, then check in your first elephant.</span>
+        </a>
+        <a class="dorm-door" href="{{ 'guide/coming-from-other-orms/' | url }}">
+          <span class="dorm-door__icon">🧳</span>
+          <strong>Switching stacks?</strong>
+          <span>Map what you already know (sessions, models, migrations, raw SQL) onto pgdorm in one page.</span>
+        </a>
+        <a class="dorm-door" href="{{ 'backstage/' | url }}">
+          <span class="dorm-door__icon">🦀</span>
+          <strong>Want to contribute?</strong>
+          <span>See how every chapter is executed, diffed and snapshotted, and how to add your own.</span>
+        </a>
+      </div>
+    </section>
+
+    <section id="superpowers" class="dorm-bento" aria-label="Superpowers">
+      <h2 class="dorm-section-title">20 chapters, 20 PostgreSQL superpowers</h2>
+      <p class="dorm-section-lead">Each chapter is one runnable script. Each one solves a problem the naive way can't.</p>
+      <div class="dorm-bento__grid">
+        {% for ch in dorm.chapters %}
+          <a class="dorm-card dorm-card--act{{ ch.act }}" href="{{ ch.url | url }}">
+            <span class="dorm-card__num">{{ ch.act_label }} · Ch. {{ ch.chapter }}</span>
+            <strong class="dorm-card__title">{{ ch.title }}</strong>
+            <span class="dorm-card__pitch">{{ ch.pitch }}</span>
+            <span class="dorm-card__chips">{% for f in ch.features[:2] %}<code>{{ f }}</code>{% endfor %}</span>
+          </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section class="dorm-acts" aria-label="The story in five acts">
+      <h2 class="dorm-section-title">One night shift, five acts</h2>
+      <ol class="dorm-acts__list">
+        {% for act in dorm.acts %}
+          <li>
+            <a href="{{ act.url | url }}">
+              <span class="dorm-acts__period">{{ act.period }}</span>
+              <strong>{{ act.label }} · {{ act.title }}</strong>
+              <span>{{ act.tagline }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <section class="dorm-trust" aria-label="How this book stays honest">
+      <h2 class="dorm-section-title">A tutorial that can't lie to you</h2>
+      <div class="dorm-trust__grid">
+        <div class="dorm-trust__item">
+          <span class="dorm-trust__step">1</span>
+          <strong>Every chapter runs</strong>
+          <span>Each code block is pulled verbatim from a standalone script in <code>examples/</code>, and the test suite executes every script against a real PostgreSQL 18.</span>
+        </div>
+        <div class="dorm-trust__item">
+          <span class="dorm-trust__step">2</span>
+          <strong>Every output is checked</strong>
+          <span>The <code># =&gt;</code> comments under each <code>print()</code> are diffed against the live output. If the book drifts, the build fails.</span>
+        </div>
+        <div class="dorm-trust__item">
+          <span class="dorm-trust__step">3</span>
+          <strong>Every SQL statement is real</strong>
+          <span>The "What PostgreSQL received" panels are captured from the wire and snapshotted, so a compiler change shows up in code review.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="dorm-castrow" aria-label="Meet the cast">
+      <h2 class="dorm-section-title">Meet the night shift</h2>
+      <div class="dorm-castrow__grid">
+        {% for c in dorm.cast %}
+          <div class="dorm-castrow__item">
+            <img src="{{ ('assets/' ~ c.avatar('happy' if 'happy' in c.expressions else 'neutral')) | url }}" alt="">
+            <strong>{{ c.name }}</strong>
+            <span>{{ c.represents }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      <p class="dorm-castrow__more"><a href="{{ 'story/cast/' | url }}">Full cast list →</a></p>
+    </section>
+
+    <section class="dorm-cta" aria-label="Start reading">
+      <p class="dorm-cta__kicker">Friday, 23:45, Lisbon</p>
+      <h2>A woolly mammoth just crashed the spreadsheet.</h2>
+      <p>The 01:00 herd is on its way. You have one hour and one PostgreSQL.</p>
+      <a class="dorm-btn dorm-btn--primary" href="{{ 'story/00_prologue/' | url }}">Clock in →</a>
+    </section>
+  </div>
+{% endblock %}

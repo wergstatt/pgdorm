@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400" role="img" aria-label="Housekeeping closet with towels and peanut sacks" preserveAspectRatio="xMidYMid slice">
+<rect width="300" height="400" fill="#efe4ff"/>
+<rect x="0" y="330" width="300" height="70" fill="#d7c6f5"/>
+<g stroke="#141827" stroke-width="3">
+<rect x="20" y="60" width="160" height="10" fill="#a86b3c"/><rect x="20" y="140" width="160" height="10" fill="#a86b3c"/>
+<rect x="30" y="30" width="40" height="30" rx="4" fill="#ffffff"/><rect x="74" y="34" width="40" height="26" rx="4" fill="#7cc6ff"/><rect x="118" y="28" width="40" height="32" rx="4" fill="#ff9aa8"/>
+<rect x="34" y="108" width="34" height="32" rx="8" fill="#e2c28d"/><rect x="76" y="104" width="34" height="36" rx="8" fill="#e2c28d"/>
+<rect x="210" y="210" width="60" height="70" rx="6" fill="#3b82f6"/>
+<path d="M240 210 V60" stroke-width="4"/><path d="M226 60 h28 v-14 h-28 Z" fill="#ffd447"/>
+</g>
+<path d="M120 150 C120 200 140 210 170 200" fill="none" stroke="#3a4668" stroke-width="3" stroke-dasharray="6 6"/>
+<g stroke="#141827" stroke-width="3"><rect x="40" y="190" width="110" height="80" rx="6" fill="#ffffff"/></g>
+<path d="M52 210 h60 M52 226 h80 M52 242 h50" stroke="#c9cedb" stroke-width="4" stroke-linecap="round"/>
+<path d="M52 210 l6 6 l10 -12" fill="none" stroke="#10b981" stroke-width="3"/>
+</svg>

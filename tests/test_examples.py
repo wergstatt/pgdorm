@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
-from pgdorm.testing import TestDB, normalize_sql_for_docs
+import pgdorm as pg
+from docsgen import wire
+from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES_DIR = REPO_ROOT / "examples"
@@ -21,6 +23,31 @@ _UUIDV7_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b",
     re.IGNORECASE,
 )
+
+
+class _WireRecorder:
+    """Telemetry hook capturing every flush; independent of the examples' own `pool.trace()`."""
+
+    __slots__ = ("flushes",)
+
+    def __init__(self) -> None:
+        self.flushes: list[wire.Flush] = []
+
+    def on_flush(self, event: pg.WireFlushInfo) -> None:
+        self.flushes.append(
+            wire.Flush(
+                rtts=event.sync_count,
+                error=event.error_sqlstate,
+                statements=tuple(
+                    wire.Stmt(
+                        sql=normalize_sql_for_docs(st.sql),
+                        rows=st.rows,
+                        affected=st.rows_affected if not st.rows else 0,
+                    )
+                    for st in event.statements
+                ),
+            )
+        )
 
 
 def _discover_example_paths() -> list[Path]:
@@ -83,23 +110,57 @@ def _rewrite_expected_lines(path: Path, actual: list[str]) -> None:
 async def test_example_sqllogictest(
     example_path: Path,
     pg_db: TestDB,
+    pg_info: PgContainerInfo,
     request: pytest.FixtureRequest,
 ) -> None:
     mod = _load_module(example_path, f"_pgdorm_example_{example_path.stem}")
     run_fn = getattr(mod, "run", None)
     assert callable(run_fn), f"{example_path.name} must define `async def run(pool: pg.Pool)`"
 
+    recorder = _WireRecorder()
+    pg_db.set_telemetry(recorder)
     buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        await run_fn(pg_db)
+    try:
+        with contextlib.redirect_stdout(buf):
+            await run_fn(pg_db)
+    finally:
+        pg_db.set_telemetry(None)
 
     actual = _normalize_output(buf.getvalue())
     expected = _parse_expected_lines(example_path)
     assert expected, f"{example_path.name} must declare at least one inline `# => ...` expectation"
 
+    # Wire snapshots are canonical for PG 18 over a direct connection only: PG 19 capability
+    # gates and PgBouncer's unnamed statements legitimately change the SQL that goes out.
+    slug = _EXAMPLE_FILE_RE.match(example_path.name)
+    assert slug is not None
+    transcript = wire.format_transcript(slug.group(2), recorder.flushes)
+    snapshot = wire.wire_path(slug.group(2))
+    canonical_wire = pg_info.major_version == 18 and not pg_info.pgbouncer
+
     if bool(request.config.getoption("--update-examples")):
         _rewrite_expected_lines(example_path, actual)
+        if canonical_wire:
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            snapshot.write_text(transcript, encoding="utf-8")
         return
+
+    if canonical_wire:
+        recorded = snapshot.read_text(encoding="utf-8") if snapshot.is_file() else ""
+        if transcript != recorded:
+            diff = "\n".join(
+                difflib.unified_diff(
+                    recorded.splitlines(),
+                    transcript.splitlines(),
+                    fromfile=f"examples/__wire__/{snapshot.name} (snapshot)",
+                    tofile=f"{example_path.name} (live wire)",
+                    lineterm="",
+                )
+            )
+            raise AssertionError(
+                f"Wire transcript drift in {example_path.name} "
+                f"(run `uv run --no-sync pytest tests/test_examples.py --update-examples`):\n{diff}"
+            )
 
     if actual != expected:
         diff = "\n".join(

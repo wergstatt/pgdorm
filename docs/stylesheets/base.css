@@ -1,0 +1,318 @@
+/* Chrome: header, tabs, typography, navigation, admonitions. */
+
+body {
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss01", "cv11";
+}
+
+.md-header,
+.md-tabs {
+  background-color: color-mix(in srgb, var(--dorm-paper) 82%, transparent);
+  color: var(--dorm-ink);
+  backdrop-filter: saturate(160%) blur(14px);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+}
+.md-header {
+  box-shadow: none;
+  border-bottom: 1px solid var(--dorm-line);
+}
+.md-header--shadow {
+  box-shadow: 0 1px 0 var(--dorm-line);
+}
+.md-header__title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.md-header__button.md-logo img {
+  height: 1.6rem;
+}
+.md-tabs {
+  border-bottom: 1px solid var(--dorm-line);
+}
+.md-tabs__link {
+  font-size: 0.72rem;
+  font-weight: 500;
+  opacity: 0.72;
+}
+.md-tabs__item--active .md-tabs__link,
+.md-tabs__link:hover {
+  color: var(--dorm-ink);
+  opacity: 1;
+}
+.md-search__form {
+  background-color: var(--dorm-surface-2);
+  border-radius: 999px;
+}
+.md-search__input::placeholder,
+.md-search__icon {
+  color: var(--dorm-muted);
+}
+
+.md-banner {
+  background: var(--dorm-ink);
+  color: var(--dorm-paper);
+}
+.md-banner a {
+  color: var(--dorm-amber);
+  font-weight: 600;
+}
+
+/* Typography */
+.md-typeset {
+  font-size: 0.82rem;
+  line-height: 1.72;
+}
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--dorm-ink);
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+.md-typeset h1 {
+  font-size: 2.1rem;
+  line-height: 1.15;
+  margin-bottom: 0.8rem;
+}
+.md-typeset h2 {
+  font-size: 1.32rem;
+  margin-top: 2.4rem;
+}
+.md-typeset h3 {
+  font-size: 1.02rem;
+}
+.md-typeset a {
+  text-underline-offset: 0.2em;
+}
+.md-typeset a:hover {
+  text-decoration: underline;
+}
+.md-typeset strong {
+  color: var(--dorm-ink);
+}
+.md-typeset hr {
+  border-bottom: 1px solid var(--dorm-line);
+}
+.md-typeset :not(pre) > code {
+  background: var(--dorm-surface-2);
+  color: var(--dorm-ink);
+  border: 1px solid var(--dorm-line);
+  border-radius: 6px;
+  padding: 0.05em 0.35em;
+  font-size: 0.82em;
+}
+.md-typeset a > code {
+  color: var(--dorm-primary);
+}
+.md-typeset table:not([class]) {
+  border: 1px solid var(--dorm-line);
+  border-radius: var(--dorm-radius-sm);
+  box-shadow: none;
+  font-size: 0.74rem;
+  overflow: hidden;
+}
+.md-typeset table:not([class]) th {
+  background: var(--dorm-surface-2);
+  color: var(--dorm-ink);
+  font-weight: 650;
+}
+
+/* Sidebar navigation */
+.md-nav__title {
+  color: var(--dorm-ink);
+}
+.md-nav__item--section > .md-nav__link {
+  color: var(--dorm-ink);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+.md-nav__link--active,
+.md-nav__item .md-nav__link--active {
+  color: var(--dorm-primary);
+  font-weight: 650;
+}
+.md-nav__link.dorm-read::after {
+  content: "✓";
+  color: var(--dorm-ok);
+  font-weight: 700;
+  margin-left: auto;
+  padding-left: 0.4rem;
+}
+
+/* Admonitions: calmer default skin, plus the cast's custom callouts */
+.md-typeset .admonition,
+.md-typeset details {
+  border-width: 1px;
+  border-left-width: 4px;
+  border-radius: var(--dorm-radius-sm);
+  box-shadow: none;
+  font-size: 0.8rem;
+  background: var(--dorm-surface);
+}
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-weight: 700;
+}
+
+.md-typeset .admonition.panda,
+.md-typeset .admonition.ferris,
+.md-typeset details.ferris,
+.md-typeset .admonition.maya,
+.md-typeset .admonition.report,
+.md-typeset .admonition.exercise,
+.md-typeset details.wire {
+  border-color: var(--dorm-line);
+}
+.md-typeset .panda > .admonition-title,
+.md-typeset .ferris > .admonition-title,
+.md-typeset .ferris > summary,
+.md-typeset .maya > .admonition-title,
+.md-typeset .report > .admonition-title,
+.md-typeset .exercise > .admonition-title {
+  padding-left: 2.9rem;
+  min-height: 2.2rem;
+  display: flex;
+  align-items: center;
+}
+.md-typeset .panda > .admonition-title::before,
+.md-typeset .ferris > .admonition-title::before,
+.md-typeset .ferris > summary::before,
+.md-typeset .maya > .admonition-title::before {
+  width: 1.9rem;
+  height: 1.9rem;
+  top: 50%;
+  left: 0.55rem;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background-color: transparent;
+  background-size: cover;
+}
+
+.md-typeset .admonition.panda {
+  border-left-color: var(--dorm-panda);
+}
+.md-typeset .panda > .admonition-title {
+  background: var(--dorm-panda-soft);
+  color: var(--dorm-panda);
+}
+.md-typeset .panda > .admonition-title::before {
+  background-image: url("../assets/art/cast/panda-smug.svg");
+}
+.md-typeset .panda > .admonition-title::after {
+  content: "the naive way";
+  margin-left: auto;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+
+.md-typeset .admonition.ferris,
+.md-typeset details.ferris {
+  border-left-color: var(--dorm-rust);
+}
+.md-typeset .ferris > .admonition-title,
+.md-typeset .ferris > summary {
+  background: var(--dorm-rust-soft);
+  color: var(--dorm-rust);
+}
+.md-typeset .ferris > .admonition-title::before,
+.md-typeset .ferris > summary::before {
+  background-image: url("../assets/art/cast/ferris-smug.svg");
+}
+
+.md-typeset .admonition.maya {
+  border-left-color: var(--dorm-primary);
+}
+.md-typeset .maya > .admonition-title {
+  background: var(--dorm-primary-soft);
+  color: var(--dorm-primary);
+}
+.md-typeset .maya > .admonition-title::before {
+  background-image: url("../assets/art/cast/maya-happy.svg");
+}
+
+.md-typeset .admonition.report {
+  border-left-color: var(--dorm-ok);
+}
+.md-typeset .report > .admonition-title {
+  background: var(--dorm-ok-soft);
+  color: var(--dorm-ok);
+}
+.md-typeset .report > .admonition-title::before,
+.md-typeset .exercise > .admonition-title::before {
+  width: 1.4rem;
+  height: 1.4rem;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  -webkit-mask-image: none;
+  mask-image: none;
+  background: none;
+  font-size: 1.15rem;
+  line-height: 1.4rem;
+}
+.md-typeset .report > .admonition-title::before {
+  content: "📋";
+}
+
+.md-typeset .admonition.exercise {
+  border-left-color: var(--dorm-amber);
+}
+.md-typeset .exercise > .admonition-title {
+  background: rgb(245 158 11 / 12%);
+  color: #b26a00;
+}
+[data-md-color-scheme="slate"] .md-typeset .exercise > .admonition-title {
+  color: var(--dorm-amber);
+}
+.md-typeset .exercise > .admonition-title::before {
+  content: "🧪";
+}
+
+/* Management's sticky notes */
+.md-typeset .admonition.sticky {
+  background: var(--dorm-sticky);
+  color: var(--dorm-sticky-ink);
+  border: 0;
+  border-radius: 3px;
+  box-shadow: 0 10px 18px -10px rgb(0 0 0 / 45%);
+  transform: rotate(-1.2deg);
+  max-width: 30rem;
+  margin: 2rem auto;
+  font-family: var(--dorm-comic-font);
+  font-size: 0.95rem;
+}
+.md-typeset .sticky > .admonition-title {
+  background: transparent;
+  color: var(--dorm-sticky-ink);
+  font-family: var(--md-text-font-family);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding-left: 0.8rem;
+}
+.md-typeset .sticky > .admonition-title::before {
+  display: none;
+}
+.md-typeset .sticky em {
+  font-style: normal;
+}
+
+:focus-visible {
+  outline: 2px solid var(--dorm-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

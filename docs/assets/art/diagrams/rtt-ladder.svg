@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" role="img" aria-label="Sequence diagram: four separate round trips versus one pipelined round trip carrying BEGIN, two inserts and COMMIT">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="rtt-ladder-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="340" class="d-bg"/>
+<text x="40" y="36" class="d-h" text-anchor="start">The Panda&#x27;s way: 4 round trips</text>
+<text x="420" y="36" class="d-h" text-anchor="start">pgdorm pipeline: 1 round trip</text>
+<path d="M60 70 V300" class="d-stroke" stroke-dasharray="4 4"/>
+<text x="60" y="62" class="d-s" text-anchor="middle">app</text>
+<path d="M320 70 V300" class="d-stroke" stroke-dasharray="4 4"/>
+<text x="320" y="62" class="d-s" text-anchor="middle">PostgreSQL</text>
+<path d="M440 70 V300" class="d-stroke" stroke-dasharray="4 4"/>
+<text x="440" y="62" class="d-s" text-anchor="middle">app</text>
+<path d="M720 70 V300" class="d-stroke" stroke-dasharray="4 4"/>
+<text x="720" y="62" class="d-s" text-anchor="middle">PostgreSQL</text>
+<path d="M64 86 L316 100" class="d-arrow d-sbad" marker-end="url(#rtt-ladder-a)"/>
+<text x="190" y="88" class="d-m" text-anchor="middle">BEGIN</text>
+<path d="M316 108 L64 122" class="d-arrow d-smuted" marker-end="url(#rtt-ladder-a)" stroke-dasharray="6 5"/>
+<path d="M64 138 L316 152" class="d-arrow d-sbad" marker-end="url(#rtt-ladder-a)"/>
+<text x="190" y="140" class="d-m" text-anchor="middle">INSERT booking</text>
+<path d="M316 160 L64 174" class="d-arrow d-smuted" marker-end="url(#rtt-ladder-a)" stroke-dasharray="6 5"/>
+<path d="M64 190 L316 204" class="d-arrow d-sbad" marker-end="url(#rtt-ladder-a)"/>
+<text x="190" y="192" class="d-m" text-anchor="middle">INSERT charge</text>
+<path d="M316 212 L64 226" class="d-arrow d-smuted" marker-end="url(#rtt-ladder-a)" stroke-dasharray="6 5"/>
+<path d="M64 242 L316 256" class="d-arrow d-sbad" marker-end="url(#rtt-ladder-a)"/>
+<text x="190" y="244" class="d-m" text-anchor="middle">COMMIT</text>
+<path d="M316 264 L64 278" class="d-arrow d-smuted" marker-end="url(#rtt-ladder-a)" stroke-dasharray="6 5"/>
+<text x="190" y="318" class="d-t" text-anchor="middle">4 × 15 ms Wi-Fi = 60 ms</text>
+<path d="M444 92 L716 112" class="d-arrow d-sok" stroke-width="5" marker-end="url(#rtt-ladder-a)"/>
+<rect x="490" y="124" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="138" class="d-m" text-anchor="start">BEGIN</text>
+<rect x="490" y="148" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="162" class="d-m" text-anchor="start">INSERT booking</text>
+<rect x="490" y="172" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="186" class="d-m" text-anchor="start">INSERT charge …currval()</text>
+<rect x="490" y="196" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="210" class="d-m" text-anchor="start">COMMIT</text>
+<rect x="490" y="220" width="180" height="20" rx="5" class="d-pbox"/><text x="500" y="234" class="d-m" text-anchor="start">Sync</text>
+<path d="M716 252 L444 272" class="d-arrow d-smuted" stroke-dasharray="6 5" marker-end="url(#rtt-ladder-a)"/>
+<text x="580" y="290" class="d-s" text-anchor="middle">all results come back together</text>
+<text x="540" y="320" class="d-t" text-anchor="middle">1 × 15 ms = 15 ms</text>
+<rect x="640" y="304" width="96" height="22" rx="11.0" class="d-ok"/><text x="688.0" y="319.5" class="d-tw" text-anchor="middle">4× faster</text>
+</svg>

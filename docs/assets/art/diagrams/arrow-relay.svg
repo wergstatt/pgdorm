@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 268" role="img" aria-label="Data flows between PostgreSQL, Polars and DuckDB as Arrow streams and binary COPY">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="arrow-relay-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="268" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">The Arrow relay: columns travel, rows never exist in Python</text>
+<rect x="40" y="70" width="140" height="90" rx="12" class="d-prim"/><text x="110" y="108" class="d-tw" text-anchor="middle">PostgreSQL 18</text><text x="110" y="130" class="d-tw" text-anchor="middle">the Elephant</text>
+<rect x="310" y="70" width="140" height="90" rx="12" class="d-ok"/><text x="380" y="108" class="d-tw" text-anchor="middle">Polars</text><text x="380" y="130" class="d-tw" text-anchor="middle">the Polar Bear</text>
+<rect x="580" y="70" width="140" height="90" rx="12" class="d-rust"/><text x="650" y="108" class="d-tw" text-anchor="middle">DuckDB</text><text x="650" y="130" class="d-tw" text-anchor="middle">the Duck</text>
+<path d="M184 100 L306 100" class="d-arrow d-sink" marker-end="url(#arrow-relay-a)"/><text x="245" y="92" class="d-m" text-anchor="middle">pool.arrow()</text>
+<path d="M306 132 L184 132" class="d-arrow d-sink" marker-end="url(#arrow-relay-a)"/><text x="245" y="152" class="d-m" text-anchor="middle">copy_from_arrow()</text>
+<path d="M454 100 L576 100" class="d-arrow d-sink" marker-end="url(#arrow-relay-a)"/><text x="515" y="92" class="d-m" text-anchor="middle">Arrow</text>
+<path d="M576 132 L454 132" class="d-arrow d-sink" marker-end="url(#arrow-relay-a)"/><text x="515" y="152" class="d-m" text-anchor="middle">Parquet</text>
+<path d="M640 164 C650 230 110 230 110 166" class="d-arrow d-sink" marker-end="url(#arrow-relay-a)"/>
+<text x="380" y="222" class="d-m" text-anchor="middle">DuckDB relation → copy_from_arrow() → COPY FROM STDIN (FORMAT binary)</text>
+<text x="380" y="250" class="d-s" text-anchor="middle">All three speak the Arrow C stream interface (__arrow_c_stream__), so no CSV and no for-loops.</text>
+</svg>

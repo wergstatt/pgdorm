@@ -1,0 +1,85 @@
+import ast
+import re
+from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
+
+from docsgen.paths import EXAMPLES_DIR
+
+EXAMPLE_FILE_RE = re.compile(r"^(\d{3})_([a-z][a-z0-9_]*)\.py$")
+EXPECT_RE = re.compile(r"^\s*# =>")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ExampleMeta:
+    path: Path
+    prefix_loc: int
+    actual_loc: int
+    slug: str
+    headline: str
+
+
+def count_lines(path: Path) -> int:
+    return len(path.read_text(encoding="utf-8").splitlines())
+
+
+def first_comment_headline(path: Path) -> str:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            return stripped.lstrip("#").strip()
+        break
+    return path.stem
+
+
+def discover_examples(examples_dir: Path = EXAMPLES_DIR) -> list[ExampleMeta]:
+    items: list[ExampleMeta] = []
+    for path in sorted(examples_dir.glob("*.py")):
+        match = EXAMPLE_FILE_RE.match(path.name)
+        if match is None:
+            continue
+        items.append(
+            ExampleMeta(
+                path=path,
+                prefix_loc=int(match.group(1)),
+                actual_loc=count_lines(path),
+                slug=match.group(2),
+                headline=first_comment_headline(path),
+            )
+        )
+    return items
+
+
+def find_example_by_slug(slug: str, examples_dir: Path = EXAMPLES_DIR) -> Path:
+    matches = [ex.path for ex in discover_examples(examples_dir) if ex.slug == slug]
+    if not matches:
+        raise FileNotFoundError(f"No example script matching slug {slug!r} in {examples_dir}")
+    if len(matches) > 1:
+        raise ValueError(f"Duplicate example slug {slug!r}: {[p.name for p in matches]}")
+    return matches[0]
+
+
+def extract_symbol_source(path: Path, symbol: str) -> str:
+    """Extract a top-level def/async def/class (including its leading comment block) via AST."""
+    source = path.read_text(encoding="utf-8")
+    lines = source.splitlines()
+    tree = ast.parse(source, filename=str(path))
+    for node in tree.body:
+        is_def = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        if is_def and node.name == symbol:
+            start = node.lineno - 1
+            if node.decorator_list:
+                start = min(start, *(d.lineno - 1 for d in node.decorator_list))
+            # Pull immediately adjacent leading `#` comments (stops on blank line or code).
+            while start > 0 and lines[start - 1].lstrip().startswith("#"):
+                start -= 1
+            end = node.end_lineno or node.lineno
+            return "\n".join(lines[start:end])
+    raise KeyError(f"Symbol {symbol!r} not found in {path.name}")
+
+
+@cache
+def expectation_count(path: Path) -> int:
+    return sum(1 for line in path.read_text(encoding="utf-8").splitlines() if EXPECT_RE.match(line))

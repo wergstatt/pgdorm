@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" role="img" aria-label="Forty single inserts with forty round trips versus one insert_many that ships one array per column through UNNEST">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="bulk-unnest-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="280" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">for guest in herd: INSERT …</text>
+<text x="420" y="34" class="d-h" text-anchor="start">pg.insert_many(Guest, herd)</text>
+<rect x="40" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="60" y="258" class="d-s" text-anchor="middle">app</text>
+<rect x="300" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="320" y="258" class="d-s" text-anchor="middle">PG</text>
+<path d="M84 64 L296 64" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 85 L296 85" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 106 L296 106" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 127 L296 127" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 148 L296 148" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 169 L296 169" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 190 L296 190" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<path d="M84 211 L296 211" class="d-arrow d-sbad" marker-end="url(#bulk-unnest-a)"/>
+<text x="190" y="236" class="d-s" text-anchor="middle">… 40 statements, 40 round trips</text>
+<rect x="420" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="440" y="258" class="d-s" text-anchor="middle">app</text>
+<rect x="680" y="50" width="40" height="190" rx="8" class="d-pbox"/><text x="700" y="258" class="d-s" text-anchor="middle">PG</text>
+<path d="M464 140 L676 140" class="d-arrow d-sok" stroke-width="6" marker-end="url(#bulk-unnest-a)"/>
+<rect x="470" y="100" width="66" height="22" rx="11.0" class="d-prim"/><text x="503.0" y="115.5" class="d-tw" text-anchor="middle">email[]</text>
+<rect x="540" y="100" width="66" height="22" rx="11.0" class="d-prim"/><text x="573.0" y="115.5" class="d-tw" text-anchor="middle">name[]</text>
+<rect x="610" y="100" width="66" height="22" rx="11.0" class="d-prim"/><text x="643.0" y="115.5" class="d-tw" text-anchor="middle">species[]</text>
+<text x="570" y="170" class="d-m" text-anchor="middle">UNNEST($1, $2, …) WITH ORDINALITY</text>
+<text x="570" y="236" class="d-s" text-anchor="middle">1 statement · 1 round trip · same SQL for 3 or 3,000 rows</text>
+</svg>

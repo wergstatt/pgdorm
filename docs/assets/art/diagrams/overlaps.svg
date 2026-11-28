@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" role="img" aria-label="Timeline of room 304: two back-to-back stays succeed, a third overlapping stay is rejected with SQLSTATE 23P01">
+<style>
+.d-bg{fill:var(--dorm-d-bg,#ffffff)}.d-panel{fill:var(--dorm-d-panel,#f4f2ec)}
+.d-stroke{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5;fill:none}
+.d-box{fill:var(--dorm-d-bg,#ffffff);stroke:var(--dorm-d-ink,#10131f);stroke-width:2}
+.d-pbox{fill:var(--dorm-d-panel,#f4f2ec);stroke:var(--dorm-d-line,#e7e3da);stroke-width:1.5}
+.d-ink{fill:var(--dorm-d-ink,#10131f)}.d-muted{fill:var(--dorm-d-muted,#5d6579)}
+.d-prim{fill:var(--dorm-d-primary,#3b4bdb)}.d-ok{fill:var(--dorm-d-ok,#0c8f78)}.d-bad{fill:var(--dorm-d-bad,#c43a52)}
+.d-rust{fill:var(--dorm-d-rust,#d2602a)}.d-amber{fill:#f59e0b}
+.d-sprim{stroke:var(--dorm-d-primary,#3b4bdb)}.d-sok{stroke:var(--dorm-d-ok,#0c8f78)}.d-sbad{stroke:var(--dorm-d-bad,#c43a52)}
+.d-sink{stroke:var(--dorm-d-ink,#10131f)}.d-smuted{stroke:var(--dorm-d-muted,#5d6579)}
+.d-t{font:600 14px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.d-m{font:500 12px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+</style>
+<defs><marker id="overlaps-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
+<rect width="760" height="290" class="d-bg"/>
+<text x="40" y="34" class="d-h" text-anchor="start">Penthouse 304, July (half-open ranges [check_in, check_out))</text>
+<path d="M80 60 V250" class="d-stroke"/><text x="80" y="270" class="d-s" text-anchor="middle">Jul 9</text>
+<path d="M152 60 V250" class="d-stroke"/><text x="152" y="270" class="d-s" text-anchor="middle">Jul 10</text>
+<path d="M224 60 V250" class="d-stroke"/><text x="224" y="270" class="d-s" text-anchor="middle">Jul 11</text>
+<path d="M296 60 V250" class="d-stroke"/><text x="296" y="270" class="d-s" text-anchor="middle">Jul 12</text>
+<path d="M368 60 V250" class="d-stroke"/><text x="368" y="270" class="d-s" text-anchor="middle">Jul 13</text>
+<path d="M440 60 V250" class="d-stroke"/><text x="440" y="270" class="d-s" text-anchor="middle">Jul 14</text>
+<path d="M512 60 V250" class="d-stroke"/><text x="512" y="270" class="d-s" text-anchor="middle">Jul 15</text>
+<path d="M584 60 V250" class="d-stroke"/><text x="584" y="270" class="d-s" text-anchor="middle">Jul 16</text>
+<path d="M656 60 V250" class="d-stroke"/><text x="656" y="270" class="d-s" text-anchor="middle">Jul 17</text>
+<rect x="152" y="80" width="216" height="36" rx="8" class="d-ok"/><text x="164" y="103" class="d-tw" text-anchor="start">Jumbo [10, 13) ✓</text>
+<rect x="368" y="130" width="216" height="36" rx="8" class="d-ok"/><text x="380" y="153" class="d-tw" text-anchor="start">Pip [13, 16) ✓</text>
+<rect x="296" y="190" width="144" height="36" rx="8" class="d-bad" opacity="0.9"/><text x="308" y="213" class="d-tw" text-anchor="start">Manny [12, 14) ✗</text>
+<text x="452" y="205" class="d-s" text-anchor="start">overlaps both stays:</text><text x="452" y="222" class="d-s" text-anchor="start">23P01, rejected by the primary key</text>
+<text x="596" y="152" class="d-s" text-anchor="start">turnover day is shared</text>
+</svg>

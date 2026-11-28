@@ -1,0 +1,134 @@
+/* Design tokens: one palette, two shifts (day = light, night = dark). */
+
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Comic Neue";
+  src: url("../assets/fonts/ComicNeue-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Comic Neue";
+  src: url("../assets/fonts/ComicNeue-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --md-text-font: "Geist";
+  --md-code-font: "Geist Mono";
+  --dorm-comic-font: "Comic Neue", "Comic Sans MS", "Chalkboard SE", cursive;
+
+  --dorm-amber: #f59e0b;
+  --dorm-rose: #f43f5e;
+  --dorm-lamp: linear-gradient(135deg, #f59e0b 0%, #f43f5e 100%);
+  --dorm-lamp-soft: linear-gradient(135deg, rgb(245 158 11 / 14%) 0%, rgb(244 63 94 / 14%) 100%);
+  --dorm-radius: 16px;
+  --dorm-radius-sm: 10px;
+  --dorm-comic-line: #141827;
+  --dorm-sticky: #ffe58a;
+  --dorm-sticky-ink: #3d3200;
+
+  /* "Night shift" syntax theme, used in both schemes so code always reads like an editor. */
+  --md-code-bg-color: #0f1424;
+  --md-code-fg-color: #e3e8f4;
+  --md-code-hl-color: rgb(61 214 181 / 16%);
+  --md-code-hl-color--light: rgb(61 214 181 / 8%);
+  --md-code-hl-number-color: #f7b267;
+  --md-code-hl-special-color: #ff8fa3;
+  --md-code-hl-function-color: #8ab4ff;
+  --md-code-hl-constant-color: #f7b267;
+  --md-code-hl-keyword-color: #c792ea;
+  --md-code-hl-string-color: #a5e075;
+  --md-code-hl-name-color: #e3e8f4;
+  --md-code-hl-operator-color: #89ddff;
+  --md-code-hl-punctuation-color: #a6accd;
+  --md-code-hl-comment-color: #7f89a8;
+  --md-code-hl-generic-color: #a6accd;
+  --md-code-hl-variable-color: #f0f0f0;
+}
+
+[data-md-color-scheme="default"] {
+  --dorm-paper: #fbfaf7;
+  --dorm-surface: #ffffff;
+  --dorm-surface-2: #f4f2ec;
+  --dorm-line: #e7e3da;
+  --dorm-ink: #10131f;
+  --dorm-text: #2b3142;
+  --dorm-muted: #5d6579;
+  --dorm-primary: #3b4bdb;
+  --dorm-primary-ink: #2733a8;
+  --dorm-primary-soft: #eceefe;
+  --dorm-ok: #0c8f78;
+  --dorm-ok-soft: #e3f5f0;
+  --dorm-panda: #c43a52;
+  --dorm-panda-soft: #fdecef;
+  --dorm-rust: #d2602a;
+  --dorm-rust-soft: #fdf0e8;
+  --dorm-shadow: 0 1px 2px rgb(16 19 31 / 6%), 0 8px 24px rgb(16 19 31 / 6%);
+
+  --md-primary-fg-color: var(--dorm-primary);
+  --md-primary-fg-color--light: #6370e8;
+  --md-primary-fg-color--dark: var(--dorm-primary-ink);
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: var(--dorm-rose);
+  --md-accent-fg-color--transparent: rgb(244 63 94 / 10%);
+  --md-default-bg-color: var(--dorm-paper);
+  --md-default-fg-color: rgb(16 19 31 / 87%);
+  --md-default-fg-color--light: rgb(16 19 31 / 62%);
+  --md-default-fg-color--lighter: rgb(16 19 31 / 32%);
+  --md-default-fg-color--lightest: rgb(16 19 31 / 8%);
+  --md-typeset-color: var(--dorm-text);
+  --md-typeset-a-color: var(--dorm-primary);
+  --md-footer-bg-color: #10131f;
+  --md-footer-bg-color--dark: #0b0e17;
+}
+
+[data-md-color-scheme="slate"] {
+  --dorm-paper: #0b0e17;
+  --dorm-surface: #121726;
+  --dorm-surface-2: #171d2f;
+  --dorm-line: #252c41;
+  --dorm-ink: #f3f4f8;
+  --dorm-text: #c9cedb;
+  --dorm-muted: #8e96ab;
+  --dorm-primary: #8c98ff;
+  --dorm-primary-ink: #b3bbff;
+  --dorm-primary-soft: rgb(140 152 255 / 12%);
+  --dorm-ok: #3dd6b5;
+  --dorm-ok-soft: rgb(61 214 181 / 10%);
+  --dorm-panda: #ff8ba0;
+  --dorm-panda-soft: rgb(255 139 160 / 9%);
+  --dorm-rust: #ff9a62;
+  --dorm-rust-soft: rgb(255 154 98 / 9%);
+  --dorm-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 10px 30px rgb(0 0 0 / 35%);
+  --md-code-bg-color: #0d1120;
+
+  --md-primary-fg-color: var(--dorm-primary);
+  --md-primary-fg-color--light: #b3bbff;
+  --md-primary-fg-color--dark: #6d7bff;
+  --md-primary-bg-color: #0b0e17;
+  --md-accent-fg-color: #ff7a93;
+  --md-accent-fg-color--transparent: rgb(255 122 147 / 10%);
+  --md-default-bg-color: var(--dorm-paper);
+  --md-default-fg-color: rgb(243 244 248 / 88%);
+  --md-default-fg-color--light: rgb(243 244 248 / 62%);
+  --md-default-fg-color--lighter: rgb(243 244 248 / 32%);
+  --md-default-fg-color--lightest: rgb(243 244 248 / 8%);
+  --md-typeset-color: var(--dorm-text);
+  --md-typeset-a-color: var(--dorm-primary);
+  --md-footer-bg-color: #070910;
+  --md-footer-bg-color--dark: #05060b;
+  --md-hue: 230;
+}

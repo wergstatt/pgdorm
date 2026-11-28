@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Pip (smug)">
+<defs><clipPath id="pip-smug-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
+<circle cx="64" cy="64" r="60" fill="#ffe0ea"/>
+<g clip-path="url(#pip-smug-clip)">
+<ellipse cx="34" cy="66" rx="18" ry="22" fill="#a99fb6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="94" cy="66" rx="18" ry="22" fill="#a99fb6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="35" cy="67" rx="9" ry="13" fill="#f4b6c6"/>
+<ellipse cx="93" cy="67" rx="9" ry="13" fill="#f4b6c6"/>
+<ellipse cx="64" cy="64" rx="25" ry="26" fill="#b8aec6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M57 78 C54 94 60 106 72 110 L78 102 C68 98 68 90 70 78 Z" fill="#b8aec6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="92" cy="40" r="6" fill="#ffd447" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="84" cy="36" r="5" fill="#ff7b9c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="98" cy="32" r="5" fill="#ff7b9c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="96" cy="47" r="5" fill="#ff7b9c" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M49.4 60 L58.6 60" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M50.4 60 Q54 64.6 57.6 60" fill="#141827"/><path d="M69.4 60 L78.6 60" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M70.4 60 Q74 64.6 77.6 60" fill="#141827"/><path d="M69 52 Q74 48 79 51" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Polar Bear (happy)">
+<defs><clipPath id="polar-happy-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
+<circle cx="64" cy="64" r="60" fill="#d7eeff"/>
+<g clip-path="url(#polar-happy-clip)">
+<path d="M24 132 C26 104 44 96 64 96 C84 96 102 104 104 132 Z" fill="#3b82f6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M30 98 C50 108 78 108 98 98 L96 110 C76 118 52 118 32 110 Z" fill="#e5484d" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="38" cy="34" r="11" fill="#f4f6fa" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="90" cy="34" r="11" fill="#f4f6fa" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="62" rx="32" ry="31" fill="#f4f6fa" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="76" rx="15" ry="11" fill="#ffffff" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="64" cy="71" rx="6" ry="4" fill="#141827"/>
+<path d="M46.8 57 Q51 49.8 55.2 57" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M72.8 57 Q77 49.8 81.2 57" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M59.0 81 Q64 90.0 69.0 81 Z" fill="#141827"/><path d="M61.25 84.75 Q64 83.0 66.75 84.75" fill="#ff7b8f"/><ellipse cx="45" cy="65" rx="4.5" ry="2.6" fill="#ff9aa8" opacity="0.7"/><ellipse cx="83" cy="65" rx="4.5" ry="2.6" fill="#ff9aa8" opacity="0.7"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+</svg>

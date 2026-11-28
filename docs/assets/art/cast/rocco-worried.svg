@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Rocco (worried)">
+<defs><clipPath id="rocco-worried-clip"><circle cx="64" cy="64" r="60"/></clipPath></defs>
+<circle cx="64" cy="64" r="60" fill="#efe4ff"/>
+<g clip-path="url(#rocco-worried-clip)">
+<path d="M20 132 C22 102 42 92 64 92 C86 92 106 102 108 132 Z" fill="#1d2130" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="64" y="122" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">STAFF</text>
+<ellipse cx="34" cy="38" rx="8" ry="12" fill="#8e8a96" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(-20 34 38)"/>
+<ellipse cx="94" cy="38" rx="8" ry="12" fill="#8e8a96" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(20 94 38)"/>
+<path d="M36 54 C36 34 92 34 92 54 L96 80 C96 96 82 100 64 100 C46 100 32 96 32 80 Z" fill="#9c98a6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M58 78 L64 54 L72 78 Z" fill="#fffdf6" stroke="#141827" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M40 58 L60 58 L58 66 C56 70 44 70 42 66 Z M68 58 L88 58 L86 66 C84 70 72 70 70 66 Z" fill="#141827"/>
+<path d="M60 60 L68 60" stroke="#141827" stroke-width="3"/>
+<path d="M57.0 90 Q60.5 86 64 89 T71.0 88" stroke="#141827" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M92 52 q4 6 0 9 q-4 -3 0 -9 Z" fill="#7cc6ff" stroke="#141827" stroke-width="1.6"/></g>
+<circle cx="64" cy="64" r="60" fill="none" stroke="#141827" stroke-width="3"/>
+</svg>

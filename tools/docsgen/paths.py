@@ -1,0 +1,19 @@
+import os
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DOCS_DIR = REPO_ROOT / "docs"
+ASSETS_DIR = DOCS_DIR / "assets"
+ART_DIR = ASSETS_DIR / "art"
+ERD_DIR = ASSETS_DIR / "erd"
+EXAMPLES_DIR = REPO_ROOT / "examples"
+WIRE_DIR = EXAMPLES_DIR / "__wire__"
+SCHEMA_PATH = EXAMPLES_DIR / "schema.py"
+MKDOCS_YML = REPO_ROOT / "mkdocs.yml"
+ROOT_README = REPO_ROOT / "README.md"
+EXAMPLES_README = EXAMPLES_DIR / "README.md"
+
+
+def rel_link(src: Path, target: Path) -> str:
+    """POSIX relative link from the markdown file `src` to `target` (works on GitLab and MkDocs)."""
+    return Path(os.path.relpath(target, src.parent)).as_posix()
