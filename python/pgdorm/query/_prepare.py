@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.model import ParamRef, PgValue, Table
 from pgdorm.query._compile import HydrationTarget, compile_statement, hydration_target
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._dml import (
@@ -16,7 +17,6 @@ from pgdorm.query._dml import (
 )
 from pgdorm.query._merge import Merge
 from pgdorm.query._select import QueryRow, ResultRow, Select
-from pgdorm.schema import ParamRef, PgValue, Table
 
 _PREPARABLE_TYPES = (
     Select,

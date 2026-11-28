@@ -21,8 +21,8 @@ from pgdorm.migrate._models import (
     normalize_sql_expr,
     to_json_data,
 )
+from pgdorm.model import ColBase, JsonObject, Table
 from pgdorm.runtime import Transaction
-from pgdorm.schema import ColBase, JsonObject, Table
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

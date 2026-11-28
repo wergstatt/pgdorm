@@ -16,6 +16,7 @@ from pgdorm._pgdorm import (
     RustTraceRecorder,
     RustTx,
 )
+from pgdorm.model import Table
 from pgdorm.query import (
     CompilableStatement,
     HydrationTarget,
@@ -44,7 +45,6 @@ from pgdorm.runtime._split import (
 )
 from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.schema import Table
 
 
 class ReadPool(_ReadExecutor):

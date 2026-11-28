@@ -36,8 +36,8 @@ from pgdorm.migrate._runner import (
     upgrade_schema,
 )
 from pgdorm.migrate._schema import CliInvocationRecord, MigrationRecord
+from pgdorm.model import JsonObject, JsonValue
 from pgdorm.runtime import Pool
-from pgdorm.schema import JsonObject, JsonValue
 
 _CMD_ENUM: dict[str, CliCommandEnum] = {
     "status": CliCommandEnum.STATUS,

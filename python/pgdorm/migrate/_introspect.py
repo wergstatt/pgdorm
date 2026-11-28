@@ -30,9 +30,9 @@ from pgdorm.migrate._models import (
     normalize_sql_expr,
     quote_ident,
 )
+from pgdorm.model import PgValue, StiVariantInfo, Table
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
-from pgdorm.schema import PgValue, StiVariantInfo, Table
 
 
 def _as_int(v: PgValue) -> int:

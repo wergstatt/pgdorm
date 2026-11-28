@@ -9,7 +9,7 @@ from typing import Literal, Protocol, runtime_checkable
 from uuid import UUID
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.schema._types import UNSET, PgValue, UnsetType, is_plain_int
+from pgdorm.model._types import UNSET, PgValue, UnsetType, is_plain_int
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
 

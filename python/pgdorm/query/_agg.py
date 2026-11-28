@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.schema import ColBase, Expr, ExprArg, PgValue, make_func_expr, make_lit_expr
+from pgdorm.model import ColBase, Expr, ExprArg, PgValue, make_func_expr, make_lit_expr
 
 GroupByKind = Literal["expr", "rollup", "cube", "grouping_sets"]
 RowLockWait = Literal["wait", "nowait", "skip_locked"]

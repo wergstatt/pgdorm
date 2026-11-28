@@ -9,7 +9,7 @@ Every test folder under `tests/` is a self-contained **executable specification*
 ### Enforced AST Invariants ([test_architecture.py](./test_architecture.py))
 
 1. **Acyclic core (`python/pgdorm/`)**: Zero circular imports and zero `if TYPE_CHECKING:` escape hatches anywhere in `python/pgdorm/`.
-2. **Strict layered subpackages (`_pgdorm` ← `schema` ← `query` ← `runtime` ← `pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward through each subpackage's `__init__.py` facade; internal implementation files are `_`-prefixed and private to their own subpackage.
+2. **Strict layered subpackages (`_pgdorm` ← `model` ← `query` ← `runtime` ← `migrate` ← `pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward through each subpackage's `__init__.py` facade; internal implementation files are `_`-prefixed and private to their own subpackage.
 3. **Public API boundary (`tests/`)**: Tests import only `pgdorm` and `pgdorm.testing` — never private `pgdorm.*` internals.
 4. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import siblings in its own directory or strict ancestor helpers (e.g. `tests/conftest.py`) — never sideways across unrelated test branches.
 5. **Immutable slotted records**: Every `@dataclass` in `python/pgdorm/` enforces `frozen=True, kw_only=True, slots=True`.

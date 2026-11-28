@@ -4,8 +4,8 @@ from enum import Enum
 from operator import attrgetter
 from typing import Any, Protocol, cast
 
-from pgdorm.schema._columns import ColBase
-from pgdorm.schema._types import (
+from pgdorm.model._columns import ColBase
+from pgdorm.model._types import (
     UNSET,
     DiscriminatedRootInfo,
     InheritanceInfo,

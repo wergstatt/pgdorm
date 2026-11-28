@@ -11,16 +11,16 @@ from typing import (
 )
 
 from pgdorm._pgdorm import render_svg_erd
-from pgdorm.schema._columns import Col, ColBase, col, discriminator, fk, generated, pk
-from pgdorm.schema._expr import Expr
-from pgdorm.schema._inheritance import build_inheritance_checks, init_cti_subclass
-from pgdorm.schema._meta import TableAlias, TableMeta, extract_class_annotations
-from pgdorm.schema._pydantic import (
+from pgdorm.model._columns import Col, ColBase, col, discriminator, fk, generated, pk
+from pgdorm.model._expr import Expr
+from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
+from pgdorm.model._meta import TableAlias, TableMeta, extract_class_annotations
+from pgdorm.model._pydantic import (
     PydanticCoreSchema,
     PydanticSchemaHandler,
     build_table_core_schema,
 )
-from pgdorm.schema._rules import (
+from pgdorm.model._rules import (
     camel_to_snake,
     resolve_constraints,
     resolve_discriminator_pg_type,
@@ -29,7 +29,7 @@ from pgdorm.schema._rules import (
     validate_type_table_pk,
     validate_variant_member,
 )
-from pgdorm.schema._types import (
+from pgdorm.model._types import (
     PLAIN_INHERITANCE,
     UNSET,
     ColumnIrSpec,

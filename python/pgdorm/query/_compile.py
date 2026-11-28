@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Protocol, assert_never, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.model import ColBase, Table
 from pgdorm.query._compile_dml import (
     compile_delete,
     compile_insert,
@@ -31,7 +32,6 @@ from pgdorm.query._dml import (
 from pgdorm.query._joins import TableSource
 from pgdorm.query._merge import Merge
 from pgdorm.query._select import AllTableCols, QueryRow, Select, SelectedCols
-from pgdorm.schema import ColBase, Table
 
 type HydrationTarget = type[Table] | tuple[type[Table], type[Table]] | None
 type _CteWireSpec = tuple[

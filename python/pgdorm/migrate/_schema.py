@@ -10,7 +10,7 @@ from pgdorm.migrate._models import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
-from pgdorm.schema import (
+from pgdorm.model import (
     Col,
     Index,
     Jsonb,

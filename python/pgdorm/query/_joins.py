@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol, cast
 
-from pgdorm.schema import (
+from pgdorm.model import (
     ColBase,
     Expr,
     QueryBuildError,

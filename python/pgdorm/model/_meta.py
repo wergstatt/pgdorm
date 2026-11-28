@@ -2,8 +2,8 @@ from annotationlib import Format, call_annotate_function, get_annotate_from_clas
 from collections.abc import Mapping
 from typing import Any, ClassVar, Protocol
 
-from pgdorm.schema._columns import ColBase
-from pgdorm.schema._types import TypeFormLike, get_type_origin
+from pgdorm.model._columns import ColBase
+from pgdorm.model._types import TypeFormLike, get_type_origin
 
 
 class _AliasTargetCls(Protocol):

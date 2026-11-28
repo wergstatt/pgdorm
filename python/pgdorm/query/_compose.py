@@ -3,8 +3,8 @@ from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.model import ColBase, Expr, OrderSpec, Table
 from pgdorm.query._select import QueryRow, Select
-from pgdorm.schema import ColBase, Expr, OrderSpec, Table
 
 SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 

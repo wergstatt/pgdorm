@@ -48,9 +48,9 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
         let ip_mod = py.import("ipaddress")?;
         let ip_address_fn = ip_mod.getattr("ip_address")?.unbind();
         let ip_interface_fn = ip_mod.getattr("ip_interface")?.unbind();
-        let schema_mod = py.import("pgdorm.schema")?;
-        let range_cls = schema_mod.getattr("Range")?.unbind();
-        let dump_json = schema_mod.getattr("dump_json")?.unbind();
+        let model_mod = py.import("pgdorm.model")?;
+        let range_cls = model_mod.getattr("Range")?.unbind();
+        let dump_json = model_mod.getattr("dump_json")?.unbind();
         let json_mod = py.import("json")?;
         let json_loads = json_mod.getattr("loads")?.unbind();
         Ok(PyTypeCache {

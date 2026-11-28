@@ -4,8 +4,8 @@ from enum import Enum
 from typing import Any, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
-from pgdorm.schema._expr import Expr, ExprArg, OrderSpec, ParamRef, _ExprOpsMixin
-from pgdorm.schema._types import (
+from pgdorm.model._expr import Expr, ExprArg, OrderSpec, ParamRef, _ExprOpsMixin
+from pgdorm.model._types import (
     UNSET,
     BindParamProto,
     DiscriminatorSpec,
