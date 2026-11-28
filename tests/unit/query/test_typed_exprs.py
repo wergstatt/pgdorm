@@ -9,7 +9,7 @@ import pytest
 import pgdorm as pg
 import pgdorm.typing as pgt
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 class TypedWidget(pg.Table):
