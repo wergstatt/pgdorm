@@ -48,6 +48,11 @@ def init_cti_subclass(
 ) -> None:
     if parent is None:
         raise SchemaLintError(f"{cls.__name__}(joined=True) must subclass a concrete Table")
+    if parent.__pg_frozen__:
+        raise SchemaLintError(
+            f"Cannot register CTI subtype {cls.__name__!r} on frozen table "
+            f"{parent.__name__!r}; import all subtypes before calling Registry.freeze()."
+        )
     if isinstance(parent.__pg_inheritance__, StiVariantInfo):
         raise SchemaLintError(
             f"{cls.__name__}(joined=True) cannot inherit from STI variant {parent.__name__!r}"

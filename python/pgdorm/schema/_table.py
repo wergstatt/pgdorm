@@ -113,6 +113,7 @@ class Table(metaclass=TableMeta):
     __pg_abstract__: ClassVar[bool] = False
     __pg_read_only__: ClassVar[bool] = False
     __pg_optimistic_lock__: ClassVar[bool] = False
+    __pg_frozen__: ClassVar[bool] = False
     __pg_is_type_table__: ClassVar[bool] = False
     __pg_type_enum__: ClassVar[type[Enum] | None] = None
     __pg_type_seeds__: ClassVar[tuple[tuple[Enum, str], ...]] = ()
@@ -158,6 +159,7 @@ class Table(metaclass=TableMeta):
         super().__init_subclass__(**kwargs)
         cls.__pg_abstract__ = abstract
         cls.__pg_read_only__ = read_only
+        cls.__pg_frozen__ = False
         cls.__pg_optimistic_lock__ = optimistic_lock or any(
             getattr(b, "__pg_optimistic_lock__", False) for b in cls.__mro__[1:]
         )
@@ -242,6 +244,11 @@ class Table(metaclass=TableMeta):
         validated_variant: Enum | None = None
         if sti_found is not None:
             sti_root, sti_disc_info = sti_found
+            if sti_root.__pg_frozen__:
+                raise SchemaLintError(
+                    f"Cannot register STI variant {cls.__name__!r} on frozen table "
+                    f"{sti_root.__name__!r}; import all variants before calling Registry.freeze()."
+                )
             validated_variant = validate_variant_member(
                 cls.__name__, variant, sti_disc_info.discriminator_spec, sti_root.__pg_variants__
             )

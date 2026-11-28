@@ -27,6 +27,7 @@ from pgdorm.schema._expr import (
     range_between,
     rows_between,
 )
+from pgdorm.schema._registry import FrozenRegistry, Registry
 from pgdorm.schema._table import Table, TableMeta, TypeTable, to_svg_erd
 from pgdorm.schema._types import (
     UNSET,
@@ -84,6 +85,7 @@ __all__ = [
     "FrameBound",
     "FrameExclude",
     "FrameUnits",
+    "FrozenRegistry",
     "Index",
     "InheritanceInfo",
     "Int2",
@@ -104,6 +106,7 @@ __all__ = [
     "PrimaryKey",
     "QueryBuildError",
     "Range",
+    "Registry",
     "ResolvedForeignKey",
     "SchemaLintError",
     "SetNull",
