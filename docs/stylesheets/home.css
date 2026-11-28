@@ -316,13 +316,14 @@
   background: var(--dorm-surface);
   color: var(--dorm-muted);
   font-size: 0.7rem;
+  text-decoration: none;
 }
 .dorm-acts__list a strong {
   color: var(--dorm-ink);
   font-size: 0.8rem;
 }
 .dorm-acts__period {
-  color: var(--dorm-rose);
+  color: var(--dorm-rose-ink);
   font-weight: 700;
   font-size: 0.62rem;
   letter-spacing: 0.06em;
