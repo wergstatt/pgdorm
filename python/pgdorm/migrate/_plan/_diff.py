@@ -1,4 +1,5 @@
 from collections import defaultdict
+from graphlib import CycleError, TopologicalSorter
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
@@ -49,35 +50,32 @@ def _topo_sort_tables(
 ) -> tuple[list[str], dict[str, tuple[str, ...]]]:
     """Topologically order tables by same-schema FK dependencies; defer cycle-closing FKs."""
     names = sorted(tables)
-    in_set = set(names)
     deps: dict[str, set[str]] = {n: set() for n in names}
     fk_by_dep: dict[tuple[str, str], list[str]] = defaultdict(list)
-
     for name in names:
         for fk in tables[name].foreign_keys:
-            ref_schema = fk.ref_schema or schema
-            if ref_schema == schema and fk.ref_table != name and fk.ref_table in in_set:
-                deps[name].add(fk.ref_table)
-                fk_by_dep[(name, fk.ref_table)].append(fk.name)
-
-    ordered: list[str] = []
+            ref = fk.ref_table
+            if (fk.ref_schema or schema) == schema and ref != name and ref in tables:
+                deps[name].add(ref)
+                fk_by_dep[(name, ref)].append(fk.name)
     deferred_fks: dict[str, list[str]] = defaultdict(list)
-    remaining = set(names)
-
-    while remaining:
-        ready = sorted(n for n in remaining if not (deps[n] & remaining))
-        if ready:
-            for n in ready:
-                ordered.append(n)
-                remaining.remove(n)
-            continue
-        # Break cycle deterministically: pick lexicographically first table and defer its back-FKs.
-        pick = min(remaining)
-        for dep in sorted(deps[pick] & remaining):
-            deferred_fks[pick].extend(fk_by_dep[(pick, dep)])
-        ordered.append(pick)
-        remaining.remove(pick)
-
+    while True:
+        sorter: TopologicalSorter[str] = TopologicalSorter({n: sorted(deps[n]) for n in names})
+        try:
+            sorter.prepare()
+            break
+        except CycleError as exc:
+            path: list[str] = list(exc.args[1])
+            cycle = set(path[path.index(path[-1]) : -1])
+            pick = min(cycle)
+            for dep in sorted(deps[pick] & cycle):
+                deferred_fks[pick].extend(fk_by_dep[(pick, dep)])
+                deps[pick].remove(dep)
+    ordered: list[str] = []
+    while sorter.is_active():
+        ready = sorted(sorter.get_ready())
+        ordered.extend(ready)
+        sorter.done(*ready)
     return ordered, {k: tuple(sorted(set(v))) for k, v in deferred_fks.items()}
 
 

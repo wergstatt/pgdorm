@@ -386,22 +386,14 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
         projection: Projection | UnsetType = UNSET,
         into: type[object] | UnsetType | None = UNSET,
     ) -> Select[NewRetT]:
-        return Select(
-            _timeout_ms=self._timeout_ms,
-            _unfiltered_reason=self._unfiltered_reason,
-            _source=self._source,
-            _projection=self._projection if isinstance(projection, UnsetType) else projection,
-            _joins=self._joins,
-            _filter=self._filter,
-            _group_by=self._group_by,
-            _having=self._having,
-            _qualify=self._qualify,
-            _order_by=self._order_by,
-            _limit=self._limit,
-            _for_lock=self._for_lock,
-            _tag=self._tag,
-            _allow_seq_scan_reason=self._allow_seq_scan_reason,
-            _into=self._into if isinstance(into, UnsetType) else into,
+        # typing-boundary: dataclasses.replace preserves RetT; retype phantom RetT -> NewRetT
+        return cast(
+            Select[NewRetT],
+            replace(
+                self,
+                _projection=self._projection if isinstance(projection, UnsetType) else projection,
+                _into=self._into if isinstance(into, UnsetType) else into,
+            ),
         )
 
     @overload

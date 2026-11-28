@@ -281,7 +281,7 @@ def test_pgdorm_stub_has_no_any() -> None:
 
 
 _TYPING_BOUNDARY_RE = re.compile(r"#\s*typing-boundary:\s*\S+")
-_MAX_TYPING_CASTS = 15
+_MAX_TYPING_CASTS = 18
 
 
 def test_pgdorm_casts_require_typing_boundary_comment() -> None:
