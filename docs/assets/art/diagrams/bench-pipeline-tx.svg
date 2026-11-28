@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="Multi-statement checkout transaction wire round trips across 7 Python ORMs">
+<style>
+.b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
+.b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
+.b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
+.b-val{font:600 11.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-sub{font:500 10.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+</style>
+<rect width="760" height="316" class="b-bg"/>
+<text x="20" y="28" class="b-h">1. Multi-Statement Transaction — Wire Round Trips (lower is better)</text>
+<text x="20" y="48" class="b-s">BEGIN + INSERT booking + 3 INSERT charges + COMMIT</text>
+<line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
+<text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
+<rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="72" width="68.0" height="18" rx="4" class="b-fast"/>
+<text x="530" y="85.0" class="b-val">1 RTT<tspan class="b-sub">  (2.2M instr, 2.74 ms)</tspan></text>
+<text x="168" y="115.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="102" width="272.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="115.0" class="b-val">4 RTTs<tspan class="b-sub">  (2.1M instr, 4.85 ms)</tspan></text>
+<text x="168" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="132" width="272.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">4 RTTs<tspan class="b-sub">  (1.8M instr, 2.70 ms)</tspan></text>
+<text x="168" y="175.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="162" width="272.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">4 RTTs<tspan class="b-sub">  (3.4M instr, 6.36 ms)</tspan></text>
+<text x="168" y="205.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="192" width="272.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">4 RTTs<tspan class="b-sub">  (3.9M instr, 3.88 ms)</tspan></text>
+<text x="168" y="235.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="222" width="340.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">5 RTTs<tspan class="b-sub">  (2.3M instr, 2.79 ms)</tspan></text>
+<text x="168" y="265.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="265.0" class="b-val">5 RTTs<tspan class="b-sub">  (1.6M instr, 5.78 ms)</tspan></text>
+<text x="20" y="306" class="b-s">Wire RTTs counted by PG v3 Sync/Query proxy. Add RTTs × your DB ping for cloud latency.</text>
+</svg>

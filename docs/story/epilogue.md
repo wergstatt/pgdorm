@@ -31,5 +31,5 @@ Twenty chapters ago, Maya was handed a crashed spreadsheet and ninety seconds be
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 20 · Moby's Test Lab](20_testing_your_app.md) | [Cast →](cast.md) |
+| [← Chapter 20 · Moby's Test Lab](20_testing_your_app.md) | [Benchmarks →](../benchmarks/index.md) |
 <!-- /dorm:nav -->

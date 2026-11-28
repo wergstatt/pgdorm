@@ -1,0 +1,334 @@
+"""Django ORM (psycopg v3, persistent connection) benchmark adapter."""
+
+import json
+import os
+from collections.abc import Sequence
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from urllib.parse import urlparse
+
+os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
+
+import django
+import polars as pl
+from django.conf import settings
+from django.db import connection, models, transaction
+
+from bench.base import MergeDelta, OrmAdapter
+from bench.dataset import BookingInput, ChargeInput, EventInput, FeedItemInput
+
+
+def _json_default(obj: Any) -> str:
+    if isinstance(obj, Decimal):
+        return str(obj)
+    if isinstance(obj, datetime):
+        return obj.isoformat()
+    raise TypeError(f"Unserializable type: {type(obj)}")
+
+
+class DjangoAdapter(OrmAdapter):
+    name = "django"
+    label = "Django ORM"
+    driver = "psycopg3"
+    sync_orm = True
+
+    _cached_models: tuple[type[models.Model], ...] | None = None
+
+    def __init__(self) -> None:
+        self._schema = ""
+        self._Event: type[models.Model] | None = None
+        self._Booking: type[models.Model] | None = None
+        self._Charge: type[models.Model] | None = None
+        self._FeedItem: type[models.Model] | None = None
+
+    def version(self) -> str:
+        return django.get_version()
+
+    async def connect(self, dsn: str, schema: str) -> None:
+        self._schema = schema
+        parsed = urlparse(dsn)
+        if not settings.configured:
+            settings.configure(
+                INSTALLED_APPS=[],
+                DATABASES={
+                    "default": {
+                        "ENGINE": "django.db.backends.postgresql",
+                        "NAME": parsed.path.lstrip("/"),
+                        "USER": parsed.username or "postgres",
+                        "PASSWORD": parsed.password or "",
+                        "HOST": parsed.hostname or "127.0.0.1",
+                        "PORT": str(parsed.port or 5432),
+                        "CONN_MAX_AGE": None,
+                        "OPTIONS": {"options": f"-c search_path={schema}"},
+                    }
+                },
+                USE_TZ=True,
+                TIME_ZONE="UTC",
+                DEFAULT_AUTO_FIELD="django.db.models.BigAutoField",
+            )
+            django.setup()
+        else:
+            connection.close()
+            connection.settings_dict.update(
+                {
+                    "NAME": parsed.path.lstrip("/"),
+                    "USER": parsed.username or "postgres",
+                    "PASSWORD": parsed.password or "",
+                    "HOST": parsed.hostname or "127.0.0.1",
+                    "PORT": str(parsed.port or 5432),
+                    "CONN_MAX_AGE": None,
+                    "OPTIONS": {"options": f"-c search_path={schema}"},
+                }
+            )
+
+        if DjangoAdapter._cached_models is None:
+            self._define_models()
+        else:
+            self._Event, self._Booking, self._Charge, self._FeedItem = DjangoAdapter._cached_models
+        connection.ensure_connection()
+
+    def _define_models(self) -> None:
+        class _DJEvent(models.Model):
+            bench_event_id = models.BigAutoField(primary_key=True)
+            category = models.TextField()
+            code = models.IntegerField()
+            amount = models.DecimalField(max_digits=12, decimal_places=2)
+            active = models.BooleanField()
+            recorded_at = models.DateTimeField()
+
+            class Meta:
+                app_label = "bench"
+                db_table = "bench_event"
+
+        class _DJBooking(models.Model):
+            bench_booking_id = models.BigAutoField(primary_key=True)
+            reference_code = models.TextField()
+            guest_name = models.TextField()
+            nights = models.IntegerField()
+            total_eur = models.DecimalField(max_digits=12, decimal_places=2)
+
+            class Meta:
+                app_label = "bench"
+                db_table = "bench_booking"
+
+        class _DJCharge(models.Model):
+            bench_charge_id = models.BigAutoField(primary_key=True)
+            bench_booking = models.ForeignKey(
+                _DJBooking,
+                db_column="bench_booking_id",
+                related_name="charges",
+                on_delete=models.CASCADE,
+                db_index=True,
+            )
+            description = models.TextField()
+            quantity = models.IntegerField()
+            unit_price = models.DecimalField(max_digits=12, decimal_places=2)
+
+            class Meta:
+                app_label = "bench"
+                db_table = "bench_charge"
+
+        class _DJFeedItem(models.Model):
+            bench_feed_item_id = models.BigAutoField(primary_key=True)
+            sku = models.TextField(unique=True)
+            label = models.TextField()
+            rate = models.DecimalField(max_digits=10, decimal_places=2)
+            active = models.BooleanField()
+
+            class Meta:
+                app_label = "bench"
+                db_table = "bench_feed_item"
+
+        self._Event = _DJEvent
+        self._Booking = _DJBooking
+        self._Charge = _DJCharge
+        self._FeedItem = _DJFeedItem
+        DjangoAdapter._cached_models = (_DJEvent, _DJBooking, _DJCharge, _DJFeedItem)
+
+    async def setup_schema(self) -> None:
+        assert self._Event is not None
+        assert self._Booking is not None
+        assert self._Charge is not None
+        assert self._FeedItem is not None
+        with connection.cursor() as cur:
+            cur.execute(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
+            cur.execute(f'CREATE SCHEMA "{self._schema}"')
+            cur.execute(f'SET search_path TO "{self._schema}"')
+        with connection.schema_editor() as editor:
+            editor.create_model(self._Event)
+            editor.create_model(self._Booking)
+            editor.create_model(self._Charge)
+            editor.create_model(self._FeedItem)
+
+    async def close(self) -> None:
+        connection.close()
+
+    async def clear_events(self) -> None:
+        assert self._Event is not None
+        self._Event.objects.all().delete()
+
+    async def clear_bookings(self) -> None:
+        assert self._Charge is not None
+        assert self._Booking is not None
+        self._Charge.objects.all().delete()
+        self._Booking.objects.all().delete()
+
+    async def clear_feed_items(self) -> None:
+        assert self._FeedItem is not None
+        self._FeedItem.objects.all().delete()
+
+    async def tx_checkout(
+        self, booking: BookingInput, charges: list[ChargeInput]
+    ) -> tuple[int, int]:
+        assert self._Booking is not None
+        assert self._Charge is not None
+        with transaction.atomic():
+            b: Any = self._Booking.objects.create(
+                reference_code=booking.reference_code,
+                guest_name=booking.guest_name,
+                nights=booking.nights,
+                total_eur=booking.total_eur,
+            )
+            self._Charge.objects.bulk_create(
+                [
+                    self._Charge(
+                        bench_booking_id=b.bench_booking_id,
+                        description=c.description,
+                        quantity=c.quantity,
+                        unit_price=c.unit_price,
+                    )
+                    for c in charges
+                ]
+            )
+        return int(b.bench_booking_id), len(charges)
+
+    async def bulk_insert_events(self, rows: list[EventInput]) -> int:
+        assert self._Event is not None
+        objs = [
+            self._Event(
+                category=r.category,
+                code=r.code,
+                amount=r.amount,
+                active=r.active,
+                recorded_at=r.recorded_at,
+            )
+            for r in rows
+        ]
+        with transaction.atomic():
+            self._Event.objects.bulk_create(objs, batch_size=1000)
+        return len(rows)
+
+    async def in_lookup_events(self, codes: list[int]) -> int:
+        assert self._Event is not None
+        return len(list(self._Event.objects.filter(code__in=codes)))
+
+    async def bulk_read_events(self) -> Sequence[Any]:
+        assert self._Event is not None
+        return list(self._Event.objects.order_by("bench_event_id"))
+
+    async def api_json_events(self, limit: int) -> bytes:
+        assert self._Event is not None
+        rows = list(
+            self._Event.objects.order_by("bench_event_id").values(
+                "bench_event_id", "category", "code", "amount", "active", "recorded_at"
+            )[:limit]
+        )
+        return json.dumps(rows, default=_json_default).encode("utf-8")
+
+    async def seed_bookings_with_charges(
+        self, items: list[tuple[BookingInput, list[ChargeInput]]]
+    ) -> None:
+        assert self._Booking is not None
+        assert self._Charge is not None
+        with transaction.atomic():
+            bookings: Any = self._Booking.objects.bulk_create(
+                [
+                    self._Booking(
+                        reference_code=b.reference_code,
+                        guest_name=b.guest_name,
+                        nights=b.nights,
+                        total_eur=b.total_eur,
+                    )
+                    for b, _ in items
+                ]
+            )
+            charges = [
+                self._Charge(
+                    bench_booking_id=b_obj.bench_booking_id,
+                    description=c.description,
+                    quantity=c.quantity,
+                    unit_price=c.unit_price,
+                )
+                for b_obj, (_, chs) in zip(bookings, items, strict=True)
+                for c in chs
+            ]
+            self._Charge.objects.bulk_create(charges, batch_size=1000)
+
+    async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
+        assert self._Booking is not None
+        bookings: Any = list(
+            self._Booking.objects.prefetch_related("charges").order_by("bench_booking_id")
+        )
+        return [(b.reference_code, len(list(b.charges.all()))) for b in bookings]
+
+    async def export_events_to_polars(self) -> pl.DataFrame:
+        assert self._Event is not None
+        rows = list(
+            self._Event.objects.order_by("bench_event_id").values(
+                "bench_event_id", "category", "code", "amount", "active", "recorded_at"
+            )
+        )
+        return pl.DataFrame(rows)
+
+    async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
+        assert self._Event is not None
+        objs = [self._Event(**row) for row in df.iter_rows(named=True)]
+        with transaction.atomic():
+            self._Event.objects.bulk_create(objs, batch_size=1000)
+        return df.height
+
+    async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
+        assert self._FeedItem is not None
+        objs = [
+            self._FeedItem(sku=r.sku, label=r.label, rate=r.rate, active=r.active) for r in rows
+        ]
+        with transaction.atomic():
+            self._FeedItem.objects.bulk_create(objs, batch_size=1000)
+
+    async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
+        assert self._FeedItem is not None
+        skus = [r.sku for r in feed]
+        deltas: list[MergeDelta] = []
+        to_update: list[Any] = []
+        to_insert: list[Any] = []
+
+        with transaction.atomic():
+            existing: dict[str, Any] = {
+                item.sku: item for item in self._FeedItem.objects.filter(sku__in=skus)
+            }
+            for row in feed:
+                if (prev := existing.get(row.sku)) is not None:
+                    deltas.append(("UPDATE", row.sku, Decimal(prev.rate), row.rate))
+                    prev.label = row.label
+                    prev.rate = row.rate
+                    prev.active = row.active
+                    to_update.append(prev)
+                else:
+                    deltas.append(("INSERT", row.sku, None, row.rate))
+                    to_insert.append(
+                        self._FeedItem(
+                            sku=row.sku,
+                            label=row.label,
+                            rate=row.rate,
+                            active=row.active,
+                        )
+                    )
+            if to_update:
+                self._FeedItem.objects.bulk_update(
+                    to_update, ["label", "rate", "active"], batch_size=500
+                )
+            if to_insert:
+                self._FeedItem.objects.bulk_create(to_insert, batch_size=1000)
+
+        return deltas

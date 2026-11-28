@@ -3,14 +3,14 @@ repos:
     hooks:
       - id: ruff-check
         name: ruff check
-        entry: uv run --no-sync ruff check python tests examples tools
+        entry: uv run --no-sync ruff check python tests examples tools bench
         language: system
         pass_filenames: false
         types: [python]
 
       - id: ruff-format
         name: ruff format --check
-        entry: uv run --no-sync ruff format --check python tests examples tools
+        entry: uv run --no-sync ruff format --check python tests examples tools bench
         language: system
         pass_filenames: false
         types: [python]
@@ -34,7 +34,7 @@ repos:
         entry: uv run --no-sync python examples/_tools.py check
         language: system
         pass_filenames: false
-        files: ^(examples/|docs/|tools/docsgen/|mkdocs\.yml|README\.md)
+        files: ^(examples/|docs/|tools/docsgen/|mkdocs\.yml|README\.md|bench/README\.md|bench/results\.json)
 
       - id: mkdocs-build
         name: mkdocs build --strict

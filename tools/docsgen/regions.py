@@ -26,6 +26,7 @@ REGION_KINDS = frozenset(
         "stats",
         "features",
         "dives",
+        "bench",
     }
 )
 MARKER_KINDS = frozenset({"comic"})

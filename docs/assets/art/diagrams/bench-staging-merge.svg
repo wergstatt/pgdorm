@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="Nightly feed sync and delta reporting CPU instructions and wire RTTs">
+<style>
+.b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
+.b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
+.b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
+.b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
+.b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
+.b-val{font:600 11.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-sub{font:500 10.5px "Geist Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+</style>
+<rect width="760" height="316" class="b-bg"/>
+<text x="20" y="28" class="b-h">7. Nightly Feed Merge (2,000 rows) — CPU &amp; RTTs (lower is better)</text>
+<text x="20" y="48" class="b-s">Sync updates + inserts and return (action, sku, old_rate, new_rate) audit deltas</text>
+<line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
+<text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
+<rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="72" width="15.8" height="18" rx="4" class="b-fast"/>
+<text x="530" y="85.0" class="b-val">108.8M instr<tspan class="b-sub">  (1 RTT, 24.75 ms)</tspan></text>
+<text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="102" width="40.7" height="18" rx="4" class="b-peer"/>
+<text x="530" y="115.0" class="b-val">280.1M instr<tspan class="b-sub">  (5 RTTs, 51.73 ms)</tspan></text>
+<text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="132" width="42.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">289.2M instr<tspan class="b-sub">  (5 RTTs, 53.77 ms)</tspan></text>
+<text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="162" width="86.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">591.5M instr<tspan class="b-sub">  (6 RTTs, 64.93 ms)</tspan></text>
+<text x="168" y="205.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="192" width="95.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">654.7M instr<tspan class="b-sub">  (6 RTTs, 82.00 ms)</tspan></text>
+<text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="222" width="104.5" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">719.1M instr<tspan class="b-sub">  (7 RTTs, 93.86 ms)</tspan></text>
+<text x="168" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="265.0" class="b-val">2.34B instr<tspan class="b-sub">  (6 RTTs, 226.1 ms)</tspan></text>
+<text x="20" y="306" class="b-s">pgdorm fuses temp staging + UNNEST + INDEX + PG 18 MERGE ... RETURNING in 1 RTT.</text>
+</svg>

@@ -134,6 +134,8 @@ nav:
           - "19 · Renovating While Open": story/19_online_migrations.md
           - "20 · Moby's Test Lab": story/20_testing_your_app.md
       - "Epilogue": story/epilogue.md
+  - "Benchmarks":
+      - benchmarks/index.md
   - "Reference":
       - "Cast": story/cast.md
       - "Schema Reference": story/schema_reference.md

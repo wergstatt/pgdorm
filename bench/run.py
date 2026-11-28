@@ -1,0 +1,290 @@
+"""Orchestrator for the opinionated PostgreSQL 18 ORM benchmark suite.
+
+Usage:
+    uv run --no-sync python -m bench.run --scale quick
+    uv run --no-sync python -m bench.run --scale full --output bench/results.json
+"""
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from testcontainers.community.postgres import PostgresContainer
+
+from bench.adapters import ADAPTER_ORDER
+from bench.dataset import SCALES
+from bench.metrics import has_hw_counters
+from bench.worker import ALL_SCENARIOS
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_OUTPUT = REPO_ROOT / "bench" / "results.json"
+
+
+def _cpu_model() -> str:
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.check_output(
+                ["sysctl", "-n", "machdep.cpu.brand_string"], text=True
+            ).strip()
+            if out:
+                return out
+        except OSError:
+            pass
+    return platform.processor() or platform.machine()
+
+
+def _ram_gb() -> int | None:
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True).strip()
+            return round(int(out) / (1024**3))
+        except OSError, ValueError:
+            return None
+    return None
+
+
+def _vcs_revision() -> str:
+    try:
+        out = subprocess.check_output(
+            [
+                "jj",
+                "log",
+                "-r",
+                "@",
+                "--no-graph",
+                "-T",
+                "change_id.short() ++ '/' ++ commit_id.short()",
+            ],
+            cwd=REPO_ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if out:
+            return out
+    except OSError, subprocess.CalledProcessError:
+        pass
+    return "unknown"
+
+
+def _pg_server_version(dsn: str) -> str:
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        cur.execute("SHOW server_version")
+        row = cur.fetchone()
+        return str(row[0]) if row else "unknown"
+
+
+def _snapshot_pg_stat_statements(dsn: str) -> dict[int, tuple[int, str]]:
+    """Return {queryid: (calls, query)} from pg_stat_statements (never resets global stats)."""
+    try:
+        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT queryid, calls, query FROM pg_stat_statements WHERE queryid IS NOT NULL"
+            )
+            return {int(qid): (int(calls), str(sql)) for qid, calls, sql in cur.fetchall()}
+    except psycopg.Error:
+        return {}
+
+
+def _run_suite(
+    dsn: str,
+    adapters: list[str],
+    scenarios: list[str],
+    scale: str,
+    repeats: int | None,
+    warmup: int | None,
+) -> dict[str, Any]:
+    cfg = SCALES[scale]
+    pg_version = _pg_server_version(dsn)
+    print(
+        f"Benchmarking {len(adapters)} ORMs x {len(scenarios)} scenarios on PostgreSQL {pg_version}"
+    )
+    print(f"  scale={scale}  hw_counters={has_hw_counters()}  cpu={_cpu_model()}")
+
+    adapter_results: dict[str, Any] = {}
+    with tempfile.TemporaryDirectory(prefix="pgdorm_bench_") as tmpdir:
+        for name in adapters:
+            out_path = Path(tmpdir) / f"{name}.json"
+            print(f"\n── Running {name} (isolated subprocess) ──", flush=True)
+            before_stats = _snapshot_pg_stat_statements(dsn)
+
+            cmd = [
+                sys.executable,
+                "-m",
+                "bench.worker",
+                "--adapter",
+                name,
+                "--dsn",
+                dsn,
+                "--scale",
+                scale,
+                "--scenarios",
+                ",".join(scenarios),
+                "--out",
+                str(out_path),
+            ]
+            if repeats is not None:
+                cmd += ["--repeats", str(repeats)]
+            if warmup is not None:
+                cmd += ["--warmup", str(warmup)]
+
+            env = os.environ.copy()
+            env["PYTHONPATH"] = str(REPO_ROOT)
+            subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=True)
+            data = json.loads(out_path.read_text(encoding="utf-8"))
+
+            after_stats = _snapshot_pg_stat_statements(dsn)
+            if "bulk_insert" in data["scenarios"] and after_stats:
+                delta_queries = [
+                    sql
+                    for qid, (calls, sql) in after_stats.items()
+                    if calls > before_stats.get(qid, (0, ""))[0]
+                ]
+                pgss_insert = sum(
+                    1
+                    for sql in delta_queries
+                    if "INSERT" in sql.upper() and "BENCH_EVENT" in sql.upper()
+                )
+                pgss_select = sum(
+                    1
+                    for sql in delta_queries
+                    if "SELECT" in sql.upper() and "BENCH_EVENT" in sql.upper()
+                )
+                data["scenarios"]["bulk_insert"]["plan_hygiene"]["pgss_insert_queryids"] = (
+                    pgss_insert
+                )
+                data["scenarios"]["bulk_insert"]["plan_hygiene"]["pgss_select_queryids"] = (
+                    pgss_select
+                )
+
+            adapter_results[name] = data
+            _print_adapter_summary(data)
+
+    return {
+        "schema_version": 1,
+        "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "environment": {
+            "os": f"{platform.system()} {platform.release()}",
+            "arch": platform.machine(),
+            "cpu": _cpu_model(),
+            "cpu_cores": os.cpu_count(),
+            "ram_gb": _ram_gb(),
+            "python": platform.python_version(),
+            "postgresql": pg_version,
+            "hw_counters": has_hw_counters(),
+            "vcs_revision": _vcs_revision(),
+        },
+        "scale": {
+            "name": cfg.name,
+            "oltp_rows": cfg.oltp_rows,
+            "json_rows": cfg.json_rows,
+            "split_parents": cfg.split_parents,
+            "split_children_per_parent": cfg.split_children_per_parent,
+            "arrow_rows": cfg.arrow_rows,
+            "merge_initial": cfg.merge_initial,
+            "merge_updates": cfg.merge_updates,
+            "merge_inserts": cfg.merge_inserts,
+            "batch_sizes": list(cfg.batch_sizes),
+            "in_list_sizes": list(cfg.in_list_sizes),
+            "warmup": warmup if warmup is not None else cfg.warmup,
+            "repeats": repeats if repeats is not None else cfg.repeats,
+        },
+        "adapter_order": adapters,
+        "scenario_order": scenarios,
+        "adapters": adapter_results,
+    }
+
+
+def _fmt_m(n: int | None) -> str:
+    if n is None:
+        return "n/a"
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M"
+    return f"{n / 1_000:.1f}k"
+
+
+def _print_adapter_summary(data: dict[str, Any]) -> None:
+    print(f"  {data['label']} {data['version']} ({data['driver']})")
+    for sc, info in data["scenarios"].items():
+        if sc == "arrow_polars":
+            ew = info["export"]["work"]
+            iw = info["ingest"]["work"]
+            print(
+                f"    {sc:15s}: export {_fmt_m(ew['instructions_median']):>8s} instr "
+                f"({ew['wall_ms_median']:6.2f} ms) | "
+                f"ingest {_fmt_m(iw['instructions_median']):>8s} instr "
+                f"({iw['wall_ms_median']:6.2f} ms)"
+            )
+            continue
+        w = info["work"]
+        wire = info["wire"]
+        mem = info["memory"]
+        extra = ""
+        if sc == "bulk_insert":
+            ph = info["plan_hygiene"]
+            extra = f" | shapes: ins={ph['insert_sql_shapes']}, in={ph['in_sql_shapes']}"
+        elif sc == "bulk_read_oltp" and mem["retained_bytes_per_row"] is not None:
+            extra = f" | {mem['retained_bytes_per_row']:.0f} B/row"
+        print(
+            f"    {sc:15s}: {wire['rtts']:2d} RTT | {_fmt_m(w['instructions_median']):>8s} instr | "
+            f"{w['wall_ms_median']:7.2f} ms{extra}"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Run opinionated PostgreSQL 18 ORM benchmarks.")
+    parser.add_argument("--scale", choices=tuple(SCALES), default="full")
+    parser.add_argument(
+        "--adapters",
+        default=",".join(ADAPTER_ORDER),
+        help="Comma-separated adapters to run.",
+    )
+    parser.add_argument(
+        "--scenarios",
+        default=",".join(ALL_SCENARIOS),
+        help="Comma-separated scenario slugs.",
+    )
+    parser.add_argument("--repeats", type=int, default=None)
+    parser.add_argument("--warmup", type=int, default=None)
+    parser.add_argument("--dsn", type=str, default=None, help="Existing PostgreSQL 18 DSN.")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    args = parser.parse_args()
+
+    adapters = [a.strip() for a in args.adapters.split(",") if a.strip()]
+    scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()]
+
+    if args.dsn:
+        report = _run_suite(args.dsn, adapters, scenarios, args.scale, args.repeats, args.warmup)
+    else:
+        with PostgresContainer(
+            image="postgres:18-alpine",
+            username="postgres",
+            password="pgdorm_bench_password",
+            dbname="pgdorm",
+            driver=None,
+        ).with_command(
+            "postgres -c shared_preload_libraries=pg_stat_statements "
+            "-c pg_stat_statements.track=all"
+        ) as pg_ctr:
+            dsn = (
+                f"postgresql://postgres:pgdorm_bench_password@"
+                f"{pg_ctr.get_container_host_ip()}:{pg_ctr.get_exposed_port(5432)}/pgdorm"
+            )
+            with psycopg.connect(dsn, autocommit=True) as conn:
+                conn.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+            report = _run_suite(dsn, adapters, scenarios, args.scale, args.repeats, args.warmup)
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"\nWrote {args.output}")
+
+
+if __name__ == "__main__":
+    main()

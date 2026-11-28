@@ -32,7 +32,7 @@ Already comfortable with SQLAlchemy, Django ORM, Tortoise, or Prisma? Welcome â€
 - **O(1) `pg_stat_statements`:** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL shape and reuses **one** prepared statement.
 - **PgBouncer-first:** `Pool.connect(..., pool_mode="transaction")` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit="drop"` keeps temp staging tables collision-free.
 
-Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/index.md) or start with the [Prologue](../story/00_prologue.md).
+Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/index.md), compare numbers in [Benchmarks](../benchmarks/index.md), or start with the [Prologue](../story/00_prologue.md).
 
 <!-- dorm:nav -->
 ---

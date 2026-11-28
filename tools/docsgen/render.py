@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from docsgen import wire
+from docsgen import bench, wire
 from docsgen.cast import CAST
 from docsgen.examples import (
     EXPECT_RE,
@@ -212,6 +212,12 @@ def render_stats(ctx: Ctx, region: Region) -> str:
     )
 
 
+def render_bench(ctx: Ctx, region: Region) -> str:
+    _ = ctx
+    section = region.positional[0] if region.positional else "summary"
+    return bench.render_section(section)
+
+
 RENDERERS = {
     "code": render_code,
     "schema": render_schema,
@@ -225,4 +231,5 @@ RENDERERS = {
     "cast": render_cast,
     "stats": render_stats,
     "dives": render_dives,
+    "bench": render_bench,
 }

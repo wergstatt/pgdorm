@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 type Kind = Literal["home", "guide", "story-map", "prologue", "act", "chapter", "epilogue", "ref"]
-type Section = Literal["Home", "Get Started", "The Story", "Reference", "Backstage"]
+type Section = Literal["Home", "Get Started", "The Story", "Benchmarks", "Reference", "Backstage"]
 
 ROMAN = ("", "I", "II", "III", "IV", "V")
 
@@ -591,6 +591,13 @@ PAGES: tuple[Page, ...] = (
         scene="lobby",
     ),
     Page(
+        path="benchmarks/index.md",
+        title="Benchmarks — Specialization Measured",
+        nav="Benchmarks",
+        kind="ref",
+        section="Benchmarks",
+    ),
+    Page(
         path="story/cast.md",
         title="Cast of Characters",
         nav="Cast",
@@ -616,7 +623,14 @@ PAGES: tuple[Page, ...] = (
     ),
 )
 
-SECTIONS: tuple[Section, ...] = ("Home", "Get Started", "The Story", "Reference", "Backstage")
+SECTIONS: tuple[Section, ...] = (
+    "Home",
+    "Get Started",
+    "The Story",
+    "Benchmarks",
+    "Reference",
+    "Backstage",
+)
 
 
 def page_by_path(path: str) -> Page | None:

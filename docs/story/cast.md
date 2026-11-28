@@ -34,5 +34,5 @@ Throughout the book, cast members jump into the margins with branded callouts:
 
 | Previous | Next |
 | :--- | ---: |
-| [← Epilogue](epilogue.md) | [Schema Reference →](schema_reference.md) |
+| [← Benchmarks](../benchmarks/index.md) | [Schema Reference →](schema_reference.md) |
 <!-- /dorm:nav -->
