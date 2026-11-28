@@ -1,43 +1,72 @@
+import io
 import subprocess
+import tarfile
+import uuid
 from collections.abc import Sequence
+
+import docker
 
 from pgdorm.testing import PgContainerInfo, TestDB
 
 
-def _psql_cmd(pg_info: PgContainerInfo, *, single_tx: bool = False) -> list[str]:
+def _run_psql(
+    pg_info: PgContainerInfo,
+    script: str,
+    *,
+    single_tx: bool,
+) -> tuple[int, str, str]:
     base_flags = ["-v", "ON_ERROR_STOP=1", "-X", "-q"]
     if single_tx:
         base_flags.append("--single-transaction")
     if pg_info.container_id is not None:
-        return [
-            "docker",
-            "exec",
-            "-i",
-            pg_info.container_id,
-            "psql",
-            "-U",
-            pg_info.user,
-            "-d",
-            pg_info.database,
-            *base_flags,
-        ]
-    return ["psql", pg_info.dsn, *base_flags]
-
-
-def load_sql_schema(pg_db: TestDB, pg_info: PgContainerInfo, sql: str) -> None:
-    """Seed an isolated `pg_db.schema` with arbitrary legacy PostgreSQL DDL/SQL via `psql`."""
-    script = f'SET search_path TO "{pg_db.schema}", public;\n{sql}\n'
+        # Use docker-py (already wired to DOCKER_HOST in DinD CI) so tests never need a docker CLI.
+        client = docker.from_env()
+        try:
+            container = client.containers.get(pg_info.container_id)
+            fname = f"pgdorm_{uuid.uuid4().hex}.sql"
+            payload = script.encode("utf-8")
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tf:
+                info = tarfile.TarInfo(name=fname)
+                info.size = len(payload)
+                tf.addfile(info, io.BytesIO(payload))
+            container.put_archive("/tmp", buf.getvalue())
+            remote = f"/tmp/{fname}"
+            flags = " ".join(base_flags)
+            cmd = [
+                "sh",
+                "-c",
+                f'psql -U "$1" -d "$2" {flags} -f "$3"; rc=$?; rm -f "$3"; exit $rc',
+                "sh",
+                pg_info.user,
+                pg_info.database,
+                remote,
+            ]
+            result = container.exec_run(cmd, demux=True)
+            out_b, err_b = result.output
+            stdout = (out_b or b"").decode("utf-8", errors="replace")
+            stderr = (err_b or b"").decode("utf-8", errors="replace")
+            return int(result.exit_code), stdout, stderr
+        finally:
+            client.close()
     res = subprocess.run(
-        _psql_cmd(pg_info, single_tx=False),
+        ["psql", pg_info.dsn, *base_flags],
         input=script,
         text=True,
         capture_output=True,
         check=False,
     )
-    if res.returncode != 0:
+    return res.returncode, res.stdout, res.stderr
+
+
+def load_sql_schema(pg_db: TestDB, pg_info: PgContainerInfo, sql: str) -> None:
+    """Seed an isolated `pg_db.schema` with arbitrary legacy PostgreSQL DDL/SQL via `psql`."""
+    script = f'SET search_path TO "{pg_db.schema}", public;\n{sql}\n'
+    rc, stdout, stderr = _run_psql(pg_info, script, single_tx=False)
+    if rc != 0:
         raise RuntimeError(
-            f"psql failed loading schema into {pg_db.schema!r} (exit {res.returncode}):\n"
-            f"STDERR:\n{res.stderr}\nSTDOUT:\n{res.stdout}"
+            f"psql failed loading schema into {pg_db.schema!r} (exit {rc}):\n"
+            f"STDERR:\n{stderr}\nSTDOUT:\n{stdout}"
         )
 
 
@@ -49,16 +78,10 @@ def run_external_sql_tx(
     """Execute SQL statements inside one atomic external `psql --single-transaction` session."""
     body = ";\n".join(s.rstrip().rstrip(";") for s in statements if s.strip())
     script = f'SET search_path TO "{pg_db.schema}", public;\n{body};\n'
-    res = subprocess.run(
-        _psql_cmd(pg_info, single_tx=True),
-        input=script,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if res.returncode != 0:
+    rc, stdout, stderr = _run_psql(pg_info, script, single_tx=True)
+    if rc != 0:
         raise RuntimeError(
-            f"External atomic SQL tx failed in {pg_db.schema!r} (exit {res.returncode}):\n"
-            f"STDERR:\n{res.stderr}\nSTDOUT:\n{res.stdout}"
+            f"External atomic SQL tx failed in {pg_db.schema!r} (exit {rc}):\n"
+            f"STDERR:\n{stderr}\nSTDOUT:\n{stdout}"
         )
-    return res.stdout
+    return stdout

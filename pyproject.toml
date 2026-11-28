@@ -149,7 +149,7 @@ warn_unused_ignores = true
 enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
 
 [[tool.mypy.overrides]]
-module = ["testcontainers.*"]
+module = ["docker", "docker.*", "testcontainers.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
