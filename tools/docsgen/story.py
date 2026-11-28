@@ -169,6 +169,13 @@ PAGES: tuple[Page, ...] = (
         section="Get Started",
     ),
     Page(
+        path="guide/onboarding-existing-db.md",
+        title="Onboarding an Existing Database",
+        nav="Onboarding an Existing DB",
+        kind="guide",
+        section="Get Started",
+    ),
+    Page(
         path="guide/cloud-postgres.md",
         title="Cloud & Managed Postgres",
         nav="Cloud & Managed Postgres",

@@ -99,6 +99,7 @@ nav:
   - "Get Started":
       - "Before Your First Shift": guide/first-shift.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
+      - "Onboarding an Existing DB": guide/onboarding-existing-db.md
       - "Cloud & Managed Postgres": guide/cloud-postgres.md
   - "The Story":
       - story/index.md
