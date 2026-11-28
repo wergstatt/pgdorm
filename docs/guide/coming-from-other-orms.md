@@ -32,12 +32,12 @@ Already comfortable with SQLAlchemy, Django ORM, Tortoise, Piccolo, or Peewee? W
 - **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (PostgreSQL 18 also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
 - **PgBouncer-first:** `Pool.connect(..., pool_mode="transaction")` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit="drop"` keeps temp staging tables collision-free.
 
-Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/index.md), compare numbers in [Benchmarks](../benchmarks/index.md), or start with the [Prologue](../story/00_prologue.md).
+Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/index.md), migrate an existing schema in the [Assimilation Hub](../assimilation/index.md), compare numbers in [Benchmarks](../benchmarks/index.md), or start with the [Prologue](../story/00_prologue.md).
 
 <!-- dorm:nav -->
 ---
 
 | Previous | Next |
 | :--- | ---: |
-| [← Before Your First Shift](first-shift.md) | [Onboarding an Existing DB →](onboarding-existing-db.md) |
+| [← Before Your First Shift](first-shift.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
 <!-- /dorm:nav -->

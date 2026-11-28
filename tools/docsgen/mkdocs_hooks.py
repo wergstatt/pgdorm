@@ -19,7 +19,7 @@ def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> st
     if story_page is not None and story_page.kind == "home":
         page.meta.setdefault("template", "home.html")
         page.meta.setdefault("hide", ["navigation", "toc", "path"])
-    if src_path == "benchmarks/index.md":
+    if src_path in {"benchmarks/index.md", "assimilation/index.md"}:
         page.meta.setdefault("hide", ["toc"])
     if story_page is not None and story_page.kind in {"chapter", "act", "prologue", "epilogue"}:
         page.meta.setdefault("dorm_kind", story_page.kind)

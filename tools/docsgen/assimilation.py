@@ -1,0 +1,345 @@
+"""Render live-verified Assimilation mosaic tiles and case walkthrough regions."""
+
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from docsgen.paths import DOCS_DIR, REPO_ROOT, rel_link
+
+ONBOARDING_ROOT = REPO_ROOT / "tests" / "integration" / "migrations" / "onboarding"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AssimilationTile:
+    case_rel: str
+    doc_path: str
+    kicker: str
+    title: str
+    blurb: str
+    cta: str
+    tone: str = "primary"
+    extra_pill: str | None = None
+
+
+FRAMEWORK_TILES: tuple[AssimilationTile, ...] = (
+    AssimilationTile(
+        case_rel="frameworks/01_pure_sql",
+        doc_path="assimilation/frameworks/pure-sql.md",
+        kicker="Framework 01 · Hand-Written SQL",
+        title="Pure SQL",
+        blurb=(
+            "Plural tables, BIGSERIAL PKs, composite-PK join table, an unmanaged GIN index, "
+            "and a live view rewritten atomically via the external transaction bridge."
+        ),
+        cta="Open Pure SQL walkthrough →",
+        tone="ok",
+        extra_pill="Atomic external TX",
+    ),
+    AssimilationTile(
+        case_rel="frameworks/02_sqlalchemy",
+        doc_path="assimilation/frameworks/sqlalchemy.md",
+        kicker="Framework 02 · Declarative + Alembic",
+        title="SQLAlchemy 2",
+        blurb=(
+            "Mapped classes + secondary Table('order_tags') composite PK + unindexed FKs + "
+            "alembic_version preserved untouched via --ignore-table."
+        ),
+        cta="Open SQLAlchemy walkthrough →",
+        tone="primary",
+        extra_pill="alembic_version ignored",
+    ),
+    AssimilationTile(
+        case_rel="frameworks/03_sqlmodel",
+        doc_path="assimilation/frameworks/sqlmodel.md",
+        kicker="Framework 03 · FastAPI / Pydantic",
+        title="SQLModel",
+        blurb=(
+            "INT4 SERIAL PKs, VARCHAR lengths, OrderTagLink composite PK, and alembic_version "
+            "assimilated into slotted pgdorm models with zero Pydantic import overhead."
+        ),
+        cta="Open SQLModel walkthrough →",
+        tone="primary",
+        extra_pill="INT4 SERIAL preserved",
+    ),
+    AssimilationTile(
+        case_rel="frameworks/04_django",
+        doc_path="assimilation/frameworks/django.md",
+        kicker="Framework 04 · App-Prefixed Models",
+        title="Django ORM",
+        blurb=(
+            "billing_* app-prefixed tables, django_migrations + django_content_type (_type!) "
+            "isolated safely, existing FK indexes kept, and M2M table normalized."
+        ),
+        cta="Open Django walkthrough →",
+        tone="primary",
+        extra_pill="django_content_type safe",
+    ),
+)
+
+PATTERN_TILES: tuple[AssimilationTile, ...] = (
+    AssimilationTile(
+        case_rel="cases/01_rails_django_plural_id",
+        doc_path="assimilation/patterns/serial-to-identity.md",
+        kicker="Pattern 01 · Naming & Serials",
+        title="Serials, Plurals & Primary Keys",
+        blurb=(
+            "Rename plural tables and bare id columns to <table_name>_id, preserve BIGSERIAL "
+            "or opt into IDENTITY + sync_identity_from_max(), and add missing FK indexes online."
+        ),
+        cta="Inspect pattern & SQL →",
+        tone="ok",
+    ),
+    AssimilationTile(
+        case_rel="cases/02_type_tables_and_naming_clash",
+        doc_path="assimilation/patterns/type-tables.md",
+        kicker="Pattern 02 · Lookup Namespace",
+        title="TypeTables & _type Clashes",
+        blurb=(
+            "Promote order_statuses into an IntEnum-backed pg.TypeTable while automatically "
+            "renaming a colliding regular entity table (content_type → content_kind)."
+        ),
+        cta="Inspect pattern & SQL →",
+        tone="primary",
+    ),
+    AssimilationTile(
+        case_rel="cases/03_unmanaged_functions_triggers_views",
+        doc_path="assimilation/patterns/unmanaged-objects.md",
+        kicker="Pattern 03 · Unmanaged Objects",
+        title="Views, Triggers & GIN Indexes",
+        blurb=(
+            "Protect GIN, expression, and INCLUDE indexes from drops; export live SQL definitions "
+            "for views, matviews, functions, and triggers; rewrite views atomically."
+        ),
+        cta="Inspect pattern & SQL →",
+        tone="warn",
+        extra_pill="Atomic external TX",
+    ),
+    AssimilationTile(
+        case_rel="cases/04_types_defaults_and_constraints",
+        doc_path="assimilation/patterns/types-and-defaults.md",
+        kicker="Pattern 04 · Rich Types & Defaults",
+        title="Native Enums, Timestamps & Defaults",
+        blurb=(
+            "Bind PostgreSQL ENUMs via CustomType, TIMESTAMP WITHOUT TIME ZONE via pg.Timestamp, "
+            "declarative column defaults, and online VALIDATE CONSTRAINT for NOT VALID checks."
+        ),
+        cta="Inspect pattern & SQL →",
+        tone="primary",
+    ),
+    AssimilationTile(
+        case_rel="cases/05_composite_pk_and_cycles",
+        doc_path="assimilation/patterns/composite-and-natural-pks.md",
+        kicker="Pattern 05 · Key Hygiene",
+        title="Composite PKs, Natural Keys & Self-Cycles",
+        blurb=(
+            "Promote composite-PK join tables and natural-text PKs to surrogate IDENTITY keys "
+            "with pg.Unique(...), and handle self-referential parent_id foreign keys."
+        ),
+        cta="Inspect pattern & SQL →",
+        tone="primary",
+    ),
+    AssimilationTile(
+        case_rel="cases/06_unsupported_blockers",
+        doc_path="assimilation/deal-breakers.md",
+        kicker="Deal Breakers · Exit Code 3",
+        title="Unsupported Features & Support Matrix",
+        blurb=(
+            "INHERITS table inheritance, foreign tables (FDW), non-temporal EXCLUDE constraints, "
+            "multi-dimensional arrays, and composite types — plus the full rule matrix."
+        ),
+        cta="Review deal breakers & matrix →",
+        tone="danger",
+    ),
+)
+
+_STEP_TX_RE = re.compile(r"^-- \[\d+\] ", re.MULTILINE)
+_STEP_POST_RE = re.compile(r"^-- \[post-\d+\] ", re.MULTILINE)
+
+
+def _case_dir(case_rel: str) -> Path:
+    path = ONBOARDING_ROOT / case_rel
+    if not path.is_dir():
+        raise FileNotFoundError(f"Onboarding case directory not found: {path}")
+    return path
+
+
+def _load_audit(case_dir: Path) -> dict[str, Any]:
+    audit_path = case_dir / "__captured__" / "audit.json"
+    if not audit_path.is_file():
+        raise FileNotFoundError(f"Missing captured audit.json: {audit_path}")
+    data: Any = json.loads(audit_path.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _tile_pills(tile: AssimilationTile) -> list[tuple[str, str]]:
+    cdir = _case_dir(tile.case_rel)
+    audit = _load_audit(cdir)
+    findings: list[dict[str, Any]] = audit.get("findings", [])
+    blockers = [f for f in findings if f.get("severity") == "blocker"]
+
+    if not audit.get("migratable", True):
+        return [
+            (f"{len(blockers)} BLOCKER findings", "danger"),
+            ("CLI exit code 3", "danger"),
+        ]
+
+    pills: list[tuple[str, str]] = [
+        (f"{len(findings)} audit findings", "primary"),
+    ]
+    plan_path = cdir / "__captured__" / "plan.sql"
+    if plan_path.is_file():
+        plan_sql = plan_path.read_text(encoding="utf-8")
+        n_tx = len(_STEP_TX_RE.findall(plan_sql))
+        n_post = len(_STEP_POST_RE.findall(plan_sql))
+        step_txt = f"{n_tx} TX + {n_post} online steps" if n_post else f"{n_tx} TX steps"
+        pills.append((step_txt, "ok"))
+    if tile.extra_pill:
+        pills.append((tile.extra_pill, "warn" if tile.tone == "warn" else "ok"))
+    return pills
+
+
+def render_mosaic(src: Path, group: str) -> str:
+    """Render a clickable Assimilation mosaic (`frameworks` or `patterns`)."""
+    if group == "frameworks":
+        tiles = FRAMEWORK_TILES
+    elif group == "patterns":
+        tiles = PATTERN_TILES
+    else:
+        raise KeyError(f"Unknown assimilation-mosaic group: {group!r}")
+
+    lines: list[str] = ['<div class="dorm-mosaic" markdown="1">', ""]
+    for tile in tiles:
+        href = rel_link(src, DOCS_DIR / tile.doc_path)
+        pills = _tile_pills(tile)
+        pill_html = "".join(
+            f'<span class="dorm-pill dorm-pill--{tone}">{txt}</span>' for txt, tone in pills
+        )
+        tile_cls = f"dorm-tile dorm-tile--{tile.tone}" if tile.tone != "primary" else "dorm-tile"
+        lines.extend(
+            [
+                f'<article class="{tile_cls}" markdown="1">',
+                f'<div class="dorm-tile__kicker">{tile.kicker}</div>',
+                "",
+                f"### [{tile.title}]({href}){{ .dorm-tile__link }}",
+                "",
+                f'<div class="dorm-tile__pills">{pill_html}</div>',
+                "",
+                f'<p class="dorm-tile__blurb" markdown="span">{tile.blurb}</p>',
+                "",
+                f'<div class="dorm-tile__cta" aria-hidden="true">{tile.cta}</div>',
+                "</article>",
+                "",
+            ]
+        )
+    lines.append("</div>")
+    return "\n".join(lines)
+
+
+def _fence(lang: str, body: str, title: str = "") -> str:
+    info = f' title="{title}"' if title else ""
+    return f"```{lang}{info}\n{body.rstrip()}\n```"
+
+
+def _tab_block(label: str, body: str) -> str:
+    return "\n".join(
+        (
+            f'<details class="contender" data-label="{label}" markdown="1">',
+            f"<summary>{label}</summary>",
+            "",
+            body,
+            "",
+            "</details>",
+        )
+    )
+
+
+def render_case_part(src: Path, case_rel: str, part: str) -> str:
+    """Render a live-verified onboarding case artifact (`source`, `audit`, `scaffold`, `plan`)."""
+    cdir = _case_dir(case_rel)
+    captured = cdir / "__captured__"
+
+    if part == "source":
+        blocks: list[str] = []
+        src_py = cdir / "source.py.txt"
+        if src_py.is_file():
+            rel_py = src_py.relative_to(REPO_ROOT).as_posix()
+            blocks.append(
+                _tab_block(
+                    "Original Models",
+                    _fence("python", src_py.read_text(encoding="utf-8"), title=rel_py),
+                )
+            )
+        schema_sql = cdir / "schema.sql"
+        rel_sql = schema_sql.relative_to(REPO_ROOT).as_posix()
+        blocks.append(
+            _tab_block(
+                "PostgreSQL DDL (schema.sql)",
+                _fence("sql", schema_sql.read_text(encoding="utf-8"), title=rel_sql),
+            )
+        )
+        seed_sql = cdir / "seed.sql"
+        if seed_sql.is_file():
+            rel_seed = seed_sql.relative_to(REPO_ROOT).as_posix()
+            blocks.append(
+                _tab_block(
+                    "Live Seed Data (seed.sql)",
+                    _fence("sql", seed_sql.read_text(encoding="utf-8"), title=rel_seed),
+                )
+            )
+        return "\n\n".join(blocks)
+
+    if part == "audit":
+        audit = _load_audit(cdir)
+        findings: list[dict[str, Any]] = audit.get("findings", [])
+        migratable = bool(audit.get("migratable", True))
+        status = "`migratable: true` (exit `0`)" if migratable else "`migratable: false` (exit `3`)"
+        rows = [
+            f"**Audit status:** {status} · **{len(findings)}** finding(s)",
+            "",
+            "| Rule code | Severity | Target | Detail |",
+            "| :--- | :---: | :--- | :--- |",
+        ]
+        for f in findings:
+            code = f"`{f['code']}`"
+            sev = f"`{f['severity']}`"
+            target = f"`{f['object_name']}`"
+            detail = str(f.get("detail", "")).replace("|", "\\|")
+            rows.append(f"| {code} | {sev} | {target} | {detail} |")
+        raw_json = (captured / "audit.json").read_text(encoding="utf-8")
+        rel_audit = (captured / "audit.json").relative_to(REPO_ROOT).as_posix()
+        rows.extend(
+            [
+                "",
+                '<details class="wire" markdown="1">',
+                f"<summary>Inspect raw machine-readable audit JSON ({rel_audit})</summary>",
+                "",
+                _fence("json", raw_json),
+                "",
+                "</details>",
+            ]
+        )
+        return "\n".join(rows)
+
+    if part == "scaffold":
+        scaf_path = captured / "scaffold.py.txt"
+        rel_scaf = scaf_path.relative_to(REPO_ROOT).as_posix()
+        return _fence(
+            "python",
+            scaf_path.read_text(encoding="utf-8"),
+            title=f"Generated by pgdorm scaffold · {rel_scaf}",
+        )
+
+    if part == "plan":
+        plan_path = captured / "plan.sql"
+        rel_plan = plan_path.relative_to(REPO_ROOT).as_posix()
+        return _fence(
+            "sql",
+            plan_path.read_text(encoding="utf-8"),
+            title=f"Generated by pgdorm adopt-plan --format sql · {rel_plan}",
+        )
+
+    _ = src
+    raise KeyError(f"Unknown assimilation-case part: {part!r}")

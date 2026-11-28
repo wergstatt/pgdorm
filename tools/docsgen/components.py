@@ -174,13 +174,9 @@ def upgrade_regions(text: str, page: Page | None, repo_url: str | None) -> str:
             return hero_html(page, body, repo_url)
         if page is not None and kind == "nav":
             return pager_md(page)
-        if kind == "wire":
-            return wire_to_details(body)
-        if kind == "bench-code":
-            return contenders_to_tabs(body)
         return body
 
-    return contenders_to_tabs(REGION_RE.sub(_sub, text))
+    return wire_to_details(contenders_to_tabs(REGION_RE.sub(_sub, text)))
 
 
 def inline_diagrams(page_html: str) -> str:

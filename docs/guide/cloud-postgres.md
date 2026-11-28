@@ -222,5 +222,5 @@ uv run --no-sync pytest -m cloud_smoke \
 
 | Previous | Next |
 | :--- | ---: |
-| [← Onboarding an Existing DB](onboarding-existing-db.md) | [Story Map →](../story/index.md) |
+| [← Coming From Another ORM?](coming-from-other-orms.md) | [Story Map →](../story/index.md) |
 <!-- /dorm:nav -->

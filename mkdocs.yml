@@ -102,7 +102,6 @@ nav:
   - "Get Started":
       - "Before Your First Shift": guide/first-shift.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
-      - "Onboarding an Existing DB": guide/onboarding-existing-db.md
       - "Cloud & Managed Postgres": guide/cloud-postgres.md
   - "The Story":
       - story/index.md
@@ -150,6 +149,20 @@ nav:
       - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
       - "9 · Nested JSON API": benchmarks/nested-json-api.md
       - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
+  - "Assimilation":
+      - assimilation/index.md
+      - "By Source Framework":
+          - "Pure SQL": assimilation/frameworks/pure-sql.md
+          - "SQLAlchemy 2": assimilation/frameworks/sqlalchemy.md
+          - "SQLModel": assimilation/frameworks/sqlmodel.md
+          - "Django ORM": assimilation/frameworks/django.md
+      - "Hard Patterns (Pure SQL)":
+          - "Serials, Plurals & PKs": assimilation/patterns/serial-to-identity.md
+          - "TypeTables & _type Clashes": assimilation/patterns/type-tables.md
+          - "Views, Triggers & GIN Indexes": assimilation/patterns/unmanaged-objects.md
+          - "Enums, Timestamps & Defaults": assimilation/patterns/types-and-defaults.md
+          - "Composite & Natural PKs": assimilation/patterns/composite-and-natural-pks.md
+      - "Deal Breakers & Matrix": assimilation/deal-breakers.md
   - "Reference":
       - "Cast": story/cast.md
       - "Schema Reference": story/schema_reference.md
