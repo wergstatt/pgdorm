@@ -347,3 +347,62 @@ async def test_pool_acquire_timeout_prevents_nested_checkout_deadlock(
                 await pool.all(pg.select_expr(pg.lit(1)))
     finally:
         await pool.close()
+
+
+async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
+    pg_db: TestDB,
+) -> None:
+    await pg_db.create_all(Account, Transfer)
+    await pg_db.execute(
+        pg.insert_many(Account, [Account(code="E1", balance=10), Account(code="E2", balance=20)])
+    )
+
+    # M7: NoResultError / MultipleResultsError inherit from PgdormError & LookupError
+    with pytest.raises(pg.NoResultError) as no_res:
+        await pg_db.one(pg.select(Account).where(Account.code == "MISSING"))
+    assert isinstance(no_res.value, pg.PgdormError) and isinstance(no_res.value, LookupError)
+
+    with pytest.raises(pg.MultipleResultsError) as multi_res:
+        await pg_db.one(pg.select(Account))
+    assert isinstance(multi_res.value, pg.PgdormError)
+
+    with pytest.raises(pg.MultipleResultsError):
+        await pg_db.one_or_none(pg.select(Account))
+
+    # O10: retry_transaction validation + backoff + exhaustion
+    with pytest.raises(ValueError, match="base_delay"):
+        await pg_db.retry_transaction(lambda _tx: _tx.all(pg.select(Account)), base_delay=-0.1)
+
+    attempts = 0
+
+    async def always_retryable(_tx: pg.Transaction) -> int:
+        nonlocal attempts
+        attempts += 1
+        raise pg.RetryablePgError("simulated 40001")
+
+    with pytest.raises(pg.RetryablePgError):
+        await pg_db.retry_transaction(
+            always_retryable, max_attempts=2, base_delay=0.001, max_delay=0.005
+        )
+    assert attempts == 2
+
+    # Zero-delay retry path also covered cleanly
+    attempts = 0
+    with pytest.raises(pg.RetryablePgError):
+        await pg_db.retry_transaction(always_retryable, max_attempts=2, base_delay=0.0)
+    assert attempts == 2
+
+    # O13: rollback paths on ReadPool._run_read_compiled, read_transaction, and split_load
+    ro = pg_db.read_only()
+    with pytest.raises(pg.PostgresError):
+        await ro.all(pg.select_expr(pg.func("pg_catalog.int4", "not-an-int")))
+
+    with pytest.raises(RuntimeError, match="boom-ro"):
+        async with ro.read_transaction() as _rtx:
+            raise RuntimeError("boom-ro")
+
+    class _MissingTable(pg.Table, name="nonexistent_split_tbl"):
+        nonexistent_split_tbl_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    with pytest.raises(pg.PostgresError):
+        await ro.split_load(pg.select(_MissingTable), relations=())

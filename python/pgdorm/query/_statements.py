@@ -23,6 +23,7 @@ from pgdorm.schema import (
     Expr,
     OrderSpec,
     Patch,
+    QueryBuildError,
     Table,
     TableRef,
 )
@@ -645,7 +646,7 @@ def select_expr(first: Expr | Col[Any], *rest: Expr | Col[Any]) -> Select[tuple[
     )
 
 
-class UnsafeDmlError(ValueError):
+class UnsafeDmlError(QueryBuildError):
     """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a `read_only=True` table."""
 
 

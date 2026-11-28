@@ -225,13 +225,18 @@ def resolve_constraints(
     def _resolve_ref(ref: Any) -> str:
         match ref:
             case str():
-                return ref
+                name = ref
             case Col():
-                return ref.name
+                name = ref.name
             case _ if id(ref) in spec_id_to_name:
-                return spec_id_to_name[id(ref)]
+                name = spec_id_to_name[id(ref)]
             case _:
                 raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+        if name not in columns:
+            raise SchemaLintError(
+                f"Constraint on {cls.__name__!r} references unknown column {name!r}"
+            )
+        return name
 
     resolved_fks: list[ResolvedForeignKey] = []
     for col_name in order:
@@ -329,8 +334,8 @@ def resolve_constraints(
                         is_primary_key=False,
                     )
                 )
-            case _:  # pragma: no cover - exhaustive over TableConstraint union
-                raise TypeError(f"Unsupported constraint: {c!r}")
+            case _:
+                raise TypeError(f"Unsupported constraint: {constraint!r}")
     cls.__pg_resolved_fks__ = tuple(resolved_fks)
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_indexes__ = tuple(resolved_indexes)

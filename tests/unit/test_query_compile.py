@@ -649,7 +649,6 @@ class _Inventory(pg.Table, name="unit_inventory"):
     qty: pg.Col[pg.Int4] = pg.col()
 
 
-@pytest.mark.xfail(strict=True, reason="F18: pg.sum(int4) is typed as int4 instead of int8")
 def test_sum_of_int4_is_typed_as_int8() -> None:
     compiled = pg.compile(
         pg.select(_Inventory)
@@ -657,6 +656,21 @@ def test_sum_of_int4_is_typed_as_int8() -> None:
         .having(pg.sum(_Inventory.qty) > 5_000_000_000)
     )
     assert compiled.param_types[-1] == "BIGINT"
+    # sum(int8) -> numeric; sum(Expr) preserves/widens correctly; lateral_jsonb without search_path
+    big_sum = pg.compile(
+        pg.select(Parent).columns(pg.sum(Parent.parent_id)).having(pg.sum(Parent.parent_id) > 1)
+    )
+    assert big_sum.param_types[-1] == "NUMERIC"
+    lat_no_schema = pg.compile(
+        pg.lateral_jsonb(
+            Parent,
+            Child,
+            on=(Child.parent_id, Parent.parent_id),
+            fields=(Child.child_id,),
+            alias="children",
+        )
+    )
+    assert 'FROM "parent"' in lat_no_schema.sql
 
 
 class _Ledger(pg.Table, name="unit_ledger"):
@@ -679,7 +693,6 @@ print(pg.compile(pg.select(T).where(T.t_id == 1)).shape_hash)
 """
 
 
-@pytest.mark.xfail(strict=True, reason="F19: shape_hash uses per-process random AHasher seed")
 def test_shape_hash_is_stable_across_processes() -> None:
     hashes = {
         subprocess.run(

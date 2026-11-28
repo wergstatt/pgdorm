@@ -12,6 +12,7 @@ from pgdorm._pgdorm import (
 from pgdorm._pgdorm import (
     clamp_pg_ident as _rust_clamp_pg_ident,
 )
+from pgdorm.schema import PgdormError
 
 
 def to_json_data(obj: Any) -> Any:
@@ -95,7 +96,7 @@ class CliOutcomeEnum(IntEnum):
     BLOCKED = 5
 
 
-class MigrationError(RuntimeError):
+class MigrationError(PgdormError, RuntimeError):
     """Base error for all `pgdorm.migrate` failures."""
 
 

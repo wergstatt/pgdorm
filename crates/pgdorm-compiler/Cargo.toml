@@ -5,6 +5,5 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-ahash.workspace = true
 itoa.workspace = true
 pgdorm-ir.workspace = true
