@@ -5,22 +5,7 @@ from datetime import UTC, datetime
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
-from pgdorm.migrate._ddl import compile_plan
-from pgdorm.migrate._diff import detect_drift, diff_snapshots
-from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
-from pgdorm.migrate._introspect_catalog import introspect_schema
-from pgdorm.migrate._introspect_tables import snapshot_from_tables
-from pgdorm.migrate._ledger import (
-    acquire_running,
-    complete_migration,
-    fail_migration,
-    latest_applied,
-    list_applied,
-    record_baseline,
-    record_event,
-    record_step,
-)
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     ChecksumMismatchError,
     DdlAction,
     DriftError,
@@ -35,9 +20,30 @@ from pgdorm.migrate._models import (
     PythonAction,
     QueryAction,
     UnsafeMigrationError,
+    canonicalize_snapshot_with_pg,
+    introspect_schema,
+    snapshot_from_tables,
 )
-from pgdorm.migrate._ops import Migration, MigrationOp, MigrationPlan, compute_checksum
-from pgdorm.migrate._schema import MigrationRecord
+from pgdorm.migrate._exec._ledger import (
+    acquire_running,
+    complete_migration,
+    fail_migration,
+    latest_applied,
+    list_applied,
+    record_baseline,
+    record_event,
+    record_step,
+)
+from pgdorm.migrate._exec._schema import MigrationRecord
+from pgdorm.migrate._plan import (
+    Migration,
+    MigrationOp,
+    MigrationPlan,
+    compile_plan,
+    compute_checksum,
+    detect_drift,
+    diff_snapshots,
+)
 from pgdorm.model import Table
 from pgdorm.runtime import Pool, Transaction
 

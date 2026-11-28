@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
-from pgdorm.migrate._adoption import (
+from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
     AdoptionPlan,
     SurrogatePkType,
@@ -12,31 +12,31 @@ from pgdorm.migrate._adoption import (
     detect_rename_impacts,
     suggest_adoption_map,
 )
-from pgdorm.migrate._audit import analyze_onboarding
-from pgdorm.migrate._audit_catalog import introspect_catalog_extras
-from pgdorm.migrate._codegen import ScaffoldResult, scaffold_models
-from pgdorm.migrate._ddl import compile_plan
-from pgdorm.migrate._external import split_plan_phases
-from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
-from pgdorm.migrate._introspect_catalog import as_int, introspect_schema
-from pgdorm.migrate._introspect_tables import snapshot_from_tables
-from pgdorm.migrate._ledger import (
+from pgdorm.migrate._assimilate._audit import analyze_onboarding
+from pgdorm.migrate._assimilate._audit_pg import introspect_catalog_extras
+from pgdorm.migrate._assimilate._codegen import ScaffoldResult, scaffold_models
+from pgdorm.migrate._assimilate._external import split_plan_phases
+from pgdorm.migrate._catalog import (
+    MigrationEventTypeEnum,
+    MigrationModeEnum,
+    MigrationStatusEnum,
+    as_int,
+    canonicalize_snapshot_with_pg,
+    introspect_schema,
+    normalize_pg_type,
+    snapshot_from_tables,
+)
+from pgdorm.migrate._exec import (
+    MigrationRecord,
     acquire_running,
     complete_migration,
+    execute_step,
     fail_migration,
     latest_applied,
     record_event,
     record_step,
 )
-from pgdorm.migrate._models import (
-    MigrationEventTypeEnum,
-    MigrationModeEnum,
-    MigrationStatusEnum,
-    normalize_pg_type,
-)
-from pgdorm.migrate._ops import MigrationPlan
-from pgdorm.migrate._runner import execute_step
-from pgdorm.migrate._schema import MigrationRecord
+from pgdorm.migrate._plan import MigrationPlan, compile_plan
 from pgdorm.model import BigInt, Col, Int2, Int4, Table, col
 from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction

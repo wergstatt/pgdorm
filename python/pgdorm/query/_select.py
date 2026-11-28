@@ -38,6 +38,19 @@ from pgdorm.query._joins import (
 
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
 type ResultRow = tuple[PgValue, ...]
+
+
+class UnsafeDmlError(QueryBuildError):
+    """Raised when an UPDATE/DELETE lacks a WHERE clause or targets a `read_only=True` table."""
+
+
+def ensure_writable(table: type[Table], op: str) -> None:
+    if table.__pg_read_only__:
+        raise UnsafeDmlError(
+            f"Cannot {op} read_only=True table {table.__name__!r} ({table.__pg_table__!r})"
+        )
+
+
 type QueryRow = Table | ResultRow
 type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase
 

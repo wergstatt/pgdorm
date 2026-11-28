@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import ClassVar, Literal, assert_never
 
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,

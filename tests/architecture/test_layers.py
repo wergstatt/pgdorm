@@ -25,6 +25,9 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
 # Strict bottom-up layer order for `python/pgdorm/`.
 # Cross-package imports must only point strictly downward to a subpackage's `__init__` facade.
 SUBPACKAGES = ("model", "query", "runtime", "migrate")
+CORE_SUBPACKAGES = ("model", "query", "runtime")
+MIGRATE_LAYERS = ("_catalog", "_plan", "_exec", "_assimilate", "_cli")
+NESTED_SUBPACKAGES: dict[str, tuple[str, ...]] = {"migrate": MIGRATE_LAYERS}
 PKG_LAYERS = ("_pgdorm", *SUBPACKAGES, "typing", "pgdorm", "testing")
 LAYER_RANK = {name: i for i, name in enumerate(PKG_LAYERS)}
 
@@ -37,12 +40,17 @@ _SVG_CSS = """\
       .dag-node { fill: #f0f9ff; stroke: #0284c7; stroke-width: 1.2; }
       .dag-facade { fill: #eef2ff; stroke: #4f46e5; stroke-width: 1.5; }
       .dag-rust { fill: #fef3c7; stroke: #d97706; stroke-width: 1.4; }
+      .dag-pure { fill: #ecfdf5; stroke: #059669; stroke-width: 1.2; }
       .dag-lbl { font: 500 11px ui-monospace, Menlo, monospace; fill: #0f172a; }
       .mod-node { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.1; }
       .mod-lbl { font: 500 10px ui-monospace, Menlo, monospace; fill: #0f172a; }
-      .edge { fill: none; stroke: #94a3b8; stroke-width: 1.2; }
+      .edge { fill: none; stroke: #64748b; stroke-width: 1.25; }
       .edge-facade { fill: none; stroke: #a5b4fc; stroke-width: 1.1; stroke-dasharray: 4 3; }
-      .edge-local { fill: none; stroke: #94a3b8; stroke-width: 1.1; }
+      .edge-local { fill: none; stroke: #64748b; stroke-width: 1.2; }
+      .edge-trans {
+        fill: none; stroke: #cbd5e1; stroke-width: 0.9; stroke-dasharray: 3 3; opacity: 0.7;
+      }
+      .legend-lbl { font: 400 10px -apple-system, BlinkMacSystemFont, sans-serif; fill: #64748b; }
       .tcard { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1; }
       .tcard-hdr { fill: #334155; }
       .tcard-title { font: 600 11.5px ui-monospace, Menlo, monospace; fill: #f8fafc; }
@@ -160,13 +168,268 @@ def _package_edges(pkg_dag: dict[str, list[str]]) -> dict[str, list[str]]:
     return {k: sorted(v, key=lambda n: LAYER_RANK.get(n, 99)) for k, v in edges.items()}
 
 
-def _subpackage_internal_dag(pkg_dag: dict[str, list[str]], subpkg: str) -> dict[str, list[str]]:
-    prefix = f"pgdorm.{subpkg}."
+def _subpackage_internal_dag(
+    pkg_dag: dict[str, list[str]],
+    prefix_pkg: str,
+) -> dict[str, list[str]]:
+    prefix = f"pgdorm.{prefix_pkg}."
     return {
         mod.removeprefix(prefix): [d.removeprefix(prefix) for d in deps if d.startswith(prefix)]
         for mod, deps in sorted(pkg_dag.items())
-        if mod.startswith(prefix)
+        if mod.startswith(prefix) and "." not in mod.removeprefix(prefix)
     }
+
+
+def _nested_layer_edges(
+    pkg_dag: dict[str, list[str]],
+    parent: str,
+    nested_layers: tuple[str, ...],
+) -> dict[str, list[str]]:
+    rank = {name: i for i, name in enumerate((*nested_layers, parent))}
+    edges: dict[str, set[str]] = {layer: set() for layer in (*nested_layers, parent)}
+    prefix = f"pgdorm.{parent}."
+    for mod, deps in pkg_dag.items():
+        if mod == f"pgdorm.{parent}":
+            src = parent
+        elif mod.startswith(prefix):
+            seg = mod.removeprefix(prefix).split(".", 1)[0]
+            if seg not in rank:
+                continue
+            src = seg
+        else:
+            continue
+        for dep in deps:
+            if not dep.startswith(prefix):
+                continue
+            dst_seg = dep.removeprefix(prefix).split(".", 1)[0]
+            if dst_seg in rank and dst_seg != src:
+                edges[src].add(dst_seg)
+    return {k: sorted(v, key=lambda n: rank[n]) for k, v in edges.items()}
+
+
+def _split_transitive_edges(
+    dag: dict[str, list[str]],
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    """Partition edges into essential (Hasse diagram) edges and transitive shortcuts."""
+    reach_memo: dict[str, set[str]] = {}
+
+    def reachable(node: str) -> set[str]:
+        if node in reach_memo:
+            return reach_memo[node]
+        seen: set[str] = set()
+        for nxt in dag.get(node, ()):
+            if nxt in dag and nxt not in seen:
+                seen.add(nxt)
+                seen.update(reachable(nxt))
+        reach_memo[node] = seen
+        return seen
+
+    essential: set[tuple[str, str]] = set()
+    transitive: set[tuple[str, str]] = set()
+    for u, deps in dag.items():
+        for v in deps:
+            if v not in dag:
+                continue
+            if any(v in reachable(w) for w in deps if w != v and w in dag):
+                transitive.add((u, v))
+            else:
+                essential.add((u, v))
+    return essential, transitive
+
+
+def _draw_spine(
+    lines: list[str],
+    *,
+    layers: tuple[str, ...],
+    edges: dict[str, list[str]],
+    x_center: int,
+    y: int,
+    node_w: int = 100,
+    node_h: int = 28,
+    gap: int = 24,
+    facade_nodes: frozenset[str] = frozenset(),
+    rust_nodes: frozenset[str] = frozenset(),
+    pure_nodes: frozenset[str] = frozenset(),
+) -> None:
+    rank = {name: i for i, name in enumerate(layers)}
+    total_w = len(layers) * node_w + (len(layers) - 1) * gap
+    x0 = x_center - total_w // 2
+    pos = {layer: (x0 + idx * (node_w + gap), y) for idx, layer in enumerate(layers)}
+
+    for src, dsts in edges.items():
+        if src not in rank:
+            continue
+        si = rank[src]
+        sx0, sy0 = pos[src]
+        for dst in dsts:
+            if dst not in rank:
+                continue
+            di = rank[dst]
+            dx0, _ = pos[dst]
+            span = abs(si - di)
+            if span == 1:
+                x1, y_mid = sx0, sy0 + node_h // 2
+                x2 = dx0 + node_w
+                lines.append(
+                    f'  <path class="edge" d="M {x1} {y_mid} L {x2} {y_mid}" '
+                    'marker-end="url(#arr)"/>'
+                )
+            elif src in facade_nodes:
+                x1 = sx0 + node_w // 2 - (span - 2) * 7
+                x2 = dx0 + node_w // 2 + 8
+                y_bot = sy0 + node_h
+                cy = y_bot + 16 + span * 10
+                lines.append(
+                    f'  <path class="edge-facade" d="M {x1} {y_bot} C {x1} {cy}, '
+                    f'{x2} {cy}, {x2} {y_bot}" marker-end="url(#arr-f)"/>'
+                )
+            else:
+                x1 = sx0 + node_w // 2 - (span - 2) * 7
+                x2 = dx0 + node_w // 2 + (si - 1) * 5
+                y_top = sy0
+                cy = y_top - (16 + span * 10)
+                lines.append(
+                    f'  <path class="edge" d="M {x1} {y_top} C {x1} {cy}, '
+                    f'{x2} {cy}, {x2} {y_top}" marker-end="url(#arr)"/>'
+                )
+
+    for layer in layers:
+        nx, ny = pos[layer]
+        if layer in rust_nodes:
+            cls_name = "dag-rust"
+        elif layer in facade_nodes:
+            cls_name = "dag-facade"
+        elif layer in pure_nodes:
+            cls_name = "dag-pure"
+        else:
+            cls_name = "dag-node"
+        lines.append(
+            f'  <rect class="{cls_name}" x="{nx}" y="{ny}" '
+            f'width="{node_w}" height="{node_h}" rx="6"/>'
+        )
+        lines.append(
+            f'  <text class="dag-lbl" x="{nx + node_w // 2}" y="{ny + node_h // 2}" '
+            f'text-anchor="middle" dominant-baseline="central">{escape(layer)}</text>'
+        )
+
+
+def _draw_dag_card(
+    lines: list[str],
+    *,
+    title: str,
+    dag: dict[str, list[str]],
+    cx: int,
+    cy: int,
+    card_w: int,
+    card_h: int,
+    subtitle_tag: str = "",
+) -> None:
+    layers = list(reversed(_compute_dag_layers(dag)))  # high at top -> leaf at bottom
+    essential, transitive = _split_transitive_edges(dag)
+    sub_parts = [f"{len(dag)} files", f"{len(essential)} direct"]
+    if transitive:
+        sub_parts[-1] += f" (+{len(transitive)}t)"
+    if subtitle_tag:
+        sub_parts.append(subtitle_tag)
+    hdr = _rounded_top_path(cx, cy, card_w, 26, 7)
+    lines.extend(
+        [
+            f'  <rect class="tcard" x="{cx}" y="{cy}" width="{card_w}" height="{card_h}" rx="7"/>',
+            f'  <path class="tcard-hdr" d="{hdr}"/>',
+            f'  <text class="tcard-title" x="{cx + 10}" y="{cy + 14}" '
+            f'dominant-baseline="central">{escape(title)}</text>',
+            f'  <text class="tcard-sub" x="{cx + card_w - 10}" y="{cy + 14}" '
+            f'text-anchor="end" dominant-baseline="central">{escape(" · ".join(sub_parts))}</text>',
+        ]
+    )
+
+    mod_h, mod_gap_y, mod_gap_x = 24, 16, 8
+    inner_h = len(layers) * mod_h + max(0, len(layers) - 1) * mod_gap_y
+    start_y = cy + 26 + ((card_h - 26) - inner_h) // 2
+    usable_w = card_w - 36
+
+    # Size each box to its label width (minimum 54px), scaling a row proportionally only if needed.
+    mpos: dict[str, tuple[int, int]] = {}
+    mw_map: dict[str, int] = {}
+    mlayer: dict[str, int] = {}
+    for li, row in enumerate(layers):
+        raw_ws = [max(54, int(len(m) * 6.2 + 16)) for m in row]
+        gaps_w = max(0, len(row) - 1) * mod_gap_x
+        total_raw = sum(raw_ws)
+        if total_raw + gaps_w > usable_w and total_raw > 0:
+            scale = (usable_w - gaps_w) / total_raw
+            row_ws = [max(44, int(w * scale)) for w in raw_ws]
+        else:
+            row_ws = raw_ws
+        row_w = sum(row_ws) + gaps_w
+        rx = cx + (card_w - row_w) // 2
+        ry = start_y + li * (mod_h + mod_gap_y)
+        for m, w in zip(row, row_ws, strict=True):
+            mpos[m] = (rx, ry)
+            mw_map[m] = w
+            mlayer[m] = li
+            rx += w + mod_gap_x
+
+    # Draw transitive shortcuts first (behind), then essential Hasse edges on top.
+    skip_idx = 0
+    for is_essential, edge_cls, marker in (
+        (False, "edge-trans", "url(#arr-t)"),
+        (True, "edge-local", "url(#arr)"),
+    ):
+        for src, dsts in sorted(dag.items()):
+            sx, sy = mpos[src]
+            sw = mw_map[src]
+            for dst in dsts:
+                if dst not in mpos:
+                    continue
+                if ((src, dst) in essential) != is_essential:
+                    continue
+                dx, dy = mpos[dst]
+                dw = mw_map[dst]
+                row_span = mlayer[dst] - mlayer[src]
+                if row_span == 1:
+                    x1, y_s = sx + sw // 2, sy + mod_h
+                    x2, y_d = dx + dw // 2, dy
+                    ym = (y_s + y_d) // 2
+                    lines.append(
+                        f'  <path class="{edge_cls}" d="M {x1} {y_s} C {x1} {ym}, '
+                        f'{x2} {ym}, {x2} {y_d}" marker-end="{marker}"/>'
+                    )
+                else:
+                    card_mid = cx + card_w // 2
+                    dst_mid = dx + dw // 2
+                    if dst_mid < card_mid - 10:
+                        side = -1
+                    elif dst_mid > card_mid + 10:
+                        side = 1
+                    else:
+                        side = -1 if skip_idx % 2 == 0 else 1
+                    gutter_off = 10 + (skip_idx // 2) * 6
+                    skip_idx += 1
+                    x1 = sx if side < 0 else sx + sw
+                    x2 = dx if side < 0 else dx + dw
+                    gx = (cx + 20 - gutter_off) if side < 0 else (cx + card_w - 20 + gutter_off)
+                    gx = max(cx + 6, min(cx + card_w - 6, gx))
+                    lines.append(
+                        f'  <path class="{edge_cls}" d="M {x1} {sy + mod_h // 2} '
+                        f"C {gx} {sy + mod_h // 2}, {gx} {dy + mod_h // 2}, "
+                        f'{x2} {dy + mod_h // 2}" marker-end="{marker}"/>'
+                    )
+
+    for m, (mx, my) in sorted(mpos.items()):
+        mw = mw_map[m]
+        lines.append(
+            f'  <rect class="mod-node" x="{mx}" y="{my}" width="{mw}" height="{mod_h}" rx="5"/>'
+        )
+        lines.append(
+            f'  <text class="mod-lbl" x="{mx + mw // 2}" y="{my + mod_h // 2}" '
+            f'text-anchor="middle" dominant-baseline="central">{escape(m)}</text>'
+        )
+
+
+def _card_height_for_depth(depth: int) -> int:
+    mod_h, mod_gap_y = 24, 16
+    return 26 + 16 + depth * mod_h + max(0, depth - 1) * mod_gap_y + 16
 
 
 def _render_imports_svg(
@@ -178,24 +441,36 @@ def _render_imports_svg(
     for mod in sorted(tests_internal):
         groups.setdefault(_package_of(mod), []).append(mod)
     group_keys = sorted(groups)
-    card_w, cols_per_row, card_gap_x, card_gap_y = 228, 4, 20, 18
+
+    # Wide 3-column test grid (344px cards) so long scope/file labels never overflow.
+    card_w, cols_per_row, card_gap_x, card_gap_y = 344, 3, 18, 16
+    grid_w = cols_per_row * card_w + (cols_per_row - 1) * card_gap_x
+    pw = grid_w + 32
+    total_w = pw + pad * 2
     card_heights = [32 + len(groups[g]) * 22 + 10 for g in group_keys]
     row_hs = [
         max(card_heights[i : i + cols_per_row]) for i in range(0, len(group_keys), cols_per_row)
     ]
-    total_w = pad * 2 + cols_per_row * card_w + (cols_per_row - 1) * card_gap_x
-    pw = total_w - pad * 2
 
-    # Compute Panel 1 geometry: top Package Spine + 3 side-by-side Subpackage Cards.
-    sub_dags = {s: _subpackage_internal_dag(pkg_dag, s) for s in SUBPACKAGES}
-    sub_layers = {s: _compute_dag_layers(sub_dags[s]) for s in SUBPACKAGES}
-    max_sub_depth = max(len(ls) for ls in sub_layers.values())
-    mod_h, mod_gap_y = 24, 16
-    sub_card_h = 26 + 16 + max_sub_depth * mod_h + max(0, max_sub_depth - 1) * mod_gap_y + 16
-    spine_h = 158
-    p1_h = 32 + spine_h + sub_card_h + 20
-    p2_h = 44 + sum(row_hs) + max(0, len(row_hs) - 1) * card_gap_y + 20
-    total_h = pad + p1_h + 24 + p2_h + pad
+    # Panel 1 geometry: Top-level Package Spine + 3 Core ORM Subpackage Cards.
+    core_dags = {s: _subpackage_internal_dag(pkg_dag, s) for s in CORE_SUBPACKAGES}
+    core_max_depth = max(len(_compute_dag_layers(d)) for d in core_dags.values())
+    core_card_h = _card_height_for_depth(core_max_depth)
+    p1_spine_h = 166
+    p1_h = 32 + p1_spine_h + core_card_h + 26
+
+    # Panel 2 geometry: pgdorm.migrate/ Internal Spine + 5 Nested Subpackage Cards (3 + 2 rows).
+    mig_dags = {n: _subpackage_internal_dag(pkg_dag, f"migrate.{n}") for n in MIGRATE_LAYERS}
+    mig_row1 = MIGRATE_LAYERS[:3]  # _catalog, _plan, _exec
+    mig_row2 = MIGRATE_LAYERS[3:]  # _assimilate, _cli
+    mig_r1_h = _card_height_for_depth(max(len(_compute_dag_layers(mig_dags[n])) for n in mig_row1))
+    mig_r2_h = _card_height_for_depth(max(len(_compute_dag_layers(mig_dags[n])) for n in mig_row2))
+    p2_spine_h = 152
+    p2_h = 32 + p2_spine_h + mig_r1_h + 16 + mig_r2_h + 20
+
+    # Panel 3 geometry: tests/ strict directory tree.
+    p3_h = 44 + sum(row_hs) + max(0, len(row_hs) - 1) * card_gap_y + 20
+    total_h = pad + p1_h + 22 + p2_h + 22 + p3_h + pad
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {total_w} {total_h}" '
@@ -203,12 +478,16 @@ def _render_imports_svg(
         'aria-label="pgdorm Import Architecture">',
         "  <defs>",
         '    <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" '
-        'markerWidth="6" markerHeight="6" orient="auto">',
-        '      <path d="M 0 1 L 7 4 L 0 7 z" fill="#94a3b8"/>',
+        'markerWidth="5.5" markerHeight="5.5" orient="auto">',
+        '      <path d="M 0 1 L 7 4 L 0 7 z" fill="#64748b"/>',
         "    </marker>",
         '    <marker id="arr-f" viewBox="0 0 8 8" refX="7" refY="4" '
         'markerWidth="5.5" markerHeight="5.5" orient="auto">',
         '      <path d="M 0 1 L 7 4 L 0 7 z" fill="#a5b4fc"/>',
+        "    </marker>",
+        '    <marker id="arr-t" viewBox="0 0 8 8" refX="7" refY="4" '
+        'markerWidth="4.5" markerHeight="4.5" orient="auto">',
+        '      <path d="M 0 1 L 7 4 L 0 7 z" fill="#cbd5e1"/>',
         "    </marker>",
         "    <style>",
         _SVG_CSS,
@@ -217,7 +496,7 @@ def _render_imports_svg(
         f'  <rect class="bg" x="0" y="0" width="{total_w}" height="{total_h}" rx="12"/>',
     ]
 
-    # Panel 1: python/pgdorm Layered Subpackage Architecture
+    # Panel 1: python/pgdorm Core Layered Architecture
     y1 = pad
     p1_hdr = _rounded_top_path(pad, y1, pw, 32, 10)
     pkg_edges = _package_edges(pkg_dag)
@@ -230,179 +509,134 @@ def _render_imports_svg(
             'dominant-baseline="central">'
             "python/pgdorm — Layered Subpackages (facade-only · 0 cycles)</text>",
             f'  <text class="panel-sub" x="{pad + pw - 14}" y="{y1 + 17}" text-anchor="end" '
-            f'dominant-baseline="central">'
+            'dominant-baseline="central">'
             f"{len(SUBPACKAGES)} subpackages · {non_facade_edges} layer edges · "
             f"{len(pkg_dag)} modules</text>",
         ]
     )
 
-    # Strip A: N-node Package Spine (left = leaf Rust core, right = public testing harness)
-    spine_w, spine_bh, spine_gap = 92, 28, 22
-    spine_total_w = len(PKG_LAYERS) * spine_w + (len(PKG_LAYERS) - 1) * spine_gap
-    spine_x0 = pad + (pw - spine_total_w) // 2
-    spine_y = y1 + 32 + 64
-    spine_pos: dict[str, tuple[int, int]] = {}
-    for idx, layer in enumerate(PKG_LAYERS):
-        spine_pos[layer] = (spine_x0 + idx * (spine_w + spine_gap), spine_y)
+    _draw_spine(
+        lines,
+        layers=PKG_LAYERS,
+        edges=pkg_edges,
+        x_center=pad + pw // 2,
+        y=y1 + 32 + 64,
+        node_w=104,
+        node_h=28,
+        gap=26,
+        facade_nodes=frozenset({"typing", "pgdorm", "testing"}),
+        rust_nodes=frozenset({"_pgdorm"}),
+    )
 
-    # Draw inter-package arrows: adjacent straight, core skips arc above, facade skips arc below
-    for src, dsts in pkg_edges.items():
-        si = LAYER_RANK[src]
-        sx0, sy0 = spine_pos[src]
-        for dst in dsts:
-            di = LAYER_RANK[dst]
-            dx0, _ = spine_pos[dst]
-            span = abs(si - di)
-            if span == 1:
-                x1, y_mid = sx0, sy0 + spine_bh // 2
-                x2 = dx0 + spine_w
-                lines.append(
-                    f'  <path class="edge" d="M {x1} {y_mid} L {x2} {y_mid}" '
-                    'marker-end="url(#arr)"/>'
-                )
-            elif src in ("pgdorm", "typing"):
-                # Public facade fan-out arches neatly below the spine.
-                x1 = sx0 + spine_w // 2 - (span - 2) * 8
-                x2 = dx0 + spine_w // 2 + 8
-                y_bot = sy0 + spine_bh
-                cy = y_bot + 16 + span * 10
-                lines.append(
-                    f'  <path class="edge-facade" d="M {x1} {y_bot} C {x1} {cy}, '
-                    f'{x2} {cy}, {x2} {y_bot}" marker-end="url(#arr-f)"/>'
-                )
-            else:
-                x1 = sx0 + spine_w // 2 - (span - 2) * 8
-                x2 = dx0 + spine_w // 2 + (si - 1) * 6
-                y_top = sy0
-                cy = y_top - (16 + span * 10)
-                lines.append(
-                    f'  <path class="edge" d="M {x1} {y_top} C {x1} {cy}, '
-                    f'{x2} {cy}, {x2} {y_top}" marker-end="url(#arr)"/>'
-                )
-
-    for layer in PKG_LAYERS:
-        nx, ny = spine_pos[layer]
-        cls_name = (
-            "dag-rust"
-            if layer == "_pgdorm"
-            else ("dag-facade" if layer in ("typing", "pgdorm", "testing") else "dag-node")
-        )
-        lines.append(
-            f'  <rect class="{cls_name}" x="{nx}" y="{ny}" '
-            f'width="{spine_w}" height="{spine_bh}" rx="6"/>'
-        )
-        lines.append(
-            f'  <text class="dag-lbl" x="{nx + spine_w // 2}" y="{ny + spine_bh // 2}" '
-            f'text-anchor="middle" dominant-baseline="central">{escape(layer)}</text>'
-        )
-
-    # Strip B: 3 Subpackage Cards showing internal `_*.py` sibling DAGs (top = high, bottom = leaf)
     sub_gap = 18
-    sub_card_w = (pw - 32 - sub_gap * (len(SUBPACKAGES) - 1)) // len(SUBPACKAGES)
+    sub_card_w = (pw - 32 - sub_gap * (len(CORE_SUBPACKAGES) - 1)) // len(CORE_SUBPACKAGES)
     sub_x0 = pad + 16
-    sub_y0 = y1 + 32 + spine_h
-    for si, subpkg in enumerate(SUBPACKAGES):
-        cx = sub_x0 + si * (sub_card_w + sub_gap)
-        cy = sub_y0
-        sd = sub_dags[subpkg]
-        layers = list(reversed(sub_layers[subpkg]))  # high at top -> leaf at bottom
-        n_edges = sum(len(v) for v in sd.values())
-        hdr = _rounded_top_path(cx, cy, sub_card_w, 26, 7)
-        lines.extend(
-            [
-                f'  <rect class="tcard" x="{cx}" y="{cy}" '
-                f'width="{sub_card_w}" height="{sub_card_h}" rx="7"/>',
-                f'  <path class="tcard-hdr" d="{hdr}"/>',
-                f'  <text class="tcard-title" x="{cx + 10}" y="{cy + 14}" '
-                f'dominant-baseline="central">pgdorm.{escape(subpkg)}/</text>',
-                f'  <text class="tcard-sub" x="{cx + sub_card_w - 10}" y="{cy + 14}" '
-                f'text-anchor="end" dominant-baseline="central">'
-                f"{len(sd)} files · {n_edges} edges</text>",
-            ]
+    sub_y0 = y1 + 32 + p1_spine_h
+    for si, subpkg in enumerate(CORE_SUBPACKAGES):
+        _draw_dag_card(
+            lines,
+            title=f"pgdorm.{subpkg}/",
+            dag=core_dags[subpkg],
+            cx=sub_x0 + si * (sub_card_w + sub_gap),
+            cy=sub_y0,
+            card_w=sub_card_w,
+            card_h=core_card_h,
         )
 
-        mod_w = min(104, max(72, (sub_card_w - 28) // max(1, max(len(r) for r in layers)) - 10))
-        mod_gap_x = 10
-        inner_h = len(layers) * mod_h + max(0, len(layers) - 1) * mod_gap_y
-        start_y = cy + 26 + ((sub_card_h - 26) - inner_h) // 2
-        mpos: dict[str, tuple[int, int]] = {}
-        mlayer: dict[str, int] = {}
-        for li, row in enumerate(layers):
-            row_w = len(row) * mod_w + max(0, len(row) - 1) * mod_gap_x
-            rx0 = cx + (sub_card_w - row_w) // 2
-            ry = start_y + li * (mod_h + mod_gap_y)
-            for ri, m in enumerate(row):
-                mpos[m] = (rx0 + ri * (mod_w + mod_gap_x), ry)
-                mlayer[m] = li
+    # Compact legend at bottom-right of Panel 1
+    leg_y = y1 + p1_h - 11
+    lines.extend(
+        [
+            f'  <line class="edge-local" x1="{pad + pw - 295}" y1="{leg_y}" '
+            f'x2="{pad + pw - 270}" y2="{leg_y}"/>',
+            f'  <text class="legend-lbl" x="{pad + pw - 264}" y="{leg_y}" '
+            'dominant-baseline="central">direct (Hasse) edge</text>',
+            f'  <line class="edge-trans" x1="{pad + pw - 155}" y1="{leg_y}" '
+            f'x2="{pad + pw - 130}" y2="{leg_y}"/>',
+            f'  <text class="legend-lbl" x="{pad + pw - 124}" y="{leg_y}" '
+            'dominant-baseline="central">transitive shortcut</text>',
+        ]
+    )
 
-        skip_idx = 0
-        for src, dsts in sorted(sd.items()):
-            sx, sy = mpos[src]
-            for dst in dsts:
-                if dst not in mpos:
-                    continue
-                dx, dy = mpos[dst]
-                row_span = mlayer[dst] - mlayer[src]
-                if row_span == 1:
-                    x1, y_s = sx + mod_w // 2, sy + mod_h
-                    x2, y_d = dx + mod_w // 2, dy
-                    ym = (y_s + y_d) // 2
-                    lines.append(
-                        f'  <path class="edge-local" d="M {x1} {y_s} C {x1} {ym}, '
-                        f'{x2} {ym}, {x2} {y_d}" marker-end="url(#arr)"/>'
-                    )
-                else:
-                    # Route multi-row internal edges along the side nearest the target box
-                    # so curves never cross behind sibling boxes on the same row.
-                    card_mid = cx + sub_card_w // 2
-                    dst_mid = dx + mod_w // 2
-                    if dst_mid < card_mid - 10:
-                        side = -1
-                    elif dst_mid > card_mid + 10:
-                        side = 1
-                    else:
-                        side = -1 if skip_idx % 2 == 0 else 1
-                    gutter_off = 12 + (skip_idx // 2) * 8
-                    skip_idx += 1
-                    x1 = sx if side < 0 else sx + mod_w
-                    x2 = dx if side < 0 else dx + mod_w
-                    gx = (cx + 28 - gutter_off) if side < 0 else (cx + sub_card_w - 28 + gutter_off)
-                    gx = max(cx + 8, min(cx + sub_card_w - 8, gx))
-                    lines.append(
-                        f'  <path class="edge-local" d="M {x1} {sy + mod_h // 2} '
-                        f"C {gx} {sy + mod_h // 2}, {gx} {dy + mod_h // 2}, "
-                        f'{x2} {dy + mod_h // 2}" marker-end="url(#arr)"/>'
-                    )
-
-        for m, (mx, my) in sorted(mpos.items()):
-            lines.append(
-                f'  <rect class="mod-node" x="{mx}" y="{my}" '
-                f'width="{mod_w}" height="{mod_h}" rx="5"/>'
-            )
-            lines.append(
-                f'  <text class="mod-lbl" x="{mx + mod_w // 2}" y="{my + mod_h // 2}" '
-                f'text-anchor="middle" dominant-baseline="central">{escape(m)}</text>'
-            )
-
-    # Panel 2: tests/ strict directory tree
-    y2 = y1 + p1_h + 24
+    # Panel 2: pgdorm.migrate/ Nested Layered Subsystems
+    y2 = y1 + p1_h + 22
     p2_hdr = _rounded_top_path(pad, y2, pw, 32, 10)
-    p2_sub = f"{len(group_keys)} scopes · {len(tests_internal)} modules · 0 cross-branch edges"
+    mig_spine_edges = _nested_layer_edges(pkg_dag, "migrate", MIGRATE_LAYERS)
+    mig_layer_edges = sum(len(v) for k, v in mig_spine_edges.items() if k != "migrate")
+    mig_mod_count = sum(len(d) for d in mig_dags.values())
     lines.extend(
         [
             f'  <rect class="panel" x="{pad}" y="{y2}" width="{pw}" height="{p2_h}" rx="10"/>',
             f'  <path class="panel-hdr" d="{p2_hdr}"/>',
             f'  <text class="panel-title" x="{pad + 14}" y="{y2 + 17}" '
             'dominant-baseline="central">'
-            "tests/ — Strict Import Tree (public API + local/ancestor only)</text>",
+            "pgdorm.migrate/ — Nested Subpackage Layers (facade-only · 0 cycles)</text>",
             f'  <text class="panel-sub" x="{pad + pw - 14}" y="{y2 + 17}" text-anchor="end" '
-            f'dominant-baseline="central">{p2_sub}</text>',
+            'dominant-baseline="central">'
+            f"{len(MIGRATE_LAYERS)} layers · {mig_layer_edges} layer edges · "
+            f"{mig_mod_count} internal modules</text>",
         ]
     )
 
-    grid_w = cols_per_row * card_w + (cols_per_row - 1) * card_gap_x
+    _draw_spine(
+        lines,
+        layers=(*MIGRATE_LAYERS, "migrate"),
+        edges=mig_spine_edges,
+        x_center=pad + pw // 2,
+        y=y2 + 32 + 58,
+        node_w=122,
+        node_h=28,
+        gap=36,
+        facade_nodes=frozenset({"migrate"}),
+        pure_nodes=frozenset({"_plan"}),
+    )
+
+    mig_r1_w = (pw - 32 - sub_gap * 2) // 3
+    mig_r1_y = y2 + 32 + p2_spine_h
+    tags = {"_plan": "pure"}
+    for idx, n in enumerate(mig_row1):
+        _draw_dag_card(
+            lines,
+            title=f"migrate.{n}/",
+            dag=mig_dags[n],
+            cx=sub_x0 + idx * (mig_r1_w + sub_gap),
+            cy=mig_r1_y,
+            card_w=mig_r1_w,
+            card_h=mig_r1_h,
+            subtitle_tag=tags.get(n, ""),
+        )
+
+    mig_r2_w = (pw - 32 - sub_gap) // 2
+    mig_r2_y = mig_r1_y + mig_r1_h + 16
+    for idx, n in enumerate(mig_row2):
+        _draw_dag_card(
+            lines,
+            title=f"migrate.{n}/",
+            dag=mig_dags[n],
+            cx=sub_x0 + idx * (mig_r2_w + sub_gap),
+            cy=mig_r2_y,
+            card_w=mig_r2_w,
+            card_h=mig_r2_h,
+        )
+
+    # Panel 3: tests/ strict directory tree
+    y3 = y2 + p2_h + 22
+    p3_hdr = _rounded_top_path(pad, y3, pw, 32, 10)
+    p3_sub = f"{len(group_keys)} scopes · {len(tests_internal)} modules · 0 cross-branch edges"
+    lines.extend(
+        [
+            f'  <rect class="panel" x="{pad}" y="{y3}" width="{pw}" height="{p3_h}" rx="10"/>',
+            f'  <path class="panel-hdr" d="{p3_hdr}"/>',
+            f'  <text class="panel-title" x="{pad + 14}" y="{y3 + 17}" '
+            'dominant-baseline="central">'
+            "tests/ — Strict Import Tree (public API + local/ancestor only)</text>",
+            f'  <text class="panel-sub" x="{pad + pw - 14}" y="{y3 + 17}" text-anchor="end" '
+            f'dominant-baseline="central">{p3_sub}</text>',
+        ]
+    )
+
     gx0 = pad + (pw - grid_w) // 2
-    cur_y = y2 + 44
+    cur_y = y3 + 44
     for row_idx, rh in enumerate(row_hs):
         start = row_idx * cols_per_row
         for col_idx, gkey in enumerate(group_keys[start : start + cols_per_row]):
@@ -495,7 +729,9 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "2. **Strict layered subpackages (`_pgdorm` ← `model` ← `query` ← `runtime` ← `migrate` ← "
         "`typing` ← `pgdorm` ← `testing`)**: Cross-package imports must flow strictly downward "
         "through each subpackage's `__init__.py` facade; internal implementation files are "
-        "`_`-prefixed and private to their own subpackage.",
+        "`_`-prefixed and private to their own subpackage. Inside `pgdorm.migrate/`, the same "
+        "facade-only rule applies across five nested sub-layers (`_catalog` ← `_plan` ← `_exec` ← "
+        "`_assimilate` ← `_cli`).",
         "3. **Public API boundary (`tests/`)**: Tests import only public facades (`pgdorm`, "
         "`pgdorm.model`, `pgdorm.query`, `pgdorm.runtime`, `pgdorm.migrate`, `pgdorm.typing`, "
         "`pgdorm.testing`) — never private `pgdorm.*._*` internals.",
@@ -626,16 +862,33 @@ def test_pgdorm_layered_subpackage_boundaries() -> None:
 
     for p in sorted(PKG_ROOT.rglob("*.py")):
         rel = p.relative_to(PKG_ROOT)
-        if (
-            len(rel.parts) == 2
-            and rel.parts[0] in SUBPACKAGES
-            and rel.name != "__init__.py"
-            and not rel.stem.startswith("_")
-        ):
-            violations.append(
-                f"{rel}: internal subpackage modules must be `_`-prefixed "
-                f"(use `_{rel.name}` and re-export via `{rel.parts[0]}/__init__.py`)"
-            )
+        if len(rel.parts) == 2 and rel.parts[0] in SUBPACKAGES:
+            sub = rel.parts[0]
+            if sub in NESTED_SUBPACKAGES:
+                if rel.name not in ("__init__.py", "__main__.py"):
+                    violations.append(
+                        f"{rel}: `{sub}/` uses nested subpackages {NESTED_SUBPACKAGES[sub]}; "
+                        f"move `{rel.name}` into one of its layered subpackages"
+                    )
+            elif rel.name != "__init__.py" and not rel.stem.startswith("_"):
+                violations.append(
+                    f"{rel}: internal subpackage modules must be `_`-prefixed "
+                    f"(use `_{rel.name}` and re-export via `{sub}/__init__.py`)"
+                )
+        elif len(rel.parts) == 3 and rel.parts[0] in NESTED_SUBPACKAGES:
+            sub, nested = rel.parts[0], rel.parts[1]
+            if nested not in NESTED_SUBPACKAGES[sub]:
+                violations.append(
+                    f"{rel}: unknown nested subpackage `{nested}` in `{sub}/` "
+                    f"(expected one of {NESTED_SUBPACKAGES[sub]})"
+                )
+            elif rel.name != "__init__.py" and not rel.stem.startswith("_"):
+                violations.append(
+                    f"{rel}: internal nested module must be `_`-prefixed "
+                    f"(use `_{rel.name}` and re-export via `{sub}/{nested}/__init__.py`)"
+                )
+        elif len(rel.parts) >= 3:
+            violations.append(f"{rel}: unexpected nesting depth under `python/pgdorm/`")
 
     for mod, deps in sorted(dag.items()):
         src_layer = _layer_of(mod)
@@ -668,6 +921,43 @@ def test_pgdorm_layered_subpackage_boundaries() -> None:
                     violations.append(
                         f"{mod} -> {dep}: internal module must not import its own package facade"
                     )
+                    continue
+                if src_layer in NESTED_SUBPACKAGES:
+                    nested_order = NESTED_SUBPACKAGES[src_layer]
+                    nested_rank = {n: i for i, n in enumerate(nested_order)}
+                    prefix = f"pgdorm.{src_layer}."
+                    if mod == f"pgdorm.{src_layer}":
+                        allowed = {f"{prefix}{n}" for n in nested_order}
+                        if dep not in allowed:
+                            violations.append(
+                                f"{mod} -> {dep}: `{src_layer}` facade may only import "
+                                f"nested subpackage facades {sorted(allowed)}"
+                            )
+                        continue
+                    if mod == f"{prefix}__main__":
+                        if dep != f"{prefix}_cli":
+                            violations.append(
+                                f"{mod} -> {dep}: `__main__` may only import `{prefix}_cli`"
+                            )
+                        continue
+                    src_nested = mod.removeprefix(prefix).split(".", 1)[0]
+                    dst_nested = dep.removeprefix(prefix).split(".", 1)[0]
+                    if src_nested == dst_nested:
+                        if mod != f"{prefix}{src_nested}" and dep == f"{prefix}{src_nested}":
+                            violations.append(
+                                f"{mod} -> {dep}: internal module must not import its own "
+                                f"nested facade `{prefix}{src_nested}`"
+                            )
+                    elif nested_rank.get(dst_nested, 99) >= nested_rank.get(src_nested, -1):
+                        violations.append(
+                            f"{mod} -> {dep}: upward/sideways nested import in `{src_layer}` "
+                            f"({src_nested} -> {dst_nested}; order is {' < '.join(nested_order)})"
+                        )
+                    elif dep != f"{prefix}{dst_nested}":
+                        violations.append(
+                            f"{mod} -> {dep}: cross-layer import inside `{src_layer}` must use "
+                            f"facade `{prefix}{dst_nested}`"
+                        )
                 continue
 
             if LAYER_RANK[dst_layer] >= LAYER_RANK[src_layer]:

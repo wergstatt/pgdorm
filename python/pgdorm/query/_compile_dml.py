@@ -29,9 +29,8 @@ from pgdorm.query._merge import (
     MergeNotMatchedInsert,
     MergeSelectSource,
     MergeUnnestSource,
-    UnsafeDmlError,
 )
-from pgdorm.query._select import CurrvalRef, UpdateValue
+from pgdorm.query._select import CurrvalRef, UnsafeDmlError, UpdateValue
 
 type _InsertParam = PgValue | tuple[str | None, str, str] | tuple[str, RustPgType]
 type _UpdateParam = PgValue | RustExpr

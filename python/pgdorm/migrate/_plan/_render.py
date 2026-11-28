@@ -1,7 +1,7 @@
 import re
 from typing import assert_never
 
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddColumnIdentity,

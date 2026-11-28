@@ -1,4 +1,4 @@
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog._models import (
     CheckSnapshot,
     ColumnSnapshot,
     FkSnapshot,

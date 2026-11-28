@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import assert_never
 
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     MigrationError,
     SchemaSnapshot,
     TableSnapshot,
@@ -10,7 +10,7 @@ from pgdorm.migrate._models import (
     normalize_pg_type,
     normalize_sql_expr,
 )
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddColumnIdentity,

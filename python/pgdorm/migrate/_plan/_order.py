@@ -5,8 +5,8 @@ from dataclasses import dataclass, replace
 from graphlib import TopologicalSorter
 from typing import Literal
 
-from pgdorm.migrate._models import SchemaSnapshot
-from pgdorm.migrate._ops import (
+from pgdorm.migrate._catalog import SchemaSnapshot
+from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
     AddColumnIdentity,

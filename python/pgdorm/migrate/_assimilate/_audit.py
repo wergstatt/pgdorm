@@ -5,13 +5,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from pgdorm.migrate._audit_rules import (
+from pgdorm.migrate._assimilate._rules import (
     LEGACY_MIGRATION_TABLES,
     RULE_BY_CODE,
     AuditSeverity,
     RuleCategory,
 )
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     SchemaSnapshot,
     TableSnapshot,

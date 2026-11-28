@@ -5,12 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
-from pgdorm.migrate._catalog import PgClass, PgNamespace
-from pgdorm.migrate._ddl import compile_plan
-from pgdorm.migrate._diff import diff_snapshots
-from pgdorm.migrate._introspect_catalog import introspect_schema
-from pgdorm.migrate._introspect_tables import snapshot_from_tables
-from pgdorm.migrate._models import (
+from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     CliCommandEnum,
     CliOutcomeEnum,
@@ -21,12 +16,15 @@ from pgdorm.migrate._models import (
     MigrationLockError,
     MigrationModeEnum,
     MigrationStatusEnum,
+    PgClass,
+    PgNamespace,
     PythonAction,
     QueryAction,
     SchemaSnapshot,
+    introspect_schema,
+    snapshot_from_tables,
 )
-from pgdorm.migrate._ops import MigrationPlan, op_to_dict
-from pgdorm.migrate._schema import (
+from pgdorm.migrate._exec._schema import (
     PGDORM_LEDGER_TABLES,
     CliInvocationMigration,
     CliInvocationRecord,
@@ -34,6 +32,7 @@ from pgdorm.migrate._schema import (
     MigrationRecord,
     MigrationStepRecord,
 )
+from pgdorm.migrate._plan import MigrationPlan, compile_plan, diff_snapshots, op_to_dict
 from pgdorm.model import JsonObject
 from pgdorm.query import insert, select, update
 from pgdorm.runtime import Pool
