@@ -50,7 +50,6 @@ FrameUnits = Literal["rows", "range", "groups"]
 FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
 FrameOffsetDir = Literal["preceding", "following"]
 FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
-FrameExclude = Literal["current_row", "group", "ties", "no_others"]
 
 
 class ValueExpr[T]:
@@ -122,44 +121,27 @@ class WindowFrame:
     units: FrameUnits = "rows"
     start: FrameBound = "unbounded_preceding"
     end: FrameBound | None = "current_row"
-    exclude: FrameExclude | None = None
 
     def _to_rust_spec(
         self,
-    ) -> tuple[str, tuple[str, int | None], tuple[str, int | None] | None, str | None]:
+    ) -> tuple[str, tuple[str, int | None], tuple[str, int | None] | None]:
         return (
             self.units,
             _encode_frame_bound(self.start),
             _encode_frame_bound(self.end) if self.end is not None else None,
-            self.exclude,
         )
 
 
-def rows_between(
-    start: FrameBound,
-    end: FrameBound | None = None,
-    *,
-    exclude: FrameExclude | None = None,
-) -> WindowFrame:
-    return WindowFrame(units="rows", start=start, end=end, exclude=exclude)
+def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+    return WindowFrame(units="rows", start=start, end=end)
 
 
-def range_between(
-    start: FrameBound,
-    end: FrameBound | None = None,
-    *,
-    exclude: FrameExclude | None = None,
-) -> WindowFrame:
-    return WindowFrame(units="range", start=start, end=end, exclude=exclude)
+def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+    return WindowFrame(units="range", start=start, end=end)
 
 
-def groups_between(
-    start: FrameBound,
-    end: FrameBound | None = None,
-    *,
-    exclude: FrameExclude | None = None,
-) -> WindowFrame:
-    return WindowFrame(units="groups", start=start, end=end, exclude=exclude)
+def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
+    return WindowFrame(units="groups", start=start, end=end)
 
 
 def _infer_scalar_pg_type(value: PgValue) -> str:
@@ -206,7 +188,6 @@ class _FuncCallSpec:
     args: tuple[RustExpr, ...]
     distinct: bool = False
     filter_expr: RustExpr | None = None
-    null_treatment: str | None = None
     partition_by: tuple[RustExpr, ...] | None = None
     order_by: tuple[OrderSpec, ...] | None = None
     frame: WindowFrame | None = None
@@ -223,7 +204,6 @@ class _FuncCallSpec:
             list(self.args),
             distinct=self.distinct,
             filter=self.filter_expr,
-            null_treatment=self.null_treatment,
             partition_by=part_list,
             order_by=order_tuples,
             frame=self.frame._to_rust_spec() if self.frame is not None else None,
@@ -236,7 +216,6 @@ def make_func_expr[R = PgValue](
     *,
     pg_type: str | None = None,
     distinct: bool = False,
-    null_treatment: str | None = None,
 ) -> Expr[R]:
     if not _FUNC_NAME_RE.match(name):
         raise ValueError(
@@ -247,7 +226,6 @@ def make_func_expr[R = PgValue](
         name=name,
         args=tuple(_to_rust_arg(a) for a in args),
         distinct=distinct,
-        null_treatment=null_treatment,
     )
     return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
 
@@ -571,7 +549,6 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
             args=self._func.args,
             distinct=self._func.distinct,
             filter_expr=predicate._rust,
-            null_treatment=self._func.null_treatment,
             partition_by=self._func.partition_by,
             order_by=self._func.order_by,
             frame=self._func.frame,
@@ -597,7 +574,6 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
             args=self._func.args,
             distinct=self._func.distinct,
             filter_expr=self._func.filter_expr,
-            null_treatment=self._func.null_treatment,
             partition_by=tuple(_to_rust_arg(p) for p in partition_by),
             order_by=tuple(order_by),
             frame=frame,

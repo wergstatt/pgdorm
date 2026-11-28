@@ -119,26 +119,18 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
             pg.rank().over(order_by=(Ledger.amount.desc(),)).alias("rk"),
             pg.dense_rank().over(order_by=(Ledger.amount.desc(),)).alias("drk"),
             pg.lag(Ledger.amount).over(order_by=(Ledger.ledger_id.asc(),)).alias("lag0"),
-            pg.lag(Ledger.amount, 2, 0, ignore_nulls=True)
-            .over(order_by=(Ledger.ledger_id.asc(),))
-            .alias("lag2"),
+            pg.lag(Ledger.amount, 2, 0).over(order_by=(Ledger.ledger_id.asc(),)).alias("lag2"),
             pg.lead(Ledger.amount).over(order_by=(Ledger.ledger_id.asc(),)).alias("lead0"),
-            pg.lead(Ledger.amount, default=0, ignore_nulls=False)
+            pg.lead(Ledger.amount, default=0)
             .over(order_by=(Ledger.ledger_id.asc(),))
             .alias("lead1"),
-            pg.first_value(Ledger.amount, ignore_nulls=True)
-            .over(order_by=(Ledger.ledger_id.asc(),))
-            .alias("fv"),
-            pg.last_value(Ledger.amount, ignore_nulls=False)
-            .over(order_by=(Ledger.ledger_id.asc(),))
-            .alias("lv"),
+            pg.first_value(Ledger.amount).over(order_by=(Ledger.ledger_id.asc(),)).alias("fv"),
+            pg.last_value(Ledger.amount).over(order_by=(Ledger.ledger_id.asc(),)).alias("lv"),
         )
         .group_by(
             Ledger.account_id,
             expr_amt,
             pg.rollup(Ledger.account_id, expr_amt),
-            pg.cube(Ledger.account_id),
-            pg.grouping_sets((Ledger.account_id,), ()),
         )
         .qualify(pg.col_ref("rn", returns=int) <= 3)
         .qualify(pg.col_ref("rk", returns=int) >= 1)
@@ -148,7 +140,7 @@ def test_agg_windows_grouping_and_select_clauses() -> None:
         .timeout(timedelta(seconds=2))
     )
     compiled = compile_statement(q)
-    assert "ROLLUP" in compiled.sql and "CUBE" in compiled.sql and "GROUPING SETS" in compiled.sql
+    assert "ROLLUP" in compiled.sql
     assert "QUALIFY" not in compiled.sql
     assert "/* op:analytics.summary */" in compiled.sql
 

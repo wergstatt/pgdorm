@@ -34,7 +34,7 @@ async def test_rollup_grouping_filter_and_having(dorm_seeded: DormSeededEnv) -> 
     ]
 
 
-async def test_cube_grouping_sets_aggregates_and_typed_literals(
+async def test_aggregates_group_by_and_typed_literals(
     dorm_seeded: DormSeededEnv,
 ) -> None:
     agg_row = await dorm_seeded.pool.one(
@@ -59,27 +59,6 @@ async def test_cube_grouping_sets_aggregates_and_typed_literals(
         .group_by(Charge.booking_id, pg.cast(Charge.kind, "text"))
     )
     assert len(plain_grp) == 6
-
-    cube_expr = await dorm_seeded.pool.all(
-        pg.select(Charge)
-        .columns(pg.cast(Charge.kind, "text").alias("k"), pg.count().alias("n"))
-        .group_by(pg.cube(pg.cast(Charge.kind, "text")))
-    )
-    assert len(cube_expr) == 5
-
-    cube_rows = await dorm_seeded.pool.all(
-        pg.select(Charge)
-        .columns(Charge.booking_id, Charge.kind, pg.count().alias("n"))
-        .group_by(pg.cube(Charge.booking_id, Charge.kind))
-    )
-    assert len(cube_rows) == 14
-
-    gset_rows = await dorm_seeded.pool.all(
-        pg.select(Charge)
-        .columns(Charge.booking_id, Charge.kind, pg.count().alias("n"))
-        .group_by(pg.grouping_sets((Charge.booking_id,), (Charge.kind,), ()))
-    )
-    assert len(gset_rows) == 8
 
     # Typed scalar literals across all inferred PG types
     sample_uuid = UUID("12345678-1234-5678-1234-567812345678")

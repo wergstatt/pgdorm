@@ -1,4 +1,3 @@
-from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, assert_never, overload
@@ -17,7 +16,7 @@ from pgdorm.model import (
     make_lit_expr,
 )
 
-GroupByKind = Literal["expr", "rollup", "cube", "grouping_sets"]
+GroupByKind = Literal["expr", "rollup"]
 RowLockWait = Literal["wait", "nowait", "skip_locked"]
 
 
@@ -208,25 +207,6 @@ def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
     )
 
 
-def cube(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
-    return GroupBySpec(kind="cube", sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),))
-
-
-def grouping_sets(
-    first: Sequence[ColBase | ExprBase], *rest: Sequence[ColBase | ExprBase]
-) -> GroupBySpec:
-    return GroupBySpec(
-        kind="grouping_sets",
-        sets=tuple(tuple(_col_or_expr_to_rust(c) for c in s) for s in (first, *rest)),
-    )
-
-
-def _null_treatment(ignore_nulls: bool | None) -> str | None:
-    if ignore_nulls is None:
-        return None
-    return "ignore" if ignore_nulls else "respect"
-
-
 def row_number() -> Expr[int]:
     return make_func_expr("ROW_NUMBER", (), pg_type="int8")
 
@@ -243,8 +223,6 @@ def lag[T: PgValue](
     col: ValueExpr[T],
     offset: int | None = None,
     default: TypedOperand[T] | None = None,
-    *,
-    ignore_nulls: bool | None = None,
 ) -> Expr[T | None]:
     args: list[ExprArg] = [col]
     if offset is not None or default is not None:
@@ -253,20 +231,13 @@ def lag[T: PgValue](
     if default is not None:
         args.append(default)
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr(
-        "LAG",
-        args,
-        pg_type=pg_ty,
-        null_treatment=_null_treatment(ignore_nulls),
-    )
+    return make_func_expr("LAG", args, pg_type=pg_ty)
 
 
 def lead[T: PgValue](
     col: ValueExpr[T],
     offset: int | None = None,
     default: TypedOperand[T] | None = None,
-    *,
-    ignore_nulls: bool | None = None,
 ) -> Expr[T | None]:
     args: list[ExprArg] = [col]
     if offset is not None or default is not None:
@@ -275,33 +246,14 @@ def lead[T: PgValue](
     if default is not None:
         args.append(default)
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr(
-        "LEAD",
-        args,
-        pg_type=pg_ty,
-        null_treatment=_null_treatment(ignore_nulls),
-    )
+    return make_func_expr("LEAD", args, pg_type=pg_ty)
 
 
-def first_value[T: PgValue](
-    col: ValueExpr[T], *, ignore_nulls: bool | None = None
-) -> Expr[T | None]:
+def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr(
-        "FIRST_VALUE",
-        [col],
-        pg_type=pg_ty,
-        null_treatment=_null_treatment(ignore_nulls),
-    )
+    return make_func_expr("FIRST_VALUE", [col], pg_type=pg_ty)
 
 
-def last_value[T: PgValue](
-    col: ValueExpr[T], *, ignore_nulls: bool | None = None
-) -> Expr[T | None]:
+def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]:
     pg_ty = col.pg_type if isinstance(col, ColBase) else None
-    return make_func_expr(
-        "LAST_VALUE",
-        [col],
-        pg_type=pg_ty,
-        null_treatment=_null_treatment(ignore_nulls),
-    )
+    return make_func_expr("LAST_VALUE", [col], pg_type=pg_ty)

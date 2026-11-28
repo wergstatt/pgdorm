@@ -1,8 +1,7 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
 use pgdorm_compiler::{
-    validate_func_name, BinOp, Expr, FrameBound, FrameExclude, FrameUnits, NullTreatment, OrderBy,
-    WindowFrame, WindowSpec,
+    validate_func_name, BinOp, Expr, FrameBound, FrameUnits, OrderBy, WindowFrame, WindowSpec,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -13,7 +12,7 @@ use crate::query::PyCompiledQuery;
 
 type PyOrderSpec = (Option<String>, String, bool, bool);
 type PyFrameBound = (String, Option<u64>);
-type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>, Option<String>);
+type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>);
 
 fn parse_frame_bound((kind, offset): PyFrameBound) -> PyResult<FrameBound> {
     match (kind.as_str(), offset) {
@@ -28,9 +27,7 @@ fn parse_frame_bound((kind, offset): PyFrameBound) -> PyResult<FrameBound> {
     }
 }
 
-fn parse_window_frame(
-    (units_s, start_raw, end_raw, excl_raw): PyFrameSpec,
-) -> PyResult<WindowFrame> {
+fn parse_window_frame((units_s, start_raw, end_raw): PyFrameSpec) -> PyResult<WindowFrame> {
     let units = match units_s.as_str() {
         "rows" => FrameUnits::Rows,
         "range" => FrameUnits::Range,
@@ -43,24 +40,7 @@ fn parse_window_frame(
     };
     let start = parse_frame_bound(start_raw)?;
     let end = end_raw.map(parse_frame_bound).transpose()?;
-    let exclude = match excl_raw.as_deref() {
-        None => None,
-        Some("current_row") => Some(FrameExclude::CurrentRow),
-        Some("group") => Some(FrameExclude::Group),
-        Some("ties") => Some(FrameExclude::Ties),
-        Some("no_others") => Some(FrameExclude::NoOthers),
-        Some(other) => {
-            return Err(PyValueError::new_err(format!(
-                "unknown window frame exclude {other:?}"
-            )))
-        }
-    };
-    Ok(WindowFrame {
-        units,
-        start,
-        end,
-        exclude,
-    })
+    Ok(WindowFrame { units, start, end })
 }
 
 #[pyclass(name = "RustExpr", frozen, from_py_object)]
@@ -346,29 +326,18 @@ impl PyExpr {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (name, args, distinct=false, filter=None, null_treatment=None, partition_by=None, order_by=None, frame=None))]
+    #[pyo3(signature = (name, args, distinct=false, filter=None, partition_by=None, order_by=None, frame=None))]
     #[allow(clippy::too_many_arguments)]
     fn func(
         name: String,
         args: Vec<PyExpr>,
         distinct: bool,
         filter: Option<PyExpr>,
-        null_treatment: Option<String>,
         partition_by: Option<Vec<PyExpr>>,
         order_by: Option<Vec<PyOrderSpec>>,
         frame: Option<PyFrameSpec>,
     ) -> PyResult<Self> {
         validate_func_name(&name).map_err(PyValueError::new_err)?;
-        let nt = match null_treatment.as_deref() {
-            None => None,
-            Some("ignore") => Some(NullTreatment::IgnoreNulls),
-            Some("respect") => Some(NullTreatment::RespectNulls),
-            Some(other) => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown null_treatment {other:?}: expected 'ignore' or 'respect'"
-                )))
-            }
-        };
         let parsed_frame = frame.map(parse_window_frame).transpose()?;
         let over = if partition_by.is_some() || order_by.is_some() || parsed_frame.is_some() {
             Some(WindowSpec {
@@ -398,7 +367,6 @@ impl PyExpr {
                 args: args.into_iter().map(|e| e.inner).collect(),
                 distinct,
                 filter: filter.map(|f| Box::new(f.inner)),
-                null_treatment: nt,
                 over,
             },
         })

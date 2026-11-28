@@ -158,49 +158,12 @@ pub enum FrameBound {
     UnboundedFollowing,
 }
 
-/// Optional PostgreSQL window frame exclusion clause.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum FrameExclude {
-    CurrentRow,
-    Group,
-    Ties,
-    NoOthers,
-}
-
-impl FrameExclude {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            FrameExclude::CurrentRow => "EXCLUDE CURRENT ROW",
-            FrameExclude::Group => "EXCLUDE GROUP",
-            FrameExclude::Ties => "EXCLUDE TIES",
-            FrameExclude::NoOthers => "EXCLUDE NO OTHERS",
-        }
-    }
-}
-
 /// Typed PostgreSQL window frame specification (replaces raw SQL frame strings).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WindowFrame {
     pub units: FrameUnits,
     pub start: FrameBound,
     pub end: Option<FrameBound>,
-    pub exclude: Option<FrameExclude>,
-}
-
-/// PG 19+ window function null treatment (`IGNORE NULLS` / `RESPECT NULLS`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NullTreatment {
-    IgnoreNulls,
-    RespectNulls,
-}
-
-impl NullTreatment {
-    pub const fn as_sql(self) -> &'static str {
-        match self {
-            NullTreatment::IgnoreNulls => "IGNORE NULLS",
-            NullTreatment::RespectNulls => "RESPECT NULLS",
-        }
-    }
 }
 
 /// Window specification for `OVER (PARTITION BY ... ORDER BY ... <frame>)`.
@@ -296,13 +259,12 @@ pub enum Expr {
     },
     /// Excluded row column reference inside `ON CONFLICT DO UPDATE` (`EXCLUDED."col"`).
     Excluded(String),
-    /// Aggregate, scalar, or window function call with optional `FILTER`, `IGNORE NULLS`, `OVER`.
+    /// Aggregate, scalar, or window function call with optional `FILTER`, `OVER`.
     Func {
         name: String,
         args: Vec<Expr>,
         distinct: bool,
         filter: Option<Box<Expr>>,
-        null_treatment: Option<NullTreatment>,
         over: Option<WindowSpec>,
     },
 }
@@ -404,8 +366,6 @@ pub struct RowLock {
 pub enum GroupByItem {
     Expr(Expr),
     Rollup(Vec<Expr>),
-    Cube(Vec<Expr>),
-    GroupingSets(Vec<Vec<Expr>>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
