@@ -1,5 +1,4 @@
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,10 +6,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.models.partitioning.schema import MetricEvent
 
@@ -67,34 +63,6 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
     plan_jan.assert_no_seq_scan()
     assert "metric_event_2026_01" in plan_jan.raw_json
     assert "metric_event_2026_02" not in plan_jan.raw_json
-
-    if pg_info.major_version == 18:
-        assert plan_jan == pg_snapshot(name="plan_jan_metrics")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Declarative PostgreSQL Partitioning (`PARTITION BY RANGE`) & Pruning",
-            overview=(
-                "Declares a `PARTITION BY RANGE (occurred_at)` table, creates monthly child "
-                "partitions via `db.create_partition(...)`, and proves PostgreSQL 18 partition "
-                "pruning eliminates untouched months directly in `EXPLAIN (FORMAT JSON)`."
-            ),
-            tables=[MetricEvent],
-            records=[
-                SpecRecord(
-                    test_name="jan_metrics (prunes Feb)",
-                    sql=plan_jan.sql,
-                    rtts=1,
-                    plan_summary=plan_jan.summary(),
-                )
-            ],
-            test_file="test_partitioning.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None:

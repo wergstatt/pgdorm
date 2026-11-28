@@ -1,0 +1,128 @@
+"""Canonical re-export of The Elephant Dormitory schema for shared integration tests.
+
+Never add test-only hacks to `examples/schema.py`; specialized edge-case tests should
+define small local micro-schemas next to their test module.
+"""
+
+import pgdorm as pg
+from schema import (
+    ACT1_TABLES,
+    ACT2_TABLES,
+    ACT4_TABLES,
+    ALL_TABLES,
+    BankTransfer,
+    Booking,
+    BookingChannel,
+    BookingChannelType,
+    BookingGuest,
+    BookingStatus,
+    BookingStatusType,
+    CardPayment,
+    Charge,
+    ChargeKind,
+    ChargeKindType,
+    CleaningTask,
+    Code,
+    Country,
+    DoorEvent,
+    Dormitory,
+    Email,
+    Guest,
+    LowerEmail,
+    LoyaltyTier,
+    LoyaltyTierType,
+    MaintenanceTask,
+    Money,
+    Payment,
+    PaymentMethod,
+    PaymentMethodType,
+    Rate,
+    Region,
+    Room,
+    RoomAssignment,
+    RoomCategory,
+    RoomCategoryType,
+    Species,
+    SpeciesType,
+    StageBookingImport,
+    StayPreferences,
+    Task,
+    TaskKind,
+    TaskKindType,
+    VoucherPayment,
+)
+
+# Tables without DoorEvent (partitioned parent requires child partitions before inserts).
+DORM_CORE_TABLES: tuple[type[pg.Table], ...] = ACT2_TABLES
+
+TYPE_DORM_TABLES: tuple[type[pg.Table], ...] = tuple(
+    t for t in DORM_CORE_TABLES if t.__pg_is_type_table__
+)
+
+# Child-before-parent deletion order so `reset_dorm_tables` clears all rows in 1 RTT
+# without touching static `TypeTable` seeds.
+MUTABLE_DORM_TABLES: tuple[type[pg.Table], ...] = (
+    CleaningTask,
+    MaintenanceTask,
+    Task,
+    Payment,
+    Rate,
+    RoomAssignment,
+    Charge,
+    BookingGuest,
+    Booking,
+    Guest,
+    Room,
+    Dormitory,
+    Region,
+)
+
+__all__ = [
+    "ACT1_TABLES",
+    "ACT2_TABLES",
+    "ACT4_TABLES",
+    "ALL_TABLES",
+    "DORM_CORE_TABLES",
+    "MUTABLE_DORM_TABLES",
+    "TYPE_DORM_TABLES",
+    "BankTransfer",
+    "Booking",
+    "BookingChannel",
+    "BookingChannelType",
+    "BookingGuest",
+    "BookingStatus",
+    "BookingStatusType",
+    "CardPayment",
+    "Charge",
+    "ChargeKind",
+    "ChargeKindType",
+    "CleaningTask",
+    "Code",
+    "Country",
+    "DoorEvent",
+    "Dormitory",
+    "Email",
+    "Guest",
+    "LowerEmail",
+    "LoyaltyTier",
+    "LoyaltyTierType",
+    "MaintenanceTask",
+    "Money",
+    "Payment",
+    "PaymentMethod",
+    "PaymentMethodType",
+    "Rate",
+    "Region",
+    "Room",
+    "RoomAssignment",
+    "RoomCategory",
+    "RoomCategoryType",
+    "Species",
+    "SpeciesType",
+    "StageBookingImport",
+    "StayPreferences",
+    "Task",
+    "TaskKind",
+    "TaskKindType",
+    "VoucherPayment",
+]

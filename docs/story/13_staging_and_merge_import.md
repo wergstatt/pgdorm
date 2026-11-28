@@ -252,7 +252,7 @@ FROM "guest";
 > Add a third `GuestFeedStage` row for Pip (`pip@borneo.org`) updating her `last_name` and run the script. Notice `tr.rtts` stays `1` and `tr.statement_count` stays `7`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/staging/README.md`](../../tests/staging/README.md) (generated specs with the exact SQL, plans and snapshots)
+**Go deeper:** [`tests/staging/test_staging.py`](../../tests/staging/test_staging.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

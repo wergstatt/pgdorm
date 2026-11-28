@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,10 +6,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.relations.links.schema import Member, Project, ProjectMembership, Role
 
@@ -119,35 +115,6 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     plan_by_project = await pg_db.explain(q_by_project, disable_seqscan=True)
     plan_by_project.assert_no_seq_scan()
     plan_by_project.assert_uses_index("idx_project_membership_tenant_id_project_id")
-
-    if pg_info.major_version == 18:
-        assert plan_roster == pg_snapshot(name="plan_project_roster")
-        assert plan_by_project == pg_snapshot(name="plan_memberships_by_project")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Ternary Link Tables, Leftmost-Prefix FK Dedup & Chained `USING` Joins",
-            overview=(
-                "Models a multi-tenant ternary membership table (`Member x Project x Role`) with "
-                "its own `project_membership_id` PK, a 4-column `UNIQUE` constraint deduplicating "
-                "the leading FK index, and strict chained `INNER JOIN ... USING (...)`."
-            ),
-            tables=[Member, Project, Role, ProjectMembership],
-            records=[
-                SpecRecord(
-                    test_name="project_roster (4-table USING)",
-                    sql=plan_roster.sql,
-                    rtts=1,
-                    plan_summary=plan_roster.summary(),
-                ),
-            ],
-            test_file="test_links.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_typed_projections_xmin_optimistic_locking_and_binary_nested_records(

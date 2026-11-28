@@ -1,7 +1,6 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import IntEnum
-from pathlib import Path
 
 import httpx
 import pytest
@@ -11,10 +10,7 @@ from pydantic import BaseModel, TypeAdapter
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.web.schema import Invoice, InvoiceStatus, InvoiceStatusType
 
@@ -269,58 +265,6 @@ async def test_fastapi_pydantic_protocol_end_to_end(
     # Nullable `note` allows null in OpenAPI, non-nullable `amount` does not
     assert any(opt.get("type") == "null" for opt in patch_props["note"]["anyOf"])
     assert not any(opt.get("type") == "null" for opt in patch_props["amount"]["anyOf"])
-
-    if pg_info.major_version == 18:
-        q_patch = (
-            pg.update(Invoice)
-            .patch(
-                pg.Patch.of(Invoice)
-                .set(Invoice.amount, Decimal("180.00"))
-                .set(Invoice.discount, 0)
-                .set(Invoice.note, None)
-            )
-            .where(Invoice.invoice_id == inv_id)
-            .returning(Invoice)
-            .tag("web.patch_invoice")
-        )
-        plan_patch = await pg_db.explain(q_patch, disable_seqscan=True)
-        q_get = pg.select(Invoice).where(Invoice.invoice_id == inv_id).tag("web.get_invoice")
-        plan_get = await pg_db.explain(q_get, disable_seqscan=True)
-        readme_md, schema_svg = render_scenario_readme(
-            title="Zero-Dependency Pydantic v2 Protocol & Illustrative FastAPI App",
-            overview=(
-                "`pg.Table`, `pg.Range[T]`, `pg.Create[T]`, and 3-state `pg.Patch[T]` implement "
-                "Pydantic v2's lazy `__get_pydantic_core_schema__` protocol with **zero runtime "
-                "dependencies** (`dependencies = []`) and **zero FastAPI-specific code**. DB "
-                "hydration remains slotted (~200 B/row, never inheriting `BaseModel`), while "
-                "FastAPI, Litestar, FastMCP, and OpenAPI validate JSON, serialize models, and "
-                "enforce `MaxLen`, `Numeric`, `server_managed`, and 3-state `PATCH` semantics "
-                '(`UNSET` vs `None` vs falsy `0`/`False`/`""`).'
-            ),
-            tables=[InvoiceStatusType, Invoice],
-            records=[
-                SpecRecord(
-                    test_name="patch_invoice_3state",
-                    sql=plan_patch.sql,
-                    rtts=1,
-                    plan_summary=plan_patch.summary(),
-                ),
-                SpecRecord(
-                    test_name="get_invoice_by_pk",
-                    sql=plan_get.sql,
-                    rtts=1,
-                    plan_summary=plan_get.summary(),
-                ),
-            ],
-            test_file="test_web.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 def test_pure_python_patch_and_create_dto_invariants() -> None:

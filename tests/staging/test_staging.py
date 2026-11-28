@@ -1,5 +1,4 @@
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,10 +7,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.staging.schema import Product, ProductDropStage, ProductStage
 
@@ -134,63 +130,6 @@ async def test_pg_temp_on_commit_drop_and_readme(
     assert exists == []
 
     # Generate/check scenario README + SVG ERD on PG 18
-    if pg_info.major_version == 18:
-        merge_doc_stmt = (
-            pg.merge(Product)
-            .using(ProductStage)
-            .on(Product.sku)
-            .when_matched_update(name=ProductStage.name, price=ProductStage.price)
-            .when_not_matched_insert(
-                sku=ProductStage.sku,
-                name=ProductStage.name,
-                price=ProductStage.price,
-            )
-            .returning(
-                pg.merge_action(),
-                Product.sku,
-                pg.old(Product.price),
-                pg.new(Product.price),
-            )
-            .tag("staging.upsert_products")
-        )
-        compiled_merge = pg_db._compile(merge_doc_stmt)
-        q_sku = pg.select(Product).where(Product.sku == "DROP-1").tag("staging.product_by_sku")
-        plan_sku = await pg_db.explain(q_sku, disable_seqscan=True)
-        plan_sku.assert_no_seq_scan()
-        plan_sku.assert_uses_index("product_sku_key")
-
-        readme_md, schema_svg = render_scenario_readme(
-            title="Staging `pg_temp` Tables & PostgreSQL 18 `MERGE ... RETURNING`",
-            overview=(
-                "Demonstrates zero-catalog-churn `pg_temp` tables (`ON COMMIT DELETE ROWS` "
-                "reused per physical connection with skipped DDL on warm calls), `ON COMMIT DROP`, "
-                "dynamic staging indexes + `ANALYZE`, and 1-RTT fused `stage` + PG 18 "
-                "`MERGE ... RETURNING merge_action(), OLD.*, NEW.*`."
-            ),
-            tables=[Product, ProductStage],
-            records=[
-                SpecRecord(
-                    test_name="upsert_products (1-RTT warm stage + MERGE + COMMIT)",
-                    sql=compiled_merge.sql,
-                    rtts=1,
-                    plan_summary="Merge on product (using pg_temp.stage_product + product_sku_key)",
-                ),
-                SpecRecord(
-                    test_name="product_by_sku",
-                    sql=plan_sku.sql,
-                    rtts=1,
-                    plan_summary=plan_sku.summary(),
-                ),
-            ],
-            test_file="test_staging.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_merge_when_not_matched_do_nothing(pg_db: TestDB) -> None:

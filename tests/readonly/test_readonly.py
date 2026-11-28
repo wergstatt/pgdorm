@@ -9,10 +9,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.readonly.schema import LedgerItem
 
@@ -62,6 +59,7 @@ async def test_readonly_pool_and_transaction_capabilities(
     with pytest.raises(LookupError, match="exactly 1"):
         await ro.one(stmt)
     plan = await ro.explain(stmt, disable_seqscan=False)
+    assert plan.summary()
     async with ro:
         first = await ro.one(one_stmt)
         assert first.amount == 100
@@ -124,31 +122,6 @@ async def test_readonly_pool_and_transaction_capabilities(
     async with pg_db.transaction() as tx:
         await tx.execute(pg.insert(LedgerItem).values(LedgerItem(label="committed", amount=42)))
     assert len(await ro.all(stmt)) == 3
-
-    readme, svg = render_scenario_readme(
-        title="Read-Only Pool & Transaction Capabilities",
-        overview=(
-            "Static `ty` + runtime PostgreSQL `BEGIN READ ONLY` capability separation via "
-            "`pg.ReadPool` and `pg.ReadTransaction`."
-        ),
-        tables=[LedgerItem],
-        records=[
-            SpecRecord(
-                test_name="1-RTT ReadPool Query",
-                sql=ro.compile(stmt).sql,
-                rtts=tr.rtts,
-                plan_summary=plan.summary(),
-            )
-        ],
-        test_file="test_readonly.py",
-    )
-    write_or_check_readme(
-        Path(__file__).with_name("README.md"),
-        readme,
-        svg_content=svg,
-        update=bool(request.config.getoption("--update-readmes")),
-        check=bool(request.config.getoption("--check-readmes")),
-    )
 
 
 def test_readonly_capabilities_rejected_statically_by_ty(tmp_path: Path) -> None:

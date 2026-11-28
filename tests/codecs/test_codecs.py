@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
-from pathlib import Path
 from typing import Annotated, Any
 
 import pytest
@@ -12,10 +11,7 @@ from pydantic import BaseModel
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.codecs.schema import CodecRow
 
@@ -140,42 +136,6 @@ async def test_scalar_and_composite_codec_boundaries(
         .where(CodecRow.txt.like(SQLI_PAYLOAD))
     )
     assert by_like == [(r2.codec_row_id, SQLI_PAYLOAD)]
-
-    if pg_info.major_version == 18:
-        plan_empty_any = await pg_db.explain(q_empty_any)
-        plan_sqli = await pg_db.explain(q_sqli)
-        readme_md, schema_svg = render_scenario_readme(
-            title="Binary Wire Codec Boundaries & Edge Cases",
-            overview=(
-                "Battle-tested PostgreSQL v3 binary protocol round-trips covering INT4/INT8 "
-                "min/max, FLOAT8 -0.0/±Inf/NaN, extreme NUMERIC weights & Infinity/NaN "
-                "rejection, pre-1970 and non-UTC TIMESTAMPTZ, nullable/empty arrays, "
-                "discrete/unbounded/empty ranges, JSONB, and SQL-injection parameter binding."
-            ),
-            tables=[CodecRow],
-            records=[
-                SpecRecord(
-                    test_name="empty_any_array",
-                    sql=plan_empty_any.sql,
-                    rtts=1,
-                    plan_summary=plan_empty_any.summary(),
-                ),
-                SpecRecord(
-                    test_name="sqli_bound_where",
-                    sql=plan_sqli.sql,
-                    rtts=1,
-                    plan_summary=plan_sqli.summary(),
-                ),
-            ],
-            test_file="test_codecs.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_unrepresentable_numeric_and_timestamptz_rejected(pg_db: TestDB) -> None:

@@ -16,6 +16,8 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension
 
+pytest_plugins = ["tests.test_support.fixtures"]
+
 _PgdormSnapshotExt = make_syrupy_extension()
 
 _BOOTSTRAP_SQL = """
@@ -47,13 +49,13 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--update-readmes",
         action="store_true",
         default=False,
-        help="Regenerate scenario README.md + schema.svg files from live PG 18 plans.",
+        help="Regenerate tests/README.md + tests/imports.svg architecture map.",
     )
     parser.addoption(
         "--check-readmes",
         action="store_true",
         default=False,
-        help="Fail if any scenario README.md or schema.svg has drifted from live schema/plans.",
+        help="Fail if tests/README.md or tests/imports.svg has drifted from the live architecture.",
     )
     parser.addoption(
         "--update-examples",

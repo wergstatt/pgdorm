@@ -12,7 +12,7 @@ export DATABASE_URL=postgresql://postgres:dorm@localhost:5432/postgres
 uv run --no-sync python examples/097_hello_dorm.py
 ```
 
-Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments are checked against live PostgreSQL 18 output by [tests/test_examples.py](../tests/test_examples.py), and every SQL statement a script sends is snapshotted in [`__wire__/`](./__wire__/).
+Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments are checked against live PostgreSQL 18 output by [tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement a script sends is snapshotted in [`__wire__/`](./__wire__/).
 
 ## Complexity Index
 

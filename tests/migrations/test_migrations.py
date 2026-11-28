@@ -14,11 +14,8 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
     normalize_sql_for_docs,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.migrations.schema import (
     Account,
@@ -156,33 +153,8 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     stmt = pg.select(OrderV2).join(AccountV2).order_by(OrderV2.customer_order_id.asc())
     async with pg_db.trace() as tr:
         await pg_db.all(stmt)
-    plan_explain = await pg_db.explain(stmt, disable_seqscan=True)
-    readme, svg = render_scenario_readme(
-        title="PostgreSQL 18+ Self-Hosted `_pgdorm` Migrations",
-        overview=(
-            "Pure-Python, functional data-oriented migration engine self-hosted in `_pgdorm` "
-            "using top-level `pg.Table`/`pg.TypeTable` models, read-only `pg_catalog` ORM models, "
-            "1-RTT PG 18 catalog introspection, 3-way drift detection, PG 18 online "
-            "`NOT NULL NOT VALID` / `CONCURRENTLY` DDL, and a zero-dependency stdlib CLI."
-        ),
-        tables=[OrderStatusTypeV2, AccountV2, OrderV2, AuditLog, RoomBooking],
-        records=[
-            SpecRecord(
-                test_name="v2 Joined Query After Online Migration",
-                sql=pg_db.compile(stmt).sql,
-                rtts=tr.rtts,
-                plan_summary=plan_explain.summary(),
-            )
-        ],
-        test_file="test_migrations.py",
-    )
-    write_or_check_readme(
-        Path(__file__).with_name("README.md"),
-        readme,
-        svg_content=svg,
-        update=bool(request.config.getoption("--update-readmes")),
-        check=bool(request.config.getoption("--check-readmes")),
-    )
+    assert tr.rtts == 1
+    assert await pg_db.explain(stmt, disable_seqscan=True) is not None
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ import pytest
 
 from pgdorm.testing import write_or_check_readme
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PKG_ROOT = REPO_ROOT / "python" / "pgdorm"
 TESTS_ROOT = REPO_ROOT / "tests"
 ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
@@ -448,25 +448,46 @@ def _render_imports_svg(
 
 
 def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
-    scenarios = sorted(
-        {
-            p.parent.relative_to(TESTS_ROOT)
-            for p in TESTS_ROOT.rglob("schema.py")
-            if p.parent != TESTS_ROOT
-        }
+    tiers = (
+        ("`tests/unit/`", "unit", "Fast pure-Python unit tests (0 Docker, 100% pure-layer gate)"),
+        (
+            "`tests/integration/`",
+            "integration",
+            "Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas)",
+        ),
+        (
+            "`tests/docs/`",
+            "docs",
+            "Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks",
+        ),
+        (
+            "`tests/typing/`",
+            "typing",
+            "Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`)",
+        ),
+        (
+            "`tests/architecture/`",
+            "architecture",
+            "AST layering, zero-raw-SQL, zero-mocking, and immutable dataclass invariants",
+        ),
+        (
+            "`tests/test_support/`",
+            "—",
+            "Shared Elephant Dormitory re-exports, seed factories, markers & 3-tier DB fixtures",
+        ),
     )
     lines = [
         "# `pgdorm` Test Suite & Import Architecture",
         "",
-        "Every test folder under `tests/` is a self-contained **executable specification** "
-        "(schema + live PostgreSQL 18 integration tests + `syrupy` snapshots + auto-generated "
-        "`README.md` & pure-Rust `schema.svg`).",
+        "User-facing executable tutorials live in "
+        "[The Elephant Dormitory](../docs/index.md) (`examples/` + `docs/`). "
+        "`tests/` focuses on a clean **4-tier test pyramid** with zero mocking.",
         "",
         "## Import Hierarchy",
         "",
         "![Import Architecture](./imports.svg)",
         "",
-        "### Enforced AST Invariants ([test_architecture.py](./test_architecture.py))",
+        "### Enforced AST Invariants ([test_layers.py](./architecture/test_layers.py))",
         "",
         "1. **Acyclic core (`python/pgdorm/`)**: Zero circular imports and zero "
         "`if TYPE_CHECKING:` escape hatches anywhere in `python/pgdorm/`.",
@@ -478,35 +499,20 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         "`pgdorm.model`, `pgdorm.query`, `pgdorm.runtime`, `pgdorm.migrate`, `pgdorm.typing`, "
         "`pgdorm.testing`) — never private `pgdorm.*._*` internals.",
         "4. **Strict test tree (`tests/`)**: A module under `tests/<branch>/` may only import "
-        "siblings in its own directory or strict ancestor helpers (e.g. `tests/conftest.py`) — "
-        "never sideways across unrelated test branches.",
-        "5. **Immutable slotted records**: Every `@dataclass` in `python/pgdorm/` enforces "
+        "siblings in its own directory, strict ancestor helpers, or shared `tests.test_support.*` "
+        "— never sideways across unrelated test branches.",
+        "5. **Zero mocking (`tests/`)**: `unittest.mock`, `mock`, and `pytest_mock` are forbidden; "
+        "pure logic is tested directly in `tests/unit/`, and workflows run against live PG 18/19.",
+        "6. **Immutable slotted records**: Every `@dataclass` in `python/pgdorm/` enforces "
         "`frozen=True, kw_only=True, slots=True`.",
         "",
-        "## Executable Scenarios",
+        "## Test Pyramid",
         "",
-        "| Scenario | Schema | Spec | Typing | Docs |",
-        "| :--- | :--- | :--- | :--- | :--- |",
+        "| Tier | Marker | Scope |",
+        "| :--- | :--- | :--- |",
     ]
-    for rel in scenarios:
-        folder = TESTS_ROOT / rel
-        rel_posix = rel.as_posix()
-        test_files = sorted(folder.glob("test_*.py"))
-        test_cell = (
-            f"[{test_files[0].name}](./{rel_posix}/{test_files[0].name})" if test_files else "—"
-        )
-        type_cell = (
-            f"[typecheck.py](./{rel_posix}/typecheck.py)"
-            if (folder / "typecheck.py").exists()
-            else "—"
-        )
-        doc_cell = (
-            f"[README.md](./{rel_posix}/README.md)" if (folder / "README.md").exists() else "—"
-        )
-        lines.append(
-            f"| `{rel_posix}` | [schema.py](./{rel_posix}/schema.py) "
-            f"| {test_cell} | {type_cell} | {doc_cell} |"
-        )
+    for path_col, marker, desc in tiers:
+        lines.append(f"| {path_col} | `{marker}` | {desc} |")
     lines.extend(
         [
             "",
@@ -670,12 +676,39 @@ def test_suite_imports_respect_public_api_and_strict_tree() -> None:
             dep_pkg = _package_of(dep)
             is_same_scope = dep_pkg == mod_pkg
             is_ancestor = mod_pkg.startswith(dep_pkg + ".")
-            if not (is_same_scope or is_ancestor):
+            is_test_support = dep == "tests.test_support" or dep.startswith("tests.test_support.")
+            if not (is_same_scope or is_ancestor or is_test_support):
                 violations.append(f"{mod} -> {dep} (cross-branch import)")
     assert not violations, "Tests import graph must be a strict tree:\n  " + "\n  ".join(violations)
 
     cycles = _find_cycles(internal)
     assert not cycles, f"Circular imports detected in tests/: {cycles}"
+
+
+def test_no_mocking_in_test_suite() -> None:
+    """Enforce zero mocking in `tests/`: pure logic in `tests/unit/`, real PG in integration."""
+    forbidden_modules = frozenset({"unittest.mock", "mock", "pytest_mock"})
+    hits: list[str] = []
+    for p in sorted(TESTS_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                if node.module in forbidden_modules or node.module.startswith("unittest.mock."):
+                    hits.append(f"{p.relative_to(TESTS_ROOT)}:{node.lineno} (from {node.module})")
+                elif node.module == "unittest" and any(a.name == "mock" for a in node.names):
+                    hits.append(
+                        f"{p.relative_to(TESTS_ROOT)}:{node.lineno} (from unittest import mock)"
+                    )
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in forbidden_modules or alias.name.startswith("unittest.mock."):
+                        hits.append(
+                            f"{p.relative_to(TESTS_ROOT)}:{node.lineno} (import {alias.name})"
+                        )
+    assert not hits, (
+        "Mocking libraries are forbidden in tests/ (use real unit tests or live PG 18):\n  "
+        + "\n  ".join(hits)
+    )
 
 
 def test_zero_raw_sql_api_and_internal_discipline() -> None:

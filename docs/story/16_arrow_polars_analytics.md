@@ -271,7 +271,7 @@ COMMIT;
 > Change `batch_size=3` to `batch_size=2` in `analyze_with_polars` and watch `export_stream.num_batches` become `3` while `export_stream.num_rows` stays `6`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/arrow/README.md`](../../tests/arrow/README.md) (generated specs with the exact SQL, plans and snapshots)
+**Go deeper:** [`tests/arrow/test_arrow.py`](../../tests/arrow/test_arrow.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

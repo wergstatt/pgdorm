@@ -112,8 +112,8 @@ def render_examples_readme() -> str:
         "",
         "Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` comments "
         "are checked against live PostgreSQL 18 output by "
-        "[tests/test_examples.py](../tests/test_examples.py), and every SQL statement a script "
-        "sends is snapshotted in [`__wire__/`](./__wire__/).",
+        "[tests/docs/test_examples.py](../tests/docs/test_examples.py), and every SQL statement "
+        "a script sends is snapshotted in [`__wire__/`](./__wire__/).",
         "",
         "## Complexity Index",
         "",

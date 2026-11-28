@@ -1,14 +1,9 @@
-from pathlib import Path
-
 import pytest
 
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.sql.listen.schema import EventLog
 
@@ -58,36 +53,6 @@ async def test_listen_notify_transactional_delivery_and_pgbouncer_guard(
         await listener.unlisten(channel)
         await pg_db.notify(channel, "after-unlisten")
         assert await listener.recv(timeout=0.1) is None
-
-    if pg_info.major_version == 18:
-        q = pg.select(EventLog).order_by(EventLog.event_log_id.asc()).tag("sql.list_event_logs")
-        plan = await pg_db.explain(q, disable_seqscan=True)
-        readme_md, schema_svg = render_scenario_readme(
-            title="Asynchronous PostgreSQL `LISTEN` / `NOTIFY`",
-            overview=(
-                "Dedicated PG v3 async `Listener` (`async with pool.listen(...)`) with bounded "
-                "`recv(timeout=...)`, transactional `tx.notify(...)` ACID delivery (only emitted "
-                "on `COMMIT`, never on `ROLLBACK`), and loud failure under "
-                "`pool_mode='transaction'`."
-            ),
-            tables=[EventLog],
-            records=[
-                SpecRecord(
-                    test_name="list_event_logs",
-                    sql=plan.sql,
-                    rtts=1,
-                    plan_summary=plan.summary(),
-                )
-            ],
-            test_file="test_listen.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_listen_async_iterator_and_dynamic_channel_subscribe(

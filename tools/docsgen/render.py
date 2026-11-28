@@ -191,11 +191,7 @@ def render_cast(ctx: Ctx, region: Region) -> str:
 def render_dives(ctx: Ctx, region: Region) -> str:
     assert ctx.page is not None
     links = [f"[`{d}`]({ctx.link_repo(d)})" for d in ctx.page.deep_dives]
-    return (
-        "**Go deeper:** "
-        + " · ".join(links)
-        + " (generated specs with the exact SQL, plans and snapshots)"
-    )
+    return "**Go deeper:** " + " · ".join(links) + " (live PostgreSQL 18 test suites & snapshots)"
 
 
 def stats() -> tuple[int, int, int]:

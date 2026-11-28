@@ -1,23 +1,15 @@
 import asyncio
-from pathlib import Path
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import (
-    PgContainerInfo,
-    SpecRecord,
-    TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
-)
+from pgdorm.testing import PgContainerInfo, TestDB
 from tests.pgbouncer.schema import LedgerEntry, LedgerStageDelete, LedgerStageDrop
 
 
 async def test_transaction_pool_mode_guards_and_drop_staging(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
-    request: pytest.FixtureRequest,
 ) -> None:
     await pg_db.create_all(LedgerEntry)
 
@@ -97,36 +89,8 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         )
         assert (await pool.one(q_select)).amount == 150
 
-        if pg_info.major_version == 18:
-            plan_select = await pool.explain(q_select, disable_seqscan=True)
-            plan_select.assert_uses_index("ledger_entry_code_key")
-            readme_md, schema_svg = render_scenario_readme(
-                title="PgBouncer Transaction Pooling & Unnamed-Statement Mode",
-                overview=(
-                    "Transaction-pooler safety (`pool_mode='transaction'`): omits startup "
-                    "`options` (08P01), rejects cross-transaction `on_commit='delete_rows'` "
-                    "staging tables loudly, executes `on_commit='drop'` staging + `MERGE` "
-                    "and RLS `set_config(..., true)` in 1 RTT, and supports "
-                    "`prepared_statements=False` for `max_prepared_statements = 0` proxies."
-                ),
-                tables=[LedgerEntry, LedgerStageDrop],
-                records=[
-                    SpecRecord(
-                        test_name="select_by_code",
-                        sql=plan_select.sql,
-                        rtts=1,
-                        plan_summary=plan_select.summary(),
-                    ),
-                ],
-                test_file="test_pgbouncer.py",
-            )
-            write_or_check_readme(
-                Path(__file__).with_name("README.md"),
-                readme_md,
-                svg_content=schema_svg,
-                update=bool(request.config.getoption("--update-readmes")),
-                check=bool(request.config.getoption("--check-readmes")),
-            )
+        plan_select = await pool.explain(q_select, disable_seqscan=True)
+        plan_select.assert_uses_index("ledger_entry_code_key")
     finally:
         await pool.close()
 
@@ -172,13 +136,11 @@ async def test_unnamed_prepared_statements_mode(
         await pool.close()
 
 
+@pytest.mark.pool_mode("transaction")
 async def test_live_pgbouncer_multiplexing_and_rls_isolation(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    if not pg_info.pgbouncer:
-        pytest.skip("Run with `--pgbouncer` to verify live PgBouncer multiplexing")
-
     await pg_db.create_all(LedgerEntry)
 
     # Client pool (max_size=8) exceeds PgBouncer DEFAULT_POOL_SIZE=4 -> forces multiplexing!

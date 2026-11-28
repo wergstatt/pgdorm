@@ -14,7 +14,7 @@ import pgdorm.migrate as pgm
 from docsgen import wire
 from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES_DIR = REPO_ROOT / "examples"
 
 _EXAMPLE_FILE_RE = re.compile(r"^(\d{3})_([a-z][a-z0-9_]*)\.py$")

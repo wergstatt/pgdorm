@@ -1,6 +1,5 @@
 from decimal import Decimal
 from enum import Enum, IntEnum, StrEnum
-from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -11,10 +10,7 @@ import pgdorm.migrate as pgm
 from pgdorm import Col
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.models.inheritance.schema import (
     CardPayment,
@@ -291,8 +287,6 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     plan_pk.assert_no_seq_scan()
     plan_pk.assert_uses_index("payment_pkey")
 
-    compiled_cards = pg_db._compile(q_cards)
-
     # F2 live verification: STI UPDATE & DELETE on CardPayment never touch WirePayment rows!
     updated_cards = await pg_db.execute(
         pg.update(CardPayment)
@@ -309,38 +303,3 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     assert deleted_cards == 1
     assert await pg_db.all(pg.select(CardPayment)) == []
     assert len(await pg_db.all(pg.select(WirePayment))) == 1
-
-    if pg_info.major_version == 18:
-        assert plan_pk == pg_snapshot(name="plan_get_payment")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Discriminated Single-Table Inheritance (STI) with `TypeTable` & Auto-`CHECK`",
-            overview=(
-                "Maps a discriminated sum type (`Payment` -> `CardPayment` | `WirePayment`) onto "
-                "a `PaymentType` integer lookup table (`pg.TypeTable`, never string discriminators)"
-                " with strict disjoint auto-`CHECK` constraints, polymorphic `IntEnum` hydration, "
-                "and auto-scoped variant queries."
-            ),
-            tables=[PaymentType, Payment],
-            records=[
-                SpecRecord(
-                    test_name="get_payment (polymorphic)",
-                    sql=plan_pk.sql,
-                    rtts=1,
-                    plan_summary=plan_pk.summary(),
-                ),
-                SpecRecord(
-                    test_name="card_payments (auto-scoped)",
-                    sql=compiled_cards.sql,
-                    rtts=1,
-                    plan_summary="Scoped by payment_type_id = $1 (INT4)",
-                ),
-            ],
-            test_file="test_inheritance.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )

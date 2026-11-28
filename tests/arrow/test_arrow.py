@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -10,10 +9,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.arrow.schema import Metric, StageMetric
 
@@ -93,38 +89,6 @@ async def test_arrow_query_and_copy_roundtrip_with_polars(
     assert full_df["service"].to_list() == ["api", "worker", "api"]
     assert full_df["note"].to_list() == ["ok", None, "fast"]
     assert full_df["tags"].to_list() == [["edge", "v18"], [], ["hot"]]
-
-    if pg_info.major_version == 18:
-        plan = await pg_db.explain(q, disable_seqscan=True)
-        readme_md, schema_svg = render_scenario_readme(
-            title="Zero-Copy Arrow C Stream (`__arrow_c_stream__`) & `COPY BINARY`",
-            overview=(
-                "Bidirectional columnar I/O backed by Apache Arrow Rust FFI (`Utf8View`, "
-                "`Decimal128`, `Timestamp(us, UTC)`, jagged `List[str]`): `db.arrow(stmt)` "
-                "decodes binary `DataRow` frames directly into an `ArrowStream` PyCapsule "
-                "for Polars/PyArrow/DuckDB; `db.copy_to_arrow(...)` streams chunked "
-                "`COPY TO STDOUT (FORMAT binary)`; `db.copy_from_arrow(...)` streams any "
-                "`__arrow_c_stream__` producer directly into `COPY FROM STDIN (FORMAT binary)` "
-                "with PG 19 `on_error='set_null'` capability gating."
-            ),
-            tables=[Metric],
-            records=[
-                SpecRecord(
-                    test_name="select_api_metrics_arrow",
-                    sql=plan.sql,
-                    rtts=1,
-                    plan_summary=plan.summary(),
-                )
-            ],
-            test_file="test_arrow.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(

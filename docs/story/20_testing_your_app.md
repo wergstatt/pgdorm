@@ -211,11 +211,11 @@ ORDER BY "last_name" ASC, "guest_id" ASC
 > **🧪 Try it yourself**
 >
 > Run the entire book's test suite right now against live PostgreSQL 18:
-> `uv run --no-sync pytest tests/test_examples.py -v`
+> `uv run --no-sync pytest tests/docs/test_examples.py -v`
 > Every single chapter from 1 to 20 executes, verifies its `# =>` outputs, and compares every wire SQL statement against `examples/__wire__/`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/README.md`](../../tests/README.md) (generated specs with the exact SQL, plans and snapshots)
+**Go deeper:** [`tests/README.md`](../../tests/README.md) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

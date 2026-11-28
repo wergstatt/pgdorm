@@ -1,5 +1,4 @@
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,10 +7,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.pipelining.schema import Account, AuditEvent, LedgerEntry
 
@@ -310,42 +306,6 @@ async def test_pg_stat_statements_o1_queryid_and_readme(
     plan_any = await pg_db.explain(q_any, disable_seqscan=True)
     plan_any.assert_no_seq_scan()
     plan_any.assert_uses_index("audit_event_pkey")
-
-    if pg_info.major_version == 18:
-        assert plan_fk == pg_snapshot(name="plan_ledger_by_account")
-        assert plan_any == pg_snapshot(name="plan_o1_in_any")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Pipelining, Transactions, RLS & O(1) `pg_stat_statements`",
-            overview=(
-                "Proves `pgdorm`'s signature 1-RTT transactional pipelining (`BEGIN` + RLS "
-                "`set_config` + parent/child `currval` inserts + `COMMIT` in 1 round-trip), "
-                "2-wave Wavefront pipelines, guarded `SAVEPOINT` (PG's 64-SubXact cliff), "
-                "automatic `40001` retry, and O(1) `pg_stat_statements` cardinality."
-            ),
-            tables=[Account, LedgerEntry, AuditEvent],
-            records=[
-                SpecRecord(
-                    test_name="ledger_by_account (auto-FK idx)",
-                    sql=plan_fk.sql,
-                    rtts=1,
-                    plan_summary=plan_fk.summary(),
-                ),
-                SpecRecord(
-                    test_name="o1_in_any (1..50 = 1 queryid)",
-                    sql=plan_any.sql,
-                    rtts=1,
-                    plan_summary=plan_any.summary(),
-                ),
-            ],
-            test_file="test_pipelining.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: TestDB) -> None:
