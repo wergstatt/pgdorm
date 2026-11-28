@@ -1,0 +1,260 @@
+from collections.abc import Callable, Sequence
+from enum import Enum
+from typing import Literal, Protocol
+
+from pgdorm.model._columns import ColBase
+from pgdorm.model._constraints import (
+    Check,
+    ColRefArg,
+    ForeignKey,
+    Index,
+    InheritanceInfo,
+    PartitionBy,
+    PrimaryKey,
+    ResolvedCheck,
+    ResolvedForeignKey,
+    ResolvedIndex,
+    ResolvedTemporal,
+    ResolvedUnique,
+    SetNull,
+    TableConstraint,
+    TemporalPrimaryKey,
+    TemporalUnique,
+    Unique,
+)
+from pgdorm.model._types import SchemaLintError, TableRef
+
+
+class SchemaTableCls(Protocol):
+    __name__: str
+    __pg_schema__: str | None
+    __pg_table__: str
+    __pg_temp_mode__: Literal["delete_rows", "drop"] | None
+    __pg_abstract__: bool
+    __pg_read_only__: bool
+    __pg_is_type_table__: bool
+    __pg_type_enum__: type[Enum] | None
+    __pg_type_seeds__: tuple[tuple[Enum, str], ...]
+    __pg_columns__: dict[str, ColBase]
+    __pg_column_order__: tuple[str, ...]
+    __pg_own_columns__: tuple[str, ...]
+    __pg_pk_order__: tuple[str, ...]
+    __pg_preserved_constraints__: tuple[str, ...]
+    __pg_resolved_fks__: tuple[ResolvedForeignKey, ...]
+    __pg_resolved_uniques__: tuple[ResolvedUnique, ...]
+    __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
+    __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
+    __pg_resolved_checks__: list[ResolvedCheck]
+    __pg_partition_by__: PartitionBy | None
+    __constraints__: Sequence[TableConstraint]
+
+
+class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
+    __pg_frozen__: bool
+    __pg_inheritance__: InheritanceInfo[TableClsT]
+    __pg_variants__: dict[Enum, TableClsT]
+    __pg_variant_own_cols__: dict[Enum, tuple[str, ...]]
+    __pg_variant_required_cols__: dict[Enum, tuple[str, ...]]
+    __pg_cti_variants__: dict[Enum, TableClsT]
+
+
+def _resolve_col_ref(
+    cls_name: str,
+    ref: ColRefArg,
+    columns: dict[str, ColBase],
+    spec_id_to_name: dict[int, str],
+) -> str:
+    match ref:
+        case str():
+            name = ref
+        case ColBase():
+            name = ref.name
+        case _ if id(ref) in spec_id_to_name:
+            name = spec_id_to_name[id(ref)]
+        case _:
+            raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
+    if name not in columns:
+        raise SchemaLintError(f"Constraint on {cls_name!r} references unknown column {name!r}")
+    return name
+
+
+def _register_constraint_name(cls: SchemaTableCls, cname: str | None, seen: set[str]) -> None:
+    if cname is None:
+        return
+    if cname in seen:
+        raise SchemaLintError(
+            f"Duplicate constraint name {cname!r} on table {cls.__name__!r} ({cls.__pg_table__!r})."
+        )
+    seen.add(cname)
+
+
+def _resolve_foreign_key_constraint(
+    cls: SchemaTableCls,
+    constraint: ForeignKey,
+    resolve_ref: Callable[[ColRefArg], str],
+) -> ResolvedForeignKey:
+    local_cols = tuple(resolve_ref(r) for r in constraint.local_refs)
+    fk_ref_cols = constraint.ref_cols
+    if not fk_ref_cols:
+        raise ValueError("ForeignKey requires referenced columns")
+    if len(local_cols) != len(fk_ref_cols):
+        raise ValueError("ForeignKey local and referenced column counts must match")
+    first_ref = fk_ref_cols[0]
+    if isinstance(first_ref, ColBase):
+        ref_owner: TableRef = first_ref.owner
+        ref_cols = tuple(c.name if isinstance(c, ColBase) else resolve_ref(c) for c in fk_ref_cols)
+    else:
+        ref_owner = cls
+        ref_cols = tuple(resolve_ref(r) for r in fk_ref_cols)
+    match constraint.on_delete:
+        case SetNull(col_refs=sn_refs):
+            on_del: str | None = "set_null"
+            on_del_cols: tuple[str, ...] = tuple(resolve_ref(r) for r in sn_refs)
+        case _:
+            on_del = constraint.on_delete
+            on_del_cols = ()
+    return ResolvedForeignKey(
+        name=constraint.name,
+        columns=local_cols,
+        ref_schema=ref_owner.__pg_schema__,
+        ref_table=ref_owner.__pg_table__,
+        ref_columns=ref_cols,
+        on_delete=on_del,
+        on_delete_columns=on_del_cols,
+        auto_index=constraint.auto_index,
+    )
+
+
+def _resolve_index_constraint(
+    cls: SchemaTableCls,
+    constraint: Index,
+    resolve_ref: Callable[[ColRefArg], str],
+    seen_index_names: set[str],
+) -> ResolvedIndex:
+    col_names = tuple(resolve_ref(r) for r in constraint.col_refs)
+    final_idx_name = constraint.name or f"idx_{cls.__pg_table__}_{'_'.join(col_names)}"
+    if final_idx_name in seen_index_names:
+        raise SchemaLintError(
+            f"Duplicate index name {final_idx_name!r} on table {cls.__name__!r} "
+            f"({cls.__pg_table__!r})."
+        )
+    seen_index_names.add(final_idx_name)
+    return ResolvedIndex(
+        name=final_idx_name,
+        columns=col_names,
+        unique=constraint.unique,
+        where_sql=constraint.where_sql,
+    )
+
+
+def _collect_inline_fks(columns: dict[str, ColBase], order: list[str]) -> list[ResolvedForeignKey]:
+    return [
+        ResolvedForeignKey(
+            columns=(c.name,),
+            ref_schema=c.fk.ref_schema,
+            ref_table=c.fk.ref_table,
+            ref_columns=(c.fk.ref_column,),
+            on_delete=c.fk.on_delete,
+            auto_index=c.fk.auto_index,
+        )
+        for col_name in order
+        if (c := columns[col_name]).fk is not None
+    ]
+
+
+def resolve_constraints(
+    cls: SchemaTableCls,
+    columns: dict[str, ColBase],
+    order: list[str],
+    spec_id_to_name: dict[int, str],
+) -> None:
+    def _resolve_ref(ref: ColRefArg) -> str:
+        return _resolve_col_ref(cls.__name__, ref, columns, spec_id_to_name)
+
+    resolved_fks = _collect_inline_fks(columns, order)
+    resolved_uniques: list[ResolvedUnique] = []
+    resolved_indexes: list[ResolvedIndex] = []
+    resolved_temporal: list[ResolvedTemporal] = []
+    seen_constraint_names: set[str] = set()
+    seen_index_names: set[str] = set()
+
+    for chk in cls.__pg_resolved_checks__:
+        _register_constraint_name(cls, chk.name, seen_constraint_names)
+
+    explicit_pk_order: list[str] = []
+    raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
+    for constraint in raw_constraints:
+        match constraint:
+            case PrimaryKey(col_refs=refs):
+                for ref in refs:
+                    cname = _resolve_ref(ref)
+                    columns[cname].primary_key = True
+                    if cname not in explicit_pk_order:
+                        explicit_pk_order.append(cname)
+            case Unique(name=uq_name, col_refs=refs):
+                _register_constraint_name(cls, uq_name, seen_constraint_names)
+                resolved_uniques.append(
+                    ResolvedUnique(name=uq_name, columns=tuple(_resolve_ref(r) for r in refs))
+                )
+            case Index():
+                resolved_indexes.append(
+                    _resolve_index_constraint(cls, constraint, _resolve_ref, seen_index_names)
+                )
+            case Check(name=chk_name, expr_sql=expr_sql):
+                _register_constraint_name(cls, chk_name, seen_constraint_names)
+                cls.__pg_resolved_checks__.append(ResolvedCheck(name=chk_name, expr_sql=expr_sql))
+            case ForeignKey():
+                _register_constraint_name(cls, constraint.name, seen_constraint_names)
+                resolved_fks.append(_resolve_foreign_key_constraint(cls, constraint, _resolve_ref))
+            case (
+                TemporalPrimaryKey(name=t_name, col_refs=refs)
+                | TemporalUnique(name=t_name, col_refs=refs)
+            ):
+                _register_constraint_name(cls, t_name, seen_constraint_names)
+                names = tuple(_resolve_ref(ref) for ref in refs)
+                resolved_temporal.append(
+                    ResolvedTemporal(
+                        name=t_name,
+                        columns=names[:-1],
+                        range_column=names[-1],
+                        is_primary_key=isinstance(constraint, TemporalPrimaryKey),
+                    )
+                )
+            case _:
+                raise TypeError(f"Unsupported constraint: {constraint!r}")
+
+    cls.__pg_pk_order__ = (
+        tuple(explicit_pk_order)
+        if explicit_pk_order
+        else tuple(n for n in order if columns[n].primary_key)
+    )
+    cls.__pg_resolved_fks__ = tuple(resolved_fks)
+    cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
+    cls.__pg_resolved_indexes__ = tuple(resolved_indexes)
+    cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
+
+
+def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
+    return len(needle) <= len(haystack) and haystack[: len(needle)] == needle
+
+
+def resolve_table_index_names(cls: SchemaTableCls) -> tuple[str, ...]:
+    """Return explicit + uncovered auto-FK index names for schema-wide collision detection."""
+    names: list[str] = [idx.name for idx in cls.__pg_resolved_indexes__]
+    covered: list[tuple[str, ...]] = []
+    pk_cols = tuple(n for n in cls.__pg_own_columns__ if cls.__pg_columns__[n].primary_key)
+    if pk_cols:
+        covered.append(pk_cols)
+    covered.extend((n,) for n in cls.__pg_own_columns__ if cls.__pg_columns__[n].unique)
+    covered.extend(uq.columns for uq in cls.__pg_resolved_uniques__)
+    covered.extend(idx.columns for idx in cls.__pg_resolved_indexes__ if idx.where_sql is None)
+
+    added_fk_prefixes: list[tuple[str, ...]] = []
+    for fk in cls.__pg_resolved_fks__:
+        if not fk.auto_index or not fk.columns:
+            continue
+        if any(_is_leftmost_prefix(fk.columns, c) for c in (*covered, *added_fk_prefixes)):
+            continue
+        names.append(f"idx_{cls.__pg_table__}_{'_'.join(fk.columns)}")
+        added_fk_prefixes.append(fk.columns)
+    return tuple(names)
