@@ -1,0 +1,395 @@
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from enum import Enum, IntEnum
+from typing import Annotated, Any
+from uuid import uuid4
+
+import pytest
+from pydantic import BaseModel, TypeAdapter
+
+import pgdorm as pg
+from pgdorm.model import CustomType, TypeDecorator, UnsetType, to_svg_erd
+
+
+class UpperText(TypeDecorator[str, str]):
+    impl = "text"
+
+    def process_bind_param(self, value: str) -> str:
+        return value.upper()
+
+    def process_result_value(self, value: str) -> str:
+        return value.lower()
+
+
+class KindCode(IntEnum):
+    ALPHA = 1
+    BETA = 2
+
+
+class KindCodeType(pg.TypeTable, enum=KindCode, codes={KindCode.ALPHA: "a_code"}):
+    kind_code_type_id: pg.Col[KindCode] = pg.pk()
+
+
+class Widget(pg.Table, default_filter=lambda t: t.active == True):  # noqa: E712
+    widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[Annotated[str, UpperText()]] = pg.col()
+    note: pg.Col[str | None] = pg.col(default=None)
+    active: pg.Col[bool] = pg.col(default=True)
+    tags: pg.Col[list[str]] = pg.col(default_factory=list)
+    span: pg.Col[pg.Range[int]] = pg.col(default=pg.Range(lower=0, upper=10))
+    payload: pg.Col[pg.Json[dict[str, str]]] = pg.col(default_factory=dict)
+    custom_tag: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="x")
+    full_label: pg.Col[str] = pg.generated("name", mode="stored")
+
+
+class SingleCol(pg.Table):
+    single_col_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+
+class PlainWidget(pg.Table):
+    plain_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
+    title: pg.Col[str] = pg.col()
+    note: pg.Col[str | None] = pg.col(default=None)
+
+
+class StiEvent(pg.Table):
+    sti_event_id: pg.Col[int] = pg.pk(default=pg.identity())
+    kind_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+
+
+class StiAlpha(StiEvent, variant=KindCode.ALPHA):
+    payload: pg.Col[str] = pg.col()
+    computed: pg.Col[str] = pg.generated("payload", mode="stored")
+
+
+class CtiBase(pg.Table):
+    cti_base_id: pg.Col[int] = pg.pk(default=pg.identity())
+    kind_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+
+
+class CtiAlpha(CtiBase, joined=True, variant=KindCode.ALPHA):
+    detail: pg.Col[str] = pg.col()
+
+
+class CtiAlphaChild(CtiAlpha, joined=True, variant=KindCode.BETA):
+    extra: pg.Col[str] = pg.col()
+
+
+def test_column_descriptors_and_operators() -> None:
+    w = Widget(name="bolt")
+    assert w.name == "bolt"
+    w.name = "nut"
+    assert w.name == "nut"
+    assert w.tags == []
+    assert w.xmin is None
+    assert "Widget(" in repr(w)
+    assert w == Widget(name="nut")
+    assert (w == object()) is False
+
+    # Bound TypeDecorator, operators, ordering, range ops, and xmin helper
+    assert "WHERE" in pg.compile(pg.select(Widget).where(Widget.name == "abc")).sql
+    assert "ORDER BY" in pg.compile(pg.select(Widget).order_by(Widget.name.desc())).sql
+    assert (
+        "&&"
+        in pg.compile(pg.select(Widget).where(Widget.span.overlaps(pg.Range(lower=1, upper=5)))).sql
+    )
+    assert "@>" in pg.compile(pg.select(Widget).where(Widget.tags.contains(["a"]))).sql
+    xm = pg.xmin(Widget)
+    assert xm.name == "xmin" and xm.pg_type == "xid"
+
+    with pytest.raises(TypeError, match=r"Comparing .* == None is forbidden"):
+        _ = Widget.note == None  # noqa: E711
+    with pytest.raises(TypeError, match=r"Comparing .* != None is forbidden"):
+        _ = Widget.note != None  # noqa: E711
+    with pytest.raises(ValueError, match="param name must be non-empty"):
+        pg.param("   ")
+
+
+def test_expr_operators_coercion_ordering_and_filters() -> None:
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    uid = uuid4()
+    # Trigger _infer_scalar_pg_type branches via pg.lit
+    assert pg.lit(1.5)._pg_type == "float8"
+    assert pg.lit(Decimal("1.25"))._pg_type == "numeric"
+    assert pg.lit(uid)._pg_type == "uuid"
+    assert pg.lit(now)._pg_type == "timestamptz"
+    assert pg.lit(b"raw")._pg_type == "bytea"
+
+    # Untyped / typed param slots in function args
+    typed_p = pg.param("lim", int)
+    untyped_p = pg.param("raw")
+    fn_typed = pg.func("coalesce", Widget.widget_id, typed_p)
+    assert fn_typed is not None
+    with pytest.raises(TypeError, match="requires an explicit Python or PG type"):
+        pg.func("coalesce", untyped_p)
+
+    # Expr comparison operators, NULL/distinct/LIKE, boolean combinators, filter/over, ordering
+    e_id = Widget.widget_id + 1
+    for expr in (
+        e_id <= 10,
+        e_id >= 1,
+        e_id != 5,
+        e_id.is_null(),
+        e_id.is_not_null(),
+        e_id.is_distinct_from(Widget.widget_id),
+        e_id.is_not_distinct_from(e_id),
+        Widget.name.like("a%"),
+        Widget.name.not_like("b%"),
+        Widget.name.ilike("c%"),
+    ):
+        assert isinstance(expr, pg.Expr)
+
+    aliased = pg.row_number().over(order_by=(Widget.widget_id.asc(),)).alias("rn")
+    cond = (aliased <= 2) | ~(aliased >= 10)
+    assert isinstance(cond, pg.Expr)
+    assert aliased.asc().descending is False
+    assert aliased.desc().descending is True
+    assert isinstance(pg.count().filter(Widget.active == True), pg.Expr)  # noqa: E712
+
+    with pytest.raises(TypeError, match=r"Call `\.alias"):
+        _ = e_id.asc()
+    with pytest.raises(TypeError, match=r"Call `\.alias"):
+        _ = e_id.desc()
+    with pytest.raises(TypeError, match="aggregate expressions"):
+        _ = e_id.filter(Widget.active == True)  # noqa: E712
+
+
+def test_create_and_patch_dtos_and_pydantic_integration() -> None:
+    assert bool(pg.UNSET) is False
+    assert isinstance(pg.UNSET, UnsetType)
+
+    c1 = pg.Create.of(PlainWidget, title="Hammer")
+    c2 = pg.Create(PlainWidget, title="Hammer")
+    assert c1.target is PlainWidget
+    assert c1.title == "Hammer"
+    assert c1.note is pg.UNSET
+    assert c1 == c2
+    assert (c1 == object()) is False
+    assert "Create[PlainWidget]" in repr(c1)
+    assert c1.to_model().title == "Hammer"
+
+    with pytest.raises(AttributeError):
+        _ = c1.does_not_exist
+
+    p0 = pg.Patch.of(PlainWidget)
+    assert not p0
+    assert p0.get(PlainWidget.title) is pg.UNSET
+    assert p0.set(PlainWidget.title, pg.UNSET) is p0
+    p1 = p0.set(PlainWidget.title, "Wrench").set(PlainWidget.note, None)
+    assert bool(p1)
+    assert p1.get(PlainWidget.title) == "Wrench"
+    assert p1.title == "Wrench"
+    assert p1.dirty_fields() == ("title", "note")
+    assert p1 == pg.Patch(PlainWidget, title="Wrench", note=None)
+    assert (p1 == object()) is False
+    assert "Patch[PlainWidget]" in repr(p1)
+
+    with pytest.raises(AttributeError):
+        _ = p1.does_not_exist
+    with pytest.raises(TypeError, match="NOT NULL"):
+        pg.Patch(PlainWidget, title=None)
+    with pytest.raises(ValueError, match="read-only"):
+        p0.set(PlainWidget.plain_widget_id, 99)
+
+    # Pydantic TypeAdapter round-trips for Table (plain, generated, single-col, STI), Create, Patch
+    ta_plain = TypeAdapter(PlainWidget)
+    pw_obj = ta_plain.validate_python({"plain_widget_id": 1, "title": "Saw", "note": None})
+    assert pw_obj.title == "Saw"
+    assert ta_plain.dump_python(pw_obj)["title"] == "Saw"
+
+    ta_single = TypeAdapter(SingleCol)
+    sc_obj = ta_single.validate_python({"single_col_id": 7})
+    assert ta_single.dump_python(sc_obj) == {"single_col_id": 7}
+
+    ta_gen = TypeAdapter(Widget)
+    w_with_gen = ta_gen.validate_python(
+        {"widget_id": 1, "name": "gear", "full_label": "GEAR", "custom_tag": "c"}
+    )
+    assert w_with_gen.full_label == "GEAR"
+    w_no_gen = ta_gen.validate_python({"widget_id": 2, "name": "pin"})
+    assert w_no_gen.name == "pin"
+    assert ta_gen.dump_python(w_with_gen)["widget_id"] == 1
+
+    ta_sti = TypeAdapter(StiEvent)
+    sti_obj = ta_sti.validate_python(
+        {"sti_event_id": 1, "kind_id": KindCode.ALPHA, "payload": "hi", "computed": "HI"}
+    )
+    assert isinstance(sti_obj, StiAlpha)
+    assert sti_obj.computed == "HI"
+    assert ta_sti.dump_python(sti_obj)["payload"] == "hi"
+
+    class CreateWrapper(BaseModel):
+        item: pg.Create[PlainWidget]
+
+    cw = CreateWrapper.model_validate({"item": {"title": "Bolt"}})
+    assert cw.item.title == "Bolt"
+    assert cw.model_dump()["item"] == {"title": "Bolt"}
+
+    class PatchWrapper(BaseModel):
+        item: pg.Patch[PlainWidget]
+
+    pw_wrap = PatchWrapper.model_validate({"item": {"title": "Bolt", "note": None}})
+    assert pw_wrap.item.dirty_fields() == ("title", "note")
+    assert pw_wrap.model_dump()["item"] == {"title": "Bolt", "note": None}
+
+    raw_create: Any = pg.Create
+    raw_patch: Any = pg.Patch
+    with pytest.raises(TypeError, match="Create must be parameterized"):
+        TypeAdapter(raw_create)
+    with pytest.raises(TypeError, match="Patch must be parameterized"):
+        TypeAdapter(raw_patch)
+
+
+def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
+    # Nested CTI disjoint inheritance & fixed_variant auto-population via __init__
+    c_alpha = CtiAlpha(detail="d")
+    assert c_alpha.kind_id == KindCode.ALPHA
+    assert CtiAlphaChild.__pg_table__ == "cti_alpha_child"
+    assert CtiBase._to_ir_spec().checks  # CTI variant IN (...) check
+    assert CtiAlpha._to_ir_spec().columns
+
+    # TableAlias __name__ and __pg_columns__
+    w_alias: Any = Widget.alias("w2")
+    assert w_alias.__name__ == "Widget(w2)"
+    assert "name" in w_alias.__pg_columns__
+
+    # PartitionBy list / hash + CustomType + Nested Annotated + int8range + to_svg_erd
+    pb_list = pg.PartitionBy.list("kind_id")
+    pb_hash = pg.PartitionBy.hash("widget_id")
+    assert pb_list.strategy == "list" and pb_hash.strategy == "hash"
+
+    with pytest.raises(pg.SchemaLintError, match="non-empty"):
+
+        class EmptyCustom(pg.Table):
+            empty_custom_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bad_col: pg.Col[Annotated[str, CustomType(pg_type="  ")]] = pg.col()
+
+    NestedInt = Annotated[Annotated[int, pg.Int4], pg.BigInt]
+
+    class NestedIntTable(pg.Table):
+        nested_int_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        val: pg.Col[NestedInt] = pg.col()
+        rng: pg.Col[pg.Range[int]] = pg.col()
+
+    assert NestedIntTable.val.pg_type == "int8"
+    assert NestedIntTable.rng.pg_type == "int8range"
+    assert "<svg" in to_svg_erd(KindCodeType, PlainWidget)
+
+    # Abstract & read_only _to_ir_spec errors
+    class MyMixin(pg.Table, abstract=True):
+        tag: pg.Col[str] = pg.col(default="a")
+
+    with pytest.raises(TypeError, match="abstract mixin"):
+        MyMixin._to_ir_spec()
+
+    class ReadonlyView(pg.Table, read_only=True):
+        label: pg.Col[str] = pg.col()
+
+    with pytest.raises(pg.SchemaLintError, match="read_only=True"):
+        ReadonlyView._to_ir_spec()
+
+    # default_filter validation errors & deduplication on subclass
+    bad_filter: Any = 123
+    with pytest.raises(pg.SchemaLintError, match="must be a callable"):
+
+        class BadFilter1(pg.Table, default_filter=bad_filter):
+            bad_filter1_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    bad_filter_ret: Any = lambda _t: "not-expr"  # noqa: E731
+    with pytest.raises(pg.SchemaLintError, match=r"must return a pg\.Expr"):
+
+        class BadFilter2(pg.Table, default_filter=bad_filter_ret):
+            bad_filter2_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    same_fn = lambda t: t.active == True  # noqa: E712,E731
+
+    class FilterMix(pg.Table, abstract=True, default_filter=same_fn):
+        active: pg.Col[bool] = pg.col(default=True)
+
+    class DedupFilterTable(FilterMix, default_filter=[same_fn]):
+        dedup_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    assert len(DedupFilterTable.__pg_filters__) == 1
+
+    # Subclass concrete table without joined/variant
+    with pytest.raises(pg.SchemaLintError, match="specify `joined=True`"):
+
+        class BadSub(PlainWidget):
+            extra: pg.Col[str] = pg.col()
+
+    # CTI errors: missing variant, extra variant on plain parent, redeclared col
+    with pytest.raises(pg.SchemaLintError, match="pass `variant=<EnumMember>`"):
+
+        class MissingVar(CtiBase, joined=True):
+            x: pg.Col[str] = pg.col()
+
+    with pytest.raises(pg.SchemaLintError, match=r"requires parent .* to declare"):
+
+        class ExtraVar(PlainWidget, joined=True, variant=KindCode.ALPHA):
+            x: pg.Col[str] = pg.col()
+
+    # Discriminated root with zero STI/CTI variants exercises build_inheritance_checks empty path
+    class LonelyRoot(pg.Table):
+        lonely_root_id: pg.Col[int] = pg.pk(default=pg.identity())
+        kind_id: pg.Col[KindCode] = pg.discriminator(KindCodeType.kind_code_type_id)
+
+    assert LonelyRoot._to_ir_spec().checks == ()
+
+    with pytest.raises(pg.SchemaLintError, match="cannot re-declare inherited column"):
+
+        class RedeclCti(PlainWidget, joined=True):
+            title: pg.Col[str] = pg.col()
+
+    # TypeTable string enum, unknown codes key, duplicate variant
+    class StrEnumBad(Enum):
+        A = "a"
+
+    with pytest.raises(pg.SchemaLintError, match="integer or UUID"):
+
+        class StrBadType(pg.TypeTable, enum=StrEnumBad):
+            str_bad_type_id: pg.Col[int] = pg.pk()
+
+    class OtherEnum(IntEnum):
+        Z = 99
+
+    bad_codes: Any = {OtherEnum.Z: "z"}
+    with pytest.raises(pg.SchemaLintError, match="contains keys not in"):
+
+        class BadCodesType(pg.TypeTable, enum=KindCode, codes=bad_codes):
+            bad_codes_type_id: pg.Col[KindCode] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="Duplicate variant"):
+
+        class DupSti(StiEvent, variant=KindCode.ALPHA):
+            y: pg.Col[str] = pg.col()
+
+    # Primary key lint branches: missing PK, composite PK, wrong PK name, partitioned PK mismatch
+    with pytest.raises(pg.SchemaLintError, match="must declare primary key"):
+
+        class NoPk(pg.Table):
+            val: pg.Col[str] = pg.col()
+
+    with pytest.raises(pg.SchemaLintError, match="composite PK"):
+
+        class CompPk(pg.Table):
+            a: pg.Col[int] = pg.pk()
+            b: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match="primary key must be named"):
+
+        class WrongPk(pg.Table):
+            id: pg.Col[int] = pg.pk()
+
+    with pytest.raises(pg.SchemaLintError, match=r"Partitioned table .* must declare"):
+
+        class BadPart(pg.Table, partition_by=pg.PartitionBy.range("ts")):
+            bad_part_id: pg.Col[int] = pg.pk()
+            ts: pg.Col[date] = pg.col()
+
+    # validate_schema_set exercises resolve_table_index_names on table without PK + with unique
+    class NoPkStrictOff(pg.Table, strict_pk=False):
+        a: pg.Col[int] = pg.col()
+        b: pg.Col[int] = pg.col()
+        __constraints__ = (pg.Unique("a", "b"),)
+
+    assert "<svg" in to_svg_erd(NoPkStrictOff)

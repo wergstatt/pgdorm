@@ -1,18 +1,16 @@
 [run]
 branch = true
 source =
-    python/pgdorm/model
-    python/pgdorm/query
-    python/pgdorm/typing.py
-    python/pgdorm/migrate/_catalog.py
-    python/pgdorm/migrate/_schema.py
-    python/pgdorm/migrate/_models.py
-    python/pgdorm/migrate/_ops.py
-    python/pgdorm/migrate/_diff.py
-    python/pgdorm/migrate/_hazards.py
-    python/pgdorm/migrate/_ddl.py
-    python/pgdorm/migrate/_ddl_ops.py
-    python/pgdorm/migrate/_render.py
+    pgdorm.model
+    pgdorm.query
+    pgdorm.migrate
+    pgdorm.typing
+omit =
+    */pgdorm/migrate/_cli.py
+    */pgdorm/migrate/_introspect.py
+    */pgdorm/migrate/_ledger.py
+    */pgdorm/migrate/_runner.py
+    */pgdorm/migrate/__main__.py
 
 [report]
 fail_under = 100
