@@ -163,6 +163,10 @@ impl SqlWriter {
                 self.sql.push_str(&pg_type.sql_name());
                 self.sql.push(')');
             }
+            Expr::Excluded(col) => {
+                self.push_str("EXCLUDED.");
+                self.sql.push_str(&quote_ident(col));
+            }
             Expr::Func {
                 name,
                 args,

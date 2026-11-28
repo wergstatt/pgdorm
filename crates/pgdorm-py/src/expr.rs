@@ -79,6 +79,13 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn excluded(name: String) -> Self {
+        Self {
+            inner: Expr::Excluded(name),
+        }
+    }
+
+    #[staticmethod]
     fn param(value: &Bound<'_, PyAny>, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
         let ty = extract_pg_type(pg_type)?;
         let val = py_to_value(value, &ty)?;

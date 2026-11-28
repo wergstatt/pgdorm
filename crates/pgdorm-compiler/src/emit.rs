@@ -251,6 +251,61 @@ pub(crate) fn write_insert_value(w: &mut SqlWriter, item: &InsertValue) {
     }
 }
 
+fn write_on_conflict(w: &mut SqlWriter, oc: &crate::ast::OnConflict) {
+    w.push_str("\nON CONFLICT");
+    if !oc.target_columns.is_empty() {
+        w.push_str(" (");
+        for (i, col) in oc.target_columns.iter().enumerate() {
+            if i > 0 {
+                w.push_str(", ");
+            }
+            w.push_str(&quote_ident(col));
+        }
+        w.push_str(")");
+    }
+    match &oc.action {
+        OnConflictAction::DoNothing => w.push_str(" DO NOTHING"),
+        OnConflictAction::DoUpdate { sets, where_clause } => {
+            if sets.len() == 1 {
+                let (col, val) = &sets[0];
+                w.push_str(" DO UPDATE SET ");
+                w.push_str(&quote_ident(col));
+                w.push_str(" = ");
+                match val {
+                    UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
+                    UpdateValue::Expr(expr) => w.write_expr(expr, 0, true),
+                }
+            } else {
+                w.push_str(" DO UPDATE SET\n");
+                for (i, (col, val)) in sets.iter().enumerate() {
+                    if i > 0 {
+                        w.push_str(",\n");
+                    }
+                    w.push_str("  ");
+                    w.push_str(&quote_ident(col));
+                    w.push_str(" = ");
+                    match val {
+                        UpdateValue::Param(v, ty) => w.push_param(v.clone(), ty.clone()),
+                        UpdateValue::Expr(expr) => w.write_expr(expr, 0, true),
+                    }
+                }
+            }
+            if let Some(cond) = where_clause {
+                w.push_str("\nWHERE ");
+                w.write_expr(cond, 0, true);
+            }
+        }
+        OnConflictAction::DoSelect { lock } => {
+            w.requires_pg19 = true;
+            w.push_str(" DO SELECT");
+            if let Some(lm) = lock {
+                w.push_str(" ");
+                w.push_str(lm.as_sql());
+            }
+        }
+    }
+}
+
 pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.push_str("INSERT INTO ");
@@ -276,28 +331,7 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     }
 
     if let Some(oc) = &stmt.on_conflict {
-        w.push_str("\nON CONFLICT");
-        if !oc.target_columns.is_empty() {
-            w.push_str(" (");
-            for (i, col) in oc.target_columns.iter().enumerate() {
-                if i > 0 {
-                    w.push_str(", ");
-                }
-                w.push_str(&quote_ident(col));
-            }
-            w.push_str(")");
-        }
-        match oc.action {
-            OnConflictAction::DoNothing => w.push_str(" DO NOTHING"),
-            OnConflictAction::DoSelect { lock } => {
-                w.requires_pg19 = true;
-                w.push_str(" DO SELECT");
-                if let Some(lm) = lock {
-                    w.push_str(" ");
-                    w.push_str(lm.as_sql());
-                }
-            }
-        }
+        write_on_conflict(&mut w, oc);
     }
 
     w.write_returning(&stmt.returning);
@@ -357,6 +391,9 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
             w.push_str(")");
         }
         w.mark_uncacheable();
+        if let Some(oc) = &stmt.on_conflict {
+            write_on_conflict(&mut w, oc);
+        }
         w.write_returning(&stmt.returning);
         return w.finish();
     }
@@ -411,6 +448,9 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
         }
     }
     w.push_str(", ord)\nORDER BY u.ord");
+    if let Some(oc) = &stmt.on_conflict {
+        write_on_conflict(&mut w, oc);
+    }
     w.write_returning(&stmt.returning);
     w.finish()
 }
@@ -744,6 +784,7 @@ mod tests {
             column_types: vec![PgType::Int8, PgType::Text],
             column_arrays: vec![vec![Value::Int8(1)], vec![Value::Text("a".into())]],
             column_defaults: vec![],
+            on_conflict: None,
             returning: vec![ReturningItem::Column("id".into())],
             tag: None,
         });
@@ -757,6 +798,7 @@ mod tests {
                 vec![Value::Text("a".into()), Value::Text("b".into())],
             ],
             column_defaults: vec![],
+            on_conflict: None,
             returning: vec![ReturningItem::Column("id".into())],
             tag: None,
         });
@@ -779,6 +821,7 @@ mod tests {
                 ],
             ],
             column_defaults: vec![],
+            on_conflict: None,
             returning: vec![],
             tag: None,
         });

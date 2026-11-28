@@ -213,6 +213,8 @@ pub enum Expr {
         expr: Box<Expr>,
         pg_type: PgType,
     },
+    /// Excluded row column reference inside `ON CONFLICT DO UPDATE` (`EXCLUDED."col"`).
+    Excluded(String),
     /// Aggregate, scalar, or window function call with optional `FILTER`, `IGNORE NULLS`, `OVER`.
     Func {
         name: String,
@@ -252,17 +254,21 @@ impl LockMode {
     }
 }
 
-/// PostgreSQL `ON CONFLICT` action (including PG 19 `DO SELECT`!).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// PostgreSQL `ON CONFLICT` action (`DO NOTHING`, `DO UPDATE`, and PG 19 `DO SELECT`).
+#[derive(Debug, Clone, PartialEq)]
 pub enum OnConflictAction {
     DoNothing,
+    DoUpdate {
+        sets: Vec<(String, UpdateValue)>,
+        where_clause: Option<Expr>,
+    },
     /// PostgreSQL 19+: `DO SELECT [FOR UPDATE|...]` atomic get-or-create!
     DoSelect {
         lock: Option<LockMode>,
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OnConflict {
     pub target_columns: Vec<String>,
     pub action: OnConflictAction,
@@ -394,6 +400,7 @@ pub struct InsertManyStmt {
     /// Optional per-column mixed-default info: `Some((provided_per_row, default_sql_expr))`.
     /// When empty, every cell is explicitly provided.
     pub column_defaults: Vec<Option<(Vec<bool>, Option<String>)>>,
+    pub on_conflict: Option<OnConflict>,
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
 }

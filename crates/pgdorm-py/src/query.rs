@@ -104,15 +104,57 @@ fn parse_returning_items(items: Vec<(String, String)>) -> PyResult<Vec<Returning
         .collect()
 }
 
-fn parse_on_conflict(
-    oc: Option<(String, Vec<String>, Option<String>)>,
-) -> PyResult<Option<OnConflict>> {
-    let Some((action_str, target_columns, lock_str)) = oc else {
+fn parse_update_sets(
+    set_columns: Vec<String>,
+    set_values: &Bound<'_, PyList>,
+    set_types: &Bound<'_, PyList>,
+) -> PyResult<Vec<(String, UpdateValue)>> {
+    if set_columns.len() != set_values.len() || set_columns.len() != set_types.len() {
+        return Err(PyValueError::new_err("SET columns/values/types mismatch"));
+    }
+    let mut sets = Vec::with_capacity(set_columns.len());
+    for ((col, py_val), ty_obj) in set_columns
+        .into_iter()
+        .zip(set_values.iter())
+        .zip(set_types.iter())
+    {
+        if let Ok(s) = ty_obj.extract::<String>() {
+            if s == "__expr__" {
+                let expr: PyExpr = py_val.extract()?;
+                sets.push((col, UpdateValue::Expr(expr.inner)));
+                continue;
+            }
+        }
+        let ty = extract_pg_type(&ty_obj)?;
+        let v = py_to_value(&py_val, &ty)?;
+        sets.push((col, UpdateValue::Param(v, ty)));
+    }
+    Ok(sets)
+}
+
+fn parse_on_conflict(oc: Option<&Bound<'_, PyAny>>) -> PyResult<Option<OnConflict>> {
+    let Some(oc_obj) = oc else {
         return Ok(None);
     };
+    let (action_str, target_columns, payload): (String, Vec<String>, Bound<'_, PyAny>) =
+        oc_obj.extract()?;
     let action = match action_str.as_str() {
         "do_nothing" => OnConflictAction::DoNothing,
+        "do_update" => {
+            let (set_cols, set_vals, set_types, where_expr): (
+                Vec<String>,
+                Bound<'_, PyList>,
+                Bound<'_, PyList>,
+                Option<PyExpr>,
+            ) = payload.extract()?;
+            let sets = parse_update_sets(set_cols, &set_vals, &set_types)?;
+            OnConflictAction::DoUpdate {
+                sets,
+                where_clause: where_expr.map(|e| e.inner),
+            }
+        }
         "do_select" => {
+            let lock_str: Option<String> = payload.extract()?;
             let lock = match lock_str.as_deref() {
                 None => None,
                 Some("update") => Some(LockMode::ForUpdate),
@@ -340,7 +382,7 @@ impl PyCompiledQuery {
         values: &Bound<'_, PyList>,
         value_types: &Bound<'_, PyList>,
         returning: Vec<(String, String)>,
-        on_conflict: Option<(String, Vec<String>, Option<String>)>,
+        on_conflict: Option<&Bound<'_, PyAny>>,
         tag: Option<String>,
     ) -> PyResult<Self> {
         let typed_vals = parse_insert_values(values, value_types)?;
@@ -356,7 +398,7 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, columns, column_types, column_arrays, returning, tag=None, column_defaults=None))]
+    #[pyo3(signature = (schema, table, columns, column_types, column_arrays, returning, tag=None, column_defaults=None, on_conflict=None))]
     #[allow(clippy::too_many_arguments)]
     fn compile_insert_many(
         schema: Option<String>,
@@ -367,6 +409,7 @@ impl PyCompiledQuery {
         returning: Vec<(String, String)>,
         tag: Option<String>,
         column_defaults: Option<Vec<PyColDefault>>,
+        on_conflict: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         if columns.len() != column_types.len() || columns.len() != column_arrays.len() {
             return Err(PyValueError::new_err(
@@ -392,6 +435,7 @@ impl PyCompiledQuery {
             column_types: parsed_types,
             column_arrays: parsed_arrays,
             column_defaults: column_defaults.unwrap_or_default(),
+            on_conflict: parse_on_conflict(on_conflict)?,
             returning: parse_returning_items(returning)?,
             tag,
         })))
@@ -410,26 +454,7 @@ impl PyCompiledQuery {
         returning: Option<Vec<(String, String)>>,
         tag: Option<String>,
     ) -> PyResult<Self> {
-        if set_columns.len() != set_values.len() || set_columns.len() != set_types.len() {
-            return Err(PyValueError::new_err("SET columns/values/types mismatch"));
-        }
-        let mut sets = Vec::with_capacity(set_columns.len());
-        for ((col, py_val), ty_obj) in set_columns
-            .into_iter()
-            .zip(set_values.iter())
-            .zip(set_types.iter())
-        {
-            if let Ok(s) = ty_obj.extract::<String>() {
-                if s == "__expr__" {
-                    let expr: PyExpr = py_val.extract()?;
-                    sets.push((col, UpdateValue::Expr(expr.inner)));
-                    continue;
-                }
-            }
-            let ty = extract_pg_type(&ty_obj)?;
-            let v = py_to_value(&py_val, &ty)?;
-            sets.push((col, UpdateValue::Param(v, ty)));
-        }
+        let sets = parse_update_sets(set_columns, set_values, set_types)?;
         Ok(Self::from_compiled(compile_update(&UpdateStmt {
             schema,
             table,

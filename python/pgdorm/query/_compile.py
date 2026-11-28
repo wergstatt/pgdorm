@@ -29,6 +29,7 @@ from pgdorm.query._statements import (
     MergeNotMatchedInsert,
     OnConflictDoNothing,
     OnConflictDoSelect,
+    OnConflictDoUpdate,
     OnConflictSpec,
     Select,
     SelectedCols,
@@ -382,14 +383,38 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
     )
 
 
+def _encode_set_pairs(
+    tbl: type[Table], pairs: Sequence[tuple[str, Any]]
+) -> tuple[list[str], list[Any], list[Any]]:
+    set_cols = [k for k, _ in pairs]
+    set_vals: list[Any] = []
+    set_types: list[Any] = []
+    for k, v in pairs:
+        if isinstance(v, Expr):
+            set_vals.append(v._rust)
+            set_types.append("__expr__")
+        elif isinstance(v, Col):
+            set_vals.append(v._rust_col())
+            set_types.append("__expr__")
+        else:
+            set_vals.append(v)
+            set_types.append(tbl.__pg_columns__[k].rust_pg_type)
+    return set_cols, set_vals, set_types
+
+
 def _compile_on_conflict(
+    tbl: type[Table],
     spec: OnConflictSpec | None,
-) -> tuple[str, list[str], str | None] | None:
+) -> tuple[str, list[str], Any] | None:
     match spec:
         case None:
             return None
         case OnConflictDoNothing(target=cols):
             return ("do_nothing", list(cols), None)
+        case OnConflictDoUpdate(target=cols, sets=sets, where=where):
+            set_cols, set_vals, set_types = _encode_set_pairs(tbl, sets)
+            where_rust = where._rust if where is not None else None
+            return ("do_update", list(cols), (set_cols, set_vals, set_types, where_rust))
         case OnConflictDoSelect(target=cols, lock=lock):
             return ("do_select", list(cols), lock)
         case _:
@@ -450,7 +475,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
         vals.append(val)
         types.append(c.rust_pg_type)
     returning = [(r.kind, r.column) for r in stmt._returning]
-    on_conflict = _compile_on_conflict(stmt._on_conflict)
+    on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
         schema, tbl.__pg_table__, ins_cols, vals, types, returning, on_conflict, stmt._tag
     )
@@ -492,6 +517,7 @@ def _compile_insert_many(
         else:
             col_defaults.append(None)
     returning = [(r.kind, r.column) for r in stmt._returning]
+    on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert_many(
         schema,
         tbl.__pg_table__,
@@ -501,6 +527,7 @@ def _compile_insert_many(
         returning,
         stmt._tag,
         col_defaults if has_mixed_default else None,
+        on_conflict,
     )
 
 
@@ -530,18 +557,7 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
                 f"UPDATE {tbl.__name__} RETURNING cannot include parent columns {bad_ret!r}; "
                 "return subtype columns or re-select the subtype."
             )
-    set_vals: list[Any] = []
-    set_types: list[Any] = []
-    for k, v in stmt._sets:
-        if isinstance(v, Expr):
-            set_vals.append(v._rust)
-            set_types.append("__expr__")
-        elif isinstance(v, Col):
-            set_vals.append(v._rust_col())
-            set_types.append("__expr__")
-        else:
-            set_vals.append(v)
-            set_types.append(tbl.__pg_columns__[k].rust_pg_type)
+    set_cols, set_vals, set_types = _encode_set_pairs(tbl, stmt._sets)
     eff_filter = _and_filter(relation_filter(tbl), stmt._filter)
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_update(

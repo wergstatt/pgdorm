@@ -327,3 +327,78 @@ async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_co
     )
     assert id_rows[0].quickstart_event_id > 0
     assert id_rows[1].quickstart_event_id == 999
+
+
+async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
+    pg_db: TestDB,
+) -> None:
+    class CatalogItem(pg.Table, name="quickstart_catalog_item"):
+        quickstart_catalog_item_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[str] = pg.col(unique=True)
+        label: pg.Col[str] = pg.col()
+        qty: pg.Col[int] = pg.col()
+
+    await pg_db.create_all(CatalogItem)
+    created = await pg_db.one(
+        pg.insert(CatalogItem)
+        .values(CatalogItem(sku="SKU-1", label="Initial 1", qty=10))
+        .on_conflict_do_update(
+            CatalogItem.sku, label=pg.excluded(CatalogItem.label), qty=pg.excluded(CatalogItem.qty)
+        )
+        .returning(CatalogItem)
+    )
+    assert created.label == "Initial 1"
+
+    # Single-row upsert updates existing row in 1 RTT
+    async with pg_db.trace() as tr_one:
+        updated = await pg_db.one(
+            pg.insert(CatalogItem)
+            .values(CatalogItem(sku="SKU-1", label="Renamed 1", qty=25))
+            .on_conflict_do_update(
+                CatalogItem.sku, update_cols=(CatalogItem.label, CatalogItem.qty)
+            )
+            .returning(CatalogItem)
+        )
+    assert tr_one.rtts == 1
+    assert updated.quickstart_catalog_item_id == created.quickstart_catalog_item_id
+    assert updated.label == "Renamed 1" and updated.qty == 25
+
+    # Bulk UNNEST upsert preserves O(1) shape_hash across batch sizes + supports WHERE filter
+    q_bulk_1 = (
+        pg.insert_many(
+            CatalogItem,
+            [CatalogItem(sku="SKU-1", label="Blocked", qty=1)],
+        )
+        .on_conflict_do_update(
+            CatalogItem.sku,
+            update_cols=(CatalogItem.label, CatalogItem.qty),
+            where=CatalogItem.label != "Renamed 1",
+        )
+        .returning(CatalogItem)
+    )
+    q_bulk_2 = (
+        pg.insert_many(
+            CatalogItem,
+            [
+                CatalogItem(sku="SKU-1", label="Skip Me", qty=1),
+                CatalogItem(sku="SKU-2", label="Brand New", qty=7),
+            ],
+        )
+        .on_conflict_do_update(
+            CatalogItem.sku,
+            update_cols=(CatalogItem.label, CatalogItem.qty),
+            where=CatalogItem.label != "Renamed 1",
+        )
+        .returning(CatalogItem)
+    )
+    c1, c2 = pg.compile(q_bulk_1), pg.compile(q_bulk_2)
+    assert "FROM unnest(" in c1.sql and c1.cacheable
+    assert c1.shape_hash == c2.shape_hash
+
+    async with pg_db.trace() as tr_bulk:
+        upserted = await pg_db.all(q_bulk_2)
+    assert tr_bulk.rtts == 1
+    # SKU-1 matched conflict but WHERE blocked update; SKU-2 was inserted!
+    assert [r.sku for r in upserted] == ["SKU-2"]
+    row1 = await pg_db.one(pg.select(CatalogItem).where(CatalogItem.sku == "SKU-1"))
+    assert row1.label == "Renamed 1" and row1.qty == 25
