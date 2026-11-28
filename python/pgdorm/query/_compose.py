@@ -171,6 +171,12 @@ class LateralJsonb:
     _child_order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
+    _unfiltered_reason: str | None = None
+
+    def unfiltered(self, *, reason: str) -> LateralJsonb:
+        if not reason.strip():
+            raise ValueError("unfiltered requires a non-empty reason")
+        return replace(self, _unfiltered_reason=reason)
 
     def where(self, predicate: Expr) -> LateralJsonb:
         combined = predicate if self._filter is None else (self._filter & predicate)

@@ -370,6 +370,7 @@ class RustCompiledQuery:
         on_pairs: list[tuple[str, str]],
         clauses: list[tuple[bool, str, list[tuple[str, str]]]],
         returning: Sequence[tuple[str, str]],
+        target_filter: RustExpr | None = None,
         tag: str | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
@@ -411,6 +412,7 @@ class RustCompiledQuery:
         alias: str,
         child_order_by: list[tuple[str | None, str, bool, bool]] | None = None,
         parent_filter: RustExpr | None = None,
+        child_filter: RustExpr | None = None,
         order_by: list[tuple[str | None, str, bool, bool]] | None = None,
         limit: int | None = None,
         tag: str | None = None,

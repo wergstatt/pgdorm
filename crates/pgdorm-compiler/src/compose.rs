@@ -263,6 +263,7 @@ pub struct LateralJsonbStmt {
     pub alias: String,
     pub child_order_by: Vec<OrderBy>,
     pub parent_filter: Option<Expr>,
+    pub child_filter: Option<Expr>,
     pub order_by: Vec<OrderBy>,
     pub limit: Option<i64>,
     pub tag: Option<String>,
@@ -359,6 +360,11 @@ pub fn compile_lateral_jsonb(stmt: &LateralJsonbStmt) -> CompiledQuery {
     w.push_str(&quote_ident(&stmt.child_fk));
     w.push_str(" = \"_p\".");
     w.push_str(&quote_ident(&stmt.parent_key));
+    if let Some(cf) = &stmt.child_filter {
+        w.push_str(" AND (");
+        w.write_expr(cf, 0, true);
+        w.push_str(")");
+    }
     w.push_str("\n) AS \"_lat\" ON TRUE");
 
     if !stmt.order_by.is_empty() {

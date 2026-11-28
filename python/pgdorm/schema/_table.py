@@ -14,6 +14,7 @@ from typing import (
 
 from pgdorm._pgdorm import render_svg_erd
 from pgdorm.schema._columns import Col, col, discriminator, fk, generated, pk
+from pgdorm.schema._expr import Expr
 from pgdorm.schema._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.schema._pydantic import build_table_core_schema
 from pgdorm.schema._rules import (
@@ -118,6 +119,7 @@ class Table(metaclass=TableMeta):
     __pg_inheritance__: ClassVar[InheritanceInfo] = PLAIN_INHERITANCE
     __pg_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_variant_own_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
+    __pg_filters__: ClassVar[tuple[Callable[[Any], Expr], ...]] = ()
     __pg_variant_required_cols__: ClassVar[dict[Enum, tuple[str, ...]]] = {}
     __pg_cti_variants__: ClassVar[dict[Enum, type[Table]]] = {}
     __pg_columns__: ClassVar[dict[str, Col[Any]]] = {}
@@ -147,6 +149,7 @@ class Table(metaclass=TableMeta):
         enum: type[Enum] | None = None,
         code_fn: Callable[[Any], str] | None = None,
         codes: Mapping[Any, str] | None = None,
+        default_filter: Callable[[Any], Expr] | Sequence[Callable[[Any], Expr]] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init_subclass__(**kwargs)
@@ -162,6 +165,27 @@ class Table(metaclass=TableMeta):
         cls.__pg_variant_required_cols__ = {}
         cls.__pg_cti_variants__ = {}
         cls.__pg_resolved_checks__ = []
+
+        inherited_filters: list[Callable[[Any], Expr]] = list(
+            dict.fromkeys(
+                fn
+                for base in reversed(cls.__mro__[1:])
+                if issubclass(base, Table) and base is not Table
+                for fn in base.__pg_filters__
+            )
+        )
+        if default_filter is not None:
+            extras: tuple[Any, ...] = (
+                (default_filter,) if callable(default_filter) else tuple(default_filter)
+            )
+            for fn in extras:
+                if not callable(fn):
+                    raise SchemaLintError(
+                        f"{cls.__name__}: default_filter must be a callable returning pg.Expr"
+                    )
+                if fn not in inherited_filters:
+                    inherited_filters.append(fn)
+        cls.__pg_filters__ = tuple(inherited_filters)
 
         all_hints = get_type_hints(cls, include_extras=True)
         own_anns = _extract_class_annotations(dict(cls.__dict__))
@@ -343,6 +367,14 @@ class Table(metaclass=TableMeta):
             if code_col is None or not code_col.unique or code_col.pg_type != "text":
                 raise SchemaLintError(
                     f"TypeTable {cls.__name__!r} must keep a unique TEXT `code` column."
+                )
+
+        for fn in cls.__pg_filters__:
+            sample = fn(cls)
+            if not isinstance(sample, Expr):
+                raise SchemaLintError(
+                    f"{cls.__name__}: default_filter must return a pg.Expr, "
+                    f"got {type(sample).__name__}"
                 )
 
     @classmethod

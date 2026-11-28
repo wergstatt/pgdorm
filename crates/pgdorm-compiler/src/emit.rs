@@ -588,6 +588,11 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         w.push_str(" = s.");
         w.push_str(&quote_ident(scol));
     }
+    if let Some(tf) = &stmt.target_filter {
+        w.push_str(" AND (");
+        w.write_expr(tf, 0, true);
+        w.push_str(")");
+    }
 
     for clause in &stmt.clauses {
         if clause.matched {

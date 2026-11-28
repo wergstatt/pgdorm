@@ -202,7 +202,9 @@ def resolve_join(
         )
 
     chosen = candidates[0]
-    has_relation_filter = isinstance(target_base.__pg_inheritance__, StiVariantInfo)
+    has_relation_filter = isinstance(target_base.__pg_inheritance__, StiVariantInfo) or bool(
+        target_base.__pg_filters__
+    )
     if target_alias is None and not has_relation_filter and chosen.left_cols == chosen.target_cols:
         return JoinSpec(
             kind=kind,

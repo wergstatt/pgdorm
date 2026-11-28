@@ -67,7 +67,7 @@
   <rect class="tcard" x="40" y="214" width="221" height="362" rx="7"/>
   <path class="tcard-hdr" d="M 47 214 h 207 a 7 7 0 0 1 7 7 v 19 h -221 v -19 a 7 7 0 0 1 7 -7 z"/>
   <text class="tcard-title" x="50" y="228" dominant-baseline="central">pgdorm.schema/</text>
-  <text class="tcard-sub" x="251" y="228" text-anchor="end" dominant-baseline="central">8 files · 19 edges</text>
+  <text class="tcard-sub" x="251" y="228" text-anchor="end" dominant-baseline="central">8 files · 20 edges</text>
   <path class="edge-local" d="M 150 460 C 150 468, 150 468, 150 476" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 107 448 C 56 448, 56 528, 107 528" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 193 288 C 245 288, 245 448, 193 448" marker-end="url(#arr)"/>
@@ -83,10 +83,11 @@
   <path class="edge-local" d="M 198 420 C 198 428, 150 428, 150 436" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 241 408 C 253 408, 253 528, 193 528" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 107 328 C 48 328, 48 448, 107 448" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 193 328 C 253 328, 253 488, 193 488" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 150 340 C 150 348, 150 348, 150 356" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 107 328 C 48 328, 48 408, 59 408" marker-end="url(#arr)"/>
   <path class="edge-local" d="M 193 328 C 253 328, 253 408, 241 408" marker-end="url(#arr)"/>
-  <path class="edge-local" d="M 193 328 C 253 328, 253 528, 193 528" marker-end="url(#arr)"/>
+  <path class="edge-local" d="M 107 328 C 48 328, 48 528, 107 528" marker-end="url(#arr)"/>
   <rect class="mod-node" x="107" y="436" width="86" height="24" rx="5"/>
   <text class="mod-lbl" x="150" y="448" text-anchor="middle" dominant-baseline="central">_columns</text>
   <rect class="mod-node" x="107" y="276" width="86" height="24" rx="5"/>

@@ -48,6 +48,16 @@ class _TimeoutMixin:
         return cast(Self, replace(cast(Any, self), _timeout_ms=_parse_timeout_ms(duration)))
 
 
+class _FilterableMixin(_TimeoutMixin):
+    __slots__ = ()
+
+    def unfiltered(self, *, reason: str) -> Self:
+        """Bypass declarative table `default_filter`s (never bypasses STI discriminator scope)."""
+        if not reason.strip():
+            raise ValueError("unfiltered requires a non-empty reason")
+        return cast(Self, replace(cast(Any, self), _unfiltered_reason=reason))
+
+
 def quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
@@ -140,7 +150,7 @@ def _extract_cte_join_col(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Select[RetT](_TimeoutMixin):
+class Select[RetT](_FilterableMixin):
     _source: FromSource
     _projection: Projection = _ALL_TABLE_COLS
     _joins: tuple[JoinSpec, ...] = ()
@@ -153,6 +163,7 @@ class Select[RetT](_TimeoutMixin):
     _for_lock: RowLockSpec | None = None
     _tag: str | None = None
     _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
     _allow_seq_scan_reason: str | None = None
 
     def join(
@@ -516,7 +527,7 @@ class InsertSubtype[T: Table, RetT](_TimeoutMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Update[T: Table, RetT](_TimeoutMixin):
+class Update[T: Table, RetT](_FilterableMixin):
     _table: type[T]
     _sets: tuple[tuple[str, Any], ...] = ()
     _filter: Expr | None = None
@@ -524,6 +535,7 @@ class Update[T: Table, RetT](_TimeoutMixin):
     _hydrate_table: bool = False
     _tag: str | None = None
     _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
     _allow_full_table_reason: str | None = None
 
     def set(self, **values: Any) -> Update[T, RetT]:
@@ -577,13 +589,14 @@ class Update[T: Table, RetT](_TimeoutMixin):
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Delete[T: Table, RetT](_TimeoutMixin):
+class Delete[T: Table, RetT](_FilterableMixin):
     _table: type[T]
     _filter: Expr | None = None
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
     _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
     _allow_full_table_reason: str | None = None
 
     def allow_full_table(self, *, reason: str) -> Delete[T, RetT]:
@@ -667,7 +680,7 @@ def _validate_merge_target_cols(table: type[Table], cols: dict[str, Col[Any]], c
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Merge[TargetT: Table, SourceT: Table, RetT](_TimeoutMixin):
+class Merge[TargetT: Table, SourceT: Table, RetT](_FilterableMixin):
     _table: type[TargetT]
     _source: MergeSourceSpec | None = None
     _on: tuple[tuple[str, str], ...] = ()
@@ -676,6 +689,7 @@ class Merge[TargetT: Table, SourceT: Table, RetT](_TimeoutMixin):
     _hydrate_table: bool = False
     _tag: str | None = None
     _timeout_ms: int | None = None
+    _unfiltered_reason: str | None = None
 
     @overload
     def using[S: Table](self, source: type[S]) -> Merge[TargetT, S, RetT]: ...

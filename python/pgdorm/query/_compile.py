@@ -257,15 +257,25 @@ def compile_stage_batch[T: Table](
     return batch
 
 
-def relation_filter(tbl: type[Table], *, qualifier: str | None = None) -> Expr | None:
-    """Return the implicit default predicate for `tbl` (e.g. STI discriminator scope)."""
+def relation_filter(
+    tbl: type[Table],
+    *,
+    qualifier: str | None = None,
+    include_user_filters: bool = True,
+) -> Expr | None:
+    """Return implicit default predicates for `tbl` (STI discriminator + `default_filter`s)."""
+    combined: Expr | None = None
     if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
         sti_info = tbl.__pg_inheritance__
         col = tbl.__pg_columns__[sti_info.discriminator_col]
         if qualifier is not None:
             col = col._with_alias(qualifier)
-        return col == sti_info.variant
-    return None
+        combined = col == sti_info.variant
+    if include_user_filters and tbl.__pg_filters__:
+        target: Any = tbl.alias(qualifier) if qualifier is not None else tbl
+        for fn in tbl.__pg_filters__:
+            combined = _and_filter(combined, fn(target))
+    return combined
 
 
 def _and_filter(base: Expr | None, extra: Expr | None) -> Expr | None:
@@ -277,7 +287,7 @@ def _and_filter(base: Expr | None, extra: Expr | None) -> Expr | None:
 
 
 def _compile_join_spec(
-    j: JoinSpec, *, search_path: str | None
+    j: JoinSpec, *, search_path: str | None, include_user_filters: bool = True
 ) -> tuple[
     str,
     str | None,
@@ -291,7 +301,9 @@ def _compile_join_spec(
         case TableSource(table=j_tbl, alias=j_alias):
             j_schema = _resolve_schema(j_tbl, search_path)
             j_name = j_tbl.__pg_table__
-            rel_f = relation_filter(j_tbl, qualifier=j_alias)
+            rel_f = relation_filter(
+                j_tbl, qualifier=j_alias, include_user_filters=include_user_filters
+            )
             extra_filter = rel_f._rust if rel_f is not None else None
         case CteSource(name=cte_name):
             j_schema = None
@@ -318,12 +330,16 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
             if j.lint_warning is not None:
                 raise JoinLintError(j.lint_warning)
 
+    use_user_filters = stmt._unfiltered_reason is None
     eff_filter = stmt._filter
     match stmt._source:
         case TableSource(table=tbl, alias=table_alias):
             schema = _resolve_schema(tbl, search_path)
             table_name = tbl.__pg_table__
-            eff_filter = _and_filter(relation_filter(tbl, qualifier=table_alias), eff_filter)
+            eff_filter = _and_filter(
+                relation_filter(tbl, qualifier=table_alias, include_user_filters=use_user_filters),
+                eff_filter,
+            )
         case CteSource(name=cte_name):
             tbl = None
             schema = None
@@ -358,7 +374,10 @@ def _compile_select(stmt: Select[Any], *, search_path: str | None) -> RustCompil
             assert_never(stmt._projection)
 
     joins_spec = (
-        [_compile_join_spec(j, search_path=search_path) for j in stmt._joins]
+        [
+            _compile_join_spec(j, search_path=search_path, include_user_filters=use_user_filters)
+            for j in stmt._joins
+        ]
         if stmt._joins
         else None
     )
@@ -596,7 +615,9 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
                 "return subtype columns or re-select the subtype."
             )
     set_cols, set_vals, set_types = _encode_set_pairs(tbl, stmt._sets)
-    eff_filter = _and_filter(relation_filter(tbl), stmt._filter)
+    eff_filter = _and_filter(
+        relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
+    )
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_update(
         _resolve_schema(tbl, search_path),
@@ -618,7 +639,9 @@ def _compile_delete(stmt: Delete[Any, Any], *, search_path: str | None) -> RustC
             "predicate. Add .where(...) or call .allow_full_table(reason=...) if a "
             "full-table delete is intended."
         )
-    eff_filter = _and_filter(relation_filter(tbl), stmt._filter)
+    eff_filter = _and_filter(
+        relation_filter(tbl, include_user_filters=(stmt._unfiltered_reason is None)), stmt._filter
+    )
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_delete(
         _resolve_schema(tbl, search_path),
@@ -661,6 +684,9 @@ def _compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Ru
             source_spec = ("table", (src_schema, src_tbl.__pg_table__, src_is_temp))
     clauses = [_compile_merge_clause(c) for c in stmt._clauses]
     returning = [(r.kind, r.column) for r in stmt._returning]
+    target_rel_f = relation_filter(
+        tbl, qualifier="t", include_user_filters=(stmt._unfiltered_reason is None)
+    )
     return RustCompiledQuery.compile_merge(
         _resolve_schema(tbl, search_path),
         tbl.__pg_table__,
@@ -668,7 +694,8 @@ def _compile_merge(stmt: Merge[Any, Any, Any], *, search_path: str | None) -> Ru
         list(stmt._on),
         clauses,
         returning,
-        stmt._tag,
+        target_filter=target_rel_f._rust if target_rel_f is not None else None,
+        tag=stmt._tag,
     )
 
 
@@ -742,6 +769,14 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
         if stmt._order_by
         else None
     )
+    use_user_filters = stmt._unfiltered_reason is None
+    eff_parent_filter = _and_filter(
+        relation_filter(stmt._parent, include_user_filters=use_user_filters),
+        stmt._filter,
+    )
+    eff_child_filter = relation_filter(
+        stmt._child, qualifier="_c", include_user_filters=use_user_filters
+    )
     return RustCompiledQuery.compile_lateral_jsonb(
         p_schema,
         stmt._parent.__pg_table__,
@@ -753,7 +788,8 @@ def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> Ru
         list(stmt._json_fields),
         stmt._alias,
         child_order_by=child_order,
-        parent_filter=stmt._filter._rust if stmt._filter is not None else None,
+        parent_filter=eff_parent_filter._rust if eff_parent_filter is not None else None,
+        child_filter=eff_child_filter._rust if eff_child_filter is not None else None,
         order_by=order_by,
         limit=stmt._limit,
         tag=stmt._tag,
