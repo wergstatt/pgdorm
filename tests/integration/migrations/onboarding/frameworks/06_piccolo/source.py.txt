@@ -1,0 +1,28 @@
+from piccolo.columns import Boolean, ForeignKey, Numeric, Timestamp, Varchar
+from piccolo.table import Table
+
+
+class OrderStatus(Table, tablename="order_status"):
+    code = Varchar(length=32, unique=True)
+
+
+class Account(Table, tablename="account"):
+    email = Varchar(length=120, unique=True)
+    is_active = Boolean(default=True)
+    created_at = Timestamp()
+
+
+class Tag(Table, tablename="tag"):
+    name = Varchar(length=64, unique=True)
+
+
+class Order(Table, tablename="order"):
+    account_id = ForeignKey(references=Account)
+    status_id = ForeignKey(references=OrderStatus)
+    total_eur = Numeric(digits=(10, 2), default=0)
+    placed_at = Timestamp()
+
+
+class OrderTag(Table, tablename="order_tag"):
+    order_id = ForeignKey(references=Order)
+    tag_id = ForeignKey(references=Tag)

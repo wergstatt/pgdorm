@@ -187,6 +187,9 @@ def _parse_scaffold(text: str) -> _ParsedScaffold:
 
 
 def _class_tablename(node: ast.ClassDef) -> str | None:
+    for kw in node.keywords:
+        if kw.arg == "tablename" and (s := _const_str(kw.value)) is not None:
+            return s
     app_label: str | None = None
     for stmt in node.body:
         if isinstance(stmt, ast.Assign):
@@ -197,7 +200,12 @@ def _class_tablename(node: ast.ClassDef) -> str | None:
             for mstmt in stmt.body:
                 if isinstance(mstmt, ast.Assign):
                     for mtgt in mstmt.targets:
-                        if isinstance(mtgt, ast.Name) and mtgt.id == "app_label":
+                        if not isinstance(mtgt, ast.Name):
+                            continue
+                        if mtgt.id in {"table", "table_name"}:
+                            if (s := _const_str(mstmt.value)) is not None:
+                                return s
+                        elif mtgt.id == "app_label":
                             app_label = _const_str(mstmt.value)
     if app_label is not None:
         return f"{app_label}_{node.name.lower()}"
@@ -232,6 +240,8 @@ def _parse_py_source(text: str) -> _ParsedPySource:
                 and (tbl := _const_str(node.value.args[0])) is not None
             ):
                 tables[tbl] = _node_src(lines, node)
+            else:
+                setup_blocks.append("\n" + _node_src(lines, node))
 
     return _ParsedPySource(
         imports_src="\n".join(setup_blocks).strip(),

@@ -1,6 +1,6 @@
 # Assimilation — Switching Stacks & Onboarding Existing Databases
 
-Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, or **Django ORM**? Switching stacks usually fails in one of two places: translating your mental model for queries, or migrating an existing production schema without breaking live views, sequences, or indexes.
+Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, **Django**, **Tortoise**, **Piccolo**, or **Peewee**? Switching stacks usually fails in one of two places: translating your mental model for queries, or migrating an existing production schema without breaking live views, sequences, or indexes.
 
 - **Translating your mental model first?** Start with the 5-minute [Coming From Another ORM?](../guide/coming-from-other-orms.md) vocabulary map (`Session` → `Pool`, `selectinload` → `split_load`, `in_` → `in_any`, Alembic → `pgdorm.migrate`).
 - **Migrating a live PostgreSQL database?** Instead of diluting `pgdorm`'s schema hygiene with permanent legacy overrides, `pgdorm.migrate` takes a deliberate **full-assimilation** route: it audits your live catalog, scaffolds compliant Python models plus an exact `AdoptionMap`, compiles lock-friendly 4-phase DDL, coordinates unmanaged views/triggers/routines atomically, and hands you a clean, drift-free `pgdorm` application.
@@ -12,7 +12,7 @@ Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, or **Django ORM**? Switc
 
 ## Pathway A — Start From Your Framework
 
-All four walkthroughs below assimilate the **same Billing & Orders domain** (`order_statuses`, `accounts`, `orders`, `tags`, and a many-to-many join table) expressed in each framework's authentic idioms — opening with a **table-aligned side-by-side Before ↔ After comparison**. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
+All seven walkthroughs below assimilate the **same Billing & Orders domain** (`order_statuses`, `accounts`, `orders`, `tags`, and a many-to-many join table) expressed in each framework's authentic idioms — matching all six peer ORMs from our [Benchmarks](../benchmarks/index.md) plus Pure SQL, each opening with a **table-aligned side-by-side Before ↔ After comparison**. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
 
 <!-- dorm:assimilation-mosaic frameworks -->
 <div class="dorm-mosaic dorm-mosaic--four" markdown="1">
@@ -63,6 +63,42 @@ All four walkthroughs below assimilate the **same Billing & Orders domain** (`or
 <p class="dorm-tile__blurb" markdown="span">billing_* app-prefixed tables, django_migrations + django_content_type (_type!) isolated safely, existing FK indexes kept, and M2M table normalized.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open Django walkthrough →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Framework 05 · Async + Aerich</div>
+
+### [Tortoise ORM](frameworks/tortoise.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">20 audit findings</span><span class="dorm-pill dorm-pill--ok">12 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Keyless M2M fixed</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">INT4 SERIAL PKs, aerich ledger ignored untouched, unindexed FKs indexed online, and keyless M2M table (orders_tags) promoted with a surrogate IDENTITY PK.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open Tortoise walkthrough →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Framework 06 · Singular Tables</div>
+
+### [Piccolo ORM](frameworks/piccolo.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">18 audit findings</span><span class="dorm-pill dorm-pill--ok">7 TX + 4 online steps</span><span class="dorm-pill dorm-pill--ok">Zero entity renames</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">Already-singular tables with zero entity renames, naive TIMESTAMP mapped cleanly to pg.Timestamp, migration ledger ignored, and missing FK indexes added online.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open Piccolo walkthrough →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Framework 07 · Sync + Auto-Indexed FKs</div>
+
+### [Peewee](frameworks/peewee.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">14 audit findings</span><span class="dorm-pill dorm-pill--ok">9 TX + 3 online steps</span><span class="dorm-pill dorm-pill--ok">FK indexes kept</span></div>
+
+<p class="dorm-tile__blurb" markdown="span">Existing FK indexes preserved untouched, migratehistory ignored, naive DateTimeField mapped to pg.Timestamp, and CompositeKey M2M promoted online.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open Peewee walkthrough →</div>
 </article>
 
 </div>

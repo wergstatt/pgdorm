@@ -156,6 +156,9 @@ nav:
           - "SQLAlchemy 2": assimilation/frameworks/sqlalchemy.md
           - "SQLModel": assimilation/frameworks/sqlmodel.md
           - "Django ORM": assimilation/frameworks/django.md
+          - "Tortoise ORM": assimilation/frameworks/tortoise.md
+          - "Piccolo ORM": assimilation/frameworks/piccolo.md
+          - "Peewee": assimilation/frameworks/peewee.md
       - "Hard Patterns (Pure SQL)":
           - "Serials, Plurals & PKs": assimilation/patterns/serial-to-identity.md
           - "TypeTables & _type Clashes": assimilation/patterns/type-tables.md

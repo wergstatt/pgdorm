@@ -78,6 +78,45 @@ FRAMEWORK_TILES: tuple[AssimilationTile, ...] = (
         tone="primary",
         extra_pill="django_content_type safe",
     ),
+    AssimilationTile(
+        case_rel="frameworks/05_tortoise",
+        doc_path="assimilation/frameworks/tortoise.md",
+        kicker="Framework 05 · Async + Aerich",
+        title="Tortoise ORM",
+        blurb=(
+            "INT4 SERIAL PKs, aerich ledger ignored untouched, unindexed FKs indexed online, "
+            "and keyless M2M table (orders_tags) promoted with a surrogate IDENTITY PK."
+        ),
+        cta="Open Tortoise walkthrough →",
+        tone="primary",
+        extra_pill="Keyless M2M fixed",
+    ),
+    AssimilationTile(
+        case_rel="frameworks/06_piccolo",
+        doc_path="assimilation/frameworks/piccolo.md",
+        kicker="Framework 06 · Singular Tables",
+        title="Piccolo ORM",
+        blurb=(
+            "Already-singular tables with zero entity renames, naive TIMESTAMP mapped cleanly "
+            "to pg.Timestamp, migration ledger ignored, and missing FK indexes added online."
+        ),
+        cta="Open Piccolo walkthrough →",
+        tone="primary",
+        extra_pill="Zero entity renames",
+    ),
+    AssimilationTile(
+        case_rel="frameworks/07_peewee",
+        doc_path="assimilation/frameworks/peewee.md",
+        kicker="Framework 07 · Sync + Auto-Indexed FKs",
+        title="Peewee",
+        blurb=(
+            "Existing FK indexes preserved untouched, migratehistory ignored, naive DateTimeField "
+            "mapped to pg.Timestamp, and CompositeKey M2M promoted online."
+        ),
+        cta="Open Peewee walkthrough →",
+        tone="primary",
+        extra_pill="FK indexes kept",
+    ),
 )
 
 PATTERN_TILES: tuple[AssimilationTile, ...] = (
