@@ -13,11 +13,9 @@ from pgdorm.migrate._cli import main as cli_main
 from pgdorm.migrate._cli import run_cli
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import detect_drift, detect_potential_renames, diff_snapshots
-from pgdorm.migrate._introspect import (
-    canonicalize_snapshot_with_pg,
-    introspect_schema,
-    snapshot_from_tables,
-)
+from pgdorm.migrate._introspect_canon import canonicalize_snapshot_with_pg
+from pgdorm.migrate._introspect_catalog import introspect_schema
+from pgdorm.migrate._introspect_tables import snapshot_from_tables
 from pgdorm.migrate._ledger import (
     cli_audit_log,
     ensure_pgdorm_schema,

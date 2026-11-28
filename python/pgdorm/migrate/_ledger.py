@@ -8,7 +8,8 @@ from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import PgClass, PgNamespace
 from pgdorm.migrate._ddl import compile_plan
 from pgdorm.migrate._diff import diff_snapshots
-from pgdorm.migrate._introspect import introspect_schema, snapshot_from_tables
+from pgdorm.migrate._introspect_catalog import introspect_schema
+from pgdorm.migrate._introspect_tables import snapshot_from_tables
 from pgdorm.migrate._models import (
     PGDORM_SCHEMA,
     CliCommandEnum,
