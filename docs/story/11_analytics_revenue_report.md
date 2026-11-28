@@ -324,7 +324,7 @@ ORDER BY "city" ASC;
 > Change `.qualify(rn == 1)` in `run_revenue_reports` to `.qualify(rn <= 2)` and watch how the running total column (`running`) accumulates across both charges in each city.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/sql/analytics/test_analytics.py`](../../tests/sql/analytics/test_analytics.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/analytics/test_rollup_and_grouping.py`](../../tests/integration/analytics/test_rollup_and_grouping.py) · [`tests/integration/analytics/test_windows_and_qualify.py`](../../tests/integration/analytics/test_windows_and_qualify.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

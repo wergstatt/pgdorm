@@ -246,7 +246,7 @@ WHERE "guest_id" = $1;
 > Run the script linked at the top of this page. Then change Jumbo's `country="BW"` to `country="BWA"` and run it again. Which error do you get, and which layer raised it? (Hint: look up `Country` in `examples/schema.py`.)
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/quickstart/test_quickstart.py`](../../tests/quickstart/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

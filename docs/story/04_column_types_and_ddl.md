@@ -330,7 +330,7 @@ ORDER BY "number" ASC;
 > Add `pillow="cloud"` to Manny's `StayPreferences` and a new boolean field `snores: bool = False` to the dataclass in `examples/schema.py`. Does the stored JSON change for guests created before the field existed?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/codecs/test_codecs.py`](../../tests/codecs/test_codecs.py) · [`tests/features/pg18/test_pg18.py`](../../tests/features/pg18/test_pg18.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/codecs/test_codecs.py`](../../tests/integration/codecs/test_codecs.py) · [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

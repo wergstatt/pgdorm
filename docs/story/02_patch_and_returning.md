@@ -270,7 +270,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 > In `reject_bad_writes`, swap `pg.delete(Room)` for `pg.update(Room).set(out_of_service=True)`. Does pgdorm treat a full-table `UPDATE` like a full-table `DELETE`?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/quickstart/test_quickstart.py`](../../tests/quickstart/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/crud/test_quickstart.py`](../../tests/integration/crud/test_quickstart.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

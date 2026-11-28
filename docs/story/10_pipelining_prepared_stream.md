@@ -340,7 +340,7 @@ BEGIN READ ONLY;
 > In `book_and_bill_in_one_rtt`, try removing `commit=True` from `tx.pipeline()`. How many RTTs does `tr.rtts` report now, and which statement moved into the extra round trip?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/pipelining/test_pipelining.py`](../../tests/pipelining/test_pipelining.py) · [`tests/readonly/test_readonly.py`](../../tests/readonly/test_readonly.py) · [`tests/wire/test_wire.py`](../../tests/wire/test_wire.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/pipelining/test_pipelining.py`](../../tests/integration/runtime/pipelining/test_pipelining.py) · [`tests/integration/crud/test_readonly.py`](../../tests/integration/crud/test_readonly.py) · [`tests/integration/runtime/wire/test_wire.py`](../../tests/integration/runtime/wire/test_wire.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

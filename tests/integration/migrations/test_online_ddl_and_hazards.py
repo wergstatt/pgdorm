@@ -1,0 +1,293 @@
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Any
+from uuid import UUID
+
+import pytest
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+from pgdorm.testing import (
+    TestDB,
+    normalize_sql_for_docs,
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+async def test_pg18_online_not_null_and_separate_tx_boundary(
+    pg_db: TestDB, pg_snapshot: Any
+) -> None:
+    class V1:
+        class Profile(pg.Table):
+            profile_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bio: pg.Col[str | None] = pg.col(default=None)
+
+    class V2:
+        class Profile(pg.Table):
+            profile_id: pg.Col[int] = pg.pk(default=pg.identity())
+            bio: pg.Col[str]
+
+    ProfileV1 = V1.Profile
+    ProfileV2 = V2.Profile
+
+    await pgm.sync_schema(pg_db, (ProfileV1,), version="0001")
+    await pg_db.execute(pg.insert(ProfileV1).values(ProfileV1(bio="hello")))
+
+    plan = await pgm.plan_migration(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
+    assert len(plan.steps) == 2
+    assert "ADD CONSTRAINT" in (plan.steps[0].sql or "")
+    assert "NOT NULL" in (plan.steps[0].sql or "")
+    assert "NOT VALID" in (plan.steps[0].sql or "")
+    assert plan.steps[0].lock_mode is pgm.LockMode.ACCESS_EXCLUSIVE
+    assert "VALIDATE CONSTRAINT" in (plan.steps[1].sql or "")
+    assert plan.steps[1].separate_tx is True
+    assert plan.steps[1].lock_mode is pgm.LockMode.SHARE_UPDATE_EXCLUSIVE
+    assert [normalize_sql_for_docs(s.sql or "") for s in plan.steps] == pg_snapshot(
+        name="pg18_online_not_null"
+    )
+
+    await pgm.sync_schema(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
+
+    # Verify PG 18 catalog via our read-only `PgConstraint` ORM model!
+    ns = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
+    nn = await pg_db.one(
+        pg.select(pgm.PgConstraint)
+        .join(pgm.PgClass)
+        .where(
+            (pgm.PgClass.relnamespace == ns.oid)
+            & (pgm.PgClass.relname == "profile")
+            & (pgm.PgConstraint.contype == "n")
+            & (pgm.PgConstraint.conname == "profile_bio_not_null")
+        )
+    )
+    assert nn.convalidated is True
+    assert (await pgm.plan_migration(pg_db, (ProfileV2,))).ops == ()
+
+
+# ---------------------------------------------------------------------------
+# Scenarios 5 & 6: Invalid CONCURRENTLY index & unvalidated constraint recovery
+# ---------------------------------------------------------------------------
+
+
+async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
+    pg_db: TestDB,
+) -> None:
+    class V1:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[pg.Int4] = pg.col(default=0)
+            legacy: pg.Col[str | None] = pg.col(default=None)
+
+    ItemV1 = V1.Item
+    await pgm.sync_schema(pg_db, (ItemV1,), version="0001")
+
+    class VVol:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[Annotated[str, pg.MaxLen(length=16)]]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[pg.Int4] = pg.col(default=0)
+            legacy: pg.Col[str | None] = pg.col(default=None)
+            tok: pg.Col[UUID] = pg.col(default=pg.uuidv7())
+            stored_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
+                pg.generated("price * qty", mode="stored")
+            )
+            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
+                pg.generated("price * qty", mode="virtual")
+            )
+
+    ItemVolatile = VVol.Item
+    p_vol = await pgm.plan_migration(pg_db, (ItemVolatile,))
+    hazard_codes = {h.code for h in p_vol.hazards}
+    assert "volatile_column_default_rewrite" in hazard_codes
+    assert "stored_generated_column_rewrite" in hazard_codes
+    with pytest.raises(pgm.UnsafeMigrationError):
+        await pgm.sync_schema(pg_db, (ItemVolatile,))
+
+    class VWide:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[str]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[pg.Int4] = pg.col(default=0)
+            legacy: pg.Col[str | None] = pg.col(default=None)
+            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
+                pg.generated("price * qty", mode="virtual")
+            )
+
+    ItemWidened = VWide.Item
+    p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), version="0002", name="safe_widen")
+    assert not p_wide.has_destructive
+    assert not p_wide.has_breaking
+    await pgm.sync_schema(pg_db, (ItemWidened,), version="0002", name="safe_widen")
+    assert (await pgm.plan_migration(pg_db, (ItemWidened,))).ops == ()
+
+    class VDest:
+        class Item(pg.Table):
+            item_id: pg.Col[int] = pg.pk(default=pg.identity())
+            code: pg.Col[str]
+            price: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]]
+            qty: pg.Col[pg.Int4]
+            rank: pg.Col[int] = pg.col(default=0)
+            virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
+                pg.generated("price * qty", mode="virtual")
+            )
+
+    ItemDestructive = VDest.Item
+
+    with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
+        await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003")
+    codes = {h.code for h in exc_info.value.hazards}
+    assert "drop_column" in codes
+    assert "alter_column_type_rewrite" in codes
+
+    await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003", allow_destructive=True)
+    assert (await pgm.plan_migration(pg_db, (ItemDestructive,))).ops == ()
+
+    with pytest.raises(pgm.UnsafeMigrationError):
+        await pgm.sync_schema(pg_db, (), version="0004")
+    await pgm.sync_schema(pg_db, (), version="0004", allow_destructive=True)
+    assert (await pgm.introspect_schema(pg_db, pg_db.schema)).tables == {}
+
+
+# ---------------------------------------------------------------------------
+# Scenarios 10, 11, 12 & 13: Circular FKs, self-FKs, quoted/>63B idents, chained ops, partitions
+# ---------------------------------------------------------------------------
+
+
+async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: TestDB) -> None:
+    class _ReservedScope:
+        class Order(pg.Table):
+            order_id: pg.Col[int] = pg.pk(default=pg.identity())
+            from_src: pg.Col[str] = pg.col(default="web")
+            CamelCase: pg.Col[str | None] = pg.col(default=None)
+
+    ReservedOrder = _ReservedScope.Order
+
+    class Employee(pg.Table):
+        employee_id: pg.Col[int] = pg.pk(default=pg.identity())
+        manager_id: pg.Col[int | None] = pg.col(default=None)
+
+    class VeryLongEnterpriseOrderFulfillmentAuditRecord(pg.Table):
+        very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk(
+            default=pg.identity()
+        )
+        order_id: pg.Col[int] = pg.fk(ReservedOrder.order_id, on_delete="cascade")
+
+    VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
+
+    class MetricEvent(
+        pg.Table,
+        partition_by=pg.PartitionBy(strategy="range", columns=("occurred_on",)),
+    ):
+        metric_event_id: pg.Col[int] = pg.pk(default=pg.identity())
+        occurred_on: pg.Col[datetime] = pg.pk()
+        value: pg.Col[int]
+
+    all_tbls = (ReservedOrder, Employee, VeryLongChildTable, MetricEvent)
+    desired = pgm.snapshot_from_tables(*all_tbls, schema=pg_db.schema)
+    for tsnap in desired.tables.values():
+        for idx in tsnap.indexes:
+            assert len(idx.name.encode("utf-8")) <= 63
+    await pgm.sync_schema(pg_db, all_tbls, version="0001", name="edge_cases")
+    assert (await pgm.plan_migration(pg_db, all_tbls)).ops == ()
+
+    team_snap = pgm.TableSnapshot(
+        name="team",
+        columns=(
+            pgm.ColumnSnapshot(name="team_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="lead_member_id", pg_type="bigint", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="team_lead_member_id_fkey",
+                columns=("lead_member_id",),
+                ref_schema=pg_db.schema,
+                ref_table="member",
+                ref_columns=("member_id",),
+            ),
+        ),
+    )
+    member_snap = pgm.TableSnapshot(
+        name="member",
+        columns=(
+            pgm.ColumnSnapshot(name="member_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="team_id", pg_type="bigint", nullable=True),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="member_team_id_fkey",
+                columns=("team_id",),
+                ref_schema=pg_db.schema,
+                ref_table="team",
+                ref_columns=("team_id",),
+            ),
+        ),
+    )
+    emp_self_fk = pgm.FkSnapshot(
+        name="employee_manager_id_fkey",
+        columns=("manager_id",),
+        ref_schema=pg_db.schema,
+        ref_table="employee",
+        ref_columns=("employee_id",),
+    )
+    cyc_ops = pgm.diff_snapshots(
+        pgm.SchemaSnapshot(schema=pg_db.schema, tables={}),
+        pgm.SchemaSnapshot(schema=pg_db.schema, tables={"team": team_snap, "member": member_snap}),
+    )
+
+    m0002 = pgm.Migration(
+        version="0002",
+        name="circular_and_part_idx",
+        ops=(
+            *cyc_ops,
+            pgm.AddForeignKey(table="employee", fk=emp_self_fk),
+            pgm.create_index(MetricEvent, MetricEvent.value),
+        ),
+    )
+    applied = await pgm.upgrade_schema(pg_db, [m0002])
+    assert len(applied) == 1
+    steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
+    part_idx_steps = [s for s in steps if s.op_kind == "create_index"]
+    assert len(part_idx_steps) == 1
+    assert part_idx_steps[0].transactional is True
+    assert "CONCURRENTLY" not in (part_idx_steps[0].sql_text or "")
+
+
+async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> None:
+    new_snap = pgm.TableSnapshot(
+        name="widget",
+        columns=(
+            pgm.ColumnSnapshot(name="widget_id", pg_type="bigint", primary_key=True, identity=True),
+            pgm.ColumnSnapshot(name="old_title", pg_type="text"),
+        ),
+    )
+    m0001 = pgm.Migration(
+        version="0001",
+        name="chained",
+        ops=(
+            pgm.CreateTable(table=new_snap),
+            pgm.create_index("widget", "old_title", name="idx_widget_title"),
+            pgm.rename_table(old="widget", new="gadget"),
+            pgm.rename_column("gadget", old="old_title", new="title"),
+            pgm.create_index("gadget", "title", name="idx_gadget_title"),
+        ),
+    )
+    applied = await pgm.upgrade_schema(pg_db, [m0001], allow_breaking=True)
+    steps = await pgm.migration_steps(pg_db, migration_id=applied[0].migration_id)
+    assert all("CONCURRENTLY" not in (s.sql_text or "") for s in steps)
+    snap = await pgm.introspect_schema(pg_db, pg_db.schema)
+    assert "gadget" in snap.tables
+    assert "title" in snap.tables["gadget"].column_map()
+
+
+# ---------------------------------------------------------------------------
+# Scenarios 14, 15, 16 & 17: Drift, lock_timeout 55P03 + retry, lease lock, partial failure
+# ---------------------------------------------------------------------------

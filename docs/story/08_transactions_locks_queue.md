@@ -428,7 +428,7 @@ COMMIT;
 > Remove `skip_locked=True` from `claim_next_task` (leaving `.for_update()`) and think through what happens when `tx_a` and `tx_b` run inside the same coroutine: why would `tx_b` deadlock waiting for `tx_a`?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/sql/listen/test_listen.py`](../../tests/sql/listen/test_listen.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/runtime/listen/test_listen.py`](../../tests/integration/runtime/listen/test_listen.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

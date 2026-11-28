@@ -319,7 +319,7 @@ VALUES ($1, $2, $3, $4);
 > Change `july_13_to_16` in `guard_room_assignments` to `pg.Range(lower=date(2026, 7, 13), upper=date(2026, 7, 16), lower_inc=True)` and `july_10_to_13` to `upper_inc=True` (closed `[Jul 10, Jul 13]`). Run the script — why does Pip's back-to-back check-in now get rejected?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/features/pg18/test_pg18.py`](../../tests/features/pg18/test_pg18.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/features/pg18/test_pg18.py`](../../tests/integration/features/pg18/test_pg18.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

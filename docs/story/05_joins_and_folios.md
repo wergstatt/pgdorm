@@ -382,7 +382,7 @@ ORDER BY "charge"."charge_id" ASC;
 > In `demonstrate_joins_and_split_load`, remove `via=BookingGuest.guest_id` from `using_q` and run the script. Notice how `pgdorm` stops you with `JoinLintError` before a single byte touches PostgreSQL.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/relations/links/test_links.py`](../../tests/relations/links/test_links.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/relations/links/test_links.py`](../../tests/integration/relations/links/test_links.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

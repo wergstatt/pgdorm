@@ -359,7 +359,7 @@ ORDER BY "name" ASC;
 > Change `search=("depth", ("region_id",), "order_col")` to `search=("breadth", ("region_id",), "order_col")` in `traverse_regions_and_set_ops`. How does the traversal order of `PT-LIS` and `ES` change?
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/sql/graph/test_graph.py`](../../tests/sql/graph/test_graph.py) (live PostgreSQL 18 test suites & snapshots)
+**Go deeper:** [`tests/integration/graph/test_recursive_cte.py`](../../tests/integration/graph/test_recursive_cte.py) · [`tests/integration/graph/test_set_ops.py`](../../tests/integration/graph/test_set_ops.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

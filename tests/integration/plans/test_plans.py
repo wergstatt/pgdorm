@@ -1,0 +1,131 @@
+"""Dedicated PostgreSQL 18 query planner `.ambr` snapshot suite for Elephant Dormitory queries.
+
+Behavioral integration tests stay clean of `EXPLAIN` noise; structural planner guarantees
+(index usage, partial index selection, partition pruning, temporal exclusion indexes, and
+STI/CTI plans) are snapshot-pinned here under `disable_seqscan=True`.
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.testing import TestDB
+from tests.test_support.dorm import (
+    CardPayment,
+    CleaningTask,
+    DoorEvent,
+    Dormitory,
+    Guest,
+    Region,
+    Room,
+    RoomAssignment,
+    RoomCategory,
+    RoomCategoryType,
+)
+from tests.test_support.factories import DormSeededEnv
+
+
+@pytest.mark.pg("==18")
+async def test_keyset_pagination_uses_guest_directory_index(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    q = (
+        pg.select(Guest)
+        .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 1))
+        .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
+        .limit(10)
+    )
+    plan = await dorm_seeded.pool.explain(q, disable_seqscan=True)
+    plan.assert_no_seq_scan()
+    plan.assert_uses_index("idx_guest_directory")
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==18")
+async def test_partial_index_used_for_available_rooms(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    lis = dorm_seeded.seed.dormitories[0]
+    q = pg.select(Room).where(
+        (Room.dormitory_id == lis.dormitory_id)
+        & (Room.category == RoomCategory.PRIVATE)
+        & Room.out_of_service.is_false()
+    )
+    plan = await dorm_seeded.pool.explain(q, disable_seqscan=True)
+    plan.assert_no_seq_scan()
+    plan.assert_uses_index("idx_room_available_by_category")
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==18")
+async def test_fk_using_join_uses_auto_fk_index(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    q = (
+        pg.select(Dormitory)
+        .join(Room)
+        .columns(Dormitory.code, Room.number)
+        .where(Dormitory.code == "LIS")
+    )
+    plan = await dorm_seeded.pool.explain(q, disable_seqscan=True)
+    plan.assert_no_seq_scan()
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==18")
+async def test_temporal_primary_key_index_lookup(
+    dorm_seeded: DormSeededEnv, pg_snapshot: Any
+) -> None:
+    room = dorm_seeded.seed.rooms[2]
+    q = pg.select(RoomAssignment).where(RoomAssignment.room_id == room.room_id)
+    plan = await dorm_seeded.pool.explain(q, disable_seqscan=True)
+    plan.assert_no_seq_scan()
+    assert plan == pg_snapshot
+
+
+@pytest.mark.pg("==18")
+async def test_sti_and_cti_subtype_plans(dorm_seeded: DormSeededEnv, pg_snapshot: Any) -> None:
+    b1 = dorm_seeded.seed.bookings[0]
+    plan_sti = await dorm_seeded.pool.explain(
+        pg.select(CardPayment).where(CardPayment.booking_id == b1.booking_id),
+        disable_seqscan=True,
+    )
+    plan_sti.assert_no_seq_scan()
+    assert plan_sti == pg_snapshot(name="sti_card_payment")
+
+    plan_cti = await dorm_seeded.pool.explain(
+        pg.select(CleaningTask).where(CleaningTask.room_id == dorm_seeded.seed.rooms[2].room_id),
+        disable_seqscan=True,
+    )
+    plan_cti.assert_no_seq_scan()
+    assert plan_cti == pg_snapshot(name="cti_cleaning_task")
+
+
+@pytest.mark.pg("==18")
+async def test_door_event_partition_pruning(pg_db: TestDB, pg_snapshot: Any) -> None:
+    await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room, DoorEvent)
+    await pg_db.create_partition(
+        DoorEvent,
+        name="door_event_2026_05",
+        for_values="FROM ('2026-05-01 00:00:00+00') TO ('2026-06-01 00:00:00+00')",
+    )
+    await pg_db.create_partition(
+        DoorEvent,
+        name="door_event_2026_06",
+        for_values="FROM ('2026-06-01 00:00:00+00') TO ('2026-07-01 00:00:00+00')",
+    )
+    await pg_db.create_partition(DoorEvent, name="door_event_default", default=True)
+
+    q = pg.select(DoorEvent).where(
+        (DoorEvent.scanned_at >= datetime(2026, 5, 10, tzinfo=UTC))
+        & (DoorEvent.scanned_at < datetime(2026, 5, 20, tzinfo=UTC))
+    )
+    plan = await pg_db.explain(q, disable_seqscan=True)
+    # Only the May partition should appear in the pruned plan — never June or default!
+    text = plan.format_structure()
+    assert "door_event_2026_05" in text
+    assert "door_event_2026_06" not in text
+    assert "door_event_default" not in text
+    assert plan == pg_snapshot
