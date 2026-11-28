@@ -474,13 +474,15 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
     assert "PHASE 2 (TRANSACTIONAL DDL)" in sql_script
     assert "PHASE 3 (POST-DDL)" in sql_script
     assert "PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT)" in sql_script
-    assert "BEGIN;" in sql_script and "COMMIT;" in sql_script
+    assert "BEGIN;" in sql_script
+    assert "COMMIT;" in sql_script
     assert "CREATE INDEX CONCURRENTLY" in sql_script
     assert "Parameterized query executed automatically" in sql_script
 
     # Plan with transactional step and zero impact warnings omits Phase 1 & Phase 3.
     clean_sql = pgm.render_phased_sql(pgm.AdoptionPlan(plan=plan, adoption=pgm.AdoptionMap()))
-    assert "PHASE 1" not in clean_sql and "PHASE 3" not in clean_sql
+    assert "PHASE 1" not in clean_sql
+    assert "PHASE 3" not in clean_sql
 
     # Empty plan renders clean empty-phase comments.
     empty_plan = pgm.compile_plan((), schema="app", version="0002", name="empty")

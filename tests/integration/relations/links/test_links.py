@@ -136,7 +136,8 @@ async def test_typed_projections_and_xmin_optimistic_locking(
     grace = await pg_db.one(
         pg.insert(Author).values(Author(name="Grace", bio="Compiler")).returning(Author)
     )
-    assert isinstance(ada.xmin, int) and ada.xmin > 0
+    assert isinstance(ada.xmin, int)
+    assert ada.xmin > 0
 
     # E8: ty statically infers exact tuple element types for .columns(...) and .returning(...)
     proj_2: list[tuple[int, str]] = await pg_db.all(
@@ -158,11 +159,14 @@ async def test_typed_projections_and_xmin_optimistic_locking(
 
     # Freshly loaded `ada_fresh` has updated `xmin`; update_versioned succeeds in 1 RTT!
     ada_fresh = await pg_db.one(pg.select(Author).where(Author.nr_author_id == ada.nr_author_id))
-    assert ada_fresh.xmin is not None and ada_fresh.xmin != ada.xmin
+    assert ada_fresh.xmin is not None
+    assert ada_fresh.xmin != ada.xmin
     async with pg_db.trace() as tr_ver:
         ada_v2 = await pg_db.update_versioned(ada_fresh, pg.Patch(Author, bio="Analyst"))
     assert tr_ver.rtts == 1
-    assert ada_v2.bio == "Analyst" and ada_v2.xmin is not None and ada_v2.xmin != ada_fresh.xmin
+    assert ada_v2.bio == "Analyst"
+    assert ada_v2.xmin is not None
+    assert ada_v2.xmin != ada_fresh.xmin
 
     # E9 guardrails: unsaved instance (xmin=None) and non-locked table
     with pytest.raises(pg.OptimisticLockError, match="without a hydrated xmin"):

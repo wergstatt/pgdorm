@@ -55,7 +55,8 @@ async def test_lateral_jsonb_60_field_chunking_and_limit(dorm_seeded: DormSeeded
     )
     bare_rows = await dorm_seeded.pool.all(lat_bare)
     assert len(bare_rows) == 1
-    assert isinstance(bare_rows[0][-1], list) and len(bare_rows[0][-1]) == 8
+    assert isinstance(bare_rows[0][-1], list)
+    assert len(bare_rows[0][-1]) == 8
 
 
 async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
@@ -120,7 +121,8 @@ async def test_split_load_two_rtts_dedup_empty_and_explain_helpers(
     async with dorm_seeded.pool.trace() as tr_rep:
         await dorm_seeded.pool.all(pg.select(Dormitory).order_by(Dormitory.dormitory_id.desc()))
     report_txt = tr_rep.format_report()
-    assert "pgdorm Trace" in report_txt and "Flush 1" in report_txt
+    assert "pgdorm Trace" in report_txt
+    assert "Flush 1" in report_txt
 
     plan_desc = await dorm_seeded.pool.explain(
         pg.select(Dormitory).order_by(Dormitory.dormitory_id.desc()), disable_seqscan=True

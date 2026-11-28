@@ -75,10 +75,13 @@ async def test_readonly_pool_and_transaction_capabilities(
             await rtx.one(stmt)
 
     # ReadTransaction rolls back cleanly if caller raises inside `read_transaction()`
-    with pytest.raises(RuntimeError, match="ro-abort"):
+    async def _abort_ro() -> None:
         async with ro.read_transaction() as rtx_abort:
             await rtx_abort.all(stmt)
             raise RuntimeError("ro-abort")
+
+    with pytest.raises(RuntimeError, match="ro-abort"):
+        await _abort_ro()
 
     sneaky_delete: Any = pg.delete(Guest).where(Guest.guest_id == first_guest.guest_id)
     async with ro.read_transaction() as rtx2:
@@ -92,7 +95,7 @@ async def test_readonly_pool_and_transaction_capabilities(
     assert exc_info2.value.sqlstate == "25006"
 
     # Write Transaction exposes typed DML with normal rollback/commit semantics.
-    with pytest.raises(RuntimeError):
+    async def _abort_rw() -> None:
         async with dorm_db.transaction() as tx:
             assert isinstance(tx, pg.Transaction)
             assert isinstance(tx, pg.ReadTransaction)
@@ -102,6 +105,9 @@ async def test_readonly_pool_and_transaction_capabilities(
                 )
             )
             raise RuntimeError("abort")
+
+    with pytest.raises(RuntimeError, match="abort"):
+        await _abort_rw()
     assert len(await ro.all(stmt)) == 4
 
     async with dorm_db.transaction() as tx:

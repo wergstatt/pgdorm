@@ -16,7 +16,7 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
     await pg_db.insert(Account(code="LOCK-1", balance=100))
 
     # 1. Pipeline error carries stmt_index, op_tag, and SQL text
-    with pytest.raises(pg.UniqueViolationError) as dup_exc:
+    async def _run_dup_pipeline() -> None:
         async with pg_db.transaction() as tx, tx.pipeline() as pipe:
             pipe.add(
                 pg.insert(Account).values(Account(code="PIPE-OK", balance=10)).tag("test.pipe_ok")
@@ -24,11 +24,15 @@ async def test_expanded_sqlstate_exceptions_and_pipeline_error_context(
             pipe.add(
                 pg.insert(Account).values(Account(code="LOCK-1", balance=20)).tag("test.pipe_dup")
             )
+
+    with pytest.raises(pg.UniqueViolationError) as dup_exc:
+        await _run_dup_pipeline()
     err = dup_exc.value
     assert err.sqlstate == "23505"
     assert err.stmt_index == 2  # step 0 = lazy BEGIN, step 1 = PIPE-OK, step 2 = LOCK-1
     assert err.op_tag == "test.pipe_dup"
-    assert err.sql is not None and "INSERT INTO" in err.sql
+    assert err.sql is not None
+    assert "INSERT INTO" in err.sql
     assert "op:test.pipe_dup" in str(err)
 
     # 2. ReadOnlyTransactionError (25006) on read-only transaction attempting write
@@ -74,10 +78,14 @@ async def test_tx_on_commit_callbacks_savepoints_and_rollback(pg_db: TestDB) -> 
     async with pg_db.transaction() as tx:
         await tx.insert(Account(code="CB-1", balance=10))
         tx.on_commit(lambda: events.append("sync_outer"))
-        with pytest.raises(RuntimeError, match="abort_sp"):
+
+        async def _abort_sp() -> None:
             async with tx.savepoint():
                 tx.on_commit(lambda: events.append("discarded_inner"))
                 raise RuntimeError("abort_sp")
+
+        with pytest.raises(RuntimeError, match="abort_sp"):
+            await _abort_sp()
         tx.on_commit(_async_hook)
         assert events == []
 
@@ -85,11 +93,15 @@ async def test_tx_on_commit_callbacks_savepoints_and_rollback(pg_db: TestDB) -> 
 
     # 2. Outer rollback discards all callbacks
     events.clear()
-    with pytest.raises(RuntimeError, match="abort_tx"):
+
+    async def _abort_tx() -> None:
         async with pg_db.transaction() as tx:
             await tx.insert(Account(code="CB-2", balance=20))
             tx.on_commit(lambda: events.append("should_not_run"))
             raise RuntimeError("abort_tx")
+
+    with pytest.raises(RuntimeError, match="abort_tx"):
+        await _abort_tx()
     assert events == []
 
     # 3. Fused tx.pipeline(commit=True) also fires on_commit callbacks cleanly

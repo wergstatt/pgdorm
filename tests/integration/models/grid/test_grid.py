@@ -113,7 +113,8 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     assert isinstance(sub_north, Substation)
     assert isinstance(sub_north, Vertex)
     assert not hasattr(sub_north, "__dict__")
-    assert sub_north.code == "SUB-NORTH" and sub_north.bay_count == 8
+    assert sub_north.code == "SUB-NORTH"
+    assert sub_north.bay_count == 8
     assert gen_wind.rated_mw == Decimal("450.00")
 
     # Open CTI: promote an existing Vertex (`SUB-NORTH`) to ALSO carry a Generator role in 1 RTT!
@@ -130,7 +131,8 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
         )
     assert tr_promote.rtts == 1
     assert co_located.vertex_id == sub_north.vertex_id
-    assert co_located.code == "SUB-NORTH" and co_located.nominal_kv == 380
+    assert co_located.code == "SUB-NORTH"
+    assert co_located.nominal_kv == 380
 
     # Discriminated CTI: strictly disjoint Edge subtypes backed by `EdgeType` (`INT4` PK)
     async with pg_db.trace() as tr_edges, pg_db.transaction() as tx, tx.pipeline(commit=True) as p:
@@ -165,7 +167,8 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     assert tr_edges.rtts == 1
     line = h_line.one()
     xfmr = h_xfmr.one()
-    assert line.edge_type_id is EdgeKind.LINE and xfmr.edge_type_id is EdgeKind.TRANSFORMER
+    assert line.edge_type_id is EdgeKind.LINE
+    assert xfmr.edge_type_id is EdgeKind.TRANSFORMER
     assert [sub_north, gen_wind, line, xfmr] == pg_snapshot(name="grid_assets")
 
     # Join `Edge` with its `EdgeType` lookup table via `USING ("edge_type_id")`
@@ -343,4 +346,5 @@ async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(
         )
     )
     gens = await pg_db.all(pg.select(Generator).where(Generator.code == "V-C2"))
-    assert len(gens) == 1 and gens[0].fuel_type == "solar"
+    assert len(gens) == 1
+    assert gens[0].fuel_type == "solar"

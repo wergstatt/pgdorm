@@ -137,7 +137,8 @@ async def test_wavefront_two_wave_pipeline(pg_db: TestDB, pg_snapshot: Any) -> N
 
     # Wave 1: BEGIN + 2 INSERTs (1 RTT); Wave 2: UNNEST bulk INSERT + SELECT + COMMIT (1 RTT)
     assert tr.rtts == 2
-    assert h_entries is not None and h_readback is not None
+    assert h_entries is not None
+    assert h_readback is not None
     assert h_aud.one().action == "wf_start"
     assert [e.memo for e in h_entries.all()] == ["wire_in", "wire_fee"]
     assert h_readback.one().code == "ACCT-WF"

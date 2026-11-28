@@ -37,24 +37,29 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
 
     async with await _connect_pool(pg_info, pg_db) as pool:
         # 5-statement pipeline inside tx where stmt #3 violates UNIQUE(code) (SQLSTATE 23505)
-        with pytest.raises(pg.UniqueViolationError) as exc_info:
+        async def _run_failing_pipeline() -> None:
             async with pool.transaction() as tx, tx.pipeline() as p:
                 p.add(pg.insert(Account).values(Account(code="A1", balance=10)))
                 p.add(pg.insert(Account).values(Account(code="A2", balance=20)))
                 p.add(pg.insert(Account).values(Account(code="A1", balance=99)))
                 p.add(pg.insert(Account).values(Account(code="A3", balance=30)))
                 p.add(pg.insert(Account).values(Account(code="A4", balance=40)))
+
+        with pytest.raises(pg.UniqueViolationError) as exc_info:
+            await _run_failing_pipeline()
         assert exc_info.value.sqlstate == "23505"
         assert exc_info.value.table == "account"
         assert exc_info.value.constraint == "account_code_key"
-        assert exc_info.value.detail is not None and "A1" in exc_info.value.detail
+        assert exc_info.value.detail is not None
+        assert "A1" in exc_info.value.detail
 
         # Transaction rolled back cleanly; exact same max_size=1 connection is healthy!
         assert await pool.all(pg.select(Account)) == []
         inserted = await pool.one(
             pg.insert(Account).values(Account(code="OK", balance=50)).returning(Account)
         )
-        assert inserted.code == "OK" and inserted.balance == 50
+        assert inserted.code == "OK"
+        assert inserted.balance == 50
 
 
 async def test_duplicate_cold_statements_in_single_pipeline(
@@ -104,7 +109,8 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         if not pg_info.pgbouncer:
             await pool._deallocate_all()
             after_dealloc = await pool.one(q)
-            assert after_dealloc.code == "S1" and after_dealloc.balance == 42
+            assert after_dealloc.code == "S1"
+            assert after_dealloc.balance == 42
 
         # 3. ALTER COLUMN TYPE int8 -> int4 triggers SQLSTATE 0A000 (cached plan must not
         #    change result type) -> transparent eviction & auto-retry (and stays healthy
@@ -117,9 +123,11 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
             online=False,
         )
         after_alter = await pool.one(q)
-        assert after_alter.code == "S1" and after_alter.balance == 42
+        assert after_alter.code == "S1"
+        assert after_alter.balance == 42
         after_alter_again = await pool.one(q)
-        assert after_alter_again.code == "S1" and after_alter_again.balance == 42
+        assert after_alter_again.code == "S1"
+        assert after_alter_again.balance == 42
 
 
 async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
@@ -159,11 +167,14 @@ async def test_temp_table_rollback_recreation_on_single_connection(
         pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
     async with await _connect_pool(pg_info, pg_db) as pool:
         # Tx 1 creates pg_temp.stage_transfers and rolls back: must NOT mark conn initialized!
-        with pytest.raises(RuntimeError, match="abort-tx1"):
+        async def _abort_stage_tx() -> None:
             async with pool.transaction() as tx:
                 async with tx.pipeline() as p:
                     p.stage(StageTransfer, [StageTransfer(code="X", delta=5)], analyze=False)
                 raise RuntimeError("abort-tx1")
+
+        with pytest.raises(RuntimeError, match="abort-tx1"):
+            await _abort_stage_tx()
 
         # Tx 2 on the exact same connection must re-create StageTransfer and commit cleanly
         async with (
@@ -527,7 +538,8 @@ async def test_incremental_streaming_and_prepared_queries(
 
     acc1 = await pg_db.one(by_code.bind("ACC-01"))
     acc5 = await pg_db.one(by_code.bind(code="ACC-05"))
-    assert acc1.balance == 10 and acc5.balance == 50
+    assert acc1.balance == 10
+    assert acc5.balance == 50
 
     # Explicit pg.param with type + in_any + func + pipeline + compile()
     min_bal = pg.param("min_bal", int)

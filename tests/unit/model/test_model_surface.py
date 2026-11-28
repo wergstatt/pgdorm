@@ -95,7 +95,8 @@ def test_column_descriptors_and_operators() -> None:
     )
     assert "@>" in pg.compile(pg.select(Widget).where(Widget.tags.contains(["a"]))).sql
     xm = pg.xmin(Widget)
-    assert xm.name == "xmin" and xm.pg_type == "xid"
+    assert xm.name == "xmin"
+    assert xm.pg_type == "xid"
 
     with pytest.raises(TypeError, match=r"Comparing .* == None is forbidden"):
         _ = Widget.note == None  # noqa: E711
@@ -256,7 +257,8 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     # PartitionBy list / hash + CustomType + Nested Annotated + int8range + to_svg_erd
     pb_list = pg.PartitionBy.list("kind_id")
     pb_hash = pg.PartitionBy.hash("widget_id")
-    assert pb_list.strategy == "list" and pb_hash.strategy == "hash"
+    assert pb_list.strategy == "list"
+    assert pb_hash.strategy == "hash"
 
     with pytest.raises(pg.SchemaLintError, match="non-empty"):
 

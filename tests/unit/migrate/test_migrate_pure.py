@@ -498,7 +498,8 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
     plan = pgm.compile_plan(extra_ops, version="0099", name="extra", schema="public")
     assert any(h.code == "stored_generated_column_rewrite" for h in plan.hazards)
     rendered = pgm.render_python_migration(plan)
-    assert "AlterColumnExpression" in rendered and "AddTemporalConstraint" in rendered
+    assert "AlterColumnExpression" in rendered
+    assert "AddTemporalConstraint" in rendered
 
     # Self-referential FK + cyclic deferred FKs combined with existing-table AddColumn,
     # renamed validated check, partition_by change, and ambiguous rename detection.

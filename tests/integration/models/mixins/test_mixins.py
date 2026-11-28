@@ -79,7 +79,8 @@ def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:
     assert n.updated_by is None
     n.updated_by = "grace"
     assert n.updated_by == "grace"
-    assert "Note(" in repr(n) and "created_by='ada'" in repr(n)
+    assert "Note(" in repr(n)
+    assert "created_by='ada'" in repr(n)
     alias_n = Note.alias("n1")
     assert alias_n.__name__ == "Note(n1)"
     assert "body" in alias_n.__pg_columns__
