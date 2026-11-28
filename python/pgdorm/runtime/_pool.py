@@ -38,6 +38,7 @@ from pgdorm.runtime._executors import (
     ReadTransaction,
     RowStream,
     Transaction,
+    _PipelineContext,
     _ReadExecutor,
     _WriteExecutor,
 )
@@ -51,6 +52,131 @@ from pgdorm.runtime._split import (
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
 lazy from pgdorm.runtime._listen import Listener
 lazy from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
+
+
+class _ReadTxContext(AbstractAsyncContextManager[ReadTransaction]):
+    __slots__ = (
+        "_deferrable",
+        "_isolation",
+        "_local_settings",
+        "_pool",
+        "_rust_tx",
+    )
+
+    def __init__(
+        self,
+        pool: ReadPool,
+        *,
+        isolation: IsolationLevel | None,
+        deferrable: bool,
+        local_settings: Mapping[str, str] | None,
+    ) -> None:
+        self._pool = pool
+        self._isolation = isolation
+        self._deferrable = deferrable
+        self._local_settings = local_settings
+        self._rust_tx: RustTx | None = None
+
+    async def __aenter__(self) -> ReadTransaction:
+        settings = list(self._local_settings.items()) if self._local_settings else None
+        rust_tx = await self._pool._rust.begin(
+            isolation=self._isolation,
+            read_only=True,
+            deferrable=self._deferrable,
+            local_settings=settings,
+        )
+        self._rust_tx = rust_tx
+        return ReadTransaction(
+            rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode
+        )
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        rust_tx = self._rust_tx
+        assert rust_tx is not None
+        if exc_type is not None:
+            await rust_tx.rollback()
+        else:
+            await rust_tx.commit()
+
+
+class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
+    """Slotted tx CM skipping redundant Tokio commit hop after `pipeline(commit=True)`."""
+
+    __slots__ = (
+        "_deferrable",
+        "_isolation",
+        "_local_settings",
+        "_max_savepoints",
+        "_pool",
+        "_read_only",
+        "_rust_tx",
+        "_tx",
+    )
+
+    def __init__(
+        self,
+        pool: Pool,
+        *,
+        isolation: IsolationLevel | None,
+        read_only: bool,
+        deferrable: bool,
+        local_settings: Mapping[str, str] | None,
+        max_savepoints: int,
+    ) -> None:
+        self._pool = pool
+        self._isolation = isolation
+        self._read_only = read_only
+        self._deferrable = deferrable
+        self._local_settings = local_settings
+        self._max_savepoints = max_savepoints
+        self._rust_tx: RustTx | None = None
+        self._tx: ReadTransaction | None = None
+
+    async def __aenter__(self) -> ReadTransaction:
+        settings = list(self._local_settings.items()) if self._local_settings else None
+        rust_tx = await self._pool._rust.begin(
+            isolation=self._isolation,
+            read_only=self._read_only,
+            deferrable=self._deferrable,
+            local_settings=settings,
+            max_savepoints=self._max_savepoints,
+        )
+        self._rust_tx = rust_tx
+        tx: ReadTransaction = (
+            ReadTransaction(
+                rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode
+            )
+            if self._read_only
+            else Transaction(
+                rust_tx, search_path=self._pool._search_path, pool_mode=self._pool._pool_mode
+            )
+        )
+        self._tx = tx
+        return tx
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        rust_tx = self._rust_tx
+        tx = self._tx
+        assert rust_tx is not None
+        if exc_type is not None:
+            if isinstance(tx, Transaction):
+                tx._clear_on_commit()
+            await rust_tx.rollback()
+        else:
+            if not (isinstance(tx, Transaction) and tx._committed):
+                await rust_tx.commit()
+            if isinstance(tx, Transaction) and tx._on_commit_callbacks:
+                await tx._run_on_commit()
 
 
 class ReadPool(_ReadExecutor):
@@ -256,29 +382,19 @@ class ReadPool(_ReadExecutor):
         )
         return ExplainPlan(compiled.sql, raw_json)
 
-    @asynccontextmanager
-    async def read_transaction(
+    def read_transaction(
         self,
         *,
         isolation: IsolationLevel | None = None,
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
-    ) -> AsyncGenerator[ReadTransaction]:
-        settings = list(local_settings.items()) if local_settings else None
-        rust_tx = await self._rust.begin(
+    ) -> AbstractAsyncContextManager[ReadTransaction]:
+        return _ReadTxContext(
+            self,
             isolation=isolation,
-            read_only=True,
             deferrable=deferrable,
-            local_settings=settings,
+            local_settings=local_settings,
         )
-        tx = ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
-        try:
-            yield tx
-        except BaseException:
-            await rust_tx.rollback()
-            raise
-        else:
-            await rust_tx.commit()
 
     async def split_load[ParentT: Table](
         self,
@@ -453,14 +569,12 @@ class Pool(_WriteExecutor, ReadPool):
         finally:
             await listener.close()
 
-    @asynccontextmanager
-    async def pipeline(self) -> AsyncGenerator[Pipeline]:
-        pipe = Pipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
-        yield pipe
-        await pipe._finish()
+    def pipeline(self) -> AbstractAsyncContextManager[Pipeline]:
+        return _PipelineContext(
+            Pipeline(self._rust, search_path=self._search_path, pool_mode=self._pool_mode)
+        )
 
-    @asynccontextmanager
-    async def _transaction_cm(
+    def _transaction_cm(
         self,
         *,
         isolation: IsolationLevel | None = None,
@@ -468,31 +582,15 @@ class Pool(_WriteExecutor, ReadPool):
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
         max_savepoints: int = 64,
-    ) -> AsyncGenerator[ReadTransaction]:
-        settings = list(local_settings.items()) if local_settings else None
-        rust_tx = await self._rust.begin(
+    ) -> AbstractAsyncContextManager[ReadTransaction]:
+        return _TxContext(
+            self,
             isolation=isolation,
             read_only=read_only,
             deferrable=deferrable,
-            local_settings=settings,
+            local_settings=local_settings,
             max_savepoints=max_savepoints,
         )
-        tx: ReadTransaction = (
-            ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
-            if read_only
-            else Transaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
-        )
-        try:
-            yield tx
-        except BaseException:
-            if isinstance(tx, Transaction):
-                tx._clear_on_commit()
-            await rust_tx.rollback()
-            raise
-        else:
-            await rust_tx.commit()
-            if isinstance(tx, Transaction):
-                await tx._run_on_commit()
 
     @overload
     def transaction(

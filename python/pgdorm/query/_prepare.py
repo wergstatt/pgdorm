@@ -1,5 +1,5 @@
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import overload
 
@@ -14,11 +14,10 @@ class BoundQuery[RetT](Executable[RetT]):
     """Precompiled query bound to concrete runtime arguments (zero AST/SQL rebuild, E7)."""
 
     _prepared: PreparedQuery[RetT]
-    _bindings: tuple[tuple[str, PgValue], ...]
+    _bindings: Mapping[str, PgValue]
 
     def _compile_bound(self, *, search_path: str | None) -> RustCompiledQuery:
-        template = self._prepared._template(search_path=search_path)
-        return template.bind_slots(dict(self._bindings))
+        return self._prepared._template(search_path=search_path).bind_slots(self._bindings)
 
     @property
     def _bound_hydrate_cls(self) -> HydrationTarget:
@@ -65,7 +64,9 @@ class PreparedQuery[RetT]:
 
     def _resolve_bindings(
         self, args: tuple[PgValue, ...], kwargs: dict[str, PgValue]
-    ) -> tuple[tuple[str, PgValue], ...]:
+    ) -> dict[str, PgValue]:
+        if not kwargs and len(args) == len(self._param_names):
+            return dict(zip(self._param_names, args, strict=False))
         if len(args) > len(self._param_names):
             raise TypeError(
                 f"PreparedQuery.bind() takes at most {len(self._param_names)} positional "
@@ -78,7 +79,7 @@ class PreparedQuery[RetT]:
             if name in merged:
                 raise TypeError(f"PreparedQuery.bind() got multiple values for parameter {name!r}")
             merged[name] = val
-        return tuple(merged.items())
+        return merged
 
     def bind(self, *args: PgValue, **kwargs: PgValue) -> BoundQuery[RetT]:
         return BoundQuery(_prepared=self, _bindings=self._resolve_bindings(args, kwargs))
