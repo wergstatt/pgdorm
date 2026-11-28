@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, cast, overload
+from typing import ClassVar, Literal, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
@@ -110,18 +110,29 @@ def recursive_cte(
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SetOp[RetT = ResultRow](ReadQuery[RetT]):
+class SetOpBase:
     _op: SetOpKind
-    _left: Select[RetT] | SetOp[RetT]
-    _right: Select[RetT] | SetOp[RetT]
+    _left: Select[object] | SetOpBase
+    _right: Select[object] | SetOpBase
     _order_by: tuple[OrderSpec, ...] = ()
     _limit: int | None = None
     _tag: str | None = None
     _into: type[object] | None = None
 
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> SetOp[M]:
         row_model_fields(model)
-        return cast(SetOp[M], replace(self, _into=model))
+        return SetOp(
+            _op=self._op,
+            _left=self._left,
+            _right=self._right,
+            _order_by=self._order_by,
+            _limit=self._limit,
+            _tag=self._tag,
+            _into=model,
+        )
 
     def order_by(self, *specs: OrderSpec) -> SetOp[RetT]:
         return replace(self, _order_by=(*self._order_by, *specs))
@@ -170,13 +181,13 @@ def except_[RetT](
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WithQuery[RetT = ResultRow](ReadQuery[RetT]):
     _ctes: tuple[Cte, ...]
-    _main: Select[RetT] | SetOp[RetT]
+    _main: Select[object] | SetOpBase
     _tag: str | None = None
     _into: type[object] | None = None
 
     def into[M](self, model: type[M]) -> WithQuery[M]:
         row_model_fields(model)
-        return cast(WithQuery[M], replace(self, _into=model))
+        return WithQuery(_ctes=self._ctes, _main=self._main, _tag=self._tag, _into=model)
 
     def tag(self, op_name: str) -> WithQuery[RetT]:
         return replace(self, _tag=op_name)

@@ -3,7 +3,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
 from enum import Enum
-from typing import cast
 
 from pgdorm._pgdorm import RustCompiledDdl
 from pgdorm.migrate._catalog import (
@@ -36,11 +35,16 @@ from pgdorm.runtime import PipeHandle, Pool, Transaction
 
 
 def _as_int(v: PgValue) -> int:
-    return int(cast(int | str, v))
+    if isinstance(v, int) and not isinstance(v, bool):
+        return v
+    raise TypeError(f"Expected integer catalog value, got {v!r}")  # pragma: no cover
 
 
 def _as_int_list(v: PgValue) -> list[int]:
-    return [int(cast(int | str, n)) for n in cast(Sequence[PgValue], v or ())]
+    raw: PgValue = v or ()
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        return [_as_int(n) for n in raw]
+    raise TypeError(f"Expected integer sequence catalog value, got {v!r}")  # pragma: no cover
 
 
 _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNORECASE | re.DOTALL)

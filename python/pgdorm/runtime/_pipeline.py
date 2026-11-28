@@ -7,20 +7,17 @@ from pgdorm.query import (
     Executable,
     HydrationTarget,
     PoolMode,
-    QueryRow,
     ResultRow,
     compile_stage_batch,
     compile_statement,
     hydration_target,
 )
 
-type _PipelineRow = QueryRow | tuple[Table, list[Table]]
-
 
 class _PipeEntry(Protocol):
     _hydrate_cls: HydrationTarget
 
-    def _resolve(self, rows: Sequence[_PipelineRow], rows_affected: int) -> None: ...
+    def _resolve(self, rows: Sequence[object], rows_affected: int) -> None: ...
 
 
 class PipeHandle[RetT]:
@@ -31,7 +28,8 @@ class PipeHandle[RetT]:
         self._rows: list[RetT] | None = None
         self._rows_affected: int = 0
 
-    def _resolve(self, rows: Sequence[_PipelineRow], rows_affected: int) -> None:
+    def _resolve(self, rows: Sequence[object], rows_affected: int) -> None:
+        # typing-boundary: Rust FFI hydrates runtime hydrate_cls into RetT
         self._rows = cast(list[RetT], rows)
         self._rows_affected = rows_affected
 
@@ -120,7 +118,7 @@ class Pipeline:
                 queries, hydrate_classes=hydrate_classes
             )
         for (_, handle), (rows, rows_affected) in zip(entries, results, strict=True):
-            handle._resolve(cast(Sequence[_PipelineRow], rows), rows_affected)
+            handle._resolve(rows, rows_affected)
 
     async def _finish(self) -> None:
         wave_idx = 0

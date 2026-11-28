@@ -7,16 +7,20 @@ from typing import Literal, Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import (
+    UNSET,
     Col,
     ColBase,
     CtiSubtypeInfo,
     Expr,
     ExprBase,
     OrderSpec,
+    ParamRefBase,
     PgValue,
     QueryBuildError,
     Table,
     TableRef,
+    UnsetType,
+    unwrap_table_alias,
 )
 from pgdorm.query._agg import GroupBySpec, RowLockWait
 from pgdorm.query._joins import (
@@ -35,13 +39,16 @@ from pgdorm.query._joins import (
 LockMode = Literal["update", "no_key_update", "share", "key_share"]
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | ResultRow
-type UpdateValue = PgValue | ExprBase | ColBase
+type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase
 
 
 class Executable[RetT]:
     """Covariant base for any compilable pgdorm statement yielding rows of type `RetT`."""
 
     __slots__ = ()
+
+    def _row_type(self) -> RetT:
+        raise NotImplementedError  # pragma: no cover
 
 
 class ReadQuery[RetT](Executable[RetT]):
@@ -119,7 +126,7 @@ class Returning[RetT](_TimeoutMixin, Executable[RetT]):
     def into[M](self, model: type[M]) -> Returning[M]:
         """Hydrate returned columns by name into a `@dataclass`, `NamedTuple`, or `BaseModel`."""
         row_model_fields(model)
-        return cast(Returning[M], replace(self, _into=model))
+        return Returning(_stmt=self._stmt, _timeout_ms=self._timeout_ms, _into=model)
 
     def tag(self, op_name: str) -> Returning[RetT]:
         return replace(self, _stmt=self._stmt.tag(op_name))
@@ -210,6 +217,7 @@ class CurrvalRef:
 
 
 def currval(col: Col[int]) -> int:
+    # typing-boundary: CurrvalRef sentinel typed as int for inline Table(fk=pg.currval(...))
     return cast(int, CurrvalRef(table=col.owner, column=col.name))
 
 
@@ -359,6 +367,30 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
         )
         return replace(self, _joins=(*self._joins, spec))
 
+    def _retype[NewRetT](
+        self,
+        *,
+        projection: Projection | UnsetType = UNSET,
+        into: type[object] | UnsetType | None = UNSET,
+    ) -> Select[NewRetT]:
+        return Select(
+            _timeout_ms=self._timeout_ms,
+            _unfiltered_reason=self._unfiltered_reason,
+            _source=self._source,
+            _projection=self._projection if isinstance(projection, UnsetType) else projection,
+            _joins=self._joins,
+            _filter=self._filter,
+            _group_by=self._group_by,
+            _having=self._having,
+            _qualify=self._qualify,
+            _order_by=self._order_by,
+            _limit=self._limit,
+            _for_lock=self._for_lock,
+            _tag=self._tag,
+            _allow_seq_scan_reason=self._allow_seq_scan_reason,
+            _into=self._into if isinstance(into, UnsetType) else into,
+        )
+
     @overload
     def columns[T1: PgValue](self, c1: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
 
@@ -386,12 +418,10 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
     def columns(self, *items: ColBase | ExprBase) -> Select[ResultRow]: ...
 
     def columns(self, *items: ColBase | ExprBase) -> Select[ResultRow]:
-        if all(isinstance(it, ColBase) for it in items):
-            projected = tuple((c.qualifier, c.name) for c in cast(tuple[ColBase, ...], items))
-            return cast(
-                Select[ResultRow],
-                replace(self, _projection=SelectedCols(cols=projected)),
-            )
+        col_items = [it for it in items if isinstance(it, ColBase)]
+        if len(col_items) == len(items):
+            projected = tuple((c.qualifier, c.name) for c in col_items)
+            return self._retype(projection=SelectedCols(cols=projected))
         expr_items: list[tuple[RustExpr, str | None]] = []
         for it in items:
             match it:
@@ -401,10 +431,7 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
                     expr_items.append((it._rust, it._alias))
                 case _:
                     assert_never(it)
-        return cast(
-            Select[ResultRow],
-            replace(self, _projection=SelectedExprs(exprs=tuple(expr_items))),
-        )
+        return self._retype(projection=SelectedExprs(exprs=tuple(expr_items)))
 
     def into[M](self, model: type[M]) -> Select[M]:
         """Hydrate rows by column name into a `@dataclass`, `NamedTuple`, or `BaseModel` (ER4).
@@ -423,11 +450,8 @@ class Select[RetT](_FilterableMixin, ReadQuery[RetT]):
                 )
             qual = self._source.alias
             projected = tuple((qual or tbl.__pg_columns__[f].owner.__pg_table__, f) for f in fields)
-            return cast(
-                Select[M],
-                replace(self, _projection=SelectedCols(cols=projected), _into=model),
-            )
-        return cast(Select[M], replace(self, _into=model))
+            return self._retype(projection=SelectedCols(cols=projected), into=model)
+        return self._retype(into=model)
 
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Select[RetT]:
         specs: list[GroupBySpec] = []
@@ -529,11 +553,9 @@ def select(table: CteTarget) -> Select[ResultRow]: ...
 
 
 def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
-    if getattr(table, "__pg_is_cte__", False):
-        cte_target = cast(CteTarget, table)
-        return Select(_source=CteSource(name=cte_target.name))
-    table_alias: str | None = getattr(table, "__pg_alias__", None)
-    base_table: type[Table] = cast(type[Table], getattr(table, "__pg_alias_target__", table))
+    if isinstance(table, CteTarget):
+        return Select(_source=CteSource(name=table.name))
+    base_table, table_alias = unwrap_table_alias(table)
     joins: list[JoinSpec] = []
     cur: type[Table] = base_table
     while isinstance(cur.__pg_inheritance__, CtiSubtypeInfo):

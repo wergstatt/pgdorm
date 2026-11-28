@@ -2,7 +2,7 @@ import hashlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import ClassVar, Literal, assert_never, cast
+from typing import ClassVar, Literal, assert_never
 
 from pgdorm.migrate._models import (
     CheckSnapshot,
@@ -17,9 +17,9 @@ from pgdorm.migrate._models import (
     TemporalSnapshot,
     UniqueSnapshot,
     clamp_pg_ident,
+    dataclass_to_json_dict,
     normalize_pg_type,
     normalize_sql_expr,
-    to_json_data,
 )
 from pgdorm.model import ColBase, JsonObject, Table
 from pgdorm.runtime import Transaction
@@ -542,7 +542,7 @@ def op_to_dict(op: MigrationOp) -> JsonObject:
             "fn": f"{fn_mod}.{fn_qual}",
             "target_table": op.target_table,
         }
-    return {"op": op.op_kind, **cast(JsonObject, to_json_data(op))}
+    return {"op": op.op_kind, **dataclass_to_json_dict(op)}
 
 
 def compute_checksum(version: str, name: str, ops: Sequence[MigrationOp]) -> str:

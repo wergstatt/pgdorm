@@ -1,4 +1,5 @@
 from enum import Enum, IntEnum
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -342,3 +343,33 @@ def test_diff_snapshots_edge_cases() -> None:
         "drop_constraint",
         "drop_table",
     } <= kinds
+
+
+def test_snapshot_from_dict_and_to_dict_reject_malformed_types() -> None:
+    bad_obj: Any = object()
+    with pytest.raises(TypeError, match="Unsupported value in migration JSON data"):
+        pgm.ColumnSnapshot(name="c", pg_type="text", default_sql=bad_obj).to_dict()
+
+    with pytest.raises(TypeError, match="Expected sequence of strings"):
+        pgm.UniqueSnapshot.from_dict({"name": "uq_t", "columns": "not_a_seq"})
+
+    with pytest.raises(TypeError, match="Expected mapping for 'partition_by'"):
+        pgm.TableSnapshot.from_dict({"name": "t", "partition_by": "bad"})
+
+    with pytest.raises(TypeError, match="Expected sequence for 'columns'"):
+        pgm.TableSnapshot.from_dict({"name": "t", "columns": "bad"})
+
+    with pytest.raises(TypeError, match="Expected mapping for 'columns'"):
+        pgm.TableSnapshot.from_dict({"name": "t", "columns": ["not_a_mapping"]})
+
+    with pytest.raises(TypeError, match="Expected sequence for 'type_seeds'"):
+        pgm.TableSnapshot.from_dict({"name": "t", "type_seeds": "bad"})
+
+    with pytest.raises(TypeError, match="Expected 2-item pair in 'type_seeds'"):
+        pgm.TableSnapshot.from_dict({"name": "t", "type_seeds": [["only_one"]]})
+
+    with pytest.raises(TypeError, match="Expected mapping for 'tables'"):
+        pgm.SchemaSnapshot.from_dict({"schema": "public", "tables": ["bad"]})
+
+    with pytest.raises(TypeError, match=r"Expected mapping for \"tables\['t'\]\""):
+        pgm.SchemaSnapshot.from_dict({"schema": "public", "tables": {"t": "bad"}})

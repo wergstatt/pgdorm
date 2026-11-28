@@ -38,7 +38,7 @@ from pgdorm.model._expr import (
 from pgdorm.model._meta import TableMeta
 from pgdorm.model._registry import FrozenRegistry, Registry
 from pgdorm.model._rules import validate_schema_set
-from pgdorm.model._table import Table, TypeTable, to_svg_erd
+from pgdorm.model._table import Table, TypeTable, to_svg_erd, unwrap_table_alias
 from pgdorm.model._types import (
     UNSET,
     BigInt,
@@ -165,6 +165,7 @@ __all__ = [
     "range_between",
     "rows_between",
     "to_svg_erd",
+    "unwrap_table_alias",
     "uuidv7",
     "validate_schema_set",
     "xmin",

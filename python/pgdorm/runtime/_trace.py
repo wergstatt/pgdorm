@@ -202,6 +202,7 @@ class ExplainPlan:
     def __init__(self, sql: str, raw_json: str) -> None:
         self.sql = sql
         self.raw_json = raw_json
+        # typing-boundary: json.loads returns Any for PG EXPLAIN (FORMAT JSON) TypedDict payload
         parsed = cast(list[dict[str, RawPlanNodeDict]], json.loads(raw_json))
         self.root: PlanNode = PlanNode.from_raw(parsed[0]["Plan"])
 

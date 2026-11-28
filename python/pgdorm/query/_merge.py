@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import assert_never, cast, overload
+from typing import assert_never, overload
 
 from pgdorm.model import Assign, ColBase, QueryBuildError, Table
 from pgdorm.query._select import (
@@ -112,6 +112,19 @@ class Merge[TargetT: Table, SourceT: Table](
     _on: tuple[tuple[str, str], ...] = ()
     _clauses: tuple[MergeClause, ...] = ()
 
+    def _with_source[S: Table](self, source: MergeSourceSpec) -> Merge[TargetT, S]:
+        return Merge(
+            _timeout_ms=self._timeout_ms,
+            _tag=self._tag,
+            _table=self._table,
+            _returning=self._returning,
+            _hydrate_table=self._hydrate_table,
+            _unfiltered_reason=self._unfiltered_reason,
+            _source=source,
+            _on=self._on,
+            _clauses=self._clauses,
+        )
+
     @overload
     def using[S: Table](self, source: type[S]) -> Merge[TargetT, S]: ...
 
@@ -122,7 +135,7 @@ class Merge[TargetT: Table, SourceT: Table](
         resolved: MergeSourceSpec = (
             MergeSelectSource(stmt=source) if isinstance(source, Select) else source
         )
-        return cast(Merge[TargetT, Table], replace(self, _source=resolved))
+        return self._with_source(resolved)
 
     def using_rows[S: Table](self, rows: Sequence[S]) -> Merge[TargetT, S]:
         """Merge directly from an inline `UNNEST(...)` batch in 1 RTT (zero staging table, O5)."""
@@ -130,10 +143,7 @@ class Merge[TargetT: Table, SourceT: Table](
             raise QueryBuildError("Merge.using_rows(...) requires at least 1 row")
         row_tuple = tuple(rows)
         src_cls = type(row_tuple[0])
-        return cast(
-            Merge[TargetT, S],
-            replace(self, _source=MergeUnnestSource(table=src_cls, rows=row_tuple)),
-        )
+        return self._with_source(MergeUnnestSource(table=src_cls, rows=row_tuple))
 
     def on(self, *keys: ColBase | tuple[ColBase, ColBase]) -> Merge[TargetT, SourceT]:
         pairs: list[tuple[str, str]] = []

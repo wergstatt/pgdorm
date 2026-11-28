@@ -31,7 +31,6 @@ from pgdorm.runtime._executors import (
     ReadTransaction,
     RowStream,
     Transaction,
-    _RawRow,
     _ReadExecutor,
     _WriteExecutor,
 )
@@ -120,7 +119,7 @@ class ReadPool(_ReadExecutor):
 
     async def _run_read_compiled(
         self, compiled: RustCompiledQuery, *, hydrate_cls: HydrationTarget
-    ) -> list[_RawRow]:
+    ) -> Sequence[object]:
         # Fuses `BEGIN READ ONLY` + query + `COMMIT` into 1 single wire RTT.
         rust_tx = await self._rust.begin(read_only=True)
         try:
@@ -133,7 +132,7 @@ class ReadPool(_ReadExecutor):
             await rust_tx.rollback()
             raise
         rows, _ = results[0]
-        return cast(list[_RawRow], rows)
+        return rows
 
     async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
         async with self.read_transaction() as tx:
@@ -541,6 +540,7 @@ class Pool(_WriteExecutor, ReadPool):
                     local_settings=local_settings,
                     max_savepoints=max_savepoints,
                 ) as tx:
+                    # typing-boundary: overload correlates read_only bool with tx callback type
                     return await cast(Callable[[ReadTransaction], Awaitable[R]], fn)(tx)
             except RetryablePgError:
                 if attempt == max_attempts:

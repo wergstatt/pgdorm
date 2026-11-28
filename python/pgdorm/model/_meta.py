@@ -1,22 +1,15 @@
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Mapping
-from typing import Any, ClassVar, Protocol, cast
+from typing import Any, ClassVar, cast
 
-from pgdorm.model._columns import ColBase
 from pgdorm.model._types import TypeFormLike, get_type_origin
-
-
-class _AliasTargetCls(Protocol):
-    @property
-    def __name__(self) -> str: ...
-    @property
-    def __pg_columns__(self) -> Mapping[str, ColBase]: ...
 
 
 # typing-boundary: Python metaclass class-namespace mapping holds arbitrary attribute values
 def extract_class_annotations(ns: Mapping[str, Any]) -> dict[str, TypeFormLike]:
     annotate = get_annotate_from_class_namespace(ns)
     if annotate is not None:
+        # typing-boundary: annotationlib returns Any | ForwardRef (not yet PEP 747 TypeForm)
         return cast(dict[str, TypeFormLike], call_annotate_function(annotate, Format.FORWARDREF))
     raw = ns.get("__annotations__", {})
     return dict(raw) if isinstance(raw, Mapping) else {}
@@ -64,29 +57,3 @@ class TableMeta(type):
                         slot_names.append(slot)
                 namespace["__slots__"] = tuple(slot_names)
         return super().__new__(mcs, cls_name, bases, namespace, **kwargs)
-
-
-class TableAlias:
-    """Lightweight typed alias proxy returned by `Table.alias('name')`."""
-
-    __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
-
-    def __init__(self, target: _AliasTargetCls, alias_name: str) -> None:
-        self.__pg_alias__ = alias_name
-        self.__pg_alias_target__ = target
-        self._aliased_cols: dict[str, ColBase] = {
-            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
-        }
-
-    @property
-    def __name__(self) -> str:
-        return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
-
-    @property
-    def __pg_columns__(self) -> dict[str, ColBase]:
-        return self._aliased_cols
-
-    def __getattr__(self, item: str) -> Any:  # typing-boundary: dynamic proxy to aliased Table cls
-        if item in self._aliased_cols:
-            return self._aliased_cols[item]
-        return getattr(self.__pg_alias_target__, item)

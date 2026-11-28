@@ -46,6 +46,7 @@ class SplitResult[ParentT: Table]:
     def for_parent[ChildT: Table](
         self, relation: SplitRelation[ChildT], parent_key_value: PgValue
     ) -> list[ChildT]:
+        # typing-boundary: heterogeneous children dict keyed by typed SplitRelation[ChildT].name
         return cast(list[ChildT], self.children[relation.name].get(parent_key_value, []))
 
 

@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Literal, Protocol, cast
+from typing import Literal, Protocol
 from uuid import UUID
 
 from pgdorm.model._columns import ColBase
@@ -471,7 +471,7 @@ def resolve_table_index_names(cls: SchemaTableCls) -> tuple[str, ...]:
     return tuple(names)
 
 
-def validate_schema_set[TableClsT: TableRef](
+def validate_schema_set[TableClsT: SchemaTableCls](
     tables: Sequence[InheritanceTableCls[TableClsT]],
 ) -> None:
     """Validate a set of tables for duplicate physical tables, enums, or schema-wide indexes."""
@@ -484,7 +484,7 @@ def validate_schema_set[TableClsT: TableRef](
         if raw_tbl.__pg_abstract__:
             continue
         tbl: SchemaTableCls = (
-            cast(SchemaTableCls, raw_tbl.__pg_inheritance__.root)
+            raw_tbl.__pg_inheritance__.root
             if isinstance(raw_tbl.__pg_inheritance__, StiVariantInfo)
             else raw_tbl
         )

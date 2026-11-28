@@ -18,7 +18,7 @@ from pgdorm.query._compile_select import (
     relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compose import LateralJsonb, NestedRecords, SetOp, WithQuery
+from pgdorm.query._compose import LateralJsonb, NestedRecords, SetOp, SetOpBase, WithQuery
 from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
@@ -125,7 +125,7 @@ def compile_stage_batch[T: Table](
     return batch
 
 
-def _compile_set_op[RetT](stmt: SetOp[RetT], *, search_path: str | None) -> RustCompiledQuery:
+def _compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
     left_q = _compile_subquery(stmt._left, search_path=search_path)
     right_q = _compile_subquery(stmt._right, search_path=search_path)
     order_spec = (
@@ -143,13 +143,13 @@ def _compile_set_op[RetT](stmt: SetOp[RetT], *, search_path: str | None) -> Rust
     )
 
 
-def _compile_subquery[RetT](
-    q: Select[RetT] | SetOp[RetT], *, search_path: str | None
+def _compile_subquery(
+    q: Select[object] | SetOpBase, *, search_path: str | None
 ) -> RustCompiledQuery:
     match q:
         case Select():
             return compile_select(q, search_path=search_path)
-        case SetOp():
+        case SetOpBase():
             return _compile_set_op(q, search_path=search_path)
         case _:
             assert_never(q)
@@ -274,13 +274,13 @@ def _compile_nested_records[ParentT: Table, ChildT: Table](
     )
 
 
-def hydration_target(stmt: Executable[object]) -> HydrationTarget:
+def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
     """Pure function returning the hydration target class (or `(Parent, Child)` pair) or `None`."""
     if isinstance(stmt, _BoundQueryProto):
         return stmt._bound_hydrate_cls
     if isinstance(stmt, Returning) and stmt._into is not None:
         return stmt._into
-    target: Executable[object] | _TaggableMixin = (
+    target: Executable[object] | _TaggableMixin | SetOpBase = (
         stmt._stmt if isinstance(stmt, Returning) else stmt
     )
     match target:
@@ -290,9 +290,9 @@ def hydration_target(stmt: Executable[object]) -> HydrationTarget:
             return target._into
         case Select(_source=TableSource(table=tbl), _projection=AllTableCols()):
             return tbl
-        case SetOp() if target._into is not None:
+        case SetOpBase() if target._into is not None:
             return target._into
-        case SetOp():
+        case SetOpBase():
             left_h = hydration_target(target._left)
             right_h = hydration_target(target._right)
             return left_h if left_h is not None and left_h == right_h else None

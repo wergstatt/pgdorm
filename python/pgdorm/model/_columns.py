@@ -15,6 +15,7 @@ from pgdorm.model._expr import (
     UntypedParamRef,
     ValueExpr,
     _ExprOpsMixin,
+    _ToRustValue,
 )
 from pgdorm.model._types import (
     UNSET,
@@ -136,10 +137,11 @@ class ColBase:
             alias=alias,
         )
 
-    def _bind_value(self, value: PgValue) -> PgValue:
+    def _bind_value(self, value: object) -> PgValue:
         if self.type_decorator is not None and value is not None:
             return self.type_decorator.process_bind_param(value)
-        return value
+        # typing-boundary: unbounded Col[T] scalar without TypeDecorator must be a wire PgValue
+        return cast(PgValue, value)
 
     def _with_alias(self, alias: str) -> ColBase:
         spec = _FieldSpec(
@@ -159,11 +161,11 @@ class ColBase:
     def _rust_col(self) -> RustExpr:
         return RustExpr.column(self.name, self.qualifier)
 
-    def _lhs_rust(self) -> RustExpr:
+    def _to_rust_value(self) -> RustExpr:
         return self._rust_col()
 
-    def _rhs_rust(self, other: ExprArg) -> RustExpr:
-        return _coerce_rhs(self, other)
+    def _lhs_rust(self) -> RustExpr:
+        return self._rust_col()
 
     def _expr_pg_type(self) -> str | None:
         return self.pg_type
@@ -187,9 +189,15 @@ class ColBase:
         return object.__hash__(self)
 
     def _eq_raw(self, other: PgValue) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._rust_col(), "=", _coerce_rhs(self, other)))
+        return Expr(
+            RustExpr.binary(
+                self._rust_col(),
+                "=",
+                RustExpr.param(self._bind_value(other), self.rust_pg_type),
+            )
+        )
 
-    def _in_any_raw(self, values: Sequence[PgValue]) -> Expr[bool]:
+    def _in_any_raw(self, values: Sequence[object]) -> Expr[bool]:
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
@@ -221,11 +229,20 @@ class Assign:
     """Type-checked column assignment created via `Col[T].to(value)`."""
 
     column: ColBase
-    value: PgValue | ExprBase | ColBase | UnsetType
+    value: PgValue | ExprBase | ColBase | ParamRefBase | UnsetType
 
 
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
+
+    def _rhs_rust(self, other: TypedOperand[T] | ExprArg) -> RustExpr:
+        if isinstance(other, ParamRefBase):
+            return RustExpr.param_slot(other.name, other.pg_type or self.rust_pg_type)
+        if isinstance(other, ExprBase):
+            return other._rust
+        if isinstance(other, _ToRustValue):
+            return other._to_rust_value()
+        return RustExpr.param(self._bind_value(other), self.rust_pg_type)
 
     def in_any(
         self,
@@ -233,25 +250,25 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     ) -> Expr[bool]:
         if isinstance(values, ParamRefBase):
             return Expr(RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type))
-        return self._in_any_raw(cast(Sequence[PgValue], values))
+        return self._in_any_raw(values)
 
     def ne_all(self, values: Sequence[T]) -> Expr[bool]:
-        bound = [self._bind_value(v) for v in cast(Sequence[PgValue], values)]
+        bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
 
     def overlaps(self, other: TypedOperand[T]) -> Expr[bool]:
-        return Expr(
-            RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, cast(ExprArg, other)))
-        )
+        return Expr(RustExpr.binary(self._rust_col(), "&&", self._rhs_rust(other)))
 
     def contains(self, other: ExprArg) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
+        return Expr(RustExpr.binary(self._rust_col(), "@>", self._rhs_rust(other)))
 
     def to(self, value: TypedOperand[T] | UnsetType) -> Assign:
         """Create a type-checked assignment for `Update.set`, `ON CONFLICT`, or `Merge` (ER2)."""
+        if isinstance(value, (UnsetType, ColBase, ExprBase, ParamRefBase)):
+            return Assign(column=self, value=value)
         return Assign(
             column=self,
-            value=cast(PgValue | ExprBase | ColBase | UnsetType, value),
+            value=Expr(self._rhs_rust(value), pg_type=self.pg_type),
         )
 
     @classmethod
@@ -295,20 +312,11 @@ class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     def __get__(self, instance: object | None, owner: type[object]) -> Col[T] | T:
         if instance is None:
             return self
+        # typing-boundary: Python descriptor protocol binds instance slot values dynamically
         return cast(T, getattr(instance, self.slot_name))
 
     def __set__(self, instance: object, value: T) -> None:
         object.__setattr__(instance, self.slot_name, value)
-
-
-def _coerce_rhs(col: ColBase, other: ExprArg) -> RustExpr:
-    if isinstance(other, ParamRefBase):
-        return RustExpr.param_slot(other.name, other.pg_type or col.rust_pg_type)
-    if isinstance(other, ColBase):
-        return RustExpr.column(other.name, other.qualifier)
-    if isinstance(other, ExprBase):
-        return other._rust
-    return RustExpr.param(col._bind_value(cast(PgValue, other)), col.rust_pg_type)
 
 
 @overload
