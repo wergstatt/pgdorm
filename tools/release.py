@@ -12,6 +12,9 @@ from datetime import date
 from enum import IntEnum
 from pathlib import Path
 
+from packaging.version import InvalidVersion
+from packaging.version import Version as PackagingVersion
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SEMVER_RE = re.compile(
@@ -35,8 +38,6 @@ _SEGMENT_RE = re.compile(
 
 BREAKING_FOOTER_RE = re.compile(r"(?m)^BREAKING[ -]CHANGE:\s+\S")
 
-_PRE_ORDER = {"a": 0, "b": 1, "rc": 2}
-
 
 class BumpLevel(IntEnum):
     NONE = 0
@@ -48,7 +49,7 @@ class BumpLevel(IntEnum):
         return self.name.lower()
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Version:
     major: int
     minor: int
@@ -59,18 +60,20 @@ class Version:
     @classmethod
     def parse(cls, raw: str) -> Version:
         text = raw.strip()
-        m = SEMVER_RE.match(text)
-        if m is None:
+        if SEMVER_RE.match(text) is None:
             raise ValueError(
                 f"Invalid PEP 440 / SemVer version '{raw}'. "
                 "Expected MAJOR.MINOR.PATCH with optional aN/bN/rcN (e.g. 0.1.0, 1.2.3rc1)."
             )
-        pre_kind = m.group("pre_kind")
-        pre_num = int(m.group("pre_num")) if m.group("pre_num") is not None else None
+        try:
+            parsed = PackagingVersion(text)
+        except InvalidVersion as exc:
+            raise ValueError(f"Invalid PEP 440 / SemVer version '{raw}'.") from exc
+        pre_kind, pre_num = parsed.pre if parsed.pre is not None else (None, None)
         return cls(
-            major=int(m.group("major")),
-            minor=int(m.group("minor")),
-            patch=int(m.group("patch")),
+            major=parsed.major,
+            minor=parsed.minor,
+            patch=parsed.micro,
             pre_kind=pre_kind,
             pre_num=pre_num,
         )
@@ -87,39 +90,36 @@ class Version:
             return f"{base}{self.pre_kind}{self.pre_num}"
         return base
 
-    @property
-    def sort_key(self) -> tuple[int, int, int, int, int, int]:
-        if self.pre_kind is None or self.pre_num is None:
-            return (self.major, self.minor, self.patch, 1, 0, 0)
-        return (self.major, self.minor, self.patch, 0, _PRE_ORDER[self.pre_kind], self.pre_num)
+    def _as_pep440(self) -> PackagingVersion:
+        return PackagingVersion(str(self))
 
     def __lt__(self, other: object) -> bool:
         if not isinstance(other, Version):
             return NotImplemented
-        return self.sort_key < other.sort_key
+        return self._as_pep440() < other._as_pep440()
 
     def __le__(self, other: object) -> bool:
         if not isinstance(other, Version):
             return NotImplemented
-        return self.sort_key <= other.sort_key
+        return self._as_pep440() <= other._as_pep440()
 
     def bump(self, level: BumpLevel, *, promote_stable: bool = False) -> Version:
         if level is BumpLevel.NONE:
             return self
         if self.major == 0:
             if level is BumpLevel.MAJOR and promote_stable:
-                return Version(1, 0, 0)
+                return Version(major=1, minor=0, patch=0)
             if level in (BumpLevel.MAJOR, BumpLevel.MINOR):
-                return Version(0, self.minor + 1, 0)
-            return Version(0, self.minor, self.patch + 1)
+                return Version(major=0, minor=self.minor + 1, patch=0)
+            return Version(major=0, minor=self.minor, patch=self.patch + 1)
         if level is BumpLevel.MAJOR:
-            return Version(self.major + 1, 0, 0)
+            return Version(major=self.major + 1, minor=0, patch=0)
         if level is BumpLevel.MINOR:
-            return Version(self.major, self.minor + 1, 0)
-        return Version(self.major, self.minor, self.patch + 1)
+            return Version(major=self.major, minor=self.minor + 1, patch=0)
+        return Version(major=self.major, minor=self.minor, patch=self.patch + 1)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ParsedCommit:
     commit_type: str
     scope: str | None

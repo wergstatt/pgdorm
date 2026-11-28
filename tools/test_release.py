@@ -36,15 +36,15 @@ def test_version_parsing_and_ordering() -> None:
 def test_version_bump_pre_and_post_1_0() -> None:
     v0 = Version.parse("0.1.2")
     assert v0.bump(BumpLevel.NONE) == v0
-    assert v0.bump(BumpLevel.PATCH) == Version(0, 1, 3)
-    assert v0.bump(BumpLevel.MINOR) == Version(0, 2, 0)
-    assert v0.bump(BumpLevel.MAJOR) == Version(0, 2, 0)
-    assert v0.bump(BumpLevel.MAJOR, promote_stable=True) == Version(1, 0, 0)
+    assert v0.bump(BumpLevel.PATCH) == Version(major=0, minor=1, patch=3)
+    assert v0.bump(BumpLevel.MINOR) == Version(major=0, minor=2, patch=0)
+    assert v0.bump(BumpLevel.MAJOR) == Version(major=0, minor=2, patch=0)
+    assert v0.bump(BumpLevel.MAJOR, promote_stable=True) == Version(major=1, minor=0, patch=0)
 
     v1 = Version.parse("1.2.3")
-    assert v1.bump(BumpLevel.PATCH) == Version(1, 2, 4)
-    assert v1.bump(BumpLevel.MINOR) == Version(1, 3, 0)
-    assert v1.bump(BumpLevel.MAJOR) == Version(2, 0, 0)
+    assert v1.bump(BumpLevel.PATCH) == Version(major=1, minor=2, patch=4)
+    assert v1.bump(BumpLevel.MINOR) == Version(major=1, minor=3, patch=0)
+    assert v1.bump(BumpLevel.MAJOR) == Version(major=2, minor=0, patch=0)
 
 
 def test_conventional_commit_parsing() -> None:
@@ -97,7 +97,9 @@ def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    notes = extract_changelog_section((tmp_path / "CHANGELOG.md").read_text(), Version(0, 1, 0))
+    notes = extract_changelog_section(
+        (tmp_path / "CHANGELOG.md").read_text(), Version(major=0, minor=1, patch=0)
+    )
     assert notes == "- Initial release."
 
     out = tmp_path / "notes.md"
@@ -110,14 +112,14 @@ def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
         write_dotenv=env_out,
         root=tmp_path,
     )
-    assert ver == Version(0, 1, 0)
+    assert ver == Version(major=0, minor=1, patch=0)
     assert out.read_text() == "- Initial release.\n"
     assert env_out.read_text() == "RELEASE_VERSION=0.1.0\nRELEASE_TAG=v0.1.0\n"
 
     with pytest.raises(ValueError, match="Version mismatch"):
         verify_release(tag="v0.2.0", check_commits=False, root=tmp_path)
 
-    bump_version_files(Version(0, 2, 0), today=date(2026, 12, 1), root=tmp_path)
+    bump_version_files(Version(major=0, minor=2, patch=0), today=date(2026, 12, 1), root=tmp_path)
     assert 'version = "0.2.0"' in (tmp_path / "Cargo.toml").read_text()
     cl = (tmp_path / "CHANGELOG.md").read_text()
     assert "## [Unreleased]\n\n## [0.2.0] - 2026-12-01\n\n- Added new feature" in cl
@@ -157,7 +159,7 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
     _git(tmp_path, "add", "README.md")
     _git(tmp_path, "commit", "-m", "docs: clear readme")
     ver, _ = check_mr(base_ref="main", root=tmp_path)
-    assert ver == Version(0, 1, 0)
+    assert ver == Version(major=0, minor=1, patch=0)
 
     # Now tag v0.1.0 on main: duplicate release & non-incrementing MRs must fail!
     _git(tmp_path, "checkout", "main")
@@ -186,5 +188,5 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore: bump minor")
     ver2, bump2 = check_mr(base_ref="main", root=tmp_path)
-    assert ver2 == Version(0, 2, 0)
+    assert ver2 == Version(major=0, minor=2, patch=0)
     assert bump2 is BumpLevel.MINOR

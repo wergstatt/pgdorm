@@ -1,5 +1,4 @@
 import ast
-import sys
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
@@ -88,11 +87,7 @@ def _rust_importers() -> set[str]:
 
 @cache
 def python_graph() -> PyGraph:
-    sys.path.insert(0, str(PKG_ROOT.parent))
-    try:
-        graph = grimp.build_graph("pgdorm", cache_dir=None)
-    finally:
-        sys.path.remove(str(PKG_ROOT.parent))
+    graph = grimp.build_graph("pgdorm", cache_dir=None)
     edges: list[Edge] = []
     for src in sorted(graph.modules):
         for dst in sorted(graph.find_modules_directly_imported_by(src)):

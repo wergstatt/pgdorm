@@ -58,8 +58,6 @@ def _discover_example_paths() -> list[Path]:
 
 
 def _load_module(path: Path, module_name: str) -> Any:
-    if str(EXAMPLES_DIR) not in sys.path:
-        sys.path.insert(0, str(EXAMPLES_DIR))
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise RuntimeError(f"Could not create module spec for {path}")
