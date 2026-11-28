@@ -1,0 +1,34 @@
+CREATE TABLE alembic_version (
+    version_num VARCHAR(32) NOT NULL PRIMARY KEY
+);
+
+CREATE TABLE order_statuses (
+    id INTEGER NOT NULL PRIMARY KEY,
+    code VARCHAR(32) NOT NULL UNIQUE
+);
+
+CREATE TABLE accounts (
+    id BIGSERIAL NOT NULL PRIMARY KEY,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE orders (
+    id BIGSERIAL NOT NULL PRIMARY KEY,
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    status_id INTEGER NOT NULL REFERENCES order_statuses(id),
+    total_eur NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    placed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE tags (
+    id BIGSERIAL NOT NULL PRIMARY KEY,
+    name VARCHAR(64) NOT NULL UNIQUE
+);
+
+CREATE TABLE order_tags (
+    order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    tag_id BIGINT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (order_id, tag_id)
+);

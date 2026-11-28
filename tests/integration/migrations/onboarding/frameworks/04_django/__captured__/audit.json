@@ -1,0 +1,185 @@
+{
+  "counts": {
+    "blocker": 0,
+    "info": 3,
+    "migration_required": 6,
+    "unmanaged": 0
+  },
+  "findings": [
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'billing_order_tags' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "billing_order_tags",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "billing_order_tags"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'billing_account' PK is 'id' instead of 'billing_account_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "billing_account"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'billing_order' PK is 'id' instead of 'billing_order_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "billing_order"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'billing_order_tags' PK is 'id' instead of 'billing_order_tags_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "billing_order_tags"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'billing_orderstatus' PK is 'id' instead of 'billing_orderstatus_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "billing_orderstatus"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'billing_tag' PK is 'id' instead of 'billing_tag_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "billing_tag"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'billing_account' looks like a lookup table (Single bigint PK + unique character varying(254) `email`, referenced by billing_order.)",
+      "object_kind": "table",
+      "object_name": "billing_account",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "billing_account"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'billing_orderstatus' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by billing_order.)",
+      "object_kind": "table",
+      "object_name": "billing_orderstatus",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "billing_orderstatus"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'billing_tag' looks like a lookup table (Single bigint PK + unique character varying(64) `name`, referenced by billing_order_tags.)",
+      "object_kind": "table",
+      "object_name": "billing_tag",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "billing_tag"
+    }
+  ],
+  "ignored_tables": [
+    "django_content_type",
+    "django_migrations"
+  ],
+  "migratable": true,
+  "schema": "public",
+  "table_count": 5,
+  "type_table_candidates": [
+    {
+      "code_column": "email",
+      "code_pg_type": "character varying(254)",
+      "confidence": "medium",
+      "pk_column": "id",
+      "pk_pg_type": "bigint",
+      "reason": "Single bigint PK + unique character varying(254) `email`, referenced by billing_order.",
+      "referencing_tables": [
+        "billing_order"
+      ],
+      "table": "billing_account"
+    },
+    {
+      "code_column": "code",
+      "code_pg_type": "character varying(32)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "integer",
+      "reason": "Single integer PK + unique character varying(32) `code`, referenced by billing_order.",
+      "referencing_tables": [
+        "billing_order"
+      ],
+      "table": "billing_orderstatus"
+    },
+    {
+      "code_column": "name",
+      "code_pg_type": "character varying(64)",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "bigint",
+      "reason": "Single bigint PK + unique character varying(64) `name`, referenced by billing_order_tags.",
+      "referencing_tables": [
+        "billing_order_tags"
+      ],
+      "table": "billing_tag"
+    }
+  ],
+  "unmanaged_objects": {
+    "extensions": [],
+    "indexes": [],
+    "rls_policies": [],
+    "routines": [],
+    "triggers": [],
+    "views": []
+  },
+  "workflow_steps": [
+    {
+      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "order": 1,
+      "phase": "ddl",
+      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
+    },
+    {
+      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "order": 2,
+      "phase": "post_commit",
+      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+import pgdorm as pg
+import pgdorm.migrate as pgm
+
+
+class Account(pg.Table):
+    account_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
+    email: pg.Col[str] = pg.col()
+    tags: pg.Col[list[str]] = pg.col(default=pg.default_literal('{}'))
+    active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+
+
+ADOPTION_MAP = pgm.AdoptionMap(
+    tables={
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
+    },
+)
+
+
+APP = pgm.MigrationApp(tables=(Account,))

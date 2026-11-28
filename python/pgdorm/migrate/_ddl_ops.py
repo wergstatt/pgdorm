@@ -333,6 +333,7 @@ def compile_add_unique(
                 description=f"Attach UNIQUE constraint {op.unique.name} via index",
                 op_kind=op.op_kind,
                 target_table=op.table,
+                separate_tx=True,
                 lock_mode=LockMode.ACCESS_EXCLUSIVE,
                 hazard_level=HazardLevel.LOCK_SENSITIVE,
                 retry_on_lock_timeout=True,

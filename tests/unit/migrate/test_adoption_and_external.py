@@ -458,8 +458,8 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
         online=True,
     )
     phases = pgm.split_plan_phases(plan)
-    assert len(phases.transactional_sql) == 2
-    assert len(phases.post_commit_sql) == 1
+    assert len(phases.transactional_sql) == 1
+    assert len(phases.post_commit_sql) == 2
 
     ap = pgm.AdoptionPlan(
         plan=plan,
@@ -476,6 +476,7 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
     assert "PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT)" in sql_script
     assert "BEGIN;" in sql_script and "COMMIT;" in sql_script
     assert "CREATE INDEX CONCURRENTLY" in sql_script
+    assert "Parameterized query executed automatically" in sql_script
 
     # Plan with transactional step and zero impact warnings omits Phase 1 & Phase 3.
     clean_sql = pgm.render_phased_sql(pgm.AdoptionPlan(plan=plan, adoption=pgm.AdoptionMap()))

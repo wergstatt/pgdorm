@@ -1,0 +1,14 @@
+expect_migratable = true
+ignore_tables = ["django_migrations", "django_content_type"]
+type_tables = ["billing_orderstatus"]
+expect_findings = [
+    "TABLE_NAME_PLURAL",
+    "PK_NAME_MISMATCH",
+]
+expect_tables = [
+    "billing_orderstatus_type",
+    "billing_account",
+    "billing_tag",
+    "billing_order",
+    "billing_order_tag",
+]

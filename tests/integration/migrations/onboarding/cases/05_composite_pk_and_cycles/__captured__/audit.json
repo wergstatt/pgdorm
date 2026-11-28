@@ -1,0 +1,206 @@
+{
+  "counts": {
+    "blocker": 0,
+    "info": 1,
+    "migration_required": 12,
+    "unmanaged": 0
+  },
+  "findings": [
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "FK 'categories_parent_id_fkey' on categories(parent_id) has no covering B-tree index.",
+      "object_kind": "foreign_key",
+      "object_name": "categories_parent_id_fkey",
+      "severity": "migration_required",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "categories"
+    },
+    {
+      "auto_fixable": true,
+      "category": "indexes",
+      "code": "UNINDEXED_FK",
+      "doc_anchor": "constraints-and-indexes",
+      "message": "FK 'user_roles_role_id_fkey' on user_roles(role_id) has no covering B-tree index.",
+      "object_kind": "foreign_key",
+      "object_name": "user_roles_role_id_fkey",
+      "severity": "migration_required",
+      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
+      "table": "user_roles"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'categories' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "categories",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "categories"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'countries' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "countries",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "countries"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'roles' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "roles",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "roles"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'user_roles' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "user_roles",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "user_roles"
+    },
+    {
+      "auto_fixable": true,
+      "category": "naming",
+      "code": "TABLE_NAME_PLURAL",
+      "doc_anchor": "table-naming",
+      "message": "Table 'users' appears plural; assimilate to singular snake_case.",
+      "object_kind": "table",
+      "object_name": "users",
+      "severity": "migration_required",
+      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
+      "table": "users"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'categories' PK is 'id' instead of 'categories_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "categories"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'countries' PK is 'iso_code' instead of 'countries_id'.",
+      "object_kind": "primary_key",
+      "object_name": "iso_code",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "countries"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'roles' PK is 'id' instead of 'roles_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "roles"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_COMPOSITE",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'user_roles' uses composite PK (user_id, role_id).",
+      "object_kind": "primary_key",
+      "object_name": "user_id,role_id",
+      "severity": "migration_required",
+      "suggestion": "Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
+      "table": "user_roles"
+    },
+    {
+      "auto_fixable": true,
+      "category": "primary_key",
+      "code": "PK_NAME_MISMATCH",
+      "doc_anchor": "primary-keys-and-serials",
+      "message": "Table 'users' PK is 'id' instead of 'users_id'.",
+      "object_kind": "primary_key",
+      "object_name": "id",
+      "severity": "migration_required",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "table": "users"
+    },
+    {
+      "auto_fixable": true,
+      "category": "type_table",
+      "code": "TYPE_TABLE_CANDIDATE",
+      "doc_anchor": "type-table-namespace",
+      "message": "Table 'roles' looks like a lookup table (Single bigint PK + unique text `label`, referenced by user_roles.)",
+      "object_kind": "table",
+      "object_name": "roles",
+      "severity": "info",
+      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
+      "table": "roles"
+    }
+  ],
+  "ignored_tables": [],
+  "migratable": true,
+  "schema": "public",
+  "table_count": 5,
+  "type_table_candidates": [
+    {
+      "code_column": "label",
+      "code_pg_type": "text",
+      "confidence": "high",
+      "pk_column": "id",
+      "pk_pg_type": "bigint",
+      "reason": "Single bigint PK + unique text `label`, referenced by user_roles.",
+      "referencing_tables": [
+        "user_roles"
+      ],
+      "table": "roles"
+    }
+  ],
+  "unmanaged_objects": {
+    "extensions": [],
+    "indexes": [],
+    "rls_policies": [],
+    "routines": [],
+    "triggers": [],
+    "views": []
+  },
+  "workflow_steps": [
+    {
+      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
+      "order": 1,
+      "phase": "ddl",
+      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
+    },
+    {
+      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
+      "order": 2,
+      "phase": "post_commit",
+      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
+    }
+  ]
+}
