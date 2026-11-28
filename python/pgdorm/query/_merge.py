@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import assert_never, overload
+from typing import assert_never, cast, overload
 
 from pgdorm.model import Assign, ColBase, QueryBuildError, Table
 from pgdorm.query._select import (
@@ -103,17 +103,8 @@ class Merge[TargetT: Table, SourceT: Table](
     _clauses: tuple[MergeClause, ...] = ()
 
     def _with_source[S: Table](self, source: MergeSourceSpec) -> Merge[TargetT, S]:
-        return Merge(
-            _timeout_ms=self._timeout_ms,
-            _tag=self._tag,
-            _table=self._table,
-            _returning=self._returning,
-            _hydrate_table=self._hydrate_table,
-            _unfiltered_reason=self._unfiltered_reason,
-            _source=source,
-            _on=self._on,
-            _clauses=self._clauses,
-        )
+        # typing-boundary: dataclasses.replace preserves SourceT; retype phantom SourceT -> S
+        return cast(Merge[TargetT, S], replace(self, _source=source))
 
     @overload
     def using[S: Table](self, source: type[S]) -> Merge[TargetT, S]: ...

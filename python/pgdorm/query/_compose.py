@@ -1,6 +1,6 @@
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, overload
+from typing import ClassVar, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
@@ -124,15 +124,8 @@ class SetOpBase:
 class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> SetOp[M]:
         row_model_fields(model)
-        return SetOp(
-            _op=self._op,
-            _left=self._left,
-            _right=self._right,
-            _order_by=self._order_by,
-            _limit=self._limit,
-            _tag=self._tag,
-            _into=model,
-        )
+        # typing-boundary: dataclasses.replace preserves SetOp[RetT]; retype phantom RetT -> M
+        return cast(SetOp[M], replace(self, _into=model))
 
     def order_by(self, *specs: OrderSpec) -> SetOp[RetT]:
         return replace(self, _order_by=(*self._order_by, *specs))
@@ -187,7 +180,8 @@ class WithQuery[RetT = ResultRow](ReadQuery[RetT]):
 
     def into[M](self, model: type[M]) -> WithQuery[M]:
         row_model_fields(model)
-        return WithQuery(_ctes=self._ctes, _main=self._main, _tag=self._tag, _into=model)
+        # typing-boundary: dataclasses.replace preserves WithQuery[RetT]; retype phantom RetT -> M
+        return cast(WithQuery[M], replace(self, _into=model))
 
     def tag(self, op_name: str) -> WithQuery[RetT]:
         return replace(self, _tag=op_name)
