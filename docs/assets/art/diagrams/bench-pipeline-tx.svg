@@ -20,34 +20,34 @@
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm (prepared)</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="72" width="68.0" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">1 RTT<tspan class="b-sub">  (1.2M instr, 2.50 ms)</tspan></text>
+<text x="530" y="85.0" class="b-val">1 RTT<tspan class="b-sub">  (986k instr, 2.67 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm (ad-hoc)</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="102" width="68.0" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="115.0" class="b-val">1 RTT<tspan class="b-sub">  (2.4M instr, 1.60 ms)</tspan></text>
+<text x="530" y="115.0" class="b-val">1 RTT<tspan class="b-sub">  (2.2M instr, 2.31 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="132" width="272.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">4 RTTs<tspan class="b-sub">  (2.4M instr, 2.71 ms)</tspan></text>
+<text x="530" y="145.0" class="b-val">4 RTTs<tspan class="b-sub">  (2.4M instr, 2.62 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="162" width="272.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">4 RTTs<tspan class="b-sub">  (1.9M instr, 2.21 ms)</tspan></text>
+<text x="530" y="175.0" class="b-val">4 RTTs<tspan class="b-sub">  (1.9M instr, 2.39 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="192" width="272.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">4 RTTs<tspan class="b-sub">  (3.8M instr, 3.42 ms)</tspan></text>
+<text x="530" y="205.0" class="b-val">4 RTTs<tspan class="b-sub">  (3.8M instr, 4.39 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="222" width="272.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">4 RTTs<tspan class="b-sub">  (4.4M instr, 3.19 ms)</tspan></text>
+<text x="530" y="235.0" class="b-val">4 RTTs<tspan class="b-sub">  (4.4M instr, 3.45 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">5 RTTs<tspan class="b-sub">  (2.6M instr, 2.55 ms)</tspan></text>
+<text x="530" y="265.0" class="b-val">5 RTTs<tspan class="b-sub">  (2.6M instr, 2.97 ms)</tspan></text>
 <text x="168" y="295.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">5 RTTs<tspan class="b-sub">  (1.7M instr, 2.67 ms)</tspan></text>
+<text x="530" y="295.0" class="b-val">5 RTTs<tspan class="b-sub">  (1.7M instr, 2.59 ms)</tspan></text>
 <text x="20" y="336" class="b-s">Wire RTTs counted as true client/server network turnarounds. Add RTTs × your DB ping for cloud latency.</text>
 </svg>

@@ -11,13 +11,13 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 <!-- dorm:bench split_load -->
 | ORM | Instr | RTTs | Peak Py | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | 50.2M | 2 | 1007.0 KiB | 0.91 ms | 5.84 ms |
-| SQLAlchemy 2 | 121.6M | 4 | 4.42 MiB | 0.73 ms | 13.15 ms |
-| Peewee | 126.6M | 2 | 1.93 MiB | 0.91 ms | 10.39 ms |
-| Tortoise ORM | 126.6M | 4 | 1.11 MiB | 0.81 ms | 10.52 ms |
-| SQLModel | 142.2M | 4 | 4.92 MiB | 0.81 ms | 14.06 ms |
-| Django ORM | 170.9M | 2 | 2.21 MiB | 0.96 ms | 13.53 ms |
-| Piccolo ORM | 172.6M | 4 | 1.34 MiB | 1.43 ms | 12.88 ms |
+| **pgdorm** | 50.0M | 2 | 1006.7 KiB | 0.81 ms | 5.35 ms |
+| SQLAlchemy 2 | 121.3M | 4 | 4.38 MiB | 1.08 ms | 13.90 ms |
+| Tortoise ORM | 126.8M | 4 | 1.12 MiB | 0.83 ms | 11.03 ms |
+| Peewee | 127.0M | 2 | 1.93 MiB | 1.40 ms | 11.08 ms |
+| SQLModel | 142.5M | 4 | 4.92 MiB | 1.77 ms | 15.82 ms |
+| Django ORM | 166.1M | 2 | 2.21 MiB | 0.95 ms | 12.91 ms |
+| Piccolo ORM | 173.1M | 4 | 1.37 MiB | 1.28 ms | 13.60 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -33,7 +33,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.1.0` (pgdorm-wire (Rust)) · **2 RTTs** · **50.2M** instr · 5.84 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.1.0` (pgdorm-wire (Rust)) · **2 RTTs** · **50.0M** instr · 5.35 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _CHARGES_REL = pg.SplitRelation(
@@ -62,7 +62,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **121.6M** instr · 13.15 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **4 RTTs** · **121.3M** instr · 13.90 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -83,7 +83,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **142.2M** instr · 14.06 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **4 RTTs** · **142.5M** instr · 15.82 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -104,7 +104,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **170.9M** instr · 13.53 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **2 RTTs** · **166.1M** instr · 12.91 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -120,7 +120,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **4 RTTs** · **126.6M** instr · 10.52 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **4 RTTs** · **126.8M** instr · 11.03 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -133,7 +133,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **4 RTTs** · **172.6M** instr · 12.88 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **4 RTTs** · **173.1M** instr · 13.60 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
@@ -152,7 +152,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **2 RTTs** · **126.6M** instr · 10.39 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **2 RTTs** · **127.0M** instr · 11.08 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:

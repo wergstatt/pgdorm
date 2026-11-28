@@ -31,6 +31,8 @@ REGION_KINDS = frozenset(
         "bench",
         "bench-mosaic",
         "bench-code",
+        "bench-orm",
+        "bench-orm-tile",
         "benchval",
         "run",
         "onboarding-matrix",

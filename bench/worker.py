@@ -85,7 +85,8 @@ class _ServerTimeReader:
             with self._conn.cursor() as cur:
                 cur.execute(
                     "SELECT COALESCE(SUM(total_exec_time), 0)::double precision "
-                    "FROM pg_stat_statements WHERE query NOT ILIKE '%pg_stat_statements%'"
+                    "FROM pg_stat_statements "
+                    "WHERE toplevel AND query NOT ILIKE '%pg_stat_statements%'"
                 )
                 row = cur.fetchone()
                 return float(row[0]) if row and row[0] is not None else None

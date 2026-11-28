@@ -602,6 +602,13 @@ PAGES: tuple[Page, ...] = (
         section="Benchmarks",
     ),
     Page(
+        path="benchmarks/orm-benchmarks.md",
+        title="Standard 11-Op (A\u2013K) \u00d7 3-Model ORM Benchmark",
+        nav="★ Standard 11-Op (A\u2013K)",
+        kind="ref",
+        section="Benchmarks",
+    ),
+    Page(
         path="benchmarks/pipeline-tx.md",
         title="1 · Multi-Statement Transaction",
         nav="1 · Multi-Stmt Tx",

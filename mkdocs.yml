@@ -139,6 +139,7 @@ nav:
       - "Epilogue": story/epilogue.md
   - "Benchmarks":
       - benchmarks/index.md
+      - "★ Standard 11-Op (A–K)": benchmarks/orm-benchmarks.md
       - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
       - "2 · Bulk Insert": benchmarks/bulk-insert.md
       - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
