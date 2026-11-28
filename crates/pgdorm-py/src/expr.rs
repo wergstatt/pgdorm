@@ -8,7 +8,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use crate::convert::{parse_pg_type, py_to_value};
+use crate::convert::{extract_pg_type, py_to_value};
 
 type PyOrderSpec = (Option<String>, String, bool, bool);
 type PyFrameBound = (String, Option<u64>);
@@ -79,8 +79,8 @@ impl PyExpr {
     }
 
     #[staticmethod]
-    fn param(value: &Bound<'_, PyAny>, pg_type: &str) -> PyResult<Self> {
-        let ty = parse_pg_type(pg_type)?;
+    fn param(value: &Bound<'_, PyAny>, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let ty = extract_pg_type(pg_type)?;
         let val = py_to_value(value, &ty)?;
         Ok(Self {
             inner: Expr::Param {
@@ -120,8 +120,12 @@ impl PyExpr {
     }
 
     #[staticmethod]
-    fn eq_any(expr: &PyExpr, values: &Bound<'_, PyList>, elem_type: &str) -> PyResult<Self> {
-        let ty = parse_pg_type(elem_type)?;
+    fn eq_any(
+        expr: &PyExpr,
+        values: &Bound<'_, PyList>,
+        elem_type: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let ty = extract_pg_type(elem_type)?;
         let mut vals = Vec::with_capacity(values.len());
         for item in values.iter() {
             vals.push(py_to_value(&item, &ty)?);
@@ -169,8 +173,8 @@ impl PyExpr {
     }
 
     #[staticmethod]
-    fn cast(inner: &PyExpr, pg_type: &str) -> PyResult<Self> {
-        let ty = parse_pg_type(pg_type)?;
+    fn cast(inner: &PyExpr, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let ty = extract_pg_type(pg_type)?;
         Ok(Self {
             inner: Expr::Cast {
                 expr: Box::new(inner.inner.clone()),

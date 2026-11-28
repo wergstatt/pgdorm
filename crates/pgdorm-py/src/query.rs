@@ -1,13 +1,15 @@
 //! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
 
 use pgdorm_compiler::{
-    compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
-    compile_merge, compile_raw, compile_select, compile_set_op, compile_update, compile_with_ctes,
-    format_chunked_jsonb_object, CompiledQuery, CteCycle, CteDef, CteMaterialized, CteSearch,
-    DdlStmt, DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinClause,
-    JoinCondition, JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeStmt,
-    OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SearchOrder,
-    SelectColumn, SelectItem, SelectStmt, SetOpKind, UpdateStmt, UpdateValue,
+    compile_create_table, compile_cti_insert, compile_ddl, compile_delete, compile_insert,
+    compile_insert_many, compile_insert_subtype, compile_lateral_jsonb, compile_merge, compile_raw,
+    compile_select, compile_set_op, compile_update, compile_with_ctes, format_chunked_jsonb_object,
+    CompiledQuery, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt,
+    DdlStmt, DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertSubtypeStmt, InsertValue,
+    JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
+    MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem,
+    RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt,
+    UpdateStmt, UpdateValue, WithStmt,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
@@ -15,7 +17,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
-use crate::convert::{parse_pg_type, py_to_value};
+use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
 use crate::schema::parse_table_def;
 
@@ -50,6 +52,42 @@ type PyCteDefSpec = (
 #[derive(Clone)]
 pub struct PyCompiledQuery {
     pub inner: CompiledQuery,
+    pub ast: Option<QueryAst>,
+}
+
+impl PyCompiledQuery {
+    fn from_compiled(inner: CompiledQuery) -> Self {
+        Self { inner, ast: None }
+    }
+}
+
+fn parse_insert_values(
+    values: &Bound<'_, PyList>,
+    value_types: &Bound<'_, PyList>,
+) -> PyResult<Vec<InsertValue>> {
+    if values.len() != value_types.len() {
+        return Err(PyValueError::new_err(
+            "values and value_types length mismatch",
+        ));
+    }
+    let mut typed_vals = Vec::with_capacity(values.len());
+    for (py_val, ty_obj) in values.iter().zip(value_types.iter()) {
+        if let Ok(s) = ty_obj.extract::<String>() {
+            if s == "__currval__" {
+                let (schema, table, column): (Option<String>, String, String) = py_val.extract()?;
+                typed_vals.push(InsertValue::Currval {
+                    schema,
+                    table,
+                    column,
+                });
+                continue;
+            }
+        }
+        let ty = extract_pg_type(&ty_obj)?;
+        let v = py_to_value(&py_val, &ty)?;
+        typed_vals.push(InsertValue::Param(v, ty));
+    }
+    Ok(typed_vals)
 }
 
 fn parse_returning_items(items: Vec<(String, String)>) -> PyResult<Vec<ReturningItem>> {
@@ -270,22 +308,25 @@ impl PyCompiledQuery {
                 nulls_last,
             })
             .collect();
+        let stmt = SelectStmt {
+            schema,
+            table,
+            table_alias,
+            items,
+            joins: join_clauses,
+            filter: filter.map(|e| e.inner),
+            group_by: group_items,
+            having: having.map(|e| e.inner),
+            qualify: qualify.map(|e| e.inner),
+            order_by: order_specs,
+            limit,
+            for_lock: parsed_lock,
+            tag,
+        };
+        let inner = compile_select(&stmt);
         Ok(Self {
-            inner: compile_select(&SelectStmt {
-                schema,
-                table,
-                table_alias,
-                items,
-                joins: join_clauses,
-                filter: filter.map(|e| e.inner),
-                group_by: group_items,
-                having: having.map(|e| e.inner),
-                qualify: qualify.map(|e| e.inner),
-                order_by: order_specs,
-                limit,
-                for_lock: parsed_lock,
-                tag,
-            }),
+            inner,
+            ast: Some(QueryAst::Select(Box::new(stmt))),
         })
     }
 
@@ -297,38 +338,21 @@ impl PyCompiledQuery {
         table: String,
         columns: Vec<String>,
         values: &Bound<'_, PyList>,
-        value_types: Vec<String>,
+        value_types: &Bound<'_, PyList>,
         returning: Vec<(String, String)>,
         on_conflict: Option<(String, Vec<String>, Option<String>)>,
         tag: Option<String>,
     ) -> PyResult<Self> {
-        if values.len() != value_types.len() {
-            return Err(PyValueError::new_err(
-                "values and value_types length mismatch",
-            ));
-        }
-        let mut typed_vals = Vec::with_capacity(values.len());
-        for (py_val, ty_str) in values.iter().zip(value_types.iter()) {
-            if ty_str == "__sql__" {
-                let raw_sql: String = py_val.extract()?;
-                typed_vals.push(InsertValue::SqlExpr(raw_sql));
-            } else {
-                let ty = parse_pg_type(ty_str)?;
-                let v = py_to_value(&py_val, &ty)?;
-                typed_vals.push(InsertValue::Param(v, ty));
-            }
-        }
-        Ok(Self {
-            inner: compile_insert(&InsertStmt {
-                schema,
-                table,
-                columns,
-                values: typed_vals,
-                on_conflict: parse_on_conflict(on_conflict)?,
-                returning: parse_returning_items(returning)?,
-                tag,
-            }),
-        })
+        let typed_vals = parse_insert_values(values, value_types)?;
+        Ok(Self::from_compiled(compile_insert(&InsertStmt {
+            schema,
+            table,
+            columns,
+            values: typed_vals,
+            on_conflict: parse_on_conflict(on_conflict)?,
+            returning: parse_returning_items(returning)?,
+            tag,
+        })))
     }
 
     #[staticmethod]
@@ -338,7 +362,7 @@ impl PyCompiledQuery {
         schema: Option<String>,
         table: String,
         columns: Vec<String>,
-        column_types: Vec<String>,
+        column_types: &Bound<'_, PyList>,
         column_arrays: &Bound<'_, PyList>,
         returning: Vec<(String, String)>,
         tag: Option<String>,
@@ -351,8 +375,8 @@ impl PyCompiledQuery {
         }
         let mut parsed_types = Vec::with_capacity(column_types.len());
         let mut parsed_arrays: Vec<Vec<Value>> = Vec::with_capacity(column_arrays.len());
-        for (ty_str, py_col) in column_types.iter().zip(column_arrays.iter()) {
-            let ty = parse_pg_type(ty_str)?;
+        for (ty_obj, py_col) in column_types.iter().zip(column_arrays.iter()) {
+            let ty = extract_pg_type(&ty_obj)?;
             let py_list = py_col.cast::<PyList>()?;
             let mut vals = Vec::with_capacity(py_list.len());
             for item in py_list.iter() {
@@ -361,18 +385,16 @@ impl PyCompiledQuery {
             parsed_types.push(ty);
             parsed_arrays.push(vals);
         }
-        Ok(Self {
-            inner: compile_insert_many(&InsertManyStmt {
-                schema,
-                table,
-                columns,
-                column_types: parsed_types,
-                column_arrays: parsed_arrays,
-                column_defaults: column_defaults.unwrap_or_default(),
-                returning: parse_returning_items(returning)?,
-                tag,
-            }),
-        })
+        Ok(Self::from_compiled(compile_insert_many(&InsertManyStmt {
+            schema,
+            table,
+            columns,
+            column_types: parsed_types,
+            column_arrays: parsed_arrays,
+            column_defaults: column_defaults.unwrap_or_default(),
+            returning: parse_returning_items(returning)?,
+            tag,
+        })))
     }
 
     #[staticmethod]
@@ -383,7 +405,7 @@ impl PyCompiledQuery {
         table: String,
         set_columns: Vec<String>,
         set_values: &Bound<'_, PyList>,
-        set_types: Vec<String>,
+        set_types: &Bound<'_, PyList>,
         filter: Option<PyExpr>,
         returning: Option<Vec<(String, String)>>,
         tag: Option<String>,
@@ -392,30 +414,30 @@ impl PyCompiledQuery {
             return Err(PyValueError::new_err("SET columns/values/types mismatch"));
         }
         let mut sets = Vec::with_capacity(set_columns.len());
-        for ((col, py_val), ty_str) in set_columns
+        for ((col, py_val), ty_obj) in set_columns
             .into_iter()
             .zip(set_values.iter())
             .zip(set_types.iter())
         {
-            if ty_str == "__expr__" {
-                let expr: PyExpr = py_val.extract()?;
-                sets.push((col, UpdateValue::Expr(expr.inner)));
-            } else {
-                let ty = parse_pg_type(ty_str)?;
-                let v = py_to_value(&py_val, &ty)?;
-                sets.push((col, UpdateValue::Param(v, ty)));
+            if let Ok(s) = ty_obj.extract::<String>() {
+                if s == "__expr__" {
+                    let expr: PyExpr = py_val.extract()?;
+                    sets.push((col, UpdateValue::Expr(expr.inner)));
+                    continue;
+                }
             }
+            let ty = extract_pg_type(&ty_obj)?;
+            let v = py_to_value(&py_val, &ty)?;
+            sets.push((col, UpdateValue::Param(v, ty)));
         }
-        Ok(Self {
-            inner: compile_update(&UpdateStmt {
-                schema,
-                table,
-                sets,
-                filter: filter.map(|e| e.inner),
-                returning: parse_returning_items(returning.unwrap_or_default())?,
-                tag,
-            }),
-        })
+        Ok(Self::from_compiled(compile_update(&UpdateStmt {
+            schema,
+            table,
+            sets,
+            filter: filter.map(|e| e.inner),
+            returning: parse_returning_items(returning.unwrap_or_default())?,
+            tag,
+        })))
     }
 
     #[staticmethod]
@@ -427,41 +449,13 @@ impl PyCompiledQuery {
         returning: Option<Vec<(String, String)>>,
         tag: Option<String>,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: compile_delete(&DeleteStmt {
-                schema,
-                table,
-                filter: filter.map(|e| e.inner),
-                returning: parse_returning_items(returning.unwrap_or_default())?,
-                tag,
-            }),
-        })
-    }
-
-    #[staticmethod]
-    #[pyo3(signature = (sql, values, value_types, cache_prepared=true, temp_init_key=None))]
-    fn compile_raw(
-        sql: String,
-        values: &Bound<'_, PyList>,
-        value_types: Vec<String>,
-        cache_prepared: bool,
-        temp_init_key: Option<String>,
-    ) -> PyResult<Self> {
-        if values.len() != value_types.len() {
-            return Err(PyValueError::new_err(
-                "values and value_types length mismatch",
-            ));
-        }
-        let mut params = Vec::with_capacity(values.len());
-        let mut param_types = Vec::with_capacity(value_types.len());
-        for (py_val, ty_str) in values.iter().zip(value_types.iter()) {
-            let ty = parse_pg_type(ty_str)?;
-            params.push(py_to_value(&py_val, &ty)?);
-            param_types.push(ty);
-        }
-        let mut inner = compile_raw(sql, params, param_types, cache_prepared);
-        inner.temp_init_key = temp_init_key;
-        Ok(Self { inner })
+        Ok(Self::from_compiled(compile_delete(&DeleteStmt {
+            schema,
+            table,
+            filter: filter.map(|e| e.inner),
+            returning: parse_returning_items(returning.unwrap_or_default())?,
+            tag,
+        })))
     }
 
     #[staticmethod]
@@ -470,10 +464,10 @@ impl PyCompiledQuery {
         schema: Option<String>,
         table: String,
         pk_column: String,
-        pk_pg_type: String,
+        pk_pg_type: &Bound<'_, PyAny>,
         seeds: &Bound<'_, PyList>,
     ) -> PyResult<Self> {
-        let pk_ty = parse_pg_type(&pk_pg_type)?;
+        let pk_ty = extract_pg_type(pk_pg_type)?;
         let mut vals = Vec::with_capacity(seeds.len() * 2);
         let mut types = Vec::with_capacity(seeds.len() * 2);
         let mut placeholders = Vec::with_capacity(seeds.len());
@@ -497,9 +491,7 @@ impl PyCompiledQuery {
             "INSERT INTO {q_table} ({q_pk}, \"code\")\nVALUES {}\nON CONFLICT ({q_pk}) DO UPDATE SET \"code\" = EXCLUDED.\"code\"",
             placeholders.join(", ")
         );
-        Ok(Self {
-            inner: compile_raw(sql, vals, types, false),
-        })
+        Ok(Self::from_compiled(compile_raw(sql, vals, types, false)))
     }
 
     #[staticmethod]
@@ -521,7 +513,7 @@ impl PyCompiledQuery {
         });
         let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
         inner.temp_init_key = temp_init_key;
-        Self { inner }
+        Self::from_compiled(inner)
     }
 
     #[staticmethod]
@@ -530,9 +522,7 @@ impl PyCompiledQuery {
             schema: "pg_temp".to_string(),
             table,
         });
-        Self {
-            inner: compile_raw(sql, Vec::new(), Vec::new(), false),
-        }
+        Self::from_compiled(compile_raw(sql, Vec::new(), Vec::new(), false))
     }
 
     #[staticmethod]
@@ -548,7 +538,7 @@ impl PyCompiledQuery {
             .map(|sql| {
                 let mut inner = compile_raw(sql, Vec::new(), Vec::new(), false);
                 inner.temp_init_key = temp_init_key.clone();
-                Self { inner }
+                Self::from_compiled(inner)
             })
             .collect())
     }
@@ -598,19 +588,17 @@ impl PyCompiledQuery {
             }
         }
 
-        Ok(Self {
-            inner: compile_merge(&MergeStmt {
-                target_schema,
-                target_table,
-                source_schema,
-                source_table,
-                source_is_temp,
-                on: on_pairs,
-                clauses: parsed_clauses,
-                returning: parsed_ret,
-                tag,
-            }),
-        })
+        Ok(Self::from_compiled(compile_merge(&MergeStmt {
+            target_schema,
+            target_table,
+            source_schema,
+            source_table,
+            source_is_temp,
+            on: on_pairs,
+            clauses: parsed_clauses,
+            returning: parsed_ret,
+            tag,
+        })))
     }
 
     #[staticmethod]
@@ -632,6 +620,12 @@ impl PyCompiledQuery {
             "except_all" => SetOpKind::ExceptAll,
             other => return Err(PyValueError::new_err(format!("unknown set op: {other}"))),
         };
+        let left_ast = left.ast.clone().ok_or_else(|| {
+            PyValueError::new_err("SetOp left operand must be a SELECT/SetOp/With")
+        })?;
+        let right_ast = right.ast.clone().ok_or_else(|| {
+            PyValueError::new_err("SetOp right operand must be a SELECT/SetOp/With")
+        })?;
         let order_specs: Vec<OrderBy> = order_by
             .unwrap_or_default()
             .into_iter()
@@ -642,15 +636,18 @@ impl PyCompiledQuery {
                 nulls_last,
             })
             .collect();
+        let stmt = SetOpStmt {
+            op: kind,
+            left: left_ast,
+            right: right_ast,
+            order_by: order_specs,
+            limit,
+            tag,
+        };
+        let inner = compile_set_op(&stmt);
         Ok(Self {
-            inner: compile_set_op(
-                kind,
-                &left.inner,
-                &right.inner,
-                &order_specs,
-                limit,
-                tag.as_deref(),
-            ),
+            inner,
+            ast: Some(QueryAst::SetOp(Box::new(stmt))),
         })
     }
 
@@ -694,20 +691,178 @@ impl PyCompiledQuery {
                 set_column,
                 using_column,
             });
+            let base_ast = base
+                .ast
+                .ok_or_else(|| PyValueError::new_err("CTE base must be a SELECT/SetOp/With"))?;
+            let step_ast = match rec_step {
+                None => None,
+                Some((ua, q)) => Some((
+                    ua,
+                    q.ast.ok_or_else(|| {
+                        PyValueError::new_err("CTE recursive step must be a SELECT/SetOp/With")
+                    })?,
+                )),
+            };
             parsed.push(CteDef {
                 name,
                 columns,
                 recursive,
                 materialized,
-                base: base.inner,
-                recursive_step: rec_step.map(|(ua, q)| (ua, q.inner)),
+                base: base_ast,
+                recursive_step: step_ast,
                 search: parsed_search,
                 cycle: parsed_cycle,
             });
         }
+        let main_ast = main
+            .ast
+            .clone()
+            .ok_or_else(|| PyValueError::new_err("WITH main query must be a SELECT/SetOp/With"))?;
+        let stmt = WithStmt {
+            ctes: parsed,
+            main: main_ast,
+            tag,
+        };
+        let inner = compile_with_ctes(&stmt);
         Ok(Self {
-            inner: compile_with_ctes(&parsed, &main.inner, tag.as_deref()),
+            inner,
+            ast: Some(QueryAst::With(Box::new(stmt))),
         })
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (parent_schema, parent_table, parent_cols, parent_key, child_schema, child_table, child_fk, json_fields, alias, child_order_by=None, parent_filter=None, order_by=None, limit=None, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_lateral_jsonb(
+        parent_schema: Option<String>,
+        parent_table: String,
+        parent_cols: Vec<String>,
+        parent_key: String,
+        child_schema: Option<String>,
+        child_table: String,
+        child_fk: String,
+        json_fields: Vec<(String, String)>,
+        alias: String,
+        child_order_by: Option<Vec<PyOrderBySpec>>,
+        parent_filter: Option<PyExpr>,
+        order_by: Option<Vec<PyOrderBySpec>>,
+        limit: Option<i64>,
+        tag: Option<String>,
+    ) -> Self {
+        let map_order = |v: Option<Vec<PyOrderBySpec>>| -> Vec<OrderBy> {
+            v.unwrap_or_default()
+                .into_iter()
+                .map(|(table, column, descending, nulls_last)| OrderBy {
+                    table,
+                    column,
+                    descending,
+                    nulls_last,
+                })
+                .collect()
+        };
+        Self::from_compiled(compile_lateral_jsonb(&LateralJsonbStmt {
+            parent_schema,
+            parent_table,
+            parent_cols,
+            parent_key,
+            child_schema,
+            child_table,
+            child_fk,
+            json_fields,
+            alias,
+            child_order_by: map_order(child_order_by),
+            parent_filter: parent_filter.map(|e| e.inner),
+            order_by: map_order(order_by),
+            limit,
+            tag,
+        }))
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (root_schema, root_table, root_cols, root_values, root_types, root_returning_cols, steps, returning, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_cti_insert(
+        root_schema: Option<String>,
+        root_table: String,
+        root_cols: Vec<String>,
+        root_values: &Bound<'_, PyList>,
+        root_types: &Bound<'_, PyList>,
+        root_returning_cols: Vec<String>,
+        steps: &Bound<'_, PyList>,
+        returning: Vec<(String, String)>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let typed_root = parse_insert_values(root_values, root_types)?;
+        let mut parsed_steps = Vec::with_capacity(steps.len());
+        for item in steps.iter() {
+            let (schema, table, pk_name, disc_name, extra_cols, ret_cols): (
+                Option<String>,
+                String,
+                String,
+                Option<String>,
+                Bound<'_, PyList>,
+                Vec<String>,
+            ) = item.extract()?;
+            let mut parsed_extra = Vec::with_capacity(extra_cols.len());
+            for ec in extra_cols.iter() {
+                let (cname, py_val, ty_obj): (String, Bound<'_, PyAny>, Bound<'_, PyAny>) =
+                    ec.extract()?;
+                let ty = extract_pg_type(&ty_obj)?;
+                let v = py_to_value(&py_val, &ty)?;
+                parsed_extra.push((cname, v, ty));
+            }
+            parsed_steps.push(CtiInsertStep {
+                schema,
+                table,
+                pk_name,
+                disc_name,
+                extra_cols: parsed_extra,
+                returning_cols: ret_cols,
+            });
+        }
+        Ok(Self::from_compiled(compile_cti_insert(&CtiInsertStmt {
+            root_schema,
+            root_table,
+            root_cols,
+            root_values: typed_root,
+            root_returning_cols,
+            steps: parsed_steps,
+            returning,
+            tag,
+        })))
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, table, pk_name, columns, values, value_types, sub_returning_cols, ancestors, hydrate_table, returning, tag=None))]
+    #[allow(clippy::too_many_arguments)]
+    fn compile_insert_subtype(
+        schema: Option<String>,
+        table: String,
+        pk_name: String,
+        columns: Vec<String>,
+        values: &Bound<'_, PyList>,
+        value_types: &Bound<'_, PyList>,
+        sub_returning_cols: Vec<String>,
+        ancestors: Vec<(Option<String>, String)>,
+        hydrate_table: bool,
+        returning: Vec<(String, String)>,
+        tag: Option<String>,
+    ) -> PyResult<Self> {
+        let typed_vals = parse_insert_values(values, value_types)?;
+        Ok(Self::from_compiled(compile_insert_subtype(
+            &InsertSubtypeStmt {
+                schema,
+                table,
+                pk_name,
+                columns,
+                values: typed_vals,
+                sub_returning_cols,
+                ancestors,
+                hydrate_table,
+                returning,
+                tag,
+            },
+        )))
     }
 
     #[staticmethod]

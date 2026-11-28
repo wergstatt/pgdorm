@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, assert_never
 
-from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, qualify_table
 from pgdorm.query._compose import LateralJsonb, SetOp, WithQuery
 from pgdorm.query._cti import compile_cti_insert, compile_insert_subtype
 from pgdorm.query._joins import (
@@ -78,12 +78,6 @@ def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
     return tbl.__pg_schema__ or search_path
 
 
-def _qualify(schema: str | None, table: str) -> str:
-    if schema is not None:
-        return f"{quote_ident(schema)}.{quote_ident(table)}"
-    return quote_ident(table)
-
-
 def compile_type_table_seed(
     tbl: type[Table],
     *,
@@ -157,7 +151,7 @@ def compile_copy_to(
         case _:
             tbl = source
             schema = _resolve_schema(tbl, search_path)
-            q_table = _qualify(schema, tbl.__pg_table__)
+            q_table = qualify_table(schema, tbl.__pg_table__)
             col_specs = [
                 (name, tbl.__pg_columns__[name].pg_type) for name in tbl.__pg_column_order__
             ]
@@ -173,7 +167,7 @@ def compile_copy_from(
     search_path: str | None = None,
 ) -> tuple[str, list[str], bool, bool]:
     schema = _resolve_schema(table, search_path)
-    q_table = _qualify(schema, table.__pg_table__)
+    q_table = qualify_table(schema, table.__pg_table__)
     if columns is not None:
         col_objs = list(columns)
     else:
@@ -438,7 +432,7 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
     schema = _resolve_schema(tbl, search_path)
     ins_cols: list[str] = []
     vals: list[Any] = []
-    types: list[str] = []
+    types: list[Any] = []
     for col_idx, name in enumerate(tbl.__pg_column_order__):
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
@@ -446,16 +440,15 @@ def _compile_insert(stmt: Insert[Any, Any], *, search_path: str | None) -> RustC
         val = getattr(inst, c.slot_name)
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
-            rel = _qualify(ref_schema, val.table.__pg_table__)
             ins_cols.append(c.name)
-            vals.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
-            types.append("__sql__")
+            vals.append((ref_schema, val.table.__pg_table__, val.column))
+            types.append("__currval__")
             continue
         if _is_col_omitted(inst, col_idx, c, val):
             continue
         ins_cols.append(c.name)
         vals.append(val)
-        types.append(c.pg_type)
+        types.append(c.rust_pg_type)
     returning = [(r.kind, r.column) for r in stmt._returning]
     on_conflict = _compile_on_conflict(stmt._on_conflict)
     return RustCompiledQuery.compile_insert(
@@ -471,7 +464,7 @@ def _compile_insert_many(
     tbl = stmt._table
     schema = _resolve_schema(tbl, search_path)
     im_cols: list[str] = []
-    col_types: list[str] = []
+    col_types: list[Any] = []
     col_arrays: list[list[Any]] = []
     col_defaults: list[tuple[list[bool], str | None] | None] = []
     has_mixed_default = False
@@ -487,7 +480,7 @@ def _compile_insert_many(
         if all(omitted):
             continue
         im_cols.append(c.name)
-        col_types.append(c.pg_type)
+        col_types.append(c.rust_pg_type)
         col_arrays.append(col_vals)
         if any(omitted):
             has_mixed_default = True
@@ -538,7 +531,7 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
                 "return subtype columns or re-select the subtype."
             )
     set_vals: list[Any] = []
-    set_types: list[str] = []
+    set_types: list[Any] = []
     for k, v in stmt._sets:
         if isinstance(v, Expr):
             set_vals.append(v._rust)
@@ -548,7 +541,7 @@ def _compile_update(stmt: Update[Any, Any], *, search_path: str | None) -> RustC
             set_types.append("__expr__")
         else:
             set_vals.append(v)
-            set_types.append(tbl.__pg_columns__[k].pg_type)
+            set_types.append(tbl.__pg_columns__[k].rust_pg_type)
     eff_filter = _and_filter(relation_filter(tbl), stmt._filter)
     returning = [(r.kind, r.column) for r in stmt._returning]
     return RustCompiledQuery.compile_update(
@@ -666,79 +659,32 @@ def _compile_with_query(stmt: WithQuery, *, search_path: str | None) -> RustComp
 def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
     p_schema = _resolve_schema(stmt._parent, search_path)
     c_schema = _resolve_schema(stmt._child, search_path)
-    p_rel = _qualify(p_schema, stmt._parent.__pg_table__)
-    c_rel = _qualify(c_schema, stmt._child.__pg_table__)
-    p_select_cols = ", ".join(f'"_p".{quote_ident(c.name)}' for c in stmt._parent_cols)
-    lat_alias = quote_ident(stmt._alias)
-    obj_sql = RustCompiledQuery.format_chunked_jsonb_object("_c", list(stmt._json_fields))
-    child_order_sql = ""
-    if stmt._child_order_by:
-        parts = [
-            f'"_c".{quote_ident(o.column)} {"DESC" if o.descending else "ASC"}'
-            + (" NULLS LAST" if o.nulls_last else "")
-            for o in stmt._child_order_by
-        ]
-        child_order_sql = f" ORDER BY {', '.join(parts)}"
-
-    order_sql = ""
-    if stmt._order_by:
-        parts = [
-            f'"_p".{quote_ident(o.column)} {"DESC" if o.descending else "ASC"}'
-            + (" NULLS LAST" if o.nulls_last else "")
-            for o in stmt._order_by
-        ]
-        order_sql = f"\nORDER BY {', '.join(parts)}"
-
-    params: list[Any] = []
-    param_types: list[str] = []
-    limit_sql = ""
-    if stmt._limit is not None:
-        params.append(stmt._limit)
-        param_types.append("int8")
-        limit_sql = f"\nLIMIT ${len(params)}"
-
-    agg_expr = f"COALESCE(jsonb_agg({obj_sql}{child_order_sql}), '[]'::jsonb)"
-    lateral_join_sql = (
-        "LEFT JOIN LATERAL (\n"
-        f"  SELECT {agg_expr} AS {lat_alias}\n"
-        f'  FROM {c_rel} AS "_c"\n'
-        f'  WHERE "_c".{quote_ident(stmt._child_fk.name)} = '
-        f'"_p".{quote_ident(stmt._parent_key.name)}\n'
-        ') AS "_lat" ON TRUE'
+    child_order = (
+        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._child_order_by]
+        if stmt._child_order_by
+        else None
     )
-
-    if stmt._filter is not None:
-        parent_cols_list: list[tuple[str | None, str]] = [
-            (stmt._parent.__pg_table__, cname)
-            for cname in dict.fromkeys(c.name for c in (*stmt._parent_cols, stmt._parent_key))
-        ]
-        parent_cte_q = RustCompiledQuery.compile_select(
-            p_schema,
-            stmt._parent.__pg_table__,
-            parent_cols_list,
-            filter=stmt._filter._rust,
-        )
-        main_sql = (
-            f'SELECT {p_select_cols}, "_lat".{lat_alias}\n'
-            'FROM "_p"\n'
-            f"{lateral_join_sql}"
-            f"{order_sql}{limit_sql}"
-        )
-        main_q = RustCompiledQuery.compile_raw(main_sql, params, param_types, cache_prepared=True)
-        return RustCompiledQuery.compile_with_ctes(
-            [("_p", [], False, False, parent_cte_q, None, None, None)],
-            main_q,
-            tag=stmt._tag,
-        )
-
-    tag_sql = f"\n/* op:{stmt._tag.replace('*/', '')} */" if stmt._tag else ""
-    sql_text = (
-        f'SELECT {p_select_cols}, "_lat".{lat_alias}\n'
-        f'FROM {p_rel} AS "_p"\n'
-        f"{lateral_join_sql}"
-        f"{order_sql}{limit_sql}{tag_sql}"
+    order_by = (
+        [(o.table, o.column, o.descending, o.nulls_last) for o in stmt._order_by]
+        if stmt._order_by
+        else None
     )
-    return RustCompiledQuery.compile_raw(sql_text, params, param_types, cache_prepared=True)
+    return RustCompiledQuery.compile_lateral_jsonb(
+        p_schema,
+        stmt._parent.__pg_table__,
+        [c.name for c in stmt._parent_cols],
+        stmt._parent_key.name,
+        c_schema,
+        stmt._child.__pg_table__,
+        stmt._child_fk.name,
+        list(stmt._json_fields),
+        stmt._alias,
+        child_order_by=child_order,
+        parent_filter=stmt._filter._rust if stmt._filter is not None else None,
+        order_by=order_by,
+        limit=stmt._limit,
+        tag=stmt._tag,
+    )
 
 
 def hydration_target(

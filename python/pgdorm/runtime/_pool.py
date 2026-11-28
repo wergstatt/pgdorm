@@ -34,7 +34,9 @@ from pgdorm.query import (
     compile_stage_batch,
     compile_statement,
     compile_type_table_seed,
+    func,
     hydration_target,
+    select_expr,
 )
 from pgdorm.query import compile as compile_query
 from pgdorm.runtime._listen import Listener
@@ -208,12 +210,7 @@ class _WriteExecutor(_ReadExecutor):
         return await self._rust.execute_arrow(compiled)
 
     async def notify(self, channel: str, payload: str = "") -> None:
-        compiled = RustCompiledQuery.compile_raw(
-            "SELECT pg_notify($1, $2)",
-            [channel, payload],
-            ["text", "text"],
-            cache_prepared=True,
-        )
+        compiled = self._compile(select_expr(func("pg_notify", channel, payload)))
         await self._rust.execute_compiled(compiled)
 
     async def execute(self, stmt: Any) -> int:
@@ -274,12 +271,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
 
     async def advisory_xact_lock(self, key: str) -> None:
         """Acquire a transaction-scoped PostgreSQL advisory lock (PgBouncer-safe)."""
-        compiled = RustCompiledQuery.compile_raw(
-            "SELECT pg_advisory_xact_lock(hashtext($1))",
-            [key],
-            ["text"],
-            cache_prepared=True,
-        )
+        compiled = self._compile(select_expr(func("pg_advisory_xact_lock", func("hashtext", key))))
         await self._rust.execute_compiled(compiled)
 
     async def stage[T: Table](

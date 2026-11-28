@@ -15,10 +15,19 @@ use crate::errors::wire_err_to_py;
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static OMITTED_MASK_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
+static HYDRATION_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
 
 fn omitted_mask_attr(py: Python<'_>) -> &Bound<'_, PyString> {
     OMITTED_MASK_ATTR
         .get_or_init(py, || PyString::intern(py, "_pg_omitted_mask").unbind())
+        .bind(py)
+}
+
+fn hydration_plan_attr(py: Python<'_>) -> &Bound<'_, PyString> {
+    HYDRATION_PLAN_ATTR
+        .get_or_init(py, || {
+            PyString::intern(py, "__pg_hydration_plan__").unbind()
+        })
         .bind(py)
 }
 
@@ -54,7 +63,10 @@ enum HydrateKind {
     },
 }
 
-struct TableHydrationPlan {
+#[pyclass(name = "RustHydrationPlan", frozen)]
+pub struct TableHydrationPlan {
+    col_order_len: usize,
+    variants_len: usize,
     table_cls: Py<PyAny>,
     kind: HydrateKind,
 }
@@ -66,6 +78,8 @@ impl TableHydrationPlan {
 
         let variants_obj = table_cls.getattr("__pg_variants__")?;
         let variants_dict = variants_obj.cast::<PyDict>()?;
+        let col_order_len = col_order.len();
+        let variants_len = variants_dict.len();
 
         if !variants_dict.is_empty() {
             let disc_col_name: String = table_cls
@@ -123,6 +137,8 @@ impl TableHydrationPlan {
                 });
             }
             return Ok(Self {
+                col_order_len,
+                variants_len,
                 table_cls: table_cls.clone().unbind(),
                 kind: HydrateKind::PolymorphicSti {
                     col_enums,
@@ -147,6 +163,8 @@ impl TableHydrationPlan {
         }
 
         Ok(Self {
+            col_order_len,
+            variants_len,
             table_cls: table_cls.clone().unbind(),
             kind: HydrateKind::Direct { slots },
         })
@@ -240,14 +258,38 @@ impl TableHydrationPlan {
     }
 }
 
+fn get_or_build_plan<'py>(
+    py: Python<'py>,
+    table_cls: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, TableHydrationPlan>> {
+    let plan_attr = hydration_plan_attr(py);
+    let cur_cols_len = table_cls.getattr("__pg_column_order__")?.len()?;
+    let cur_variants_len = table_cls.getattr("__pg_variants__")?.len()?;
+    if let Ok(existing) = table_cls.getattr(plan_attr) {
+        if let Ok(cached) = existing.cast::<TableHydrationPlan>() {
+            let plan_ref = cached.borrow();
+            if plan_ref.col_order_len == cur_cols_len
+                && plan_ref.variants_len == cur_variants_len
+                && plan_ref.table_cls.bind(py).is(table_cls)
+            {
+                drop(plan_ref);
+                return Ok(cached.clone());
+            }
+        }
+    }
+    let plan = Bound::new(py, TableHydrationPlan::from_table_cls(py, table_cls)?)?;
+    let _ = table_cls.setattr(plan_attr, &plan);
+    Ok(plan)
+}
+
 pub fn hydrate_query_result_with_py(
     py: Python<'_>,
     res: QueryResult,
     hydrate_cls: Option<&Py<PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let py_rows = if let Some(cls_obj) = hydrate_cls {
-        let plan = TableHydrationPlan::from_table_cls(py, cls_obj.bind(py))?;
-        plan.hydrate_rows(py, &res)?
+        let plan = get_or_build_plan(py, cls_obj.bind(py))?;
+        plan.borrow().hydrate_rows(py, &res)?
     } else {
         let mut rows = Vec::with_capacity(res.rows.len());
         let ncols = res.columns.len();

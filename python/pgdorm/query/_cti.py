@@ -1,7 +1,7 @@
 from typing import Any
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.query._statements import CurrvalRef, Insert, InsertSubtype, quote_ident
+from pgdorm.query._statements import CurrvalRef, Insert, InsertSubtype
 from pgdorm.schema import UNSET, CtiSubtypeInfo, Table
 
 
@@ -17,25 +17,18 @@ def cti_chain(cls: type[Table]) -> tuple[type[Table], list[tuple[type[Table], Ct
     return cur, subtypes
 
 
-def _qualify(schema: str | None, table: str) -> str:
-    return f"{quote_ident(schema)}.{quote_ident(table)}" if schema else quote_ident(table)
-
-
-def _format_returning_select(
+def _returning_pairs(
     cls: type[Table],
     stmt_returning: tuple[Any, ...],
     owner_to_alias: dict[str, str],
-) -> str:
-    parts: list[str] = []
+) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
     for ref in stmt_returning:
         if ref.kind != "col":
             raise ValueError(f"CTI insert does not support RETURNING {ref.kind.upper()}()")
         col = cls.__pg_columns__[ref.column]
-        alias = owner_to_alias[col.owner.__pg_table__]
-        parts.append(f"{quote_ident(alias)}.{quote_ident(col.name)}")
-    if len(parts) > 3:
-        return "SELECT\n  " + ",\n  ".join(parts)
-    return "SELECT " + ", ".join(parts)
+        pairs.append((owner_to_alias[col.owner.__pg_table__], col.name))
+    return pairs
 
 
 def compile_cti_insert(
@@ -43,7 +36,7 @@ def compile_cti_insert(
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
-    """Compile a 1-RTT atomic multi-table CTI INSERT via PostgreSQL writable CTEs."""
+    """Compile a 1-RTT atomic multi-table CTI INSERT via typed Rust writable-CTE AST (M1)."""
     cls = stmt._table
     inst = stmt._instance
     if inst is None:
@@ -52,16 +45,12 @@ def compile_cti_insert(
         raise ValueError("ON CONFLICT is not supported on multi-table CTI inserts")
 
     root, subtypes = cti_chain(cls)
-    vals: list[Any] = []
-    types: list[str] = []
-    ctes: list[tuple[str, str]] = []
     owner_to_alias: dict[str, str] = {root.__pg_table__: "_pgdorm_cti_0"}
 
     root_schema = root.__pg_schema__ or search_path
-    q_root = _qualify(root_schema, root.__pg_table__)
-    root_ret_cols = ", ".join(quote_ident(n) for n in root.__pg_own_columns__)
-    ins_cols: list[str] = []
-    val_exprs: list[str] = []
+    root_cols: list[str] = []
+    root_vals: list[Any] = []
+    root_types: list[Any] = []
     for name in root.__pg_own_columns__:
         c = root.__pg_columns__[name]
         if c.generated is not None:
@@ -69,40 +58,23 @@ def compile_cti_insert(
         val = getattr(inst, c.slot_name)
         if isinstance(val, CurrvalRef):
             ref_schema = val.table.__pg_schema__ or search_path
-            rel = _qualify(ref_schema, val.table.__pg_table__)
-            ins_cols.append(quote_ident(c.name))
-            val_exprs.append(f"currval(pg_get_serial_sequence('{rel}', '{val.column}'))")
+            root_cols.append(c.name)
+            root_vals.append((ref_schema, val.table.__pg_table__, val.column))
+            root_types.append("__currval__")
             continue
         if val is None and (c.identity or c.default_sql is not None or c.server_managed):
             continue
-        vals.append(val)
-        types.append(c.pg_type)
-        ins_cols.append(quote_ident(c.name))
-        val_exprs.append(f"${len(vals)}")
-    ctes.append(
-        (
-            "_pgdorm_cti_0",
-            f"INSERT INTO {q_root} ({', '.join(ins_cols)})\n"
-            f"VALUES ({', '.join(val_exprs)})\n"
-            f"RETURNING {root_ret_cols}",
-        )
-    )
+        root_cols.append(c.name)
+        root_vals.append(val)
+        root_types.append(c.rust_pg_type)
 
+    steps: list[tuple[str | None, str, str, str | None, list[tuple[str, Any, Any]], list[str]]] = []
     for idx, (step, info) in enumerate(subtypes, start=1):
-        alias = f"_pgdorm_cti_{idx}"
-        prev_alias = f"_pgdorm_cti_{idx - 1}"
-        owner_to_alias[step.__pg_table__] = alias
+        owner_to_alias[step.__pg_table__] = f"_pgdorm_cti_{idx}"
         step_schema = step.__pg_schema__ or search_path
-        q_table = _qualify(step_schema, step.__pg_table__)
-        ret_cols = ", ".join(quote_ident(n) for n in step.__pg_own_columns__)
         pk_name = info.pk_name
         disc_name = info.disjoint.discriminator_col if info.disjoint is not None else None
-
-        sub_cols = [quote_ident(pk_name)]
-        sel_exprs = [quote_ident(pk_name)]
-        if disc_name is not None:
-            sub_cols.append(quote_ident(disc_name))
-            sel_exprs.append(quote_ident(disc_name))
+        extra_cols: list[tuple[str, Any, Any]] = []
         for name in step.__pg_own_columns__:
             if name in (pk_name, disc_name):
                 continue
@@ -112,41 +84,30 @@ def compile_cti_insert(
             val = getattr(inst, c.slot_name)
             if val is None and (c.identity or c.default_sql is not None or c.server_managed):
                 continue
-            vals.append(val)
-            types.append(c.pg_type)
-            sub_cols.append(quote_ident(c.name))
-            sel_exprs.append(f"${len(vals)}")
-
-        is_last = idx == len(subtypes)
-        ret_clause = f"\nRETURNING {ret_cols}" if stmt._returning or not is_last else ""
-        ins_sql = (
-            f"INSERT INTO {q_table} ({', '.join(sub_cols)})\n"
-            f"SELECT {', '.join(sel_exprs)}\n"
-            f"FROM {quote_ident(prev_alias)}{ret_clause}"
-        )
-        ctes.append((alias, ins_sql))
-
-    if stmt._returning:
-        cte_parts = [
-            f"{quote_ident(a)} AS (\n  " + s.replace("\n", "\n  ") + "\n)" for a, s in ctes
-        ]
-        select_clause = _format_returning_select(cls, stmt._returning, owner_to_alias)
-        join_lines = [f"FROM {quote_ident('_pgdorm_cti_0')}"]
-        for idx, (_step, info) in enumerate(subtypes, start=1):
-            join_lines.append(
-                f"INNER JOIN {quote_ident(f'_pgdorm_cti_{idx}')} "
-                f"USING ({quote_ident(info.pk_name)})"
+            extra_cols.append((c.name, val, c.rust_pg_type))
+        steps.append(
+            (
+                step_schema,
+                step.__pg_table__,
+                pk_name,
+                disc_name,
+                extra_cols,
+                list(step.__pg_own_columns__),
             )
-        sql = "WITH " + ", ".join(cte_parts) + "\n" + select_clause + "\n" + "\n".join(join_lines)
-    else:
-        cte_parts = [
-            f"{quote_ident(a)} AS (\n  " + s.replace("\n", "\n  ") + "\n)" for a, s in ctes[:-1]
-        ]
-        sql = "WITH " + ", ".join(cte_parts) + "\n" + ctes[-1][1]
+        )
 
-    if stmt._tag:
-        sql = f"{sql}\n/* op:{stmt._tag.replace('*/', '')} */"
-    return RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=True)
+    returning = _returning_pairs(cls, stmt._returning, owner_to_alias) if stmt._returning else []
+    return RustCompiledQuery.compile_cti_insert(
+        root_schema,
+        root.__pg_table__,
+        root_cols,
+        root_vals,
+        root_types,
+        list(root.__pg_own_columns__),
+        steps,
+        returning,
+        tag=stmt._tag,
+    )
 
 
 def compile_insert_subtype(
@@ -154,7 +115,7 @@ def compile_insert_subtype(
     *,
     search_path: str | None = None,
 ) -> RustCompiledQuery:
-    """Attach/promote an existing parent row into a CTI subtype table in 1 RTT."""
+    """Attach/promote an existing parent row into a CTI subtype table in 1 RTT (M1)."""
     cls = stmt._table
     info = cls.__pg_inheritance__
     if not isinstance(info, CtiSubtypeInfo):  # pragma: no cover - guarded by pg.insert_subtype()
@@ -162,11 +123,9 @@ def compile_insert_subtype(
     pk_name = info.pk_name
 
     schema = cls.__pg_schema__ or search_path
-    q_sub = _qualify(schema, cls.__pg_table__)
-    vals: list[Any] = []
-    types: list[str] = []
     ins_cols: list[str] = []
-    val_exprs: list[str] = []
+    vals: list[Any] = []
+    types: list[Any] = []
 
     values_map = dict(stmt._values)
     if info.disjoint is not None and info.disjoint.discriminator_col not in values_map:
@@ -186,35 +145,34 @@ def compile_insert_subtype(
             continue
         else:
             raise TypeError(f"insert_subtype({cls.__name__}) missing required column: {name!r}")
+        ins_cols.append(c.name)
         vals.append(val)
-        types.append(c.pg_type)
-        ins_cols.append(quote_ident(c.name))
-        val_exprs.append(f"${len(vals)}")
+        types.append(c.rust_pg_type)
 
-    sub_ret = ", ".join(quote_ident(n) for n in cls.__pg_own_columns__)
-    base_ins = f"INSERT INTO {q_sub} ({', '.join(ins_cols)})\nVALUES ({', '.join(val_exprs)})"
-
+    ancestors: list[tuple[str | None, str]] = []
+    returning: list[tuple[str, str]] = []
     if stmt._returning and stmt._hydrate_table:
         root, subtypes = cti_chain(cls)
-        ancestors = [root, *(step for step, _ in subtypes[:-1])]
+        anc_list = [root, *(step for step, _ in subtypes[:-1])]
         owner_to_alias: dict[str, str] = {cls.__pg_table__: "_pgdorm_sub"}
-        join_lines = ['FROM "_pgdorm_sub"']
-        for anc in reversed(ancestors):
+        for anc in reversed(anc_list):
             anc_schema = anc.__pg_schema__ or search_path
             owner_to_alias[anc.__pg_table__] = anc.__pg_table__
-            join_lines.append(
-                f"INNER JOIN {_qualify(anc_schema, anc.__pg_table__)} "
-                f"USING ({quote_ident(pk_name)})"
-            )
-        select_clause = _format_returning_select(cls, stmt._returning, owner_to_alias)
-        cte_body = (base_ins + f"\nRETURNING {sub_ret}").replace("\n", "\n  ")
-        sql = f'WITH "_pgdorm_sub" AS (\n  {cte_body}\n)\n{select_clause}\n' + "\n".join(join_lines)
+            ancestors.append((anc_schema, anc.__pg_table__))
+        returning = _returning_pairs(cls, stmt._returning, owner_to_alias)
     elif stmt._returning:
-        ret_items = ", ".join(quote_ident(r.column) for r in stmt._returning)
-        sql = f"{base_ins}\nRETURNING {ret_items}"
-    else:
-        sql = base_ins
+        returning = [("", r.column) for r in stmt._returning]
 
-    if stmt._tag:
-        sql = f"{sql}\n/* op:{stmt._tag.replace('*/', '')} */"
-    return RustCompiledQuery.compile_raw(sql, vals, types, cache_prepared=True)
+    return RustCompiledQuery.compile_insert_subtype(
+        schema,
+        cls.__pg_table__,
+        pk_name,
+        ins_cols,
+        vals,
+        types,
+        list(cls.__pg_own_columns__),
+        ancestors,
+        stmt._hydrate_table,
+        returning,
+        tag=stmt._tag,
+    )
