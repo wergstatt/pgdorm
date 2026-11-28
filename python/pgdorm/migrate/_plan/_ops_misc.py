@@ -1,0 +1,151 @@
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from typing import ClassVar, Literal
+
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm.migrate._catalog import (
+    HazardLevel,
+    LockMode,
+    MigrationHazard,
+    MigrationStep,
+    PythonAction,
+    QueryAction,
+    SchemaSnapshot,
+)
+from pgdorm.migrate._plan._op_base import (
+    NORM_TO_WIRE_TYPE,
+    CompileContext,
+    _BaseOp,
+    _TableOp,
+    ident_len_hazards,
+    parse_seed_pk,
+    require_table,
+    with_table,
+)
+from pgdorm.runtime import Transaction
+
+GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SyncTypeTable(_TableOp):
+    op_kind: ClassVar[str] = "sync_type_table"
+    table: str
+    pk_column: str
+    pk_pg_type: str
+    seeds: tuple[tuple[str, str], ...]
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.table, self.op_kind)
+        return with_table(snapshot, replace(tbl, type_seeds=tuple(sorted(self.seeds))))
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        if not self.seeds:
+            return ()
+        wire_ty = NORM_TO_WIRE_TYPE.get(self.pk_pg_type, self.pk_pg_type)
+        typed_seeds = [(parse_seed_pk(k, self.pk_pg_type), v) for k, v in self.seeds]
+        compiled = RustCompiledQuery.compile_type_table_seed(
+            ctx.schema, self.table, self.pk_column, wire_ty, typed_seeds
+        )
+        return (
+            MigrationStep(
+                action=QueryAction(query=compiled),
+                description=f"Sync TypeTable seeds for {self.table}",
+                op_kind=self.op_kind,
+                target_table=self.table,
+                lock_mode=LockMode.NONE,
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class AnalyzeTable(_TableOp):
+    op_kind: ClassVar[str] = "analyze_table"
+    table: str
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.analyze_table(ctx.schema, self.table)
+        return (
+            self._step(
+                ddl, f"Analyze {self.table}", lock=LockMode.SHARE_UPDATE_EXCLUSIVE, retry=True
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class EnableRls(_TableOp):
+    op_kind: ClassVar[str] = "enable_rls"
+    table: str
+    force: bool = True
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        steps = [
+            self._step(
+                RustCompiledDdl.enable_rls(ctx.schema, self.table, force=False),
+                f"Enable RLS on {self.table}",
+                hazard=HazardLevel.LOCK_SENSITIVE,
+                retry=True,
+            )
+        ]
+        if self.force:
+            steps.append(
+                self._step(
+                    RustCompiledDdl.enable_rls(ctx.schema, self.table, force=True),
+                    f"Force RLS on {self.table}",
+                    hazard=HazardLevel.LOCK_SENSITIVE,
+                    retry=True,
+                )
+            )
+        return tuple(steps)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreatePolicy(_TableOp):
+    op_kind: ClassVar[str] = "create_policy"
+    table: str
+    name: str
+    using_sql: str
+    with_check_sql: str | None = None
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return ident_len_hazards(self.name, self.table)
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.create_policy(
+            ctx.schema, self.table, self.name, self.using_sql, with_check_sql=self.with_check_sql
+        )
+        desc = f"Create RLS policy {self.name} on {self.table}"
+        return (self._step(ddl, desc, hazard=HazardLevel.LOCK_SENSITIVE, retry=True),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GrantSchema(_BaseOp):
+    op_kind: ClassVar[str] = "grant_schema"
+    schema: str
+    role: str
+    scope: GrantScopeName = "schema_usage"
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.grant_schema(self.schema, self.role, self.scope)
+        desc = f"Grant {self.scope} on {self.schema} to {self.role}"
+        return (self._step(ddl, desc, lock=LockMode.NONE),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RunPython(_BaseOp):
+    op_kind: ClassVar[str] = "run_python"
+    name: str
+    fn: Callable[[Transaction], Awaitable[None]]
+    target_table: str | None = None
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        return (
+            MigrationStep(
+                action=PythonAction(name=self.name, fn=self.fn),
+                description=f"Run Python migration {self.name}",
+                op_kind=self.op_kind,
+                target_table=self.target_table,
+                separate_tx=True,
+                lock_mode=LockMode.NONE,
+            ),
+        )

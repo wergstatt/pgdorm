@@ -1,0 +1,263 @@
+from dataclasses import dataclass, replace
+from typing import ClassVar
+
+from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.migrate._catalog import (
+    HazardLevel,
+    LockMode,
+    MigrationError,
+    MigrationHazard,
+    MigrationStep,
+    SchemaSnapshot,
+    TableSnapshot,
+)
+from pgdorm.migrate._plan._op_base import (
+    CompileContext,
+    OperationDependency,
+    _BaseOp,
+    _TableOp,
+    col_spec,
+    cols_key,
+    dep,
+    fk_spec,
+    ident_len_hazards,
+    require_table,
+    with_table,
+)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateSchema(_BaseOp):
+    op_kind: ClassVar[str] = "create_schema"
+    schema: str
+    if_not_exists: bool = True
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.create_schema(self.schema, if_not_exists=self.if_not_exists)
+        return (self._step(ddl, f"Create schema {self.schema}", lock=LockMode.NONE),)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropSchema(_BaseOp):
+    op_kind: ClassVar[str] = "drop_schema"
+    schema: str
+    if_exists: bool = True
+    cascade: bool = False
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return (
+            MigrationHazard(
+                level=HazardLevel.DESTRUCTIVE,
+                code="drop_schema",
+                table=None,
+                message=f"Dropping schema {self.schema!r} permanently deletes all objects in it.",
+                suggestion="Pass allow_destructive=True after verifying no active readers.",
+            ),
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.drop_schema(
+            self.schema, if_exists=self.if_exists, cascade=self.cascade
+        )
+        return (
+            self._step(
+                ddl, f"Drop schema {self.schema}", hazard=HazardLevel.DESTRUCTIVE, retry=True
+            ),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CreateTable(_BaseOp):
+    op_kind: ClassVar[str] = "create_table"
+    table: TableSnapshot
+    defer_fks: tuple[str, ...] = ()
+
+    @property
+    def target_table(self) -> str | None:
+        return self.table.name
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = self.table
+        if tbl.name in snapshot.tables:
+            raise MigrationError(f"Cannot apply create_table: {tbl.name!r} already exists")
+        defer_set = set(self.defer_fks)
+        created = (
+            replace(
+                tbl, foreign_keys=tuple(fk for fk in tbl.foreign_keys if fk.name not in defer_set)
+            )
+            if defer_set
+            else tbl
+        )
+        return with_table(snapshot, created)
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return ident_len_hazards(self.table.name, self.table.name)
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        tbl = self.table
+        out: set[OperationDependency] = {dep("table", schema, tbl.name)}
+        out.update(dep("col", schema, tbl.name, c.name) for c in tbl.columns)
+        pk_cols = tuple(c.name for c in tbl.columns if c.primary_key)
+        if pk_cols:
+            out.add(dep("unique", schema, tbl.name, cols_key(pk_cols)))
+        out.update(
+            dep("unique", schema, tbl.name, cols_key(u.columns)) for u in tbl.unique_constraints
+        )
+        return frozenset(out)
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        tbl, defer_set = self.table, set(self.defer_fks)
+        req: set[OperationDependency] = {dep("table", schema, tbl.name, state="absent")}
+        for fk in tbl.foreign_keys:
+            rs = fk.ref_schema or schema
+            if fk.name in defer_set or (rs == schema and fk.ref_table == tbl.name):
+                continue
+            req.add(dep("table", rs, fk.ref_table))
+            req.update(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns)
+            req.add(dep("unique", rs, fk.ref_table, cols_key(fk.ref_columns)))
+        return frozenset(req)
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        tbl = self.table
+        eff_schema, defer = tbl.schema or ctx.schema, frozenset(self.defer_fks)
+        part = (
+            (tbl.partition_by.strategy, list(tbl.partition_by.columns))
+            if tbl.partition_by is not None
+            else None
+        )
+        ddls = [
+            RustCompiledDdl.create_table(
+                eff_schema,
+                tbl.name,
+                [col_spec(c) for c in tbl.columns],
+                list(tbl.pk_columns()),
+                [(u.name, list(u.columns)) for u in tbl.unique_constraints],
+                [
+                    (t.name, list(t.columns), t.range_column, t.is_primary_key)
+                    for t in tbl.temporal_constraints
+                ],
+                [fk_spec(fk) for fk in tbl.foreign_keys if fk.name not in defer],
+                [(c.name, c.expr_sql) for c in tbl.checks],
+                part,
+            ),
+            *(
+                RustCompiledDdl.create_index(
+                    eff_schema,
+                    tbl.name,
+                    i.name,
+                    list(i.columns),
+                    unique=i.unique,
+                    concurrently=False,
+                    where_sql=i.where_sql,
+                )
+                for i in tbl.indexes
+            ),
+        ]
+        return tuple(self._step(d, f"Create table {tbl.name}") for d in ddls)
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DropTable(_TableOp):
+    op_kind: ClassVar[str] = "drop_table"
+    table: str
+    cascade: bool = False
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        require_table(snapshot, self.table, self.op_kind)
+        return SchemaSnapshot(
+            schema=snapshot.schema,
+            tables={k: v for k, v in snapshot.tables.items() if k != self.table},
+        )
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return (
+            MigrationHazard(
+                level=HazardLevel.DESTRUCTIVE,
+                code="drop_table",
+                table=self.table,
+                message=f"Dropping table {self.table!r} permanently deletes all rows.",
+                suggestion="Pass allow_destructive=True after verifying no active readers.",
+            ),
+        )
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        return frozenset({dep("table", schema, self.table, state="absent")})
+
+    def requires(
+        self, schema: str, *, known_cols_by_table: dict[str, set[str]]
+    ) -> frozenset[OperationDependency]:
+        return frozenset({dep("incoming_fk", schema, self.table, state="absent")})
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.drop_table(ctx.schema, self.table, cascade=self.cascade)
+        return (
+            self._step(ddl, f"Drop table {self.table}", hazard=HazardLevel.DESTRUCTIVE, retry=True),
+        )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RenameTable(_BaseOp):
+    op_kind: ClassVar[str] = "rename_table"
+    old_name: str
+    new_name: str
+
+    @property
+    def target_table(self) -> str | None:
+        return self.old_name
+
+    def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
+        tbl = require_table(snapshot, self.old_name, self.op_kind)
+        if self.new_name in snapshot.tables:
+            raise MigrationError(
+                f"Cannot apply rename_table: target {self.new_name!r} already exists"
+            )
+        tables: dict[str, TableSnapshot] = {}
+        for tname, cur in snapshot.tables.items():
+            new_fks = tuple(
+                replace(fk, ref_table=self.new_name)
+                if (fk.ref_schema or snapshot.schema) == snapshot.schema
+                and fk.ref_table == self.old_name
+                else fk
+                for fk in cur.foreign_keys
+            )
+            if tname == self.old_name:
+                tables[self.new_name] = replace(tbl, name=self.new_name, foreign_keys=new_fks)
+            else:
+                tables[tname] = replace(cur, foreign_keys=new_fks)
+        return SchemaSnapshot(schema=snapshot.schema, tables=tables)
+
+    def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
+        return (
+            *ident_len_hazards(self.new_name, self.old_name),
+            MigrationHazard(
+                level=HazardLevel.BREAKING,
+                code="rename_table",
+                table=self.old_name,
+                message=(
+                    f"Renaming table {self.old_name!r} -> {self.new_name!r} breaks older "
+                    "application replicas still querying the old table name."
+                ),
+                suggestion="Coordinate deploy or pass allow_breaking=True.",
+            ),
+        )
+
+    def provides(
+        self, schema: str, *, current: SchemaSnapshot | None = None
+    ) -> frozenset[OperationDependency]:
+        return frozenset(
+            {
+                dep("table", schema, self.old_name, state="absent"),
+                dep("table", schema, self.new_name),
+            }
+        )
+
+    def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
+        ddl = RustCompiledDdl.rename_table(ctx.schema, self.old_name, self.new_name)
+        desc = f"Rename table {self.old_name} -> {self.new_name}"
+        return (self._step(ddl, desc, hazard=HazardLevel.BREAKING, retry=True),)
