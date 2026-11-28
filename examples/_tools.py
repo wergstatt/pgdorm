@@ -60,6 +60,18 @@ CHAPTER_INDEX: dict[str, tuple[str, str]] = {
         "Act III · Ch. 12 — Regional Trees (recursive_cte & Set Ops)",
         "../docs/story/12_hierarchy_regions_cte.md",
     ),
+    "staging_and_merge_import": (
+        "Act IV · Ch. 13 — Nightly Feeds (pg_temp Staging & MERGE)",
+        "../docs/story/13_staging_and_merge_import.md",
+    ),
+    "multitenancy_rls": (
+        "Act IV · Ch. 14 — Multi-Dormitory Isolation (RLS & PgBouncer)",
+        "../docs/story/14_multitenancy_rls.md",
+    ),
+    "partitioning_door_events": (
+        "Act IV · Ch. 15 — Monthly Range Partitioning & Pruning",
+        "../docs/story/15_partitioning_door_events.md",
+    ),
     "arrow_polars_analytics": (
         "Act IV · Ch. 16 — Polar Bears Meet the Elephants (Polars)",
         "../docs/story/16_arrow_polars_analytics.md",
