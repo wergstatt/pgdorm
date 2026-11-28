@@ -1,51 +1,176 @@
-# GitLab CI for pgdorm — manual pipelines ONLY (triggered via GitLab UI "Run pipeline", API, or trigger).
-# Never triggers automatically on pushes or merge requests.
+# GitLab CI/CD for pgdorm (optimized for GitLab Free tier — 400 compute min/month, zero PATs).
+#
+# Tier 0 (lint):    Automatic, cheap, zero-Docker checks on every MR push.
+# Tier 1 (gate):    Manual blocking gate on MRs — maintainer inspects diff, clicks Play,
+#                   and self-assigns as reviewer in the GitLab UI. Unlocks build-once wheel
+#                   + unit 100% cov, PG 18 core 100% cov, PG 18 live docs, PG 19, PgBouncer,
+#                   clean-venv wheel smoke test, and manual benchmark check.
+# Tier 2 (main):    Auto-runs full integration suite, cargo audit, and GitLab Pages deploy.
+# Tier 3 (v* tags): Verifies SemVer + CHANGELOG + SSH tag signature (.gitlab/allowed_signers),
+#                   builds sdist + Linux x86_64 & aarch64 abi3-py314 wheels, enforces size
+#                   budgets, smoke-tests, and publishes via PyPI Trusted Publishing (OIDC).
 
 workflow:
+  auto_cancel:
+    on_new_commit: interruptible
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "web"'
-    - if: '$CI_PIPELINE_SOURCE == "api"'
-    - if: '$CI_PIPELINE_SOURCE == "trigger"'
-    - when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+((a|b|rc)\d+)?$/'
+    - if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+
+default:
+  interruptible: true
 
 stages:
   - lint
+  - gate
+  - build
   - test
-  - bench
-  - deploy
+  - publish
+  - docs
 
 variables:
+  UV_IMAGE: "ghcr.io/astral-sh/uv:python3.14-bookworm-slim"
+  RUST_IMAGE: "rust:1-slim-bookworm"
+  MATURIN_IMAGE: "ghcr.io/pyo3/maturin:latest"
   CARGO_HOME: "${CI_PROJECT_DIR}/.cargo"
   UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
   DOCKER_HOST: "tcp://docker:2375"
   DOCKER_TLS_CERTDIR: ""
   TESTCONTAINERS_RYUK_DISABLED: "true"
 
-.rust-python-base:
-  image: rust:1.88-slim-bookworm
+# ---------------------------------------------------------------------------
+# Shared Templates & Rules
+# ---------------------------------------------------------------------------
+
+.is-mr: &is-mr
+  if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+.is-default-or-release-branch: &is-default-or-release-branch
+  if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
+
+.is-release-tag: &is-release-tag
+  if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+((a|b|rc)\d+)?$/'
+
+.is-web-or-schedule: &is-web-or-schedule
+  if: '$CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "schedule"'
+
+.uv-cache:
   cache:
-    key: "pgdorm-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - .cargo/registry
-      - .cargo/git
-      - .uv-cache
-      - target
+    - key:
+        files:
+          - uv.lock
+      paths:
+        - .uv-cache
+      policy: pull-push
+
+.rust-cache:
+  cache:
+    - key:
+        files:
+          - Cargo.lock
+      paths:
+        - .cargo/registry
+        - .cargo/git
+        - target
+      policy: pull-push
+
+.uv-python-base:
+  image: "${UV_IMAGE}"
+  extends: .uv-cache
   before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git build-essential
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv python install 3.14
-    - uv sync --no-install-project
+    - uv sync --no-install-project --group dev
+
+.integration-base:
+  image: "${UV_IMAGE}"
+  stage: test
+  needs:
+    - job: build-dev-wheel
+      artifacts: true
+  services:
+    - name: docker:28-dind
+      alias: docker
+  cache:
+    - key:
+        files:
+          - uv.lock
+      paths:
+        - .uv-cache
+      policy: pull
+  before_script:
+    - uv sync --no-install-project --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
+# ---------------------------------------------------------------------------
+# Stage 1: lint (Tier 0 — Cheap & Automatic, Zero Docker, Zero Wheel Build)
+# ---------------------------------------------------------------------------
+
+python-lint:
+  extends: .uv-python-base
+  stage: lint
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - uv run --no-sync ruff check python tests examples tools bench
+    - uv run --no-sync ruff format --check python tests examples tools bench
+    - uv run --no-sync python examples/_tools.py check
+    - uv run --no-sync python tools/repo_hygiene.py
+    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py -q
+    - |
+      if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
+        git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --depth=50 || true
+        uv run --no-sync python tools/release.py check-commits --range "origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}..HEAD"
+      fi
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
+python-typecheck:
+  extends: .uv-python-base
+  stage: lint
+  # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
+  script:
+    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools
+    - uv run --no-sync mypy python tests tools
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
+docs-check:
+  image: "${UV_IMAGE}"
+  stage: lint
+  extends: .uv-cache
+  script:
+    - uv sync --no-install-project --only-group docs
+    - uv run --no-sync --only-group docs python tools/docsgen check
+    - uv run --no-sync --only-group docs mkdocs build --strict -d site-check
+  rules:
+    - <<: *is-mr
+      changes:
+        - docs/**/*
+        - examples/**/*
+        - tools/docsgen/**/*
+        - mkdocs.yml
+        - README.md
+        - bench/README.md
+        - bench/results.json
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
 
 rust-checks:
+  image: "${RUST_IMAGE}"
   stage: lint
-  image: rust:1.88-slim-bookworm
-  cache:
-    key: "pgdorm-rust-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - .cargo/registry
-      - .cargo/git
-      - target
+  extends: .rust-cache
   before_script:
     - rustup component add rustfmt clippy llvm-tools-preview
     - cargo install cargo-llvm-cov --locked || true
@@ -54,96 +179,427 @@ rust-checks:
     - cargo clippy --workspace --all-targets -- -D warnings
     - cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 55 --cobertura --output-path rust-coverage.xml
   artifacts:
+    when: always
+    expire_in: 1 week
     reports:
       coverage_report:
         coverage_format: cobertura
         path: rust-coverage.xml
+  rules:
+    - <<: *is-mr
+      changes:
+        - crates/**/*
+        - Cargo.toml
+        - Cargo.lock
+        - rust-toolchain.toml
+    - *is-default-or-release-branch
+    - *is-release-tag
+    - *is-web-or-schedule
 
-python-checks:
-  extends: .rust-python-base
-  stage: lint
+# ---------------------------------------------------------------------------
+# Stage 2: gate (Tier 1 — Zero-PAT Maintainer Approval Gate on MRs)
+# ---------------------------------------------------------------------------
+
+approve-and-run-integration:
+  image: alpine:3.21
+  stage: gate
+  needs: []
+  script:
+    - 'echo "Integration suite approved by ${GITLAB_USER_LOGIN:-maintainer} for MR !${CI_MERGE_REQUEST_IID}."'
+    - 'echo "Reminder: assign yourself as reviewer in the GitLab MR sidebar."'
+  rules:
+    - <<: *is-mr
+      when: manual
+      allow_failure: false
+
+# ---------------------------------------------------------------------------
+# Stage 3: build (Compile Rust ONCE per pipeline)
+# ---------------------------------------------------------------------------
+
+build-dev-wheel:
+  image: "${RUST_IMAGE}"
+  stage: build
+  extends: .rust-cache
+  needs:
+    - job: approve-and-run-integration
+      optional: true
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates git
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv python install 3.14
   script:
     - export PATH="$HOME/.local/bin:$PATH"
-    - uv sync --no-install-project --group dev --group docs
-    - uv run --no-sync maturin develop
-    - uv run --no-sync ruff check python tests examples tools bench
-    - uv run --no-sync ruff format --check python tests examples tools bench
-    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools
-    - uv run --no-sync mypy python tests tools
-    - uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100
-    - uv run --no-sync python examples/_tools.py check
-    - uv run --no-sync --group docs mkdocs build --strict
+    - uvx --python 3.14 maturin build --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-dev-wheel-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - dist/*.whl
+    expire_in: 2 hours
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
 
-.integration-base:
-  extends: .rust-python-base
+# --- Release Tag Verification & Multi-Platform abi3-py314 Builds ---
+
+verify-release:
+  image: "${UV_IMAGE}"
+  stage: build
+  needs: []
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git openssh-client
+  script:
+    - python3 tools/release.py verify --tag "${CI_COMMIT_TAG}" --check-signature --write-notes release_notes.md
+    - cat release_notes.md
+  artifacts:
+    paths:
+      - release_notes.md
+    expire_in: 1 month
+  rules:
+    - *is-release-tag
+
+build-sdist:
+  image: "${MATURIN_IMAGE}"
+  stage: build
+  needs:
+    - job: verify-release
+  script:
+    - maturin sdist --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-sdist-${CI_COMMIT_TAG}"
+    paths:
+      - dist/*.tar.gz
+    expire_in: 1 month
+  rules:
+    - *is-release-tag
+
+build-wheel-linux-x86_64:
+  image: "${MATURIN_IMAGE}"
+  stage: build
+  extends: .rust-cache
+  needs:
+    - job: verify-release
+  script:
+    - maturin build --release --strip --manylinux 2_28 --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-wheel-linux-x86_64-${CI_COMMIT_TAG}"
+    paths:
+      - dist/*.whl
+    expire_in: 1 month
+  rules:
+    - *is-release-tag
+
+build-wheel-linux-aarch64:
+  image: "${RUST_IMAGE}"
+  stage: build
+  extends: .rust-cache
+  needs:
+    - job: verify-release
+  variables:
+    # Ensures ring's ARM64 assembly compiles cleanly via zig cc on Free-tier x86_64 runners.
+    CC_aarch64_unknown_linux_gnu: "zig cc -target aarch64-linux-gnu.2.28"
+    CXX_aarch64_unknown_linux_gnu: "zig c++ -target aarch64-linux-gnu.2.28"
+    AR_aarch64_unknown_linux_gnu: "zig ar"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
+    - rustup target add aarch64-unknown-linux-gnu
+    - curl -LsSf https://astral.sh/uv/install.sh | sh
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uv python install 3.14
+  script:
+    - export PATH="$HOME/.local/bin:$PATH"
+    - uvx --python 3.14 --with ziglang maturin build --release --strip --target aarch64-unknown-linux-gnu --zig --manylinux 2_28 --out dist
+    - ls -lh dist/
+  artifacts:
+    name: "pgdorm-wheel-linux-aarch64-${CI_COMMIT_TAG}"
+    paths:
+      - dist/*.whl
+    expire_in: 1 month
+  rules:
+    - *is-release-tag
+
+# Optional macOS arm64 wheel (uncomment when attaching a self-hosted Mac runner or using GitLab OSS Program):
+# build-wheel-macos-arm64:
+#   stage: build
+#   tags: [saas-macos-medium-m1]
+#   needs: [verify-release]
+#   script:
+#     - uvx --python 3.14 maturin build --release --strip --target aarch64-apple-darwin --out dist
+#   artifacts:
+#     paths: [dist/*.whl]
+#     expire_in: 1 month
+#   rules:
+#     - *is-release-tag
+
+# ---------------------------------------------------------------------------
+# Stage 4: test (Unit, Smoke, Docker PG Integration & Benchmarks)
+# ---------------------------------------------------------------------------
+
+unit-and-architecture:
+  image: "${UV_IMAGE}"
   stage: test
-  services:
-    - name: docker:28-dind
-      alias: docker
+  needs:
+    - job: build-dev-wheel
+      artifacts: true
+  cache:
+    - key:
+        files:
+          - uv.lock
+      paths:
+        - .uv-cache
+      policy: pull
+  script:
+    - uv sync --no-install-project --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+    - uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100 --junitxml=junit-unit.xml
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: junit-unit.xml
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
+wheel-smoke-test:
+  image: "${UV_IMAGE}"
+  stage: test
+  needs:
+    - job: build-dev-wheel
+      artifacts: true
+  script:
+    - |
+      python3 - <<'PY'
+      import glob, pathlib
+      wheels = [pathlib.Path(p) for p in glob.glob("dist/pgdorm-*.whl")]
+      assert len(wheels) == 1, f"Expected 1 dev wheel, found {wheels}"
+      size_mb = wheels[0].stat().st_size / (1024 * 1024)
+      print(f"dev wheel size: {size_mb:.2f} MiB ({wheels[0].name})")
+      assert size_mb <= 40.0, f"Dev wheel unexpectedly large: {size_mb:.2f} MiB > 40 MiB"
+      PY
+    - uv venv /tmp/smoke --python 3.14
+    - uv pip install --python /tmp/smoke/bin/python dist/pgdorm-*.whl
+    - /tmp/smoke/bin/python -c "import pathlib, pgdorm; print('pgdorm', pgdorm.__version__); assert (pathlib.Path(pgdorm.__file__).parent / 'py.typed').is_file()"
+    - /tmp/smoke/bin/pgdorm --help
+  rules:
+    - *is-mr
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
+release-smoke-test:
+  image: "${UV_IMAGE}"
+  stage: test
+  needs:
+    - job: build-sdist
+      artifacts: true
+    - job: build-wheel-linux-x86_64
+      artifacts: true
+    - job: build-wheel-linux-aarch64
+      artifacts: true
+  script:
+    - |
+      python3 - <<'PY'
+      import glob, pathlib, tarfile
+      sdists = [pathlib.Path(p) for p in glob.glob("dist/pgdorm-*.tar.gz")]
+      assert len(sdists) == 1, f"Expected 1 sdist, found {sdists}"
+      sdist_kb = sdists[0].stat().st_size / 1024
+      print(f"sdist size: {sdist_kb:.1f} KiB ({sdists[0].name})")
+      assert sdist_kb <= 500.0, f"sdist exceeds 500 KiB budget: {sdist_kb:.1f} KiB"
+      with tarfile.open(sdists[0]) as tf:
+          names = tf.getnames()
+      forbidden = [n for n in names if any(p in n for p in (".research/", ".DS_Store", "site/", ".gitlab/"))]
+      assert not forbidden, f"Forbidden files leaked into sdist: {forbidden}"
+      print(f"sdist clean ({len(names)} entries): {sdists[0]}")
+
+      wheels = sorted(pathlib.Path(p) for p in glob.glob("dist/pgdorm-*.whl"))
+      assert len(wheels) >= 2, f"Expected release wheels, found {wheels}"
+      for whl in wheels:
+          mb = whl.stat().st_size / (1024 * 1024)
+          print(f"release wheel size: {mb:.2f} MiB ({whl.name})")
+          assert mb <= 5.0, f"{whl.name} exceeds 5.0 MiB release wheel budget ({mb:.2f} MiB)"
+      PY
+    - uv venv /tmp/rel-smoke --python 3.14
+    - uv pip install --python /tmp/rel-smoke/bin/python dist/pgdorm-*x86_64.whl
+    - /tmp/rel-smoke/bin/python -c "import os, pgdorm; expected = os.environ['CI_COMMIT_TAG'].lstrip('v'); assert pgdorm.__version__ == expected, (pgdorm.__version__, expected)"
+    - /tmp/rel-smoke/bin/pgdorm --help
+  rules:
+    - *is-release-tag
 
 integration-pg18:
   extends: .integration-base
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=18 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100 --cov-report=term-missing --cov-report=xml:coverage.xml -v
+    - uv run --no-sync pytest -n 4 --pg=18 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100 --cov-report=term-missing --cov-report=xml:coverage.xml --junitxml=junit-pg18.xml -v
   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
   artifacts:
+    when: always
+    expire_in: 1 week
     reports:
+      junit: junit-pg18.xml
       coverage_report:
         coverage_format: cobertura
         path: coverage.xml
 
 docs-examples:
   extends: .integration-base
-  script:
-    - export PATH="$HOME/.local/bin:$PATH"
+  before_script:
     - uv sync --no-install-project --group dev --group docs
-    - uv run --no-sync maturin develop
-    - uv run --no-sync pytest --pg=18 -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing -v
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
+  script:
+    - uv run --no-sync pytest --pg=18 -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: junit-docs.xml
 
 integration-pg19:
   extends: .integration-base
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=19 -m "not docs" -v
+    - uv run --no-sync pytest -n 4 --pg=19 -m "not docs" --junitxml=junit-pg19.xml -v
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: junit-pg19.xml
 
 integration-pgbouncer:
   extends: .integration-base
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv run --no-sync maturin develop
-    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m "not docs" --check-readmes -v
+    - uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m "not docs" --check-readmes --junitxml=junit-pgbouncer.xml -v
+  artifacts:
+    when: always
+    expire_in: 1 week
+    reports:
+      junit: junit-pgbouncer.xml
 
-benchmarks:
+bench-regression:
   extends: .integration-base
-  stage: bench
-  when: manual
+  script:
+    - uv run --no-sync python -m bench.check
+  rules:
+    - <<: *is-mr
+      when: manual
+      allow_failure: true
+    - *is-default-or-release-branch
+    - *is-web-or-schedule
+
+security-audit:
+  image: "${RUST_IMAGE}"
+  stage: test
+  needs: []
   allow_failure: true
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv run --no-sync maturin develop --release
-    - uv run --no-sync python -m bench.check --check-cpu
+    - cargo install cargo-audit --locked
+    - cargo audit
+  rules:
+    - *is-default-or-release-branch
+    - *is-release-tag
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+
+# ---------------------------------------------------------------------------
+# Stage 5: publish (Tokenless PyPI Trusted Publishing via OIDC + GitLab Release)
+# ---------------------------------------------------------------------------
+
+.publish-base:
+  image: "${UV_IMAGE}"
+  stage: publish
+  interruptible: false
+  needs:
+    - job: verify-release
+      artifacts: true
+    - job: build-sdist
+      artifacts: true
+    - job: build-wheel-linux-x86_64
+      artifacts: true
+    - job: build-wheel-linux-aarch64
+      artifacts: true
+    - job: release-smoke-test
+
+publish-testpypi:
+  extends: .publish-base
+  environment:
+    name: testpypi
+    url: https://test.pypi.org/project/pgdorm/
+  id_tokens:
+    TESTPYPI_ID_TOKEN:
+      aud: testpypi
+  script:
+    - ls -lh dist/
+    - uvx twine check dist/*
+    - uvx twine upload --verbose --repository testpypi dist/*
+  rules:
+    - <<: *is-release-tag
+      when: manual
+
+publish-pypi:
+  extends: .publish-base
+  environment:
+    name: pypi
+    url: https://pypi.org/project/pgdorm/
+  id_tokens:
+    PYPI_ID_TOKEN:
+      aud: pypi
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
+  script:
+    - ls -lh dist/
+    - (cd dist && sha256sum * > ../SHA256SUMS)
+    - cat SHA256SUMS
+    - uvx twine check dist/*
+    - uvx pypi-attestations sign dist/* || echo "Skipping PEP 740 attestations (unavailable in this environment)"
+    - uvx twine upload --verbose dist/*
+  artifacts:
+    paths:
+      - SHA256SUMS
+    expire_in: 1 month
+  rules:
+    - <<: *is-release-tag
+      when: manual
+
+gitlab-release:
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  stage: publish
+  interruptible: false
+  needs:
+    - job: verify-release
+      artifacts: true
+    - job: publish-pypi
+      artifacts: true
+  script:
+    - echo "Creating GitLab Release for ${CI_COMMIT_TAG}"
+  release:
+    tag_name: "$CI_COMMIT_TAG"
+    name: "pgdorm $CI_COMMIT_TAG"
+    description: "./release_notes.md"
+  rules:
+    - <<: *is-release-tag
+      when: manual
+
+# ---------------------------------------------------------------------------
+# Stage 6: docs (GitLab Pages — The Elephant Dormitory)
+# ---------------------------------------------------------------------------
 
 pages:
-  stage: deploy
-  image: python:3.14-slim-bookworm
-  rules:
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-  cache:
-    key: "pgdorm-docs-${CI_COMMIT_REF_SLUG}"
-    paths:
-      - .uv-cache
-  before_script:
-    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
-    - curl -LsSf https://astral.sh/uv/install.sh | sh
-    - export PATH="$HOME/.local/bin:$PATH"
-    - uv sync --no-install-project --only-group docs
+  image: "${UV_IMAGE}"
+  stage: docs
+  extends: .uv-cache
+  needs:
+    - job: docs-check
+      optional: true
   script:
-    - export PATH="$HOME/.local/bin:$PATH"
+    - uv sync --no-install-project --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check
     - uv run --no-sync --only-group docs mkdocs build --strict -d public
   artifacts:
     paths:
       - public
+    expire_in: 1 week
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

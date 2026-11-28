@@ -32,6 +32,20 @@ repos:
         pass_filenames: false
         types: [python]
 
+      - id: repo-hygiene
+        name: repo hygiene (file-type allowlist, size caps & SVG check)
+        entry: uv run --no-sync python tools/repo_hygiene.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: release-tool-tests
+        name: pytest tools/ (release & repo hygiene unit tests)
+        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py
+        language: system
+        pass_filenames: false
+        files: ^(tools/|Cargo\.toml|CHANGELOG\.md)
+
       - id: examples-check
         name: examples LOC prefix & docsgen check
         entry: uv run --no-sync python examples/_tools.py check
@@ -74,7 +88,15 @@ repos:
         pass_filenames: false
         always_run: true
 
-      # ── Full integration, live docs & benchmark gates (pre-push / before advancing main) ──
+      # ── Full integration, live docs, SemVer & benchmark gates (pre-push / before advancing main) ──
+      - id: semver-pre-push
+        name: SemVer & Conventional Commits pre-push check
+        entry: uv run --no-sync python tools/release.py pre-push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: maturin-develop
         name: maturin develop (rebuild PyO3 extension)
         entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop'

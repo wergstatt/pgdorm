@@ -1,0 +1,3 @@
+# Authorized SSH public keys for verifying signed `v*` release tags in CI (`tools/release.py verify --check-signature`).
+# This file ONLY gates release tag publishing; it never restricts opening issues or Merge Requests.
+jan.wergula@posteo.de namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOz62gsq1VFZTt10yF/oOhRuybK2uXzBibRAUwYf710C

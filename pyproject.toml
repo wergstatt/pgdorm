@@ -4,10 +4,52 @@ build-backend = "maturin"
 
 [project]
 name = "pgdorm"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A 100%-PostgreSQL (18+) Python ORM powered by Rust, PyO3, wire pipelining, and Arrow."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.14"
-dependencies = []
+authors = [
+    { name = "Jan Wergula", email = "jan.wergula@posteo.de" },
+]
+keywords = [
+    "postgresql",
+    "postgres",
+    "orm",
+    "async",
+    "rust",
+    "pyo3",
+    "arrow",
+    "polars",
+    "sql",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
+    "Topic :: Database",
+    "Topic :: Database :: Front-Ends",
+    "Typing :: Typed",
+]
+dependencies = [
+    "pydantic>=2.10",
+]
+
+[project.optional-dependencies]
+arrow = ["pyarrow>=18.0"]
+otel = ["opentelemetry-api>=1.25"]
+testing = ["syrupy>=4.8", "testcontainers[postgres]>=4.9"]
+
+[project.urls]
+Homepage = "https://jawerg.gitlab.io/pgdorm/"
+Documentation = "https://jawerg.gitlab.io/pgdorm/"
+Repository = "https://gitlab.com/jawerg/pgdorm"
+Issues = "https://gitlab.com/jawerg/pgdorm/-/issues"
+Changelog = "https://gitlab.com/jawerg/pgdorm/-/blob/main/CHANGELOG.md"
 
 [project.scripts]
 pgdorm = "pgdorm.migrate._cli:main"
@@ -23,7 +65,6 @@ dev = [
     "polars>=1.25",
     "pre-commit>=4.0",
     "pyarrow>=18.0",
-    "pydantic>=2.10",
     "pytest>=8.3",
     "pytest-asyncio>=0.25",
     "pytest-cov>=6.0",
@@ -52,6 +93,23 @@ python-source = "python"
 module-name = "pgdorm._pgdorm"
 manifest-path = "crates/pgdorm-py/Cargo.toml"
 features = ["pyo3/extension-module"]
+strip = true
+exclude = [
+    ".coveragerc.unit",
+    ".gitlab/**",
+    ".gitlab-ci.yml",
+    ".pre-commit-config.yaml",
+    ".research/**",
+    "bench/**",
+    "benchmarks/**",
+    "docs/**",
+    "examples/**",
+    "mkdocs.yml",
+    "public/**",
+    "site/**",
+    "tests/**",
+    "tools/**",
+]
 
 [tool.ruff]
 line-length = 100
@@ -62,7 +120,17 @@ src = ["python", "tests", "examples", "tools", "bench"]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["pgdorm", "tests", "schema", "_seed", "_tools", "docsgen", "bench"]
+known-first-party = [
+    "pgdorm",
+    "tests",
+    "schema",
+    "_seed",
+    "_tools",
+    "docsgen",
+    "bench",
+    "release",
+    "repo_hygiene",
+]
 
 [tool.ty.environment]
 extra-paths = ["examples", "tools"]
