@@ -80,6 +80,18 @@ CHAPTER_INDEX: dict[str, tuple[str, str]] = {
         "Act IV · Ch. 17 — When Ducks & Polar Bears Audit the Dorm",
         "../docs/story/17_arrow_duckdb_lakehouse.md",
     ),
+    "web_api_and_telemetry": (
+        "Act V · Ch. 18 — FastAPI Booking Desk & Pool Telemetry",
+        "../docs/story/18_web_api_and_telemetry.md",
+    ),
+    "online_migrations": (
+        "Act V · Ch. 19 — Zero-Downtime Online Migrations",
+        "../docs/story/19_online_migrations.md",
+    ),
+    "testing_your_app": (
+        "Act V · Ch. 20 — Testing Your App (With Moby the Whale)",
+        "../docs/story/20_testing_your_app.md",
+    ),
 }
 
 

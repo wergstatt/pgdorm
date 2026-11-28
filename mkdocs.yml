@@ -65,5 +65,8 @@ nav:
       - "Act IV · Ch. 15: Monthly Range Partitioning & Pruning": story/15_partitioning_door_events.md
       - "Act IV · Ch. 16: Polar Bears Meet the Elephants (Polars)": story/16_arrow_polars_analytics.md
       - "Act IV · Ch. 17: When Ducks & Polar Bears Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
+      - "Act V · Ch. 18: FastAPI Booking Desk & Pool Telemetry": story/18_web_api_and_telemetry.md
+      - "Act V · Ch. 19: Zero-Downtime Online Migrations": story/19_online_migrations.md
+      - "Act V · Ch. 20: Testing Your App (With Moby the Whale)": story/20_testing_your_app.md
   - Reference:
       - Full Elephant Dormitory Schema: story/schema_reference.md

@@ -9,7 +9,7 @@ All examples share one canonical schema in [schema.py](./schema.py) and are wove
 ```bash
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18
 export DATABASE_URL=postgresql://postgres:dorm@localhost:5432/postgres
-uv run --no-sync python examples/083_hello_dorm.py
+uv run --no-sync python examples/075_testing_your_app.py
 ```
 
 Each script drops and recreates only its own `ex_<slug>` schema and includes inline `# =>` output expectations checked live against PostgreSQL 18 by [tests/test_examples.py](../tests/test_examples.py).
@@ -18,10 +18,13 @@ Each script drops and recreates only its own `ex_<slug>` schema and includes inl
 
 | Lines | Script | Story Chapter | Summary |
 | :---: | :--- | :--- | :--- |
+| `075` | [`075_testing_your_app.py`](./075_testing_your_app.py) | [Act V · Ch. 20 — Testing Your App (With Moby the Whale)](../docs/story/20_testing_your_app.md) | Testing your pgdorm app: RTT budgets, EXPLAIN index assertions, SQL checks, and live ERDs. |
 | `083` | [`083_hello_dorm.py`](./083_hello_dorm.py) | [Act I · Ch. 1 — First Night Shift (CRUD)](../docs/story/01_hello_dorm.md) | Open The Elephant Dormitory and run basic create, read, update, and delete queries. |
+| `108` | [`108_online_migrations.py`](./108_online_migrations.py) | [Act V · Ch. 19 — Zero-Downtime Online Migrations](../docs/story/19_online_migrations.md) | Zero-downtime online schema evolution with plan_migration, hazards, sync_schema, and drift checks. |
 | `113` | [`113_multitenancy_rls.py`](./113_multitenancy_rls.py) | [Act IV · Ch. 14 — Multi-Dormitory Isolation (RLS & PgBouncer)](../docs/story/14_multitenancy_rls.md) | Multi-dormitory Row-Level Security (RLS) with 1-RTT transaction-scoped local_settings. |
 | `113` | [`113_staging_and_merge_import.py`](./113_staging_and_merge_import.py) | [Act IV · Ch. 13 — Nightly Feeds (pg_temp Staging & MERGE)](../docs/story/13_staging_and_merge_import.md) | Ephemeral pg_temp staging (ON COMMIT DROP) fused with PG 18 MERGE ... RETURNING in 1 RTT. |
 | `114` | [`114_partitioning_door_events.py`](./114_partitioning_door_events.py) | [Act IV · Ch. 15 — Monthly Range Partitioning & Pruning](../docs/story/15_partitioning_door_events.md) | Declarative monthly range partitioning on DoorEvent with default catch-all and EXPLAIN pruning. |
+| `117` | [`117_web_api_and_telemetry.py`](./117_web_api_and_telemetry.py) | [Act V · Ch. 18 — FastAPI Booking Desk & Pool Telemetry](../docs/story/18_web_api_and_telemetry.md) | FastAPI booking desk with pg.Create[T], pg.Patch[T], zero-hydration pool.json(), and pool.stats(). |
 | `118` | [`118_keyset_pagination_plans.py`](./118_keyset_pagination_plans.py) | [Act III · Ch. 9 — Keyset Pagination & LATERAL JSONB](../docs/story/09_keyset_pagination_plans.md) | Row-value keyset pagination, index-verified EXPLAIN plans, and LATERAL JSONB nesting. |
 | `124` | [`124_pipelining_prepared_stream.py`](./124_pipelining_prepared_stream.py) | [Act III · Ch. 10 — 1-RTT Pipelines, pg.prepare() & Streaming](../docs/story/10_pipelining_prepared_stream.md) | 1-RTT pipelines, currval, compile-once pg.prepare() (E7), ReadPool, and row streaming (E6). |
 | `140` | [`140_arrow_duckdb_lakehouse.py`](./140_arrow_duckdb_lakehouse.py) | [Act IV · Ch. 17 — When Ducks & Polar Bears Audit the Dorm](../docs/story/17_arrow_duckdb_lakehouse.md) | Animal-kingdom Arrow relay: PostgreSQL (Elephant) <-> DuckDB (Duck) <-> Polars (Polar Bear). |
