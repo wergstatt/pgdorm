@@ -34,6 +34,8 @@ REGION_KINDS = frozenset(
         "benchval",
         "run",
         "onboarding-matrix",
+        "assimilation-mosaic",
+        "assimilation-case",
     }
 )
 MARKER_KINDS = frozenset({"comic"})

@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from docsgen import bench, bench_code, wire
+from docsgen import assimilation, bench, bench_code, wire
 from docsgen.cast import CAST
 from docsgen.examples import (
     EXPECT_RE,
@@ -292,6 +292,14 @@ def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
     return "\n".join(out).rstrip()
 
 
+def render_assimilation_mosaic(ctx: Ctx, region: Region) -> str:
+    return assimilation.render_mosaic(ctx.src, region.positional[0])
+
+
+def render_assimilation_case(ctx: Ctx, region: Region) -> str:
+    return assimilation.render_case_part(ctx.src, region.positional[0], region.positional[1])
+
+
 RENDERERS = {
     "code": render_code,
     "schema": render_schema,
@@ -311,4 +319,6 @@ RENDERERS = {
     "benchval": render_benchval,
     "run": render_run,
     "onboarding-matrix": render_onboarding_matrix,
+    "assimilation-mosaic": render_assimilation_mosaic,
+    "assimilation-case": render_assimilation_case,
 }

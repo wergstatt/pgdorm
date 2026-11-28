@@ -34,5 +34,5 @@ Throughout the book, cast members jump into the margins with branded callouts:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 10 · Reverse ETL DuckDB](../benchmarks/reverse-etl-duckdb.md) | [Schema Reference →](schema_reference.md) |
+| [← Deal Breakers & Matrix](../assimilation/deal-breakers.md) | [Schema Reference →](schema_reference.md) |
 <!-- /dorm:nav -->

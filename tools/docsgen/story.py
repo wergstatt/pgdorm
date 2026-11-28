@@ -2,7 +2,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 type Kind = Literal["home", "guide", "story-map", "prologue", "act", "chapter", "epilogue", "ref"]
-type Section = Literal["Home", "Get Started", "The Story", "Benchmarks", "Reference", "Backstage"]
+type Section = Literal[
+    "Home", "Get Started", "The Story", "Benchmarks", "Assimilation", "Reference", "Backstage"
+]
 
 ROMAN = ("", "I", "II", "III", "IV", "V")
 
@@ -28,6 +30,7 @@ class Page:
     nav: str
     kind: Kind
     section: Section
+    group: str | None = None
     act: int | None = None
     chapter: int | None = None
     clock: str = ""
@@ -165,13 +168,6 @@ PAGES: tuple[Page, ...] = (
         path="guide/coming-from-other-orms.md",
         title="Coming From Another ORM?",
         nav="Coming From Another ORM?",
-        kind="guide",
-        section="Get Started",
-    ),
-    Page(
-        path="guide/onboarding-existing-db.md",
-        title="Onboarding an Existing Database",
-        nav="Onboarding an Existing DB",
         kind="guide",
         section="Get Started",
     ),
@@ -677,6 +673,92 @@ PAGES: tuple[Page, ...] = (
         section="Benchmarks",
     ),
     Page(
+        path="assimilation/index.md",
+        title="Assimilation — Migrating Existing PostgreSQL Databases",
+        nav="Assimilation",
+        kind="ref",
+        section="Assimilation",
+    ),
+    Page(
+        path="assimilation/frameworks/pure-sql.md",
+        title="Assimilating Pure SQL",
+        nav="Pure SQL",
+        kind="ref",
+        section="Assimilation",
+        group="By Source Framework",
+    ),
+    Page(
+        path="assimilation/frameworks/sqlalchemy.md",
+        title="Assimilating SQLAlchemy 2",
+        nav="SQLAlchemy 2",
+        kind="ref",
+        section="Assimilation",
+        group="By Source Framework",
+    ),
+    Page(
+        path="assimilation/frameworks/sqlmodel.md",
+        title="Assimilating SQLModel",
+        nav="SQLModel",
+        kind="ref",
+        section="Assimilation",
+        group="By Source Framework",
+    ),
+    Page(
+        path="assimilation/frameworks/django.md",
+        title="Assimilating Django ORM",
+        nav="Django ORM",
+        kind="ref",
+        section="Assimilation",
+        group="By Source Framework",
+    ),
+    Page(
+        path="assimilation/patterns/serial-to-identity.md",
+        title="Serials, Plural Tables & Primary Keys",
+        nav="Serials, Plurals & PKs",
+        kind="ref",
+        section="Assimilation",
+        group="Hard Patterns (Pure SQL)",
+    ),
+    Page(
+        path="assimilation/patterns/type-tables.md",
+        title="TypeTables & _type Naming Clashes",
+        nav="TypeTables & _type Clashes",
+        kind="ref",
+        section="Assimilation",
+        group="Hard Patterns (Pure SQL)",
+    ),
+    Page(
+        path="assimilation/patterns/unmanaged-objects.md",
+        title="Views, Triggers, Functions & GIN Indexes",
+        nav="Views, Triggers & GIN Indexes",
+        kind="ref",
+        section="Assimilation",
+        group="Hard Patterns (Pure SQL)",
+    ),
+    Page(
+        path="assimilation/patterns/types-and-defaults.md",
+        title="Native Enums, Timestamps & Defaults",
+        nav="Enums, Timestamps & Defaults",
+        kind="ref",
+        section="Assimilation",
+        group="Hard Patterns (Pure SQL)",
+    ),
+    Page(
+        path="assimilation/patterns/composite-and-natural-pks.md",
+        title="Composite PKs, Natural Keys & Self-Cycles",
+        nav="Composite & Natural PKs",
+        kind="ref",
+        section="Assimilation",
+        group="Hard Patterns (Pure SQL)",
+    ),
+    Page(
+        path="assimilation/deal-breakers.md",
+        title="Deal Breakers & Support Matrix",
+        nav="Deal Breakers & Matrix",
+        kind="ref",
+        section="Assimilation",
+    ),
+    Page(
         path="story/cast.md",
         title="Cast of Characters",
         nav="Cast",
@@ -707,6 +789,7 @@ SECTIONS: tuple[Section, ...] = (
     "Get Started",
     "The Story",
     "Benchmarks",
+    "Assimilation",
     "Reference",
     "Backstage",
 )

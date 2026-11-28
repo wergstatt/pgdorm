@@ -306,5 +306,5 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 9 · Nested JSON API](nested-json-api.md) | [Cast →](../story/cast.md) |
+| [← 9 · Nested JSON API](nested-json-api.md) | [Assimilation →](../assimilation/index.md) |
 <!-- /dorm:nav -->

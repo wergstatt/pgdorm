@@ -66,18 +66,27 @@ def render_mkdocs_nav() -> list[str]:
             lines.append(f"  - {_yaml_str(section)}: {pages[0].path}")
             continue
         lines.append(f"  - {_yaml_str(section)}:")
+        active_group: str | None = None
         for page in pages:
             if page.kind == "chapter":
                 continue
             if page.kind == "act":
+                active_group = None
                 lines += [f"      - {_yaml_str(page.nav)}:", f"          - {page.path}"]
                 lines += [
                     f"          - {_yaml_str(f'{ch.chapter} · {ch.nav}')}: {ch.path}"
                     for ch in chapters(page.act)
                 ]
+            elif page.group is not None:
+                if page.group != active_group:
+                    lines.append(f"      - {_yaml_str(page.group)}:")
+                    active_group = page.group
+                lines.append(f"          - {_yaml_str(page.nav)}: {page.path}")
             elif page.path.endswith("index.md"):
+                active_group = None
                 lines.append(f"      - {page.path}")
             else:
+                active_group = None
                 lines.append(f"      - {_yaml_str(page.nav)}: {page.path}")
     lines.append(NAV_CLOSE)
     return lines
