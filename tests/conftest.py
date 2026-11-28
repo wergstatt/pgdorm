@@ -54,6 +54,12 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Fail if any scenario README.md or schema.svg has drifted from live schema/plans.",
     )
+    parser.addoption(
+        "--update-examples",
+        action="store_true",
+        default=False,
+        help="Refresh inline `# =>` expectations in examples/*.py from live PostgreSQL output.",
+    )
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:

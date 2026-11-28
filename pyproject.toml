@@ -31,6 +31,9 @@ dev = [
     "testcontainers[postgres]>=4.9",
     "ty>=0.0.1a7",
 ]
+docs = [
+    "mkdocs-material>=9.6",
+]
 
 [tool.maturin]
 python-source = "python"
@@ -41,13 +44,16 @@ features = ["pyo3/extension-module"]
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-src = ["python", "tests"]
+src = ["python", "tests", "examples"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["pgdorm", "tests"]
+known-first-party = ["pgdorm", "tests", "schema", "_seed", "_tools"]
+
+[tool.ty.environment]
+extra-paths = ["examples"]
 
 [tool.mypy]
 python_version = "3.14"
