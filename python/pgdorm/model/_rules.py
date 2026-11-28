@@ -1,30 +1,16 @@
 import re
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Literal, Protocol
+from typing import Literal
 from uuid import UUID
 
 from pgdorm.model._columns import ColBase
-from pgdorm.model._constraints import (
-    Check,
-    ColRefArg,
-    DiscriminatorSpec,
-    ForeignKey,
-    Index,
-    InheritanceInfo,
-    PartitionBy,
-    PrimaryKey,
-    ResolvedCheck,
-    ResolvedForeignKey,
-    ResolvedIndex,
-    ResolvedTemporal,
-    ResolvedUnique,
-    SetNull,
-    StiVariantInfo,
-    TableConstraint,
-    TemporalPrimaryKey,
-    TemporalUnique,
-    Unique,
+from pgdorm.model._constraints import DiscriminatorSpec, StiVariantInfo
+from pgdorm.model._rules_constraints import (
+    InheritanceTableCls,
+    SchemaTableCls,
+    resolve_constraints,
+    resolve_table_index_names,
 )
 from pgdorm.model._types import (
     PgValue,
@@ -34,40 +20,24 @@ from pgdorm.model._types import (
     is_plain_int,
 )
 
+__all__ = [
+    "InheritanceTableCls",
+    "SchemaTableCls",
+    "camel_to_snake",
+    "format_sql_literal",
+    "resolve_constraints",
+    "resolve_discriminator_pg_type",
+    "resolve_table_index_names",
+    "resolve_type_table_seeds",
+    "validate_primary_key",
+    "validate_schema_set",
+    "validate_table_naming",
+    "validate_type_table_pk",
+    "validate_variant_member",
+]
+
 _INT_PG_TYPES = frozenset({"int2", "int4", "int8"})
 _VALID_TYPE_TABLE_PK_TYPES = frozenset({"int2", "int4", "int8", "uuid"})
-
-
-class SchemaTableCls(Protocol):
-    __name__: str
-    __pg_schema__: str | None
-    __pg_table__: str
-    __pg_temp_mode__: Literal["delete_rows", "drop"] | None
-    __pg_abstract__: bool
-    __pg_read_only__: bool
-    __pg_is_type_table__: bool
-    __pg_type_enum__: type[Enum] | None
-    __pg_columns__: dict[str, ColBase]
-    __pg_column_order__: tuple[str, ...]
-    __pg_own_columns__: tuple[str, ...]
-    __pg_pk_order__: tuple[str, ...]
-    __pg_preserved_constraints__: tuple[str, ...]
-    __pg_resolved_fks__: tuple[ResolvedForeignKey, ...]
-    __pg_resolved_uniques__: tuple[ResolvedUnique, ...]
-    __pg_resolved_indexes__: tuple[ResolvedIndex, ...]
-    __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
-    __pg_resolved_checks__: list[ResolvedCheck]
-    __pg_partition_by__: PartitionBy | None
-    __constraints__: Sequence[TableConstraint]
-
-
-class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
-    __pg_frozen__: bool
-    __pg_inheritance__: InheritanceInfo[TableClsT]
-    __pg_variants__: dict[Enum, TableClsT]
-    __pg_variant_own_cols__: dict[Enum, tuple[str, ...]]
-    __pg_variant_required_cols__: dict[Enum, tuple[str, ...]]
-    __pg_cti_variants__: dict[Enum, TableClsT]
 
 
 def camel_to_snake(name: str) -> str:
@@ -118,13 +88,9 @@ def format_sql_literal(value: Enum | int | UUID, pg_type: str) -> str:
     )
 
 
-def resolve_type_table_seeds[E: Enum](
-    cls_name: str,
-    enum_cls: type[E],
-    *,
-    code_fn: Callable[[E], str] | None,
-    codes: Mapping[E, str] | None,
-) -> tuple[tuple[Enum, str], ...]:
+def _validate_seed_enum[E: Enum](
+    cls_name: str, enum_cls: type[E], codes: Mapping[E, str] | None
+) -> list[E]:
     raw_enum: object = enum_cls
     if not (isinstance(raw_enum, type) and issubclass(raw_enum, Enum)):
         raise SchemaLintError(f"TypeTable {cls_name!r} `enum=` must be an Enum subclass")
@@ -134,14 +100,11 @@ def resolve_type_table_seeds[E: Enum](
             f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} must define at least one member"
         )
     vals = [m.value for m in members]
-    is_ints = all(is_plain_int(v) for v in vals)
-    is_uuids = all(isinstance(v, UUID) for v in vals)
-    if not (is_ints or is_uuids):
+    if not (all(is_plain_int(v) for v in vals) or all(isinstance(v, UUID) for v in vals)):
         raise SchemaLintError(
             f"TypeTable {cls_name!r} enum {enum_cls.__name__!r} must use integer or UUID values "
             "(string-keyed type tables/discriminators are forbidden)."
         )
-
     if codes is not None:
         unknown = [k for k in codes if not isinstance(k, enum_cls)]
         if unknown:
@@ -149,34 +112,52 @@ def resolve_type_table_seeds[E: Enum](
                 f"TypeTable {cls_name!r} `codes=` contains keys not in "
                 f"{enum_cls.__name__}: {unknown!r}"
             )
+    return members
 
+
+def _resolve_member_code[E: Enum](
+    cls_name: str,
+    member: E,
+    *,
+    code_fn: Callable[[E], str] | None,
+    codes: Mapping[E, str] | None,
+) -> str:
+    if codes is not None and member in codes:
+        raw_code: object = codes[member]
+    elif code_fn is not None:
+        raw_code = code_fn(member)
+    else:
+        raw_code = member.name.lower()
+    if not isinstance(raw_code, str) or not raw_code.strip():
+        raise SchemaLintError(
+            f"TypeTable {cls_name!r} produced empty/invalid code for {member!r}: {raw_code!r}"
+        )
+    return raw_code
+
+
+def resolve_type_table_seeds[E: Enum](
+    cls_name: str,
+    enum_cls: type[E],
+    *,
+    code_fn: Callable[[E], str] | None,
+    codes: Mapping[E, str] | None,
+) -> tuple[tuple[Enum, str], ...]:
+    members = _validate_seed_enum(cls_name, enum_cls, codes)
     seen_codes: set[str] = set()
     seeds: list[tuple[Enum, str]] = []
     for member in members:
-        if codes is not None and member in codes:
-            raw_code: object = codes[member]
-        elif code_fn is not None:
-            raw_code = code_fn(member)
-        else:
-            raw_code = member.name.lower()
-        if not isinstance(raw_code, str) or not raw_code.strip():
+        code_val = _resolve_member_code(cls_name, member, code_fn=code_fn, codes=codes)
+        if code_val in seen_codes:
             raise SchemaLintError(
-                f"TypeTable {cls_name!r} produced empty/invalid code for {member!r}: {raw_code!r}"
+                f"TypeTable {cls_name!r} has duplicate seeded code {code_val!r} for {member!r}"
             )
-        if raw_code in seen_codes:
-            raise SchemaLintError(
-                f"TypeTable {cls_name!r} has duplicate seeded code {raw_code!r} for {member!r}"
-            )
-        seen_codes.add(raw_code)
-        seeds.append((member, raw_code))
+        seen_codes.add(code_val)
+        seeds.append((member, code_val))
     return tuple(seeds)
 
 
 def validate_type_table_pk(
-    cls_name: str,
-    table_name: str,
-    pk_col: ColBase,
-    enum_cls: type[Enum],
+    cls_name: str, table_name: str, pk_col: ColBase, enum_cls: type[Enum]
 ) -> None:
     if pk_col.pg_type not in _VALID_TYPE_TABLE_PK_TYPES:
         raise SchemaLintError(
@@ -215,17 +196,13 @@ def resolve_discriminator_pg_type(
             f"{resolved.enum_type.__name__}, but target TypeTable "
             f"{disc_spec.type_table.__name__} uses {disc_spec.enum_type.__name__}."
         )
-    if resolved.explicit_int_width and resolved.pg_type != disc_spec.pg_type:
+    if (resolved.explicit_int_width or resolved.enum_type is None) and (
+        resolved.pg_type != disc_spec.pg_type
+    ):
         raise SchemaLintError(
             f"Discriminator column {cls_name}.{field_name} type {resolved.pg_type!r} does not "
             f"match {disc_spec.type_table.__name__}.{disc_spec.ref_column} ({disc_spec.pg_type!r})."
         )
-    if resolved.enum_type is None and resolved.pg_type != disc_spec.pg_type:
-        raise SchemaLintError(
-            f"Discriminator column {cls_name}.{field_name} type {resolved.pg_type!r} does not "
-            f"match {disc_spec.type_table.__name__}.{disc_spec.ref_column} ({disc_spec.pg_type!r})."
-        )
-    # Match the exact PG width of the referenced TypeTable PK (e.g. int2 / int4 / int8 / uuid).
     return disc_spec.pg_type, disc_spec.enum_type
 
 
@@ -259,8 +236,7 @@ def validate_primary_key(
     pk_cols = [n for n in order if columns[n].primary_key]
     if cls.__pg_partition_by__ is not None:
         part_cols = cls.__pg_partition_by__.columns
-        required = {expected_pk, *part_cols}
-        if set(pk_cols) != required:
+        if set(pk_cols) != {expected_pk, *part_cols}:
             needed = ", ".join((expected_pk, *(c for c in part_cols if c != expected_pk)))
             raise SchemaLintError(
                 f"Partitioned table {cls.__name__!r} ({cls.__pg_table__!r}) must declare "
@@ -286,203 +262,41 @@ def validate_primary_key(
         )
 
 
-def resolve_constraints(
-    cls: SchemaTableCls,
-    columns: dict[str, ColBase],
-    order: list[str],
-    spec_id_to_name: dict[int, str],
+def _register_table_in_schema_set(
+    tbl: SchemaTableCls,
+    by_table_key: dict[tuple[str | None, str], SchemaTableCls],
+    by_index_key: dict[tuple[str | None, str], SchemaTableCls],
+    by_enum_key: dict[tuple[str | None, type[Enum]], SchemaTableCls],
 ) -> None:
-    def _resolve_ref(ref: ColRefArg) -> str:
-        match ref:
-            case str():
-                name = ref
-            case ColBase():
-                name = ref.name
-            case _ if id(ref) in spec_id_to_name:
-                name = spec_id_to_name[id(ref)]
-            case _:
-                raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
-        if name not in columns:
+    tkey = (tbl.__pg_schema__, tbl.__pg_table__)
+    if tkey in by_table_key:
+        other = by_table_key[tkey]
+        raise SchemaLintError(
+            f"Duplicate physical table {tbl.__pg_table__!r} (schema={tbl.__pg_schema__!r}): "
+            f"{other.__name__} and {tbl.__name__}"
+        )
+    by_table_key[tkey] = tbl
+
+    if tbl.__pg_is_type_table__ and tbl.__pg_type_enum__ is not None:
+        ekey = (tbl.__pg_schema__, tbl.__pg_type_enum__)
+        if ekey in by_enum_key:
+            other = by_enum_key[ekey]
             raise SchemaLintError(
-                f"Constraint on {cls.__name__!r} references unknown column {name!r}"
+                f"Duplicate TypeTable for enum {tbl.__pg_type_enum__.__name__!r} "
+                f"(schema={tbl.__pg_schema__!r}): {other.__name__} and {tbl.__name__}"
             )
-        return name
+        by_enum_key[ekey] = tbl
 
-    resolved_fks: list[ResolvedForeignKey] = []
-    for col_name in order:
-        c = columns[col_name]
-        if c.fk is not None:
-            resolved_fks.append(
-                ResolvedForeignKey(
-                    columns=(c.name,),
-                    ref_schema=c.fk.ref_schema,
-                    ref_table=c.fk.ref_table,
-                    ref_columns=(c.fk.ref_column,),
-                    on_delete=c.fk.on_delete,
-                    auto_index=c.fk.auto_index,
+    if not tbl.__pg_read_only__ and tbl.__pg_temp_mode__ is None:
+        for idx_name in resolve_table_index_names(tbl):
+            ikey = (tbl.__pg_schema__, idx_name)
+            if ikey in by_index_key:
+                other = by_index_key[ikey]
+                raise SchemaLintError(
+                    f"Duplicate index name {idx_name!r} (schema={tbl.__pg_schema__!r}): "
+                    f"collides between {other.__name__} and {tbl.__name__}"
                 )
-            )
-
-    resolved_uniques: list[ResolvedUnique] = []
-    resolved_indexes: list[ResolvedIndex] = []
-    resolved_temporal: list[ResolvedTemporal] = []
-    seen_constraint_names: set[str] = set()
-    seen_index_names: set[str] = set()
-
-    def _register_constraint_name(cname: str | None) -> None:
-        if cname is None:
-            return
-        if cname in seen_constraint_names:
-            raise SchemaLintError(
-                f"Duplicate constraint name {cname!r} on table {cls.__name__!r} "
-                f"({cls.__pg_table__!r})."
-            )
-        seen_constraint_names.add(cname)
-
-    for chk in cls.__pg_resolved_checks__:
-        _register_constraint_name(chk.name)
-
-    explicit_pk_order: list[str] = []
-    raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
-    for constraint in raw_constraints:
-        match constraint:
-            case PrimaryKey(col_refs=refs):
-                for ref in refs:
-                    cname = _resolve_ref(ref)
-                    columns[cname].primary_key = True
-                    if cname not in explicit_pk_order:
-                        explicit_pk_order.append(cname)
-            case Unique(name=uq_name, col_refs=refs):
-                _register_constraint_name(uq_name)
-                resolved_uniques.append(
-                    ResolvedUnique(name=uq_name, columns=tuple(_resolve_ref(r) for r in refs))
-                )
-            case Index(name=idx_name, col_refs=refs, unique=is_uniq, where_sql=where_sql):
-                col_names = tuple(_resolve_ref(r) for r in refs)
-                final_idx_name = idx_name or f"idx_{cls.__pg_table__}_{'_'.join(col_names)}"
-                if final_idx_name in seen_index_names:
-                    raise SchemaLintError(
-                        f"Duplicate index name {final_idx_name!r} on table {cls.__name__!r} "
-                        f"({cls.__pg_table__!r})."
-                    )
-                seen_index_names.add(final_idx_name)
-                resolved_indexes.append(
-                    ResolvedIndex(
-                        name=final_idx_name,
-                        columns=col_names,
-                        unique=is_uniq,
-                        where_sql=where_sql,
-                    )
-                )
-            case Check(name=chk_name, expr_sql=expr_sql):
-                _register_constraint_name(chk_name)
-                cls.__pg_resolved_checks__.append(ResolvedCheck(name=chk_name, expr_sql=expr_sql))
-            case ForeignKey(
-                name=fk_name,
-                local_refs=local_refs,
-                ref_cols=fk_ref_cols,
-                on_delete=fk_on_delete,
-                auto_index=fk_auto_index,
-            ):
-                _register_constraint_name(fk_name)
-                local_cols = tuple(_resolve_ref(r) for r in local_refs)
-                if not fk_ref_cols:
-                    raise ValueError("ForeignKey requires referenced columns")
-                if len(local_cols) != len(fk_ref_cols):
-                    raise ValueError("ForeignKey local and referenced column counts must match")
-                first_ref = fk_ref_cols[0]
-                if isinstance(first_ref, ColBase):
-                    ref_owner: TableRef = first_ref.owner
-                    ref_cols = tuple(
-                        c.name if isinstance(c, ColBase) else _resolve_ref(c) for c in fk_ref_cols
-                    )
-                else:
-                    ref_owner = cls
-                    ref_cols = tuple(_resolve_ref(r) for r in fk_ref_cols)
-                match fk_on_delete:
-                    case SetNull(col_refs=sn_refs):
-                        on_del: str | None = "set_null"
-                        on_del_cols: tuple[str, ...] = tuple(_resolve_ref(r) for r in sn_refs)
-                    case _:
-                        on_del = fk_on_delete
-                        on_del_cols = ()
-                resolved_fks.append(
-                    ResolvedForeignKey(
-                        name=fk_name,
-                        columns=local_cols,
-                        ref_schema=ref_owner.__pg_schema__,
-                        ref_table=ref_owner.__pg_table__,
-                        ref_columns=ref_cols,
-                        on_delete=on_del,
-                        on_delete_columns=on_del_cols,
-                        auto_index=fk_auto_index,
-                    )
-                )
-            case TemporalPrimaryKey(name=t_name, col_refs=refs):
-                _register_constraint_name(t_name)
-                names = tuple(_resolve_ref(ref) for ref in refs)
-                resolved_temporal.append(
-                    ResolvedTemporal(
-                        name=t_name,
-                        columns=names[:-1],
-                        range_column=names[-1],
-                        is_primary_key=True,
-                    )
-                )
-            case TemporalUnique(name=t_name, col_refs=refs):
-                _register_constraint_name(t_name)
-                names = tuple(_resolve_ref(ref) for ref in refs)
-                resolved_temporal.append(
-                    ResolvedTemporal(
-                        name=t_name,
-                        columns=names[:-1],
-                        range_column=names[-1],
-                        is_primary_key=False,
-                    )
-                )
-            case _:
-                raise TypeError(f"Unsupported constraint: {constraint!r}")
-    cls.__pg_pk_order__ = (
-        tuple(explicit_pk_order)
-        if explicit_pk_order
-        else tuple(n for n in order if columns[n].primary_key)
-    )
-    cls.__pg_resolved_fks__ = tuple(resolved_fks)
-    cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
-    cls.__pg_resolved_indexes__ = tuple(resolved_indexes)
-    cls.__pg_resolved_temporal__ = tuple(resolved_temporal)
-
-
-def _is_leftmost_prefix(needle: tuple[str, ...], haystack: tuple[str, ...]) -> bool:
-    return len(needle) <= len(haystack) and haystack[: len(needle)] == needle
-
-
-def resolve_table_index_names(cls: SchemaTableCls) -> tuple[str, ...]:
-    """Return explicit + uncovered auto-FK index names for schema-wide collision detection."""
-    names: list[str] = [idx.name for idx in cls.__pg_resolved_indexes__]
-    covered: list[tuple[str, ...]] = []
-    pk_cols = tuple(n for n in cls.__pg_own_columns__ if cls.__pg_columns__[n].primary_key)
-    if pk_cols:
-        covered.append(pk_cols)
-    for n in cls.__pg_own_columns__:
-        if cls.__pg_columns__[n].unique:
-            covered.append((n,))
-    for uq in cls.__pg_resolved_uniques__:
-        covered.append(uq.columns)
-    for idx in cls.__pg_resolved_indexes__:
-        if idx.where_sql is None:
-            covered.append(idx.columns)
-    added_fk_prefixes: list[tuple[str, ...]] = []
-    for fk in cls.__pg_resolved_fks__:
-        if not fk.auto_index or not fk.columns:
-            continue
-        if any(_is_leftmost_prefix(fk.columns, c) for c in covered) or any(
-            _is_leftmost_prefix(fk.columns, a) for a in added_fk_prefixes
-        ):
-            continue
-        names.append(f"idx_{cls.__pg_table__}_{'_'.join(fk.columns)}")
-        added_fk_prefixes.append(fk.columns)
-    return tuple(names)
+            by_index_key[ikey] = tbl
 
 
 def validate_schema_set[TableClsT: SchemaTableCls](
@@ -505,33 +319,4 @@ def validate_schema_set[TableClsT: SchemaTableCls](
         if id(tbl) in seen_classes:
             continue
         seen_classes.add(id(tbl))
-
-        tkey = (tbl.__pg_schema__, tbl.__pg_table__)
-        if tkey in by_table_key:
-            other = by_table_key[tkey]
-            raise SchemaLintError(
-                f"Duplicate physical table {tbl.__pg_table__!r} (schema={tbl.__pg_schema__!r}): "
-                f"{other.__name__} and {tbl.__name__}"
-            )
-        by_table_key[tkey] = tbl
-
-        if tbl.__pg_is_type_table__ and tbl.__pg_type_enum__ is not None:
-            ekey = (tbl.__pg_schema__, tbl.__pg_type_enum__)
-            if ekey in by_enum_key:
-                other = by_enum_key[ekey]
-                raise SchemaLintError(
-                    f"Duplicate TypeTable for enum {tbl.__pg_type_enum__.__name__!r} "
-                    f"(schema={tbl.__pg_schema__!r}): {other.__name__} and {tbl.__name__}"
-                )
-            by_enum_key[ekey] = tbl
-
-        if not tbl.__pg_read_only__ and tbl.__pg_temp_mode__ is None:
-            for idx_name in resolve_table_index_names(tbl):
-                ikey = (tbl.__pg_schema__, idx_name)
-                if ikey in by_index_key:
-                    other = by_index_key[ikey]
-                    raise SchemaLintError(
-                        f"Duplicate index name {idx_name!r} (schema={tbl.__pg_schema__!r}): "
-                        f"collides between {other.__name__} and {tbl.__name__}"
-                    )
-                by_index_key[ikey] = tbl
+        _register_table_in_schema_set(tbl, by_table_key, by_index_key, by_enum_key)
