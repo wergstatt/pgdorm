@@ -218,3 +218,43 @@ async def test_merge_when_not_matched_do_nothing(pg_db: TestDB) -> None:
     assert h_merge.all() == [("UPDATE", "EXIST-1")]
     rows = await pg_db.all(pg.select(Product).order_by(Product.sku.asc()))
     assert [(r.sku, r.name, r.price) for r in rows] == [("EXIST-1", "Updated", Decimal("15.00"))]
+
+
+async def test_merge_using_unnest_rows_and_select_subquery(pg_db: TestDB) -> None:
+    await pg_db.create_all(Product)
+    await pg_db.execute(
+        pg.insert(Product).values(Product(sku="P1", name="Old", price=Decimal("10.00")))
+    )
+
+    # Zero-staging-table 1-RTT MERGE directly from UNNEST rows!
+    async with pg_db.trace() as tr_unnest:
+        actions = await pg_db.all(
+            pg.merge(Product)
+            .using_rows(
+                [
+                    Product(sku="P1", name="New P1", price=Decimal("12.50")),
+                    Product(sku="P2", name="New P2", price=Decimal("20.00")),
+                ]
+            )
+            .on(Product.sku)
+            .when_matched_update(name=Product.name, price=Product.price)
+            .when_not_matched_insert(sku=Product.sku, name=Product.name, price=Product.price)
+            .returning(pg.merge_action(), Product.sku)
+        )
+    assert tr_unnest.rtts == 1
+    assert actions == [("UPDATE", "P1"), ("INSERT", "P2")]
+
+    # MERGE USING a typed SELECT subquery (e.g. adjusting prices in 1 RTT)
+    sub = pg.select(Product).where(Product.sku == "P2")
+    async with pg_db.trace() as tr_sel:
+        sel_actions = await pg_db.all(
+            pg.merge(Product)
+            .using(sub)
+            .on(Product.sku)
+            .when_matched_delete()
+            .returning(pg.merge_action(), Product.sku)
+        )
+    assert tr_sel.rtts == 1
+    assert sel_actions == [("DELETE", "P2")]
+    remaining = await pg_db.all(pg.select(Product))
+    assert [(r.sku, r.name, r.price) for r in remaining] == [("P1", "New P1", Decimal("12.50"))]

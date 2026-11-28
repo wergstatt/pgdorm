@@ -615,17 +615,66 @@ _MERGE_NOT_MATCHED_DO_NOTHING = MergeNotMatchedDoNothing()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class MergeUnnestSource:
+    table: type[Table]
+    rows: tuple[Table, ...]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MergeSelectSource:
+    stmt: Select[Any]
+
+
+type MergeSourceSpec = type[Table] | MergeUnnestSource | MergeSelectSource
+
+
+def _validate_merge_target_cols(table: type[Table], cols: dict[str, Col[Any]], clause: str) -> None:
+    if not cols:
+        raise QueryBuildError(f"Merge.{clause} requires at least one column mapping")
+    unknown = set(cols) - set(table.__pg_columns__)
+    if unknown:
+        raise QueryBuildError(
+            f"Unknown target column(s) in Merge.{clause} on {table.__name__}: {sorted(unknown)}"
+        )
+    for col_name in cols:
+        if table.__pg_columns__[col_name].generated is not None:
+            raise QueryBuildError(
+                f"Cannot write generated column {col_name!r} in Merge.{clause} on {table.__name__}"
+            )
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class Merge[TargetT: Table, SourceT: Table, RetT]:
     _table: type[TargetT]
-    _source: type[SourceT] | None = None
+    _source: MergeSourceSpec | None = None
     _on: tuple[tuple[str, str], ...] = ()
     _clauses: tuple[MergeClause, ...] = ()
     _returning: tuple[ReturningRef, ...] = ()
     _hydrate_table: bool = False
     _tag: str | None = None
 
-    def using[S: Table](self, source: type[S]) -> Merge[TargetT, S, RetT]:
-        return cast(Merge[TargetT, S, RetT], replace(self, _source=cast(Any, source)))
+    @overload
+    def using[S: Table](self, source: type[S]) -> Merge[TargetT, S, RetT]: ...
+
+    @overload
+    def using(self, source: Select[Any]) -> Merge[TargetT, Any, RetT]: ...
+
+    def using(self, source: type[Table] | Select[Any]) -> Merge[TargetT, Any, RetT]:
+        resolved: MergeSourceSpec = (
+            MergeSelectSource(stmt=source) if isinstance(source, Select) else source
+        )
+        return cast(Merge[TargetT, Any, RetT], replace(self, _source=resolved))
+
+    def using_rows[S: Table](self, rows: Sequence[S]) -> Merge[TargetT, S, RetT]:
+        """Merge directly from an inline `UNNEST(...)` batch in 1 RTT (zero staging table, O5)."""
+        if not rows:
+            raise QueryBuildError("Merge.using_rows(...) requires at least 1 row")
+        row_tuple = tuple(rows)
+        src_cls = type(row_tuple[0])
+        return cast(
+            Merge[TargetT, S, RetT],
+            replace(self, _source=MergeUnnestSource(table=src_cls, rows=row_tuple)),
+        )
 
     def on(self, *keys: Col[Any] | tuple[Col[Any], Col[Any]]) -> Merge[TargetT, SourceT, RetT]:
         pairs: list[tuple[str, str]] = []
@@ -641,6 +690,7 @@ class Merge[TargetT: Table, SourceT: Table, RetT]:
         return replace(self, _on=(*self._on, *pairs))
 
     def when_matched_update(self, **sets: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
+        _validate_merge_target_cols(self._table, sets, "when_matched_update")
         pairs = tuple((tcol, scol.name) for tcol, scol in sets.items())
         return replace(self, _clauses=(*self._clauses, MergeMatchedUpdate(sets=pairs)))
 
@@ -648,6 +698,7 @@ class Merge[TargetT: Table, SourceT: Table, RetT]:
         return replace(self, _clauses=(*self._clauses, _MERGE_MATCHED_DELETE))
 
     def when_not_matched_insert(self, **cols: Col[Any]) -> Merge[TargetT, SourceT, RetT]:
+        _validate_merge_target_cols(self._table, cols, "when_not_matched_insert")
         pairs = tuple((tcol, scol.name) for tcol, scol in cols.items())
         return replace(self, _clauses=(*self._clauses, MergeNotMatchedInsert(columns=pairs)))
 

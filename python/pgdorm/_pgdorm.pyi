@@ -357,9 +357,7 @@ class RustCompiledQuery:
     def compile_merge(
         target_schema: str | None,
         target_table: str,
-        source_schema: str | None,
-        source_table: str,
-        source_is_temp: bool,
+        source: tuple[str, Any],
         on_pairs: list[tuple[str, str]],
         clauses: list[tuple[bool, str, list[tuple[str, str]]]],
         returning: Sequence[tuple[str, str]],

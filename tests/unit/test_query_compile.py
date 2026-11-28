@@ -846,3 +846,37 @@ def test_open_expression_algebra_compile_precedence_and_guardrails() -> None:
         pg.case()
     with pytest.raises(ValueError, match="collation"):
         ExprRow.name.collate("")
+
+
+def test_merge_target_validation_and_unnest_select_sources() -> None:
+    class MTarget(pg.Table, name="unit_m_target"):
+        unit_m_target_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[str] = pg.col(unique=True)
+        qty: pg.Col[int] = pg.col()
+        doubled: pg.Col[int] = pg.generated("qty * 2", mode="virtual")
+
+    with pytest.raises(pg.QueryBuildError, match="at least one column mapping"):
+        pg.merge(MTarget).when_matched_update()
+    with pytest.raises(pg.QueryBuildError, match="Unknown target column"):
+        pg.merge(MTarget).when_matched_update(typo=MTarget.qty)
+    with pytest.raises(pg.QueryBuildError, match="generated column"):
+        pg.merge(MTarget).when_not_matched_insert(doubled=MTarget.qty)
+    with pytest.raises(pg.QueryBuildError, match="at least 1 row"):
+        pg.merge(MTarget).using_rows([])
+
+    c1 = pg.compile(
+        pg.merge(MTarget)
+        .using_rows([MTarget(sku="A", qty=1)])
+        .on(MTarget.sku)
+        .when_matched_update(qty=MTarget.qty)
+        .when_not_matched_insert(sku=MTarget.sku, qty=MTarget.qty)
+    )
+    c2 = pg.compile(
+        pg.merge(MTarget)
+        .using_rows([MTarget(sku="A", qty=1), MTarget(sku="B", qty=2)])
+        .on(MTarget.sku)
+        .when_matched_update(qty=MTarget.qty)
+        .when_not_matched_insert(sku=MTarget.sku, qty=MTarget.qty)
+    )
+    assert "FROM unnest(" in c1.sql and c1.cacheable
+    assert c1.shape_hash == c2.shape_hash

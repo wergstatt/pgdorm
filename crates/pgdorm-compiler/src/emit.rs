@@ -4,8 +4,8 @@ use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
     DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, MergeAction,
-    MergeReturningItem, MergeStmt, OnConflictAction, RowLockWait, SelectColumn, SelectItem,
-    SelectStmt, UpdateStmt, UpdateValue,
+    MergeReturningItem, MergeSource, MergeStmt, OnConflictAction, RowLockWait, SelectColumn,
+    SelectItem, SelectStmt, UpdateStmt, UpdateValue,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, SqlWriter};
@@ -520,18 +520,64 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
 
 pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.default_schema = stmt.target_schema.clone();
     w.push_str("MERGE INTO ");
     w.push_str(&qualify_table(
         stmt.target_schema.as_deref(),
         &stmt.target_table,
     ));
     w.push_str(" AS t\nUSING ");
-    let src_schema = if stmt.source_is_temp {
-        Some("pg_temp")
-    } else {
-        stmt.source_schema.as_deref()
-    };
-    w.push_str(&qualify_table(src_schema, &stmt.source_table));
+    let mut source_is_temp = false;
+    match &stmt.source {
+        MergeSource::Table {
+            schema,
+            table,
+            is_temp,
+        } => {
+            source_is_temp = *is_temp;
+            let src_schema = if *is_temp {
+                Some("pg_temp")
+            } else {
+                schema.as_deref()
+            };
+            w.push_str(&qualify_table(src_schema, table));
+        }
+        MergeSource::Unnest {
+            columns,
+            column_types,
+            column_arrays,
+        } => {
+            w.push_str("(\n  SELECT ");
+            for (i, col) in columns.iter().enumerate() {
+                if i > 0 {
+                    w.push_str(", ");
+                }
+                w.push_str("u.");
+                w.push_str(&quote_ident(col));
+            }
+            w.push_str("\n  FROM unnest(");
+            for (i, (ty, arr)) in column_types.iter().zip(column_arrays.iter()).enumerate() {
+                if i > 0 {
+                    w.push_str(", ");
+                }
+                let arr_ty = PgType::Array(Box::new(ty.clone()));
+                w.push_param(Value::Array(ty.clone(), arr.clone()), arr_ty);
+            }
+            w.push_str(") WITH ORDINALITY AS u(");
+            for (i, col) in columns.iter().enumerate() {
+                if i > 0 {
+                    w.push_str(", ");
+                }
+                w.push_str(&quote_ident(col));
+            }
+            w.push_str(", ord)\n  ORDER BY u.ord\n)");
+        }
+        MergeSource::Select(sub) => {
+            w.push_str("(\n");
+            write_select(&mut w, sub);
+            w.push_str("\n)");
+        }
+    }
     w.push_str(" AS s\nON ");
     for (i, (tcol, scol)) in stmt.on.iter().enumerate() {
         if i > 0 {
@@ -617,7 +663,7 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         }
     }
 
-    if stmt.source_is_temp {
+    if source_is_temp {
         w.mark_uncacheable();
     }
     w.finish()

@@ -7,9 +7,9 @@ use pgdorm_compiler::{
     CompiledQuery, CteCycle, CteDef, CteMaterialized, CteSearch, CtiInsertStep, CtiInsertStmt,
     DdlStmt, DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, InsertSubtypeStmt, InsertValue,
     JoinClause, JoinCondition, JoinKind, LateralJsonbStmt, LockMode, MergeAction, MergeClause,
-    MergeReturningItem, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst, ReturningItem,
-    RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt, SetOpKind, SetOpStmt,
-    UpdateStmt, UpdateValue, WithStmt,
+    MergeReturningItem, MergeSource, MergeStmt, OnConflict, OnConflictAction, OrderBy, QueryAst,
+    ReturningItem, RowLock, RowLockWait, SearchOrder, SelectColumn, SelectItem, SelectStmt,
+    SetOpKind, SetOpStmt, UpdateStmt, UpdateValue, WithStmt,
 };
 use pgdorm_ir::Value;
 use pgdorm_wire::{TraceRecorder, WireFlushEvent};
@@ -571,19 +571,67 @@ impl PyCompiledQuery {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (target_schema, target_table, source_schema, source_table, source_is_temp, on_pairs, clauses, returning, tag=None))]
+    #[pyo3(signature = (target_schema, target_table, source, on_pairs, clauses, returning, tag=None))]
     #[allow(clippy::too_many_arguments)]
     fn compile_merge(
         target_schema: Option<String>,
         target_table: String,
-        source_schema: Option<String>,
-        source_table: String,
-        source_is_temp: bool,
+        source: &Bound<'_, PyAny>,
         on_pairs: Vec<(String, String)>,
         clauses: Vec<PyMergeClause>,
         returning: Vec<(String, String)>,
         tag: Option<String>,
     ) -> PyResult<Self> {
+        let (src_kind, src_payload): (String, Bound<'_, PyAny>) = source.extract()?;
+        let parsed_source = match src_kind.as_str() {
+            "table" => {
+                let (schema, table, is_temp): (Option<String>, String, bool) =
+                    src_payload.extract()?;
+                MergeSource::Table {
+                    schema,
+                    table,
+                    is_temp,
+                }
+            }
+            "unnest" => {
+                let (columns, col_types, col_arrays): (
+                    Vec<String>,
+                    Bound<'_, PyList>,
+                    Bound<'_, PyList>,
+                ) = src_payload.extract()?;
+                let mut parsed_types = Vec::with_capacity(col_types.len());
+                let mut parsed_arrays = Vec::with_capacity(col_arrays.len());
+                for (ty_obj, py_col) in col_types.iter().zip(col_arrays.iter()) {
+                    let ty = extract_pg_type(&ty_obj)?;
+                    let py_list = py_col.cast::<PyList>()?;
+                    let mut vals = Vec::with_capacity(py_list.len());
+                    for item in py_list.iter() {
+                        vals.push(py_to_value(&item, &ty)?);
+                    }
+                    parsed_types.push(ty);
+                    parsed_arrays.push(vals);
+                }
+                MergeSource::Unnest {
+                    columns,
+                    column_types: parsed_types,
+                    column_arrays: parsed_arrays,
+                }
+            }
+            "select" => {
+                let sub: PyRef<'_, PyCompiledQuery> = src_payload.extract()?;
+                let Some(QueryAst::Select(sel)) = &sub.ast else {
+                    return Err(PyValueError::new_err(
+                        "MERGE USING select requires a SELECT query",
+                    ));
+                };
+                MergeSource::Select(sel.clone())
+            }
+            other => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown merge source kind: {other}"
+                )))
+            }
+        };
         let mut parsed_clauses = Vec::with_capacity(clauses.len());
         for (matched, kind, pairs) in clauses {
             let action = match kind.as_str() {
@@ -618,9 +666,7 @@ impl PyCompiledQuery {
         Ok(Self::from_compiled(compile_merge(&MergeStmt {
             target_schema,
             target_table,
-            source_schema,
-            source_table,
-            source_is_temp,
+            source: parsed_source,
             on: on_pairs,
             clauses: parsed_clauses,
             returning: parsed_ret,
