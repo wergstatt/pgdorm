@@ -95,6 +95,13 @@ def _is_fk_indexed(table: type[Table], fk: ResolvedForeignKey) -> bool:
     for uq in table.__pg_resolved_uniques__:
         if len(fk_cols) <= len(uq.columns) and uq.columns[: len(fk_cols)] == fk_cols:
             return True
+    for idx in table.__pg_resolved_indexes__:
+        if (
+            idx.where_sql is None
+            and len(fk_cols) <= len(idx.columns)
+            and idx.columns[: len(fk_cols)] == fk_cols
+        ):
+            return True
     return len(fk_cols) == 1 and table.__pg_columns__[fk_cols[0]].unique
 
 
@@ -123,7 +130,7 @@ def resolve_join(
         left_base = _base_table(left)
         left_qual = _qualifier_of(left)
         for fk in target_base.__pg_resolved_fks__:
-            if fk.ref_table == left_base.__pg_table__:
+            if (fk.ref_schema, fk.ref_table) == (left_base.__pg_schema__, left_base.__pg_table__):
                 lint_msg = (
                     None
                     if _is_fk_indexed(target_base, fk)
@@ -146,7 +153,10 @@ def resolve_join(
                 )
 
         for fk in left_base.__pg_resolved_fks__:
-            if fk.ref_table == target_base.__pg_table__:
+            if (fk.ref_schema, fk.ref_table) == (
+                target_base.__pg_schema__,
+                target_base.__pg_table__,
+            ):
                 candidates.append(
                     _FkCandidate(
                         left_table=left_qual,

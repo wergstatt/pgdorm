@@ -1,4 +1,3 @@
-import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
@@ -6,7 +5,13 @@ from enum import IntEnum
 from types import MappingProxyType
 from typing import Any, assert_never
 
-from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm._pgdorm import (
+    RustCompiledDdl,
+    RustCompiledQuery,
+)
+from pgdorm._pgdorm import (
+    clamp_pg_ident as _rust_clamp_pg_ident,
+)
 
 
 def to_json_data(obj: Any) -> Any:
@@ -221,13 +226,7 @@ def _balanced_outer_parens(s: str) -> bool:
 
 def clamp_pg_ident(name: str) -> str:
     """Deterministically clamp auto-generated PostgreSQL identifiers to <= 63 UTF-8 bytes."""
-    encoded = name.encode("utf-8")
-    if len(encoded) <= PG_MAX_IDENT_BYTES:
-        return name
-    digest = hashlib.sha256(encoded).hexdigest()[:8]
-    prefix_bytes = encoded[: PG_MAX_IDENT_BYTES - 9]
-    prefix = prefix_bytes.decode("utf-8", errors="ignore").rstrip("_")
-    return f"{prefix}_{digest}"
+    return _rust_clamp_pg_ident(name)
 
 
 def quote_ident(name: str) -> str:

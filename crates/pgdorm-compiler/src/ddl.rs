@@ -23,12 +23,15 @@ pub(crate) fn qualify_table(schema: Option<&str>, table: &str) -> String {
 }
 
 /// Compile `CREATE [TEMP] TABLE IF NOT EXISTS ...` plus all explicit and auto-generated FK indexes.
-pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> Vec<String> {
+///
+/// `default_schema` is the pool's `search_path` fallback for unqualified tables and FK targets;
+/// an explicit `table.schema` or `fk.ref_schema` always takes precedence over `default_schema`.
+pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> Vec<String> {
     let is_temp = table.temp_mode.is_some();
     let schema = if is_temp {
         None
     } else {
-        schema_override.or(table.schema.as_deref())
+        table.schema.as_deref().or(default_schema)
     };
     let qualified_table = qualify_table(schema, &table.name);
     let idx_target = if is_temp {
@@ -63,7 +66,11 @@ pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> 
         defs.push(line);
     }
 
-    if !pk_cols.is_empty() {
+    let has_temporal_pk = table
+        .temporal_constraints
+        .iter()
+        .any(|tc| tc.is_primary_key);
+    if !pk_cols.is_empty() && !has_temporal_pk {
         let cols_sql: Vec<String> = pk_cols.iter().map(|c| quote_ident(c)).collect();
         defs.push(format!("PRIMARY KEY ({})", cols_sql.join(", ")));
     }
@@ -104,7 +111,7 @@ pub fn compile_create_table(table: &TableDef, schema_override: Option<&str>) -> 
     for fk in &table.foreign_keys {
         let local_cols: Vec<String> = fk.columns.iter().map(|c| quote_ident(c)).collect();
         let ref_cols: Vec<String> = fk.ref_columns.iter().map(|c| quote_ident(c)).collect();
-        let ref_schema = fk.ref_schema.as_deref().or(schema_override);
+        let ref_schema = fk.ref_schema.as_deref().or(default_schema);
         let ref_table = qualify_table(ref_schema, &fk.ref_table);
         let mut clause = String::new();
         if let Some(name) = &fk.name {

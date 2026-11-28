@@ -542,10 +542,13 @@ class _IdxAuthor(pg.Table, name="unit_idx_author"):
 class _IdxBook(pg.Table, name="unit_idx_book"):
     unit_idx_book_id: pg.Col[int] = pg.pk(default=pg.identity())
     unit_idx_author_id: pg.Col[int] = pg.fk(_IdxAuthor.unit_idx_author_id, auto_index=False)
-    __constraints__ = (pg.Index(unit_idx_author_id, name="idx_unit_book_by_author"),)
+    other_col: pg.Col[int] = pg.col()
+    __constraints__ = (
+        pg.Index(other_col, name="idx_unit_book_other"),
+        pg.Index(unit_idx_author_id, name="idx_unit_book_by_author"),
+    )
 
 
-@pytest.mark.xfail(strict=True, reason="F11: JoinLint ignores explicit pg.Index coverage")
 def test_join_lint_accepts_fk_covered_by_explicit_index() -> None:
     compiled = pg.compile(pg.select(_IdxAuthor).join(_IdxBook))
     assert 'USING ("unit_idx_author_id")' in compiled.sql
@@ -564,7 +567,6 @@ class _AuthLogin(pg.Table, schema="unit_auth", name="login"):
     account_id: pg.Col[int] = pg.fk(_AuthAccount.account_id)
 
 
-@pytest.mark.xfail(strict=True, reason="F12: FK join resolution ignores ref_schema")
 def test_join_resolution_respects_referenced_schema() -> None:
     with pytest.raises(pg.JoinLintError):
         pg.compile(pg.select(_AuthLogin).join(_BillingAccount))
