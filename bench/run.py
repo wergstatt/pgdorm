@@ -17,13 +17,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from testcontainers.community.postgres import PostgresContainer
-
 from bench.adapters import ADAPTER_ORDER
 from bench.base import RLS_ROLE
 from bench.dataset import SCALES
 from bench.metrics import has_hw_counters
 from bench.worker import ALL_SCENARIOS
+from pgdorm.testing import postgres_container
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "bench" / "results.json"
@@ -293,15 +292,12 @@ def main() -> None:
     if args.dsn:
         report = _run_suite(args.dsn, adapters, scenarios, args.scale, args.repeats, args.warmup)
     else:
-        with PostgresContainer(
-            image="postgres:18-alpine",
-            username="postgres",
+        with postgres_container(
             password="pgdorm_bench_password",
-            dbname="pgdorm",
-            driver=None,
-        ).with_command(
-            "postgres -c shared_preload_libraries=pg_stat_statements "
-            "-c pg_stat_statements.track=all"
+            command=(
+                "postgres -c shared_preload_libraries=pg_stat_statements "
+                "-c pg_stat_statements.track=all"
+            ),
         ) as pg_ctr:
             dsn = (
                 f"postgresql://postgres:pgdorm_bench_password@"

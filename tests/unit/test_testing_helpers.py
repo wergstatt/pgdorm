@@ -1,10 +1,18 @@
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 import pgdorm as pg
-from pgdorm.testing import assert_compiles, make_syrupy_extension, write_or_check_readme
+from pgdorm.testing import (
+    PG18_IMAGE,
+    assert_compiles,
+    make_syrupy_extension,
+    postgres_container,
+    write_or_check_readme,
+)
 
 
 class Sample(pg.Table):
@@ -99,4 +107,37 @@ def test_explain_plan_structure_summary_and_snapshot_serializer() -> None:
     assert "sort_key:" in tree
     ext = make_syrupy_extension()()
     rendered = ext.serialize(plan)
-    assert rendered.startswith("ExplainPlan(") and '"t_0123456789ab"' not in rendered
+    assert rendered.startswith("ExplainPlan(")
+    assert '"t_0123456789ab"' not in rendered
+
+
+def test_postgres_container_helper_and_lazy_import() -> None:
+    res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, pgdorm.testing; assert 'testcontainers' not in sys.modules",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+
+    default_ctr = postgres_container()
+    assert default_ctr.image == PG18_IMAGE
+    assert default_ctr.username == "postgres"
+    assert default_ctr.password == "pgdorm_test_password"
+    assert default_ctr.dbname == "pgdorm"
+    assert default_ctr.driver == ""
+
+    custom_ctr = postgres_container(
+        image="postgres:19-alpine",
+        password="secret",
+        dbname="app",
+        command="postgres -c shared_preload_libraries=pg_stat_statements",
+    )
+    assert custom_ctr.image == "postgres:19-alpine"
+    assert custom_ctr.password == "secret"
+    assert custom_ctr.dbname == "app"
+    assert custom_ctr._command == "postgres -c shared_preload_libraries=pg_stat_statements"

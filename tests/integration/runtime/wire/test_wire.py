@@ -12,16 +12,30 @@ from pgdorm.testing import (
 from tests.integration.runtime.wire.schema import Account, StageTransfer, Transfer
 
 
+async def _connect_pool(
+    pg_info: PgContainerInfo,
+    pg_db: TestDB,
+    *,
+    dsn: str | None = None,
+    max_size: int = 1,
+    acquire_timeout: float | None = None,
+) -> pg.Pool:
+    return await pg.Pool.connect(
+        dsn or pg_info.dsn,
+        max_size=max_size,
+        search_path=pg_db.schema,
+        pool_mode=pg_info.pool_mode,
+        acquire_timeout=acquire_timeout,
+    )
+
+
 async def test_mid_pipeline_failure_recovers_on_single_connection(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
     await pg_db.create_all(Account)
 
-    pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as pool:
         # 5-statement pipeline inside tx where stmt #3 violates UNIQUE(code) (SQLSTATE 23505)
         with pytest.raises(pg.UniqueViolationError) as exc_info:
             async with pool.transaction() as tx, tx.pipeline() as p:
@@ -41,8 +55,6 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
             pg.insert(Account).values(Account(code="OK", balance=50)).returning(Account)
         )
         assert inserted.code == "OK" and inserted.balance == 50
-    finally:
-        await pool.close()
 
 
 async def test_duplicate_cold_statements_in_single_pipeline(
@@ -51,10 +63,7 @@ async def test_duplicate_cold_statements_in_single_pipeline(
 ) -> None:
     await pg_db.create_all(Account)
 
-    pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as pool:
         async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as p:
             h1 = p.add(
                 pg.insert(Account).values(Account(code="C1", balance=100)).returning(Account)
@@ -70,8 +79,6 @@ async def test_duplicate_cold_statements_in_single_pipeline(
         inserts = [s for s in tr.statements if s.sql.startswith("INSERT")]
         assert len(inserts) == 2
         assert [s.prepared_hit for s in inserts] == [False, True]
-    finally:
-        await pool.close()
 
 
 async def test_stale_plan_auto_recovery_deallocate_and_alter(
@@ -81,10 +88,7 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
     await pg_db.create_all(Account)
     await pg_db.execute(pg.insert(Account).values(Account(code="S1", balance=42)))
 
-    pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as pool:
         q = pg.select(Account).where(Account.code == "S1").tag("wire.stale_plan_select")
 
         # 1. Warm up prepared statement cache
@@ -116,8 +120,6 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         assert after_alter.code == "S1" and after_alter.balance == 42
         after_alter_again = await pool.one(q)
         assert after_alter_again.code == "S1" and after_alter_again.balance == 42
-    finally:
-        await pool.close()
 
 
 async def test_typed_postgres_error_subclasses(pg_db: TestDB) -> None:
@@ -155,10 +157,7 @@ async def test_temp_table_rollback_recreation_on_single_connection(
 ) -> None:
     if pg_info.pgbouncer:
         pytest.skip("ON COMMIT DELETE ROWS requires direct/session pooling")
-    pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as pool:
         # Tx 1 creates pg_temp.stage_transfers and rolls back: must NOT mark conn initialized!
         with pytest.raises(RuntimeError, match="abort-tx1"):
             async with pool.transaction() as tx:
@@ -187,18 +186,13 @@ async def test_temp_table_rollback_recreation_on_single_connection(
             rows_h3 = p.add(pg.select(StageTransfer))
         assert rows_h3.all() == []
         assert not any("CREATE TEMP TABLE" in s.sql for s in tr_tx3.statements)
-    finally:
-        await pool.close()
 
 
 async def test_pool_discards_non_idle_connection(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as pool:
         [(pid_before,)] = await pool.all(pg.select_expr(pg.func("pg_backend_pid")))
 
         # Leave connection inside an unclosed manual transaction (`ReadyForQuery` status = 'T')
@@ -209,8 +203,6 @@ async def test_pool_discards_non_idle_connection(
         assert isinstance(pid_after, int)
         if not pg_info.pgbouncer:
             assert pid_after != pid_before
-    finally:
-        await pool.close()
 
 
 async def test_ambiguous_multiple_fks_and_disambiguation(
@@ -272,10 +264,7 @@ async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as pool:
         slow = pg.select_expr(pg.func("pg_sleep", 0.5))
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(pool.all(slow), timeout=0.05)
@@ -290,27 +279,18 @@ async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(
 
         rows_after_tx = await pool.all(pg.select_expr(pg.lit(99).alias("after_tx")))
         assert rows_after_tx == [(99,)]
-    finally:
-        await pool.close()
 
 
 async def test_pool_acquire_timeout_prevents_nested_checkout_deadlock(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    pool = await pg.Pool.connect(
-        pg_info.dsn,
-        max_size=1,
-        search_path=pg_db.schema,
-        pool_mode=pg_info.pool_mode,
-        acquire_timeout=0.05,
-    )
-    try:
-        async with pool.transaction() as _tx:
-            with pytest.raises(TimeoutError):
-                await pool.all(pg.select_expr(pg.lit(1)))
-    finally:
-        await pool.close()
+    async with (
+        await _connect_pool(pg_info, pg_db, acquire_timeout=0.05) as pool,
+        pool.transaction(),
+    ):
+        with pytest.raises(TimeoutError):
+            await pool.all(pg.select_expr(pg.lit(1)))
 
 
 async def test_error_taxonomy_retry_backoff_and_read_rollback_paths(
@@ -416,7 +396,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         await conn.set_config("work_mem", "16MB")
         await conn.execute(pg.select_expr(pg.lit(1)))
 
-    pool = await pg.Pool.connect(
+    async with await pg.Pool.connect(
         pg_info.dsn,
         max_size=2,
         search_path=pg_db.schema,
@@ -426,8 +406,7 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         test_before_acquire=True,
         idle_timeout=0.05,
         max_lifetime=0.15,
-    )
-    try:
+    ) as pool:
         assert hook_calls == 1
         [(app_name,)] = await pool.all(
             pg.select_expr(pg.func("current_setting", "application_name"))
@@ -443,8 +422,6 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         assert ok_val == 1
         assert pool.stats().connections_opened >= 2
         assert hook_calls >= 2
-    finally:
-        await pool.close()
 
     # 4. Multi-host DSN failover + target_session_attrs
     multi_dsn = (
@@ -452,38 +429,22 @@ async def test_connection_layer_multihost_tls_lifecycle_after_connect_and_timeou
         f"@127.0.0.1:1,{pg_info.host}:{pg_info.port}/{pg_info.database}"
         "?target_session_attrs=read-write"
     )
-    multi_pool = await pg.Pool.connect(
-        multi_dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db, dsn=multi_dsn) as multi_pool:
         assert await multi_pool.all(pg.select_expr(pg.lit(123))) == [(123,)]
-    finally:
-        await multi_pool.close()
 
     ro_dsn = f"{pg_info.dsn}?target_session_attrs=read-only"
     with pytest.raises(RuntimeError, match="read-only"):
         await pg.Pool.connect(ro_dsn, max_size=1, pool_mode=pg_info.pool_mode)
 
     prefer_standby_dsn = f"{pg_info.dsn}?target_session_attrs=prefer-standby"
-    ps_pool = await pg.Pool.connect(
-        prefer_standby_dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db, dsn=prefer_standby_dsn) as ps_pool:
         assert await ps_pool.all(pg.select_expr(pg.lit(456))) == [(456,)]
-    finally:
-        await ps_pool.close()
 
     # 5. TLS sslmode=prefer (falls back cleanly when test container has ssl=off) & sslmode=require
-    prefer_pool = await pg.Pool.connect(
-        f"{pg_info.dsn}?sslmode=prefer",
-        max_size=1,
-        search_path=pg_db.schema,
-        pool_mode=pg_info.pool_mode,
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db, dsn=f"{pg_info.dsn}?sslmode=prefer") as (
+        prefer_pool
+    ):
         assert await prefer_pool.all(pg.select_expr(pg.lit(1))) == [(1,)]
-    finally:
-        await prefer_pool.close()
 
     with pytest.raises(RuntimeError, match="SSL"):
         await pg.Pool.connect(
@@ -522,10 +483,7 @@ async def test_incremental_streaming_and_prepared_queries(
     await unopened_ro.aclose()
 
     # Early break on Pool.stream cleanly closes/discards without poisoning a max_size=1 pool
-    small_pool = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg_info.pool_mode
-    )
-    try:
+    async with await _connect_pool(pg_info, pg_db) as small_pool:
         seen_early: list[Account] = []
         async for batch in small_pool.stream(
             pg.select(Account).order_by(Account.balance.asc()), batch_size=2
@@ -534,8 +492,6 @@ async def test_incremental_streaming_and_prepared_queries(
             break
         assert len(seen_early) == 2
         assert await small_pool.all(pg.select_expr(pg.lit(77))) == [(77,)]
-    finally:
-        await small_pool.close()
 
     # ReadPool.stream runs under BEGIN READ ONLY
     ro_batches = [

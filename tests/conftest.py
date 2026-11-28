@@ -8,14 +8,19 @@ from typing import Any, Literal, cast
 
 import pytest
 from filelock import FileLock
-from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from pgdorm.testing import PgContainerInfo, TestDB, make_syrupy_extension
+from pgdorm.testing import (
+    PG18_IMAGE,
+    PgContainerInfo,
+    TestDB,
+    make_syrupy_extension,
+    postgres_container,
+)
 
 pytest_plugins = ["tests.test_support.fixtures"]
 
@@ -118,15 +123,13 @@ def _start_pg_container(
     network: Network | None = None
     bouncer: DockerContainer | None = None
 
-    image = image_override or f"postgres:{pg_version}-alpine"
-    container = PostgresContainer(
+    image = image_override or (PG18_IMAGE if pg_version == 18 else f"postgres:{pg_version}-alpine")
+    container = postgres_container(
         image=image,
-        username="postgres",
-        password="pgdorm_test_password",
-        dbname="pgdorm",
-        driver=None,
-    ).with_command(
-        "postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=all"
+        command=(
+            "postgres -c shared_preload_libraries=pg_stat_statements "
+            "-c pg_stat_statements.track=all"
+        ),
     )
 
     if use_pgbouncer:
