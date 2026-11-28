@@ -122,8 +122,8 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     import pytest
 
-    def not_deleted(t: Any) -> pg.Expr:
-        expr: pg.Expr = t.deleted_at.is_null()
+    def not_deleted(t: Any) -> pg.Expr[bool]:
+        expr: pg.Expr[bool] = t.deleted_at.is_null()
         return expr
 
     class SoftDeletable(pg.Table, abstract=True, default_filter=not_deleted):

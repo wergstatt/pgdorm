@@ -57,7 +57,7 @@ from pgdorm.model._types import (
 )
 
 # typing-boundary: class-header default_filter lambda receives cls before the Table class exists
-type TableFilter = Callable[[Any], Expr]
+type TableFilter = Callable[[Any], Expr[bool]]
 
 
 @dataclass_transform(

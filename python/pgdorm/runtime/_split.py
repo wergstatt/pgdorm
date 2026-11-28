@@ -16,7 +16,7 @@ class SplitRelationProto(Protocol):
     @property
     def parent_key(self) -> ColBase: ...
     @property
-    def where(self) -> Expr | None: ...
+    def where(self) -> Expr[bool] | None: ...
     @property
     def order_by(self) -> tuple[OrderSpec, ...]: ...
     @property
@@ -31,7 +31,7 @@ class SplitRelation[ChildT: Table = Table]:
     child_table: type[ChildT]
     child_fk: ColBase
     parent_key: ColBase
-    where: Expr | None = None
+    where: Expr[bool] | None = None
     order_by: tuple[OrderSpec, ...] = ()
     unfiltered_reason: str | None = None
 
@@ -65,7 +65,7 @@ def build_child_queries(
     for rel in relations:
         key_slot = rel.parent_key.slot_name
         keys: list[PgValue] = list(dict.fromkeys(getattr(p, key_slot) for p in parents))
-        q: Select[Table] = select(rel.child_table).where(rel.child_fk.in_any(keys))
+        q: Select[Table] = select(rel.child_table).where(rel.child_fk._in_any_raw(keys))
         if rel.unfiltered_reason is not None:
             q = q.unfiltered(reason=rel.unfiltered_reason)
         if rel.where is not None:

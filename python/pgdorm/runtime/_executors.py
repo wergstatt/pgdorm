@@ -240,7 +240,7 @@ class _WriteExecutor(_ReadExecutor):
         pk_cols = [c for c in cls.__pg_columns__.values() if c.primary_key]
         pred = xmin(cls) == expected_xmin
         for pk_col in pk_cols:
-            pred = pred & (pk_col == getattr(instance, pk_col.slot_name))
+            pred = pred & pk_col._eq_raw(getattr(instance, pk_col.slot_name))
         rows = await self.all(update(cls).patch(patch).where(pred).returning(cls))
         if not rows:
             raise OptimisticLockError(

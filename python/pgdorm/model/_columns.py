@@ -4,7 +4,18 @@ from enum import Enum
 from typing import Any, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
-from pgdorm.model._expr import Expr, ExprArg, OrderSpec, ParamRef, _ExprOpsMixin
+from pgdorm.model._expr import (
+    Expr,
+    ExprArg,
+    ExprBase,
+    OrderSpec,
+    ParamRef,
+    ParamRefBase,
+    TypedOperand,
+    UntypedParamRef,
+    ValueExpr,
+    _ExprOpsMixin,
+)
 from pgdorm.model._types import (
     UNSET,
     BindParamProto,
@@ -24,7 +35,7 @@ from pgdorm.model._types import (
 )
 
 
-class ColBase(_ExprOpsMixin):
+class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
@@ -156,82 +167,42 @@ class ColBase(_ExprOpsMixin):
     def _expr_pg_type(self) -> str | None:
         return self.pg_type
 
+    def _null_cmp_error(self, op: str) -> TypeError:
+        sql_op, alt = (
+            ("`=`", "`.is_null()` for static NULL checks, or `.is_not_distinct_from(val)`")
+            if op == "=="
+            else (
+                "`<>`",
+                "`.is_not_null()` for static NOT NULL checks, or `.is_distinct_from(val)`",
+            )
+        )
+        return TypeError(
+            f"Comparing {self.owner.__pg_table__}.{self.name} {op} None is forbidden "
+            f"(it silently splits pg_stat_statements shapes and conflates SQL {sql_op} with NULL). "
+            f"Use {alt} for nullable variables with a single constant SQL shape."
+        )
+
     def __hash__(self) -> int:
         return object.__hash__(self)
 
-    def __eq__(self, other: ExprArg) -> Expr:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
-        if other is None:
-            raise TypeError(
-                f"Comparing {self.owner.__pg_table__}.{self.name} == None is forbidden "
-                "(it silently splits pg_stat_statements shapes and conflates SQL `=` with NULL). "
-                "Use `.is_null()` for static NULL checks, or `.is_not_distinct_from(val)` for "
-                "nullable variables with a single constant SQL shape."
-            )
+    def _eq_raw(self, other: PgValue) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust_col(), "=", _coerce_rhs(self, other)))
 
-    def __ne__(self, other: ExprArg) -> Expr:  # type: ignore[override]  # ty: ignore[incompatible-method-override]
-        if other is None:
-            raise TypeError(
-                f"Comparing {self.owner.__pg_table__}.{self.name} != None is forbidden "
-                "(it silently splits pg_stat_statements shapes and conflates SQL `<>` with NULL). "
-                "Use `.is_not_null()` for static NOT NULL checks, or `.is_distinct_from(val)` for "
-                "nullable variables with a single constant SQL shape."
-            )
-        return Expr(RustExpr.binary(self._rust_col(), "<>", _coerce_rhs(self, other)))
-
-    def is_distinct_from(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "IS DISTINCT FROM", _coerce_rhs(self, other)))
-
-    def is_not_distinct_from(self, other: ExprArg) -> Expr:
-        return Expr(
-            RustExpr.binary(self._rust_col(), "IS NOT DISTINCT FROM", _coerce_rhs(self, other))
-        )
-
-    def __lt__(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "<", _coerce_rhs(self, other)))
-
-    def __le__(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "<=", _coerce_rhs(self, other)))
-
-    def __gt__(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), ">", _coerce_rhs(self, other)))
-
-    def __ge__(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), ">=", _coerce_rhs(self, other)))
-
-    def is_null(self) -> Expr:
-        return Expr(RustExpr.is_null(self._rust_col()))
-
-    def is_not_null(self) -> Expr:
-        return Expr(RustExpr.is_not_null(self._rust_col()))
-
-    def in_any(self, values: Sequence[PgValue] | ParamRef) -> Expr:
-        if isinstance(values, ParamRef):
-            return Expr(RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type))
+    def _in_any_raw(self, values: Sequence[PgValue]) -> Expr[bool]:
         bound = [self._bind_value(v) for v in values]
         return Expr(RustExpr.eq_any(self._rust_col(), bound, self.rust_pg_type))
 
-    def ne_all(self, values: Sequence[PgValue]) -> Expr:
-        bound = [self._bind_value(v) for v in values]
-        return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
+    @overload
+    def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
 
-    def like(self, pattern: str) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "LIKE", RustExpr.param(pattern, "text")))
+    @overload
+    def cast(self, pg_type: str, *, returns: None = None) -> Expr[PgValue]: ...
 
-    def not_like(self, pattern: str) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "NOT LIKE", RustExpr.param(pattern, "text")))
-
-    def ilike(self, pattern: str) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "ILIKE", RustExpr.param(pattern, "text")))
-
-    def cast(self, pg_type: str) -> Expr:
+    def cast[R: PgValue](
+        self, pg_type: str, *, returns: type[R] | None = None
+    ) -> Expr[R] | Expr[PgValue]:
+        _ = returns
         return Expr(RustExpr.cast(self._rust_col(), pg_type), pg_type=pg_type)
-
-    def overlaps(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, other)))
-
-    def contains(self, other: ExprArg) -> Expr:
-        return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
 
     def asc(self, *, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
@@ -244,8 +215,31 @@ class ColBase(_ExprOpsMixin):
         )
 
 
-class Col[T](ColBase):
+class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
+
+    def __hash__(self) -> int:
+        return object.__hash__(self)
+
+    def in_any(
+        self,
+        values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef,
+    ) -> Expr[bool]:
+        if isinstance(values, ParamRefBase):
+            return Expr(RustExpr.eq_any_slot(self._rust_col(), values.name, self.rust_pg_type))
+        return self._in_any_raw(cast(Sequence[PgValue], values))
+
+    def ne_all(self, values: Sequence[T]) -> Expr[bool]:
+        bound = [self._bind_value(v) for v in cast(Sequence[PgValue], values)]
+        return Expr(RustExpr.ne_all(self._rust_col(), bound, self.rust_pg_type))
+
+    def overlaps(self, other: TypedOperand[T]) -> Expr[bool]:
+        return Expr(
+            RustExpr.binary(self._rust_col(), "&&", _coerce_rhs(self, cast(ExprArg, other)))
+        )
+
+    def contains(self, other: ExprArg) -> Expr[bool]:
+        return Expr(RustExpr.binary(self._rust_col(), "@>", _coerce_rhs(self, other)))
 
     @classmethod
     def from_resolved(
@@ -295,22 +289,36 @@ class Col[T](ColBase):
 
 
 def _coerce_rhs(col: ColBase, other: ExprArg) -> RustExpr:
-    if isinstance(other, ParamRef):
+    if isinstance(other, ParamRefBase):
         return RustExpr.param_slot(other.name, other.pg_type or col.rust_pg_type)
     if isinstance(other, ColBase):
         return RustExpr.column(other.name, other.qualifier)
-    if isinstance(other, Expr):
+    if isinstance(other, ExprBase):
         return other._rust
     return RustExpr.param(col._bind_value(cast(PgValue, other)), col.rust_pg_type)
 
 
-def param(name: str, py_type: TypeFormLike = None, *, pg_type: str | None = None) -> ParamRef:
+@overload
+def param[T](name: str, py_type: type[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
+
+
+@overload
+def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
+
+
+@overload
+def param(name: str, py_type: TypeFormLike, *, pg_type: str | None = None) -> ParamRef[PgValue]: ...
+
+
+def param(name: str, py_type: TypeFormLike = None, *, pg_type: str | None = None) -> ParamRefBase:
     """Declare a named parameter placeholder for compile-once / bind-many queries (E7)."""
     if not name.strip():
         raise ValueError("param name must be non-empty")
     resolved_pg: str | None = pg_type
     if resolved_pg is None and py_type is not None:
         resolved_pg = resolve_pg_type(py_type, col_origin=Col).pg_type
+    if py_type is None:
+        return UntypedParamRef(name=name, pg_type=resolved_pg)
     return ParamRef(name=name, pg_type=resolved_pg)
 
 

@@ -33,7 +33,7 @@ class OnConflictDoNothing:
 class OnConflictDoUpdate:
     target: tuple[str, ...]
     sets: tuple[tuple[str, UpdateValue], ...]
-    where: Expr | None = None
+    where: Expr[bool] | None = None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -50,7 +50,7 @@ def _build_on_conflict_do_update(
     target: tuple[ColBase, ...],
     *,
     update_cols: Sequence[ColBase] | None,
-    where: Expr | None,
+    where: Expr[bool] | None,
     sets: dict[str, UpdateValue | UnsetType],
 ) -> OnConflictDoUpdate:
     if not target:
@@ -101,7 +101,7 @@ class Insert[T: Table](_ReturningMixin[T], Executable[T]):
         self,
         *target: ColBase,
         update_cols: Sequence[ColBase] | None = None,
-        where: Expr | None = None,
+        where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> Insert[T]:
         spec = _build_on_conflict_do_update(
@@ -132,7 +132,7 @@ class InsertMany[T: Table](_ReturningMixin[T], Executable[T]):
         self,
         *target: ColBase,
         update_cols: Sequence[ColBase] | None = None,
-        where: Expr | None = None,
+        where: Expr[bool] | None = None,
         **sets: UpdateValue | UnsetType,
     ) -> InsertMany[T]:
         spec = _build_on_conflict_do_update(
@@ -159,7 +159,7 @@ class InsertSubtype[T: Table](_ReturningMixin[T], Executable[T]):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilterableReturningMixin[T], Executable[T]):
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
-    _filter: Expr | None = None
+    _filter: Expr[bool] | None = None
     _allow_full_table_reason: str | None = None
 
     def set(self, **values: UpdateValue | UnsetType) -> Update[T]:
@@ -194,14 +194,14 @@ class Update[T: Table](_FilterableReturningMixin[T], Executable[T]):
             raise ValueError("allow_full_table requires a non-empty reason")
         return replace(self, _allow_full_table_reason=reason)
 
-    def where(self, predicate: Expr) -> Update[T]:
+    def where(self, predicate: Expr[bool]) -> Update[T]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilterableReturningMixin[T], Executable[T]):
-    _filter: Expr | None = None
+    _filter: Expr[bool] | None = None
     _allow_full_table_reason: str | None = None
 
     def allow_full_table(self, *, reason: str) -> Delete[T]:
@@ -209,7 +209,7 @@ class Delete[T: Table](_FilterableReturningMixin[T], Executable[T]):
             raise ValueError("allow_full_table requires a non-empty reason")
         return replace(self, _allow_full_table_reason=reason)
 
-    def where(self, predicate: Expr) -> Delete[T]:
+    def where(self, predicate: Expr[bool]) -> Delete[T]:
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 

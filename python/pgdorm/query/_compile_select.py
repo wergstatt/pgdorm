@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, qualify_table
-from pgdorm.model import ColBase, Expr, StiVariantInfo, Table
+from pgdorm.model import ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
 from pgdorm.query._joins import (
     CteSource,
     JoinLintError,
@@ -161,7 +161,7 @@ def compile_copy_from(
             assert_never(on_error)
 
 
-def and_filter(base: Expr | None, extra: Expr | None) -> Expr | None:
+def and_filter(base: Expr[bool] | None, extra: Expr[bool] | None) -> Expr[bool] | None:
     if base is None:
         return extra
     if extra is None:
@@ -174,15 +174,15 @@ def relation_filter(
     *,
     qualifier: str | None = None,
     include_user_filters: bool = True,
-) -> Expr | None:
+) -> Expr[bool] | None:
     """Return implicit default predicates for `tbl` (STI discriminator + `default_filter`s)."""
-    combined: Expr | None = None
+    combined: Expr[bool] | None = None
     if isinstance(tbl.__pg_inheritance__, StiVariantInfo):
         sti_info = tbl.__pg_inheritance__
         col = tbl.__pg_columns__[sti_info.discriminator_col]
         if qualifier is not None:
             col = col._with_alias(qualifier)
-        combined = col == sti_info.variant
+        combined = col._eq_raw(sti_info.variant)
     if include_user_filters and tbl.__pg_filters__:
         target: type[Table] = tbl.alias(qualifier) if qualifier is not None else tbl
         for fn in tbl.__pg_filters__:
@@ -318,28 +318,28 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
     )
 
 
-def exists[RetT](sub: Select[RetT]) -> Expr:
+def exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     """Build a typed PostgreSQL `EXISTS (SELECT ...)` predicate (E2)."""
     return Expr(RustExpr.exists(compile_select(sub, search_path=None), False))
 
 
-def not_exists[RetT](sub: Select[RetT]) -> Expr:
+def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]:
     """Build a typed PostgreSQL `NOT EXISTS (SELECT ...)` predicate (E2)."""
     return Expr(RustExpr.exists(compile_select(sub, search_path=None), True))
 
 
-def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr:
+def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]:
     """Build a typed PostgreSQL scalar subquery `(SELECT ...)` expression (E2)."""
     return Expr(RustExpr.scalar_subquery(compile_select(sub, search_path=None)), pg_type=pg_type)
 
 
-def in_subquery[RetT](lhs: ColBase | Expr, sub: Select[RetT]) -> Expr:
+def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
     """Build a typed PostgreSQL `lhs IN (SELECT ...)` predicate (E2)."""
     lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), False))
 
 
-def not_in_subquery[RetT](lhs: ColBase | Expr, sub: Select[RetT]) -> Expr:
+def not_in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]:
     """Build a typed PostgreSQL `lhs NOT IN (SELECT ...)` predicate (E2)."""
     lhs_rust = lhs._rust_col() if isinstance(lhs, ColBase) else lhs._rust
     return Expr(RustExpr.in_subquery(lhs_rust, compile_select(sub, search_path=None), True))

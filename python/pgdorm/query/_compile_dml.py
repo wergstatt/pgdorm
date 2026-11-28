@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
-from pgdorm.model import ColBase, CtiSubtypeInfo, Expr, PgValue, Table
+from pgdorm.model import ColBase, CtiSubtypeInfo, ExprBase, PgValue, Table
 from pgdorm.query._compile_select import (
     and_filter,
     compile_select,
@@ -61,7 +61,7 @@ def _encode_set_pairs(
     set_vals: list[_UpdateParam] = []
     set_types: list[RustPgType | str] = []
     for k, v in pairs:
-        if isinstance(v, Expr):
+        if isinstance(v, ExprBase):
             set_vals.append(v._rust)
             set_types.append("__expr__")
         elif isinstance(v, ColBase):
