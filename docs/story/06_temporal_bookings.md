@@ -210,7 +210,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 > [!TIP]
 > **🦀 Ferris' basement: why PostgreSQL 18 temporal keys are a big deal**
 >
-> Before PostgreSQL 18, preventing overlapping ranges meant installing the `btree_gist` extension and hand-writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL 18 implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively (requiring `btree_gist` under the hood, which `pgdorm`'s schema setup ensures is present). Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
+> Before PostgreSQL 18, preventing overlapping ranges meant installing the `btree_gist` extension and writing `EXCLUDE USING gist (room_id WITH =, stay WITH &&)` — and you still couldn't make it a real `PRIMARY KEY` or `UNIQUE` constraint. PostgreSQL 18 implements SQL:2011 `PRIMARY KEY (..., range WITHOUT OVERLAPS)` natively. Note that PostgreSQL 18 still requires `CREATE EXTENSION IF NOT EXISTS btree_gist;` once per database (as a privileged role, shown in [Before Your First Shift](../guide/first-shift.md)) for the scalar `room_id` key column; if it's missing, `create_all()` surfaces a clear `SchemaLintError` telling you to enable it. Better still, the GiST index enforces uniqueness **and** accelerates `&&` overlap queries in one structure.
 
 ## What PostgreSQL actually received
 

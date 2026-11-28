@@ -16,7 +16,7 @@ Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL
 Start from the very beginning with the **[Prologue — Night Shift Begins](00_prologue.md)**, or pick an act below:
 
 <!-- dorm:chapters all -->
-### [Act I — The First Night](act1/index.md)
+## [Act I — The First Night](act1/index.md)
 
 *Night 1.* A spreadsheet just crashed under a mammoth. Put the hostel into PostgreSQL by dawn.
 
@@ -24,10 +24,10 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | :---: | :--- | :--- | :--- |
 | 1 | [First Check-In](01_hello_dorm.md) | Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip. | `create_all()` `insert().returning()` `one_or_none()` |
 | 2 | [Partial Updates & Guardrails](02_patch_and_returning.md) | PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything. | `pg.UNSET` `RETURNING OLD/NEW` `UnsafeDmlError` |
-| 3 | [The 01:00 Herd](03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one statement, one round trip and one pg_stat_statements entry. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
+| 3 | [The 01:00 Herd](03_bulk_insert_and_upsert.md) | Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip. | `insert_many()` `UNNEST WITH ORDINALITY` `in_any() → = ANY($1)` |
 | 4 | [A Mammoth at the Kiosk](04_column_types_and_ddl.md) | Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns. | `TypeTable` `TypeDecorator` `uuidv7()` |
 
-### [Act II — Full House](act2/index.md)
+## [Act II — Full House](act2/index.md)
 
 *Week 2.* Group bookings, double-booked penthouses, three ways to pay and a task board at 3 AM.
 
@@ -38,7 +38,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 7 | [Payments & Chores](07_inheritance_payments_tasks.md) | Polymorphic models backed by real foreign keys instead of magic strings. | `discriminator()` `single-table inheritance` `class-table inheritance` |
 | 8 | [The 3 AM Task Board](08_transactions_locks_queue.md) | A transactional work queue with no broker: PostgreSQL does the locking and the messaging. | `savepoint()` `advisory_xact_lock()` `retry_transaction()` |
 
-### [Act III — The Wi-Fi Era](act3/index.md)
+## [Act III — The Wi-Fi Era](act3/index.md)
 
 *Month 2.* Thousands of guests, a harbour café with flaky Wi-Fi, and Management wants reports.
 
@@ -49,7 +49,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 11 | [The Morning Revenue Digest](11_analytics_revenue_report.md) | Subtotals, grand totals and top-N per group without pulling a single row into Python. | `FILTER (WHERE …)` `ROLLUP` `GROUPING()` |
 | 12 | [Mapping the Empire](12_hierarchy_regions_cte.md) | Walk a whole tree in one typed recursive query, with cycle protection built in. | `Table.alias()` `recursive_cte()` `SEARCH DEPTH FIRST` |
 
-### [Act IV — Expansion](act4/index.md)
+## [Act IV — Expansion](act4/index.md)
 
 *Month 6.* Porto opens, partner feeds pour in, door scanners never sleep, and the animals of data arrive.
 
@@ -61,13 +61,13 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 16 | [The Polar Bears Arrive](16_arrow_polars_analytics.md) | PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects. | `copy_from_arrow()` `on_error="ignore"` `pool.arrow()` |
 | 17 | [The Ducks Audit the Dorm](17_arrow_duckdb_lakehouse.md) | An Arrow relay between PostgreSQL, DuckDB and Polars without a single CSV. | `__arrow_c_stream__` `DuckDB` `Parquet` |
 
-### [Act V — Going Live](act5/index.md)
+## [Act V — Going Live](act5/index.md)
 
 *Launch Day.* A public API, a schema change at peak hour, and a test suite that keeps it all honest.
 
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 18 | [The Booking Desk API](18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON serialized by PostgreSQL itself. | `pg.Create[T]` `pg.Patch[T]` `pool.json()` |
+| 18 | [The Booking Desk API](18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust. | `pg.Create[T]` `pg.Patch[T]` `pool.json()` |
 | 19 | [Renovating While Open](19_online_migrations.md) | Schema changes planned into lock-friendly steps, applied while the lobby stays open. | `plan_migration()` `sync_schema()` `check_drift()` |
 | 20 | [Moby's Test Lab](20_testing_your_app.md) | Round-trip budgets, index assertions and SQL shape checks that run in CI. | `pool.trace()` `tr.rtts` `assert_uses_index()` |
 <!-- /dorm:chapters -->

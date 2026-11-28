@@ -167,7 +167,7 @@ def render_chapters(ctx: Ctx, region: Region) -> str:
     for act in ACTS:
         act_page = next(p for p in PAGES if p.kind == "act" and p.act == act.number)
         out += [
-            f"### [{act.label} — {act.title}]({ctx.link_page(act_page)})",
+            f"## [{act.label} — {act.title}]({ctx.link_page(act_page)})",
             "",
             f"*{act.period}.* {act.tagline}",
             "",
@@ -181,7 +181,10 @@ def render_features(ctx: Ctx, region: Region) -> str:
 
 
 def render_cast(ctx: Ctx, region: Region) -> str:
-    rows = ["| | Who | Role | Stands for |", "| :---: | :--- | :--- | :--- |"]
+    rows = [
+        '| <span class="sr-only">Portrait</span> | Who | Role | Stands for |',
+        "| :---: | :--- | :--- | :--- |",
+    ]
     for c in CAST:
         img = f'<img src="{ctx.link_asset(c.avatar())}" alt="{c.name}" width="56">'
         rows.append(f"| {img} | {c.emoji} **{c.name}** | {c.role} | {c.represents} |")
@@ -218,6 +221,13 @@ def render_bench(ctx: Ctx, region: Region) -> str:
     return bench.render_section(section)
 
 
+def render_run(ctx: Ctx, region: Region) -> str:
+    _ = ctx
+    slug = region.positional[0]
+    path = find_example_by_slug(slug)
+    return _fence("bash", f"uv run --no-sync python examples/{path.name}")
+
+
 RENDERERS = {
     "code": render_code,
     "schema": render_schema,
@@ -232,4 +242,5 @@ RENDERERS = {
     "stats": render_stats,
     "dives": render_dives,
     "bench": render_bench,
+    "run": render_run,
 }

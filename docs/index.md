@@ -50,7 +50,7 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 <!-- dorm:features -->
 - **[First Check-In](story/01_hello_dorm.md)**: Insert a row and get the ID, UUIDv7, defaults and computed columns back in the same round trip.
 - **[Partial Updates & Guardrails](story/02_patch_and_returning.md)**: PATCH semantics that never wipe a column by accident, and a DELETE that refuses to delete everything.
-- **[The 01:00 Herd](story/03_bulk_insert_and_upsert.md)**: Insert 3 or 3,000 rows with one statement, one round trip and one pg_stat_statements entry.
+- **[The 01:00 Herd](story/03_bulk_insert_and_upsert.md)**: Insert 3 or 3,000 rows with one SQL text, one prepared statement and one round trip.
 - **[A Mammoth at the Kiosk](story/04_column_types_and_ddl.md)**: Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns.
 - **[Group Bookings & Folios](story/05_joins_and_folios.md)**: Joins that write themselves, refuse to be ambiguous, and load parents plus children in 2 round trips.
 - **[No Double Bookings](story/06_temporal_bookings.md)**: PostgreSQL 18 makes double bookings impossible inside the primary key itself.
@@ -65,7 +65,7 @@ Every code block is pulled verbatim from a runnable script in [`examples/`](../e
 - **[A Million Door Scans](story/15_partitioning_door_events.md)**: Monthly partitions with a safety-net default, and EXPLAIN proof that old months are skipped.
 - **[The Polar Bears Arrive](story/16_arrow_polars_analytics.md)**: PostgreSQL to Polars and back over Arrow and binary COPY, with zero Python row objects.
 - **[The Ducks Audit the Dorm](story/17_arrow_duckdb_lakehouse.md)**: An Arrow relay between PostgreSQL, DuckDB and Polars without a single CSV.
-- **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON serialized by PostgreSQL itself.
+- **[The Booking Desk API](story/18_web_api_and_telemetry.md)**: FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust.
 - **[Renovating While Open](story/19_online_migrations.md)**: Schema changes planned into lock-friendly steps, applied while the lobby stays open.
 - **[Moby's Test Lab](story/20_testing_your_app.md)**: Round-trip budgets, index assertions and SQL shape checks that run in CI.
 <!-- /dorm:features -->

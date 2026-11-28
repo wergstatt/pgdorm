@@ -44,7 +44,7 @@ def build_app(pool: pg.Pool) -> FastAPI:
 
     @app.get("/guests-raw")
     async def list_guests_raw() -> Response:
-        # Streams JSON bytes directly from PostgreSQL without Python object hydration.
+        # Encodes PG binary wire rows straight to UTF-8 JSON bytes in Rust (zero Python hydration).
         payload = await pool.json(
             pg.select(Guest).order_by(Guest.guest_id.asc()).tag("api.list_guests_raw")
         )
@@ -86,7 +86,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
         print(f"PATCH /guests -> dirty={patched['dirty_fields']} phone={patched['phone']}")
         # => PATCH /guests -> dirty=['phone'] phone=+255 754 000 111
 
-        # 3. GET /guests-raw -> zero-hydration JSON bytes straight from PG 18.
+        # 3. GET /guests-raw -> zero-hydration JSON bytes encoded in Rust from PG binary wire.
         r_raw = await client.get("/guests-raw")
         raw_rows = r_raw.json()
         print(f"GET /guests-raw -> {r_raw.status_code} ({len(raw_rows)} guest in wire JSON)")

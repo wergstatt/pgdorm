@@ -100,9 +100,12 @@ def to_html(comic: Comic, base: str) -> str:
     )
     panels: list[str] = []
     caption = ""
+    strip_caption = ""
     for line in comic.lines:
         if line.speaker == NARRATOR:
             caption = line.text
+            if not strip_caption:
+                strip_caption = line.text
             continue
         c = character(line.speaker)
         assert c is not None
@@ -110,10 +113,13 @@ def to_html(comic: Comic, base: str) -> str:
         caption = ""
         avatar_src = f"{base}assets/{c.avatar(line.expression)}"
         avatar = f'<img class="dorm-comic__avatar" src="{avatar_src}" alt="">'
+        speaker_name = html.escape(c.name)
         panels.append(
             f'<div class="dorm-comic__panel dorm-comic__panel--{c.key}">{scene}{cap}'
-            f'<p class="dorm-comic__bubble">{inline_md(line.text)}</p>'
-            f'<p class="dorm-comic__speaker">{avatar}<span>{html.escape(c.name)}</span></p></div>'
+            f'<p class="dorm-comic__bubble">'
+            f'<span class="sr-only">{speaker_name}: </span>{inline_md(line.text)}</p>'
+            f'<p class="dorm-comic__speaker" aria-hidden="true">'
+            f"{avatar}<span>{speaker_name}</span></p></div>"
         )
     if caption:
         panels.append(
@@ -121,8 +127,10 @@ def to_html(comic: Comic, base: str) -> str:
             f'<p class="dorm-comic__caption">{inline_md(caption)}</p></div>'
         )
     count = len(panels)
+    figcaption = strip_caption or f"Comic strip, {comic.scene} scene"
     return (
-        f'<figure class="dorm-comic dorm-comic--n{count}" aria-label="Comic strip, {count} panels">'
+        f'<figure class="dorm-comic dorm-comic--n{count}">'
+        f'<figcaption class="sr-only">{html.escape(figcaption)}</figcaption>'
         + "".join(panels)
         + "</figure>"
     )

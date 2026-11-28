@@ -15,7 +15,7 @@ Each chapter is a problem the hostel actually has: double-booked penthouses, a h
 
 ## Who this book is for
 
-**You're starting your very first project.** You'll learn what a table, a query and a transaction are by watching them solve real problems, in an order that builds on itself. Every term is explained the first time it shows up, and hovering over abbreviations like RTT or CTE shows what they mean. If you've never installed PostgreSQL, start with [Before Your First Shift](../guide/first-shift.md).
+**You're starting your very first project.** You'll learn what a table, a query and a transaction are by watching them solve real problems, in an order that builds on itself. Every term is explained the first time it shows up, and key abbreviations like RTT or CTE link directly to the [Glossary](../guide/glossary.md) (with hover tooltips on desktop). If you've never installed PostgreSQL, start with [Before Your First Shift](../guide/first-shift.md).
 
 **You're thinking about switching stacks.** The chapters double as a tour of what you get when an ORM commits to one database instead of supporting five: PostgreSQL 18 temporal keys, `MERGE … RETURNING`, row-level security, pipelined round trips, zero-copy Arrow. [Coming From Another ORM?](../guide/coming-from-other-orms.md) maps your existing vocabulary onto pgdorm in one page, and the [Story Map](index.md) lets you jump straight to the feature you care about.
 
@@ -34,7 +34,7 @@ Every chapter follows the same rhythm, so you always know where you are:
 | 📝 **Sticky notes** | Management's next demand. They're never optional. |
 
 > [!IMPORTANT]
-> **Nothing in this book is hand-typed.** Every code block is copied verbatim from a script in `examples/`. The test suite runs every script against a live PostgreSQL 18 and fails if any `# =>` output comment disagrees with reality, or if a single SQL statement changes. Highlighted lines in code blocks are exactly those verified outputs.
+> **Every chapter's Python listing, output, and wire SQL transcript is live-verified.** Each numbered code block is copied verbatim from a script in `examples/`. The test suite runs every script against a live PostgreSQL 18 and fails if any `# =>` output comment disagrees with reality, or if a single captured SQL statement changes. Highlighted lines in code blocks are exactly those verified outputs.
 
 ## The guests
 

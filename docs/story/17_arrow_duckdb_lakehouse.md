@@ -22,9 +22,9 @@
 Modern Python data engineering lives across three animals: **PostgreSQL** (the Elephant — transactional source of truth), **DuckDB** (the Duck — embedded analytical SQL & Parquet), and **Polars** (the Polar Bear — fast DataFrame transforms). Because all three speak the **Apache Arrow C Stream (`__arrow_c_stream__`)**, Maya builds a zero-CSV animal-kingdom relay:
 
 1. **Polar Bear → Elephant:** load July's initial door scans from Polars into PostgreSQL via `copy_from_arrow()`,
-2. **Elephant → Duck:** stream PostgreSQL's binary `COPY` directly into DuckDB and run embedded SQL aggregations,
+2. **Elephant → Duck:** decode PostgreSQL's binary `COPY` in Rust into Arrow `RecordBatch`es, hand them off zero-copy to DuckDB, and run embedded SQL aggregations,
 3. **Duck → Parquet → Polar Bear:** archive the Arrow table to Parquet and inspect it in Polars,
-4. **Duck → Elephant:** stream a DuckDB SQL result directly back into PostgreSQL via `copy_from_arrow()`!
+4. **Duck → Elephant:** send a DuckDB SQL result back into PostgreSQL via `copy_from_arrow()` without Python row objects!
 
 > [!WARNING]
 > **🐼 The Panda's plan**
@@ -149,9 +149,9 @@ async def relay_through_duckdb_and_polars(pool: pg.Pool, dormitory_id: int) -> N
 
 **What just happened**
 
-- `pg_stream = await pool.copy_to_arrow(...)` exports PostgreSQL rows in binary format into an Arrow C Stream; `pa.table(pg_stream)` materializes it zero-copy so DuckDB (`con.from_arrow(events_arrow)`) can query it **and** write `july_scans.parquet` from the same memory buffers.
+- `pg_stream = await pool.copy_to_arrow(...)` decodes PostgreSQL binary `COPY` rows in Rust into Arrow `RecordBatch`es; `pa.table(pg_stream)` takes ownership zero-copy via `__arrow_c_stream__` so DuckDB (`con.from_arrow(events_arrow)`) can query it **and** write `july_scans.parquet` from the same memory buffers.
 - Polars reads the Parquet archive (`pl.read_parquet(...)`) and immediately spots the heaviest guest (`mammoth`, 8100 kg).
-- Best of all, DuckDB's `con.sql(...)` relation **itself** implements `__arrow_c_stream__`! Handing `duck_backfill` straight to `pool.copy_from_arrow(DoorEvent, duck_backfill)` streams DuckDB's output directly into PostgreSQL 18 `COPY BINARY` — bringing the total from 4 rows to 5 with zero intermediate Python objects.
+- Best of all, DuckDB's `con.sql(...)` relation **itself** implements `__arrow_c_stream__`! Handing `duck_backfill` straight to `pool.copy_from_arrow(DoorEvent, duck_backfill)` reads DuckDB's Arrow buffers directly in Rust and encodes them to PostgreSQL `COPY BINARY` — bringing the total from 4 rows to 5 with zero intermediate Python row objects.
 
 > [!TIP]
 > **🦀 Ferris' basement: why `__arrow_c_stream__` changes Python data plumbing**

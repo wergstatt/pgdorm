@@ -14,7 +14,7 @@
 <!-- dorm:chapters 5 -->
 | Ch. | Shift | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 18 | [The Booking Desk API](../18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON serialized by PostgreSQL itself. | `pg.Create[T]` `pg.Patch[T]` `pool.json()` |
+| 18 | [The Booking Desk API](../18_web_api_and_telemetry.md) | FastAPI request models derived from your tables, and JSON encoded directly from wire bytes in Rust. | `pg.Create[T]` `pg.Patch[T]` `pool.json()` |
 | 19 | [Renovating While Open](../19_online_migrations.md) | Schema changes planned into lock-friendly steps, applied while the lobby stays open. | `plan_migration()` `sync_schema()` `check_drift()` |
 | 20 | [Moby's Test Lab](../20_testing_your_app.md) | Round-trip budgets, index assertions and SQL shape checks that run in CI. | `pool.trace()` `tr.rtts` `assert_uses_index()` |
 <!-- /dorm:chapters -->

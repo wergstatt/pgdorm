@@ -39,8 +39,9 @@
       const pct = Math.round((done / total) * 100);
       el.innerHTML =
         `<strong>${badge} ${done}/${total} shifts</strong>` +
-        `<span class="dorm-progress__bar" role="progressbar" aria-valuemin="0" ` +
-        `aria-valuemax="${total}" aria-valuenow="${done}"><span style="width:${pct}%"></span></span>` +
+        `<span class="dorm-progress__bar" role="progressbar" aria-label="Reading progress" ` +
+        `aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}">` +
+        `<span style="width:${pct}%"></span></span>` +
         `<span>Loyalty tier: <strong>${tier}</strong></span>`;
     });
   };
