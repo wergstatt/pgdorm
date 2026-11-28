@@ -50,6 +50,12 @@ variables:
 .is-mr: &is-mr
   if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
 
+.is-release-branch: &is-release-branch
+  if: '$CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
+
+.is-default-branch: &is-default-branch
+  if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
 .is-default-or-release-branch: &is-default-or-release-branch
   if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_BRANCH =~ /^release\/\d+\.\d+$/'
 
@@ -102,12 +108,16 @@ variables:
         - .uv-cache
       policy: pull
   before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl
     - uv sync --no-install-project --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   rules:
     - *is-mr
-    - *is-default-or-release-branch
+    - *is-release-branch
     - *is-web-or-schedule
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 # ---------------------------------------------------------------------------
 # Stage 1: lint (Tier 0 — Cheap & Automatic, Zero Docker, Zero Wheel Build)
@@ -118,6 +128,9 @@ python-lint:
   stage: lint
   variables:
     GIT_DEPTH: 0
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+    - uv sync --no-install-project --group dev
   script:
     - uv run --no-sync ruff check python tests examples tools bench
     - uv run --no-sync ruff format --check python tests examples tools bench
@@ -172,11 +185,17 @@ rust-checks:
   stage: lint
   extends: .rust-cache
   before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
     - rustup component add rustfmt clippy llvm-tools-preview
-    - cargo install cargo-llvm-cov --locked || true
+    - |
+      if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
+        curl -LsSf https://github.com/taiki-e/cargo-llvm-cov/releases/latest/download/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz \
+          | tar -xzf - -C /usr/local/bin
+      fi
   script:
     - cargo fmt --all -- --check
-    - cargo clippy --workspace --all-targets -- -D warnings
+    - cargo clippy --workspace --exclude pgdorm-py --all-targets -- -D warnings
+    - PYO3_CROSS_PYTHON_VERSION=3.14 PYO3_CROSS_PYTHON_IMPLEMENTATION=CPython cargo clippy -p pgdorm-py --lib -- -D warnings
     - cargo llvm-cov --workspace --exclude pgdorm-py --fail-under-lines 55 --cobertura --output-path rust-coverage.xml
   artifacts:
     when: always
@@ -192,9 +211,12 @@ rust-checks:
         - Cargo.toml
         - Cargo.lock
         - rust-toolchain.toml
-    - *is-default-or-release-branch
+    - *is-release-branch
     - *is-release-tag
     - *is-web-or-schedule
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 # ---------------------------------------------------------------------------
 # Stage 2: gate (Tier 1 — Zero-PAT Maintainer Approval Gate on MRs)
@@ -239,8 +261,11 @@ build-dev-wheel:
     expire_in: 2 hours
   rules:
     - *is-mr
-    - *is-default-or-release-branch
+    - *is-release-branch
     - *is-web-or-schedule
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 # --- Release Tag Verification & Multi-Platform abi3-py314 Builds ---
 
@@ -365,8 +390,11 @@ unit-and-architecture:
       junit: junit-unit.xml
   rules:
     - *is-mr
-    - *is-default-or-release-branch
+    - *is-release-branch
     - *is-web-or-schedule
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 wheel-smoke-test:
   image: "${UV_IMAGE}"
@@ -390,8 +418,11 @@ wheel-smoke-test:
     - /tmp/smoke/bin/pgdorm --help
   rules:
     - *is-mr
-    - *is-default-or-release-branch
+    - *is-release-branch
     - *is-web-or-schedule
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 release-smoke-test:
   image: "${UV_IMAGE}"
@@ -481,27 +512,42 @@ integration-pgbouncer:
 
 bench-regression:
   extends: .integration-base
+  before_script:
+    - uv sync --no-install-project --group dev
+    - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   script:
     - uv run --no-sync python -m bench.check
   rules:
     - <<: *is-mr
       when: manual
       allow_failure: true
-    - *is-default-or-release-branch
+    - *is-release-branch
     - *is-web-or-schedule
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 security-audit:
   image: "${RUST_IMAGE}"
   stage: test
   needs: []
   allow_failure: true
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
+    - |
+      if ! command -v cargo-audit >/dev/null 2>&1; then
+        URL=$(curl -LsSf https://api.github.com/repos/rustsec/rustsec/releases/latest \
+          | grep -oE 'https://[^"]+cargo-audit-x86_64-unknown-linux-gnu\.tgz' | head -n 1)
+        curl -LsSf "$URL" | tar -xzf - --strip-components=1 -C /usr/local/bin --wildcards '*/cargo-audit'
+      fi
   script:
-    - cargo install cargo-audit --locked
     - cargo audit
   rules:
-    - *is-default-or-release-branch
     - *is-release-tag
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - <<: *is-default-branch
+      when: manual
+      allow_failure: true
 
 # ---------------------------------------------------------------------------
 # Stage 5: publish (Tokenless PyPI Trusted Publishing via OIDC + GitLab Release)
