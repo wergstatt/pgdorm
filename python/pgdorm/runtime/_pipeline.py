@@ -2,7 +2,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol, cast
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
-from pgdorm.model import ColBase, Table
+from pgdorm.model import ColBase, MultipleResultsError, NoResultError, Table
 from pgdorm.query import (
     Executable,
     HydrationTarget,
@@ -40,8 +40,10 @@ class PipeHandle[RetT]:
 
     def one(self) -> RetT:
         rows = self.all()
-        if len(rows) != 1:
-            raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
+        if not rows:
+            raise NoResultError("Expected exactly 1 row, got 0")
+        if len(rows) > 1:
+            raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
         return rows[0]
 
     @property

@@ -200,7 +200,7 @@ class Update[T: Table](_FilterableReturningMixin[T], Executable[T]):
     def set(self, *assignments: Assign, **values: UpdateValue | UnsetType) -> Update[T]:
         unknown = set(values) - set(self._table.__pg_columns__)
         if unknown:
-            raise AttributeError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
+            raise QueryBuildError(f"Unknown columns on {self._table.__name__}: {sorted(unknown)}")
         merged = dict(self._sets)
         _merge_assignments(self._table, assignments, merged)
         for col_name, val in values.items():
@@ -208,7 +208,7 @@ class Update[T: Table](_FilterableReturningMixin[T], Executable[T]):
                 merged[col_name] = val
         for col_name in merged:
             if self._table.__pg_columns__[col_name].generated is not None:
-                raise ValueError(f"Cannot UPDATE generated column {col_name!r}")
+                raise QueryBuildError(f"Cannot UPDATE generated column {col_name!r}")
         ordered = tuple(
             (name, merged[name]) for name in self._table.__pg_column_order__ if name in merged
         )
@@ -220,7 +220,7 @@ class Update[T: Table](_FilterableReturningMixin[T], Executable[T]):
                 f"Cannot apply Patch[{patch.target.__name__}] to update({self._table.__name__})"
             )
         if not patch:
-            raise ValueError(
+            raise QueryBuildError(
                 f"Cannot apply empty Patch[{self._table.__name__}] with no dirty fields"
             )
         return self.set(**patch.to_values())
@@ -258,11 +258,11 @@ def insert[T: Table](table: type[T]) -> Insert[T]:
 def insert_subtype[T: Table](table: type[T], **values: PgValue | UnsetType) -> InsertSubtype[T]:
     ensure_writable(table, "INSERT into")
     if not isinstance(table.__pg_inheritance__, CtiSubtypeInfo):
-        raise ValueError(f"{table.__name__} is not a joined=True CTI subtype")
+        raise QueryBuildError(f"{table.__name__} is not a joined=True CTI subtype")
     allowed = set(table.__pg_own_columns__)
     unknown = set(values) - allowed
     if unknown:
-        raise AttributeError(
+        raise QueryBuildError(
             f"Unknown or parent-owned columns for insert_subtype({table.__name__}): "
             f"{sorted(unknown)}"
         )

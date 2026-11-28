@@ -331,7 +331,7 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: Te
             )
             h_miss = pipe.add(pg.select(Account).where(Account.account_id == -999))
         assert h_upd.rows_affected == 1
-        with pytest.raises(LookupError, match="exactly 1"):
+        with pytest.raises(pg.NoResultError, match="exactly 1"):
             h_miss.one()
 
     # Empty pipeline inside transaction (commit=False & commit=True) and directly on pool
@@ -351,6 +351,10 @@ async def test_pipeline_explicit_flush_rows_affected_and_handle_guards(pg_db: Te
         )
         with pytest.raises(LookupError, match="at most 1"):
             await tx.one_or_none(pg.select(Account))
+        async with tx.pipeline() as pipe_multi:
+            h_multi = pipe_multi.add(pg.select(Account))
+        with pytest.raises(pg.MultipleResultsError, match="exactly 1"):
+            h_multi.one()
 
     with pytest.raises(ValueError, match="max_attempts must be >= 1"):
         await pg_db.retry_transaction(lambda _tx: pg_db.all(pg.select(Account)), max_attempts=0)
