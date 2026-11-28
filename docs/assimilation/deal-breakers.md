@@ -43,15 +43,15 @@ CREATE TABLE bookings (
 <!-- dorm:assimilation-case cases/06_unsupported_blockers audit -->
 **Audit status:** `migratable: false` (exit `3`) · **7** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `EXCLUSION_CONSTRAINT` | `blocker` | `bookings_room_no_span_excl` |  |
-| `PG_TABLE_INHERITANCE` | `blocker` | `child_item` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `bookings` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_MISSING` | `migration_required` | `child_item` |  |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `bookings_room_no_span_excl` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `EXCLUSION_CONSTRAINT` | `blocker` | `bookings` | `bookings_room_no_span_excl` | Exclusion constraint 'bookings_room_no_span_excl' on 'bookings': EXCLUDE USING gist (room_no WITH =, span WITH &&) |
+| `PG_TABLE_INHERITANCE` | `blocker` | `child_item` | `child_item` | Table 'child_item' uses classical PostgreSQL INHERITS ('base_item'). |
+| `TABLE_NAME_PLURAL` | `migration_required` | `bookings` | `bookings` | Table 'bookings' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `base_item` | `id` | Table 'base_item' PK is 'id' instead of 'base_item_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `bookings` | `id` | Table 'bookings' PK is 'id' instead of 'bookings_id'. |
+| `PK_MISSING` | `migration_required` | `child_item` | `child_item` | Table 'child_item' has no primary key. |
+| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `bookings` | `bookings_room_no_span_excl` | Index 'bookings_room_no_span_excl' on 'bookings' (gist, non_btree:gist) will be preserved untouched. |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/06_unsupported_blockers/__captured__/audit.json)</summary>

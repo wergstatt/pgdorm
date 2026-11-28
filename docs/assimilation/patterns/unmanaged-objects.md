@@ -72,19 +72,19 @@ REFRESH MATERIALIZED VIEW mv_account_counts;
 <!-- dorm:assimilation-case cases/03_unmanaged_functions_triggers_views audit -->
 **Audit status:** `migratable: true` (exit `0`) · **11** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `VIEW_PRESENT` | `unmanaged` | `mv_account_counts` |  |
-| `FUNCTION_OR_PROC_PRESENT` | `unmanaged` | `noop_account_proc` |  |
-| `FUNCTION_OR_PROC_PRESENT` | `unmanaged` | `touch_account_fn` |  |
-| `VIEW_PRESENT` | `unmanaged` | `v_active_accounts` |  |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `idx_accounts_active_inc` |  |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `idx_accounts_lower_email` |  |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `idx_accounts_tags_gin` |  |
-| `TRIGGER_PRESENT` | `unmanaged` | `trg_accounts_touch` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` | `accounts` | Table 'accounts' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `accounts` | `id` | Table 'accounts' PK is 'id' instead of 'accounts_id'. |
+| `VIEW_PRESENT` | `unmanaged` | — | `mv_account_counts` | Materialized view 'mv_account_counts' (depends on: accounts) is unmanaged by pgdorm.migrate. |
+| `FUNCTION_OR_PROC_PRESENT` | `unmanaged` | — | `noop_account_proc` | Procedure 'noop_account_proc' is unmanaged by pgdorm.migrate. |
+| `FUNCTION_OR_PROC_PRESENT` | `unmanaged` | — | `touch_account_fn` | Function 'touch_account_fn' is unmanaged by pgdorm.migrate. |
+| `VIEW_PRESENT` | `unmanaged` | — | `v_active_accounts` | View 'v_active_accounts' (depends on: accounts) is unmanaged by pgdorm.migrate. |
+| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `accounts` | `idx_accounts_active_inc` | Index 'idx_accounts_active_inc' on 'accounts' (btree, include_columns) will be preserved untouched. |
+| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `accounts` | `idx_accounts_lower_email` | Index 'idx_accounts_lower_email' on 'accounts' (btree, expression_index) will be preserved untouched. |
+| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `accounts` | `idx_accounts_tags_gin` | Index 'idx_accounts_tags_gin' on 'accounts' (gin, non_btree:gin) will be preserved untouched. |
+| `TRIGGER_PRESENT` | `unmanaged` | `accounts` | `trg_accounts_touch` | Trigger 'trg_accounts_touch' on 'accounts' -> touch_account_fn() is unmanaged by pgdorm.migrate. |
+| `SERIAL_COLUMN` | `info` | `accounts` | `id` | Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)). |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/__captured__/audit.json)</summary>

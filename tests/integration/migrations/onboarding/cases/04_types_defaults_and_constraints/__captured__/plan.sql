@@ -1,5 +1,5 @@
 -- pgdorm Assimilation Plan: 0001_assimilate (04_types_defaults_and_constraints)
--- Checksum: 0c20c79354492d27ae9fac80e03ba3d22a47678a8d2184b7751e4fffac0b0e79
+-- Checksum: 0f204a390dc4e0c50fcc182e713f0291f9e98f9f05e9a197edcf0f0bfcb2129c
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 0
 
@@ -21,4 +21,5 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- (No post-commit online steps required)
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on ticket
+ALTER TABLE "public"."ticket" VALIDATE CONSTRAINT "chk_retries";

@@ -6,6 +6,8 @@ CREATE TABLE tickets (
     priority ticket_priority NOT NULL,
     created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now(),
     retries INTEGER NOT NULL DEFAULT 0,
-    note TEXT DEFAULT 'none',
-    CONSTRAINT chk_retries CHECK (retries >= 0) NOT VALID
+    note TEXT DEFAULT 'none'
 );
+
+ALTER TABLE tickets
+    ADD CONSTRAINT chk_retries CHECK (retries >= 0) NOT VALID;

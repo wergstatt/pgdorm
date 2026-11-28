@@ -135,27 +135,27 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
 <!-- dorm:assimilation-case frameworks/03_sqlmodel audit -->
 **Audit status:** `migratable: true` (exit `0`) · **19** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `order_tag_links_tag_id_fkey` |  |
-| `UNINDEXED_FK` | `migration_required` | `orders_account_id_fkey` |  |
-| `UNINDEXED_FK` | `migration_required` | `orders_status_id_fkey` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `order_tag_links` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `orders` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `tags` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_COMPOSITE` | `migration_required` | `order_id,tag_id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `tags` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `UNINDEXED_FK` | `migration_required` | `order_tag_links` | `order_tag_links_tag_id_fkey` | FK 'order_tag_links_tag_id_fkey' on order_tag_links(tag_id) has no covering B-tree index. |
+| `UNINDEXED_FK` | `migration_required` | `orders` | `orders_account_id_fkey` | FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index. |
+| `UNINDEXED_FK` | `migration_required` | `orders` | `orders_status_id_fkey` | FK 'orders_status_id_fkey' on orders(status_id) has no covering B-tree index. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` | `accounts` | Table 'accounts' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` | `order_statuses` | Table 'order_statuses' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `order_tag_links` | `order_tag_links` | Table 'order_tag_links' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `orders` | `orders` | Table 'orders' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `tags` | `tags` | Table 'tags' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `accounts` | `id` | Table 'accounts' PK is 'id' instead of 'accounts_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `order_statuses` | `id` | Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'. |
+| `PK_COMPOSITE` | `migration_required` | `order_tag_links` | `order_id,tag_id` | Table 'order_tag_links' uses composite PK (order_id, tag_id). |
+| `PK_NAME_MISMATCH` | `migration_required` | `orders` | `id` | Table 'orders' PK is 'id' instead of 'orders_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `tags` | `id` | Table 'tags' PK is 'id' instead of 'tags_id'. |
+| `SERIAL_COLUMN` | `info` | `accounts` | `id` | Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)). |
+| `SERIAL_COLUMN` | `info` | `orders` | `id` | Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)). |
+| `SERIAL_COLUMN` | `info` | `tags` | `id` | Column tags.id uses owned SERIAL sequence default (nextval('tags_id_seq'::regclass)). |
+| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` | `accounts` | Table 'accounts' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by orders.) |
+| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` | `order_statuses` | Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by orders.) |
+| `TYPE_TABLE_CANDIDATE` | `info` | `tags` | `tags` | Table 'tags' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by order_tag_links.) |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/frameworks/03_sqlmodel/__captured__/audit.json)</summary>
@@ -612,6 +612,10 @@ ALTER TABLE "public"."order_tag_link" ADD CONSTRAINT "order_tag_link_order_id_ta
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_tag_link_tag_id" ON "public"."order_tag_link" ("tag_id");
 ```
 <!-- /dorm:assimilation-case -->
+
+## 5. Apply directly with `upgrade_schema()`
+
+With zero unmanaged view dependencies, apply `ap.plan.ops` directly via `pgm.Migration` + `pgm.upgrade_schema(..., allow_breaking=True, allow_destructive=True, ignore_tables=APP.ignore_tables)` (same pattern as [SQLAlchemy Step 5](sqlalchemy.md#5-apply-directly-with-upgrade_schema)), then confirm zero drift with `pgdorm ... status`.
 
 <!-- dorm:nav -->
 ---

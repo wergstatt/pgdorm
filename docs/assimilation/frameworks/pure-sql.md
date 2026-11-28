@@ -77,29 +77,29 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
 <!-- dorm:assimilation-case frameworks/01_pure_sql audit -->
 **Audit status:** `migratable: true` (exit `0`) · **21** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `order_tags_tag_id_fkey` |  |
-| `UNINDEXED_FK` | `migration_required` | `orders_account_id_fkey` |  |
-| `UNINDEXED_FK` | `migration_required` | `orders_status_id_fkey` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `order_tags` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `orders` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `tags` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_COMPOSITE` | `migration_required` | `order_id,tag_id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `VIEW_PRESENT` | `unmanaged` | `v_open_orders` |  |
-| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `idx_orders_meta_gin` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `tags` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `UNINDEXED_FK` | `migration_required` | `order_tags` | `order_tags_tag_id_fkey` | FK 'order_tags_tag_id_fkey' on order_tags(tag_id) has no covering B-tree index. |
+| `UNINDEXED_FK` | `migration_required` | `orders` | `orders_account_id_fkey` | FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index. |
+| `UNINDEXED_FK` | `migration_required` | `orders` | `orders_status_id_fkey` | FK 'orders_status_id_fkey' on orders(status_id) has no covering B-tree index. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` | `accounts` | Table 'accounts' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `order_statuses` | `order_statuses` | Table 'order_statuses' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `order_tags` | `order_tags` | Table 'order_tags' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `orders` | `orders` | Table 'orders' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `tags` | `tags` | Table 'tags' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `accounts` | `id` | Table 'accounts' PK is 'id' instead of 'accounts_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `order_statuses` | `id` | Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'. |
+| `PK_COMPOSITE` | `migration_required` | `order_tags` | `order_id,tag_id` | Table 'order_tags' uses composite PK (order_id, tag_id). |
+| `PK_NAME_MISMATCH` | `migration_required` | `orders` | `id` | Table 'orders' PK is 'id' instead of 'orders_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `tags` | `id` | Table 'tags' PK is 'id' instead of 'tags_id'. |
+| `VIEW_PRESENT` | `unmanaged` | — | `v_open_orders` | View 'v_open_orders' (depends on: accounts, order_statuses, orders) is unmanaged by pgdorm.migrate. |
+| `UNMANAGED_INDEX_PRESENT` | `unmanaged` | `orders` | `idx_orders_meta_gin` | Index 'idx_orders_meta_gin' on 'orders' (gin, non_btree:gin) will be preserved untouched. |
+| `SERIAL_COLUMN` | `info` | `accounts` | `id` | Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)). |
+| `SERIAL_COLUMN` | `info` | `orders` | `id` | Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)). |
+| `SERIAL_COLUMN` | `info` | `tags` | `id` | Column tags.id uses owned SERIAL sequence default (nextval('tags_id_seq'::regclass)). |
+| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` | `accounts` | Table 'accounts' looks like a lookup table (Single bigint PK + unique character varying(120) `email`, referenced by orders.) |
+| `TYPE_TABLE_CANDIDATE` | `info` | `order_statuses` | `order_statuses` | Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by orders.) |
+| `TYPE_TABLE_CANDIDATE` | `info` | `tags` | `tags` | Table 'tags' looks like a lookup table (Single bigint PK + unique character varying(64) `name`, referenced by order_tags.) |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/frameworks/01_pure_sql/__captured__/audit.json)</summary>

@@ -56,16 +56,16 @@ INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99,
 <!-- dorm:assimilation-case cases/01_rails_django_plural_id audit -->
 **Audit status:** `migratable: true` (exit `0`) · **8** finding(s)
 
-| Rule code | Severity | Target | Detail |
-| :--- | :---: | :--- | :--- |
-| `UNINDEXED_FK` | `migration_required` | `orders_account_id_fkey` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` |  |
-| `TABLE_NAME_PLURAL` | `migration_required` | `orders` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `PK_NAME_MISMATCH` | `migration_required` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `SERIAL_COLUMN` | `info` | `id` |  |
-| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` |  |
+| Rule code | Severity | Table | Target | Detail |
+| :--- | :---: | :--- | :--- | :--- |
+| `UNINDEXED_FK` | `migration_required` | `orders` | `orders_account_id_fkey` | FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `accounts` | `accounts` | Table 'accounts' appears plural; assimilate to singular snake_case. |
+| `TABLE_NAME_PLURAL` | `migration_required` | `orders` | `orders` | Table 'orders' appears plural; assimilate to singular snake_case. |
+| `PK_NAME_MISMATCH` | `migration_required` | `accounts` | `id` | Table 'accounts' PK is 'id' instead of 'accounts_id'. |
+| `PK_NAME_MISMATCH` | `migration_required` | `orders` | `id` | Table 'orders' PK is 'id' instead of 'orders_id'. |
+| `SERIAL_COLUMN` | `info` | `accounts` | `id` | Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)). |
+| `SERIAL_COLUMN` | `info` | `orders` | `id` | Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)). |
+| `TYPE_TABLE_CANDIDATE` | `info` | `accounts` | `accounts` | Table 'accounts' looks like a lookup table (Single bigint PK + unique character varying(120) `email`, referenced by orders.) |
 
 <details class="wire" markdown="1">
 <summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/__captured__/audit.json)</summary>

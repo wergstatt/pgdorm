@@ -153,7 +153,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 160 statements in 90 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 165 statements in 92 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -471,7 +471,7 @@ SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
 
--- … 120 more statements in examples/__wire__/online_migrations.sql
+-- … 125 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

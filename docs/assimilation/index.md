@@ -26,20 +26,24 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 #    - Inspect unmanaged_objects (views, matviews, triggers, routines, special indexes).
 
 # 3. Scaffold compliant Python models + ADOPTION_MAP + APP directly from PostgreSQL.
+#    Repeat the same --ignore-table flags you passed to audit-schema.
 pgdorm --dsn "$DATABASE_URL" --schema public \
-  --ignore-table alembic_version \
+  --ignore-table alembic_version --ignore-table django_migrations \
   scaffold --type-table order_statuses --out app/models.py
 
 # 4. Preview the exact 4-phase SQL plan + rename impact warnings (read-only).
 #    Include PYTHONPATH=. when app/models.py is not installed as a package yet.
+#    (adopt-plan reads ignore_tables directly from ADOPTION_MAP.)
 PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public \
   --app app.models:APP adopt-plan \
   --adoption app.models:ADOPTION_MAP \
   --format sql > assimilation.sql
 
 # 5. Execute and verify BOTH zero drift AND zero pending model diffs:
-#    - Zero impact warnings? Apply directly with `pgdorm.migrate.upgrade_schema()`
-#      (or add the migration to APP.migrations and run `pgdorm ... upgrade`).
+#    - Zero impact warnings? Wrap `ap.plan.ops` in `pgm.Migration(...)` and call
+#      `pgm.upgrade_schema(pool, (mig,), tables=APP.tables, allow_breaking=True,
+#      allow_destructive=True, ignore_tables=APP.ignore_tables)` (table/column renames
+#      are classified as BREAKING hazards and require explicit opt-in).
 #    - Views/matviews/triggers reference renamed tables? Call `plan_adoption()` ONCE
 #      *before* running Phase 2 DDL, wrap Phase 1 (DROP VIEW) +
 #      `execute_plan_tx(ap.plan, ...)` + Phase 3 (CREATE VIEW) in one atomic external
@@ -166,7 +170,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 ### [Native Enums, Timestamps & Defaults](patterns/types-and-defaults.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">4 audit findings</span><span class="dorm-pill dorm-pill--ok">2 TX steps</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">5 audit findings</span><span class="dorm-pill dorm-pill--ok">2 TX + 1 online steps</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Bind PostgreSQL ENUMs via CustomType, TIMESTAMP WITHOUT TIME ZONE via pg.Timestamp, declarative column defaults, and online VALIDATE CONSTRAINT for NOT VALID checks.</p>
 
