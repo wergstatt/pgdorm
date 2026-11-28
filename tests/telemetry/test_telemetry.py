@@ -1,5 +1,4 @@
 import logging
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,10 +6,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.telemetry.schema import ServiceEvent
 
@@ -206,39 +202,3 @@ async def test_logging_and_otel_telemetry_adapters(
         assert len(tracer.spans) == 2
     finally:
         await pool.close()
-
-    if pg_info.major_version == 18:
-        q_plan = (
-            pg.select(ServiceEvent)
-            .where(ServiceEvent.code == "evt-log")
-            .tag("telemetry.otel_select")
-        )
-        plan = await pg_db.explain(q_plan, disable_seqscan=True)
-        plan.assert_no_seq_scan()
-        readme_md, schema_svg = render_scenario_readme(
-            title="Structured Telemetry, PoolStats & OpenTelemetry Spans",
-            overview=(
-                "Zero-cost-when-off observability built directly into the Rust wire layer: "
-                "lock-free `PoolStats` counters (RTTs, prepared cache hit ratio, errors, "
-                "connection counts), `TelemetryHook` protocol, stdlib `LoggingTelemetry` "
-                "(slow-query & SQLSTATE error alerts), and duck-typed `OtelTelemetry` "
-                "emitting PostgreSQL semantic-convention spans tagged with `/* op:... */`."
-            ),
-            tables=[ServiceEvent],
-            records=[
-                SpecRecord(
-                    test_name="otel_select",
-                    sql=plan.sql,
-                    rtts=1,
-                    plan_summary=plan.summary(),
-                )
-            ],
-            test_file="test_telemetry.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )

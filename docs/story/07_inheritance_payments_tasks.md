@@ -447,7 +447,7 @@ ORDER BY "task_id" ASC;
 > Open the wire transcript above and find the `CREATE TABLE "payment"` setup in `examples/__wire__/inheritance_payments_tasks.sql`. Look at the disjoint `CHECK` constraints pgdorm generated automatically for each payment variant.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/models/inheritance/README.md`](../../tests/models/inheritance/README.md) · [`tests/models/grid/README.md`](../../tests/models/grid/README.md) (generated specs with the exact SQL, plans and snapshots)
+**Go deeper:** [`tests/models/inheritance/test_inheritance.py`](../../tests/models/inheritance/test_inheritance.py) · [`tests/models/grid/test_grid.py`](../../tests/models/grid/test_grid.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

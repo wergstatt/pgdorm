@@ -205,7 +205,7 @@ PAGES: tuple[Page, ...] = (
             "back in the same round trip."
         ),
         scene="lobby",
-        deep_dives=("tests/quickstart/README.md",),
+        deep_dives=("tests/quickstart/test_quickstart.py",),
     ),
     _ch(
         2,
@@ -221,7 +221,7 @@ PAGES: tuple[Page, ...] = (
             "and a DELETE that refuses to delete everything."
         ),
         scene="lobby",
-        deep_dives=("tests/quickstart/README.md",),
+        deep_dives=("tests/quickstart/test_quickstart.py",),
     ),
     _ch(
         3,
@@ -242,7 +242,7 @@ PAGES: tuple[Page, ...] = (
             "and one pg_stat_statements entry."
         ),
         scene="lobby",
-        deep_dives=("tests/quickstart/README.md",),
+        deep_dives=("tests/quickstart/test_quickstart.py",),
     ),
     _ch(
         4,
@@ -264,7 +264,7 @@ PAGES: tuple[Page, ...] = (
             "Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL 18 virtual columns."
         ),
         scene="lobby",
-        deep_dives=("tests/codecs/README.md", "tests/features/pg18/README.md"),
+        deep_dives=("tests/codecs/test_codecs.py", "tests/features/pg18/test_pg18.py"),
     ),
     _act(2),
     _ch(
@@ -281,7 +281,7 @@ PAGES: tuple[Page, ...] = (
             "and load parents plus children in 2 round trips."
         ),
         scene="desk",
-        deep_dives=("tests/relations/links/README.md",),
+        deep_dives=("tests/relations/links/test_links.py",),
     ),
     _ch(
         6,
@@ -299,7 +299,7 @@ PAGES: tuple[Page, ...] = (
         ),
         pitch="PostgreSQL 18 makes double bookings impossible inside the primary key itself.",
         scene="desk",
-        deep_dives=("tests/features/pg18/README.md",),
+        deep_dives=("tests/features/pg18/test_pg18.py",),
     ),
     _ch(
         7,
@@ -317,7 +317,10 @@ PAGES: tuple[Page, ...] = (
         ),
         pitch="Polymorphic models backed by real foreign keys instead of magic strings.",
         scene="closet",
-        deep_dives=("tests/models/inheritance/README.md", "tests/models/grid/README.md"),
+        deep_dives=(
+            "tests/models/inheritance/test_inheritance.py",
+            "tests/models/grid/test_grid.py",
+        ),
     ),
     _ch(
         8,
@@ -339,7 +342,7 @@ PAGES: tuple[Page, ...] = (
             "PostgreSQL does the locking and the messaging."
         ),
         scene="closet",
-        deep_dives=("tests/sql/listen/README.md",),
+        deep_dives=("tests/sql/listen/test_listen.py",),
     ),
     _act(3),
     _ch(
@@ -355,7 +358,7 @@ PAGES: tuple[Page, ...] = (
             "Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests."
         ),
         scene="desk",
-        deep_dives=("tests/sql/analytics/README.md", "tests/sql/graph/README.md"),
+        deep_dives=("tests/sql/analytics/test_analytics.py", "tests/sql/graph/test_graph.py"),
     ),
     _ch(
         10,
@@ -369,9 +372,9 @@ PAGES: tuple[Page, ...] = (
         pitch="BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi.",
         scene="cafe",
         deep_dives=(
-            "tests/pipelining/README.md",
-            "tests/readonly/README.md",
-            "tests/wire/README.md",
+            "tests/pipelining/test_pipelining.py",
+            "tests/readonly/test_readonly.py",
+            "tests/wire/test_wire.py",
         ),
     ),
     _ch(
@@ -387,7 +390,7 @@ PAGES: tuple[Page, ...] = (
             "Subtotals, grand totals and top-N per group without pulling a single row into Python."
         ),
         scene="office",
-        deep_dives=("tests/sql/analytics/README.md",),
+        deep_dives=("tests/sql/analytics/test_analytics.py",),
     ),
     _ch(
         12,
@@ -406,7 +409,7 @@ PAGES: tuple[Page, ...] = (
         ),
         pitch="Walk a whole tree in one typed recursive query, with cycle protection built in.",
         scene="office",
-        deep_dives=("tests/sql/graph/README.md",),
+        deep_dives=("tests/sql/graph/test_graph.py",),
     ),
     _act(4),
     _ch(
@@ -428,7 +431,7 @@ PAGES: tuple[Page, ...] = (
             "Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip."
         ),
         scene="basement",
-        deep_dives=("tests/staging/README.md",),
+        deep_dives=("tests/staging/test_staging.py",),
     ),
     _ch(
         14,
@@ -444,7 +447,7 @@ PAGES: tuple[Page, ...] = (
             "and still one round trip behind PgBouncer."
         ),
         scene="office",
-        deep_dives=("tests/pipelining/README.md", "tests/pgbouncer/README.md"),
+        deep_dives=("tests/pipelining/test_pipelining.py", "tests/pgbouncer/test_pgbouncer.py"),
     ),
     _ch(
         15,
@@ -465,7 +468,7 @@ PAGES: tuple[Page, ...] = (
             "and EXPLAIN proof that old months are skipped."
         ),
         scene="basement",
-        deep_dives=("tests/models/partitioning/README.md",),
+        deep_dives=("tests/models/partitioning/test_partitioning.py",),
     ),
     _ch(
         16,
@@ -481,7 +484,7 @@ PAGES: tuple[Page, ...] = (
             "with zero Python row objects."
         ),
         scene="arctic",
-        deep_dives=("tests/arrow/README.md",),
+        deep_dives=("tests/arrow/test_arrow.py",),
     ),
     _ch(
         17,
@@ -494,7 +497,7 @@ PAGES: tuple[Page, ...] = (
         features=("__arrow_c_stream__", "DuckDB", "Parquet", "Polars"),
         pitch="An Arrow relay between PostgreSQL, DuckDB and Polars without a single CSV.",
         scene="arctic",
-        deep_dives=("tests/arrow/README.md",),
+        deep_dives=("tests/arrow/test_arrow.py",),
     ),
     _act(5),
     _ch(
@@ -511,7 +514,7 @@ PAGES: tuple[Page, ...] = (
             "and JSON serialized by PostgreSQL itself."
         ),
         scene="launch",
-        deep_dives=("tests/web/README.md", "tests/telemetry/README.md"),
+        deep_dives=("tests/web/test_web.py", "tests/telemetry/test_telemetry.py"),
     ),
     _ch(
         19,
@@ -532,7 +535,7 @@ PAGES: tuple[Page, ...] = (
             "Schema changes planned into lock-friendly steps, applied while the lobby stays open."
         ),
         scene="launch",
-        deep_dives=("tests/migrations/README.md",),
+        deep_dives=("tests/migrations/test_migrations.py",),
     ),
     _ch(
         20,

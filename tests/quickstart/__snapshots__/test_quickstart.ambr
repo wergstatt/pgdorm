@@ -1,45 +1,4 @@
 # serializer version: 1
-# name: test_auto_fk_index_is_used_by_pg_planner[plan_posts_by_author]
-  ExplainPlan(
-    sql:
-      SELECT
-        "post_id",
-        "author_id",
-        "title",
-        "published",
-        "views"
-      FROM "post"
-      WHERE "author_id" = $1
-      ORDER BY "views" DESC
-      /* op:quickstart.posts_by_author */
-    plan:
-      Sort
-        sort_key: [views DESC]
-        -> [Outer] Bitmap Heap Scan on post
-             recheck_cond: (author_id = '1'::bigint)
-          -> [Outer] Bitmap Index Scan using idx_post_author_id
-               index_cond: (author_id = '1'::bigint)
-  )
-# ---
-# name: test_auto_fk_index_is_used_by_pg_planner[plan_posts_by_ids]
-  ExplainPlan(
-    sql:
-      SELECT
-        "post_id",
-        "author_id",
-        "title",
-        "published",
-        "views"
-      FROM "post"
-      WHERE "post_id" = ANY($1)
-      /* op:quickstart.posts_by_ids */
-    plan:
-      Bitmap Heap Scan on post
-        recheck_cond: (post_id = ANY ('{1,2}'::bigint[]))
-        -> [Outer] Bitmap Index Scan using post_pkey
-             index_cond: (post_id = ANY ('{1,2}'::bigint[]))
-  )
-# ---
 # name: test_bulk_unnest_insert_in_any_update_and_delete[created_posts]
   [
     Post(

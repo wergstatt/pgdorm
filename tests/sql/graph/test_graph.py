@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -6,10 +5,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.sql.graph.schema import BudgetItem, OrgNode, Project
 
@@ -173,44 +169,6 @@ async def test_recursive_cte_set_ops_lateral_chunked_and_split_query(
         "Events",
         "Travel",
     ]
-
-    if pg_info.major_version == 18:
-        plan_tree = await pg_db.explain(q_tree, disable_seqscan=True)
-        plan_lat = await pg_db.explain(q_lat, disable_seqscan=True)
-        readme_md, schema_svg = render_scenario_readme(
-            title="CTEs (`WITH RECURSIVE`), Set Ops, Chunked `LATERAL` JSONB & `SplitQuery`",
-            overview=(
-                "Graph and multi-collection query primitives: SELECT-only `pg.cte()` / "
-                "`pg.recursive_cte()` with PG 14 `SEARCH` & `CYCLE`, set operations "
-                "(`union_all`, `intersect`, `except_`) with automatic parameter renumbering, "
-                "`LATERAL` JSONB aggregation chunked at 50 fields (`||`) to bypass PG's "
-                "100-argument `FUNC_MAX_ARGS` limit, and snapshot-consistent 2-RTT `SplitQuery` "
-                "under `REPEATABLE READ READ ONLY`."
-            ),
-            tables=[OrgNode, Project, BudgetItem],
-            records=[
-                SpecRecord(
-                    test_name="org_tree_recursive",
-                    sql=plan_tree.sql,
-                    rtts=1,
-                    plan_summary=plan_tree.summary(),
-                ),
-                SpecRecord(
-                    test_name="lateral_chunked_jsonb",
-                    sql=plan_lat.sql,
-                    rtts=1,
-                    plan_summary=plan_lat.summary(),
-                ),
-            ],
-            test_file="test_graph.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_set_op_chaining_lateral_limit_and_split_edges(pg_db: TestDB) -> None:

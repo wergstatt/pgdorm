@@ -1,0 +1,25 @@
+[run]
+branch = true
+source =
+    python/pgdorm/model
+    python/pgdorm/query
+    python/pgdorm/typing.py
+    python/pgdorm/migrate/_catalog.py
+    python/pgdorm/migrate/_schema.py
+    python/pgdorm/migrate/_models.py
+    python/pgdorm/migrate/_ops.py
+    python/pgdorm/migrate/_diff.py
+    python/pgdorm/migrate/_hazards.py
+    python/pgdorm/migrate/_ddl.py
+    python/pgdorm/migrate/_ddl_ops.py
+    python/pgdorm/migrate/_render.py
+
+[report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+exclude_also =
+    assert_never\(
+    ^\s*case _:\s*$
+    if __name__ == .__main__.:
+    pragma: no cover

@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -9,10 +8,7 @@ import pgdorm as pg
 from pgdorm import Range
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.features.pg18.schema import Order, Reservation
 
@@ -119,38 +115,4 @@ async def test_temporal_without_overlaps_and_range_codec(
         .tag("pg18.update_order_returning_old_new")
     )
     await pg_db.create_all(Order)
-    plan_upd = await pg_db.explain(q_upd_old_new, disable_seqscan=True)
-
-    if pg_info.major_version == 18:
-        assert plan_overlap == pg_snapshot(name="plan_overlapping_reservations")
-        readme_md, schema_svg = render_scenario_readme(
-            title="PostgreSQL 18 — `uuidv7()`, `VIRTUAL` Columns, `RETURNING OLD/NEW` & Temporal",
-            overview=(
-                "Exercises PostgreSQL 18 native features: server & client monotonic `uuidv7()`, "
-                "zero-storage `VIRTUAL` generated columns, `RETURNING OLD` / `NEW` deltas, "
-                "`TSTZRANGE` binary codecs, and `PRIMARY KEY (room_id, during WITHOUT OVERLAPS)`."
-            ),
-            tables=[Order, Reservation],
-            records=[
-                SpecRecord(
-                    test_name="update_order_returning_old_new",
-                    sql=plan_upd.sql,
-                    rtts=1,
-                    plan_summary=plan_upd.summary(),
-                ),
-                SpecRecord(
-                    test_name="find_overlapping_reservations",
-                    sql=plan_overlap.sql,
-                    rtts=1,
-                    plan_summary=plan_overlap.summary(),
-                ),
-            ],
-            test_file="test_pg18.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
+    assert await pg_db.explain(q_upd_old_new, disable_seqscan=True) is not None

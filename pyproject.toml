@@ -59,7 +59,7 @@ extra-paths = ["examples", "tools"]
 
 [tool.mypy]
 python_version = "3.14"
-mypy_path = "python,tools"
+mypy_path = "python,tools,examples"
 explicit_package_bases = true
 namespace_packages = true
 strict = true
@@ -73,10 +73,20 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-asyncio_default_fixture_loop_scope = "function"
-pythonpath = [".", "tools"]
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "function"
+pythonpath = [".", "tools", "examples"]
 testpaths = ["tests"]
-addopts = "-q --import-mode=importlib"
+addopts = "-q --import-mode=importlib --strict-markers"
+markers = [
+    "unit: Fast pure-Python unit tests (0 Docker)",
+    "integration: Live PostgreSQL 18/19 integration tests",
+    "docs: Executable Elephant Dormitory examples and docsgen checks",
+    "typing: Static typing reveal and negative compile-fail suites",
+    "architecture: AST layering, zero-raw-SQL, and zero-mocking invariants",
+    "pg(spec): Require a PostgreSQL major version constraint (e.g. '>=19')",
+    "pool_mode(mode): Require 'direct' or 'transaction' pool mode",
+]
 
 [tool.coverage.run]
 branch = true

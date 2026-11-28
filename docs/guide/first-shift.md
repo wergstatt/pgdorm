@@ -65,7 +65,7 @@ You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and 
 Want to run all 20 chapters against PostgreSQL 18 and check every output and wire SQL snapshot?
 
 ```bash
-uv run --no-sync pytest tests/test_examples.py -v
+uv run --no-sync pytest tests/docs/test_examples.py -v
 ```
 
 Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the spreadsheet.

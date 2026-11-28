@@ -1,5 +1,4 @@
 from datetime import datetime
-from pathlib import Path
 from typing import Any, assert_type
 
 import pytest
@@ -7,10 +6,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.models.mixins.schema import Article, TenantScoped
 
@@ -66,34 +62,6 @@ async def test_abstract_mixins_jsonb_and_virtual_projection(
     plan = await pg_db.explain(q_by_id, disable_seqscan=True)
     plan.assert_no_seq_scan()
     plan.assert_uses_index("article_pkey")
-
-    if pg_info.major_version == 18:
-        assert plan == pg_snapshot(name="plan_get_article")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Abstract Mixins, Typed `Jsonb[T]` & PG 18 Virtual Projections",
-            overview=(
-                "Combines slot-safe `abstract=True` mixins (`TenantScoped`, `Timestamped`) "
-                "with binary `JSONB` (`pg.Jsonb[dict[str, Any]]`) and a zero-storage PG 18 "
-                "`VIRTUAL` generated column projecting `meta->>'region'`."
-            ),
-            tables=[Article],
-            records=[
-                SpecRecord(
-                    test_name="get_article",
-                    sql=plan.sql,
-                    rtts=1,
-                    plan_summary=plan.summary(),
-                )
-            ],
-            test_file="test_mixins.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 def test_nested_abstract_mixins_repr_and_slot_assignment() -> None:

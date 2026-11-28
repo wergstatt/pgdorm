@@ -18,7 +18,6 @@ from pgdorm import (
     Range,
     Table,
     Trace,
-    to_svg_erd,
 )
 from pgdorm import compile as compile_query
 
@@ -66,16 +65,6 @@ class PgContainerInfo:
         return "transaction" if self.pgbouncer else "direct"
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SpecRecord:
-    """Captured SQL, RTT count, and PG EXPLAIN summary for one executable spec test."""
-
-    test_name: str
-    sql: str
-    rtts: int
-    plan_summary: str
-
-
 class TestDB(Pool):
     """Test-scoped Pool pinned to an isolated PostgreSQL schema."""
 
@@ -87,7 +76,7 @@ class TestDB(Pool):
         self.schema = schema
 
 
-_SCHEMA_QUAL_RE = re.compile(r'"t_[0-9a-f]{12}"\.')
+_SCHEMA_QUAL_RE = re.compile(r'"(?:t_[0-9a-f]{12}|dorm_(?:ro|rw)_[a-z0-9_]+)"\.')
 _PG_PARAM_SUFFIX_RE = re.compile(r"\[pg\d+\]")
 _SNAPSHOT_TYPES = (Table, Trace, ExplainPlan, Range, UUID, datetime, tuple)
 _SNAPSHOT_LIST_ELEMS = (Table, ExplainPlan, Range, tuple)
@@ -260,51 +249,6 @@ def make_syrupy_extension() -> type[_SnapshotExtensionProto]:
             return super().serialize(data, **kwargs)
 
     return PgdormSnapshotExtension
-
-
-def render_scenario_readme(
-    *,
-    title: str,
-    overview: str,
-    tables: list[type[Table]],
-    records: list[SpecRecord],
-    schema_file: str = "schema.py",
-    test_file: str,
-    svg_file: str = "schema.svg",
-) -> tuple[str, str]:
-    svg = to_svg_erd(*tables)
-    lines = [
-        f"# {title}",
-        "",
-        overview.strip(),
-        "",
-        f"> Source: [{schema_file}](./{schema_file}) · [{test_file}](./{test_file})",
-        "",
-        "## Schema",
-        "",
-        f"![Schema ERD](./{svg_file})",
-        "",
-        "## Verified Queries & PostgreSQL 18 Plans",
-        "",
-    ]
-    for rec in records:
-        rtt_label = "1 RTT" if rec.rtts == 1 else f"{rec.rtts} RTTs"
-        plan_pretty = rec.plan_summary.replace(" -> ", " → ")
-        sql_clean = normalize_sql_for_docs(rec.sql)
-        lines.extend(
-            [
-                f"### `{rec.test_name}`",
-                "",
-                f"- **Round-trips:** {rtt_label}",
-                f"- **PG 18 Plan (`enable_seqscan = off`):** `{plan_pretty}`",
-                "",
-                "```sql",
-                sql_clean,
-                "```",
-                "",
-            ]
-        )
-    return "\n".join(lines), svg
 
 
 def write_or_check_readme(

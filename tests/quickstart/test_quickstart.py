@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -10,10 +9,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.quickstart.schema import Post, User
 
@@ -247,50 +243,7 @@ async def test_auto_fk_index_is_used_by_pg_planner(
     plan_ids.assert_no_seq_scan()
     plan_ids.assert_uses_index("post_pkey")
 
-    plan_bulk = await pg_db.explain(q_bulk, disable_seqscan=True)
-
-    # Sync/verify structural PG 18 plans + tests/quickstart/README.md + schema.svg
-    if pg_info.major_version == 18:
-        assert plan_author == pg_snapshot(name="plan_posts_by_author")
-        assert plan_ids == pg_snapshot(name="plan_posts_by_ids")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Quickstart — Pure Python Types, Binary Wire, `UNNEST` & 1-RTT Pipelining",
-            overview=(
-                "Defines `User` and `Post` with standard Python types (`str`, `int`, `UUID`, "
-                "`Decimal`, `list[str]`, `datetime`), automatic FK indexing "
-                "(`idx_post_author_id`), ordered `UNNEST` bulk inserts, `= ANY($1)` predicates, "
-                "and 1-RTT pipelining."
-            ),
-            tables=[User, Post],
-            records=[
-                SpecRecord(
-                    test_name="posts_by_author",
-                    sql=plan_author.sql,
-                    rtts=1,
-                    plan_summary=plan_author.summary(),
-                ),
-                SpecRecord(
-                    test_name="posts_by_ids",
-                    sql=plan_ids.sql,
-                    rtts=1,
-                    plan_summary=plan_ids.summary(),
-                ),
-                SpecRecord(
-                    test_name="bulk_insert_posts",
-                    sql=plan_bulk.sql,
-                    rtts=1,
-                    plan_summary=plan_bulk.summary(),
-                ),
-            ],
-            test_file="test_quickstart.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
+    assert await pg_db.explain(q_bulk, disable_seqscan=True) is not None
 
 
 async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(

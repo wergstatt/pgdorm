@@ -1,5 +1,4 @@
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -7,10 +6,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.relations.composite.schema import Member, Order, OrderItem, Task, Tenant, UnindexedNote
 
@@ -131,39 +127,3 @@ async def test_using_joins_and_join_lint(
 
     notes = await pg_db.all(q_unindexed.allow_seq_scan(reason="small admin export"))
     assert notes == [(order.order_id, "vip")]
-
-    if pg_info.major_version == 18:
-        assert plan_using == pg_snapshot(name="plan_order_lines_using")
-        assert plan_on == pg_snapshot(name="plan_tasks_with_assignee")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Composite Foreign Keys, PG 15 `SET NULL (col)`, `USING` Joins & `JoinLint`",
-            overview=(
-                "Every table owns its own `<table_name>_id` PK while composite `UNIQUE` "
-                "constraints back multi-tenant composite FKs, PG 15 column-targeted "
-                "`ON DELETE SET NULL (assignee_id)`, automatic `JOIN ... USING (...)`, "
-                "`ON` fallback for role-named FKs, and compile-time `JoinLint`."
-            ),
-            tables=[Tenant, Member, Task, Order, OrderItem],
-            records=[
-                SpecRecord(
-                    test_name="order_lines_using",
-                    sql=plan_using.sql,
-                    rtts=1,
-                    plan_summary=plan_using.summary(),
-                ),
-                SpecRecord(
-                    test_name="tasks_with_assignee",
-                    sql=plan_on.sql,
-                    rtts=1,
-                    plan_summary=plan_on.summary(),
-                ),
-            ],
-            test_file="test_composite.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )

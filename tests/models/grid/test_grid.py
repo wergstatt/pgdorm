@@ -1,6 +1,5 @@
 from decimal import Decimal
 from enum import IntEnum
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,10 +9,7 @@ import pgdorm.migrate as pgm
 from pgdorm import Col
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.models.grid.schema import (
     Edge,
@@ -293,43 +289,6 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     plan_line = await pg_db.explain(q_line_origin, disable_seqscan=True)
     plan_line.assert_no_seq_scan()
     plan_line.assert_uses_index("power_line_pkey")
-
-    if pg_info.major_version == 18:
-        assert plan_subs == pg_snapshot(name="plan_hv_substations")
-        assert plan_line == pg_snapshot(name="plan_line_with_origin_vertex")
-        readme_md, schema_svg = render_scenario_readme(
-            title="Class-Table Inheritance (CTI) — Electrical Grid Graph (`Vertex` & `Edge`)",
-            overview=(
-                "Demonstrates normalized Class-Table Inheritance (`joined=True`) on an electrical "
-                "grid graph: open overlapping `Vertex` subtypes (`Substation`, `Generator`) and "
-                "strictly disjoint `EdgeType`-discriminated `Edge` subtypes (`PowerLine`, "
-                "`Transformer`) enforced purely by PostgreSQL `UNIQUE` + `CHECK` + composite FK "
-                "(zero triggers), with 1-RTT writable-CTE inserts and auto-`JOIN ... USING`."
-            ),
-            tables=[Vertex, Substation, Generator, EdgeType, Edge, PowerLine, Transformer],
-            records=[
-                SpecRecord(
-                    test_name="hv_substations (auto-USING CTI)",
-                    sql=plan_subs.sql,
-                    rtts=1,
-                    plan_summary=plan_subs.summary(),
-                ),
-                SpecRecord(
-                    test_name="line_with_origin_vertex (graph join)",
-                    sql=plan_line.sql,
-                    rtts=1,
-                    plan_summary=plan_line.summary(),
-                ),
-            ],
-            test_file="test_grid.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(

@@ -1,6 +1,5 @@
 from datetime import UTC, datetime
 from decimal import Decimal
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -8,10 +7,7 @@ import pytest
 import pgdorm as pg
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.sql.analytics.schema import Employee, Sale
 
@@ -197,50 +193,6 @@ async def test_aliases_keyset_rollup_windows_qualify_and_row_locks(
     else:
         rows_19 = await pg_db.all(q_pg19)
         assert [b for _, b in rows_19] == [None, Decimal("10.00"), Decimal("10.00")]
-
-    if pg_info.major_version == 18:
-        plan_self = await pg_db.explain(q_self, disable_seqscan=True)
-        plan_top1 = await pg_db.explain(q_top1, disable_seqscan=True)
-        plan_lock = await pg_db.explain(q_lock, disable_seqscan=True)
-        readme_md, schema_svg = render_scenario_readme(
-            title="Advanced SQL: Aliases, ROLLUP, Windows (`QUALIFY`), Keyset & `FOR UPDATE`",
-            overview=(
-                "100%-PostgreSQL analytical & transactional query primitives: typed "
-                "`Table.alias(...)` self-joins with `JoinLint`, `GROUP BY ROLLUP`/`CUBE` + "
-                "`FILTER (WHERE ...)`, window functions with `.qualify(...)` subquery wrapping "
-                "and PG 19 `IGNORE NULLS` capability gating, row-value tuple keyset pagination "
-                "`(a, b) > ($1, $2)`, and `FOR UPDATE SKIP LOCKED` concurrency."
-            ),
-            tables=[Employee, Sale],
-            records=[
-                SpecRecord(
-                    test_name="employee_managers_self_join",
-                    sql=plan_self.sql,
-                    rtts=1,
-                    plan_summary=plan_self.summary(),
-                ),
-                SpecRecord(
-                    test_name="top_sale_per_region_qualify",
-                    sql=plan_top1.sql,
-                    rtts=1,
-                    plan_summary=plan_top1.summary(),
-                ),
-                SpecRecord(
-                    test_name="claim_sale_skip_locked",
-                    sql=plan_lock.sql,
-                    rtts=1,
-                    plan_summary=plan_lock.summary(),
-                ),
-            ],
-            test_file="test_analytics.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_extended_aggregates_windows_expressions_and_row_locks(pg_db: TestDB) -> None:

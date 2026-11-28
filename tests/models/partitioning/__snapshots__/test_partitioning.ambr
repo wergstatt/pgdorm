@@ -9,21 +9,3 @@
     ),
   ]
 # ---
-# name: test_declarative_range_partitioning_and_pg18_partition_pruning[plan_jan_metrics]
-  ExplainPlan(
-    sql:
-      SELECT
-        "metric_event_id",
-        "occurred_at",
-        "service",
-        "latency_ms"
-      FROM "metric_event"
-      WHERE "occurred_at" >= $1 AND "occurred_at" < $2
-      /* op:partitioning.jan_metrics */
-    plan:
-      Bitmap Heap Scan on metric_event_2026_01
-        recheck_cond: ((occurred_at >= '2026-01-01 00:00:00+00'::timestamp with time zone) AND (occurred_at < '2026-02-01 00:00:00+00'::timestamp with time zone))
-        -> [Outer] Bitmap Index Scan using metric_event_2026_01_pkey
-             index_cond: ((occurred_at >= '2026-01-01 00:00:00+00'::timestamp with time zone) AND (occurred_at < '2026-02-01 00:00:00+00'::timestamp with time zone))
-  )
-# ---

@@ -232,7 +232,7 @@ FROM "door_event";
 > Add a second row inside `duck_backfill` using `UNION ALL` in DuckDB and re-run the script. Watch `copy_from_arrow` stream both rows back into `door_event_2026_07` in one binary `COPY`.
 
 <!-- dorm:dives -->
-**Go deeper:** [`tests/arrow/README.md`](../../tests/arrow/README.md) (generated specs with the exact SQL, plans and snapshots)
+**Go deeper:** [`tests/arrow/test_arrow.py`](../../tests/arrow/test_arrow.py) (live PostgreSQL 18 test suites & snapshots)
 <!-- /dorm:dives -->
 
 > [!NOTE]

@@ -1,6 +1,5 @@
 import asyncio
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
@@ -8,10 +7,7 @@ import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
     PgContainerInfo,
-    SpecRecord,
     TestDB,
-    render_scenario_readme,
-    write_or_check_readme,
 )
 from tests.wire.schema import Account, StageTransfer, Transfer
 
@@ -270,43 +266,6 @@ async def test_ambiguous_multiple_fks_and_disambiguation(
         .tag("wire.account_incoming")
     )
     assert await pg_db.all(q_incoming) == [("BOB", 75)]
-
-    if pg_info.major_version == 18:
-        plan_sender = await pg_db.explain(q_sender, disable_seqscan=True)
-        plan_receiver = await pg_db.explain(q_receiver, disable_seqscan=True)
-        readme_md, schema_svg = render_scenario_readme(
-            title="Wire Protocol Resilience, Pool Hygiene & Ambiguous FK Disambiguation",
-            overview=(
-                "Battle-tested transport and query-planner invariants: mid-pipeline error "
-                "recovery on a `max_size=1` pool, duplicate cold statements in a 1-RTT "
-                "pipeline, transparent `26000`/`0A000` stale-plan recovery, rolled-back "
-                "`pg_temp` re-creation, `ReadyForQuery` `tx_status` pool hygiene, and "
-                "`JoinLint` detection + `via=` disambiguation for multi-FK tables."
-            ),
-            tables=[Account, Transfer],
-            records=[
-                SpecRecord(
-                    test_name="transfer_sender",
-                    sql=plan_sender.sql,
-                    rtts=1,
-                    plan_summary=plan_sender.summary(),
-                ),
-                SpecRecord(
-                    test_name="transfer_receiver",
-                    sql=plan_receiver.sql,
-                    rtts=1,
-                    plan_summary=plan_receiver.summary(),
-                ),
-            ],
-            test_file="test_wire.py",
-        )
-        write_or_check_readme(
-            Path(__file__).with_name("README.md"),
-            readme_md,
-            svg_content=schema_svg,
-            update=bool(request.config.getoption("--update-readmes")),
-            check=bool(request.config.getoption("--check-readmes")),
-        )
 
 
 async def test_cancelled_query_does_not_leak_its_responses_into_the_next_query(
