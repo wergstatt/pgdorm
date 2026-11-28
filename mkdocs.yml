@@ -60,6 +60,9 @@ nav:
       - "Act III · Ch. 10: 1-RTT Pipelines, pg.prepare() & Streaming": story/10_pipelining_prepared_stream.md
       - "Act III · Ch. 11: Revenue Analytics (ROLLUP & QUALIFY)": story/11_analytics_revenue_report.md
       - "Act III · Ch. 12: Regional Trees (recursive_cte & Set Ops)": story/12_hierarchy_regions_cte.md
+      - "Act IV · Ch. 13: Nightly Feeds (pg_temp Staging & MERGE)": story/13_staging_and_merge_import.md
+      - "Act IV · Ch. 14: Multi-Dormitory Isolation (RLS)": story/14_multitenancy_rls.md
+      - "Act IV · Ch. 15: Monthly Range Partitioning & Pruning": story/15_partitioning_door_events.md
       - "Act IV · Ch. 16: Polar Bears Meet the Elephants (Polars)": story/16_arrow_polars_analytics.md
       - "Act IV · Ch. 17: When Ducks & Polar Bears Audit the Dorm": story/17_arrow_duckdb_lakehouse.md
   - Reference:
