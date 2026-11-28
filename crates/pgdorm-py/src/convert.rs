@@ -31,45 +31,31 @@ static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
 
 fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
     PY_TYPE_CACHE.get_or_try_init(py, || {
-        let enum_cls = py.import("enum")?.getattr("Enum")?.unbind();
-        let uuid_cls = py.import("uuid")?.getattr("UUID")?.unbind();
-        let decimal_cls = py.import("decimal")?.getattr("Decimal")?.unbind();
         let dt_mod = py.import("datetime")?;
         let datetime_cls_bound = dt_mod.getattr("datetime")?;
         let date_cls_bound = dt_mod.getattr("date")?;
-        let time_cls = dt_mod.getattr("time")?.unbind();
-        let timedelta_cls = dt_mod.getattr("timedelta")?.unbind();
         let utc_tz_bound = dt_mod.getattr("timezone")?.getattr("utc")?;
-        let pg_epoch_dt = datetime_cls_bound
-            .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
-            .unbind();
-        let pg_epoch_naive_dt = datetime_cls_bound.call1((2000, 1, 1, 0, 0, 0, 0))?.unbind();
-        let pg_epoch_date = date_cls_bound.call1((2000, 1, 1))?.unbind();
         let ip_mod = py.import("ipaddress")?;
-        let ip_address_fn = ip_mod.getattr("ip_address")?.unbind();
-        let ip_interface_fn = ip_mod.getattr("ip_interface")?.unbind();
         let model_mod = py.import("pgdorm.model")?;
-        let range_cls = model_mod.getattr("Range")?.unbind();
-        let dump_json = model_mod.getattr("dump_json")?.unbind();
-        let json_mod = py.import("json")?;
-        let json_loads = json_mod.getattr("loads")?.unbind();
         Ok(PyTypeCache {
-            enum_cls,
-            uuid_cls,
-            decimal_cls,
+            enum_cls: py.import("enum")?.getattr("Enum")?.unbind(),
+            uuid_cls: py.import("uuid")?.getattr("UUID")?.unbind(),
+            decimal_cls: py.import("decimal")?.getattr("Decimal")?.unbind(),
+            pg_epoch_dt: datetime_cls_bound
+                .call1((2000, 1, 1, 0, 0, 0, 0, &utc_tz_bound))?
+                .unbind(),
+            pg_epoch_naive_dt: datetime_cls_bound.call1((2000, 1, 1, 0, 0, 0, 0))?.unbind(),
+            pg_epoch_date: date_cls_bound.call1((2000, 1, 1))?.unbind(),
             datetime_cls: datetime_cls_bound.unbind(),
             date_cls: date_cls_bound.unbind(),
-            time_cls,
-            timedelta_cls,
+            time_cls: dt_mod.getattr("time")?.unbind(),
+            timedelta_cls: dt_mod.getattr("timedelta")?.unbind(),
             utc_tz: utc_tz_bound.unbind(),
-            pg_epoch_dt,
-            pg_epoch_naive_dt,
-            pg_epoch_date,
-            ip_address_fn,
-            ip_interface_fn,
-            range_cls,
-            dump_json,
-            json_loads,
+            ip_address_fn: ip_mod.getattr("ip_address")?.unbind(),
+            ip_interface_fn: ip_mod.getattr("ip_interface")?.unbind(),
+            range_cls: model_mod.getattr("Range")?.unbind(),
+            dump_json: model_mod.getattr("dump_json")?.unbind(),
+            json_loads: py.import("json")?.getattr("loads")?.unbind(),
         })
     })
 }
@@ -240,44 +226,16 @@ fn opt_range_bound(obj: &Bound<'_, PyAny>, elem_ty: &PgType) -> PyResult<Option<
     }
 }
 
-/// Convert a Python object into a typed Rust `Value`.
-pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    let py = obj.py();
-    let cache = py_types(py)?;
-    if obj.is_instance(cache.enum_cls.bind(py))? {
-        return py_to_value(&obj.getattr("value")?, pg_type);
-    }
+fn py_to_temporal(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+    pg_type: &PgType,
+    cache: &PyTypeCache,
+) -> PyResult<Value> {
     match pg_type {
-        PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
-        PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
-        PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
-        PgType::Xid => Ok(Value::Int4(obj.extract::<u32>()? as i32)),
-        PgType::Record => Err(PyTypeError::new_err(
-            "cannot bind anonymous RECORD parameter directly",
-        )),
-        PgType::Int8 => Ok(Value::Int8(obj.extract::<i64>()?)),
-        PgType::Float4 => Ok(Value::Float4(obj.extract::<f32>()?)),
-        PgType::Float8 => Ok(Value::Float8(obj.extract::<f64>()?)),
-        PgType::Text | PgType::Varchar(_) => Ok(Value::Text(obj.extract::<String>()?)),
-        PgType::Custom(_) => {
-            let s: String = obj.str()?.extract()?;
-            Ok(Value::Text(s))
-        }
-        PgType::Bytea => Ok(Value::Bytea(obj.extract::<Vec<u8>>()?)),
-        PgType::Uuid => {
-            let bytes: Vec<u8> = obj.getattr("bytes")?.extract()?;
-            let arr: [u8; 16] = bytes
-                .try_into()
-                .map_err(|_| PyTypeError::new_err("UUID.bytes must be 16 bytes"))?;
-            Ok(Value::Uuid(Uuid::from_bytes(arr)))
-        }
         PgType::Date => {
             let delta = obj.call_method1("__sub__", (cache.pg_epoch_date.bind(py),))?;
-            let days: i32 = delta.getattr("days")?.extract()?;
-            Ok(Value::DateDays(days))
+            Ok(Value::DateDays(delta.getattr("days")?.extract()?))
         }
         PgType::Time => {
             let h: i64 = obj.getattr("hour")?.extract()?;
@@ -312,6 +270,77 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 months: 0,
             })
         }
+        _ => unreachable!("non-temporal PgType passed to py_to_temporal"),
+    }
+}
+
+fn py_to_inet(py: Python<'_>, obj: &Bound<'_, PyAny>, cache: &PyTypeCache) -> PyResult<Value> {
+    let iface = cache.ip_interface_fn.bind(py).call1((obj,))?;
+    let version: u8 = iface.getattr("version")?.extract()?;
+    let family = if version == 4 { 2u8 } else { 3u8 };
+    let bits: u8 = iface.getattr("network")?.getattr("prefixlen")?.extract()?;
+    let addr: Vec<u8> = iface.getattr("packed")?.extract()?;
+    Ok(Value::Inet { family, bits, addr })
+}
+
+fn py_to_range(obj: &Bound<'_, PyAny>, sub: RangeSubType) -> PyResult<Value> {
+    let range = if obj.getattr("empty")?.extract::<bool>()? {
+        PgRange {
+            empty: true,
+            lower: None,
+            upper: None,
+            lower_inc: false,
+            upper_inc: false,
+        }
+    } else {
+        let elem_ty = sub.elem_pg_type();
+        PgRange {
+            empty: false,
+            lower: opt_range_bound(&obj.getattr("lower")?, &elem_ty)?,
+            upper: opt_range_bound(&obj.getattr("upper")?, &elem_ty)?,
+            lower_inc: obj.getattr("lower_inc")?.extract()?,
+            upper_inc: obj.getattr("upper_inc")?.extract()?,
+        }
+    };
+    Ok(Value::Range(sub, range))
+}
+
+/// Convert a Python object into a typed Rust `Value`.
+pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> {
+    if obj.is_none() {
+        return Ok(Value::Null);
+    }
+    let py = obj.py();
+    let cache = py_types(py)?;
+    if obj.is_instance(cache.enum_cls.bind(py))? {
+        return py_to_value(&obj.getattr("value")?, pg_type);
+    }
+    match pg_type {
+        PgType::Bool => Ok(Value::Bool(obj.extract::<bool>()?)),
+        PgType::Int2 => Ok(Value::Int2(obj.extract::<i16>()?)),
+        PgType::Int4 => Ok(Value::Int4(obj.extract::<i32>()?)),
+        PgType::Xid => Ok(Value::Int4(obj.extract::<u32>()? as i32)),
+        PgType::Record => Err(PyTypeError::new_err(
+            "cannot bind anonymous RECORD parameter directly",
+        )),
+        PgType::Int8 => Ok(Value::Int8(obj.extract::<i64>()?)),
+        PgType::Float4 => Ok(Value::Float4(obj.extract::<f32>()?)),
+        PgType::Float8 => Ok(Value::Float8(obj.extract::<f64>()?)),
+        PgType::Text | PgType::Varchar(_) => Ok(Value::Text(obj.extract::<String>()?)),
+        PgType::Custom(_) => Ok(Value::Text(obj.str()?.extract::<String>()?)),
+        PgType::Bytea => Ok(Value::Bytea(obj.extract::<Vec<u8>>()?)),
+        PgType::Uuid => {
+            let bytes: Vec<u8> = obj.getattr("bytes")?.extract()?;
+            let arr: [u8; 16] = bytes
+                .try_into()
+                .map_err(|_| PyTypeError::new_err("UUID.bytes must be 16 bytes"))?;
+            Ok(Value::Uuid(Uuid::from_bytes(arr)))
+        }
+        PgType::Date
+        | PgType::Time
+        | PgType::Timestamp
+        | PgType::Timestamptz
+        | PgType::Interval => py_to_temporal(py, obj, pg_type, cache),
         PgType::Numeric { .. } => {
             let s: String = obj.str()?.extract()?;
             let n: PgNumeric = s
@@ -327,39 +356,8 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
                 Value::Jsonb(dumped)
             })
         }
-        PgType::Inet => {
-            let iface = cache.ip_interface_fn.bind(py).call1((obj,))?;
-            let version: u8 = iface.getattr("version")?.extract()?;
-            let family = if version == 4 { 2u8 } else { 3u8 };
-            let bits: u8 = iface.getattr("network")?.getattr("prefixlen")?.extract()?;
-            let addr: Vec<u8> = iface.getattr("packed")?.extract()?;
-            Ok(Value::Inet { family, bits, addr })
-        }
-        PgType::Range(sub) => {
-            if obj.getattr("empty")?.extract::<bool>()? {
-                return Ok(Value::Range(
-                    *sub,
-                    PgRange {
-                        empty: true,
-                        lower: None,
-                        upper: None,
-                        lower_inc: false,
-                        upper_inc: false,
-                    },
-                ));
-            }
-            let elem_ty = sub.elem_pg_type();
-            Ok(Value::Range(
-                *sub,
-                PgRange {
-                    empty: false,
-                    lower: opt_range_bound(&obj.getattr("lower")?, &elem_ty)?,
-                    upper: opt_range_bound(&obj.getattr("upper")?, &elem_ty)?,
-                    lower_inc: obj.getattr("lower_inc")?.extract()?,
-                    upper_inc: obj.getattr("upper_inc")?.extract()?,
-                },
-            ))
-        }
+        PgType::Inet => py_to_inet(py, obj, cache),
+        PgType::Range(sub) => py_to_range(obj, *sub),
         PgType::Array(inner) => {
             let seq = obj.cast::<PyList>()?;
             let mut out = Vec::with_capacity(seq.len());
@@ -369,6 +367,89 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
             Ok(Value::Array((**inner).clone(), out))
         }
     }
+}
+
+fn temporal_value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
+    let cache = py_types(py)?;
+    match val {
+        Value::DateDays(days) => {
+            let (y, m, d, ..) = civil_from_pg_micros(i64::from(days) * 86_400 * 1_000_000)
+                .ok_or_else(|| PyValueError::new_err("PostgreSQL DATE out of Python date range"))?;
+            Ok(cache.date_cls.bind(py).call1((y, m, d))?.unbind())
+        }
+        Value::TimeMicros(us) => {
+            let secs = us.div_euclid(1_000_000);
+            let rem = us.rem_euclid(1_000_000) as u32;
+            let (h, m, s) = (
+                (secs / 3_600) as u8,
+                ((secs % 3_600) / 60) as u8,
+                (secs % 60) as u8,
+            );
+            Ok(cache.time_cls.bind(py).call1((h, m, s, rem))?.unbind())
+        }
+        Value::TimestampMicros(pg_us) => {
+            let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
+                PyValueError::new_err("PostgreSQL TIMESTAMP out of Python datetime range")
+            })?;
+            Ok(cache
+                .datetime_cls
+                .bind(py)
+                .call1((y, mo, d, h, mi, s, us))?
+                .unbind())
+        }
+        Value::TimestamptzMicros(pg_us) => {
+            let (y, mo, d, h, mi, s, us) = civil_from_pg_micros(pg_us).ok_or_else(|| {
+                PyValueError::new_err(
+                    "PostgreSQL TIMESTAMPTZ 'infinity'/'-infinity' or out-of-range value \
+                     cannot be represented as Python datetime",
+                )
+            })?;
+            Ok(cache
+                .datetime_cls
+                .bind(py)
+                .call1((y, mo, d, h, mi, s, us, cache.utc_tz.bind(py)))?
+                .unbind())
+        }
+        Value::Interval {
+            micros,
+            days,
+            months,
+        } => {
+            let total_days = i64::from(days) + i64::from(months) * 30;
+            Ok(cache
+                .timedelta_cls
+                .bind(py)
+                .call1((total_days, 0, micros))?
+                .unbind())
+        }
+        _ => unreachable!("non-temporal Value passed to temporal_value_to_py"),
+    }
+}
+
+fn inet_to_py(py: Python<'_>, family: u8, bits: u8, addr: &[u8]) -> PyResult<Py<PyAny>> {
+    let cache = py_types(py)?;
+    let raw = PyBytes::new(py, addr);
+    let is_host = (family == 2 && bits == 32) || (family == 3 && bits == 128);
+    let obj = if is_host {
+        cache.ip_address_fn.bind(py).call1((raw,))?
+    } else {
+        cache.ip_interface_fn.bind(py).call1(((raw, bits),))?
+    };
+    Ok(obj.unbind())
+}
+
+fn range_to_py(py: Python<'_>, range: PgRange) -> PyResult<Py<PyAny>> {
+    let cache = py_types(py)?;
+    let bound_to_py = |v: Option<Box<Value>>| -> PyResult<Py<PyAny>> {
+        v.map_or_else(|| Ok(py.None()), |b| value_to_py(py, *b))
+    };
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("lower", bound_to_py(range.lower)?)?;
+    kwargs.set_item("upper", bound_to_py(range.upper)?)?;
+    kwargs.set_item("lower_inc", range.lower_inc)?;
+    kwargs.set_item("upper_inc", range.upper_inc)?;
+    kwargs.set_item("empty", range.empty)?;
+    Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind())
 }
 
 /// Convert a decoded Rust `Value` directly into a Python object using cached stdlib classes.
@@ -384,122 +465,39 @@ pub fn value_to_py(py: Python<'_>, val: Value) -> PyResult<Py<PyAny>> {
         Value::Text(s) => Ok(PyString::new(py, &s).into_any().unbind()),
         Value::Bytea(b) => Ok(PyBytes::new(py, &b).into_any().unbind()),
         Value::Uuid(u) => {
-            let cache = py_types(py)?;
-            let obj = cache
+            let obj = py_types(py)?
                 .uuid_cls
                 .bind(py)
                 .call1((py.None(), PyBytes::new(py, u.as_bytes())))?;
             Ok(obj.unbind())
         }
-        Value::DateDays(days) => {
-            let (year, month, day, ..) = civil_from_pg_micros(i64::from(days) * 86_400 * 1_000_000)
-                .ok_or_else(|| PyValueError::new_err("PostgreSQL DATE out of Python date range"))?;
-            let cache = py_types(py)?;
-            let d = cache.date_cls.bind(py).call1((year, month, day))?;
-            Ok(d.unbind())
-        }
-        Value::TimeMicros(us) => {
-            let secs = us.div_euclid(1_000_000);
-            let rem = us.rem_euclid(1_000_000) as u32;
-            let hour = (secs / 3_600) as u8;
-            let minute = ((secs % 3_600) / 60) as u8;
-            let second = (secs % 60) as u8;
-            let cache = py_types(py)?;
-            let t = cache.time_cls.bind(py).call1((hour, minute, second, rem))?;
-            Ok(t.unbind())
-        }
-        Value::TimestampMicros(pg_micros) => {
-            let (year, month, day, hour, minute, second, micros) = civil_from_pg_micros(pg_micros)
-                .ok_or_else(|| {
-                    PyValueError::new_err("PostgreSQL TIMESTAMP out of Python datetime range")
-                })?;
-            let cache = py_types(py)?;
-            let dt = cache
-                .datetime_cls
-                .bind(py)
-                .call1((year, month, day, hour, minute, second, micros))?;
-            Ok(dt.unbind())
-        }
-        Value::TimestamptzMicros(pg_micros) => {
-            let (year, month, day, hour, minute, second, micros) = civil_from_pg_micros(pg_micros)
-                .ok_or_else(|| {
-                    PyValueError::new_err(
-                        "PostgreSQL TIMESTAMPTZ 'infinity'/'-infinity' or out-of-range value \
-                         cannot be represented as Python datetime",
-                    )
-                })?;
-            let cache = py_types(py)?;
-            let dt = cache.datetime_cls.bind(py).call1((
-                year,
-                month,
-                day,
-                hour,
-                minute,
-                second,
-                micros,
-                cache.utc_tz.bind(py),
-            ))?;
-            Ok(dt.unbind())
-        }
-        Value::Interval {
-            micros,
-            days,
-            months,
-        } => {
-            let cache = py_types(py)?;
-            let total_days = i64::from(days) + i64::from(months) * 30;
-            let td = cache
-                .timedelta_cls
-                .bind(py)
-                .call1((total_days, 0, micros))?;
-            Ok(td.unbind())
-        }
-        Value::Numeric(d) => {
-            let cache = py_types(py)?;
-            let obj = cache.decimal_cls.bind(py).call1((d.to_string(),))?;
-            Ok(obj.unbind())
-        }
+        Value::DateDays(_)
+        | Value::TimeMicros(_)
+        | Value::TimestampMicros(_)
+        | Value::TimestamptzMicros(_)
+        | Value::Interval { .. } => temporal_value_to_py(py, val),
+        Value::Numeric(d) => Ok(py_types(py)?
+            .decimal_cls
+            .bind(py)
+            .call1((d.to_string(),))?
+            .unbind()),
         Value::Json(s) | Value::Jsonb(s) => {
-            let cache = py_types(py)?;
-            let obj = cache.json_loads.bind(py).call1((s,))?;
-            Ok(obj.unbind())
+            Ok(py_types(py)?.json_loads.bind(py).call1((s,))?.unbind())
         }
-        Value::Inet { family, bits, addr } => {
-            let cache = py_types(py)?;
-            let raw = PyBytes::new(py, &addr);
-            let is_host = (family == 2 && bits == 32) || (family == 3 && bits == 128);
-            let obj = if is_host {
-                cache.ip_address_fn.bind(py).call1((raw,))?
-            } else {
-                cache.ip_interface_fn.bind(py).call1(((raw, bits),))?
-            };
-            Ok(obj.unbind())
-        }
-        Value::Range(_, range) => {
-            let cache = py_types(py)?;
-            let bound_to_py = |v: Option<Box<Value>>| -> PyResult<Py<PyAny>> {
-                v.map_or_else(|| Ok(py.None()), |b| value_to_py(py, *b))
-            };
-            let kwargs = PyDict::new(py);
-            kwargs.set_item("lower", bound_to_py(range.lower)?)?;
-            kwargs.set_item("upper", bound_to_py(range.upper)?)?;
-            kwargs.set_item("lower_inc", range.lower_inc)?;
-            kwargs.set_item("upper_inc", range.upper_inc)?;
-            kwargs.set_item("empty", range.empty)?;
-            Ok(cache.range_cls.bind(py).call((), Some(&kwargs))?.unbind())
-        }
+        Value::Inet { family, bits, addr } => inet_to_py(py, family, bits, &addr),
+        Value::Range(_, range) => range_to_py(py, range),
         Value::Array(_, items) => {
-            let mut py_items = Vec::with_capacity(items.len());
-            for item in items {
-                py_items.push(value_to_py(py, item)?);
-            }
+            let py_items: Vec<_> = items
+                .into_iter()
+                .map(|i| value_to_py(py, i))
+                .collect::<PyResult<_>>()?;
             Ok(PyList::new(py, py_items)?.into_any().unbind())
         }
         Value::Record(fields) => {
-            let mut py_fields = Vec::with_capacity(fields.len());
-            for field in fields {
-                py_fields.push(value_to_py(py, field)?);
-            }
+            let py_fields: Vec<_> = fields
+                .into_iter()
+                .map(|f| value_to_py(py, f))
+                .collect::<PyResult<_>>()?;
             Ok(PyTuple::new(py, py_fields)?.into_any().unbind())
         }
     }

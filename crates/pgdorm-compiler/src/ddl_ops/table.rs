@@ -1,0 +1,227 @@
+//! Schema, table, index, RLS, and grant DDL emitters.
+
+use crate::ddl::{
+    format_check_clause, format_create_index_sql, format_fk_clause, format_ident_list,
+    format_temporal_clause, format_unique_clause, qualify_table, quote_ident,
+};
+
+use super::{alter_table, format_column_ddl, DdlStmt, GrantScope};
+
+fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
+    let DdlStmt::CreateTable {
+        schema,
+        name,
+        columns,
+        pk_columns,
+        uniques,
+        temporals,
+        fks,
+        checks,
+        partition_by,
+    } = stmt
+    else {
+        unreachable!("expected DdlStmt::CreateTable");
+    };
+    let mut defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
+    if !pk_columns.is_empty() && !temporals.iter().any(|(_, _, _, is_pk)| *is_pk) {
+        defs.push(format!("PRIMARY KEY ({})", format_ident_list(pk_columns)));
+    }
+    defs.extend(
+        uniques
+            .iter()
+            .map(|(n, c)| format_unique_clause(Some(n), c)),
+    );
+    defs.extend(
+        temporals
+            .iter()
+            .map(|(n, c, r, pk)| format_temporal_clause(Some(n), c, r, *pk)),
+    );
+    defs.extend(fks.iter().map(|fk| {
+        format_fk_clause(
+            Some(&fk.name),
+            &fk.columns,
+            Some(fk.ref_schema.as_deref().unwrap_or(schema)),
+            &fk.ref_table,
+            &fk.ref_columns,
+            fk.on_delete.as_deref(),
+        )
+    }));
+    defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
+    let part_sql = partition_by.as_ref().map_or_else(String::new, |(s, c)| {
+        format!(" PARTITION BY {s} ({})", format_ident_list(c))
+    });
+    format!(
+        "CREATE TABLE IF NOT EXISTS {} ({}){part_sql}",
+        qualify_table(Some(schema), name),
+        defs.join(", ")
+    )
+}
+
+pub(super) fn compile_schema_and_table_ddl(stmt: &DdlStmt) -> String {
+    match stmt {
+        DdlStmt::CreateSchema {
+            schema,
+            if_not_exists,
+        } => {
+            let clause = if *if_not_exists { "IF NOT EXISTS " } else { "" };
+            format!("CREATE SCHEMA {clause}{}", quote_ident(schema))
+        }
+        DdlStmt::DropSchema {
+            schema,
+            if_exists,
+            cascade,
+        } => {
+            let ex = if *if_exists { "IF EXISTS " } else { "" };
+            let cas = if *cascade { " CASCADE" } else { "" };
+            format!("DROP SCHEMA {ex}{}{cas}", quote_ident(schema))
+        }
+        DdlStmt::CreateTable { .. } => compile_create_table_ddl(stmt),
+        DdlStmt::CreateTempScratch {
+            name,
+            columns,
+            checks,
+        } => {
+            let mut defs: Vec<String> = columns.iter().map(format_column_ddl).collect();
+            defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
+            format!(
+                "CREATE TEMP TABLE {} ({}) ON COMMIT DROP",
+                quote_ident(name),
+                defs.join(", ")
+            )
+        }
+        DdlStmt::CreatePartition {
+            schema,
+            parent,
+            name,
+            for_values,
+            is_default,
+        } => {
+            let clause = if *is_default {
+                "DEFAULT".to_string()
+            } else {
+                format!("FOR VALUES {}", for_values.as_deref().unwrap_or_default())
+            };
+            format!(
+                "CREATE TABLE IF NOT EXISTS {} PARTITION OF {} {clause}",
+                qualify_table(schema.as_deref(), name),
+                qualify_table(schema.as_deref(), parent)
+            )
+        }
+        DdlStmt::DropTable {
+            schema,
+            table,
+            cascade,
+        } => {
+            let cas = if *cascade { " CASCADE" } else { "" };
+            format!(
+                "DROP TABLE IF EXISTS {}{cas}",
+                qualify_table(Some(schema), table)
+            )
+        }
+        DdlStmt::RenameTable {
+            schema,
+            old_name,
+            new_name,
+        } => alter_table(
+            schema,
+            old_name,
+            format_args!("RENAME TO {}", quote_ident(new_name)),
+        ),
+        _ => unreachable!("non-table variant routed to compile_schema_and_table_ddl"),
+    }
+}
+
+pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
+    match stmt {
+        DdlStmt::DropConstraint {
+            schema,
+            table,
+            name,
+        } => alter_table(
+            schema,
+            table,
+            format_args!("DROP CONSTRAINT IF EXISTS {}", quote_ident(name)),
+        ),
+        DdlStmt::ValidateConstraint {
+            schema,
+            table,
+            name,
+        } => alter_table(
+            schema,
+            table,
+            format_args!("VALIDATE CONSTRAINT {}", quote_ident(name)),
+        ),
+        DdlStmt::CreateIndex {
+            schema,
+            table,
+            name,
+            columns,
+            unique,
+            concurrently,
+            where_sql,
+        } => format_create_index_sql(
+            *unique,
+            *concurrently,
+            name,
+            &qualify_table(Some(schema), table),
+            columns,
+            where_sql.as_deref(),
+        ),
+        DdlStmt::DropIndex {
+            schema,
+            name,
+            concurrently,
+        } => {
+            let conc = if *concurrently { "CONCURRENTLY " } else { "" };
+            format!(
+                "DROP INDEX {conc}IF EXISTS {}",
+                qualify_table(Some(schema), name)
+            )
+        }
+        DdlStmt::AnalyzeTable { schema, table } => {
+            format!("ANALYZE {}", qualify_table(Some(schema), table))
+        }
+        DdlStmt::EnableRls {
+            schema,
+            table,
+            force,
+        } => {
+            let verb = if *force { "FORCE" } else { "ENABLE" };
+            alter_table(schema, table, format_args!("{verb} ROW LEVEL SECURITY"))
+        }
+        DdlStmt::CreatePolicy {
+            schema,
+            table,
+            name,
+            using_sql,
+            with_check_sql,
+        } => {
+            let wc = with_check_sql
+                .as_deref()
+                .map_or_else(String::new, |c| format!(" WITH CHECK ({c})"));
+            format!(
+                "CREATE POLICY {} ON {} USING ({using_sql}){wc}",
+                quote_ident(name),
+                qualify_table(Some(schema), table)
+            )
+        }
+        DdlStmt::GrantSchema {
+            schema,
+            role,
+            scope,
+        } => {
+            let (qschema, qrole) = (quote_ident(schema), quote_ident(role));
+            match scope {
+                GrantScope::SchemaUsage => format!("GRANT USAGE ON SCHEMA {qschema} TO {qrole}"),
+                GrantScope::AllTables => {
+                    format!("GRANT ALL ON ALL TABLES IN SCHEMA {qschema} TO {qrole}")
+                }
+                GrantScope::AllSequences => {
+                    format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {qschema} TO {qrole}")
+                }
+            }
+        }
+        DdlStmt::DeallocateAll => "DEALLOCATE ALL".to_string(),
+        _ => unreachable!("non-admin variant routed to compile_index_and_admin_ddl"),
+    }
+}

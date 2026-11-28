@@ -1,3 +1,5 @@
+#![allow(clippy::cognitive_complexity, clippy::too_many_lines)]
+
 use pgdorm_compiler::{
     compile_cti_insert, compile_delete, compile_insert, compile_insert_many,
     compile_insert_subtype, compile_merge, compile_update, BinOp, CtiInsertStep, CtiInsertStmt,

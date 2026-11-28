@@ -1,5 +1,12 @@
 //! Deterministic PostgreSQL SQL compiler, AST, and `ShapeHash` cache keys.
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::cognitive_complexity,
+        clippy::too_many_lines
+    )
+)]
 
 pub mod ast;
 pub mod compose;

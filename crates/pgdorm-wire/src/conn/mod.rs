@@ -13,7 +13,9 @@ use postgres_protocol::authentication::md5_hash;
 use postgres_protocol::authentication::sasl::{
     ChannelBinding, ScramSha256, SCRAM_SHA_256, SCRAM_SHA_256_PLUS,
 };
-use postgres_protocol::message::backend::{ErrorResponseBody, Message, RowDescriptionBody};
+use postgres_protocol::message::backend::{
+    AuthenticationSaslBody, ErrorResponseBody, Message, RowDescriptionBody,
+};
 use postgres_protocol::message::frontend;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -283,8 +285,8 @@ impl PgConn {
         }
     }
 
-    async fn startup(&mut self, config: &PgConfig) -> Result<(), WireError> {
-        let mut params: Vec<(&str, String)> = vec![
+    fn build_startup_params(&self, config: &PgConfig) -> Vec<(&'static str, String)> {
+        let mut params = vec![
             ("user", config.user.clone()),
             ("database", config.database.clone()),
             ("client_encoding", "UTF8".to_string()),
@@ -293,22 +295,111 @@ impl PgConn {
         if let Some(app_name) = &config.application_name {
             params.push(("application_name", app_name.clone()));
         }
-        // PgBouncer rejects auto-injected `-c search_path=...` startup options by default (08P01),
-        // so in transaction-pooling mode pgdorm relies on explicit schema qualification in SQL.
-        // User-supplied DSN `?options=...` (e.g. Neon `options=endpoint=...`) are still forwarded.
-        let merged_options: Option<String> =
-            match (self.pool_mode, &config.options, &config.search_path) {
-                (PoolMode::Direct, Some(opts), Some(sp)) => {
-                    Some(format!("{opts} {}", format_search_path_option(sp)))
-                }
-                (PoolMode::Direct, None, Some(sp)) => Some(format_search_path_option(sp)),
-                (_, Some(opts), _) => Some(opts.clone()),
-                (PoolMode::Direct, None, None) | (PoolMode::Transaction, None, _) => None,
-            };
+        // PgBouncer rejects `-c search_path=...` startup options (08P01); keep explicit DSN `?options=...`.
+        let merged_options = match (self.pool_mode, &config.options, &config.search_path) {
+            (PoolMode::Direct, Some(opts), Some(sp)) => {
+                Some(format!("{opts} {}", format_search_path_option(sp)))
+            }
+            (PoolMode::Direct, None, Some(sp)) => Some(format_search_path_option(sp)),
+            (_, Some(opts), _) => Some(opts.clone()),
+            (PoolMode::Direct, None, None) | (PoolMode::Transaction, None, _) => None,
+        };
         if let Some(opts) = merged_options {
             params.push(("options", opts));
         }
+        params
+    }
 
+    fn select_sasl_mechanism(
+        &self,
+        config: &PgConfig,
+        has_scram: bool,
+        has_scram_plus: bool,
+    ) -> Result<(&'static str, ChannelBinding, bool), WireError> {
+        match config.channel_binding {
+            ChannelBindingMode::Require => {
+                if !self.tls_active {
+                    return Err(WireError::Protocol(
+                        "channel_binding=require cannot be satisfied without TLS".into(),
+                    ));
+                }
+                if !has_scram_plus {
+                    return Err(WireError::Protocol(
+                        "channel_binding=require failed: server did not offer SCRAM-SHA-256-PLUS"
+                            .into(),
+                    ));
+                }
+                let digest = self.stream.tls_server_end_point_hash()?.ok_or_else(|| {
+                    WireError::Protocol(
+                        "channel_binding=require failed: missing TLS server certificate".into(),
+                    )
+                })?;
+                Ok((
+                    SCRAM_SHA_256_PLUS,
+                    ChannelBinding::tls_server_end_point(digest),
+                    true,
+                ))
+            }
+            ChannelBindingMode::Prefer => {
+                if self.tls_active && has_scram_plus {
+                    if let Some(digest) = self.stream.tls_server_end_point_hash()? {
+                        return Ok((
+                            SCRAM_SHA_256_PLUS,
+                            ChannelBinding::tls_server_end_point(digest),
+                            true,
+                        ));
+                    }
+                }
+                if !has_scram {
+                    return Err(WireError::Protocol(
+                        "server does not offer SCRAM-SHA-256".into(),
+                    ));
+                }
+                Ok((SCRAM_SHA_256, ChannelBinding::unrequested(), false))
+            }
+            ChannelBindingMode::Disable => {
+                if !has_scram {
+                    return Err(WireError::Protocol(
+                        "server does not offer SCRAM-SHA-256".into(),
+                    ));
+                }
+                // RFC 5802: `n,,` tells PostgreSQL the client intentionally disabled
+                // channel binding (sending `y,,` on a TLS server triggers 28000).
+                Ok((SCRAM_SHA_256, ChannelBinding::unsupported(), false))
+            }
+        }
+    }
+
+    async fn start_sasl_auth(
+        &mut self,
+        config: &PgConfig,
+        body: &AuthenticationSaslBody,
+    ) -> Result<ScramSha256, WireError> {
+        let mut mechs = body.mechanisms();
+        let mut has_scram = false;
+        let mut has_scram_plus = false;
+        while let Some(m) = mechs
+            .next()
+            .map_err(|e| WireError::Protocol(format!("SASL mech error: {e}")))?
+        {
+            if m == SCRAM_SHA_256_PLUS {
+                has_scram_plus = true;
+            } else if m == SCRAM_SHA_256 {
+                has_scram = true;
+            }
+        }
+        let (mech, cb, used_cb) = self.select_sasl_mechanism(config, has_scram, has_scram_plus)?;
+        let password = Self::resolve_password(config).await?;
+        let state = ScramSha256::new(password.as_bytes(), cb);
+        self.write_buf.clear();
+        frontend::sasl_initial_response(mech, state.message(), &mut self.write_buf)?;
+        self.flush_write().await?;
+        self.channel_binding_used = used_cb;
+        Ok(state)
+    }
+
+    async fn startup(&mut self, config: &PgConfig) -> Result<(), WireError> {
+        let params = self.build_startup_params(config);
         self.write_buf.clear();
         frontend::startup_message(
             params.iter().map(|(k, v)| (*k, v.as_str())),
@@ -321,7 +412,7 @@ impl PgConn {
 
         loop {
             match self.read_message().await? {
-                Message::AuthenticationOk => {}
+                Message::AuthenticationOk | Message::NoticeResponse(_) => {}
                 Message::AuthenticationCleartextPassword => {
                     let password = Self::resolve_password(config).await?;
                     self.write_buf.clear();
@@ -336,89 +427,7 @@ impl PgConn {
                     self.flush_write().await?;
                 }
                 Message::AuthenticationSasl(body) => {
-                    let mut mechs = body.mechanisms();
-                    let mut has_scram = false;
-                    let mut has_scram_plus = false;
-                    while let Some(m) = mechs
-                        .next()
-                        .map_err(|e| WireError::Protocol(format!("SASL mech error: {e}")))?
-                    {
-                        if m == SCRAM_SHA_256_PLUS {
-                            has_scram_plus = true;
-                        } else if m == SCRAM_SHA_256 {
-                            has_scram = true;
-                        }
-                    }
-
-                    let (mech, cb, used_cb) = match config.channel_binding {
-                        ChannelBindingMode::Require => {
-                            if !self.tls_active {
-                                return Err(WireError::Protocol(
-                                    "channel_binding=require cannot be satisfied without TLS"
-                                        .into(),
-                                ));
-                            }
-                            if !has_scram_plus {
-                                return Err(WireError::Protocol(
-                                    "channel_binding=require failed: server did not offer SCRAM-SHA-256-PLUS"
-                                        .into(),
-                                ));
-                            }
-                            let digest =
-                                self.stream.tls_server_end_point_hash()?.ok_or_else(|| {
-                                    WireError::Protocol(
-                                        "channel_binding=require failed: missing TLS server certificate"
-                                            .into(),
-                                    )
-                                })?;
-                            (
-                                SCRAM_SHA_256_PLUS,
-                                ChannelBinding::tls_server_end_point(digest),
-                                true,
-                            )
-                        }
-                        ChannelBindingMode::Prefer => {
-                            if self.tls_active && has_scram_plus {
-                                if let Some(digest) = self.stream.tls_server_end_point_hash()? {
-                                    (
-                                        SCRAM_SHA_256_PLUS,
-                                        ChannelBinding::tls_server_end_point(digest),
-                                        true,
-                                    )
-                                } else if has_scram {
-                                    (SCRAM_SHA_256, ChannelBinding::unrequested(), false)
-                                } else {
-                                    return Err(WireError::Protocol(
-                                        "server does not offer SCRAM-SHA-256".into(),
-                                    ));
-                                }
-                            } else if has_scram {
-                                (SCRAM_SHA_256, ChannelBinding::unrequested(), false)
-                            } else {
-                                return Err(WireError::Protocol(
-                                    "server does not offer SCRAM-SHA-256".into(),
-                                ));
-                            }
-                        }
-                        ChannelBindingMode::Disable => {
-                            if !has_scram {
-                                return Err(WireError::Protocol(
-                                    "server does not offer SCRAM-SHA-256".into(),
-                                ));
-                            }
-                            // RFC 5802: `n,,` tells PostgreSQL the client intentionally disabled
-                            // channel binding (sending `y,,` on a TLS server triggers 28000).
-                            (SCRAM_SHA_256, ChannelBinding::unsupported(), false)
-                        }
-                    };
-
-                    let password = Self::resolve_password(config).await?;
-                    let state = ScramSha256::new(password.as_bytes(), cb);
-                    self.write_buf.clear();
-                    frontend::sasl_initial_response(mech, state.message(), &mut self.write_buf)?;
-                    self.flush_write().await?;
-                    self.channel_binding_used = used_cb;
-                    scram = Some(state);
+                    scram = Some(self.start_sasl_auth(config, &body).await?);
                 }
                 Message::AuthenticationSaslContinue(body) => {
                     let state = scram
@@ -446,7 +455,6 @@ impl PgConn {
                 Message::BackendKeyData(body) => {
                     self.backend_key = Some((body.process_id(), body.secret_key()));
                 }
-                Message::NoticeResponse(_) => {}
                 Message::ReadyForQuery(rfq) => {
                     self.mark_ready(rfq.status());
                     break;
@@ -549,48 +557,39 @@ pub(crate) fn parse_row_description(
 }
 
 pub(crate) fn parse_pg_error(err: &ErrorResponseBody) -> WireError {
-    let mut sqlstate = String::from("XX000");
-    let mut message = String::from("unknown PostgreSQL error");
-    let mut detail = None;
-    let mut hint = None;
-    let mut schema = None;
-    let mut table = None;
-    let mut column = None;
-    let mut constraint = None;
-    let mut position = None;
-    let mut context = None;
+    let mut pg = PgError {
+        sqlstate: String::from("XX000"),
+        message: String::from("unknown PostgreSQL error"),
+        detail: None,
+        hint: None,
+        schema: None,
+        table: None,
+        column: None,
+        constraint: None,
+        position: None,
+        context: None,
+        stmt_index: None,
+        op_tag: None,
+        sql: None,
+    };
     let mut fields = err.fields();
     while let Ok(Some(field)) = fields.next() {
         let val = || String::from_utf8_lossy(field.value_bytes()).into_owned();
         match field.type_() {
-            b'C' => sqlstate = val(),
-            b'M' => message = val(),
-            b'D' => detail = Some(val()),
-            b'H' => hint = Some(val()),
-            b's' => schema = Some(val()),
-            b't' => table = Some(val()),
-            b'c' => column = Some(val()),
-            b'n' => constraint = Some(val()),
-            b'P' => position = val().parse::<u32>().ok(),
-            b'W' => context = Some(val()),
+            b'C' => pg.sqlstate = val(),
+            b'M' => pg.message = val(),
+            b'D' => pg.detail = Some(val()),
+            b'H' => pg.hint = Some(val()),
+            b's' => pg.schema = Some(val()),
+            b't' => pg.table = Some(val()),
+            b'c' => pg.column = Some(val()),
+            b'n' => pg.constraint = Some(val()),
+            b'P' => pg.position = val().parse::<u32>().ok(),
+            b'W' => pg.context = Some(val()),
             _ => {}
         }
     }
-    WireError::Postgres(Box::new(PgError {
-        sqlstate,
-        message,
-        detail,
-        hint,
-        schema,
-        table,
-        column,
-        constraint,
-        position,
-        context,
-        stmt_index: None,
-        op_tag: None,
-        sql: None,
-    }))
+    WireError::Postgres(Box::new(pg))
 }
 
 pub(crate) fn parse_command_tag_rows(tag: &str) -> u64 {

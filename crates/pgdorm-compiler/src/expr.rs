@@ -23,25 +23,7 @@ impl SqlWriter {
                 self.push_param_slot(name.clone(), pg_type.clone())
             }
             Expr::Binary { left, op, right } => {
-                let prec = op.precedence();
-                let left_prec = if op.is_non_associative() {
-                    prec + 1
-                } else {
-                    prec
-                };
-                self.with_parens(prec < parent_prec, |w| {
-                    w.write_expr(left, left_prec, qualify_tables);
-                    w.sql.push(' ');
-                    w.sql.push_str(op.as_sql());
-                    w.sql.push(' ');
-                    if matches!(op, BinOp::JsonPathExists) {
-                        w.sql.push_str("CAST(");
-                        w.write_expr(right, 0, qualify_tables);
-                        w.sql.push_str(" AS JSONPATH)");
-                    } else {
-                        w.write_expr(right, prec + 1, qualify_tables);
-                    }
-                });
+                self.write_binary_expr(left, *op, right, parent_prec, qualify_tables);
             }
             Expr::EqAny {
                 expr: e,
@@ -83,6 +65,47 @@ impl SqlWriter {
                 );
                 w.sql.push(')');
             }),
+            Expr::Case { whens, else_expr } => {
+                self.write_case_expr(whens, else_expr.as_deref(), qualify_tables);
+            }
+            Expr::Star => self.sql.push('*'),
+            Expr::Tuple(items) => self.with_parens(true, |w| {
+                w.write_sep(items, ", ", |w, item| w.write_expr(item, 0, qualify_tables));
+            }),
+            Expr::Excluded(col) => {
+                self.push_str("EXCLUDED.");
+                self.sql.push_str(&quote_ident(col));
+            }
+            Expr::Func {
+                name,
+                args,
+                distinct,
+                filter,
+                over,
+            } => self.write_func_expr(
+                name,
+                args,
+                *distinct,
+                filter.as_deref(),
+                over.as_ref(),
+                qualify_tables,
+            ),
+            Expr::Between { .. }
+            | Expr::IsBool { .. }
+            | Expr::Exists { .. }
+            | Expr::InSubquery { .. }
+            | Expr::ScalarSubquery(_)
+            | Expr::Collate { .. }
+            | Expr::AtTimeZone { .. }
+            | Expr::IsNull(_)
+            | Expr::IsNotNull(_)
+            | Expr::Not(_)
+            | Expr::Cast { .. } => self.write_predicate_expr(expr, parent_prec, qualify_tables),
+        }
+    }
+
+    fn write_predicate_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
+        match expr {
             Expr::Between {
                 expr,
                 low,
@@ -112,20 +135,6 @@ impl SqlWriter {
                     (false, true) => " IS NOT FALSE",
                 });
             }),
-            Expr::Case { whens, else_expr } => {
-                self.sql.push_str("CASE");
-                for (cond, res) in whens {
-                    self.sql.push_str(" WHEN ");
-                    self.write_expr(cond, 0, qualify_tables);
-                    self.sql.push_str(" THEN ");
-                    self.write_expr(res, 0, qualify_tables);
-                }
-                if let Some(el) = else_expr {
-                    self.sql.push_str(" ELSE ");
-                    self.write_expr(el, 0, qualify_tables);
-                }
-                self.sql.push_str(" END");
-            }
             Expr::Exists { subquery, negated } => {
                 self.sql
                     .push_str(if *negated { "NOT EXISTS (" } else { "EXISTS (" });
@@ -167,10 +176,6 @@ impl SqlWriter {
                 self.sql.push_str("NOT ");
                 self.with_parens(true, |w| w.write_expr(inner, 0, qualify_tables));
             }
-            Expr::Star => self.sql.push('*'),
-            Expr::Tuple(items) => self.with_parens(true, |w| {
-                w.write_sep(items, ", ", |w, item| w.write_expr(item, 0, qualify_tables));
-            }),
             Expr::Cast { expr, pg_type } => {
                 self.sql.push_str("CAST(");
                 self.write_expr(expr, 0, qualify_tables);
@@ -178,36 +183,85 @@ impl SqlWriter {
                 self.sql.push_str(&pg_type.sql_name());
                 self.sql.push(')');
             }
-            Expr::Excluded(col) => {
-                self.push_str("EXCLUDED.");
-                self.sql.push_str(&quote_ident(col));
+            _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),
+        }
+    }
+
+    fn write_binary_expr(
+        &mut self,
+        left: &Expr,
+        op: BinOp,
+        right: &Expr,
+        parent_prec: u8,
+        qualify_tables: bool,
+    ) {
+        let prec = op.precedence();
+        let left_prec = if op.is_non_associative() {
+            prec + 1
+        } else {
+            prec
+        };
+        self.with_parens(prec < parent_prec, |w| {
+            w.write_expr(left, left_prec, qualify_tables);
+            w.sql.push(' ');
+            w.sql.push_str(op.as_sql());
+            w.sql.push(' ');
+            if matches!(op, BinOp::JsonPathExists) {
+                w.sql.push_str("CAST(");
+                w.write_expr(right, 0, qualify_tables);
+                w.sql.push_str(" AS JSONPATH)");
+            } else {
+                w.write_expr(right, prec + 1, qualify_tables);
             }
-            Expr::Func {
-                name,
-                args,
-                distinct,
-                filter,
-                over,
-            } => {
-                if let Err(err) = validate_func_name(name) {
-                    panic!("invalid func name {name:?}: {err}");
-                }
-                self.sql.push_str(name);
-                self.with_parens(true, |w| {
-                    if *distinct {
-                        w.sql.push_str("DISTINCT ");
-                    }
-                    w.write_sep(args, ", ", |w, arg| w.write_expr(arg, 0, qualify_tables));
-                });
-                if let Some(pred) = filter {
-                    self.sql.push_str(" FILTER (WHERE ");
-                    self.write_expr(pred, 0, qualify_tables);
-                    self.sql.push(')');
-                }
-                if let Some(win) = over {
-                    self.write_window_spec(win, qualify_tables);
-                }
+        });
+    }
+
+    fn write_case_expr(
+        &mut self,
+        whens: &[(Expr, Expr)],
+        else_expr: Option<&Expr>,
+        qualify_tables: bool,
+    ) {
+        self.sql.push_str("CASE");
+        for (cond, res) in whens {
+            self.sql.push_str(" WHEN ");
+            self.write_expr(cond, 0, qualify_tables);
+            self.sql.push_str(" THEN ");
+            self.write_expr(res, 0, qualify_tables);
+        }
+        if let Some(el) = else_expr {
+            self.sql.push_str(" ELSE ");
+            self.write_expr(el, 0, qualify_tables);
+        }
+        self.sql.push_str(" END");
+    }
+
+    fn write_func_expr(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        distinct: bool,
+        filter: Option<&Expr>,
+        over: Option<&WindowSpec>,
+        qualify_tables: bool,
+    ) {
+        if let Err(err) = validate_func_name(name) {
+            panic!("invalid func name {name:?}: {err}");
+        }
+        self.sql.push_str(name);
+        self.with_parens(true, |w| {
+            if distinct {
+                w.sql.push_str("DISTINCT ");
             }
+            w.write_sep(args, ", ", |w, arg| w.write_expr(arg, 0, qualify_tables));
+        });
+        if let Some(pred) = filter {
+            self.sql.push_str(" FILTER (WHERE ");
+            self.write_expr(pred, 0, qualify_tables);
+            self.sql.push(')');
+        }
+        if let Some(win) = over {
+            self.write_window_spec(win, qualify_tables);
         }
     }
 

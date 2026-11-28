@@ -2,7 +2,9 @@
 
 use pgdorm_ir::{PgType, Value};
 
-use crate::ast::{DeleteStmt, MergeAction, MergeReturningItem, MergeSource, MergeStmt, UpdateStmt};
+use crate::ast::{
+    DeleteStmt, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, UpdateStmt,
+};
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::write_select;
 use crate::writer::{CompiledQuery, SqlWriter};
@@ -34,29 +36,20 @@ pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     w.finish()
 }
 
-pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
-    w.default_schema = stmt.target_schema.clone();
-    w.push_str("MERGE INTO ");
-    w.push_str(&qualify_table(
-        stmt.target_schema.as_deref(),
-        &stmt.target_table,
-    ));
-    w.push_str(" AS t\nUSING ");
-    let mut source_is_temp = false;
-    match &stmt.source {
+fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
+    match source {
         MergeSource::Table {
             schema,
             table,
             is_temp,
         } => {
-            source_is_temp = *is_temp;
             let src_schema = if *is_temp {
                 Some("pg_temp")
             } else {
                 schema.as_deref()
             };
             w.push_str(&qualify_table(src_schema, table));
+            *is_temp
         }
         MergeSource::Unnest {
             columns,
@@ -79,13 +72,78 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
             w.push_str(") WITH ORDINALITY AS u(");
             w.write_idents(columns);
             w.push_str(", ord)\n  ORDER BY u.ord\n)");
+            false
         }
         MergeSource::Select(sub) => {
             w.push_str("(\n");
-            write_select(&mut w, sub);
+            write_select(w, sub);
             w.push_str("\n)");
+            false
         }
     }
+}
+
+fn write_merge_clause(w: &mut SqlWriter, clause: &MergeClause) {
+    w.push_str(if clause.matched {
+        "\nWHEN MATCHED THEN\n"
+    } else {
+        "\nWHEN NOT MATCHED THEN\n"
+    });
+    match &clause.action {
+        MergeAction::Update { sets } => {
+            w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, sc)| {
+                w.push_str(&quote_ident(tc));
+                w.push_str(" = s.");
+                w.push_str(&quote_ident(sc));
+            });
+        }
+        MergeAction::Insert { columns } => {
+            w.push_str("  INSERT (");
+            w.write_sep(columns, ", ", |w, (tc, _)| w.push_str(&quote_ident(tc)));
+            w.push_str(")\n  VALUES (");
+            w.write_sep(columns, ", ", |w, (_, sc)| {
+                w.push_str("s.");
+                w.push_str(&quote_ident(sc));
+            });
+            w.push_str(")");
+        }
+        MergeAction::Delete => w.push_str("  DELETE"),
+        MergeAction::DoNothing => w.push_str("  DO NOTHING"),
+    }
+}
+
+fn write_merge_returning(w: &mut SqlWriter, returning: &[MergeReturningItem]) {
+    if returning.is_empty() {
+        return;
+    }
+    w.push_str("\nRETURNING ");
+    w.write_sep(returning, ", ", |w, item| match item {
+        MergeReturningItem::MergeAction => w.push_str("merge_action()"),
+        MergeReturningItem::TargetCol(c) => {
+            w.push_str("t.");
+            w.push_str(&quote_ident(c));
+        }
+        MergeReturningItem::Old(c) => {
+            w.push_str("OLD.");
+            w.push_str(&quote_ident(c));
+        }
+        MergeReturningItem::New(c) => {
+            w.push_str("NEW.");
+            w.push_str(&quote_ident(c));
+        }
+    });
+}
+
+pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    w.default_schema = stmt.target_schema.clone();
+    w.push_str("MERGE INTO ");
+    w.push_str(&qualify_table(
+        stmt.target_schema.as_deref(),
+        &stmt.target_table,
+    ));
+    w.push_str(" AS t\nUSING ");
+    let source_is_temp = write_merge_source(&mut w, &stmt.source);
     w.push_str(" AS s\nON ");
     w.write_sep(&stmt.on, " AND ", |w, (tcol, scol)| {
         w.push_str("t.");
@@ -98,55 +156,10 @@ pub fn compile_merge(stmt: &MergeStmt) -> CompiledQuery {
         w.write_expr(tf, 0, true);
         w.push_str(")");
     }
-
     for clause in &stmt.clauses {
-        w.push_str(if clause.matched {
-            "\nWHEN MATCHED THEN\n"
-        } else {
-            "\nWHEN NOT MATCHED THEN\n"
-        });
-        match &clause.action {
-            MergeAction::Update { sets } => {
-                w.write_assignments_with("  UPDATE SET", "    ", sets, |w, (tc, sc)| {
-                    w.push_str(&quote_ident(tc));
-                    w.push_str(" = s.");
-                    w.push_str(&quote_ident(sc));
-                });
-            }
-            MergeAction::Insert { columns } => {
-                w.push_str("  INSERT (");
-                w.write_sep(columns, ", ", |w, (tc, _)| w.push_str(&quote_ident(tc)));
-                w.push_str(")\n  VALUES (");
-                w.write_sep(columns, ", ", |w, (_, sc)| {
-                    w.push_str("s.");
-                    w.push_str(&quote_ident(sc));
-                });
-                w.push_str(")");
-            }
-            MergeAction::Delete => w.push_str("  DELETE"),
-            MergeAction::DoNothing => w.push_str("  DO NOTHING"),
-        }
+        write_merge_clause(&mut w, clause);
     }
-
-    if !stmt.returning.is_empty() {
-        w.push_str("\nRETURNING ");
-        w.write_sep(&stmt.returning, ", ", |w, item| match item {
-            MergeReturningItem::MergeAction => w.push_str("merge_action()"),
-            MergeReturningItem::TargetCol(c) => {
-                w.push_str("t.");
-                w.push_str(&quote_ident(c));
-            }
-            MergeReturningItem::Old(c) => {
-                w.push_str("OLD.");
-                w.push_str(&quote_ident(c));
-            }
-            MergeReturningItem::New(c) => {
-                w.push_str("NEW.");
-                w.push_str(&quote_ident(c));
-            }
-        });
-    }
-
+    write_merge_returning(&mut w, &stmt.returning);
     if source_is_temp {
         w.mark_uncacheable();
     }

@@ -1,5 +1,12 @@
 //! PyO3 native extension module (`pgdorm._pgdorm`).
-#![cfg_attr(test, allow(clippy::unwrap_used))]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::unwrap_used,
+        clippy::cognitive_complexity,
+        clippy::too_many_lines
+    )
+)]
 
 mod arrow;
 mod convert;

@@ -165,138 +165,103 @@ pub fn encode_value(value: &Value, buf: &mut BytesMut) -> Result<IsNull, WireErr
     }
 }
 
+fn read_fixed<const N: usize>(bytes: &[u8], label: &str) -> Result<[u8; N], WireError> {
+    bytes
+        .try_into()
+        .map_err(|_| WireError::Codec(format!("invalid {label} length")))
+}
+
+fn decode_utf8(bytes: &[u8], label: &str) -> Result<String, WireError> {
+    std::str::from_utf8(bytes)
+        .map(str::to_owned)
+        .map_err(|e| WireError::Codec(format!("invalid UTF-8 {label}: {e}")))
+}
+
+fn decode_interval(bytes: &[u8]) -> Result<Value, WireError> {
+    let [m0, m1, m2, m3, m4, m5, m6, m7, d0, d1, d2, d3, mo0, mo1, mo2, mo3] =
+        read_fixed::<16>(bytes, "interval")?;
+    Ok(Value::Interval {
+        micros: i64::from_be_bytes([m0, m1, m2, m3, m4, m5, m6, m7]),
+        days: i32::from_be_bytes([d0, d1, d2, d3]),
+        months: i32::from_be_bytes([mo0, mo1, mo2, mo3]),
+    })
+}
+
+fn decode_jsonb(bytes: &[u8]) -> Result<Value, WireError> {
+    if bytes.is_empty() || bytes[0] != 1 {
+        return Err(WireError::Codec("unsupported JSONB binary version".into()));
+    }
+    Ok(Value::Jsonb(decode_utf8(&bytes[1..], "jsonb")?))
+}
+
+fn decode_inet(bytes: &[u8]) -> Result<Value, WireError> {
+    if bytes.len() < 4 {
+        return Err(WireError::Codec("inet header truncated".into()));
+    }
+    let family = bytes[0];
+    let bits = bytes[1];
+    let addr_len = bytes[3] as usize;
+    if bytes.len() != 4 + addr_len || (addr_len != 4 && addr_len != 16) {
+        return Err(WireError::Codec("invalid inet address length".into()));
+    }
+    Ok(Value::Inet {
+        family,
+        bits,
+        addr: bytes[4..].to_vec(),
+    })
+}
+
+fn decode_pg_char(bytes: &[u8]) -> Result<Value, WireError> {
+    let [b] = read_fixed::<1>(bytes, "pg_catalog char")?;
+    if b == 0 {
+        Ok(Value::Text(String::new()))
+    } else {
+        Ok(Value::Text(String::from(b as char)))
+    }
+}
+
 /// Decode a PostgreSQL binary wire slice using the column's OID.
 pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
     match pg_oid {
-        oid::BOOL => {
-            if bytes.len() != 1 {
-                return Err(WireError::Codec("invalid bool length".into()));
-            }
-            Ok(Value::Bool(bytes[0] != 0))
-        }
+        oid::BOOL => Ok(Value::Bool(read_fixed::<1>(bytes, "bool")?[0] != 0)),
         2278 /* VOID */ => Ok(Value::Null),
-        oid::INT2 => {
-            let arr: [u8; 2] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid int2 length".into()))?;
-            Ok(Value::Int2(i16::from_be_bytes(arr)))
-        }
-        oid::INT4 => {
-            let arr: [u8; 4] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid int4 length".into()))?;
-            Ok(Value::Int4(i32::from_be_bytes(arr)))
-        }
-        26 /* OID */ | oid::XID | oid::CID => {
-            let arr: [u8; 4] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid oid/xid length".into()))?;
-            Ok(Value::Int8(i64::from(u32::from_be_bytes(arr))))
-        }
-        18 /* "char" (internal 1-byte pg_catalog enum tag) */ => {
-            if bytes.len() != 1 {
-                return Err(WireError::Codec("invalid pg_catalog char length".into()));
-            }
-            if bytes[0] == 0 {
-                Ok(Value::Text(String::new()))
-            } else {
-                Ok(Value::Text(String::from(bytes[0] as char)))
-            }
-        }
-        oid::INT8 => {
-            let arr: [u8; 8] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid int8 length".into()))?;
-            Ok(Value::Int8(i64::from_be_bytes(arr)))
-        }
-        oid::FLOAT4 => {
-            let arr: [u8; 4] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid float4 length".into()))?;
-            Ok(Value::Float4(f32::from_be_bytes(arr)))
-        }
-        oid::FLOAT8 => {
-            let arr: [u8; 8] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid float8 length".into()))?;
-            Ok(Value::Float8(f64::from_be_bytes(arr)))
-        }
+        oid::INT2 => Ok(Value::Int2(i16::from_be_bytes(read_fixed(bytes, "int2")?))),
+        oid::INT4 => Ok(Value::Int4(i32::from_be_bytes(read_fixed(bytes, "int4")?))),
+        26 /* OID */ | oid::XID | oid::CID => Ok(Value::Int8(i64::from(u32::from_be_bytes(
+            read_fixed(bytes, "oid/xid")?,
+        )))),
+        18 /* "char" (internal 1-byte pg_catalog enum tag) */ => decode_pg_char(bytes),
+        oid::INT8 => Ok(Value::Int8(i64::from_be_bytes(read_fixed(bytes, "int8")?))),
+        oid::FLOAT4 => Ok(Value::Float4(f32::from_be_bytes(read_fixed(
+            bytes, "float4",
+        )?))),
+        oid::FLOAT8 => Ok(Value::Float8(f64::from_be_bytes(read_fixed(
+            bytes, "float8",
+        )?))),
         oid::TEXT | 19 /* NAME */ | 1042 /* BPCHAR */ | 1043 /* VARCHAR */ => {
-            let s = std::str::from_utf8(bytes)
-                .map_err(|e| WireError::Codec(format!("invalid UTF-8 text: {e}")))?;
-            Ok(Value::Text(s.to_owned()))
+            Ok(Value::Text(decode_utf8(bytes, "text")?))
         }
-        oid::JSON => {
-            let s = std::str::from_utf8(bytes)
-                .map_err(|e| WireError::Codec(format!("invalid UTF-8 json: {e}")))?;
-            Ok(Value::Json(s.to_owned()))
-        }
+        oid::JSON => Ok(Value::Json(decode_utf8(bytes, "json")?)),
         oid::BYTEA => Ok(Value::Bytea(bytes.to_vec())),
-        oid::UUID => {
-            let arr: [u8; 16] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid uuid length".into()))?;
-            Ok(Value::Uuid(Uuid::from_bytes(arr)))
-        }
-        oid::DATE => {
-            let arr: [u8; 4] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid date length".into()))?;
-            Ok(Value::DateDays(i32::from_be_bytes(arr)))
-        }
-        oid::TIME => {
-            let arr: [u8; 8] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid time length".into()))?;
-            Ok(Value::TimeMicros(i64::from_be_bytes(arr)))
-        }
-        oid::TIMESTAMP => {
-            let arr: [u8; 8] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid timestamp length".into()))?;
-            Ok(Value::TimestampMicros(i64::from_be_bytes(arr)))
-        }
-        oid::TIMESTAMPTZ => {
-            let arr: [u8; 8] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid timestamptz length".into()))?;
-            Ok(Value::TimestamptzMicros(i64::from_be_bytes(arr)))
-        }
-        oid::INTERVAL => {
-            let [m0, m1, m2, m3, m4, m5, m6, m7, d0, d1, d2, d3, mo0, mo1, mo2, mo3] = bytes
-                .try_into()
-                .map_err(|_| WireError::Codec("invalid interval length".into()))?;
-            Ok(Value::Interval {
-                micros: i64::from_be_bytes([m0, m1, m2, m3, m4, m5, m6, m7]),
-                days: i32::from_be_bytes([d0, d1, d2, d3]),
-                months: i32::from_be_bytes([mo0, mo1, mo2, mo3]),
-            })
-        }
+        oid::UUID => Ok(Value::Uuid(Uuid::from_bytes(read_fixed(bytes, "uuid")?))),
+        oid::DATE => Ok(Value::DateDays(i32::from_be_bytes(read_fixed(
+            bytes, "date",
+        )?))),
+        oid::TIME => Ok(Value::TimeMicros(i64::from_be_bytes(read_fixed(
+            bytes, "time",
+        )?))),
+        oid::TIMESTAMP => Ok(Value::TimestampMicros(i64::from_be_bytes(read_fixed(
+            bytes,
+            "timestamp",
+        )?))),
+        oid::TIMESTAMPTZ => Ok(Value::TimestamptzMicros(i64::from_be_bytes(read_fixed(
+            bytes,
+            "timestamptz",
+        )?))),
+        oid::INTERVAL => decode_interval(bytes),
         oid::NUMERIC => decode_numeric(bytes).map(Value::Numeric),
-        oid::JSONB => {
-            if bytes.is_empty() || bytes[0] != 1 {
-                return Err(WireError::Codec("unsupported JSONB binary version".into()));
-            }
-            let s = std::str::from_utf8(&bytes[1..])
-                .map_err(|e| WireError::Codec(format!("invalid UTF-8 jsonb: {e}")))?;
-            Ok(Value::Jsonb(s.to_owned()))
-        }
-        oid::INET | oid::CIDR => {
-            if bytes.len() < 4 {
-                return Err(WireError::Codec("inet header truncated".into()));
-            }
-            let family = bytes[0];
-            let bits = bytes[1];
-            let addr_len = bytes[3] as usize;
-            if bytes.len() != 4 + addr_len || (addr_len != 4 && addr_len != 16) {
-                return Err(WireError::Codec("invalid inet address length".into()));
-            }
-            Ok(Value::Inet {
-                family,
-                bits,
-                addr: bytes[4..].to_vec(),
-            })
-        }
+        oid::JSONB => decode_jsonb(bytes),
+        oid::INET | oid::CIDR => decode_inet(bytes),
         oid::INT4RANGE => decode_range(bytes, RangeSubType::Int4),
         oid::INT8RANGE => decode_range(bytes, RangeSubType::Int8),
         oid::TSTZRANGE => decode_range(bytes, RangeSubType::Timestamptz),
@@ -328,13 +293,13 @@ pub fn decode_value(bytes: &[u8], pg_oid: u32) -> Result<Value, WireError> {
         | oid::RECORD_ARRAY => decode_array(bytes),
         other => {
             // PG enums, citext, text domains, and xml send UTF-8 text even in binary format.
-            if let Ok(s) = std::str::from_utf8(bytes) {
-                Ok(Value::Text(s.to_owned()))
-            } else {
-                Err(WireError::Codec(format!(
-                    "unsupported PostgreSQL OID {other} in binary decoder"
-                )))
-            }
+            std::str::from_utf8(bytes)
+                .map(|s| Value::Text(s.to_owned()))
+                .map_err(|_| {
+                    WireError::Codec(format!(
+                        "unsupported PostgreSQL OID {other} in binary decoder"
+                    ))
+                })
         }
     }
 }
