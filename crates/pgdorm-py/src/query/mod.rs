@@ -6,10 +6,9 @@ pub use compose::PyTraceRecorder;
 
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
-    compile_raw, compile_select, compile_update, format_chunked_jsonb_object, CompiledQuery,
-    DdlStmt, DeleteStmt, GroupByItem, InsertManyStmt, InsertStmt, JoinClause, JoinCondition,
-    JoinKind, LockMode, QueryAst, RowLock, RowLockWait, SelectColumn, SelectItem, SelectStmt,
-    UpdateStmt,
+    compile_raw, compile_select, compile_update, CompiledQuery, DdlStmt, DeleteStmt, GroupByItem,
+    InsertManyStmt, InsertStmt, JoinClause, JoinCondition, JoinKind, LockMode, QueryAst, RowLock,
+    RowLockWait, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
@@ -563,11 +562,6 @@ impl PyCompiledQuery {
             returning,
             tag,
         )
-    }
-
-    #[staticmethod]
-    fn format_chunked_jsonb_object(table_alias: String, fields: Vec<(String, String)>) -> String {
-        format_chunked_jsonb_object(&table_alias, &fields)
     }
 
     fn with_result_formats(&self, formats: Vec<i16>) -> Self {
