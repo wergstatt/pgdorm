@@ -234,11 +234,8 @@ class Table(metaclass=TableMeta):
 
         if sti_root is not None:
             for col_name in sti_root.__pg_column_order__:
-                root_col = sti_root.__pg_columns__[col_name]
-                if col_name in sti_root.__dict__ and not any(
-                    col_name in v.__dict__ for v in sti_root.__pg_variants__.values()
-                ):
-                    columns[col_name] = root_col
+                if col_name in sti_root.__dict__:
+                    columns[col_name] = sti_root.__pg_columns__[col_name]
                     order.append(col_name)
         elif not is_type_table:
             cls._apply_abstract_mixins(columns, order, own_anns)
@@ -268,17 +265,14 @@ class Table(metaclass=TableMeta):
                     discriminator_col=field_name,
                     discriminator_spec=spec.discriminator,
                 )
-            descriptor: Col[Any] = Col(
+            descriptor: Col[Any] = Col.from_resolved(
                 name=field_name,
-                pg_type=pg_ty,
-                nullable=resolved.nullable,
+                resolved=resolved,
                 owner=cls,
                 spec=spec,
+                pg_type=pg_ty,
                 py_type=py_ty,
                 enum_type=enum_ty,
-                max_length=resolved.max_length,
-                numeric_precision=resolved.numeric_precision,
-                numeric_scale=resolved.numeric_scale,
             )
             setattr(cls, field_name, descriptor)
             columns[field_name] = descriptor
@@ -289,22 +283,39 @@ class Table(metaclass=TableMeta):
                 own_variant_cols.append(field_name)
                 if not resolved.nullable:
                     own_variant_required_cols.append(field_name)
-                if field_name not in sti_root.__pg_columns__:
-                    root_desc: Col[Any] = Col(
+                existing = sti_root.__pg_columns__.get(field_name)
+                if existing is None:
+                    root_desc: Col[Any] = Col.from_resolved(
                         name=field_name,
-                        pg_type=pg_ty,
-                        nullable=True,
+                        resolved=resolved,
                         owner=sti_root,
                         spec=_FieldSpec(default=None),
+                        pg_type=pg_ty,
+                        nullable=True,
                         py_type=py_ty,
                         enum_type=enum_ty,
-                        max_length=resolved.max_length,
-                        numeric_precision=resolved.numeric_precision,
-                        numeric_scale=resolved.numeric_scale,
                     )
                     sti_root.__pg_columns__[field_name] = root_desc
                     sti_root.__pg_column_order__ = (*sti_root.__pg_column_order__, field_name)
                     sti_root.__pg_own_columns__ = sti_root.__pg_column_order__
+                elif (
+                    existing.pg_type,
+                    existing.max_length,
+                    existing.numeric_precision,
+                    existing.numeric_scale,
+                    existing.enum_type,
+                ) != (
+                    pg_ty,
+                    resolved.max_length,
+                    resolved.numeric_precision,
+                    resolved.numeric_scale,
+                    enum_ty,
+                ):
+                    raise SchemaLintError(
+                        f"STI variant {cls.__name__!r} redeclares column {field_name!r} with "
+                        f"conflicting type {pg_ty!r} (existing on {sti_root.__name__!r}: "
+                        f"{existing.pg_type!r})"
+                    )
 
         if is_type_table:
             # Place TypeTable's own PK first, then inherited `code` + any mixin columns.
@@ -348,17 +359,11 @@ class Table(metaclass=TableMeta):
                         continue
                     m_ann, m_spec = base.__pg_mixin_specs__[m_name]
                     resolved = resolve_pg_type(m_ann, col_origin=Col)
-                    desc: Col[Any] = Col(
+                    desc: Col[Any] = Col.from_resolved(
                         name=m_name,
-                        pg_type=resolved.pg_type,
-                        nullable=resolved.nullable,
+                        resolved=resolved,
                         owner=cls,
                         spec=m_spec,
-                        py_type=resolved.py_type,
-                        enum_type=resolved.enum_type,
-                        max_length=resolved.max_length,
-                        numeric_precision=resolved.numeric_precision,
-                        numeric_scale=resolved.numeric_scale,
                     )
                     setattr(cls, m_name, desc)
                     columns[m_name] = desc
@@ -410,6 +415,10 @@ class Table(metaclass=TableMeta):
 
     def __init__(self, **kwargs: Any) -> None:
         cls = type(self)
+        unknown = [k for k in kwargs if k not in self.__pg_columns__]
+        if unknown:
+            bad = ", ".join(repr(k) for k in sorted(unknown))
+            raise TypeError(f"{cls.__name__}() got unexpected keyword argument(s): {bad}")
         fv = fixed_variant(cls.__pg_inheritance__)
         if fv is not None and fv[0] not in kwargs:
             kwargs[fv[0]] = fv[1]

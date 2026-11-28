@@ -11,6 +11,7 @@ from pgdorm.schema._types import (
     ForeignKeySpec,
     GeneratedSpec,
     ReferentialAction,
+    ResolvedColType,
     SchemaLintError,
     TableRef,
     _FieldSpec,
@@ -79,6 +80,54 @@ class Col[T]:
         self.generated = spec.generated
         self.discriminator = spec.discriminator
 
+    @classmethod
+    def from_resolved(
+        cls,
+        *,
+        name: str,
+        resolved: ResolvedColType,
+        owner: TableRef,
+        spec: _FieldSpec,
+        pg_type: str | None = None,
+        nullable: bool | None = None,
+        py_type: Any = _UNSET,
+        enum_type: type[Enum] | Any | None = _UNSET,
+    ) -> Col[Any]:
+        return cls(
+            name=name,
+            pg_type=resolved.pg_type if pg_type is None else pg_type,
+            nullable=resolved.nullable if nullable is None else nullable,
+            owner=owner,
+            spec=spec,
+            py_type=resolved.py_type if py_type is _UNSET else py_type,
+            enum_type=resolved.enum_type if enum_type is _UNSET else enum_type,
+            max_length=resolved.max_length,
+            numeric_precision=resolved.numeric_precision,
+            numeric_scale=resolved.numeric_scale,
+        )
+
+    def _clone(
+        self,
+        *,
+        owner: TableRef,
+        spec: _FieldSpec,
+        nullable: bool | None = None,
+        alias: str | None = None,
+    ) -> Col[T]:
+        return Col(
+            name=self.name,
+            pg_type=self.pg_type,
+            nullable=self.nullable if nullable is None else nullable,
+            owner=owner,
+            spec=spec,
+            py_type=self.py_type,
+            enum_type=self.enum_type,
+            max_length=self.max_length,
+            numeric_precision=self.numeric_precision,
+            numeric_scale=self.numeric_scale,
+            alias=alias,
+        )
+
     @property
     def qualifier(self) -> str:
         return self.alias or self.owner.__pg_table__
@@ -96,19 +145,7 @@ class Col[T]:
             generated=self.generated,
             discriminator=self.discriminator,
         )
-        return Col(
-            name=self.name,
-            pg_type=self.pg_type,
-            nullable=self.nullable,
-            owner=self.owner,
-            spec=spec,
-            py_type=self.py_type,
-            enum_type=self.enum_type,
-            max_length=self.max_length,
-            numeric_precision=self.numeric_precision,
-            numeric_scale=self.numeric_scale,
-            alias=alias,
-        )
+        return self._clone(owner=self.owner, spec=spec, alias=alias)
 
     @overload
     def __get__(self, instance: None, owner: type[Any]) -> Col[T]: ...

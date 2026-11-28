@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -41,8 +41,24 @@ class TableRef(Protocol):
     __pg_schema__: str | None
 
 
-class SchemaLintError(ValueError):
+class PgdormError(Exception):
+    """Base exception for all Python-side pgdorm errors."""
+
+
+class SchemaLintError(PgdormError, ValueError):
     """Raised when a Table or TypeTable definition violates pgdorm schema hygiene rules."""
+
+
+class QueryBuildError(PgdormError, ValueError):
+    """Raised when a query violates pgdorm static safety or join linting rules."""
+
+
+class NoResultError(PgdormError, LookupError):
+    """Raised by `.one()` when a query returns zero rows."""
+
+
+class MultipleResultsError(PgdormError, LookupError):
+    """Raised by `.one()` or `.one_or_none()` when a query returns more than one row."""
 
 
 def is_plain_int(value: object) -> bool:
@@ -65,15 +81,10 @@ class _PgTypeHint:
     explicit_int_width: bool = False
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        return ResolvedColType(
+        return replace(
+            inner,
             pg_type=self.pg_type,
-            nullable=inner.nullable,
-            py_type=inner.py_type,
-            enum_type=inner.enum_type,
             explicit_int_width=self.explicit_int_width or inner.explicit_int_width,
-            max_length=inner.max_length,
-            numeric_precision=inner.numeric_precision,
-            numeric_scale=inner.numeric_scale,
         )
 
 
@@ -89,16 +100,7 @@ class MaxLen:
     length: int
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
-        return ResolvedColType(
-            pg_type=f"varchar({self.length})",
-            nullable=inner.nullable,
-            py_type=inner.py_type,
-            enum_type=inner.enum_type,
-            explicit_int_width=inner.explicit_int_width,
-            max_length=self.length,
-            numeric_precision=inner.numeric_precision,
-            numeric_scale=inner.numeric_scale,
-        )
+        return replace(inner, pg_type=f"varchar({self.length})", max_length=self.length)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -112,13 +114,9 @@ class Numeric:
             if self.scale is not None
             else f"numeric({self.precision})"
         )
-        return ResolvedColType(
+        return replace(
+            inner,
             pg_type=pg_ty,
-            nullable=inner.nullable,
-            py_type=inner.py_type,
-            enum_type=inner.enum_type,
-            explicit_int_width=inner.explicit_int_width,
-            max_length=inner.max_length,
             numeric_precision=self.precision,
             numeric_scale=self.scale,
         )

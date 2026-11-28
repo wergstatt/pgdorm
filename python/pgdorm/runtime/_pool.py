@@ -1,3 +1,5 @@
+import asyncio
+import random
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any, Literal, Self, overload
@@ -45,7 +47,7 @@ from pgdorm.runtime._split import (
 )
 from pgdorm.runtime._telemetry import PoolStats, TelemetryHook
 from pgdorm.runtime._trace import ExplainPlan, Trace, wire_flush_from_raw
-from pgdorm.schema import Col, Table
+from pgdorm.schema import Col, MultipleResultsError, NoResultError, Table
 
 IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 
@@ -100,14 +102,19 @@ class _ReadExecutor:
 
     async def one(self, stmt: Any) -> Any:
         rows = await self.all(stmt)
-        if len(rows) != 1:
-            raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
+        if not rows:
+            raise NoResultError("Expected exactly 1 row, got 0")
+        if len(rows) > 1:
+            raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
         return rows[0]
 
     async def one_or_none[T: Table](self, stmt: Select[T]) -> T | None:
-        rows: list[T] = await self.all(stmt)
+        return await self._one_or_none_impl(stmt)
+
+    async def _one_or_none_impl(self, stmt: Any) -> Any:
+        rows: list[Any] = await self.all(stmt)
         if len(rows) > 1:
-            raise LookupError(f"Expected at most 1 row, got {len(rows)}")
+            raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
 
     async def json(self, stmt: Select[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
@@ -183,16 +190,10 @@ class _WriteExecutor(_ReadExecutor):
     ) -> RetT: ...
 
     async def one(self, stmt: Any) -> Any:
-        rows = await self.all(stmt)
-        if len(rows) != 1:
-            raise LookupError(f"Expected exactly 1 row, got {len(rows)}")
-        return rows[0]
+        return await super().one(stmt)
 
     async def one_or_none[T: Table](self, stmt: Select[T] | Insert[T, T]) -> T | None:
-        rows: list[T] = await self.all(stmt)
-        if len(rows) > 1:
-            raise LookupError(f"Expected at most 1 row, got {len(rows)}")
-        return rows[0] if rows else None
+        return await self._one_or_none_impl(stmt)
 
     async def json(self, stmt: Statement[Any] | SetOp | WithQuery | LateralJsonb) -> bytes:
         compiled = self._compile(stmt)
@@ -376,7 +377,7 @@ class ReadPool(_ReadExecutor):
                 commit=True,
                 hydrate_classes=[hydrate_cls],
             )
-        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
+        except BaseException:
             await rust_tx.rollback()
             raise
         rows, _ = results[0]
@@ -466,7 +467,7 @@ class ReadPool(_ReadExecutor):
         tx = ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
         try:
             yield tx
-        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
+        except BaseException:
             await rust_tx.rollback()
             raise
         else:
@@ -501,7 +502,7 @@ class ReadPool(_ReadExecutor):
                 dedup=dedup,
             )
             return SplitResult(parents=tuple(parents), children=grouped)
-        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
+        except BaseException:
             await rust_tx.rollback()
             raise
 
@@ -625,7 +626,7 @@ class Pool(_WriteExecutor, ReadPool):
         )
         try:
             yield tx
-        except BaseException:  # pragma: no cover - defensive rollback on unexpected error
+        except BaseException:
             await rust_tx.rollback()
             raise
         else:
@@ -687,6 +688,8 @@ class Pool(_WriteExecutor, ReadPool):
         fn: Callable[[ReadTransaction], Awaitable[R]],
         *,
         max_attempts: int = 3,
+        base_delay: float = 0.05,
+        max_delay: float = 1.0,
         isolation: IsolationLevel | None = None,
         read_only: Literal[True],
         deferrable: bool = False,
@@ -700,6 +703,8 @@ class Pool(_WriteExecutor, ReadPool):
         fn: Callable[[Transaction], Awaitable[R]],
         *,
         max_attempts: int = 3,
+        base_delay: float = 0.05,
+        max_delay: float = 1.0,
         isolation: IsolationLevel | None = None,
         read_only: Literal[False] = False,
         deferrable: bool = False,
@@ -712,6 +717,8 @@ class Pool(_WriteExecutor, ReadPool):
         fn: Callable[[Any], Awaitable[R]],
         *,
         max_attempts: int = 3,
+        base_delay: float = 0.05,
+        max_delay: float = 1.0,
         isolation: IsolationLevel | None = None,
         read_only: bool = False,
         deferrable: bool = False,
@@ -720,6 +727,8 @@ class Pool(_WriteExecutor, ReadPool):
     ) -> R:
         if max_attempts < 1:
             raise ValueError("max_attempts must be >= 1")
+        if base_delay < 0 or max_delay < 0:
+            raise ValueError("base_delay and max_delay must be >= 0")
         for attempt in range(1, max_attempts + 1):
             try:
                 async with self._transaction_cm(
@@ -731,8 +740,11 @@ class Pool(_WriteExecutor, ReadPool):
                 ) as tx:
                     return await fn(tx)
             except RetryablePgError:
-                if attempt == max_attempts:  # pragma: no cover - defensive retry exhaustion
+                if attempt == max_attempts:
                     raise
+                if base_delay > 0 and max_delay > 0:
+                    cap = min(max_delay, base_delay * (2 ** (attempt - 1)))
+                    await asyncio.sleep(random.uniform(0.0, cap))
         raise AssertionError(
             "unreachable"
         )  # pragma: no cover - max_attempts >= 1 always exits loop

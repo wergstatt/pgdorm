@@ -65,8 +65,16 @@ def count(col: Col[Any] | Expr | None = None, *, distinct: bool = False) -> Expr
     return make_func_expr("COUNT", [col], pg_type="int8", distinct=distinct)
 
 
+_SUM_RESULT_TYPES: dict[str, str] = {
+    "int2": "int8",
+    "int4": "int8",
+    "int8": "numeric",
+}
+
+
 def sum(col: Col[Any] | Expr, *, distinct: bool = False) -> Expr:
-    pg_ty = col.pg_type if isinstance(col, Col) else None
+    in_ty = col.pg_type if isinstance(col, Col) else col._pg_type
+    pg_ty = _SUM_RESULT_TYPES.get(in_ty, in_ty) if in_ty is not None else None
     return make_func_expr("SUM", [col], pg_type=pg_ty, distinct=distinct)
 
 

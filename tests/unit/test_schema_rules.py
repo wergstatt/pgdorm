@@ -528,16 +528,12 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     assert g_inst.a == 5 and g_inst.b is None
 
 
-@pytest.mark.xfail(strict=True, reason="F13: Table.__init__ silently drops unknown kwargs")
 def test_table_init_rejects_unknown_keyword_arguments() -> None:
     kwargs: dict[str, Any] = {"plain_id": 1, "label": "ok", "lbael_typo": True}
     with pytest.raises(TypeError, match="lbael_typo"):
         Plain(**kwargs)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F14: STI variants with conflicting column types are not rejected"
-)
 def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
     class Fee(pg.Table, name="unit_fee"):
         unit_fee_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -552,10 +548,20 @@ def test_sti_variants_with_conflicting_column_types_are_rejected() -> None:
         class PercentFee(Fee, variant=Kind.B):
             amount: pg.Col[str] = pg.col()
 
+    # Same type redeclaration on another STI variant is allowed & updates DTO cache (O12)
+    before_create = pg.Create.of(Fee, good_type_id=Kind.A, amount=10).to_dict()
+    assert before_create["amount"] == 10
 
-@pytest.mark.xfail(
-    strict=True, reason="F15: unsupported constraint reports last column instead of constraint"
-)
+    class BonusFee(Fee, variant=Kind.B):
+        amount: pg.Col[int] = pg.col()
+        bonus_code: pg.Col[str | None] = pg.col()
+
+    assert BonusFee is not None
+    after_create = pg.Create.of(Fee, good_type_id=Kind.B, amount=10, bonus_code="VIP").to_dict()
+    assert after_create["bonus_code"] == "VIP"
+    assert pg.Patch(Fee, bonus_code="X").to_values() == {"bonus_code": "X"}
+
+
 def test_unsupported_constraint_object_is_named_in_the_error() -> None:
     with pytest.raises(TypeError, match="not-a-constraint"):
 
@@ -565,9 +571,6 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
             __constraints__ = ("not-a-constraint",)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="F16: string column refs in constraints are not linted at definition time"
-)
 def test_constraint_referencing_unknown_column_fails_at_class_definition() -> None:
     with pytest.raises(pg.SchemaLintError, match="emial"):
 

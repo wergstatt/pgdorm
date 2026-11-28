@@ -54,27 +54,31 @@ def _compute_patch_fields(target: type[Table]) -> tuple[str, ...]:
     return tuple(fields)
 
 
-_CREATE_FIELDS_CACHE: dict[type[Table], tuple[str, ...]] = {}
-_PATCH_META_CACHE: dict[type[Table], tuple[tuple[str, ...], dict[str, int]]] = {}
+_CREATE_FIELDS_CACHE: dict[tuple[type[Table], tuple[str, ...]], tuple[str, ...]] = {}
+_PATCH_META_CACHE: dict[
+    tuple[type[Table], tuple[str, ...]], tuple[tuple[str, ...], dict[str, int]]
+] = {}
 
 
 def _create_fields_for(target: type[Table]) -> tuple[str, ...]:
-    cached = _CREATE_FIELDS_CACHE.get(target)
+    key = (target, target.__pg_column_order__)
+    cached = _CREATE_FIELDS_CACHE.get(key)
     if cached is not None:
         return cached
     fields = _compute_create_fields(target)
-    _CREATE_FIELDS_CACHE[target] = fields
+    _CREATE_FIELDS_CACHE[key] = fields
     return fields
 
 
 def _patch_meta_for(target: type[Table]) -> tuple[tuple[str, ...], dict[str, int]]:
-    cached = _PATCH_META_CACHE.get(target)
+    key = (target, target.__pg_column_order__)
+    cached = _PATCH_META_CACHE.get(key)
     if cached is not None:
         return cached
     fields = _compute_patch_fields(target)
     ordinals = {name: idx for idx, name in enumerate(target.__pg_column_order__)}
     meta = (fields, ordinals)
-    _PATCH_META_CACHE[target] = meta
+    _PATCH_META_CACHE[key] = meta
     return meta
 
 

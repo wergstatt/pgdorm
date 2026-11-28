@@ -81,7 +81,7 @@ def _resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
 def _qualify(schema: str | None, table: str) -> str:
     if schema is not None:
         return f"{quote_ident(schema)}.{quote_ident(table)}"
-    return quote_ident(table)  # pragma: no cover - schema resolved via search_path
+    return quote_ident(table)
 
 
 def compile_type_table_seed(

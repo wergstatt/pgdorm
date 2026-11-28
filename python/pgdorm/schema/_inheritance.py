@@ -109,21 +109,14 @@ def init_cti_subclass(
         if (parent_pk_col.identity or parent_pk_col.default_sql is not None)
         else parent_pk_col.default
     )
-    sub_pk_desc: Col[Any] = Col(
-        name=pk_name,
-        pg_type=parent_pk_col.pg_type,
-        nullable=False,
+    sub_pk_desc: Col[Any] = parent_pk_col._clone(
         owner=cls,
+        nullable=False,
         spec=_FieldSpec(
             primary_key=True,
             default=pk_init_default,
             default_factory=parent_pk_col.default_factory,
         ),
-        py_type=parent_pk_col.py_type,
-        enum_type=parent_pk_col.enum_type,
-        max_length=parent_pk_col.max_length,
-        numeric_precision=parent_pk_col.numeric_precision,
-        numeric_scale=parent_pk_col.numeric_scale,
     )
     setattr(cls, pk_name, sub_pk_desc)
     columns[pk_name] = sub_pk_desc
@@ -136,18 +129,14 @@ def init_cti_subclass(
         if p_name == disc_col_name and validated_variant is not None:
             parent_disc = parent.__pg_columns__[p_name]
             lit = format_sql_literal(validated_variant, parent_disc.pg_type)
-            sub_disc: Col[Any] = Col(
-                name=p_name,
-                pg_type=parent_disc.pg_type,
-                nullable=False,
+            sub_disc: Col[Any] = parent_disc._clone(
                 owner=cls,
+                nullable=False,
                 spec=_FieldSpec(
                     default=validated_variant,
                     default_sql=lit,
                     discriminator=disc_spec,
                 ),
-                py_type=parent_disc.py_type,
-                enum_type=parent_disc.enum_type,
             )
             setattr(cls, p_name, sub_disc)
             columns[p_name] = sub_disc
@@ -184,17 +173,11 @@ def init_cti_subclass(
                 f"and cannot declare another PK column {field_name!r}"
             )
         resolved = resolve_pg_type(ann, col_origin=Col)
-        descriptor: Col[Any] = Col(
+        descriptor: Col[Any] = Col.from_resolved(
             name=field_name,
-            pg_type=resolved.pg_type,
-            nullable=resolved.nullable,
+            resolved=resolved,
             owner=cls,
             spec=spec,
-            py_type=resolved.py_type,
-            enum_type=resolved.enum_type,
-            max_length=resolved.max_length,
-            numeric_precision=resolved.numeric_precision,
-            numeric_scale=resolved.numeric_scale,
         )
         setattr(cls, field_name, descriptor)
         columns[field_name] = descriptor

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from pgdorm.schema import Col, Expr, ResolvedForeignKey, StiVariantInfo, Table
+from pgdorm.schema import Col, Expr, QueryBuildError, ResolvedForeignKey, StiVariantInfo, Table
 
 JoinKind = Literal["inner", "left"]
 
@@ -18,7 +18,7 @@ class CteTarget(Protocol):
     def col(self, col_name: str) -> Expr: ...
 
 
-class JoinLintError(ValueError):
+class JoinLintError(QueryBuildError):
     """Raised on unindexed FKs, violated `require_using=True`, or ambiguous FKs."""
 
 
