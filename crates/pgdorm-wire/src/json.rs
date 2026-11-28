@@ -373,7 +373,8 @@ fn write_json_timestamptz(pg_micros: i64, out: &mut Vec<u8>) -> Result<(), WireE
 
 fn write_json_f64(v: f64, out: &mut Vec<u8>) {
     if v.is_finite() {
-        let _ = write!(ByteWriter(out), "{v}");
+        let mut buf = ryu::Buffer::new();
+        out.extend_from_slice(buf.format_finite(v).as_bytes());
     } else {
         out.extend_from_slice(b"null");
     }
@@ -526,5 +527,15 @@ mod tests {
             std::str::from_utf8(&rng_out).unwrap(),
             "{\"lower\":10,\"upper\":20,\"lower_inc\":true,\"upper_inc\":false,\"empty\":false}"
         );
+
+        let mut float_out = Vec::new();
+        write_json_f64(3.25, &mut float_out);
+        assert_eq!(std::str::from_utf8(&float_out).unwrap(), "3.25");
+        float_out.clear();
+        write_json_f64(f64::NAN, &mut float_out);
+        assert_eq!(std::str::from_utf8(&float_out).unwrap(), "null");
+        float_out.clear();
+        write_json_f64(f64::INFINITY, &mut float_out);
+        assert_eq!(std::str::from_utf8(&float_out).unwrap(), "null");
     }
 }

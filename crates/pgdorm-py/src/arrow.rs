@@ -1,11 +1,12 @@
 //! PyO3 Arrow C Stream Interface (`__arrow_c_stream__` PyCapsule) zero-copy bridge.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use arrow_array::ffi_stream::{FFI_ArrowArrayStream, RecordBatchStreamReader};
 use arrow_array::{RecordBatch, RecordBatchIterator};
 use arrow_schema::Schema;
-use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
+use parking_lot::Mutex;
+use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyCapsule;
 
@@ -73,7 +74,6 @@ impl PyArrowStream {
         let batches = self
             .batches
             .lock()
-            .map_err(|_| PyRuntimeError::new_err("ArrowStream lock poisoned"))?
             .take()
             .ok_or_else(|| PyValueError::new_err("ArrowStream has already been consumed"))?;
 

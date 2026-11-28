@@ -479,85 +479,13 @@ impl SqlWriter {
 }
 
 /// Deterministic fixed-key SipHash-2-4 so `shape_hash` is stable across processes & deploys (F19).
-struct FixedSipHash24 {
-    v0: u64,
-    v1: u64,
-    v2: u64,
-    v3: u64,
-    buf: u64,
-    buf_len: usize,
-    total_len: usize,
-}
-
-impl FixedSipHash24 {
-    const K0: u64 = 0x7067_646f_726d_7631; // "pgdormv1"
-    const K1: u64 = 0x5f73_6861_7065_6831; // "_shapeh1"
-
-    fn new() -> Self {
-        Self {
-            v0: Self::K0 ^ 0x736f_6d65_7073_6575,
-            v1: Self::K1 ^ 0x646f_7261_6e64_6f6d,
-            v2: Self::K0 ^ 0x6c79_6765_6e65_7261,
-            v3: Self::K1 ^ 0x7465_6462_7974_6573,
-            buf: 0,
-            buf_len: 0,
-            total_len: 0,
-        }
-    }
-
-    #[inline]
-    fn sip_round(&mut self) {
-        self.v0 = self.v0.wrapping_add(self.v1);
-        self.v1 = self.v1.rotate_left(13);
-        self.v1 ^= self.v0;
-        self.v0 = self.v0.rotate_left(32);
-        self.v2 = self.v2.wrapping_add(self.v3);
-        self.v3 = self.v3.rotate_left(16);
-        self.v3 ^= self.v2;
-        self.v0 = self.v0.wrapping_add(self.v3);
-        self.v3 = self.v3.rotate_left(21);
-        self.v3 ^= self.v0;
-        self.v2 = self.v2.wrapping_add(self.v1);
-        self.v1 = self.v1.rotate_left(17);
-        self.v1 ^= self.v2;
-        self.v2 = self.v2.rotate_left(32);
-    }
-
-    #[inline]
-    fn compress(&mut self, m: u64) {
-        self.v3 ^= m;
-        self.sip_round();
-        self.sip_round();
-        self.v0 ^= m;
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        self.total_len = self.total_len.wrapping_add(bytes.len());
-        for &b in bytes {
-            self.buf |= u64::from(b) << (self.buf_len * 8);
-            self.buf_len += 1;
-            if self.buf_len == 8 {
-                let block = self.buf;
-                self.buf = 0;
-                self.buf_len = 0;
-                self.compress(block);
-            }
-        }
-    }
-
-    fn finish(mut self) -> u64 {
-        let last = self.buf | ((self.total_len as u64 & 0xff) << 56);
-        self.compress(last);
-        self.v2 ^= 0xff;
-        for _ in 0..4 {
-            self.sip_round();
-        }
-        self.v0 ^ self.v1 ^ self.v2 ^ self.v3
-    }
-}
+const SHAPE_HASH_K0: u64 = 0x7067_646f_726d_7631; // "pgdormv1"
+const SHAPE_HASH_K1: u64 = 0x5f73_6861_7065_6831; // "_shapeh1"
 
 pub(crate) fn compute_shape_hash(sql: &str, param_types: &[PgType]) -> u64 {
-    let mut hasher = FixedSipHash24::new();
+    use std::hash::Hasher as _;
+
+    let mut hasher = siphasher::sip::SipHasher24::new_with_keys(SHAPE_HASH_K0, SHAPE_HASH_K1);
     hasher.write(&(sql.len() as u64).to_le_bytes());
     hasher.write(sql.as_bytes());
     hasher.write(&(param_types.len() as u64).to_le_bytes());
@@ -578,5 +506,12 @@ mod tests {
         let h3 = compute_shape_hash("SELECT $1", &[PgType::Int8]);
         assert_eq!(h1, h2);
         assert_ne!(h1, h3);
+        assert_eq!(
+            compute_shape_hash(
+                "SELECT \"t_id\", \"name\"\nFROM \"t\"\nWHERE \"t_id\" = $1",
+                &[PgType::Int8],
+            ),
+            0xf85e_89a5_8da1_c52f,
+        );
     }
 }
