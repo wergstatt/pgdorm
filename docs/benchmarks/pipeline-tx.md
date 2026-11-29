@@ -78,27 +78,15 @@ async def tx_checkout(
     # BEGIN + INSERT booking + 3x INSERT charge (currval) + COMMIT fused into 1 RTT.
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(BenchBooking)
-            .values(
-                BenchBooking(
-                    reference_code=booking.reference_code,
-                    guest_name=booking.guest_name,
-                    nights=booking.nights,
-                    total_eur=booking.total_eur,
-                )
-            )
-            .returning(BenchBooking)
+            pg.insert(BenchBooking).values(booking, by_name=True).returning(BenchBooking)
         )
         charge_handles = [
             pipe.add(
                 pg.insert(BenchCharge)
                 .values(
-                    BenchCharge(
-                        bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
-                        description=c.description,
-                        quantity=c.quantity,
-                        unit_price=c.unit_price,
-                    )
+                    c,
+                    by_name=True,
+                    bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
                 )
                 .returning(BenchCharge)
             )

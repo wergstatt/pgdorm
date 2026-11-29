@@ -5,7 +5,7 @@
 
 `insert_many()` · `UNNEST WITH ORDINALITY` · `in_any() → = ANY($1)` · `on_conflict_do_update()`
 
-▶ Run it yourself: [`examples/148_bulk_insert_and_upsert.py`](../../examples/148_bulk_insert_and_upsert.py)
+▶ Run it yourself: [`examples/160_bulk_insert_and_upsert.py`](../../examples/160_bulk_insert_and_upsert.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -42,7 +42,7 @@ Two jobs before the herd reaches the door:
 ## 1. Outfit twelve rooms in one transaction
 
 <!-- dorm:code bulk_insert_and_upsert#outfit_dormitory -->
-```python title="examples/148_bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="31"
+```python title="examples/160_bulk_insert_and_upsert.py · outfit_dormitory" hl_lines="31"
 async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
     async with pool.transaction() as tx:
         dorm = await tx.one(
@@ -87,7 +87,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
-```python title="examples/148_bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="33 44"
+```python title="examples/160_bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45"
 async def import_and_sync_herd(pool: pg.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
@@ -107,6 +107,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                 last_name="Odzala",
                 species=Species.FOREST,
                 country="CG",
+                loyalty_tier=LoyaltyTier.SILVER,
             ),
             Guest(
                 email="bram@tundra.org",
@@ -133,7 +134,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     print(f"matched {[g.first_name for g in guests]} via ANY={'ANY($1)' in compiled_lookup.sql}")
     # => matched ['Bram', 'Jumbo'] via ANY=True
 
-    # Travel agency sends refreshed profiles: known guests update name/phone, new guests insert.
+    # Travel agency sends refreshed profiles: update changed fields, preserve loyalty state.
     synced = await pool.all(
         pg.insert_many(
             Guest,
@@ -143,6 +144,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                     first_name="Koko",
                     last_name="Odzala-Mbomo",
                     species=Species.FOREST,
+                    country="CG",
                     phone="+242 06 555 010",
                 ),
                 Guest(
@@ -156,12 +158,13 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         )
         .on_conflict_do_update(
             Guest.email,
-            update_cols=(Guest.first_name, Guest.last_name, Guest.phone),
+            by_name=True,
+            exclude=(Guest.loyalty_tier, Guest.peanut_points),
         )
         .returning(Guest)
     )
     for g in synced:
-        print(f"synced {g.full_name} [{g.species.name}] phone={g.phone}")
+        print(f"synced {g.full_name} [{g.loyalty_tier.name}] phone={g.phone}")
 ```
 <!-- /dorm:code -->
 
@@ -169,7 +172,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
 
 - `insert_many` compiled to `INSERT … SELECT … FROM unnest($1, $2, …) WITH ORDINALITY … ORDER BY u.ord`. Each parameter is **one array per column**, and `WITH ORDINALITY` keeps the rows in your order. The example prints `UNNEST=True` because it checks the compiled SQL.
 - `Guest.email.in_any([...])` always compiles to `= ANY($1)` with a single array parameter. Two emails or two hundred, the SQL text never changes.
-- `.on_conflict_do_update(Guest.email, update_cols=(...))` is an **upsert**: Koko already exists (same email), so only the first name, last name and phone change, and her loyalty tier is untouched. Pip is new, so she's inserted.
+- `.on_conflict_do_update(Guest.email, by_name=True, exclude=(Guest.loyalty_tier, Guest.peanut_points))` is an **upsert**: `by_name=True` updates every writable column present in the `INSERT` from `EXCLUDED`, automatically skipping omitted SQL defaults like `public_id` (`uuidv7()`), generated columns, and the excluded loyalty fields. Koko keeps her `SILVER` tier while her name and phone refresh; Pip is new, so she's inserted. (When you only want to touch one or two columns, pass `update_cols=(...)` for a tiny allowlist.)
 
 Here's the upsert exactly as PostgreSQL received it, captured during the last test run:
 
@@ -183,7 +186,12 @@ ORDER BY u.ord
 ON CONFLICT ("email") DO UPDATE SET
   "first_name" = EXCLUDED."first_name",
   "last_name" = EXCLUDED."last_name",
-  "phone" = EXCLUDED."phone"
+  "species" = EXCLUDED."species",
+  "phone" = EXCLUDED."phone",
+  "country" = EXCLUDED."country",
+  "birth_date" = EXCLUDED."birth_date",
+  "preferences" = EXCLUDED."preferences",
+  "marketing_opt_in" = EXCLUDED."marketing_opt_in"
 RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 ```
 <!-- /dorm:sql -->
@@ -267,7 +275,12 @@ ORDER BY u.ord
 ON CONFLICT ("email") DO UPDATE SET
   "first_name" = EXCLUDED."first_name",
   "last_name" = EXCLUDED."last_name",
-  "phone" = EXCLUDED."phone"
+  "species" = EXCLUDED."species",
+  "phone" = EXCLUDED."phone",
+  "country" = EXCLUDED."country",
+  "birth_date" = EXCLUDED."birth_date",
+  "preferences" = EXCLUDED."preferences",
+  "marketing_opt_in" = EXCLUDED."marketing_opt_in"
 RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at";
 -- → 2 rows
 ```

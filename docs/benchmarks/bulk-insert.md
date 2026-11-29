@@ -38,17 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
     assert self._pool is not None
-    models = [
-        BenchEvent(
-            category=r.category,
-            code=r.code,
-            amount=r.amount,
-            active=r.active,
-            recorded_at=r.recorded_at,
-        )
-        for r in rows
-    ]
-    return await self._pool.execute(pg.insert_many(BenchEvent, models))
+    return await self._pool.execute(pg.insert_many(BenchEvent, rows, by_name=True))
 
 
 async def in_lookup_events(self, codes: list[int]) -> int:

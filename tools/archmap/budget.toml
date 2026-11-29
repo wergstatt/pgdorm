@@ -9,7 +9,7 @@ function_cognitive = 15  # SonarSource default threshold
 [modules]
 "bench/adapters/django_adapter.py" = 473
 "bench/adapters/peewee_adapter.py" = 378
-"bench/adapters/pgdorm_adapter.py" = 486
+"bench/adapters/pgdorm_adapter.py" = 439
 "bench/adapters/piccolo_adapter.py" = 415
 "bench/adapters/tortoise_adapter.py" = 385
 "bench/orm_benchmarks/pgdorm_bench.py" = 405

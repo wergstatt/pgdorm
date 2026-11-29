@@ -243,27 +243,15 @@ class PgdormAdapter(OrmAdapter):
         # BEGIN + INSERT booking + 3x INSERT charge (currval) + COMMIT fused into 1 RTT.
         async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             h_booking = pipe.add(
-                pg.insert(BenchBooking)
-                .values(
-                    BenchBooking(
-                        reference_code=booking.reference_code,
-                        guest_name=booking.guest_name,
-                        nights=booking.nights,
-                        total_eur=booking.total_eur,
-                    )
-                )
-                .returning(BenchBooking)
+                pg.insert(BenchBooking).values(booking, by_name=True).returning(BenchBooking)
             )
             charge_handles = [
                 pipe.add(
                     pg.insert(BenchCharge)
                     .values(
-                        BenchCharge(
-                            bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
-                            description=c.description,
-                            quantity=c.quantity,
-                            unit_price=c.unit_price,
-                        )
+                        c,
+                        by_name=True,
+                        bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
                     )
                     .returning(BenchCharge)
                 )
@@ -300,17 +288,7 @@ class PgdormAdapter(OrmAdapter):
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._pool is not None
-        models = [
-            BenchEvent(
-                category=r.category,
-                code=r.code,
-                amount=r.amount,
-                active=r.active,
-                recorded_at=r.recorded_at,
-            )
-            for r in rows
-        ]
-        return await self._pool.execute(pg.insert_many(BenchEvent, models))
+        return await self._pool.execute(pg.insert_many(BenchEvent, rows, by_name=True))
 
     async def in_lookup_events(self, codes: list[int]) -> int:
         assert self._pool is not None
@@ -340,18 +318,9 @@ class PgdormAdapter(OrmAdapter):
         assert self._pool is not None
         async with self._pool.transaction() as tx:
             bookings = await tx.all(
-                pg.insert_many(
-                    BenchBooking,
-                    [
-                        BenchBooking(
-                            reference_code=b.reference_code,
-                            guest_name=b.guest_name,
-                            nights=b.nights,
-                            total_eur=b.total_eur,
-                        )
-                        for b, _ in items
-                    ],
-                ).returning(BenchBooking)
+                pg.insert_many(BenchBooking, [b for b, _ in items], by_name=True).returning(
+                    BenchBooking
+                )
             )
             charges = [
                 BenchCharge(
@@ -389,20 +358,16 @@ class PgdormAdapter(OrmAdapter):
 
     async def seed_feed_items(self, rows: list[FeedItemInput]) -> None:
         assert self._pool is not None
-        models = [
-            BenchFeedItem(sku=r.sku, label=r.label, rate=r.rate, active=r.active) for r in rows
-        ]
-        await self._pool.execute(pg.insert_many(BenchFeedItem, models))
+        await self._pool.execute(pg.insert_many(BenchFeedItem, rows, by_name=True))
 
     async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
         assert self._pool is not None
-        stage_rows = [
-            BenchFeedStage(sku=r.sku, label=r.label, rate=r.rate, active=r.active) for r in feed
-        ]
         # BEGIN + CREATE TEMP TABLE (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE +
         # MERGE ... RETURNING OLD/NEW + COMMIT all execute in 1 single RTT.
         async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-            pipe.stage(BenchFeedStage, stage_rows, index_on=(BenchFeedStage.sku,), analyze=True)
+            pipe.stage(
+                BenchFeedStage, feed, by_name=True, index_on=(BenchFeedStage.sku,), analyze=True
+            )
             h_deltas = pipe.add(_MERGE_FEED_STMT)
         return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
 
@@ -414,10 +379,7 @@ class PgdormAdapter(OrmAdapter):
 
     async def seed_tenant_items(self, rows: list[TenantItemInput]) -> None:
         assert self._pool is not None
-        models = [
-            BenchTenantItem(tenant_id=r.tenant_id, code=r.code, balance=r.balance) for r in rows
-        ]
-        await self._pool.execute(pg.insert_many(BenchTenantItem, models))
+        await self._pool.execute(pg.insert_many(BenchTenantItem, rows, by_name=True))
 
     async def rls_tenant_request(
         self, tenant_id: str, target_code: str, delta: Decimal
@@ -454,16 +416,7 @@ class PgdormAdapter(OrmAdapter):
 
     async def seed_summaries(self, rows: list[SummaryInput]) -> None:
         assert self._pool is not None
-        models = [
-            BenchSkuSummary(
-                bucket_key=r.bucket_key,
-                event_count=r.event_count,
-                total_amount=r.total_amount,
-                avg_amount=r.avg_amount,
-            )
-            for r in rows
-        ]
-        await self._pool.execute(pg.insert_many(BenchSkuSummary, models))
+        await self._pool.execute(pg.insert_many(BenchSkuSummary, rows, by_name=True))
 
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
         assert self._pool is not None

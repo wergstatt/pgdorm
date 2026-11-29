@@ -4,7 +4,16 @@ import asyncio
 from datetime import date
 
 import pgdorm as pg
-from schema import ACT1_TABLES, DATABASE_URL, Dormitory, Guest, Room, RoomCategory, Species
+from schema import (
+    ACT1_TABLES,
+    DATABASE_URL,
+    Dormitory,
+    Guest,
+    LoyaltyTier,
+    Room,
+    RoomCategory,
+    Species,
+)
 
 SCHEMA = "ex_bulk_insert_and_upsert"
 
@@ -69,6 +78,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                 last_name="Odzala",
                 species=Species.FOREST,
                 country="CG",
+                loyalty_tier=LoyaltyTier.SILVER,
             ),
             Guest(
                 email="bram@tundra.org",
@@ -95,7 +105,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     print(f"matched {[g.first_name for g in guests]} via ANY={'ANY($1)' in compiled_lookup.sql}")
     # => matched ['Bram', 'Jumbo'] via ANY=True
 
-    # Travel agency sends refreshed profiles: known guests update name/phone, new guests insert.
+    # Travel agency sends refreshed profiles: update changed fields, preserve loyalty state.
     synced = await pool.all(
         pg.insert_many(
             Guest,
@@ -105,6 +115,7 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
                     first_name="Koko",
                     last_name="Odzala-Mbomo",
                     species=Species.FOREST,
+                    country="CG",
                     phone="+242 06 555 010",
                 ),
                 Guest(
@@ -118,14 +129,15 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
         )
         .on_conflict_do_update(
             Guest.email,
-            update_cols=(Guest.first_name, Guest.last_name, Guest.phone),
+            by_name=True,
+            exclude=(Guest.loyalty_tier, Guest.peanut_points),
         )
         .returning(Guest)
     )
     for g in synced:
-        print(f"synced {g.full_name} [{g.species.name}] phone={g.phone}")
-        # => synced Koko Odzala-Mbomo [FOREST] phone=+242 06 555 010
-        # => synced Pip Kinabatangan [PYGMY] phone=None
+        print(f"synced {g.full_name} [{g.loyalty_tier.name}] phone={g.phone}")
+        # => synced Koko Odzala-Mbomo [SILVER] phone=+242 06 555 010
+        # => synced Pip Kinabatangan [CALF] phone=None
 
 
 async def run(pool: pg.Pool) -> None:
