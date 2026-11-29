@@ -83,7 +83,6 @@ function_cognitive = 15  # SonarSource default threshold
 "python/pgdorm/query/_compile_select.py::compile_select" = 21
 "python/pgdorm/query/_cti.py::compile_cti_insert" = 31
 "python/pgdorm/query/_cti.py::compile_insert_subtype" = 21
-"python/pgdorm/query/_dml.py::_build_on_conflict_do_update" = 19
 "python/pgdorm/query/_joins.py::resolve_join" = 32
 "tools/archmap/dot.py::modules_dot" = 20
 "tools/docs_a11y_check.py::_audit_site" = 38

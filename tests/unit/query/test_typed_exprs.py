@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import assert_type
@@ -211,6 +212,28 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
     )
     assert_type(mrg_by_name, pg.Merge[TypedWidget, TypedWidgetStage])
     assert "MERGE INTO" in pg.compile(mrg_by_name).sql
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class TypedWidgetDto:
+        name: str
+        price: Decimal
+        qty: int = 1
+
+    ins_dto = (
+        pg.insert(TypedWidget)
+        .values(TypedWidgetDto(name="a", price=Decimal("1.00")), by_name=True, note="hi")
+        .on_conflict_do_update(TypedWidget.name, by_name=True, exclude=(TypedWidget.qty,))
+    )
+    assert_type(ins_dto, pg.Insert[TypedWidget])
+    assert "ON CONFLICT" in pg.compile(ins_dto).sql
+
+    ins_many_dto = pg.insert_many(
+        TypedWidget,
+        [TypedWidgetDto(name="a", price=Decimal("1.00"))],
+        by_name=True,
+    ).on_conflict_do_update(TypedWidget.name, by_name=True)
+    assert_type(ins_many_dto, pg.InsertMany[TypedWidget])
+    assert "EXCLUDED" in pg.compile(ins_many_dto).sql
 
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
         pg.update(TypedWidget).set(TypedOther.name.to("wrong"))

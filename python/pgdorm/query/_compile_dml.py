@@ -3,6 +3,8 @@ from typing import Literal, assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
 from pgdorm.model import ColBase, CtiSubtypeInfo, ExprBase, ParamRefBase, PgValue, Table
+from pgdorm.query._by_name import is_col_omitted
+from pgdorm.query._by_name_plan import extract_plan_columns
 from pgdorm.query._compile_select import (
     and_filter,
     compile_select,
@@ -29,7 +31,6 @@ from pgdorm.query._merge import (
     MergeNotMatchedInsert,
     MergeSelectSource,
     MergeUnnestSource,
-    is_col_omitted,
 )
 from pgdorm.query._select import CurrvalRef, UnsafeDmlError, UpdateValue
 
@@ -160,13 +161,14 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
     )
 
 
-def compile_insert_many[T: Table](
-    stmt: InsertMany[T], *, search_path: str | None
-) -> RustCompiledQuery:
-    if not stmt._instances:
-        raise ValueError("insert_many requires at least 1 row")
-    tbl = stmt._table
-    schema = resolve_schema(tbl, search_path)
+def _compile_insert_many_columns(
+    tbl: type[Table], instances: tuple[Table, ...]
+) -> tuple[
+    list[str],
+    list[RustPgType | str],
+    list[list[PgValue]],
+    list[tuple[list[bool], str | None] | None] | None,
+]:
     im_cols: list[str] = []
     col_types: list[RustPgType | str] = []
     col_arrays: list[list[PgValue]] = []
@@ -176,33 +178,49 @@ def compile_insert_many[T: Table](
         c = tbl.__pg_columns__[name]
         if c.generated is not None:
             continue
-        col_vals: list[PgValue] = [getattr(inst, c.slot_name) for inst in stmt._instances]
+        col_vals: list[PgValue] = [getattr(inst, c.slot_name) for inst in instances]
         omitted = [
-            is_col_omitted(inst, col_idx, c, v)
-            for inst, v in zip(stmt._instances, col_vals, strict=True)
+            is_col_omitted(inst, col_idx, c, v) for inst, v in zip(instances, col_vals, strict=True)
         ]
         if all(omitted):
             continue
         im_cols.append(c.name)
         col_types.append(c.rust_pg_type)
-        col_arrays.append([c._bind_value(v) for v in col_vals])
+        col_arrays.append(
+            col_vals if c.type_decorator is None else [c._bind_value(v) for v in col_vals]
+        )
         if any(omitted):
             has_mixed_default = True
-            def_expr: str | None = c.default_sql if c.default_sql is not None else None
-            col_defaults.append(([not flag for flag in omitted], def_expr))
+            col_defaults.append(([not flag for flag in omitted], c.default_sql))
         else:
             col_defaults.append(None)
+    return im_cols, col_types, col_arrays, col_defaults if has_mixed_default else None
+
+
+def compile_insert_many[T: Table](
+    stmt: InsertMany[T], *, search_path: str | None
+) -> RustCompiledQuery:
+    tbl = stmt._table
+    if stmt._by_name_plan is not None:
+        im_cols, col_arrays, col_defaults = extract_plan_columns(tbl, stmt._by_name_plan)
+        col_types: list[RustPgType | str] = [tbl.__pg_columns__[n].rust_pg_type for n in im_cols]
+    elif stmt._instances:
+        im_cols, col_types, col_arrays, col_defaults = _compile_insert_many_columns(
+            tbl, stmt._instances
+        )
+    else:
+        raise ValueError("insert_many requires at least 1 row")
     on_conflict = _compile_on_conflict(tbl, stmt._on_conflict)
     return RustCompiledQuery.compile_insert_many(
         {
-            "schema": schema,
+            "schema": resolve_schema(tbl, search_path),
             "table": tbl.__pg_table__,
             "columns": im_cols,
             "column_types": col_types,
             "column_arrays": col_arrays,
             "returning": stmt._returning,
             "tag": stmt._tag,
-            "column_defaults": col_defaults if has_mixed_default else None,
+            "column_defaults": col_defaults,
             "on_conflict": on_conflict,
         }
     )

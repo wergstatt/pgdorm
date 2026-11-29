@@ -1,7 +1,8 @@
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -331,6 +332,107 @@ async def test_on_conflict_do_update_single_and_bulk_unnest_upsert(
     row1 = await pg_db.one(pg.select(CatalogItem).where(CatalogItem.sku == "SKU-1"))
     assert row1.label == "Renamed 1"
     assert row1.qty == 25
+
+
+async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) -> None:
+    class QuickstartByNameItem(pg.Table):
+        quickstart_by_name_item_id: pg.Col[int] = pg.pk(default=pg.identity())
+        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        sku: pg.Col[str] = pg.col(unique=True)
+        label: pg.Col[str] = pg.col()
+        tier: pg.Col[str] = pg.col(default="standard")
+        qty: pg.Col[int] = pg.col(default=0)
+
+    class QuickstartByNameStage(pg.Table, temp=True, on_commit="drop"):
+        sku: pg.Col[str] = pg.col()
+        label: pg.Col[str] = pg.col()
+        tier: pg.Col[str] = pg.col(default="standard")
+        qty: pg.Col[int] = pg.col()
+
+    @dataclass(frozen=True, kw_only=True, slots=True)
+    class ItemPayload:
+        sku: str
+        label: str
+        qty: int
+
+    await pg_db.create_all(QuickstartByNameItem)
+
+    # 1. Single Insert.values(..., by_name=True, **overrides) in 1 RTT
+    async with pg_db.trace() as tr_one:
+        first = await pg_db.one(
+            pg.insert(QuickstartByNameItem)
+            .values(ItemPayload(sku="S1", label="First", qty=5), by_name=True, tier="vip")
+            .returning(QuickstartByNameItem)
+        )
+    assert tr_one.rtts == 1
+    assert first.tier == "vip"
+
+    # 2. insert_many(..., by_name=True) + on_conflict_do_update(..., by_name=True) preserves
+    #    both server-defaulted public_id (uuidv7) AND unprovided tier on existing rows in 1 RTT!
+    async with pg_db.trace() as tr_bulk:
+        synced = await pg_db.all(
+            pg.insert_many(
+                QuickstartByNameItem,
+                [
+                    ItemPayload(sku="S1", label="First Updated", qty=9),
+                    ItemPayload(sku="S2", label="Second", qty=3),
+                ],
+                by_name=True,
+            )
+            .on_conflict_do_update(QuickstartByNameItem.sku, by_name=True)
+            .returning(QuickstartByNameItem)
+        )
+    assert tr_bulk.rtts == 1
+    by_sku = {r.sku: r for r in synced}
+    assert by_sku["S1"].public_id == first.public_id
+    assert by_sku["S1"].tier == "vip"
+    assert by_sku["S1"].label == "First Updated"
+    assert by_sku["S1"].qty == 9
+    assert by_sku["S2"].tier == "standard"
+
+    # 3. pipe.stage(..., by_name=True) + MERGE in 1 RTT + Table on_conflict_do_update(exclude=...)
+    async with (
+        pg_db.trace() as tr_stage,
+        pg_db.transaction() as tx,
+        tx.pipeline(commit=True) as pipe,
+    ):
+        pipe.stage(
+            QuickstartByNameStage,
+            [
+                ItemPayload(sku="S2", label="Second Merged", qty=12),
+                ItemPayload(sku="S3", label="Third", qty=1),
+            ],
+            by_name=True,
+            index_on=(QuickstartByNameStage.sku,),
+            analyze=True,
+        )
+        h_merged = pipe.add(
+            pg.merge(QuickstartByNameItem)
+            .using(QuickstartByNameStage)
+            .on(QuickstartByNameItem.sku)
+            .when_matched_update(by_name=True, exclude=(QuickstartByNameStage.tier,))
+            .when_not_matched_insert(by_name=True)
+            .returning(QuickstartByNameItem)
+        )
+    assert tr_stage.rtts == 1
+    merged_by_sku = {r.sku: r for r in h_merged.all()}
+    assert merged_by_sku["S2"].label == "Second Merged"
+    assert merged_by_sku["S2"].qty == 12
+    assert merged_by_sku["S3"].label == "Third"
+
+    async with pg_db.trace() as tr_excl:
+        excl_row = await pg_db.one(
+            pg.insert(QuickstartByNameItem)
+            .values(QuickstartByNameItem(sku="S1", label="VIP Kept", tier="standard", qty=10))
+            .on_conflict_do_update(
+                QuickstartByNameItem.sku, by_name=True, exclude=(QuickstartByNameItem.tier,)
+            )
+            .returning(QuickstartByNameItem)
+        )
+    assert tr_excl.rtts == 1
+    assert excl_row.public_id == first.public_id
+    assert excl_row.tier == "vip"
+    assert excl_row.label == "VIP Kept"
 
 
 async def test_open_expression_algebra_atomic_counter_case_jsonb_and_subqueries(

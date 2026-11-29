@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from typing import Protocol, cast
+from typing import Literal, Protocol, cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
 from pgdorm.model import ColBase, MultipleResultsError, NoResultError, Table
@@ -77,6 +77,7 @@ class Pipeline:
         self._entries.append((compiled, handle))
         return handle
 
+    @overload
     def stage[T: Table](
         self,
         table: type[T],
@@ -84,6 +85,30 @@ class Pipeline:
         *,
         index_on: Sequence[ColBase] = (),
         analyze: bool = True,
+        by_name: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> None: ...
+
+    def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: bool = False,
+        exclude: Sequence[ColBase | str] = (),
     ) -> None:
         for compiled in compile_stage_batch(
             table,
@@ -92,6 +117,8 @@ class Pipeline:
             pool_mode=self._pool_mode,
             index_on=index_on,
             analyze=analyze,
+            by_name=by_name,
+            exclude=exclude,
         ):
             self._entries.append((compiled, PipeHandle[ResultRow](None)))
 
