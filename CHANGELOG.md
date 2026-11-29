@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0a1] - 2026-11-29
+
+### Added
+- **Schema-Safe `Merge(..., by_name=True, exclude=...)`:** `Merge.when_not_matched_insert` and `Merge.when_matched_update` now support `by_name=True` (with optional `exclude=...` and explicit `*assignments`/`**kwargs` overrides) across table, inline `using_rows(...)`, and `Select` projection sources. Automatically propagates new matching columns across schema evolutions while enforcing 5 compile-time `QueryBuildError` safety guards: source/target existence checks on non-excluded columns, auto-skipping match keys / PK / identity / generated / server-managed columns on `when_matched_update`, missing required target-column detection on `when_not_matched_insert`, PG type-family compatibility checks, and order/override validation (0 Rust/FFI overhead, byte-identical 1-RTT SQL). Adopted across `examples/092_staging_and_merge_import.py`, `bench/adapters/pgdorm_adapter.py`, and Chapter 13 documentation.
+- **PEP 440 / Cargo SemVer Pre-Release Support:** `tools/release.py` and `crates/pgdorm-py`'s `engine_version()` now map Cargo SemVer pre-release tags (`0.4.0-alpha.1` / `-beta.1` / `-rc.1`) cleanly to canonical PEP 440 versions (`0.4.0a1` / `0.4.0b1` / `0.4.0rc1`) across `Cargo.toml`, `CHANGELOG.md`, `pgdorm.__version__`, `check-mr`, and `verify-release`.
+
 ## [0.3.0] - 2026-11-29
 
 ### Removed / Breaking Changes
