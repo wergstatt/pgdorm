@@ -9,7 +9,7 @@ function_cognitive = 15  # SonarSource default threshold
 [modules]
 "bench/adapters/django_adapter.py" = 473
 "bench/adapters/peewee_adapter.py" = 378
-"bench/adapters/pgdorm_adapter.py" = 504
+"bench/adapters/pgdorm_adapter.py" = 486
 "bench/adapters/piccolo_adapter.py" = 415
 "bench/adapters/tortoise_adapter.py" = 385
 "bench/orm_benchmarks/pgdorm_bench.py" = 405
@@ -52,7 +52,7 @@ function_cognitive = 15  # SonarSource default threshold
 "python/pgdorm/model/_expr.py" = 576
 "python/pgdorm/model/_table.py" = 541
 "python/pgdorm/model/_types.py" = 409
-"python/pgdorm/query/_select.py" = 605
+"python/pgdorm/query/_select.py" = 603
 "python/pgdorm/runtime/_doctor.py" = 358
 "python/pgdorm/runtime/_executors.py" = 506
 "python/pgdorm/runtime/_pool.py" = 665
@@ -63,7 +63,7 @@ function_cognitive = 15  # SonarSource default threshold
 "tools/docsgen/bench_orm.py" = 379
 "tools/docsgen/render.py" = 375
 "tools/docsgen/story.py" = 883
-"tools/release.py" = 706
+"tools/release.py" = 694
 
 # Grandfathered functions over `function_cognitive`: path::function = cap.
 [functions]
@@ -104,4 +104,4 @@ function_cognitive = 15  # SonarSource default threshold
 "tools/docsgen/sync.py::render_mkdocs_nav" = 18
 "tools/docsgen/wire.py::render_book_sql" = 18
 "tools/release.py::_cmd_pre_push" = 22
-"tools/release.py::verify_release" = 21
+"tools/release.py::verify_release" = 17
