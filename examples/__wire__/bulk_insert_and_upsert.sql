@@ -150,5 +150,10 @@ ORDER BY u.ord
 ON CONFLICT ("email") DO UPDATE SET
   "first_name" = EXCLUDED."first_name",
   "last_name" = EXCLUDED."last_name",
-  "phone" = EXCLUDED."phone"
+  "species" = EXCLUDED."species",
+  "phone" = EXCLUDED."phone",
+  "country" = EXCLUDED."country",
+  "birth_date" = EXCLUDED."birth_date",
+  "preferences" = EXCLUDED."preferences",
+  "marketing_opt_in" = EXCLUDED."marketing_opt_in"
 RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_name", "species", "phone", "country", "birth_date", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in", "created_at"

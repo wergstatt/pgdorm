@@ -53,13 +53,12 @@ _MERGE_FEED_STMT = (
 
 async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
     assert self._pool is not None
-    stage_rows = [
-        BenchFeedStage(sku=r.sku, label=r.label, rate=r.rate, active=r.active) for r in feed
-    ]
     # BEGIN + CREATE TEMP TABLE (ON COMMIT DROP) + UNNEST + INDEX + ANALYZE +
     # MERGE ... RETURNING OLD/NEW + COMMIT all execute in 1 single RTT.
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
-        pipe.stage(BenchFeedStage, stage_rows, index_on=(BenchFeedStage.sku,), analyze=True)
+        pipe.stage(
+            BenchFeedStage, feed, by_name=True, index_on=(BenchFeedStage.sku,), analyze=True
+        )
         h_deltas = pipe.add(_MERGE_FEED_STMT)
     return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
 ```
