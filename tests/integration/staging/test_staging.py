@@ -198,3 +198,97 @@ async def test_merge_using_unnest_rows_and_select_subquery(pg_db: TestDB) -> Non
     assert sel_actions == [("DELETE", "P2")]
     remaining = await pg_db.all(pg.select(Product))
     assert [(r.sku, r.name, r.price) for r in remaining] == [("P1", "New P1", Decimal("12.50"))]
+
+
+async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(pg_db: TestDB) -> None:
+    class CatalogItem(pg.Table):
+        catalog_item_id: pg.Col[int] = pg.pk(default=pg.identity())
+        sku: pg.Col[str] = pg.col(unique=True)
+        name: pg.Col[str] = pg.col()
+        price: pg.Col[Decimal] = pg.col()
+        category: pg.Col[str | None] = pg.col(default=None)
+
+    class StageCatalogItem(pg.Table, temp=True, on_commit="drop"):
+        sku: pg.Col[str] = pg.col()
+        name: pg.Col[str] = pg.col()
+        price: pg.Col[Decimal] = pg.col()
+        category: pg.Col[str | None] = pg.col(default=None)
+
+    await pg_db.create_all(CatalogItem)
+    await pg_db.execute(
+        pg.insert(CatalogItem).values(
+            CatalogItem(sku="C1", name="Original", price=Decimal("10.00"), category="alpha")
+        )
+    )
+
+    # 1. Stage + MERGE by_name=True in 1 RTT (new optional `category` auto-propagates!)
+    merge_stmt = (
+        pg.merge(CatalogItem)
+        .using(StageCatalogItem)
+        .on(CatalogItem.sku)
+        .when_matched_update(by_name=True)
+        .when_not_matched_insert(by_name=True)
+        .returning(pg.merge_action(), CatalogItem.sku, CatalogItem.category)
+    )
+    async with pg_db.trace() as tr, pg_db.transaction() as tx, tx.pipeline(commit=True) as pipe:
+        pipe.stage(
+            StageCatalogItem,
+            [
+                StageCatalogItem(sku="C1", name="Updated", price=Decimal("12.00"), category="beta"),
+                StageCatalogItem(sku="C2", name="Added", price=Decimal("25.00"), category="gamma"),
+            ],
+            index_on=(StageCatalogItem.sku,),
+            analyze=True,
+        )
+        h_res = pipe.add(merge_stmt)
+
+    assert tr.rtts == 1
+    assert sorted(h_res.all()) == [("INSERT", "C2", "gamma"), ("UPDATE", "C1", "beta")]
+
+    # 2. Inline UNNEST using_rows(...) + by_name=True in 1 RTT
+    async with pg_db.trace() as tr_rows:
+        res_rows = await pg_db.all(
+            pg.merge(CatalogItem)
+            .using_rows(
+                [
+                    CatalogItem(
+                        sku="C2", name="Added v2", price=Decimal("30.00"), category="delta"
+                    ),
+                    CatalogItem(sku="C3", name="Third", price=Decimal("5.00"), category=None),
+                ]
+            )
+            .on(CatalogItem.sku)
+            .when_matched_update(by_name=True)
+            .when_not_matched_insert(by_name=True)
+            .returning(pg.merge_action(), CatalogItem.sku, CatalogItem.price)
+        )
+    assert tr_rows.rtts == 1
+    assert res_rows == [("UPDATE", "C2", Decimal("30.00")), ("INSERT", "C3", Decimal("5.00"))]
+
+    # 3. Select projection with computed .alias(...) + by_name=True in 1 RTT
+    sub = (
+        pg.select(CatalogItem)
+        .columns(
+            CatalogItem.sku,
+            CatalogItem.name,
+            (CatalogItem.price + Decimal("1.00")).alias("price"),
+        )
+        .where(CatalogItem.sku == "C3")
+    )
+    async with pg_db.trace() as tr_sel:
+        res_sel = await pg_db.all(
+            pg.merge(CatalogItem)
+            .using(sub)
+            .on(CatalogItem.sku)
+            .when_matched_update(by_name=True)
+            .returning(pg.merge_action(), CatalogItem.sku, CatalogItem.price)
+        )
+    assert tr_sel.rtts == 1
+    assert res_sel == [("UPDATE", "C3", Decimal("6.00"))]
+
+    final = await pg_db.all(pg.select(CatalogItem).order_by(CatalogItem.sku.asc()))
+    assert [(r.sku, r.name, r.price, r.category) for r in final] == [
+        ("C1", "Updated", Decimal("12.00"), "beta"),
+        ("C2", "Added v2", Decimal("30.00"), "delta"),
+        ("C3", "Third", Decimal("6.00"), None),
+    ]

@@ -29,6 +29,7 @@ from pgdorm.query._merge import (
     MergeNotMatchedInsert,
     MergeSelectSource,
     MergeUnnestSource,
+    is_col_omitted,
 )
 from pgdorm.query._select import CurrvalRef, UnsafeDmlError, UpdateValue
 
@@ -112,16 +113,6 @@ def _compile_merge_clause(
             assert_never(clause)
 
 
-def _is_col_omitted(inst: Table, col_idx: int, c: ColBase, val: PgValue) -> bool:
-    if (inst._pg_omitted_mask >> col_idx) & 1:
-        return True
-    return (
-        val is None
-        and not c.nullable
-        and (c.identity or c.default_sql is not None or c.server_managed)
-    )
-
-
 def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> RustCompiledQuery:
     tbl = stmt._table
     if isinstance(tbl.__pg_inheritance__, CtiSubtypeInfo):
@@ -149,7 +140,7 @@ def compile_insert[T: Table](stmt: Insert[T], *, search_path: str | None) -> Rus
             vals.append((val.name, c.rust_pg_type))
             types.append("__param_slot__")
             continue
-        if _is_col_omitted(inst, col_idx, c, val):
+        if is_col_omitted(inst, col_idx, c, val):
             continue
         ins_cols.append(c.name)
         vals.append(c._bind_value(val))
@@ -187,7 +178,7 @@ def compile_insert_many[T: Table](
             continue
         col_vals: list[PgValue] = [getattr(inst, c.slot_name) for inst in stmt._instances]
         omitted = [
-            _is_col_omitted(inst, col_idx, c, v)
+            is_col_omitted(inst, col_idx, c, v)
             for inst, v in zip(stmt._instances, col_vals, strict=True)
         ]
         if all(omitted):
@@ -300,7 +291,7 @@ def compile_merge[TargetT: Table, SourceT: Table](
                     continue
                 col_vals: list[PgValue] = [getattr(r, c.slot_name) for r in rows]
                 if all(
-                    _is_col_omitted(r, col_idx, c, v) for r, v in zip(rows, col_vals, strict=True)
+                    is_col_omitted(r, col_idx, c, v) for r, v in zip(rows, col_vals, strict=True)
                 ):
                     continue
                 src_cols.append(c.name)

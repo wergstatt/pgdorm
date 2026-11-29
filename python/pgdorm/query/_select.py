@@ -31,10 +31,10 @@ from pgdorm.query._joins import (
     JoinSpec,
     OnJoin,
     ScalarSource,
-    TableSource,
     UsingJoin,
     resolve_join,
 )
+from pgdorm.query._joins import TableSource as TableSource
 
 type LockMode = Literal["update", "no_key_update", "share", "key_share"]
 type ResultRow = tuple[PgValue, ...]
@@ -295,17 +295,33 @@ class AllTableCols:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SelectedCols:
     cols: tuple[tuple[str | None, str], ...]
+    pg_types: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SelectedExprs:
     exprs: tuple[tuple[RustExpr, str | None], ...]
+    meta: tuple[tuple[str | None, str | None], ...] = ()
 
 
 type Projection = AllTableCols | SelectedCols | SelectedExprs
 
 _ALL_TABLE_COLS = AllTableCols()
 _SCALAR_SOURCE = ScalarSource()
+
+
+def _build_selected_exprs(items: Sequence[ColBase | ExprBase]) -> SelectedExprs:
+    exprs: list[tuple[RustExpr, str | None]] = []
+    meta: list[tuple[str | None, str | None]] = []
+    for it in items:
+        if isinstance(it, ColBase):
+            exprs.append((it._rust_col(), None))
+            meta.append((it.name, it.pg_type))
+        else:
+            exprs.append((it._rust, it._alias))
+            col_name = it._alias or (it._col_ref[1] if it._col_ref is not None else None)
+            meta.append((col_name, it._pg_type))
+    return SelectedExprs(exprs=tuple(exprs), meta=tuple(meta))
 
 
 def _extract_cte_join_col(
@@ -439,17 +455,9 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         col_items = [it for it in items if isinstance(it, ColBase)]
         if len(col_items) == len(items):
             projected = tuple((c.qualifier, c.name) for c in col_items)
-            return self._retype(projection=SelectedCols(cols=projected))
-        expr_items: list[tuple[RustExpr, str | None]] = []
-        for it in items:
-            match it:
-                case ColBase():
-                    expr_items.append((it._rust_col(), None))
-                case ExprBase():
-                    expr_items.append((it._rust, it._alias))
-                case _:
-                    assert_never(it)
-        return self._retype(projection=SelectedExprs(exprs=tuple(expr_items)))
+            pg_types = tuple(c.pg_type for c in col_items)
+            return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
+        return self._retype(projection=_build_selected_exprs(items))
 
     def into[M](self, model: type[M]) -> Select[M]:
         """Hydrate rows by column name into a `@dataclass`, `NamedTuple`, or `BaseModel` (ER4).
@@ -468,7 +476,9 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
                 )
             qual = self._source.alias
             projected = tuple((qual or tbl.__pg_columns__[f].owner.__pg_table__, f) for f in fields)
-            return self._retype(projection=SelectedCols(cols=projected), into=model)
+            pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
+            proj = SelectedCols(cols=projected, pg_types=pg_types)
+            return self._retype(projection=proj, into=model)
         return self._retype(into=model)
 
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Select[RetT]:
@@ -590,16 +600,4 @@ def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[
 
 def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]:
     """Build a table-less scalar `SELECT <expr>, ...` query without raw SQL."""
-    expr_items: list[tuple[RustExpr, str | None]] = []
-    for it in (first, *rest):
-        match it:
-            case ColBase():
-                expr_items.append((it._rust_col(), None))
-            case ExprBase():
-                expr_items.append((it._rust, it._alias))
-            case _:
-                assert_never(it)
-    return Select(
-        _source=_SCALAR_SOURCE,
-        _projection=SelectedExprs(exprs=tuple(expr_items)),
-    )
+    return Select(_source=_SCALAR_SOURCE, _projection=_build_selected_exprs((first, *rest)))
