@@ -60,12 +60,12 @@
   "python": {
     "fan_in": [
       [
-        "pgdorm.migrate._catalog",
-        35
+        "pgdorm.model",
+        36
       ],
       [
-        "pgdorm.model",
-        34
+        "pgdorm.migrate._catalog",
+        35
       ],
       [
         "pgdorm._pgdorm",
@@ -296,7 +296,7 @@
       [
         "pgdorm.query",
         "pgdorm.model",
-        12
+        14
       ],
       [
         "pgdorm.runtime",
@@ -354,7 +354,7 @@
       "pgdorm.migrate._exec": 4,
       "pgdorm.migrate._plan": 15,
       "pgdorm.model": 14,
-      "pgdorm.query": 12,
+      "pgdorm.query": 14,
       "pgdorm.runtime": 9,
       "pgdorm.testing": 1,
       "pgdorm.typing": 1

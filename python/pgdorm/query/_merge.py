@@ -2,7 +2,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import assert_never, cast, overload
 
-from pgdorm.model import UNSET, Assign, ColBase, PgValue, QueryBuildError, Table, unwrap_table_alias
+from pgdorm.model import Assign, ColBase, QueryBuildError, Table, unwrap_table_alias
+from pgdorm.query._by_name import (
+    extract_excluded,
+    is_col_omitted,
+    pg_type_family,
+    validate_required_target_cols,
+)
 from pgdorm.query._select import (
     AllTableCols,
     Executable,
@@ -56,39 +62,6 @@ class MergeSelectSource:
 
 
 type MergeSourceSpec = type[Table] | MergeUnnestSource | MergeSelectSource
-
-_PG_TYPE_FAMILY: frozendict[str, str] = frozendict(
-    {
-        alias: fam
-        for fam, names in (
-            ("string", "text|varchar|character varying|char|character|bpchar"),
-            ("int", "int2|smallint|int4|int|integer|int8|bigint"),
-            ("number", "float4|real|float8|double precision|numeric|decimal"),
-            ("timestamp", "timestamp|timestamptz"),
-            ("timestamp", "timestamp without time zone|timestamp with time zone"),
-            ("bool", "bool|boolean"),
-        )
-        for alias in names.split("|")
-    }
-)
-
-
-def is_col_omitted(inst: Table, col_idx: int, c: ColBase, val: PgValue) -> bool:
-    return bool((inst._pg_omitted_mask >> col_idx) & 1) or (
-        val is None
-        and not c.nullable
-        and (c.identity or c.default_sql is not None or c.server_managed)
-    )
-
-
-def _pg_type_family(pg_type: str) -> str:
-    norm = pg_type.strip().lower()
-    if norm.startswith("custom:"):
-        return norm
-    if norm.endswith("[]"):
-        return f"{_pg_type_family(norm[:-2])}[]"
-    base = norm.split("(", 1)[0].strip()
-    return _PG_TYPE_FAMILY.get(base, base)
 
 
 def _collect_merge_col_map(
@@ -181,17 +154,6 @@ def _resolve_source_cols(
             return _table_source_cols(src_tbl, target)
 
 
-def _extract_excluded(
-    exclude: Sequence[ColBase | str], src_cols: dict[str, str | None], clause: str
-) -> set[str]:
-    if isinstance(exclude, str):
-        raise QueryBuildError(f"Merge.{clause}(exclude=...) expects a sequence, not a bare str")
-    excl = {item.name if isinstance(item, ColBase) else item for item in exclude}
-    if unknown_excl := sorted(excl - set(src_cols)):
-        raise QueryBuildError(f"Unknown exclude column(s) in Merge.{clause}: {unknown_excl}")
-    return excl
-
-
 def _check_auto_target(
     target: type[Table], name: str, src_ty: str | None, skip_cols: set[str], clause: str
 ) -> bool:
@@ -205,7 +167,7 @@ def _check_auto_target(
         name in skip_cols or tcol.primary_key or tcol.identity or tcol.server_managed
     ):
         return False
-    if src_ty is not None and _pg_type_family(src_ty) != _pg_type_family(tcol.pg_type):
+    if src_ty is not None and pg_type_family(src_ty) != pg_type_family(tcol.pg_type):
         raise QueryBuildError(
             f"Incompatible column type in Merge.{clause}(by_name=True) on {target.__name__}: "
             f"source {name!r} ({src_ty}) vs target {tcol.name!r} ({tcol.pg_type})"
@@ -218,21 +180,8 @@ def _validate_resolved_pairs(target: type[Table], pairs: dict[str, str], clause:
         raise QueryBuildError(
             f"Merge.{clause}(by_name=True) matched 0 columns on {target.__name__}"
         )
-    if clause != "when_not_matched_insert":
-        return
-    missing = [
-        n
-        for n in target.__pg_column_order__
-        if n not in pairs
-        and not (c := target.__pg_columns__[n]).nullable
-        and c.default is UNSET
-        and (c.default_factory, c.default_sql, c.generated) == (None, None, None)
-        and not (c.identity or c.server_managed)
-    ]
-    if missing:
-        raise QueryBuildError(
-            f"Merge.{clause}(by_name=True) on {target.__name__} missing required cols: {missing}"
-        )
+    if clause == "when_not_matched_insert":
+        validate_required_target_cols(target, pairs, f"Merge.{clause}")
 
 
 def _resolve_by_name[TargetT: Table, SourceT: Table](
@@ -247,7 +196,9 @@ def _resolve_by_name[TargetT: Table, SourceT: Table](
     if is_update and not stmt._on:
         raise QueryBuildError(f"Merge.{clause}(by_name=True) requires .on(...) first")
     src_cols = _resolve_source_cols(stmt._source, stmt._table, clause)
-    skip_src = _extract_excluded(exclude, src_cols, clause) | {s.name for s in explicit.values()}
+    skip_src = extract_excluded(exclude, src_cols, f"Merge.{clause}") | {
+        s.name for s in explicit.values()
+    }
     if is_update:
         skip_src |= {right for _, right in stmt._on}
     on_target = {left for left, _ in stmt._on} if is_update else set[str]()

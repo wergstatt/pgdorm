@@ -86,10 +86,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._plan` | 15 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
 | `migrate._catalog` | 7 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
 | `runtime` | 9 | `query`, `model`, `_pgdorm` | 7 | 0.30 |
-| `query` | 12 | `model`, `_pgdorm` | 6 | 0.25 |
+| `query` | 14 | `model`, `_pgdorm` | 6 | 0.25 |
 | `model` | 14 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.migrate._catalog` (35), `pgdorm.model` (34), `pgdorm._pgdorm` (30), `pgdorm.migrate._plan` (13), `pgdorm.runtime` (13).
+**Most imported from other packages:** `pgdorm.model` (36), `pgdorm.migrate._catalog` (35), `pgdorm._pgdorm` (30), `pgdorm.migrate._plan` (13), `pgdorm.runtime` (13).
 
 **Widest importers:** `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query` (10), `pgdorm.query._compile` (10), `pgdorm.model` (9), `pgdorm.model._table` (9).
 <!-- /dorm:arch -->
@@ -147,7 +147,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 <!-- dorm:arch budget -->
 - **File size:** 34 Python modules and 23 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 38 Python functions score over 15.
+- **Cognitive complexity:** 37 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -181,7 +181,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
 | `pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg` | 19 |
-| `pgdorm/query/_dml.py::_build_on_conflict_do_update` | 19 |
 | `tools/docsgen/assimilation_compare.py::render_compare` | 18 |
 | `tools/docsgen/lint.py::check_markdown` | 18 |
 | `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |

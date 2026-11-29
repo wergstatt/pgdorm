@@ -2,7 +2,7 @@ import inspect
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from types import TracebackType
-from typing import Literal, Protocol, Self, cast
+from typing import Literal, Protocol, Self, cast, overload
 from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import (
@@ -84,14 +84,10 @@ def _get_template_for[T: Table](
     pk_col, by_schema = entry
     tmpl = by_schema.get(search_path)
     if tmpl is None:
-        stmt = build_select(table).where(
-            Expr(
-                RustExpr.binary(
-                    pk_col._rust_col(), "=", RustExpr.param_slot("pk", pk_col.rust_pg_type)
-                )
-            )
+        pred: Expr[bool] = Expr(
+            RustExpr.binary(pk_col._rust_col(), "=", RustExpr.param_slot("pk", pk_col.rust_pg_type))
         )
-        tmpl = compile_statement(stmt, search_path=search_path)
+        tmpl = compile_statement(build_select(table).where(pred), search_path=search_path)
         by_schema[search_path] = tmpl
     return pk_col, tmpl
 
@@ -158,12 +154,10 @@ class RowStream[RetT](AsyncIterator[list[RetT]]):
         return cast(list[RetT], batch)
 
     async def aclose(self) -> None:
-        rust = self._rust
-        self._rust = None
+        rust, self._rust = self._rust, None
         if rust is not None:
             await rust.close()
-        cb = self._close_cb
-        self._close_cb = None
+        cb, self._close_cb = self._close_cb, None
         if cb is not None:
             await cb()
 
@@ -353,17 +347,10 @@ class _WriteExecutor(_ReadExecutor):
         on_error: CopyOnError = "stop",
     ) -> int:
         copy_sql, col_types, text_format, requires_pg19 = compile_copy_from(
-            table,
-            columns=columns,
-            on_error=on_error,
-            search_path=self._search_path,
+            table, columns=columns, on_error=on_error, search_path=self._search_path
         )
         return await self._rust.copy_from_arrow(
-            copy_sql,
-            col_types,
-            source,
-            text_format=text_format,
-            requires_pg19=requires_pg19,
+            copy_sql, col_types, source, text_format=text_format, requires_pg19=requires_pg19
         )
 
     async def _execute_ddl(self, ddl: RustCompiledDdl) -> None:
@@ -411,11 +398,9 @@ class Transaction(_WriteExecutor, ReadTransaction):
         self._on_commit_callbacks.append(callback)
 
     async def _run_on_commit(self) -> None:
-        callbacks = list(self._on_commit_callbacks)
-        self._on_commit_callbacks.clear()
+        callbacks, self._on_commit_callbacks = list(self._on_commit_callbacks), []
         for cb in callbacks:
-            res = cb()
-            if inspect.isawaitable(res):
+            if inspect.isawaitable(res := cb()):
                 await res
 
     def _clear_on_commit(self) -> None:
@@ -426,6 +411,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         compiled = self._compile(select_expr(func("pg_advisory_xact_lock", func("hashtext", key))))
         await self._rust.execute_compiled(compiled)
 
+    @overload
     async def stage[T: Table](
         self,
         table: type[T],
@@ -433,6 +419,30 @@ class Transaction(_WriteExecutor, ReadTransaction):
         *,
         index_on: Sequence[ColBase] = (),
         analyze: bool = True,
+        by_name: Literal[False] = False,
+    ) -> None: ...
+
+    @overload
+    async def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> None: ...
+
+    async def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: bool = False,
+        exclude: Sequence[ColBase | str] = (),
     ) -> None:
         queries = compile_stage_batch(
             table,
@@ -441,19 +451,16 @@ class Transaction(_WriteExecutor, ReadTransaction):
             pool_mode=self._pool_mode,
             index_on=index_on,
             analyze=analyze,
+            by_name=by_name,
+            exclude=exclude,
         )
         await self._rust.execute_pipeline(queries, commit=False)
 
     def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]:
-        return _PipelineContext(
-            Pipeline(
-                self._rust,
-                search_path=self._search_path,
-                pool_mode=self._pool_mode,
-                commit=commit,
-            ),
-            owner_tx=self,
+        pipe = Pipeline(
+            self._rust, search_path=self._search_path, pool_mode=self._pool_mode, commit=commit
         )
+        return _PipelineContext(pipe, owner_tx=self)
 
     @asynccontextmanager
     async def savepoint(self) -> AsyncGenerator[str]:
@@ -491,16 +498,9 @@ class Connection:
 
     async def set_config(self, setting: str, value: str) -> None:
         """Apply a session-scoped GUC setting once when a physical connection opens."""
-        stmt = select_expr(
-            Expr(
-                RustExpr.func(
-                    "set_config",
-                    [
-                        RustExpr.param(setting, "text"),
-                        RustExpr.param(value, "text"),
-                        RustExpr.param(False, "bool"),
-                    ],
-                )
-            )
-        )
-        await self.execute(stmt)
+        args = [
+            RustExpr.param(setting, "text"),
+            RustExpr.param(value, "text"),
+            RustExpr.param(False, "bool"),
+        ]
+        await self.execute(select_expr(Expr(RustExpr.func("set_config", args))))

@@ -1,9 +1,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol, assert_never, runtime_checkable
+from typing import Literal, Protocol, assert_never, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
-from pgdorm.model import ColBase, Table
+from pgdorm.model import ColBase, QueryBuildError, Table
 from pgdorm.query._compile_dml import (
     compile_delete,
     compile_insert,
@@ -26,7 +26,7 @@ from pgdorm.query._dml import (
     InsertMany,
     InsertSubtype,
     Update,
-    insert_many,
+    _build_insert_many,
 )
 from pgdorm.query._joins import TableSource
 from pgdorm.query._merge import Merge
@@ -86,15 +86,9 @@ def compile(
     )
 
 
-def compile_stage_batch[T: Table](
-    table: type[T],
-    rows: Sequence[T],
-    *,
-    search_path: str | None = None,
-    pool_mode: PoolMode = "direct",
-    index_on: Sequence[ColBase] = (),
-    analyze: bool = True,
-) -> list[RustCompiledQuery]:
+def _validate_stage_args(
+    table: type[Table], pool_mode: PoolMode, by_name: bool, exclude: Sequence[ColBase | str]
+) -> None:
     if table.__pg_temp_mode__ is None:
         raise ValueError(f"{table.__name__} must be declared with `temp=True` to use stage()")
     if pool_mode == "transaction" and table.__pg_temp_mode__ == "delete_rows":
@@ -103,18 +97,60 @@ def compile_stage_batch[T: Table](
             "pool_mode='transaction' (PgBouncer can swap backend connections between "
             "transactions). Declare the staging table with `on_commit='drop'` instead."
         )
+    if not by_name and exclude:
+        raise QueryBuildError("stage(exclude=...) requires by_name=True")
+    if isinstance(exclude, str):
+        raise QueryBuildError("stage(exclude=...) expects a sequence, not a bare str")
+
+
+@overload
+def compile_stage_batch[T: Table](
+    table: type[T],
+    rows: Sequence[T],
+    *,
+    search_path: str | None = None,
+    pool_mode: PoolMode = "direct",
+    index_on: Sequence[ColBase] = (),
+    analyze: bool = True,
+    by_name: Literal[False] = False,
+) -> list[RustCompiledQuery]: ...
+
+
+@overload
+def compile_stage_batch[T: Table](
+    table: type[T],
+    rows: Sequence[object],
+    *,
+    search_path: str | None = None,
+    pool_mode: PoolMode = "direct",
+    index_on: Sequence[ColBase] = (),
+    analyze: bool = True,
+    by_name: bool,
+    exclude: Sequence[ColBase | str] = (),
+) -> list[RustCompiledQuery]: ...
+
+
+def compile_stage_batch[T: Table](
+    table: type[T],
+    rows: Sequence[object],
+    *,
+    search_path: str | None = None,
+    pool_mode: PoolMode = "direct",
+    index_on: Sequence[ColBase] = (),
+    analyze: bool = True,
+    by_name: bool = False,
+    exclude: Sequence[ColBase | str] = (),
+) -> list[RustCompiledQuery]:
+    _validate_stage_args(table, pool_mode, by_name, exclude)
     init_key = f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ == "delete_rows" else None
     batch = RustCompiledQuery.compile_temp_ddl(table._to_ir_spec(), temp_init_key=init_key)
     if rows:
-        batch.append(compile_statement(insert_many(table, rows), search_path=search_path))
+        stmt = _build_insert_many(table, rows, by_name=by_name, exclude=exclude)
+        batch.append(compile_statement(stmt, search_path=search_path))
     if index_on:
         col_names = [c.name for c in index_on]
         idx_name = f"idx_{table.__pg_table__}_{'_'.join(col_names)}"
-        idx_key = (
-            f"temp_idx:{table.__pg_table__}:{idx_name}"
-            if table.__pg_temp_mode__ == "delete_rows"
-            else None
-        )
+        idx_key = f"temp_idx:{table.__pg_table__}:{idx_name}" if init_key is not None else None
         batch.append(
             RustCompiledQuery.compile_temp_index(
                 table.__pg_table__, idx_name, col_names, temp_init_key=idx_key
@@ -153,32 +189,24 @@ def _compile_subquery(
 def _compile_with_query[RetT](
     stmt: WithQuery[RetT], *, search_path: str | None
 ) -> RustCompiledQuery:
-    cte_specs: list[_CteWireSpec] = []
-    for c in stmt._ctes:
-        base_q = _compile_subquery(c.base, search_path=search_path)
-        rec_step = (
+    cte_specs: list[_CteWireSpec] = [
+        (
+            c.name,
+            list(c.columns),
+            c.recursive,
+            c.materialized,
+            _compile_subquery(c.base, search_path=search_path),
             (c.recursive_step[0], _compile_subquery(c.recursive_step[1], search_path=search_path))
             if c.recursive_step is not None
-            else None
+            else None,
+            (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None,
+            (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None,
         )
-        search_spec = (
-            (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None
-        )
-        cycle_spec = (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None
-        cte_specs.append(
-            (
-                c.name,
-                list(c.columns),
-                c.recursive,
-                c.materialized,
-                base_q,
-                rec_step,
-                search_spec,
-                cycle_spec,
-            )
-        )
-    main_q = _compile_subquery(stmt._main, search_path=search_path)
-    return RustCompiledQuery.compile_with_ctes(cte_specs, main_q, tag=stmt._tag)
+        for c in stmt._ctes
+    ]
+    return RustCompiledQuery.compile_with_ctes(
+        cte_specs, _compile_subquery(stmt._main, search_path=search_path), tag=stmt._tag
+    )
 
 
 def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
@@ -285,39 +313,38 @@ def _attach_custom_result_formats(
     return compiled
 
 
+def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -> RustCompiledQuery:
+    match inner:
+        case Select():
+            return compile_select(inner, search_path=sp)
+        case SetOp():
+            return _compile_set_op(inner, search_path=sp)
+        case WithQuery():
+            return _compile_with_query(inner, search_path=sp)
+        case LateralJsonb():
+            return _compile_lateral_jsonb(inner, search_path=sp)
+        case Insert():
+            return compile_insert(inner, search_path=sp)
+        case InsertSubtype():
+            return compile_insert_subtype(inner, search_path=sp)
+        case InsertMany():
+            return compile_insert_many(inner, search_path=sp)
+        case Update():
+            return compile_update(inner, search_path=sp)
+        case Delete():
+            return compile_delete(inner, search_path=sp)
+        case Merge():
+            return compile_merge(inner, search_path=sp)
+        case _:
+            raise TypeError(f"Unsupported statement type: {type(inner).__name__}")
+
+
 def compile_statement(
-    stmt: Executable[object],
-    *,
-    search_path: str | None = None,
+    stmt: Executable[object], *, search_path: str | None = None
 ) -> RustCompiledQuery:
     if isinstance(stmt, _BoundQueryProto):
         return stmt._compile_bound(search_path=search_path)
     timeout_ms: int | None = getattr(stmt, "_timeout_ms", None)
     inner: Executable[object] | _TaggableMixin = stmt._stmt if isinstance(stmt, Returning) else stmt
-    match inner:
-        case Select():
-            compiled = compile_select(inner, search_path=search_path)
-        case SetOp():
-            compiled = _compile_set_op(inner, search_path=search_path)
-        case WithQuery():
-            compiled = _compile_with_query(inner, search_path=search_path)
-        case LateralJsonb():
-            compiled = _compile_lateral_jsonb(inner, search_path=search_path)
-        case Insert():
-            compiled = compile_insert(inner, search_path=search_path)
-        case InsertSubtype():
-            compiled = compile_insert_subtype(inner, search_path=search_path)
-        case InsertMany():
-            compiled = compile_insert_many(inner, search_path=search_path)
-        case Update():
-            compiled = compile_update(inner, search_path=search_path)
-        case Delete():
-            compiled = compile_delete(inner, search_path=search_path)
-        case Merge():
-            compiled = compile_merge(inner, search_path=search_path)
-        case _:
-            raise TypeError(f"Unsupported statement type: {type(inner).__name__}")
-    compiled = _attach_custom_result_formats(inner, compiled)
-    if timeout_ms is not None:
-        compiled = compiled.with_statement_timeout(timeout_ms)
-    return compiled
+    compiled = _attach_custom_result_formats(inner, _compile_inner(inner, search_path))
+    return compiled.with_statement_timeout(timeout_ms) if timeout_ms is not None else compiled
