@@ -688,13 +688,21 @@ publish-pypi:
       aud: sigstore
   script:
     - ls -lh dist/
-    - (cd dist && sha256sum * > ../SHA256SUMS)
+    - (cd dist && sha256sum *.whl *.tar.gz > ../SHA256SUMS)
     - cat SHA256SUMS
-    - uvx twine check dist/*
+    - uvx twine check dist/*.whl dist/*.tar.gz
+    # PEP 740: sign distributions with GitLab's ambient SIGSTORE_ID_TOKEN (`id` detects GITLAB_CI).
+    # Pin --python 3.14 --no-build so uvx fetches prebuilt manylinux wheels (UV_IMAGE uses Python 3.15
+    # without rustc, and rfc3161-client has no cp315 wheel yet).
+    - uvx --python 3.14 --no-build pypi-attestations sign dist/*.whl dist/*.tar.gz
+    - ls -lh dist/*.publish.attestation
+    - for f in dist/*.whl dist/*.tar.gz; do test -s "${f}.publish.attestation"; done
+    # Pass dist/* (including *.publish.attestation) so uv pairs and uploads PEP 740 attestations.
     - uv publish --trusted-publishing always dist/*
   artifacts:
     paths:
       - SHA256SUMS
+      - dist/*.publish.attestation
     expire_in: 1 month
   rules:
     - *is-default-or-release-branch

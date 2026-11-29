@@ -80,3 +80,14 @@ def test_ci_and_pre_commit_typecheck_parity() -> None:
     assert _extract_cmd_targets(ci_mypy_cmd, "mypy") == pc_mypy, (
         "CI and pre-commit `mypy` targets drifted"
     )
+
+
+def test_ci_publish_pypi_signs_pep740_attestations() -> None:
+    """`publish-pypi` must sign PEP 740 attestations and pass `dist/*` to `uv publish`."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    job_body = ci_text.split("\npublish-pypi:\n", 1)[1].split("\ngitlab-release:\n", 1)[0]
+    assert "SIGSTORE_ID_TOKEN:" in job_body
+    assert "pypi-attestations sign dist/*.whl dist/*.tar.gz" in job_body
+    assert "--no-build" in job_body
+    assert "uv publish --trusted-publishing always dist/*" in job_body
+    assert job_body.index("pypi-attestations sign") < job_body.index("uv publish")
