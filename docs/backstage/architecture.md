@@ -179,7 +179,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
 | `pgdorm/query/_compile_select.py::compile_select` | 21 |
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
-| `tools/release.py::verify_release` | 21 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
 | `pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg` | 19 |
 | `pgdorm/query/_dml.py::_build_on_conflict_do_update` | 19 |
@@ -191,6 +190,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
+| `tools/release.py::verify_release` | 17 |
 | `tools/docsgen/lint.py::check_registry` | 16 |
 
 </details>
@@ -204,14 +204,14 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/story.py` | 883 |
 | `bench/worker.py` | 755 |
 | `crates/pgdorm-wire/src/config.rs` | 711 |
-| `tools/release.py` | 706 |
+| `tools/release.py` | 694 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 642 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 635 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
-| `python/pgdorm/query/_select.py` | 605 |
+| `python/pgdorm/query/_select.py` | 603 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/model/_expr.py` | 576 |
 | `crates/pgdorm-compiler/src/compose.rs` | 559 |
@@ -222,12 +222,12 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/migrate/_plan/_diff.py` | 521 |
 | `tools/docsgen/assimilation.py` | 510 |
 | `python/pgdorm/runtime/_executors.py` | 506 |
-| `bench/adapters/pgdorm_adapter.py` | 504 |
 | `crates/pgdorm-py/src/convert.rs` | 504 |
 | `crates/pgdorm-compiler/src/ast.rs` | 499 |
 | `crates/pgdorm-py/src/query/compose.rs` | 499 |
 | `crates/pgdorm-py/src/hydrate.rs` | 494 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
+| `bench/adapters/pgdorm_adapter.py` | 486 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 479 |
 | `tools/docsgen/bench_code.py` | 474 |
 | `bench/adapters/django_adapter.py` | 473 |
