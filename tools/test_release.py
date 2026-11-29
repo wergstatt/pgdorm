@@ -190,3 +190,98 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
     ver2, bump2 = check_mr(base_ref="main", root=tmp_path)
     assert ver2 == Version(major=0, minor=2, patch=0)
     assert bump2 is BumpLevel.MINOR
+
+
+def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
+    v_a1_pep = Version.parse("0.4.0a1")
+    v_a1_cargo = Version.parse("0.4.0-alpha.1")
+    v_b2 = Version.parse("0.4.0-beta.2")
+    v_rc1 = Version.parse("0.4.0-rc.1")
+    v_final = Version.parse("0.4.0")
+
+    assert v_a1_pep == v_a1_cargo
+    assert str(v_a1_cargo) == "0.4.0a1"
+    assert v_a1_pep.cargo_str() == "0.4.0-alpha.1"
+    assert v_b2.cargo_str() == "0.4.0-beta.2"
+    assert v_rc1.cargo_str() == "0.4.0-rc.1"
+    assert v_final.cargo_str() == "0.4.0"
+    assert v_a1_pep.release_base() == v_final
+    assert v_a1_pep < v_b2 < v_rc1 < v_final
+
+    _git(tmp_path, "init", "-b", "main")
+    _git(tmp_path, "config", "user.name", "Test")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+
+    def _write_ver(v: Version) -> None:
+        (tmp_path / "Cargo.toml").write_text(
+            "[workspace]\nmembers = []\n\n[workspace.package]\n"
+            f'version = "{v.cargo_str()}"\nedition = "2021"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "Cargo.lock").write_text(
+            f'[[package]]\nname = "pgdorm-py"\nversion = "{v.cargo_str()}"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "CHANGELOG.md").write_text(
+            f"# Changelog\n\n## [Unreleased]\n\n## [{v}] - 2026-11-29\n\n- Release {v}.\n",
+            encoding="utf-8",
+        )
+
+    _write_ver(Version.parse("0.3.0"))
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "chore(release): prepare v0.3.0")
+    _git(tmp_path, "tag", "v0.3.0")
+
+    # bump_version_files writes Cargo SemVer to Cargo.toml and PEP 440 to CHANGELOG.md
+    bump_version_files(v_a1_pep, today=date(2026, 11, 29), root=tmp_path)
+    assert 'version = "0.4.0-alpha.1"' in (tmp_path / "Cargo.toml").read_text(encoding="utf-8")
+    assert "## [0.4.0a1] - 2026-11-29" in (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8")
+    _git(tmp_path, "checkout", "--", ".")
+
+    # 0.3.0 -> 0.3.1a1 with feat: must FAIL (base 0.3.1 < 0.4.0)
+    _git(tmp_path, "checkout", "-b", "pre-mr")
+    (tmp_path / "f1.txt").write_text("feat\n", encoding="utf-8")
+    _write_ver(Version.parse("0.3.1a1"))
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "feat(query): add by_name")
+    with pytest.raises(ValueError, match="Insufficient SemVer bump"):
+        check_mr(base_ref="main", root=tmp_path)
+    with pytest.raises(ValueError, match="Insufficient SemVer bump"):
+        verify_release(tag="v0.3.1a1", check_commits=True, root=tmp_path)
+
+    # 0.3.0 -> 0.4.0a1 with feat: PASSES check_mr and verify_release!
+    _write_ver(v_a1_pep)
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "chore(release): prepare v0.4.0a1")
+    mr_ver, mr_bump = check_mr(base_ref="main", root=tmp_path)
+    assert mr_ver == v_a1_pep
+    assert mr_bump is BumpLevel.MINOR
+    dotenv = tmp_path / "release.env"
+    rel_ver = verify_release(tag="v0.4.0a1", check_commits=True, write_dotenv=dotenv, root=tmp_path)
+    assert rel_ver == v_a1_pep
+    assert dotenv.read_text(encoding="utf-8") == "RELEASE_VERSION=0.4.0a1\nRELEASE_TAG=v0.4.0a1\n"
+
+    # Merge & tag v0.4.0a1, then verify 0.4.0a1 -> 0.4.0a2 and 0.4.0a2 -> 0.4.0 both PASS!
+    _git(tmp_path, "checkout", "main")
+    _git(tmp_path, "merge", "--ff-only", "pre-mr")
+    _git(tmp_path, "tag", "v0.4.0a1")
+
+    _git(tmp_path, "checkout", "-b", "pre-mr-2")
+    _write_ver(Version.parse("0.4.0a2"))
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "feat(query): follow-up alpha feature")
+    assert check_mr(base_ref="main", root=tmp_path)[0] == Version.parse("0.4.0a2")
+    assert verify_release(tag="v0.4.0a2", check_commits=True, root=tmp_path) == Version.parse(
+        "0.4.0a2"
+    )
+
+    _git(tmp_path, "checkout", "main")
+    _git(tmp_path, "merge", "--ff-only", "pre-mr-2")
+    _git(tmp_path, "tag", "v0.4.0a2")
+
+    _git(tmp_path, "checkout", "-b", "final-mr")
+    _write_ver(v_final)
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "fix(query): final polish for 0.4.0")
+    assert check_mr(base_ref="main", root=tmp_path)[0] == v_final
+    assert verify_release(tag="v0.4.0", check_commits=True, root=tmp_path) == v_final

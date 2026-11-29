@@ -19,8 +19,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SEMVER_RE = re.compile(
     r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
-    r"(?:(?P<pre_kind>a|b|rc)(?P<pre_num>0|[1-9]\d*))?$"
+    r"(?:(?P<pre_kind>a|b|rc)(?P<pre_num>0|[1-9]\d*)|"
+    r"-(?P<cargo_pre>alpha|beta|rc)\.(?P<cargo_num>0|[1-9]\d*))?$"
 )
+
+_PEP_TO_CARGO_PRE: frozendict[str, str] = frozendict({"a": "alpha", "b": "beta", "rc": "rc"})
 
 _TYPE_SEGMENT = (
     r"(?:feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert|bench)"
@@ -89,6 +92,15 @@ class Version:
         if self.pre_kind is not None and self.pre_num is not None:
             return f"{base}{self.pre_kind}{self.pre_num}"
         return base
+
+    def cargo_str(self) -> str:
+        base = f"{self.major}.{self.minor}.{self.patch}"
+        if self.pre_kind is not None and self.pre_num is not None:
+            return f"{base}-{_PEP_TO_CARGO_PRE[self.pre_kind]}.{self.pre_num}"
+        return base
+
+    def release_base(self) -> Version:
+        return Version(major=self.major, minor=self.minor, patch=self.patch)
 
     def _as_pep440(self) -> PackagingVersion:
         return PackagingVersion(str(self))
@@ -233,34 +245,31 @@ def extract_changelog_section(changelog_text: str, version: Version) -> str:
 
 
 def _run_git(args: Sequence[str], *, root: Path = REPO_ROOT) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *args],
-        cwd=root,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    return subprocess.run(["git", *args], cwd=root, text=True, capture_output=True, check=False)
+
+
+def _parse_version_tags(stdout: str, *, exclude_tag: str | None = None) -> list[str]:
+    parsed: list[tuple[Version, str]] = []
+    for line in stdout.splitlines():
+        tag = line.strip()
+        if not tag or tag == exclude_tag:
+            continue
+        try:
+            parsed.append((Version.from_tag(tag), tag))
+        except ValueError:
+            continue
+    parsed.sort(key=lambda item: item[0], reverse=True)
+    return [tag for _, tag in parsed]
 
 
 def find_previous_tag(
     *, exclude_tag: str | None = None, ref: str = "HEAD", root: Path = REPO_ROOT
 ) -> str | None:
-    # Walk reachable v* tags in reverse-chronological version order so parallel
-    # release/X.Y maintenance branches only consider ancestors on their own line.
-    cmd = ["tag", "--merged", ref, "--list", "v*", "--sort=-version:refname"]
-    res = _run_git(cmd, root=root)
+    res = _run_git(["tag", "--merged", ref, "--list", "v*"], root=root)
     if res.returncode != 0:
         return None
-    for line in res.stdout.splitlines():
-        tag = line.strip()
-        if not tag or tag == exclude_tag:
-            continue
-        try:
-            Version.from_tag(tag)
-        except ValueError:
-            continue
-        return tag
-    return None
+    tags = _parse_version_tags(res.stdout, exclude_tag=exclude_tag)
+    return tags[0] if tags else None
 
 
 def read_commit_messages(rev_range: str, *, root: Path = REPO_ROOT) -> list[str]:
@@ -299,20 +308,8 @@ def verify_tag_signature(tag: str, *, root: Path = REPO_ROOT) -> None:
 
 
 def list_release_tags(*, root: Path = REPO_ROOT) -> list[str]:
-    res = _run_git(["tag", "--list", "v*", "--sort=-version:refname"], root=root)
-    if res.returncode != 0:
-        return []
-    tags: list[str] = []
-    for line in res.stdout.splitlines():
-        tag = line.strip()
-        if not tag:
-            continue
-        try:
-            Version.from_tag(tag)
-        except ValueError:
-            continue
-        tags.append(tag)
-    return tags
+    res = _run_git(["tag", "--list", "v*"], root=root)
+    return _parse_version_tags(res.stdout) if res.returncode == 0 else []
 
 
 def tag_exists(tag: str, *, root: Path = REPO_ROOT) -> bool:
@@ -352,11 +349,33 @@ def check_pypi_version_free(version: Version, *, package: str = "pgdorm") -> Non
         )
 
 
-def check_mr(
-    *,
-    base_ref: str,
-    root: Path = REPO_ROOT,
-) -> tuple[Version, BumpLevel]:
+def _min_release_base(prev: Version, level: BumpLevel) -> Version:
+    if prev.pre_kind is None:
+        return prev.bump(level)
+    if level in (BumpLevel.NONE, BumpLevel.PATCH):
+        return prev.release_base()
+    if (level is BumpLevel.MINOR or prev.major == 0) and prev.patch == 0:
+        return prev.release_base()
+    if level is BumpLevel.MAJOR and prev.minor == 0 and prev.patch == 0:
+        return prev.release_base()
+    return prev.bump(level)
+
+
+def _check_semver_bump(ver: Version, prev: Version, level: BumpLevel, *, context: str) -> None:
+    min_base = _min_release_base(prev, level)
+    if ver <= prev:
+        raise ValueError(
+            f"SemVer violation ({context}): version {ver} must exceed {prev} "
+            f"(minimum base: {min_base})."
+        )
+    if ver.release_base() < min_base:
+        raise ValueError(
+            f"Insufficient SemVer bump ({context}): commits require at least a {level.label()} "
+            f"bump from {prev} (base >= {min_base}), got {ver}."
+        )
+
+
+def check_mr(*, base_ref: str, root: Path = REPO_ROOT) -> tuple[Version, BumpLevel]:
     mr_ver = read_cargo_version(root)
     lock_ver = read_cargo_lock_version(root)
     if lock_ver != mr_ver:
@@ -379,22 +398,10 @@ def check_mr(
             "increment Cargo.toml [workspace.package].version in this MR."
         )
 
-    # Once at least one v* release tag exists (post-0.1.0), every MR must strictly
-    # increment SemVer above the target branch and satisfy its Conventional Commits bump.
     if existing_tags:
         base_ver = read_cargo_version_at_ref(base_ref, root=root)
         min_bump = req_bump if req_bump is not BumpLevel.NONE else BumpLevel.PATCH
-        min_next = base_ver.bump(min_bump)
-        if mr_ver <= base_ver:
-            raise ValueError(
-                f"Every MR must increment SemVer: target {base_ref} is at {base_ver}, "
-                f"MR is still at {mr_ver} (minimum required: {min_next})."
-            )
-        if mr_ver < min_next:
-            raise ValueError(
-                f"Insufficient SemVer bump: commits require at least a {min_bump.label()} bump "
-                f"from {base_ver} (>= {min_next}), but MR sets {mr_ver}."
-            )
+        _check_semver_bump(mr_ver, base_ver, min_bump, context=f"target {base_ref}")
 
     return mr_ver, req_bump
 
@@ -447,12 +454,7 @@ def verify_release(
                 joined = "\n  - ".join(invalid)
                 raise ValueError(f"Non-conventional commits since {prev_tag}:\n  - {joined}")
             if req_bump is not BumpLevel.NONE:
-                min_next = prev_ver.bump(req_bump)
-                if tag_version < min_next:
-                    raise ValueError(
-                        f"SemVer violation: commits since {prev_tag} require at least a "
-                        f"{req_bump.label()} bump (>= {min_next}), but target tag is {tag_version}."
-                    )
+                _check_semver_bump(tag_version, prev_ver, req_bump, context=f"since {prev_tag}")
 
     if check_signature:
         verify_tag_signature(tag, root=root)
@@ -480,7 +482,7 @@ def bump_version_files(
     cargo_text = cargo_path.read_text(encoding="utf-8")
     updated_cargo, count = re.subn(
         r'(?m)^(\[workspace\.package\][^\[]*?^version\s*=\s*")[^"]+(")',
-        rf"\g<1>{target}\g<2>",
+        rf"\g<1>{target.cargo_str()}\g<2>",
         cargo_text,
         count=1,
         flags=re.DOTALL,
@@ -665,27 +667,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_next.set_defaults(func=_cmd_next_version)
 
     p_verify = sub.add_parser("verify", help="Verify tag/Cargo/CHANGELOG/SemVer/signature parity.")
-    p_verify.add_argument(
-        "--tag", default=None, help="Target release tag (default: v<Cargo.toml version>)."
-    )
-    p_verify.add_argument(
-        "--check-signature", action="store_true", help="Verify SSH tag signature."
-    )
-    p_verify.add_argument(
-        "--check-unique", action="store_true", help="Fail if release Git tag already exists."
-    )
-    p_verify.add_argument(
-        "--check-pypi", action="store_true", help="Fail if version is already published on PyPI."
-    )
-    p_verify.add_argument(
-        "--skip-commits", action="store_true", help="Skip commit range SemVer check."
-    )
-    p_verify.add_argument(
-        "--write-notes", default=None, help="Write extracted CHANGELOG section to path."
-    )
-    p_verify.add_argument(
-        "--write-dotenv", default=None, help="Write RELEASE_VERSION/RELEASE_TAG dotenv file."
-    )
+    p_verify.add_argument("--tag", default=None, help="Target tag (default: v<Cargo.toml>).")
+    p_verify.add_argument("--check-signature", action="store_true", help="Verify SSH signature.")
+    p_verify.add_argument("--check-unique", action="store_true", help="Fail if tag exists.")
+    p_verify.add_argument("--check-pypi", action="store_true", help="Fail if version is on PyPI.")
+    p_verify.add_argument("--skip-commits", action="store_true", help="Skip commit SemVer check.")
+    p_verify.add_argument("--write-notes", default=None, help="Write CHANGELOG section to path.")
+    p_verify.add_argument("--write-dotenv", default=None, help="Write RELEASE_* dotenv file.")
     p_verify.set_defaults(func=_cmd_verify)
 
     p_bump = sub.add_parser("bump", help="Bump Cargo.toml and CHANGELOG.md version.")
