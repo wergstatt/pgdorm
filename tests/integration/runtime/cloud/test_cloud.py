@@ -11,7 +11,7 @@ from testcontainers.core.network import Network
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 import pgdorm as pg
-from pgdorm.testing import PgContainerInfo, TestDB, postgres_container
+from pgdorm.testing import PG18_IMAGE, PgContainerInfo, TestDB, postgres_container
 from tests.integration.runtime.cloud.schema import CloudEventStage, CloudTenant
 
 
@@ -216,28 +216,32 @@ async def test_live_tls_alpn_scram_plus_mtls_options_and_password_rotation(
     )
     container.start()
     try:
-        # Wait briefly for initdb restart cycle to settle
-        deadline = time.monotonic() + 20.0
+        # `testcontainers==4.15.0` ignores `times=2`, so wait until both temp `initdb`
+        # and the final TLS server emit ready-to-accept-connections before running psql.
+        deadline = time.monotonic() + 30.0
+        rc, out = 1, b""
         while time.monotonic() < deadline:
-            rc, _ = container.exec(["pg_isready", "-U", "postgres", "-d", "pgdorm_tls"])
-            if rc == 0:
-                break
+            ready_count = b"\n".join(container.get_logs()).count(
+                b"database system is ready to accept connections"
+            )
+            if ready_count >= 2:
+                rc, out = container.exec(
+                    [
+                        "psql",
+                        "-U",
+                        "postgres",
+                        "-d",
+                        "pgdorm_tls",
+                        "-v",
+                        "ON_ERROR_STOP=1",
+                        "-c",
+                        "CREATE ROLE mtls_user LOGIN PASSWORD 'mtls_secret'; "
+                        "CREATE ROLE token_user LOGIN PASSWORD 'token_v1';",
+                    ]
+                )
+                if rc == 0:
+                    break
             time.sleep(0.2)
-
-        rc, out = container.exec(
-            [
-                "psql",
-                "-U",
-                "postgres",
-                "-d",
-                "pgdorm_tls",
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-c",
-                "CREATE ROLE mtls_user LOGIN PASSWORD 'mtls_secret'; "
-                "CREATE ROLE token_user LOGIN PASSWORD 'token_v1';",
-            ]
-        )
         assert rc == 0, out.decode()
 
         host = container.get_container_host_ip()
@@ -579,3 +583,26 @@ async def test_cloud_conformance_smoke(
     if pg_info.major_version == 18 and not pg_info.is_external:
         plan_lookup = await pg_db.explain(q_lookup, disable_seqscan=True)
         plan_lookup.assert_uses_index("cloud_tenant_slug_key")
+
+
+def test_postgres_container_defaults_and_overrides(pg_info: PgContainerInfo) -> None:
+    if pg_info.is_external:
+        pytest.skip("Constructs local Docker testcontainers configurations")
+
+    default_ctr = postgres_container()
+    assert default_ctr.image == PG18_IMAGE
+    assert default_ctr.username == "postgres"
+    assert default_ctr.password == "pgdorm_test_password"
+    assert default_ctr.dbname == "pgdorm"
+    assert default_ctr.driver == ""
+
+    custom_ctr = postgres_container(
+        image="postgres:19-alpine",
+        password="secret",
+        dbname="app",
+        command="postgres -c shared_preload_libraries=pg_stat_statements",
+    )
+    assert custom_ctr.image == "postgres:19-alpine"
+    assert custom_ctr.password == "secret"
+    assert custom_ctr.dbname == "app"
+    assert custom_ctr._command == "postgres -c shared_preload_libraries=pg_stat_statements"
