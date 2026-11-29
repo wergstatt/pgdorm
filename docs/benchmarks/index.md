@@ -284,5 +284,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← Epilogue](../story/epilogue.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
+| [← 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->

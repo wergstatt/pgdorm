@@ -61,8 +61,8 @@ function_cognitive = 15  # SonarSource default threshold
 "tools/docsgen/bench.py" = 1093
 "tools/docsgen/bench_code.py" = 474
 "tools/docsgen/bench_orm.py" = 379
-"tools/docsgen/render.py" = 375
-"tools/docsgen/story.py" = 883
+"tools/docsgen/render.py" = 370
+"tools/docsgen/story.py" = 864
 "tools/release.py" = 694
 
 # Grandfathered functions over `function_cognitive`: path::function = cap.

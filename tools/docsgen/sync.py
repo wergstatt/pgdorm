@@ -143,7 +143,13 @@ def render_examples_readme() -> str:
         cell = "—"
         if page is not None:
             href = rel_link(EXAMPLES_README, DOCS_DIR / page.path)
-            cell = f"[Ch. {page.chapter} — {page.nav}]({href})"
+            if page.chapter is not None:
+                label = f"Ch. {page.chapter} — {page.nav}"
+            elif page.group is not None:
+                label = f"{page.group} · {page.nav}"
+            else:
+                label = page.nav
+            cell = f"[{label}]({href})"
         lines.append(
             f"| `{ex.actual_loc:03d}` | [`{ex.path.name}`](./{ex.path.name}) "
             f"| {cell} | {ex.headline} |"

@@ -91,10 +91,14 @@ def peanuts(level: int) -> str:
 
 def render_hero(ctx: Ctx, region: Region) -> str:
     page = ctx.page
-    assert page is not None and page.kind == "chapter" and page.act is not None
-    act = ACTS[page.act - 1]
+    assert page is not None and ((page.kind == "chapter" and page.act is not None) or page.group)
+    prefix = (
+        f"{ACTS[page.act - 1].label} · Chapter {page.chapter}"
+        if page.kind == "chapter" and page.act is not None
+        else str(page.group)
+    )
     head = (
-        f"**{act.label} · Chapter {page.chapter}** · 🕛 {page.clock} · "
+        f"**{prefix}** · 🕛 {page.clock} · "
         f"⏱ {reading_minutes(ctx.text)} min read · {peanuts(page.difficulty)}"
     )
     chips = " · ".join(f"`{f}`" for f in page.features)
@@ -226,7 +230,6 @@ def render_bench(ctx: Ctx, region: Region) -> str:
 
 
 def render_bench_mosaic(ctx: Ctx, region: Region) -> str:
-    _ = region
     return bench_code.render_mosaic(ctx.src)
 
 
@@ -235,25 +238,19 @@ def render_bench_code(ctx: Ctx, region: Region) -> str:
 
 
 def render_bench_orm(ctx: Ctx, region: Region) -> str:
-    _ = ctx
-    section = region.positional[0] if region.positional else "geomean"
-    return bench_orm.render_section(section)
+    return bench_orm.render_section(region.positional[0] if region.positional else "geomean")
 
 
 def render_bench_orm_tile(ctx: Ctx, region: Region) -> str:
-    _ = region
     return bench_orm.render_featured_tile(ctx.src)
 
 
 def render_benchval(ctx: Ctx, region: Region) -> str:
-    _ = ctx
     return bench.render_value(region.positional[0])
 
 
 def render_run(ctx: Ctx, region: Region) -> str:
-    _ = ctx
-    slug = region.positional[0]
-    path = find_example_by_slug(slug)
+    path = find_example_by_slug(region.positional[0])
     return _fence("bash", f"uv run --no-sync python examples/{path.name}")
 
 
@@ -317,21 +314,19 @@ def render_onboarding_matrix(ctx: Ctx, region: Region) -> str:
     out: list[str] = []
     for status, heading, blurb in groups:
         rules = [r for r in onboarding_rules if r.support_status == status]
-        out.extend(
-            [
-                f"### {heading}",
-                "",
-                blurb,
-                "",
-                "| Rule code | Severity | Feature / pattern | Recommended action |",
-                "| :--- | :---: | :--- | :--- |",
-            ]
-        )
-        for r in rules:
-            out.append(
+        out += [
+            f"### {heading}",
+            "",
+            blurb,
+            "",
+            "| Rule code | Severity | Feature / pattern | Recommended action |",
+            "| :--- | :---: | :--- | :--- |",
+            *(
                 f"| `{r.code}` | `{r.severity.label}` | **{r.title}** — {r.summary} | {r.action} |"
-            )
-        out.append("")
+                for r in rules
+            ),
+            "",
+        ]
     return "\n".join(out).rstrip()
 
 

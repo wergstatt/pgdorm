@@ -39,6 +39,7 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | `162` | [`162_inheritance_payments_tasks.py`](./162_inheritance_payments_tasks.py) | [Ch. 7 — Payments & Chores](../docs/story/07_inheritance_payments_tasks.md) | Single-table inheritance (Payment STI) and class-table inheritance (Task CTI) with TypeTables. |
 | `169` | [`169_analytics_revenue_report.py`](./169_analytics_revenue_report.py) | [Ch. 11 — The Morning Revenue Digest](../docs/story/11_analytics_revenue_report.md) | Revenue analytics with FILTER, ROLLUP/GROUPING, CASE, window frames, and QUALIFY. |
 | `171` | [`171_temporal_bookings.py`](./171_temporal_bookings.py) | [Ch. 6 — No Double Bookings](../docs/story/06_temporal_bookings.md) | PG 18 WITHOUT OVERLAPS temporal keys preventing double bookings and overlapping seasonal rates. |
+| `191` | [`191_uow_and_identity_map.py`](./191_uow_and_identity_map.py) | [Field Notes · ORM Design · 1 · Unit of Work & Identity Map](../docs/story/field_notes_uow_and_identity_map.md) | Stateless pgdorm vs. Unit of Work & Identity Map across four Dormitory shifts. |
 | `207` | [`207_joins_and_folios.py`](./207_joins_and_folios.py) | [Ch. 5 — Group Bookings & Folios](../docs/story/05_joins_and_folios.md) | Auto JOIN USING, role-named ON joins, JoinLintError, M2M links, and 2-RTT split_load folios. |
 
 > Keep line-count prefixes, this index and the book in sync after edits with `uv run --no-sync python examples/_tools.py sync-names`.

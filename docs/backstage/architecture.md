@@ -200,7 +200,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | File | Cap |
 | :--- | ---: |
 | `tools/docsgen/bench.py` | 1093 |
-| `tools/docsgen/story.py` | 883 |
+| `tools/docsgen/story.py` | 864 |
 | `bench/worker.py` | 755 |
 | `crates/pgdorm-wire/src/config.rs` | 711 |
 | `tools/release.py` | 694 |
@@ -249,7 +249,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/bench_orm.py` | 379 |
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |
-| `tools/docsgen/render.py` | 375 |
+| `tools/docsgen/render.py` | 370 |
 | `crates/pgdorm-py/src/query/mod.rs` | 368 |
 | `crates/pgdorm-py/src/expr.rs` | 367 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |

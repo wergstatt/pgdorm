@@ -21,6 +21,7 @@ Twenty chapters ago, Maya was handed a crashed spreadsheet and ninety seconds be
 
 ## Where to go next
 
+- **Compare ORM architectures head-to-head** in [Field Note 1 · Unit of Work & Identity Map](field_notes_uow_and_identity_map.md), contrasting stateful `AsyncSession` object graphs with `pgdorm`'s explicit 1-RTT model.
 - **Jump back to any shift** using the [Story Map](index.md) or check your reading progress badge.
 - **Inspect the full data model** in the [Schema Reference](schema_reference.md) or look up any database term in the [Glossary](../guide/glossary.md).
 - **See how this book stays 100% honest** in [Backstage](../backstage/index.md), where every code block, `# =>` output, and SQL transcript is wired to live PostgreSQL tests.
@@ -31,5 +32,5 @@ Twenty chapters ago, Maya was handed a crashed spreadsheet and ninety seconds be
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 20 · Moby's Test Lab](20_testing_your_app.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Chapter 20 · Moby's Test Lab](20_testing_your_app.md) | [1 · Unit of Work & Identity Map →](field_notes_uow_and_identity_map.md) |
 <!-- /dorm:nav -->
