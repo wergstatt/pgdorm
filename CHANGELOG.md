@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0a2] - 2026-11-29
+
+### Added
+- **The Elephant Dormitory · Field Notes (`ORM Design`):** Added an extensible `Field Notes · ORM Design` series under *The Story* starting with **Field Note 1 — The Phantom Guestbook (Unit of Work & Identity Map)** (`docs/story/field_notes_uow_and_identity_map.md`), backed by a runnable live-captured script (`examples/191_uow_and_identity_map.py` + `examples/__wire__/uow_and_identity_map.sql`) and live PostgreSQL 18 + SQLAlchemy 2 side-by-side verification (`tests/integration/docs/test_field_notes_uow.py`). Contrasts attached Unit-of-Work silent writes, Identity Map aliasing/stale server-side updates, multi-hop graph `flush()`, and per-row state tracking against `pgdorm`'s explicit `Patch[T]`, `RETURNING OLD/NEW`, 1-RTT `currval()` pipelines with `by_name=True`, and bare `__slots__` models.
+- **Docsgen Field Note Support:** Extended `tools/docsgen/{story.py,render.py,sync.py}` so grouped Field Note pages automatically render heroes, reading times, feature chips, wire transcripts, and `examples/README.md` index entries alongside the 20 core chapters (while shrinking `story.py` and `render.py` under `budget.toml` caps).
+
 ## [0.4.0a1] - 2026-11-29
 
 ### Added
