@@ -153,7 +153,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 160 statements in 90 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 156 statements in 90 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -268,9 +268,9 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
--- → 12 rows
+-- → 8 rows
 
--- ── round trip 10 · 12 statements pipelined ──
+-- ── round trip 10 · 10 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -282,11 +282,11 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
 ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 67 rows
+-- → 46 rows
 SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
 FROM "pg_catalog"."pg_attrdef"
 WHERE "adrelid" = ANY($1);
--- → 4 rows
+-- → 3 rows
 SELECT
   "conrelid",
   "conname",
@@ -302,7 +302,7 @@ SELECT
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC;
--- → 82 rows
+-- → 54 rows
 SELECT
   "pg_index"."indrelid",
   "pg_index"."indexrelid",
@@ -321,7 +321,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
--- → 23 rows
+-- → 17 rows
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
@@ -344,14 +344,6 @@ ORDER BY "hazard_level_type_id" ASC;
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC;
--- → 5 rows
-SELECT "cli_command_type_id", "code"
-FROM "_pgdorm"."cli_command_type"
-ORDER BY "cli_command_type_id" ASC;
--- → 12 rows
-SELECT "cli_outcome_type_id", "code"
-FROM "_pgdorm"."cli_outcome_type"
-ORDER BY "cli_outcome_type_id" ASC;
 -- → 5 rows
 
 -- ── round trip 11 ──
@@ -471,7 +463,25 @@ SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
 
--- … 120 more statements in examples/__wire__/online_migrations.sql
+-- ── round trip 22 ──
+UPDATE "_pgdorm"."migration"
+SET
+  "migration_status_id" = $1,
+  "schema_snapshot" = $2,
+  "locked_by" = $3,
+  "lease_expires_at" = $4,
+  "finished_at" = $5,
+  "duration_ms" = $6
+WHERE "migration_id" = $7
+RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+-- → 1 row
+
+-- ── round trip 23 ──
+INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
+VALUES ($1, $2, $3, $4, $5);
+-- → 1 affected
+
+-- … 116 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

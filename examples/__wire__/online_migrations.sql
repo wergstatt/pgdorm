@@ -107,7 +107,7 @@ FROM "pg_catalog"."pg_namespace"
 WHERE "nspname" = $1
 
 -- flush 9 · 1 RTT
--- [1] → 12 rows
+-- [1] → 8 rows
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -122,7 +122,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC
 
 -- flush 10 · 1 RTT
--- [1] → 67 rows
+-- [1] → 46 rows
 SELECT
   "attrelid",
   "attnum",
@@ -134,11 +134,11 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
 ORDER BY "attrelid" ASC, "attnum" ASC
--- [2] → 4 rows
+-- [2] → 3 rows
 SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
 FROM "pg_catalog"."pg_attrdef"
 WHERE "adrelid" = ANY($1)
--- [3] → 82 rows
+-- [3] → 54 rows
 SELECT
   "conrelid",
   "conname",
@@ -154,7 +154,7 @@ SELECT
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
--- [4] → 23 rows
+-- [4] → 17 rows
 SELECT
   "pg_index"."indrelid",
   "pg_index"."indexrelid",
@@ -197,14 +197,6 @@ ORDER BY "hazard_level_type_id" ASC
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC
--- [11] → 12 rows
-SELECT "cli_command_type_id", "code"
-FROM "_pgdorm"."cli_command_type"
-ORDER BY "cli_command_type_id" ASC
--- [12] → 5 rows
-SELECT "cli_outcome_type_id", "code"
-FROM "_pgdorm"."cli_outcome_type"
-ORDER BY "cli_outcome_type_id" ASC
 
 -- flush 11 · 1 RTT
 -- [1]
@@ -893,7 +885,7 @@ FROM "pg_catalog"."pg_namespace"
 WHERE "nspname" = $1
 
 -- flush 53 · 1 RTT
--- [1] → 12 rows
+-- [1] → 8 rows
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -908,7 +900,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC
 
 -- flush 54 · 1 RTT
--- [1] → 67 rows
+-- [1] → 46 rows
 SELECT
   "attrelid",
   "attnum",
@@ -920,11 +912,11 @@ SELECT
 FROM "pg_catalog"."pg_attribute"
 WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
 ORDER BY "attrelid" ASC, "attnum" ASC
--- [2] → 4 rows
+-- [2] → 3 rows
 SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
 FROM "pg_catalog"."pg_attrdef"
 WHERE "adrelid" = ANY($1)
--- [3] → 82 rows
+-- [3] → 54 rows
 SELECT
   "conrelid",
   "conname",
@@ -940,7 +932,7 @@ SELECT
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
--- [4] → 23 rows
+-- [4] → 17 rows
 SELECT
   "pg_index"."indrelid",
   "pg_index"."indexrelid",
@@ -983,14 +975,6 @@ ORDER BY "hazard_level_type_id" ASC
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC
--- [11] → 12 rows
-SELECT "cli_command_type_id", "code"
-FROM "_pgdorm"."cli_command_type"
-ORDER BY "cli_command_type_id" ASC
--- [12] → 5 rows
-SELECT "cli_outcome_type_id", "code"
-FROM "_pgdorm"."cli_outcome_type"
-ORDER BY "cli_outcome_type_id" ASC
 
 -- flush 55 · 1 RTT
 -- [1]
