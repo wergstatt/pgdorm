@@ -40,17 +40,8 @@ _MERGE_FEED_STMT = (
     pg.merge(BenchFeedItem)
     .using(BenchFeedStage)
     .on(BenchFeedItem.sku)
-    .when_matched_update(
-        label=BenchFeedStage.label,
-        rate=BenchFeedStage.rate,
-        active=BenchFeedStage.active,
-    )
-    .when_not_matched_insert(
-        sku=BenchFeedStage.sku,
-        label=BenchFeedStage.label,
-        rate=BenchFeedStage.rate,
-        active=BenchFeedStage.active,
-    )
+    .when_matched_update(by_name=True)
+    .when_not_matched_insert(by_name=True)
     .returning(
         pg.merge_action(),
         BenchFeedItem.sku,

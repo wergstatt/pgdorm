@@ -40,17 +40,8 @@ _MERGE_SUMMARY_STMT = (
     pg.merge(BenchSkuSummary)
     .using(BenchSummaryStage)
     .on(BenchSkuSummary.bucket_key)
-    .when_matched_update(
-        event_count=BenchSummaryStage.event_count,
-        total_amount=BenchSummaryStage.total_amount,
-        avg_amount=BenchSummaryStage.avg_amount,
-    )
-    .when_not_matched_insert(
-        bucket_key=BenchSummaryStage.bucket_key,
-        event_count=BenchSummaryStage.event_count,
-        total_amount=BenchSummaryStage.total_amount,
-        avg_amount=BenchSummaryStage.avg_amount,
-    )
+    .when_matched_update(by_name=True)
+    .when_not_matched_insert(by_name=True)
     .returning(
         BenchSkuSummary.bucket_key,
         BenchSkuSummary.event_count,

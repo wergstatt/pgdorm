@@ -15,24 +15,14 @@ This book teaches it over one very long night shift at a hostel for elephants.
 [Chapter 13](story/13_staging_and_merge_import.md), verbatim: stage a nightly partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements in 1 single round trip** ([Benchmark #7](benchmarks/staging-merge.md): `1 RTT` vs. `5–7 RTTs`). Highlighted lines are outputs verified live against PostgreSQL.
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
-```python title="examples/102_staging_and_merge_import.py · sync_ota_feed" hl_lines="29"
+```python title="examples/092_staging_and_merge_import.py · sync_ota_feed" hl_lines="19"
 async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pg.merge(Guest)
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
-        .when_not_matched_insert(
-            email=StageGuestFeed.email,
-            first_name=StageGuestFeed.first_name,
-            last_name=StageGuestFeed.last_name,
-            species=StageGuestFeed.species,
-            country=StageGuestFeed.country,
-            loyalty_tier=StageGuestFeed.loyalty_tier,
-            peanut_points=StageGuestFeed.peanut_points,
-            preferences=StageGuestFeed.preferences,
-            marketing_opt_in=StageGuestFeed.marketing_opt_in,
-        )
+        .when_not_matched_insert(by_name=True)
         .returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))
         .tag("examples.merge_ota_guests")
     )

@@ -27,17 +27,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
         .using(StageGuestFeed)
         .on(Guest.email)
         .when_matched_update(last_name=StageGuestFeed.last_name, country=StageGuestFeed.country)
-        .when_not_matched_insert(
-            email=StageGuestFeed.email,
-            first_name=StageGuestFeed.first_name,
-            last_name=StageGuestFeed.last_name,
-            species=StageGuestFeed.species,
-            country=StageGuestFeed.country,
-            loyalty_tier=StageGuestFeed.loyalty_tier,
-            peanut_points=StageGuestFeed.peanut_points,
-            preferences=StageGuestFeed.preferences,
-            marketing_opt_in=StageGuestFeed.marketing_opt_in,
-        )
+        .when_not_matched_insert(by_name=True)
         .returning(pg.merge_action(), Guest.email, pg.old(Guest.last_name), pg.new(Guest.last_name))
         .tag("examples.merge_ota_guests")
     )
