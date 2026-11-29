@@ -3,7 +3,7 @@
 Every chapter of **The Elephant Dormitory** is a standalone, runnable PostgreSQL script in [`examples/`](../../examples/README.md). Read straight through from Friday night to sunrise, or jump straight to the superpower your app needs today.
 
 <!-- dorm:stats -->
-**20** runnable programs · **116** outputs verified on every test run · **937** SQL statements captured live from PostgreSQL
+**21** runnable programs · **122** outputs verified on every test run · **1,007** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 <div class="dorm-progress" data-chapters="20"></div>
@@ -72,7 +72,7 @@ Start from the very beginning with the **[Prologue — Night Shift Begins](00_pr
 | 20 | [Moby's Test Lab](20_testing_your_app.md) | Round-trip budgets, index assertions and SQL shape checks that run in CI. | `pool.trace()` `tr.rtts` `assert_uses_index()` |
 <!-- /dorm:chapters -->
 
-And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](epilogue.md)**.
+And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](epilogue.md)** — or dig into **Field Notes · ORM Design**, starting with **[Field Note 1 — Unit of Work & Identity Map](field_notes_uow_and_identity_map.md)** (live side-by-side comparison against SQLAlchemy 2 `AsyncSession`).
 
 <!-- dorm:nav -->
 ---

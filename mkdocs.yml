@@ -138,6 +138,8 @@ nav:
           - "19 · Renovating While Open": story/19_online_migrations.md
           - "20 · Moby's Test Lab": story/20_testing_your_app.md
       - "Epilogue": story/epilogue.md
+      - "Field Notes · ORM Design":
+          - "1 · Unit of Work & Identity Map": story/field_notes_uow_and_identity_map.md
   - "Benchmarks":
       - benchmarks/index.md
       - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md
