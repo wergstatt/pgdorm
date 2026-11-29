@@ -198,6 +198,20 @@ def test_typed_col_to_assignments_for_dml_and_merge() -> None:
     )
     assert "MERGE INTO" in pg.compile(mrg).sql
 
+    mrg_by_name = (
+        pg.merge(TypedWidget)
+        .using(TypedWidgetStage)
+        .on(TypedWidget.name)
+        .when_matched_update(by_name=True, exclude=(TypedWidgetStage.qty,))
+        .when_not_matched_insert(
+            TypedWidget.price.to(TypedWidgetStage.price),
+            by_name=True,
+            exclude=["qty"],
+        )
+    )
+    assert_type(mrg_by_name, pg.Merge[TypedWidget, TypedWidgetStage])
+    assert "MERGE INTO" in pg.compile(mrg_by_name).sql
+
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
         pg.update(TypedWidget).set(TypedOther.name.to("wrong"))
     with pytest.raises(pg.QueryBuildError, match="does not belong"):
