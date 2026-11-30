@@ -44,7 +44,7 @@ repos:
         entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py
         language: system
         pass_filenames: false
-        files: ^(tools/|Cargo\.toml|CHANGELOG\.md)
+        files: ^(tools/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
 
       - id: examples-check
         name: examples LOC prefix & docsgen check
