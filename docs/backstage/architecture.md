@@ -147,7 +147,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 <!-- dorm:arch budget -->
 - **File size:** 34 Python modules and 23 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 37 Python functions score over 15.
+- **Cognitive complexity:** 36 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -189,7 +189,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
-| `tools/release.py::verify_release` | 17 |
 | `tools/docsgen/lint.py::check_registry` | 16 |
 
 </details>
@@ -203,13 +202,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/story.py` | 864 |
 | `bench/worker.py` | 755 |
 | `crates/pgdorm-wire/src/config.rs` | 711 |
-| `tools/release.py` | 694 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 642 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 635 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
+| `tools/release.py` | 606 |
 | `python/pgdorm/query/_select.py` | 603 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/model/_expr.py` | 576 |
