@@ -10,6 +10,7 @@ members = [
 [workspace.package]
 version = "0.4.0-alpha.2"
 edition = "2021"
+rust-version = "1.95"
 license = "MIT"
 repository = "https://gitlab.com/wergstatt/pgdorm"
 homepage = "https://wergstatt.gitlab.io/pgdorm/"
@@ -52,8 +53,14 @@ unused_crate_dependencies = "deny"
 
 [workspace.lints.clippy]
 cognitive_complexity = "deny"
+dbg_macro = "deny"
 disallowed_types = "deny"
+expect_used = "deny"
 format_push_string = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+todo = "deny"
 too_many_arguments = "deny"
 too_many_lines = "deny"
+unimplemented = "deny"
 unwrap_used = "deny"

@@ -1,5 +1,6 @@
 import ast
 import shlex
+import tomllib
 
 from tests.architecture._common import REPO_ROOT
 
@@ -91,3 +92,60 @@ def test_ci_publish_pypi_signs_pep740_attestations() -> None:
     assert "--no-build" in job_body
     assert "uv publish --trusted-publishing always dist/*" in job_body
     assert job_body.index("pypi-attestations sign") < job_body.index("uv publish")
+
+
+def test_cargo_members_inherit_workspace_metadata_and_deps() -> None:
+    """Every workspace crate inherits metadata, lints, and deps from root `Cargo.toml`."""
+    root_cargo = tomllib.loads((REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8"))
+    members: list[str] = root_cargo["workspace"]["members"]
+    required_pkg_fields = (
+        "version",
+        "edition",
+        "rust-version",
+        "license",
+        "repository",
+        "homepage",
+    )
+
+    for member in members:
+        manifest = tomllib.loads((REPO_ROOT / member / "Cargo.toml").read_text(encoding="utf-8"))
+        pkg = manifest["package"]
+        for field in required_pkg_fields:
+            assert pkg.get(field) == {"workspace": True}, (
+                f"{member}/Cargo.toml [package].{field} must inherit from workspace"
+            )
+        assert manifest.get("lints") == {"workspace": True}, (
+            f"{member}/Cargo.toml must set `[lints] workspace = true`"
+        )
+        for dep_section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            for dep_name, spec in manifest.get(dep_section, {}).items():
+                msg = f"{member}/Cargo.toml [{dep_section}].{dep_name} must use `workspace = true`"
+                assert isinstance(spec, dict), msg
+                assert spec.get("workspace") is True, msg
+
+
+def test_no_manual_changelog_and_gitlab_releases_url() -> None:
+    """Release notes are commit-generated in CI; no hand-maintained `CHANGELOG.md`."""
+    assert not (REPO_ROOT / "CHANGELOG.md").exists(), (
+        "CHANGELOG.md must not be committed; release notes are generated from Conventional Commits"
+    )
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    changelog_url: str = pyproject["project"]["urls"]["Changelog"]
+    assert changelog_url.endswith("/-/releases"), (
+        f"pyproject.toml Changelog URL must point to GitLab Releases, got {changelog_url!r}"
+    )
+
+
+def test_ci_uses_locked_uv_sync_and_cargo() -> None:
+    """CI must pass `--locked` to every `uv sync`, `cargo clippy/llvm-cov`, and `maturin build`."""
+    ci_lines = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
+    for lineno, raw in enumerate(ci_lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "uv sync " in line:
+            assert "--locked" in line, f".gitlab-ci.yml:{lineno} `uv sync` missing `--locked`"
+        if "cargo clippy " in line or "cargo llvm-cov " in line:
+            assert "--locked" in line, f".gitlab-ci.yml:{lineno} cargo command missing `--locked`"
+        if "maturin build " in line:
+            assert "--locked" in line, f".gitlab-ci.yml:{lineno} `maturin build` missing `--locked`"

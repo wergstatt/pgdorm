@@ -3,6 +3,7 @@ name = "pgdorm-compiler"
 description = "Canonical PostgreSQL 18+ SQL and DDL compiler for pgdorm."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
