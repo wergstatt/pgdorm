@@ -264,7 +264,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 ## Pathway C — Real-World Benchmark Schemas
 
-Real databases don't look like toy tutorials. Every schema below is audited and tested live against PostgreSQL 18 in CI (`tests/integration/migrations/corpora/`) — verifying zero-DDL `--mode bind` (`plan_migration().ops == ()`) on all four corpora plus full atomic assimilation with zero FK loss where no unmanaged views block renames:
+Real databases don't look like toy tutorials. Every schema below is audited and tested live against PostgreSQL in CI (`tests/integration/migrations/corpora/`) — verifying zero-DDL `--mode bind` (`plan_migration().ops == ()`) on all four corpora plus full atomic assimilation with zero FK loss where no unmanaged views block renames:
 
 <!-- dorm:assimilation-mosaic corpora -->
 <div class="dorm-mosaic dorm-mosaic--four" markdown="1">

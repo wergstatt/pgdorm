@@ -7,7 +7,7 @@
 
 ## External benchmark · `tortoise/orm-benchmarks` (11 Ops × 3 Models)
 
-Before our 10 PostgreSQL-specialized workloads below (which measure CPU instructions & wire RTTs, **lower is better**), here is how `pgdorm` performs on the third-party [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) suite — executing the **verbatim upstream peer ORM scripts** on PostgreSQL 18 and measuring **throughput in rows/sec (higher is better)**.
+Before our 10 PostgreSQL-specialized workloads below (which measure CPU instructions & wire RTTs, **lower is better**), here is how `pgdorm` performs on the third-party [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) suite — executing the **verbatim upstream peer ORM scripts** on PostgreSQL and measuring **throughput in rows/sec (higher is better)**.
 
 <!-- dorm:bench-orm-tile -->
 <article class="dorm-tile dorm-tile--featured" markdown="1">
@@ -18,7 +18,7 @@ Before our 10 PostgreSQL-specialized workloads below (which measure CPU instruct
 
 <div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 45.0k / 121k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 28.9k</span><span class="dorm-pill dorm-pill--warn">Upstream peer code verbatim</span></div>
 
-<p class="dorm-tile__blurb" markdown="span">Runs the **verbatim upstream peer suites** from `tortoise/orm-benchmarks` (Tortoise, Piccolo, SQLAlchemy 2, SQLModel, Peewee, Django) alongside `pgdorm` on PostgreSQL 18 at 10 concurrent coroutines — measuring **throughput in rows/sec (higher is better)** across 33 CRUD workloads, from single inserts to wide 35-column JSONB scans.</p>
+<p class="dorm-tile__blurb" markdown="span">Runs the **verbatim upstream peer suites** from `tortoise/orm-benchmarks` (Tortoise, Piccolo, SQLAlchemy 2, SQLModel, Peewee, Django) alongside `pgdorm` on PostgreSQL at 10 concurrent coroutines — measuring **throughput in rows/sec (higher is better)** across 33 CRUD workloads, from single inserts to wide 35-column JSONB scans.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Explore all 4 breakdown charts &amp; honest trade-offs →</div>
 </div>

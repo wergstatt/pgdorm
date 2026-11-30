@@ -41,7 +41,7 @@ def _stmt_meta(idx: int, st: Stmt) -> str:
 def format_transcript(slug: str, flushes: list[Flush]) -> str:
     lines = [
         f"-- pgdorm wire transcript · example `{slug}`",
-        "-- Captured live from PostgreSQL 18 by tests/test_examples.py.",
+        "-- Captured live from PostgreSQL by tests/test_examples.py.",
         "-- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples",
     ]
     for i, fl in enumerate(flushes, start=1):
