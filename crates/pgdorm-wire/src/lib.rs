@@ -2,6 +2,7 @@
 #![cfg_attr(
     test,
     allow(
+        clippy::expect_used,
         clippy::unwrap_used,
         clippy::cognitive_complexity,
         clippy::too_many_lines

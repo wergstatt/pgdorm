@@ -3,6 +3,7 @@ name = "pgdorm-py"
 description = "PyO3 abi3t-py315 Python bindings for pgdorm (GIL & free-threaded)."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true

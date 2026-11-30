@@ -39,6 +39,13 @@ repos:
         pass_filenames: false
         always_run: true
 
+      - id: lockfiles-sync
+        name: lockfiles in sync (uv.lock & Cargo.lock)
+        entry: sh -c 'uv lock --check && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo metadata --locked --format-version 1 > /dev/null'
+        language: system
+        pass_filenames: false
+        files: ^(Cargo\.toml|Cargo\.lock|crates/.*/Cargo\.toml|pyproject\.toml|uv\.lock)$
+
       - id: release-tool-tests
         name: pytest tools/ (release & repo hygiene unit tests)
         entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py
@@ -69,14 +76,14 @@ repos:
 
       - id: cargo-clippy
         name: cargo clippy
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --workspace --all-targets -- -D warnings'
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo clippy --locked --workspace --all-targets -- -D warnings'
         language: system
         pass_filenames: false
         types: [rust]
 
       - id: cargo-test
         name: cargo test (Rust unit, golden & TCP fault tests)
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --workspace --exclude pgdorm-py'
+        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo test --locked --workspace --exclude pgdorm-py'
         language: system
         pass_filenames: false
         types: [rust]
