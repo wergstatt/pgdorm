@@ -1,5 +1,4 @@
 import subprocess
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,7 +9,7 @@ from release import (
     bump_version_files,
     check_mr,
     compute_required_bump,
-    extract_changelog_section,
+    generate_release_notes,
     parse_conventional_commit,
     verify_release,
 )
@@ -82,7 +81,43 @@ def test_compute_required_bump_takes_highest_and_reports_invalid() -> None:
     assert len(invalid2) == 1
 
 
-def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
+def test_generate_release_notes_and_bump_files(tmp_path: Path) -> None:
+    notes = generate_release_notes(
+        Version(major=0, minor=5, patch=0),
+        [
+            "feat(query)!: drop raw SQL helpers\n\nBREAKING CHANGE: removed raw API",
+            "feat(query): add by_name inserts",
+            "fix(ci): sign PEP 740 attestations",
+            "perf(wire): fuse portal close",
+            "docs(story): add Field Note 1",
+            "refactor(release): drop manual changelog",
+            "chore(deps): upgrade lockfiles",
+            "chore(release): prepare v0.5.0 release",
+            "Merge branch 'feat' into main",
+        ],
+        prev_tag="v0.4.0a2",
+    )
+    assert "### Breaking Changes\n\n- **query**: drop raw SQL helpers" in notes
+    assert (
+        "### Added\n\n- **query**: drop raw SQL helpers\n- **query**: add by_name inserts" in notes
+    )
+    assert "### Fixed\n\n- **ci**: sign PEP 740 attestations" in notes
+    assert "### Performance\n\n- **wire**: fuse portal close" in notes
+    assert "### Documentation\n\n- **story**: add Field Note 1" in notes
+    assert "### Refactoring & Internals\n\n- **release**: drop manual changelog" in notes
+    assert "### Build, CI & Dependencies\n\n- **deps**: upgrade lockfiles" in notes
+    assert "prepare v0.5.0" not in notes
+    assert (
+        "[v0.4.0a2...v0.5.0](https://gitlab.com/wergstatt/pgdorm/-/compare/v0.4.0a2...v0.5.0)"
+        in notes
+    )
+
+    empty_notes = generate_release_notes(
+        Version(major=0, minor=1, patch=0),
+        ["chore(release): prepare v0.1.0"],
+    )
+    assert empty_notes == "Release `v0.1.0`."
+
     (tmp_path / "Cargo.toml").write_text(
         '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.1.0"\nedition = "2021"\n',
         encoding="utf-8",
@@ -91,16 +126,6 @@ def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
         '[[package]]\nname = "pgdorm-py"\nversion = "0.1.0"\n',
         encoding="utf-8",
     )
-    (tmp_path / "CHANGELOG.md").write_text(
-        "# Changelog\n\n## [Unreleased]\n\n- Added new feature\n\n"
-        "## [0.1.0] - 2026-11-28\n\n- Initial release.\n",
-        encoding="utf-8",
-    )
-
-    notes = extract_changelog_section(
-        (tmp_path / "CHANGELOG.md").read_text(), Version(major=0, minor=1, patch=0)
-    )
-    assert notes == "- Initial release."
 
     out = tmp_path / "notes.md"
     env_out = tmp_path / "release.env"
@@ -113,16 +138,14 @@ def test_extract_changelog_section_and_bump_files(tmp_path: Path) -> None:
         root=tmp_path,
     )
     assert ver == Version(major=0, minor=1, patch=0)
-    assert out.read_text() == "- Initial release.\n"
+    assert out.read_text() == "Release `v0.1.0`.\n"
     assert env_out.read_text() == "RELEASE_VERSION=0.1.0\nRELEASE_TAG=v0.1.0\n"
 
     with pytest.raises(ValueError, match="Version mismatch"):
         verify_release(tag="v0.2.0", check_commits=False, root=tmp_path)
 
-    bump_version_files(Version(major=0, minor=2, patch=0), today=date(2026, 12, 1), root=tmp_path)
+    bump_version_files(Version(major=0, minor=2, patch=0), root=tmp_path)
     assert 'version = "0.2.0"' in (tmp_path / "Cargo.toml").read_text()
-    cl = (tmp_path / "CHANGELOG.md").read_text()
-    assert "## [Unreleased]\n\n## [0.2.0] - 2026-12-01\n\n- Added new feature" in cl
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -142,10 +165,6 @@ def test_check_mr_and_duplicate_release_guard(tmp_path: Path) -> None:
         )
         (tmp_path / "Cargo.lock").write_text(
             f'[[package]]\nname = "pgdorm-py"\nversion = "{v}"\n',
-            encoding="utf-8",
-        )
-        (tmp_path / "CHANGELOG.md").write_text(
-            f"# Changelog\n\n## [Unreleased]\n\n## [{v}] - 2026-11-28\n\n- Release {v}.\n",
             encoding="utf-8",
         )
 
@@ -222,20 +241,15 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
             f'[[package]]\nname = "pgdorm-py"\nversion = "{v.cargo_str()}"\n',
             encoding="utf-8",
         )
-        (tmp_path / "CHANGELOG.md").write_text(
-            f"# Changelog\n\n## [Unreleased]\n\n## [{v}] - 2026-11-29\n\n- Release {v}.\n",
-            encoding="utf-8",
-        )
 
     _write_ver(Version.parse("0.3.0"))
     _git(tmp_path, "add", ".")
     _git(tmp_path, "commit", "-m", "chore(release): prepare v0.3.0")
     _git(tmp_path, "tag", "v0.3.0")
 
-    # bump_version_files writes Cargo SemVer to Cargo.toml and PEP 440 to CHANGELOG.md
-    bump_version_files(v_a1_pep, today=date(2026, 11, 29), root=tmp_path)
+    # bump_version_files writes Cargo SemVer to Cargo.toml
+    bump_version_files(v_a1_pep, root=tmp_path)
     assert 'version = "0.4.0-alpha.1"' in (tmp_path / "Cargo.toml").read_text(encoding="utf-8")
-    assert "## [0.4.0a1] - 2026-11-29" in (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8")
     _git(tmp_path, "checkout", "--", ".")
 
     # 0.3.0 -> 0.3.1a1 with feat: must FAIL (base 0.3.1 < 0.4.0)
@@ -257,9 +271,17 @@ def test_prerelease_cargo_semver_and_pep440_end_to_end(tmp_path: Path) -> None:
     assert mr_ver == v_a1_pep
     assert mr_bump is BumpLevel.MINOR
     dotenv = tmp_path / "release.env"
-    rel_ver = verify_release(tag="v0.4.0a1", check_commits=True, write_dotenv=dotenv, root=tmp_path)
+    notes_out = tmp_path / "release_notes.md"
+    rel_ver = verify_release(
+        tag="v0.4.0a1",
+        check_commits=True,
+        write_notes=notes_out,
+        write_dotenv=dotenv,
+        root=tmp_path,
+    )
     assert rel_ver == v_a1_pep
     assert dotenv.read_text(encoding="utf-8") == "RELEASE_VERSION=0.4.0a1\nRELEASE_TAG=v0.4.0a1\n"
+    assert "### Added\n\n- **query**: add by_name" in notes_out.read_text(encoding="utf-8")
 
     # Merge & tag v0.4.0a1, then verify 0.4.0a1 -> 0.4.0a2 and 0.4.0a2 -> 0.4.0 both PASS!
     _git(tmp_path, "checkout", "main")

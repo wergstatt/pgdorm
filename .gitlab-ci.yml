@@ -221,9 +221,9 @@ approve-and-run-integration:
       when: manual
       allow_failure: false
 
-# The one-click release button: the ~30 s preflight (version parity across Cargo.toml / Cargo.lock /
-# CHANGELOG, SemVer since the last tag, version free on Git tags AND PyPI) fails fast before any
-# build, and hands RELEASE_TAG / RELEASE_VERSION + release notes to the later jobs.
+# The one-click release button: the ~30 s preflight (version parity across Cargo.toml / Cargo.lock,
+# SemVer since the last tag, version free on Git tags AND PyPI) fails fast before any build, and
+# hands RELEASE_TAG / RELEASE_VERSION + commit-generated release notes to the later jobs.
 verify-release:
   image: "${UV_IMAGE}"
   stage: gate
