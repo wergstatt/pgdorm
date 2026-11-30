@@ -1,5 +1,5 @@
 -- pgdorm wire transcript · example `pipelining_prepared_stream`
--- Captured live from PostgreSQL 18 by tests/test_examples.py.
+-- Captured live from PostgreSQL by tests/test_examples.py.
 -- Regenerate: uv run --no-sync pytest tests/test_examples.py --update-examples
 
 -- flush 1 · 1 RTT

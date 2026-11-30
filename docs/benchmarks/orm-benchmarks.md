@@ -4,7 +4,7 @@
 
 ## What this benchmark measures (and how to read the charts)
 
-Our main [10 PostgreSQL workloads](index.md) are deliberately opinionated — they measure client CPU instructions and wire round trips (where **lower is better**). To answer *"how does `pgdorm` perform on a standard benchmark written by someone else?"*, we run the well-known third-party **[`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks)** suite directly against PostgreSQL 18.
+Our main [10 PostgreSQL workloads](index.md) are deliberately opinionated — they measure client CPU instructions and wire round trips (where **lower is better**). To answer *"how does `pgdorm` perform on a standard benchmark written by someone else?"*, we run the well-known third-party **[`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks)** suite directly against PostgreSQL.
 
 - **Metric: Throughput in rows per second (`rows/s`) — HIGHER IS BETTER.** Longer bars mean more rows processed per second.
 - **33 workloads (3 models × 11 operations):** Every ORM runs the same 11 CRUD operations (**A–K**) across three progressively heavier schemas:

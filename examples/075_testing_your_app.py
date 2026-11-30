@@ -35,7 +35,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     print(f"pipeline budget verified: {tr.statement_count} statements in {tr.rtts} RTT")
     # => pipeline budget verified: 3 statements in 1 RTT
 
-    # 3. Verify PostgreSQL 18 chooses your index (disable_seqscan=True catches silent Seq Scans).
+    # 3. Verify PostgreSQL chooses your index (disable_seqscan=True catches silent Seq Scans).
     dir_q = (
         pg.select(Guest)
         .where(pg.tuple_(Guest.last_name, Guest.guest_id) > ("Kalahari", 0))

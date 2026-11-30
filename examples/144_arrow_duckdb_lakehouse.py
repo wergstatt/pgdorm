@@ -1,4 +1,4 @@
-# ETL, Lakehouse & Reverse ETL: PostgreSQL 18 <-> Polars <-> DuckDB <-> Parquet over Arrow.
+# ETL, Lakehouse & Reverse ETL: PostgreSQL <-> Polars <-> DuckDB <-> Parquet over Arrow.
 
 import asyncio
 import tempfile
@@ -49,12 +49,12 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
         }
     )
     loaded = await pool.copy_from_arrow(DoorEvent, initial_df)
-    print(f"ETL ingest: loaded {loaded} door scans from Polars into PostgreSQL 18")
-    # => ETL ingest: loaded 4 door scans from Polars into PostgreSQL 18
+    print(f"ETL ingest: loaded {loaded} door scans from Polars into PostgreSQL")
+    # => ETL ingest: loaded 4 door scans from Polars into PostgreSQL
 
 
 async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> None:
-    # 1. Extract (PostgreSQL 18 -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
+    # 1. Extract (PostgreSQL -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
     #    row objects, hand off the Arrow C Stream zero-copy, and register it in DuckDB.
     pg_stream = await pool.copy_to_arrow(
         pg.select(DoorEvent).order_by(DoorEvent.scanned_at.asc()),
@@ -98,7 +98,7 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> N
         )
         # => Parquet archive verified in Polars: 4 rows, heaviest=mammoth (8100 kg)
 
-    # 4. Reverse ETL (DuckDB -> PostgreSQL 18): DuckDB relations implement __arrow_c_stream__, so
+    # 4. Reverse ETL (DuckDB -> PostgreSQL): DuckDB relations implement __arrow_c_stream__, so
     #    copy_from_arrow writes curated analytical outputs straight back via COPY BINARY.
     curated_backfill = con.sql(
         f"""
@@ -117,10 +117,10 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> N
     written = await pool.copy_from_arrow(DoorEvent, curated_backfill)
     (total_rows,) = await pool.one(pg.select(DoorEvent).columns(pg.count()))
     print(
-        f"Reverse ETL: wrote {written} audited row from DuckDB back to PostgreSQL 18 "
+        f"Reverse ETL: wrote {written} audited row from DuckDB back to PostgreSQL "
         f"(total={total_rows})"
     )
-    # => Reverse ETL: wrote 1 audited row from DuckDB back to PostgreSQL 18 (total=5)
+    # => Reverse ETL: wrote 1 audited row from DuckDB back to PostgreSQL (total=5)
 
 
 async def run(pool: pg.Pool) -> None:

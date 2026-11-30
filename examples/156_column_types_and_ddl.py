@@ -28,7 +28,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     print("seeded species:", [row.code for row in species_rows])
     # => seeded species: ['savanna', 'forest', 'pygmy', 'mammoth']
 
-    # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL 18 fills
+    # LowerEmail TypeDecorator normalizes mixed-case addresses on bind & read; PostgreSQL fills
     # in UUIDv7 public_id, virtual full_name, and stores typed StayPreferences in JSONB.
     bram = await pool.one(
         pg.insert(Guest)

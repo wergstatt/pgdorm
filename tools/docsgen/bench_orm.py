@@ -262,7 +262,7 @@ def render_featured_tile(src: Path, data: dict[str, Any] | None = None) -> str:
             '<p class="dorm-tile__blurb" markdown="span">'
             "Runs the **verbatim upstream peer suites** from `tortoise/orm-benchmarks` "
             "(Tortoise, Piccolo, SQLAlchemy 2, SQLModel, Peewee, Django) alongside `pgdorm` on "
-            "PostgreSQL 18 at 10 concurrent coroutines — measuring **throughput in rows/sec "
+            "PostgreSQL at 10 concurrent coroutines — measuring **throughput in rows/sec "
             "(higher is better)** across 33 CRUD workloads, from single inserts to wide 35-column "
             "JSONB scans."
             "</p>",
