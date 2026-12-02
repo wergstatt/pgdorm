@@ -35,3 +35,19 @@ _Avoid_: Zero-downtime migration, safe DDL, non-blocking diff
 **Hero Moment**:
 A measurable simplification—such as collapsing multi-round-trip workflows into a single pipelined round trip or eliminating lock-inducing rewrites—that justifies adopting a PostgreSQL-specialized model over a general-purpose persistence layer.
 _Avoid_: Selling point, showcase, killer feature
+
+**Direct Slot Hydration**:
+Decoding PostgreSQL v3 binary wire cells straight into CPython `tp_alloc` + `Py_tp_descr_set` slot descriptors in a single pass without intermediate Rust `Value` trees, Python attribute dictionaries, or tuple call frames.
+_Avoid_: ORM mapping, dict unpacking, two-pass deserialization
+
+**Wire JSON Transcoding**:
+Streaming PostgreSQL binary `DataRow` frames directly into a single UTF-8 JSON byte buffer on the client without materializing Python objects, trading tiny client CPU work for compact binary wire payloads and zero database JSON overhead.
+_Avoid_: Client serialization, dict-to-JSON
+
+**Server JSON Aggregation**:
+Wrapping a compiled query in PostgreSQL `row_to_json` / `json_agg` (OID `114` binary `json`) so the database emits a ready-to-forward UTF-8 JSON payload in 1 RTT, minimizing client CPU instructions at the cost of server instructions and wire bytes.
+_Avoid_: Raw JSON SQL, JSONB dump
+
+**View Dependency Hazard**:
+A pre-flight migration blocker raised when `pg_depend` reveals unmanaged views or materialized views referencing a table or column targeted by `DROP` or type alteration.
+_Avoid_: Cascade drop, automatic view rewrite
