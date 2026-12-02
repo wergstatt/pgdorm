@@ -10,168 +10,274 @@ See [Analytics Revenue Report](../story/11_analytics_revenue_report.md), [Keyset
 
 ### `Expr` {#Expr}
 
+<!-- dorm:sig pgdorm:Expr -->
 ```python title="signature"
-class Expr[T]:
-    def as_(self, alias: str) -> Expr[T]: ...
-    def asc(self, *, nulls: Literal["first", "last"] | None = None) -> OrderSpec: ...
-    def desc(self, *, nulls: Literal["first", "last"] | None = None) -> OrderSpec: ...
+class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
+    def alias(self, name: str) -> Self: ...
+    def filter(self, predicate: Expr[bool]) -> Self: ...
+    def within_group(self, *order_by: OrderSpec | _Orderable) -> Self: ...
     def over(
         self,
         *,
-        partition_by: Sequence[Col[Any] | Expr[Any]] = (),
-        order_by: Sequence[OrderSpec | Col[Any] | Expr[Any]] = (),
+        partition_by: Sequence[ExprArg] = (),
+        order_by: Sequence[OrderSpec] = (),
         frame: WindowFrame | None = None,
-    ) -> Expr[T]: ...
-    def is_null(self) -> Expr[bool]: ...
-    def is_not_null(self) -> Expr[bool]: ...
-    def in_(self, values: Sequence[T]) -> Expr[bool]: ...
+    ) -> Self: ...
+    def in_any(
+        self, values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef
+    ) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Typed SQL expression node backed by `RustExpr`. Supports Python comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`, `*`, `/`), boolean (`&`, `|`, `~`), aliasing (`.as_(...)`), ordering, and `.over(...)` window clauses. `.in_(...)` compiles to constant-shape `= ANY($1)`.
 
 ### `OrderSpec` {#OrderSpec}
 
+<!-- dorm:sig pgdorm:OrderSpec -->
 ```python title="signature"
-class OrderSpec: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OrderSpec:
+    column: str
+    descending: bool = False
+    nulls_first: bool = False
+    nulls_last: bool = False
+    table: str | None = None
+    expr: RustExpr | None = None
 ```
+<!-- /dorm:sig -->
 
 Ordering specification produced by `.asc(...)` or `.desc(...)` on a `Col` or `Expr`, passed to `Select.order_by(...)`, `Index(...)`, or window/aggregate `order_by=`.
 
 ### `ParamRef` {#ParamRef}
 
+<!-- dorm:sig pgdorm:ParamRef -->
 ```python title="signature"
-class ParamRef[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ParamRef[T = PgValue](ParamRefBase, ValueExpr[T]): ...
 ```
+<!-- /dorm:sig -->
 
 Named typed parameter placeholder returned by `param(...)` for use with `prepare(...)`.
 
 ### `param` {#param}
 
+<!-- dorm:sig pgdorm:param -->
 ```python title="signature"
-def param[T](name: str, pg_type: type[T] | str) -> ParamRef[T]: ...
+@overload
+def param[T](name: str, py_type: TypeForm[T], *, pg_type: str | None = None) -> ParamRef[T]: ...
+
+@overload
+def param(name: str, py_type: None = None, *, pg_type: str | None = None) -> UntypedParamRef: ...
 ```
+<!-- /dorm:sig -->
 
 Declares a named bind parameter placeholder for `prepare(...)`.
 
 ### `lit` {#lit}
 
+<!-- dorm:sig pgdorm:lit -->
 ```python title="signature"
-def lit[T: PgValue](value: T, *, pg_type: str | None = None) -> Expr[T]: ...
+def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Wraps a Python value as a bound SQL expression parameter.
 
 ### `col_ref` {#col_ref}
 
+<!-- dorm:sig pgdorm:col_ref -->
 ```python title="signature"
-def col_ref(name: str, *, table: str | None = None, pg_type: str | None = None) -> Expr[PgValue]: ...
+@overload
+def col_ref[R: PgValue](name: str, *, table: str | None = None, returns: type[R]) -> Expr[R]: ...
+
+@overload
+def col_ref(name: str, *, table: str | None = None, returns: None = None) -> Expr[PgValue]: ...
 ```
+<!-- /dorm:sig -->
 
 Constructs an explicit column reference expression (e.g., referencing a CTE or lateral alias column by name).
 
 ### `func` {#func}
 
+<!-- dorm:sig pgdorm:func -->
 ```python title="signature"
-class _FuncNamespace:
-    def __getattr__(self, name: str) -> Callable[..., Expr[PgValue]]: ...
+@overload
+def func[R: PgValue](
+    name: str,
+    *args: ExprArg,
+    pg_type: str | None = None,
+    order_by: Sequence[OrderSpec] = (),
+    returns: type[R],
+) -> Expr[R]: ...
 
-func: _FuncNamespace
+@overload
+def func(
+    name: str,
+    *args: ExprArg,
+    pg_type: str | None = None,
+    order_by: Sequence[OrderSpec] = (),
+    returns: None = None,
+) -> Expr[PgValue]: ...
 ```
+<!-- /dorm:sig -->
 
 Dynamic namespace for calling arbitrary PostgreSQL SQL functions (e.g., `func.lower(Guest.email)`, `func.date_trunc("day", Booking.created_at)`).
 
 ### `cast` {#cast}
 
+<!-- dorm:sig pgdorm:cast -->
 ```python title="signature"
-def cast[T](expr: Expr[Any] | Col[Any] | PgValue, pg_type: str) -> Expr[T]: ...
+@overload
+def cast[R: PgValue](
+    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: type[R]
+) -> Expr[R]: ...
+
+@overload
+def cast(
+    value: ColBase | ExprBase | PgValue, pg_type: str, *, returns: None = None
+) -> Expr[PgValue]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `CAST(<expr> AS <pg_type>)`.
 
 ### `case` {#case}
 
+<!-- dorm:sig pgdorm:case -->
 ```python title="signature"
-def case[T](
-    *whens: tuple[Expr[bool], Expr[T] | Col[T] | T],
-    else_: Expr[T] | Col[T] | T | None = None,
-) -> Expr[T]: ...
+@overload
+def case[R: PgValue](
+    *whens: tuple[Expr[bool], TypedOperand[R]], else_: TypedOperand[R], pg_type: str | None = None
+) -> Expr[R]: ...
+
+@overload
+def case[R: PgValue](
+    *whens: tuple[Expr[bool], TypedOperand[R]], else_: UnsetType = UNSET, pg_type: str | None = None
+) -> Expr[R | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
 
 ### `extract` {#extract}
 
+<!-- dorm:sig pgdorm:extract -->
 ```python title="signature"
-def extract(field: str, source: Expr[Any] | Col[Any]) -> Expr[Decimal]: ...
+def extract(field: str, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `EXTRACT(<field> FROM <source>)`.
 
 ### `now` {#now}
 
+<!-- dorm:sig pgdorm:now -->
 ```python title="signature"
-def now() -> Expr[datetime]: ...
+def now() -> ServerDefaultExpr[datetime]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits PostgreSQL `now()` returning `TIMESTAMPTZ`.
 
 ### `tuple_` {#tuple_}
 
+<!-- dorm:sig pgdorm:tuple_ -->
 ```python title="signature"
+@overload
+def tuple_[T1: PgValue, T2: PgValue](
+    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], /
+) -> Expr[tuple[T1, T2]]: ...
+
+@overload
+def tuple_[T1: PgValue, T2: PgValue, T3: PgValue](
+    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], c3: Col[T3] | Expr[T3], /
+) -> Expr[tuple[T1, T2, T3]]: ...
+
+@overload
+def tuple_[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
+    c1: Col[T1] | Expr[T1],
+    c2: Col[T2] | Expr[T2],
+    c3: Col[T3] | Expr[T3],
+    c4: Col[T4] | Expr[T4],
+    /,
+) -> Expr[tuple[T1, T2, T3, T4]]: ...
+
+@overload
 def tuple_(
-    first: Col[Any] | Expr[Any],
-    second: Col[Any] | Expr[Any],
-    *rest: Col[Any] | Expr[Any],
-) -> Expr[Any]: ...
+    first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
+) -> Expr[tuple[PgValue, ...]]: ...
 ```
+<!-- /dorm:sig -->
 
 Builds a SQL row-value tuple `(a, b, ...)` for keyset pagination comparisons (`tuple_(Booking.created_at, Booking.booking_id) > (last_ts, last_id)`). See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
 
 ### `and_` {#and_}
 
+<!-- dorm:sig pgdorm:and_ -->
 ```python title="signature"
-def and_(*predicates: Expr[bool]) -> Expr[bool]: ...
+@overload
+def and_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
+
+@overload
+def and_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
+<!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `AND`.
 
 ### `or_` {#or_}
 
+<!-- dorm:sig pgdorm:or_ -->
 ```python title="signature"
-def or_(*predicates: Expr[bool]) -> Expr[bool]: ...
+@overload
+def or_(first: Expr[bool], /, *rest: Expr[bool] | None) -> Expr[bool]: ...
+
+@overload
+def or_(*exprs: Expr[bool] | None) -> Expr[bool] | None: ...
 ```
+<!-- /dorm:sig -->
 
 Combines boolean expressions with SQL `OR`.
 
 ### `coalesce` {#coalesce}
 
+<!-- dorm:sig pgdorm:coalesce -->
 ```python title="signature"
-def coalesce[T](*args: Expr[T | None] | Col[T | None] | T) -> Expr[T]: ...
+def coalesce[T: PgValue](
+    first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
+) -> Expr[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `COALESCE(arg1, arg2, ...)`.
 
 ### `nullif` {#nullif}
 
+<!-- dorm:sig pgdorm:nullif -->
 ```python title="signature"
-def nullif[T](a: Expr[T] | Col[T] | T, b: Expr[T] | Col[T] | T) -> Expr[T | None]: ...
+def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `NULLIF(a, b)`.
 
 ### `greatest` {#greatest}
 
+<!-- dorm:sig pgdorm:greatest -->
 ```python title="signature"
-def greatest[T](*args: Expr[T] | Col[T] | T) -> Expr[T]: ...
+def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `GREATEST(arg1, arg2, ...)`.
 
 ### `least` {#least}
 
+<!-- dorm:sig pgdorm:least -->
 ```python title="signature"
-def least[T](*args: Expr[T] | Col[T] | T) -> Expr[T]: ...
+def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `LEAST(arg1, arg2, ...)`.
 
@@ -181,171 +287,215 @@ Emits `LEAST(arg1, arg2, ...)`.
 
 ### `count` {#count}
 
+<!-- dorm:sig pgdorm:count -->
 ```python title="signature"
-def count(
-    col: Col[Any] | Expr[Any] | None = None,
-    *,
-    distinct: bool = False,
-    filter: Expr[bool] | None = None,
-) -> Expr[int]: ...
+def count(col: ColBase | ExprBase | None = None, *, distinct: bool = False) -> Expr[int]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `count(*)` (when `col is None`) or `count([DISTINCT] <col>) [FILTER (WHERE <filter>)]`.
 
 ### `sum` {#sum}
 
+<!-- dorm:sig pgdorm:sum -->
 ```python title="signature"
-def sum(col: Col[Any] | Expr[Any], *, distinct: bool = False) -> Expr[Any]: ...
+@overload
+def sum(col: Col[Decimal] | Expr[Decimal], *, distinct: bool = False) -> Expr[Decimal | None]: ...
+
+@overload
+def sum(col: Col[int] | Expr[int], *, distinct: bool = False) -> Expr[int | Decimal | None]: ...
+
+@overload
+def sum(col: Col[float] | Expr[float], *, distinct: bool = False) -> Expr[float | None]: ...
+
+@overload
+def sum(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[PgValue]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `sum([DISTINCT] <col>)`.
 
 ### `avg` {#avg}
 
+<!-- dorm:sig pgdorm:avg -->
 ```python title="signature"
-def avg(col: Col[Any] | Expr[Any], *, distinct: bool = False) -> Expr[Decimal | None]: ...
+def avg(col: ColBase | ExprBase, *, distinct: bool = False) -> Expr[Decimal | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `avg([DISTINCT] <col>)`.
 
 ### `min` {#min}
 
+<!-- dorm:sig pgdorm:min -->
 ```python title="signature"
-def min[T](col: Col[T] | Expr[T]) -> Expr[T | None]: ...
+def min[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `min(<col>)`.
 
 ### `max` {#max}
 
+<!-- dorm:sig pgdorm:max -->
 ```python title="signature"
-def max[T](col: Col[T] | Expr[T]) -> Expr[T | None]: ...
+def max[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `max(<col>)`.
 
 ### `array_agg` {#array_agg}
 
+<!-- dorm:sig pgdorm:array_agg -->
 ```python title="signature"
-def array_agg[T](
-    expr: Col[T] | Expr[T],
+def array_agg[T: PgValue](
+    expr: ValueExpr[T],
     *,
     distinct: bool = False,
     order_by: Sequence[OrderSpec] = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[list[T] | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `array_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 ### `string_agg` {#string_agg}
 
+<!-- dorm:sig pgdorm:string_agg -->
 ```python title="signature"
 def string_agg(
-    expr: Col[str] | Expr[str],
-    sep: str | Expr[str],
+    expr: ValueExpr[str] | ValueExpr[str | None],
+    sep: str | ValueExpr[str],
     *,
     distinct: bool = False,
     order_by: Sequence[OrderSpec] = (),
     filter: Expr[bool] | None = None,
 ) -> Expr[str | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `string_agg([DISTINCT] <expr>, <sep> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 ### `jsonb_agg` {#jsonb_agg}
 
+<!-- dorm:sig pgdorm:jsonb_agg -->
 ```python title="signature"
 def jsonb_agg(
-    expr: Col[Any] | Expr[Any],
+    expr: ExprArg,
     *,
     distinct: bool = False,
     order_by: Sequence[OrderSpec] = (),
     filter: Expr[bool] | None = None,
-) -> Expr[JsonValue]: ...
+) -> Expr[JsonValue | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `jsonb_agg([DISTINCT] <expr> [ORDER BY ...]) [FILTER (WHERE ...)]`.
 
 ### `bool_and` {#bool_and}
 
+<!-- dorm:sig pgdorm:bool_and -->
 ```python title="signature"
-def bool_and(expr: Col[bool] | Expr[bool], *, filter: Expr[bool] | None = None) -> Expr[bool | None]: ...
+def bool_and(
+    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
+) -> Expr[bool | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `bool_and(<expr>) [FILTER (WHERE ...)]`.
 
 ### `bool_or` {#bool_or}
 
+<!-- dorm:sig pgdorm:bool_or -->
 ```python title="signature"
-def bool_or(expr: Col[bool] | Expr[bool], *, filter: Expr[bool] | None = None) -> Expr[bool | None]: ...
+def bool_or(
+    expr: ValueExpr[bool] | ValueExpr[bool | None], *, filter: Expr[bool] | None = None
+) -> Expr[bool | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `bool_or(<expr>) [FILTER (WHERE ...)]`.
 
 ### `percentile_cont` {#percentile_cont}
 
+<!-- dorm:sig pgdorm:percentile_cont -->
 ```python title="signature"
 def percentile_cont(
-    fraction: float | Expr[float],
+    fraction: float | ValueExpr[float],
     *,
-    order_by: OrderSpec | Col[Any] | Sequence[OrderSpec | Col[Any]],
+    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[float | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_cont(<fraction>) WITHIN GROUP (ORDER BY ...)`.
 
 ### `percentile_disc` {#percentile_disc}
 
+<!-- dorm:sig pgdorm:percentile_disc -->
 ```python title="signature"
-def percentile_disc[T](
-    fraction: float | Expr[float],
+def percentile_disc[T: PgValue](
+    fraction: float | ValueExpr[float],
     *,
-    order_by: OrderSpec | Col[T] | Sequence[OrderSpec | Col[T]],
+    order_by: OrderSpec | ColBase | Sequence[OrderSpec | ColBase],
 ) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits the ordered-set aggregate `percentile_disc(<fraction>) WITHIN GROUP (ORDER BY ...)`.
 
 ### `rollup` {#rollup}
 
+<!-- dorm:sig pgdorm:rollup -->
 ```python title="signature"
-def rollup(first: Col[Any] | Expr[Any], *rest: Col[Any] | Expr[Any]) -> GroupBySpec: ...
+def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec: ...
 ```
+<!-- /dorm:sig -->
 
 Produces a `ROLLUP(...)` grouping specification for `Select.group_by(...)`. See [Analytics Revenue Report](../story/11_analytics_revenue_report.md).
 
 ### `cube` {#cube}
 
+<!-- dorm:sig pgdorm:cube -->
 ```python title="signature"
-def cube(first: Col[Any] | Expr[Any], *rest: Col[Any] | Expr[Any]) -> GroupBySpec: ...
+def cube(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec: ...
 ```
+<!-- /dorm:sig -->
 
 Produces a `CUBE(...)` grouping specification for `Select.group_by(...)`.
 
 ### `grouping_sets` {#grouping_sets}
 
+<!-- dorm:sig pgdorm:grouping_sets -->
 ```python title="signature"
-def grouping_sets(*sets: Sequence[Col[Any] | Expr[Any]]) -> GroupBySpec: ...
+def grouping_sets(*sets: Sequence[ColBase | ExprBase]) -> GroupBySpec: ...
 ```
+<!-- /dorm:sig -->
 
 Produces a `GROUPING SETS ((...), ...)` specification for `Select.group_by(...)`.
 
 ### `grouping` {#grouping}
 
+<!-- dorm:sig pgdorm:grouping -->
 ```python title="signature"
-def grouping(first: Col[Any] | Expr[Any], *rest: Col[Any] | Expr[Any]) -> Expr[int]: ...
+def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits PostgreSQL `GROUPING(...)` bitmask expression for distinguishing subtotal rows.
 
 ### `GroupBySpec` {#GroupBySpec}
 
+<!-- dorm:sig pgdorm:GroupBySpec -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GroupBySpec:
-    kind: Literal["rollup", "cube", "grouping_sets"]
+    kind: GroupByKind
+    sets: tuple[tuple[RustExpr, ...], ...]
 ```
+<!-- /dorm:sig -->
 
 Structured grouping-set specification returned by `rollup(...)`, `cube(...)`, and `grouping_sets(...)`.
 
@@ -355,117 +505,143 @@ Structured grouping-set specification returned by `rollup(...)`, `cube(...)`, an
 
 ### `row_number` {#row_number}
 
+<!-- dorm:sig pgdorm:row_number -->
 ```python title="signature"
 def row_number() -> Expr[int]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `row_number()`. Chain with `.over(...)`.
 
 ### `rank` {#rank}
 
+<!-- dorm:sig pgdorm:rank -->
 ```python title="signature"
 def rank() -> Expr[int]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `rank()`. Chain with `.over(...)`.
 
 ### `dense_rank` {#dense_rank}
 
+<!-- dorm:sig pgdorm:dense_rank -->
 ```python title="signature"
 def dense_rank() -> Expr[int]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `dense_rank()`. Chain with `.over(...)`.
 
 ### `lag` {#lag}
 
+<!-- dorm:sig pgdorm:lag -->
 ```python title="signature"
-def lag[T](
-    expr: Col[T] | Expr[T],
-    offset: int = 1,
-    default: T | Expr[T] | None = None,
+def lag[T: PgValue](
+    col: ValueExpr[T],
+    offset: int | None = None,
+    default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `lag(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 
 ### `lead` {#lead}
 
+<!-- dorm:sig pgdorm:lead -->
 ```python title="signature"
-def lead[T](
-    expr: Col[T] | Expr[T],
-    offset: int = 1,
-    default: T | Expr[T] | None = None,
+def lead[T: PgValue](
+    col: ValueExpr[T],
+    offset: int | None = None,
+    default: TypedOperand[T] | None = None,
 ) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `lead(<expr>, <offset>, <default>)`. Chain with `.over(...)`.
 
 ### `first_value` {#first_value}
 
+<!-- dorm:sig pgdorm:first_value -->
 ```python title="signature"
-def first_value[T](expr: Col[T] | Expr[T]) -> Expr[T | None]: ...
+def first_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `first_value(<expr>)`. Chain with `.over(...)`.
 
 ### `last_value` {#last_value}
 
+<!-- dorm:sig pgdorm:last_value -->
 ```python title="signature"
-def last_value[T](expr: Col[T] | Expr[T]) -> Expr[T | None]: ...
+def last_value[T: PgValue](col: ValueExpr[T]) -> Expr[T | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `last_value(<expr>)`. Chain with `.over(...)`.
 
 ### `WindowFrame` {#WindowFrame}
 
+<!-- dorm:sig pgdorm:WindowFrame -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WindowFrame:
-    units: FrameUnits
-    start: FrameBound
-    end: FrameBound | None = None
+    units: FrameUnits = "rows"
+    start: FrameBound = "unbounded_preceding"
+    end: FrameBound | None = "current_row"
 ```
+<!-- /dorm:sig -->
 
 Window frame clause passed to `Expr.over(frame=...)`.
 
 ### `FrameUnits` {#FrameUnits}
 
+<!-- dorm:sig pgdorm:FrameUnits -->
 ```python title="signature"
-type FrameUnits = Literal["ROWS", "RANGE", "GROUPS"]
+type FrameUnits = Literal["rows", "range", "groups"]
 ```
+<!-- /dorm:sig -->
 
 Window frame mode (`ROWS`, `RANGE`, or `GROUPS`).
 
 ### `FrameBound` {#FrameBound}
 
+<!-- dorm:sig pgdorm:FrameBound -->
 ```python title="signature"
-type FrameBound = Literal["UNBOUNDED PRECEDING", "CURRENT ROW", "UNBOUNDED FOLLOWING"] | tuple[int, Literal["PRECEDING", "FOLLOWING"]]
+type FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 ```
+<!-- /dorm:sig -->
 
 Start or end boundary of a `WindowFrame`.
 
 ### `rows_between` {#rows_between}
 
+<!-- dorm:sig pgdorm:rows_between -->
 ```python title="signature"
 def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
+<!-- /dorm:sig -->
 
 Constructs a `ROWS BETWEEN <start> AND <end>` window frame.
 
 ### `range_between` {#range_between}
 
+<!-- dorm:sig pgdorm:range_between -->
 ```python title="signature"
 def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
+<!-- /dorm:sig -->
 
 Constructs a `RANGE BETWEEN <start> AND <end>` window frame.
 
 ### `groups_between` {#groups_between}
 
+<!-- dorm:sig pgdorm:groups_between -->
 ```python title="signature"
 def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame: ...
 ```
+<!-- /dorm:sig -->
 
 Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 
@@ -475,57 +651,71 @@ Constructs a `GROUPS BETWEEN <start> AND <end>` window frame.
 
 ### `to_tsvector` {#to_tsvector}
 
+<!-- dorm:sig pgdorm:to_tsvector -->
 ```python title="signature"
-def to_tsvector(document: Expr[Any] | Col[Any] | str, *, config: str | None = None) -> Expr[str]: ...
+def to_tsvector(document: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `to_tsvector([<config>, ]<document>)`.
 
 ### `to_tsquery` {#to_tsquery}
 
+<!-- dorm:sig pgdorm:to_tsquery -->
 ```python title="signature"
-def to_tsquery(query: Expr[Any] | Col[Any] | str, *, config: str | None = None) -> Expr[str]: ...
+def to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `to_tsquery([<config>, ]<query>)`.
 
 ### `plainto_tsquery` {#plainto_tsquery}
 
+<!-- dorm:sig pgdorm:plainto_tsquery -->
 ```python title="signature"
-def plainto_tsquery(query: Expr[Any] | Col[Any] | str, *, config: str | None = None) -> Expr[str]: ...
+def plainto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `plainto_tsquery([<config>, ]<query>)`.
 
 ### `phraseto_tsquery` {#phraseto_tsquery}
 
+<!-- dorm:sig pgdorm:phraseto_tsquery -->
 ```python title="signature"
-def phraseto_tsquery(query: Expr[Any] | Col[Any] | str, *, config: str | None = None) -> Expr[str]: ...
+def phraseto_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `phraseto_tsquery([<config>, ]<query>)`.
 
 ### `websearch_to_tsquery` {#websearch_to_tsquery}
 
+<!-- dorm:sig pgdorm:websearch_to_tsquery -->
 ```python title="signature"
-def websearch_to_tsquery(query: Expr[Any] | Col[Any] | str, *, config: str | None = None) -> Expr[str]: ...
+def websearch_to_tsquery(query: ExprArg, *, config: str | None = None) -> Expr[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `websearch_to_tsquery([<config>, ]<query>)`.
 
 ### `ts_rank` {#ts_rank}
 
+<!-- dorm:sig pgdorm:ts_rank -->
 ```python title="signature"
-def ts_rank(vector: Expr[Any] | Col[Any], query: Expr[Any] | Col[Any]) -> Expr[float]: ...
+def ts_rank(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `ts_rank(<vector>, <query>)`.
 
 ### `ts_rank_cd` {#ts_rank_cd}
 
+<!-- dorm:sig pgdorm:ts_rank_cd -->
 ```python title="signature"
-def ts_rank_cd(vector: Expr[Any] | Col[Any], query: Expr[Any] | Col[Any]) -> Expr[float]: ...
+def ts_rank_cd(vector: ExprArg, query: ExprArg) -> Expr[float]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
 
@@ -535,88 +725,104 @@ Emits `ts_rank_cd(<vector>, <query>)` (cover-density ranking).
 
 ### `jsonb_path_exists` {#jsonb_path_exists}
 
+<!-- dorm:sig pgdorm:jsonb_path_exists -->
 ```python title="signature"
 def jsonb_path_exists(
-    target: Expr[Any] | Col[Any],
-    path: str | Expr[str],
+    target: ExprArg,
+    path: str | ExprArg,
     *,
-    vars: JsonObject | Expr[Any] | None = None,
-    silent: bool = False,
+    vars: Mapping[str, JsonValue] | ExprBase | None = None,
+    silent: bool | Expr[bool] | None = None,
 ) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `jsonb_path_exists(<target>, <path>[, <vars>[, <silent>]])`.
 
 ### `jsonb_path_match` {#jsonb_path_match}
 
+<!-- dorm:sig pgdorm:jsonb_path_match -->
 ```python title="signature"
 def jsonb_path_match(
-    target: Expr[Any] | Col[Any],
-    path: str | Expr[str],
+    target: ExprArg,
+    path: str | ExprArg,
     *,
-    vars: JsonObject | Expr[Any] | None = None,
-    silent: bool = False,
-) -> Expr[bool | None]: ...
+    vars: Mapping[str, JsonValue] | ExprBase | None = None,
+    silent: bool | Expr[bool] | None = None,
+) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `jsonb_path_match(<target>, <path>[, <vars>[, <silent>]])`.
 
 ### `jsonb_path_query_array` {#jsonb_path_query_array}
 
+<!-- dorm:sig pgdorm:jsonb_path_query_array -->
 ```python title="signature"
 def jsonb_path_query_array(
-    target: Expr[Any] | Col[Any],
-    path: str | Expr[str],
+    target: ExprArg,
+    path: str | ExprArg,
     *,
-    vars: JsonObject | Expr[Any] | None = None,
-    silent: bool = False,
-) -> Expr[JsonValue]: ...
+    vars: Mapping[str, JsonValue] | ExprBase | None = None,
+    silent: bool | Expr[bool] | None = None,
+) -> Expr[list[JsonValue]]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `jsonb_path_query_array(<target>, <path>[, <vars>[, <silent>]])`.
 
 ### `jsonb_path_query_first` {#jsonb_path_query_first}
 
+<!-- dorm:sig pgdorm:jsonb_path_query_first -->
 ```python title="signature"
 def jsonb_path_query_first(
-    target: Expr[Any] | Col[Any],
-    path: str | Expr[str],
+    target: ExprArg,
+    path: str | ExprArg,
     *,
-    vars: JsonObject | Expr[Any] | None = None,
-    silent: bool = False,
-) -> Expr[JsonValue]: ...
+    vars: Mapping[str, JsonValue] | ExprBase | None = None,
+    silent: bool | Expr[bool] | None = None,
+) -> Expr[JsonValue | None]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `jsonb_path_query_first(<target>, <path>[, <vars>[, <silent>]])`.
 
 ### `table_row` {#table_row}
 
+<!-- dorm:sig pgdorm:table_row -->
 ```python title="signature"
-def table_row(target: type[Table]) -> Expr[JsonObject]: ...
+def table_row(target: TableRef) -> Expr[JsonObject]: ...
 ```
+<!-- /dorm:sig -->
 
 References a whole-row composite value (`<table>`) for use with `row_to_json(...)` or `to_jsonb(...)`.
 
 ### `row_to_json` {#row_to_json}
 
+<!-- dorm:sig pgdorm:row_to_json -->
 ```python title="signature"
-def row_to_json(target: type[Table] | Expr[Any]) -> Expr[JsonObject]: ...
+def row_to_json(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonObject]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `row_to_json(<target>)`.
 
 ### `to_jsonb` {#to_jsonb}
 
+<!-- dorm:sig pgdorm:to_jsonb -->
 ```python title="signature"
-def to_jsonb(target: type[Table] | Expr[Any]) -> Expr[JsonValue]: ...
+def to_jsonb(target: type[Table] | TableAlias | ExprArg) -> Expr[JsonValue]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `to_jsonb(<target>)`.
 
 ### `json_object` {#json_object}
 
+<!-- dorm:sig pgdorm:json_object -->
 ```python title="signature"
-def json_object(**pairs: Expr[Any] | Col[Any] | PgValue) -> Expr[JsonObject]: ...
+def json_object(**fields: ExprArg) -> Expr[JsonObject]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.

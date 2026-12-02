@@ -14,6 +14,7 @@ Production LangGraph agents persist state on every graph step: channel blobs, ch
 
 ### Before (`langgraph-checkpoint-postgres` — Multi-RTT + Raw SQL Strings)
 
+<!-- dorm:foreign reason="Upstream langgraph-checkpoint-postgres raw psycopg comparison" -->
 ```python
 # Upstream issues separate statements per step inside a transaction (3–4 RTTs)
 # and hand-assembles raw SQL strings with manual Jsonb / bytea plumbing:
@@ -30,10 +31,12 @@ async with self._cursor(pipeline=True) as cur:
         (thread_id, checkpoint_ns, cp_id, parent_id, Jsonb(cp), Jsonb(meta)),
     )
 ```
+<!-- /dorm:foreign -->
 
 ### After (`pgdorm` — Composite PKs, `UNNEST` Batch, 1-RTT Fused Pipeline)
 
-```python
+<!-- dorm:test-code tests/cases/langgraph/saver.py#models -->
+```python title="tests/cases/langgraph/saver.py · models"
 class LgCheckpoint(pg.Table, strict_pk=False):
     thread_id: pg.Col[str] = pg.pk()
     checkpoint_ns: pg.Col[str] = pg.pk()
@@ -52,11 +55,24 @@ class LgCheckpointBlob(pg.Table, strict_pk=False):
     version: pg.Col[str] = pg.pk()
     blob_type: pg.Col[str]
     blob_data: pg.Col[bytes]
+
+
+class LgCheckpointWrite(pg.Table, strict_pk=False):
+    thread_id: pg.Col[str] = pg.pk()
+    checkpoint_ns: pg.Col[str] = pg.pk()
+    checkpoint_id: pg.Col[str] = pg.pk()
+    task_id: pg.Col[str] = pg.pk()
+    idx: pg.Col[int] = pg.pk()
+    channel: pg.Col[str]
+    value_type: pg.Col[str]
+    value_blob: pg.Col[bytes]
 ```
+<!-- /dorm:test-code -->
 
 Inside `aput`, `tx.pipeline(commit=True)` fuses lazy `BEGIN`, the `UNNEST` bulk blob insert, the composite-PK checkpoint upsert, and `COMMIT` into **one PostgreSQL wire round-trip** (`aput_rtts == 1`):
 
-```python
+<!-- dorm:test-code tests/cases/langgraph/saver.py#aput_pipeline -->
+```python title="tests/cases/langgraph/saver.py · aput_pipeline"
 async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
     if blob_rows:
         pipe.add(pg.insert_many(LgCheckpointBlob, blob_rows).on_conflict_do_nothing())
@@ -74,6 +90,7 @@ async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         )
     )
 ```
+<!-- /dorm:test-code -->
 
 ### What Crosses the Wire (4 Frames, 1 Sync, 1 RTT)
 
@@ -121,11 +138,15 @@ Upstream embeds correlated `ARRAY_AGG` subqueries across `checkpoints`, `checkpo
 - **1-RTT `aget_tuple`:** When `checkpoint_id` is in `config`, `LgCheckpoint`, `LgCheckpointBlob`, and `LgCheckpointWrite` are fetched in a single `self._pool.pipeline()` wave (`aget_tuple_rtts == 1`).
 - **Zero-N+1 `alist` (`<= 2 RTTs` total):** Fetch the page of checkpoints, then bulk-load all matching channel blobs and pending writes in **one pipelined wave** using `.in_any(...)` (`= ANY($1)`):
 
-```python
+<!-- dorm:test-code tests/cases/langgraph/saver.py#alist_pipeline -->
+```python title="tests/cases/langgraph/saver.py · alist_pipeline"
 rows = await self._pool.all(q)
+if not rows:
+    return
+
+# Zero-N+1: bulk-fetch all channel blobs and pending writes in 1 pipelined wave.
 thread_ids = list({r.thread_id for r in rows})
 cp_ids = [r.checkpoint_id for r in rows]
-
 async with self._pool.pipeline() as pipe:
     blobs_h = pipe.add(
         pg.select(LgCheckpointBlob).where(LgCheckpointBlob.thread_id.in_any(thread_ids))
@@ -136,6 +157,7 @@ async with self._pool.pipeline() as pipe:
         .order_by(LgCheckpointWrite.idx.asc())
     )
 ```
+<!-- /dorm:test-code -->
 
 Verified live in [`test_their_code.py`](../../tests/cases/langgraph/test_their_code.py) via `TelemetryHook`: walking 12 persisted `StateGraph` checkpoints via `graph.aget_state_history(cfg)` executes in **2 RTTs total** regardless of history depth.
 

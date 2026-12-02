@@ -11,18 +11,19 @@ APScheduler 4's PostgreSQL backend (`SQLAlchemyDataStore` + `AsyncpgEventBroker`
 | Enum columns (`joboutcome`, `coalescepolicy`) | Native PG `ENUM`s (`ALTER TYPE` pain) | Assimilated `pg.TypeTable` + `IntEnum` PKs |
 | Event fanout | Separate `asyncpg` connection pool | Built-in `pool.listen()` / `pool.notify()` |
 
+<!-- dorm:test-code tests/cases/apscheduler/datastore.py#release_job_pipeline title="tests/cases/apscheduler/datastore.py — 1-RTT release_job pipeline" -->
 ```python title="tests/cases/apscheduler/datastore.py — 1-RTT release_job pipeline"
-async with self._pool.transaction() as tx:
-    async with tx.pipeline(commit=True) as pipe:
-        if result.expires_at > result.finished_at:
-            pipe.add(pg.insert(ApsJobResult).values(res_row).on_conflict_do_nothing())
-        pipe.add(pg.delete(ApsJob).where(ApsJob.job_id == job.id))
-        pipe.add(
-            pg.update(ApsTask)
-            .set(running_jobs=ApsTask.running_jobs - 1)
-            .where((ApsTask.task_id == job.task_id) & (ApsTask.running_jobs > 0))
-        )
+async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
+    if result.expires_at > result.finished_at:
+        pipe.add(pg.insert(ApsJobResult).values(res_row).on_conflict_do_nothing())
+    pipe.add(pg.delete(ApsJob).where(ApsJob.job_id == job.id))
+    pipe.add(
+        pg.update(ApsTask)
+        .set(running_jobs=ApsTask.running_jobs - 1)
+        .where((ApsTask.task_id == job.task_id) & (ApsTask.running_jobs > 0))
+    )
 ```
+<!-- /dorm:test-code -->
 
 ## Adoption Ladder (Live PG 18)
 

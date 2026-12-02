@@ -16,6 +16,7 @@ from langgraph.checkpoint.base import (
 import pgdorm as pg
 
 
+# --- doc:models ---
 class LgCheckpoint(pg.Table, strict_pk=False):
     thread_id: pg.Col[str] = pg.pk()
     checkpoint_ns: pg.Col[str] = pg.pk()
@@ -45,6 +46,9 @@ class LgCheckpointWrite(pg.Table, strict_pk=False):
     channel: pg.Col[str]
     value_type: pg.Col[str]
     value_blob: pg.Col[bytes]
+
+
+# --- /doc:models ---
 
 
 class PgdormCheckpointSaver(BaseCheckpointSaver[str]):
@@ -105,6 +109,7 @@ class PgdormCheckpointSaver(BaseCheckpointSaver[str]):
         )
 
         # Fuse lazy BEGIN + UNNEST blob batch + composite-PK upsert + COMMIT into 1 RTT.
+        # --- doc:aput_pipeline ---
         async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             if blob_rows:
                 pipe.add(pg.insert_many(LgCheckpointBlob, blob_rows).on_conflict_do_nothing())
@@ -121,6 +126,7 @@ class PgdormCheckpointSaver(BaseCheckpointSaver[str]):
                     metadata_blob=meta_blob,
                 )
             )
+        # --- /doc:aput_pipeline ---
 
         return {
             "configurable": {
@@ -298,6 +304,7 @@ class PgdormCheckpointSaver(BaseCheckpointSaver[str]):
         if limit is not None:
             q = q.limit(limit)
 
+        # --- doc:alist_pipeline ---
         rows = await self._pool.all(q)
         if not rows:
             return
@@ -314,6 +321,7 @@ class PgdormCheckpointSaver(BaseCheckpointSaver[str]):
                 .where(LgCheckpointWrite.checkpoint_id.in_any(cp_ids))
                 .order_by(LgCheckpointWrite.idx.asc())
             )
+        # --- /doc:alist_pipeline ---
 
         blobs_by_ns: dict[tuple[str, str], list[LgCheckpointBlob]] = defaultdict(list)
         for blob in blobs_h.all():

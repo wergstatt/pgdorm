@@ -1,0 +1,156 @@
+"""Live PostgreSQL 18 integration tests for quickstart and library-author doc snippets."""
+
+from collections.abc import AsyncIterator, Iterator
+
+import pytest
+
+import pgdorm as pg
+from pgdorm.migrate import MigrationApp, check_drift, sync_schema
+from pgdorm.testing import PG18_IMAGE, TestDB, postgres_container
+from pgdorm.typing import ReadPool, Transaction
+
+pytestmark = pytest.mark.integration
+
+
+# ---------------------------------------------------------------------------
+# docs/guide/first-shift.md — 60-Second Single-File Quickstart
+# ---------------------------------------------------------------------------
+
+
+# --- doc:quickstart_model ---
+class Guest(pg.Table):
+    guest_id: pg.Col[int] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(unique=True)
+    full_name: pg.Col[str] = pg.col()
+
+
+# --- /doc:quickstart_model ---
+
+
+async def test_first_shift_quickstart(pg_db: TestDB) -> None:
+    pool: pg.Pool = pg_db
+    # --- doc:quickstart_run ---
+    await pool.create_all(Guest)
+
+    jumbo = await pool.one(
+        pg.insert(Guest)
+        .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
+        .returning(Guest)
+    )
+    found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+    # --- /doc:quickstart_run ---
+    assert found.guest_id == jumbo.guest_id
+    assert found.full_name == "Jumbo Kalahari"
+    assert found.email == "jumbo@dorm.example"
+
+
+# ---------------------------------------------------------------------------
+# docs/guide/library-authors.md — Isolated Registry, Protocols, Migrations, Testing
+# ---------------------------------------------------------------------------
+
+
+# --- doc:lib_registry ---
+class Job(pg.Table):
+    job_id: pg.Col[int] = pg.pk(default=pg.identity())
+    queue: pg.Col[str] = pg.col()
+    payload: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
+
+    __indexes__ = (pg.Index("queue"),)
+
+
+class JobAttempt(pg.Table):
+    job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
+    job_id: pg.Col[int] = pg.fk(Job.job_id)
+
+
+def build_registry() -> pg.FrozenRegistry:
+    reg = pg.Registry()
+    reg.register(Job, JobAttempt)
+    return reg.freeze()
+
+
+LIB_REGISTRY: pg.FrozenRegistry = build_registry()
+# --- /doc:lib_registry ---
+
+
+# --- doc:lib_protocols ---
+async def get_job(conn: ReadPool | Transaction, job_id: int) -> Job | None:
+    return await conn.one_or_none(pg.select(Job).where(Job.job_id == job_id))
+
+
+async def enqueue_job(tx: Transaction, queue: str, payload: dict[str, object]) -> Job:
+    return await tx.one(pg.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
+
+
+# --- /doc:lib_protocols ---
+
+
+# --- doc:lib_migrations ---
+APP = MigrationApp(
+    tables=LIB_REGISTRY.tables,
+    schema="my_lib",
+)
+
+
+async def setup_library(pool: pg.Pool, schema: str = "my_lib") -> None:
+    await sync_schema(pool, tables=LIB_REGISTRY.tables, schema=schema)
+
+
+async def ensure_no_drift(pool: pg.Pool, schema: str = "my_lib") -> None:
+    report = await check_drift(pool, tables=LIB_REGISTRY.tables, schema=schema)
+    if not report.in_sync:
+        raise RuntimeError(f"my_lib schema drift detected: {report}")
+
+
+# --- /doc:lib_migrations ---
+
+
+# --- doc:lib_idempotent ---
+async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
+    try:
+        await pool.execute(
+            pg.insert(Job).values(Job(job_id=job_id, queue="default", payload={"id": job_id}))
+        )
+    except pg.UniqueViolationError:
+        return False
+    return True
+
+
+# --- /doc:lib_idempotent ---
+
+
+# --- doc:lib_conftest ---
+@pytest.fixture(scope="session")
+def example_pg_dsn() -> Iterator[str]:
+    with postgres_container(image=PG18_IMAGE) as pg_container:
+        yield pg_container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+
+
+@pytest.fixture
+async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
+    async with await pg.Pool.connect(example_pg_dsn) as pool:
+        test_db = TestDB(pool, schema="public")
+        await test_db.create_all(*LIB_REGISTRY.tables)
+        yield test_db
+
+
+# --- /doc:lib_conftest ---
+
+
+async def test_library_authors_end_to_end(pg_db: TestDB) -> None:
+    pool: pg.Pool = pg_db
+    await setup_library(pool, schema=pg_db.schema)
+    await ensure_no_drift(pool, schema=pg_db.schema)
+
+    async with pool.transaction() as tx:
+        created = await enqueue_job(tx, "emails", {"to": "jumbo@dorm.example"})
+        inside_tx = await get_job(tx, created.job_id)
+        assert inside_tx is not None
+        assert inside_tx.queue == "emails"
+
+    fetched = await get_job(pool, created.job_id)
+    assert fetched is not None
+    assert fetched.job_id == created.job_id
+
+    assert await claim_idempotent(pool, 9001) is True
+    assert await claim_idempotent(pool, 9001) is False

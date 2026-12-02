@@ -5,7 +5,17 @@ from pathlib import Path
 import pytest
 
 import pgdorm.testing as pg_testing
-from docsgen import bench_charts, components, lint, llms, mkdocs_hooks, reference_check, urls
+from docsgen import (
+    bench_charts,
+    code_fence_check,
+    components,
+    lint,
+    llms,
+    mkdocs_hooks,
+    reference_check,
+    sync,
+    urls,
+)
 from docsgen.story import page_by_path
 
 pytestmark = pytest.mark.unit
@@ -176,3 +186,44 @@ def test_reference_check_bidirectional_exports_cli_backlinks_and_signatures(
     assert any("`--dry-run`" in e for e in errors)
     assert any("core.md: missing backlink" in e for e in errors)
     assert any("core.md: signature block #1" in e for e in errors)
+
+
+def test_check_no_unlinked_python_rejects_unwrapped_fences_and_bad_foreign(
+    tmp_path: Path,
+) -> None:
+    doc = tmp_path / "guide.md"
+
+    unwrapped = "# Guide\n\n```python\nx = 1\n```\n\n> ```py\n> y = 2\n> ```\n"
+    errors = code_fence_check.check_no_unlinked_python(doc, unwrapped)
+    assert len(errors) == 2
+    assert all("unlinked Python code fence" in e for e in errors)
+
+    no_reason = "<!-- dorm:foreign -->\n```python\nimport psycopg\n```\n<!-- /dorm:foreign -->\n"
+    errors = code_fence_check.check_no_unlinked_python(doc, no_reason)
+    assert any("requires a non-empty reason" in e for e in errors)
+
+    pgdorm_in_foreign = (
+        '<!-- dorm:foreign reason="third-party comparison" -->\n'
+        "```python\n"
+        "import pgdorm as pg\n"
+        "q = pg.select(User)\n"
+        "```\n"
+        "<!-- /dorm:foreign -->\n"
+    )
+    errors = code_fence_check.check_no_unlinked_python(doc, pgdorm_in_foreign)
+    assert any("must not reference pgdorm or pg.*" in e for e in errors)
+
+
+def test_dorm_sig_and_test_code_sync_and_pass_fence_check(tmp_path: Path) -> None:
+    doc = tmp_path / "synced.md"
+    raw = (
+        "<!-- dorm:sig pgdorm:select -->\n"
+        "<!-- /dorm:sig -->\n\n"
+        "<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_neon -->\n"
+        "<!-- /dorm:test-code -->\n"
+    )
+    rendered = sync.render_text(doc, raw)
+    assert '```python title="signature"' in rendered
+    assert "def select(" in rendered
+    assert '```python title="tests/unit/docs/test_doc_guide_snippets.py' in rendered
+    assert code_fence_check.check_no_unlinked_python(doc, rendered) == []

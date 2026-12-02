@@ -8,7 +8,7 @@
 /guide/first-shift/#before-your-first-shift
 /guide/first-shift/#60-second-single-file-quickstart
 /guide/first-shift/#1-install-python-315-pgdorm-and-start-postgresql-18
-/guide/first-shift/#2-paste-apppy-and-run-it
+/guide/first-shift/#2-define-a-pgtable-model-and-run-your-first-query
 /guide/first-shift/#the-5-house-rules-and-feed-pgdormllmstxt-to-your-ai-agent
 /guide/first-shift/#optional-clone-the-dormitory-repo-to-run-the-20-chapter-book
 /guide/first-shift/#what-you-need
@@ -30,7 +30,7 @@
 /guide/house-rules-and-errors/#3-require_usingtrue-violated
 /guide/house-rules-and-errors/#unsafedmlerror
 /guide/house-rules-and-errors/#querybuilderror
-/guide/house-rules-and-errors/#1-writable-cte-pgwrite_cte-without-returning
+/guide/house-rules-and-errors/#1-writable-cte-pgcte-without-returning
 /guide/house-rules-and-errors/#2-invalid-group-by-window-or-scalar-expression
 /guide/house-rules-and-errors/#noresulterror-multipleresultserror
 /guide/house-rules-and-errors/#retryablepgerror

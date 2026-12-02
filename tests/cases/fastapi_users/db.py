@@ -14,6 +14,7 @@ import pgdorm as pg
 _OAUTH_ACCOUNTS: dict[UUID, list[OAuthAccount]] = {}
 
 
+# --- doc:models ---
 class AuthUser(pg.Table, strict_pk=False):
     id: pg.Col[UUID] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
@@ -40,6 +41,9 @@ class OAuthAccount(pg.Table, strict_pk=False):
     refresh_token: pg.Col[str | None] = pg.col(default=None)
     account_id: pg.Col[str] = pg.col()
     account_email: pg.Col[str] = pg.col()
+
+
+# --- /doc:models ---
 
 
 class PgdormUserDatabase(BaseUserDatabase[AuthUser, UUID]):

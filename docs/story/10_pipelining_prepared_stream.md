@@ -29,12 +29,14 @@ Network latency multiplies every sequential `await`. Over a 15 ms link, four rou
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> ```python
-> async with pool.transaction() as tx:          # RTT 1: BEGIN
->     b = await tx.one(insert_booking)          # RTT 2: INSERT booking
->     c = await tx.one(insert_charge(b.id))     # RTT 3: INSERT charge
->                                               # RTT 4: COMMIT
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story10_panda_tx quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story10_panda_tx"
+> async with pool.transaction() as tx:  # RTT 1: BEGIN
+>     b = await tx.one(insert_booking)  # RTT 2: INSERT booking
+>     c = await tx.one(insert_charge)  # RTT 3: INSERT charge
+>     # RTT 4: COMMIT
 > ```
+<!-- /dorm:test-code -->
 >
 > Four sequential network round trips for two tiny inserts — and on a busy API server, holding a pooled connection idle across four network waits ties up pool capacity for ~4× as long per request when network latency dominates.
 
@@ -124,9 +126,11 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
 
 For hot endpoints, `pg.prepare(...)` compiles the AST and Rust SQL **once** at module import time:
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story10_prepare -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · story10_prepare"
 FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.email == email))
 ```
+<!-- /dorm:test-code -->
 
 Pair it with `pool.read_only()` and chunked server-side portal streaming:
 

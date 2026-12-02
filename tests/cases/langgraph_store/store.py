@@ -116,6 +116,7 @@ class PgdormStore(BaseStore):
                     )
 
         handles: dict[int, tuple[str, Any]] = {}
+        # --- doc:abatch_pipeline ---
         async with self._pool.pipeline() as pipe:
             if upsert_rows:
                 pipe.add(
@@ -155,6 +156,7 @@ class PgdormStore(BaseStore):
                 elif isinstance(op, ListNamespacesOp):
                     h = pipe.add(pg.select(StoreEntry).order_by(StoreEntry.prefix.asc()))
                     handles[idx] = ("list_ns", h)
+        # --- /doc:abatch_pipeline ---
 
         return self._collect_results(op_list, handles)
 

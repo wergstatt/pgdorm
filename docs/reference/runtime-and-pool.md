@@ -10,8 +10,104 @@ See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md), [Pi
 
 ### `Pool` {#Pool}
 
+<!-- dorm:sig pgdorm:Pool -->
 ```python title="signature"
-class Pool:
+class Pool(_WriteExecutor, ReadPool):
+    def read_only(self) -> ReadPool: ...
+    async def create_schema(self, name: str, *, if_not_exists: bool = True) -> None: ...
+    async def drop_schema(
+        self, name: str, *, if_exists: bool = True, cascade: bool = False
+    ) -> None: ...
+    async def create_all(self, *tables: type[Table]) -> list[str]: ...
+    async def simulate_scale(
+        self,
+        table: type[Table],
+        *,
+        relpages: int,
+        reltuples: float,
+    ) -> None: ...
+    async def create_partition(
+        self,
+        parent: type[Table],
+        *,
+        name: str,
+        for_values: str | None = None,
+        default: bool = False,
+    ) -> str: ...
+    async def listen(self, channel: str, *extra_channels: str) -> AsyncGenerator[Listener]: ...
+    def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
+    @overload
+    def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: Literal[True],
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    @overload
+    def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: Literal[False] = False,
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> AbstractAsyncContextManager[Transaction]: ...
+    @overload
+    def transaction(
+        self,
+        *,
+        isolation: IsolationLevel | None = None,
+        read_only: bool,
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    @overload
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[ReadTransaction], Awaitable[R]],
+        *,
+        max_attempts: int = 3,
+        base_delay: float = 0.05,
+        max_delay: float = 1.0,
+        isolation: IsolationLevel | None = None,
+        read_only: Literal[True],
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> R: ...
+    @overload
+    async def retry_transaction[R](
+        self,
+        fn: Callable[[Transaction], Awaitable[R]],
+        *,
+        max_attempts: int = 3,
+        base_delay: float = 0.05,
+        max_delay: float = 1.0,
+        isolation: IsolationLevel | None = None,
+        read_only: Literal[False] = False,
+        deferrable: bool = False,
+        local_settings: Mapping[str, str] | None = None,
+        max_savepoints: int = 64,
+    ) -> R: ...
+```
+<!-- /dorm:sig -->
+
+Async PostgreSQL 18+ connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
+
+- **`pool_mode="transaction"`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit="delete_rows"`).
+- **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
+- **`retry_transaction`**: Retries `RetryablePgError` (`40001`, `40P01`) with exponential backoff up to `max_attempts`.
+
+### `ReadPool` {#ReadPool}
+
+<!-- dorm:sig pgdorm:ReadPool -->
+```python title="signature"
+class ReadPool(_ReadExecutor):
     @classmethod
     async def connect(
         cls,
@@ -32,26 +128,25 @@ class Pool:
         after_connect: Callable[[Connection], Awaitable[None]] | None = None,
         telemetry: TelemetryHook | None = None,
         password: str | Callable[[], str | Awaitable[str]] | None = None,
-    ) -> Pool: ...
-    async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
-    async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
-    async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None: ...
-    async def insert[T: Table](self, row: T | Create[T]) -> T: ...
-    async def insert_many[T: Table](self, rows: Sequence[T]) -> list[T]: ...
-    async def update_versioned[T: Table](self, instance: T, patch: Patch[T]) -> T: ...
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = "client") -> bytes: ...
-    async def json_one(self, stmt: Executable[object], *, mode: JsonMode = "client") -> bytes: ...
-    async def arrow(self, stmt: Executable[object]) -> ArrowStream: ...
-    def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
-    async def split_load[ParentT: Table](
-        self,
-        parent_stmt: Select[ParentT],
-        *,
-        relations: Sequence[SplitRelation[Any]],
-        dedup: bool = True,
-    ) -> SplitResult[ParentT]: ...
+    ) -> Self: ...
+    def set_telemetry(self, hook: TelemetryHook | None) -> None: ...
+    def stats(self) -> PoolStats: ...
+    @property
+    def server_version(self) -> str: ...
+    @property
+    def server_version_num(self) -> int: ...
+    @property
+    def is_pg19(self) -> bool: ...
+    @property
+    def tls_active(self) -> bool: ...
+    @property
+    def channel_binding(self) -> bool: ...
+    @property
+    def pool_mode(self) -> PoolMode: ...
+    @property
+    def prepared_statements(self) -> bool: ...
+    def drain(self) -> None: ...
+    async def close(self) -> None: ...
     async def explain(
         self,
         stmt: Executable[object],
@@ -60,102 +155,68 @@ class Pool:
         analyze: bool = False,
         buffers: bool = False,
     ) -> ExplainPlan: ...
-    def transaction(
+    def read_transaction(
         self,
         *,
         isolation: IsolationLevel | None = None,
-        read_only: bool = False,
         deferrable: bool = False,
         local_settings: Mapping[str, str] | None = None,
-        max_savepoints: int = 64,
-    ) -> AbstractAsyncContextManager[Transaction]: ...
-    async def retry_transaction[R](
+    ) -> AbstractAsyncContextManager[ReadTransaction]: ...
+    async def split_load[ParentT: Table](
         self,
-        fn: Callable[[Transaction], Awaitable[R]],
+        parent_stmt: Select[ParentT],
         *,
-        max_attempts: int = 3,
-        base_delay: float = 0.05,
-        max_delay: float = 1.0,
-        isolation: IsolationLevel | None = None,
-        read_only: bool = False,
-        deferrable: bool = False,
-        local_settings: Mapping[str, str] | None = None,
-        max_savepoints: int = 64,
-    ) -> R: ...
-    def pipeline(self) -> AbstractAsyncContextManager[Pipeline]: ...
-    def read_only(self) -> ReadPool: ...
-    def listen(self, channel: str, *extra_channels: str) -> AsyncGenerator[Listener]: ...
-    async def notify(self, channel: str, payload: str = "") -> None: ...
-    async def copy_from_arrow(
-        self,
-        table: type[Table],
-        source: ArrowStreamExportable,
-        *,
-        columns: Sequence[Col[Any]] | None = None,
-        on_error: Literal["stop", "ignore"] = "stop",
-    ) -> int: ...
-    async def copy_to_arrow(
-        self,
-        source: type[Table] | Select[Any],
-        *,
-        batch_size: int = 65536,
-    ) -> ArrowStream: ...
-    async def create_all(self, *tables: type[Table]) -> list[str]: ...
-    def stats(self) -> PoolStats: ...
-    def trace(self) -> AsyncGenerator[Trace]: ...
-    async def close(self) -> None: ...
+        relations: Sequence[SplitRelationProto],
+        dedup: bool = True,
+    ) -> SplitResult[ParentT]: ...
+    async def trace(self) -> AsyncGenerator[Trace]: ...
 ```
-
-Async PostgreSQL 18+ connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
-
-- **`pool_mode="transaction"`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit="delete_rows"`).
-- **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
-- **`retry_transaction`**: Retries `RetryablePgError` (`40001`, `40P01`) with exponential backoff up to `max_attempts`.
-
-### `ReadPool` {#ReadPool}
-
-```python title="signature"
-class ReadPool:
-    async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
-    async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT: ...
-    async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None: ...
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = "client") -> bytes: ...
-    async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream: ...
-    def stream[RetT](self, stmt: ReadQuery[RetT], *, batch_size: int = 1000) -> RowStream[RetT]: ...
-```
+<!-- /dorm:sig -->
 
 Read-only view returned by `Pool.read_only()`. Statically restricts execution to `ReadQuery[RetT]` statements (`ty` / `mypy --strict` reject `Insert`, `Update`, `Delete`, and `Merge`).
 
 ### `PoolMode` {#PoolMode}
 
+<!-- dorm:sig pgdorm:PoolMode -->
 ```python title="signature"
 type PoolMode = Literal["direct", "transaction"]
 ```
+<!-- /dorm:sig -->
 
 Connection pooling mode: `"direct"` (default, direct PostgreSQL or session pooler) or `"transaction"` (PgBouncer / Supavisor transaction pooling). See [Cloud Postgres](../guide/cloud-postgres.md).
 
 ### `PoolStats` {#PoolStats}
 
+<!-- dorm:sig pgdorm:PoolStats -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PoolStats:
     max_size: int
-    size: int
-    idle: int
-    in_use: int
-    waiting: int
-    prepared_cache_entries: int
+    connections_idle: int
+    connections_in_use: int
+    connections_opened: int
+    connections_closed: int
+    queries_executed: int
+    rtts_total: int
+    prepared_hits: int
+    prepared_misses: int
+    errors_total: int
+    acquire_wait_us_total: int
 ```
+<!-- /dorm:sig -->
 
 Point-in-time snapshot of pool capacity, active/idle connections, waiter queue depth, and prepared statement cache size returned by `Pool.stats()`.
 
 ### `Connection` {#Connection}
 
+<!-- dorm:sig pgdorm:Connection -->
 ```python title="signature"
 class Connection:
     async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
     async def execute(self, stmt: Executable[object]) -> int: ...
+    async def set_config(self, setting: str, value: str) -> None: ...
 ```
+<!-- /dorm:sig -->
 
 Dedicated session wrapper passed to `Pool.connect(..., after_connect=...)` for per-connection initialization.
 
@@ -165,59 +226,104 @@ Dedicated session wrapper passed to `Pool.connect(..., after_connect=...)` for p
 
 ### `Transaction` {#Transaction}
 
+<!-- dorm:sig pgdorm:Transaction -->
 ```python title="signature"
-class Transaction:
-    async def all[RetT](self, stmt: Executable[RetT]) -> list[RetT]: ...
-    async def one[RetT](self, stmt: Executable[RetT]) -> RetT: ...
-    async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None: ...
-    async def execute(self, stmt: Executable[object]) -> int: ...
-    def savepoint(self) -> AbstractAsyncContextManager[None]: ...
-    async def commit(self) -> None: ...
-    async def rollback(self) -> None: ...
+class Transaction(_WriteExecutor, ReadTransaction):
+    def on_commit(self, callback: Callable[[], object]) -> None: ...
+    async def advisory_xact_lock(self, key: str) -> None: ...
+    @overload
+    async def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: Literal[False] = False,
+    ) -> None: ...
+    @overload
+    async def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> None: ...
+    def pipeline(self, *, commit: bool = False) -> AbstractAsyncContextManager[Pipeline]: ...
+    async def savepoint(self) -> AsyncGenerator[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Active read-write transaction context returned by `async with pool.transaction() as tx:`. Fuses lazy `BEGIN`, `local_settings` (`set_config(..., true)`), and `COMMIT` into minimal round-trips. Enforces `max_savepoints` (`SubtransactionLimitError`).
 
 ### `ReadTransaction` {#ReadTransaction}
 
+<!-- dorm:sig pgdorm:ReadTransaction -->
 ```python title="signature"
-class ReadTransaction:
-    async def all[RetT](self, stmt: ReadQuery[RetT]) -> list[RetT]: ...
-    async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT: ...
-    async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None: ...
+class ReadTransaction(_ReadExecutor): ...
 ```
+<!-- /dorm:sig -->
 
 Read-only transaction context returned by `pool.read_transaction(...)` or `pool.transaction(read_only=True)`. Statically restricts execution to `ReadQuery[RetT]`.
 
 ### `IsolationLevel` {#IsolationLevel}
 
+<!-- dorm:sig pgdorm:IsolationLevel -->
 ```python title="signature"
-class IsolationLevel(StrEnum):
-    READ_COMMITTED = "READ COMMITTED"
-    REPEATABLE_READ = "REPEATABLE READ"
-    SERIALIZABLE = "SERIALIZABLE"
+type IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 ```
+<!-- /dorm:sig -->
 
 PostgreSQL transaction isolation level passed to `Pool.transaction(isolation=...)` and `Pool.retry_transaction(isolation=...)`.
 
 ### `Pipeline` {#Pipeline}
 
+<!-- dorm:sig pgdorm:Pipeline -->
 ```python title="signature"
 class Pipeline:
     def add[RetT](self, stmt: Executable[RetT]) -> PipeHandle[RetT]: ...
+    @overload
+    def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[T],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: Literal[False] = False,
+    ) -> None: ...
+    @overload
+    def stage[T: Table](
+        self,
+        table: type[T],
+        rows: Sequence[object],
+        *,
+        index_on: Sequence[ColBase] = (),
+        analyze: bool = True,
+        by_name: Literal[True],
+        exclude: Sequence[ColBase | str] = (),
+    ) -> None: ...
+    def wave(self, builder: Callable[[Pipeline], None]) -> Callable[[Pipeline], None]: ...
+    async def flush(self) -> None: ...
 ```
+<!-- /dorm:sig -->
 
 Batches multiple statements into a single PostgreSQL v3 `Sync` flush (1 RTT). Statements queued via `pipe.add(...)` resolve when the `async with pool.pipeline() as pipe:` block exits. See [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md).
 
 ### `PipeHandle` {#PipeHandle}
 
+<!-- dorm:sig pgdorm:PipeHandle -->
 ```python title="signature"
 class PipeHandle[RetT]:
     def all(self) -> list[RetT]: ...
     def one(self) -> RetT: ...
-    def one_or_none(self) -> RetT | None: ...
+    @property
     def rows_affected(self) -> int: ...
 ```
+<!-- /dorm:sig -->
 
 Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated rows after the `pipeline()` context manager completes.
 
@@ -227,43 +333,60 @@ Future-like result handle returned by `Pipeline.add(...)`. Read its hydrated row
 
 ### `RowStream` {#RowStream}
 
+<!-- dorm:sig pgdorm:RowStream -->
 ```python title="signature"
-class RowStream[RetT]:
-    def __aiter__(self) -> AsyncIterator[RetT]: ...
+class RowStream[RetT](AsyncIterator[list[RetT]]):
+    async def aclose(self) -> None: ...
 ```
+<!-- /dorm:sig -->
 
 Async iterator returned by `Pool.stream(...)`, fetching rows in server-side portal batches (`batch_size`) without buffering the entire result set in memory.
 
 ### `ArrowStream` {#ArrowStream}
 
+<!-- dorm:sig pgdorm:ArrowStream -->
 ```python title="signature"
 class ArrowStream:
-    def __arrow_c_stream__(self, requested_schema: object = None) -> object: ...
+    @property
+    @property
+    def num_rows(self) -> int: ...
+    @property
+    def num_batches(self) -> int: ...
+    @property
+    def column_names(self) -> list[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Zero-copy Arrow PyCapsule stream (`__arrow_c_stream__`) returned by `Pool.arrow(...)` and `Pool.copy_to_arrow(...)`. Consumed directly by Polars (`pl.from_arrow`), DuckDB, and PyArrow with minimal Python heap allocation. See [Arrow & Polars Analytics](../story/16_arrow_polars_analytics.md).
 
 ### `SplitResult` {#SplitResult}
 
+<!-- dorm:sig pgdorm:SplitResult -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SplitResult[ParentT: Table]:
-    parents: list[ParentT]
-    children: Mapping[str, Mapping[PgValue, list[Any]]]
+    parents: tuple[ParentT, ...]
+    children: Mapping[str, dict[PgValue, list[Table]]]
 ```
+<!-- /dorm:sig -->
 
 Structured result returned by `Pool.split_load(...)`, avoiding N+1 queries and Cartesian row explosion by executing parent and child queries in a single pipelined round-trip. See [Nested Hydration](../story/field_notes_nested_hydration.md).
 
 ### `SplitRelation` {#SplitRelation}
 
+<!-- dorm:sig pgdorm:SplitRelation -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class SplitRelation[ChildT: Table]:
+class SplitRelation[ChildT: Table = Table]:
     name: str
     child_table: type[ChildT]
-    fk_col: Col[Any]
+    child_fk: ColBase
+    parent_key: ColBase
+    where: Expr[bool] | None = None
     order_by: tuple[OrderSpec, ...] = ()
+    unfiltered_reason: str | None = None
 ```
+<!-- /dorm:sig -->
 
 Descriptor defining a child relation for `Pool.split_load(...)`.
 
@@ -273,17 +396,21 @@ Descriptor defining a child relation for `Pool.split_load(...)`.
 
 ### `Listener` {#Listener}
 
+<!-- dorm:sig pgdorm:Listener -->
 ```python title="signature"
 class Listener:
-    def __aiter__(self) -> AsyncIterator[Notification]: ...
+    async def recv(self, *, timeout: float | None = None) -> Notification | None: ...
     async def listen(self, channel: str) -> None: ...
     async def unlisten(self, channel: str) -> None: ...
+    async def close(self) -> None: ...
 ```
+<!-- /dorm:sig -->
 
 Dedicated PostgreSQL `LISTEN` session returned by `async with pool.listen(...) as listener:`.
 
 ### `Notification` {#Notification}
 
+<!-- dorm:sig pgdorm:Notification -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Notification:
@@ -291,6 +418,7 @@ class Notification:
     channel: str
     payload: str
 ```
+<!-- /dorm:sig -->
 
 Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
 
@@ -300,56 +428,97 @@ Payload delivered by PostgreSQL `NOTIFY` and yielded by `Listener`.
 
 ### `ExplainPlan` {#ExplainPlan}
 
+<!-- dorm:sig pgdorm:ExplainPlan -->
 ```python title="signature"
 class ExplainPlan:
-    sql: str
-    raw_json: str
-    root: PlanNode
+    @property
+    def node_types(self) -> list[str]: ...
+    @property
+    def index_names(self) -> list[str]: ...
+    @property
+    def total_cost(self) -> float: ...
     def summary(self) -> str: ...
+    def assert_no_seq_scan(self, *, except_tables: Iterable[type[Table]] = ()) -> None: ...
+    def assert_uses_index(self, index_name: str) -> None: ...
+    def format_structure(self) -> str: ...
 ```
+<!-- /dorm:sig -->
 
 Parsed PostgreSQL `EXPLAIN (FORMAT JSON)` plan returned by `Pool.explain(...)`. See [Keyset Pagination & Plans](../story/09_keyset_pagination_plans.md).
 
 ### `PlanNode` {#PlanNode}
 
+<!-- dorm:sig pgdorm:PlanNode -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PlanNode:
     node_type: str
-    relation_name: str | None
-    index_name: str | None
-    startup_cost: float
-    total_cost: float
-    plan_rows: int
-    plans: tuple[PlanNode, ...]
+    operation: str | None = None
+    join_type: str | None = None
+    relation_name: str | None = None
+    index_name: str | None = None
+    scan_direction: str | None = None
+    parent_relationship: str | None = None
+    total_cost: float = 0.0
+    sort_key: tuple[str, ...] = ()
+    index_cond: str | None = None
+    recheck_cond: str | None = None
+    hash_cond: str | None = None
+    merge_cond: str | None = None
+    join_filter: str | None = None
+    filter: str | None = None
+    plans: tuple[PlanNode, ...] = ()
 ```
+<!-- /dorm:sig -->
 
 Typed node in an `ExplainPlan` tree.
 
 ### `Trace` {#Trace}
 
+<!-- dorm:sig pgdorm:Trace -->
 ```python title="signature"
 class Trace:
-    rtts: int
-    flushes: list[WireFlushInfo]
-    statements: list[ExecutedStmtInfo]
+    @property
+    def events(self) -> list[WireFlushInfo]: ...
+    @property
+    def rtts(self) -> int: ...
+    @property
+    def statements(self) -> list[ExecutedStmtInfo]: ...
+    @property
+    def statement_count(self) -> int: ...
+    @property
+    def all_prepared_cache_hits(self) -> bool: ...
+    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[tuple[int, int, str | None, str]]: ...
+    def assert_no_n_plus_1(self, *, threshold: int = 3) -> None: ...
+    def format_report(self) -> str: ...
 ```
+<!-- /dorm:sig -->
 
 Wire-level execution trace captured by `async with pool.trace() as tr:`. Records exact round-trip count (`tr.rtts`), wire flushes, and executed statements for deterministic 1-RTT assertions.
 
 ### `WireFlushInfo` {#WireFlushInfo}
 
+<!-- dorm:sig pgdorm:WireFlushInfo -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WireFlushInfo:
-    statement_count: int
-    elapsed_ms: float
+    wave_index: int
+    statements: tuple[ExecutedStmtInfo, ...]
+    sync_count: int
+    bytes_sent: int
+    bytes_recv: int
+    wall_us: int
+    pool_wait_us: int = 0
+    error_sqlstate: str | None = None
+    error_message: str | None = None
 ```
+<!-- /dorm:sig -->
 
 Metadata for a single PostgreSQL wire `Sync` flush recorded inside `Trace.flushes`.
 
 ### `ExecutedStmtInfo` {#ExecutedStmtInfo}
 
+<!-- dorm:sig pgdorm:ExecutedStmtInfo -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ExecutedStmtInfo:
@@ -358,31 +527,36 @@ class ExecutedStmtInfo:
     prepared_hit: bool
     rows: int
     rows_affected: int
-    op_tag: str | None
+    op_tag: str | None = None
 ```
+<!-- /dorm:sig -->
 
 Per-statement execution metadata recorded inside `Trace.statements`.
 
 ### `TelemetryHook` {#TelemetryHook}
 
+<!-- dorm:sig pgdorm:TelemetryHook -->
 ```python title="signature"
 class TelemetryHook(Protocol):
-    def on_query_end(self, info: ExecutedStmtInfo, *, elapsed_ms: float) -> None: ...
-    def on_wire_flush(self, info: WireFlushInfo) -> None: ...
+    def on_flush(self, event: WireFlushInfo) -> None: ...
 ```
+<!-- /dorm:sig -->
 
 Zero-dependency observability protocol passed to `Pool.connect(..., telemetry=...)`, `Pool.set_telemetry(...)`, or `pgdorm.runtime.set_telemetry(...)` (module-level default hook). See [Web API & Telemetry](../story/18_web_api_and_telemetry.md).
 
 ### `doctor` {#doctor}
 
+<!-- dorm:sig pgdorm:doctor -->
 ```python title="signature"
-async def doctor(dsn: str, *, pool_mode: PoolMode = "direct") -> DoctorReport: ...
+async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport: ...
 ```
+<!-- /dorm:sig -->
 
-Connects to `dsn` and runs non-destructive PostgreSQL 18+ readiness checks (server version, TLS, SCRAM channel binding, pooler compatibility, and `search_path`). Returns a `DoctorReport`.
+Runs non-destructive PostgreSQL 18+ readiness checks against `pool` (server version, TLS, SCRAM channel binding, pooler compatibility, `search_path`, and an optional `write_probe=True` round-trip). Returns a `DoctorReport`.
 
 ### `DoctorReport` {#DoctorReport}
 
+<!-- dorm:sig pgdorm:DoctorReport -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DoctorReport:
@@ -394,26 +568,31 @@ class DoctorReport:
     checks: tuple[DoctorCheck, ...]
     recommended_connect_snippet: str
 ```
+<!-- /dorm:sig -->
 
 Structured diagnostic report returned by `doctor(...)`.
 
 ### `DoctorCheck` {#DoctorCheck}
 
+<!-- dorm:sig pgdorm:DoctorCheck -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class DoctorCheck:
     name: str
     status: CheckStatus
     detail: str
-    remediation: str | None
+    remediation: str | None = None
 ```
+<!-- /dorm:sig -->
 
 Individual check result inside `DoctorReport.checks`.
 
 ### `CheckStatus` {#CheckStatus}
 
+<!-- dorm:sig pgdorm:CheckStatus -->
 ```python title="signature"
-type CheckStatus = Literal["ok", "warn", "fail"]
+type CheckStatus = Literal["pass", "warn", "fail", "skip"]
 ```
+<!-- /dorm:sig -->
 
 Outcome status of a `DoctorCheck`.

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from docsgen import comics, wire
 from docsgen.cast import CAST, character
+from docsgen.code_fence_check import check_no_unlinked_python
 from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
 from docsgen.reference_check import check_reference
@@ -258,6 +259,7 @@ def check_all() -> list[str]:
     for src, text in texts.items():
         errors += check_markdown(src, text)
         errors += check_pg_version_claims(src, text)
+        errors += check_no_unlinked_python(src, text)
     errors += check_assets(texts)
     errors += check_no_rasters()
     errors += check_token_contrast()

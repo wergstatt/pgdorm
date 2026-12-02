@@ -26,6 +26,9 @@ _SIG_BLOCK_RE = re.compile(
     r'```python\s+title="signature"\n(?P<code>.*?)```',
     re.DOTALL,
 )
+_SIG_REGION_RE = re.compile(
+    r"<!-- dorm:sig (?P<pkg>[A-Za-z0-9_.]+):(?P<sym>[A-Za-z_][A-Za-z0-9_]*) -->"
+)
 
 
 def collect_public_exports(
@@ -139,6 +142,27 @@ def check_signature_blocks(ref_dir: Path) -> list[str]:
     return errors
 
 
+def check_sig_region_coverage(
+    exports: dict[str, set[str]],
+    ref_dir: Path,
+) -> list[str]:
+    covered: set[str] = set()
+    errors: list[str] = []
+    for md in sorted(ref_dir.glob("*.md")):
+        text = md.read_text(encoding="utf-8")
+        for m in _SIG_REGION_RE.finditer(text):
+            pkg, sym = m.group("pkg"), m.group("sym")
+            covered.add(sym)
+            if sym not in exports.get(pkg, ()):
+                errors.append(
+                    f"reference/{md.name}: dorm:sig `{pkg}:{sym}` is not exported by `{pkg}`"
+                )
+    for mod_name, syms in sorted(exports.items()):
+        for sym in sorted(syms - covered):
+            errors.append(f"reference: exported symbol `{mod_name}.{sym}` has no `dorm:sig` region")
+    return errors
+
+
 def check_reference(
     ref_dir: Path = REFERENCE_DIR,
     *,
@@ -152,6 +176,7 @@ def check_reference(
     subs, flags = cli_surface if cli_surface is not None else collect_cli_surface()
     errors: list[str] = []
     errors += check_export_coverage(exp, ref_dir)
+    errors += check_sig_region_coverage(exp, ref_dir)
     errors += check_cli_coverage(subs, flags, ref_dir)
     errors += check_backlinks(ref_dir)
     errors += check_signature_blocks(ref_dir)

@@ -27,10 +27,12 @@ Two jobs before the herd reaches the door:
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> ```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#story03_panda_loop quote=true -->
+> ```python title="tests/unit/docs/test_doc_guide_snippets.py · story03_panda_loop"
 > for guest in herd:
 >     await pool.execute(pg.insert(Guest).values(guest))
 > ```
+<!-- /dorm:test-code -->
 >
 > Forty elephants means forty statements and forty round trips. The lookup is worse: building `WHERE email IN ($1, $2, …, $40)` creates a different SQL text for every list length, so client prepared statements can't be reused across sizes, query logs split across variants, and multi-row `VALUES` inserts still create distinct entries in `pg_stat_statements`.
 

@@ -47,6 +47,9 @@ REGION_KINDS = frozenset(
         "case-replay",
         "case-links",
         "case-issues",
+        "sig",
+        "test-code",
+        "foreign",
     }
 )
 MARKER_KINDS = frozenset({"comic"})

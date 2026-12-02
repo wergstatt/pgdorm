@@ -460,6 +460,7 @@ class PgdormDataStore(BaseExternalDataStore):
                 else None
             ),
         )
+        # --- doc:release_job_pipeline ---
         async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
             if result.expires_at > result.finished_at:
                 pipe.add(pg.insert(ApsJobResult).values(res_row).on_conflict_do_nothing())
@@ -469,6 +470,7 @@ class PgdormDataStore(BaseExternalDataStore):
                 .set(running_jobs=ApsTask.running_jobs - 1)
                 .where((ApsTask.task_id == job.task_id) & (ApsTask.running_jobs > 0))
             )
+        # --- /doc:release_job_pipeline ---
         released_kw: dict[str, Any] = {
             "job_id": job.id,
             "scheduler_id": scheduler_id,

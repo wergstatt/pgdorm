@@ -10,55 +10,40 @@ See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upse
 
 ### `select` {#select}
 
+<!-- dorm:sig pgdorm:select -->
 ```python title="signature"
-def select[T: Table](table: type[T] | CteTarget) -> Select[T]: ...
+@overload
+def select[T: Table](table: type[T]) -> Select[T]: ...
+
+@overload
+def select(table: CteTarget) -> Select[ResultRow]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts a typed `SELECT` query targeting a `Table`, `TableAlias`, or `CteTarget`.
 
 ### `select_expr` {#select_expr}
 
+<!-- dorm:sig pgdorm:select_expr -->
 ```python title="signature"
-def select_expr(
-    first: Expr[Any] | Col[Any],
-    *rest: Expr[Any] | Col[Any],
-) -> Select[ResultRow]: ...
+@overload
+def select_expr[T1: PgValue](first: ProjectableExpr[T1], /) -> Select[tuple[T1]]: ...
+
+@overload
+def select_expr(first: ExprBase | ColBase, *rest: ExprBase | ColBase) -> Select[ResultRow]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts a table-less `SELECT <expr>, ...` query (e.g., `select_expr(now())` or scalar function calls), returning `ResultRow` instances.
 
 ### `Select` {#Select}
 
+<!-- dorm:sig pgdorm:Select -->
 ```python title="signature"
-class Select[RetT](ReadQuery[RetT]):
-    def columns(self, *cols: Col[Any] | Expr[Any]) -> Select[ResultRow]: ...
-    def where(self, predicate: Expr[bool]) -> Select[RetT]: ...
-    def join(
-        self,
-        target: type[Table] | CteTarget,
-        *,
-        on: Expr[bool] | None = None,
-        kind: JoinKind = "inner",
-        require_using: bool = False,
-    ) -> Select[RetT]: ...
-    def join_lateral(
-        self,
-        sub: LateralSubquery | LateralJsonb,
-        *,
-        kind: LateralJoinKind = "inner",
-    ) -> Select[RetT]: ...
-    def allow_seq_scan(self, *, reason: str) -> Select[RetT]: ...
-    def group_by(self, *items: Col[Any] | Expr[Any] | GroupBySpec) -> Select[RetT]: ...
-    def having(self, predicate: Expr[bool]) -> Select[RetT]: ...
-    def order_by(self, *specs: OrderSpec | Col[Any] | Expr[Any]) -> Select[RetT]: ...
-    def limit(self, n: int) -> Select[RetT]: ...
-    def offset(self, n: int) -> Select[RetT]: ...
-    def distinct(self, *on: Col[Any] | Expr[Any]) -> Select[RetT]: ...
-    def for_update(self, *, wait: RowLockWait = "wait") -> Select[RetT]: ...
-    def for_share(self, *, wait: RowLockWait = "wait") -> Select[RetT]: ...
-    def tag(self, op_tag: str) -> Select[RetT]: ...
-    def timeout_ms(self, ms: int) -> Select[RetT]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Immutable `SELECT` query builder. Every fluent method returns a new `Select` instance. Enforces FK join hygiene (`JoinLintError` on ambiguous or unindexed FKs unless `.allow_seq_scan(reason=...)` is declared).
 
@@ -68,193 +53,175 @@ Immutable `SELECT` query builder. Every fluent method returns a new `Select` ins
 
 ### `insert` {#insert}
 
+<!-- dorm:sig pgdorm:insert -->
 ```python title="signature"
 def insert[T: Table](table: type[T]) -> Insert[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts a single-row `INSERT INTO <table>` builder.
 
 ### `Insert` {#Insert}
 
+<!-- dorm:sig pgdorm:Insert -->
 ```python title="signature"
-class Insert[T: Table](Executable[T]):
-    def values(self, row: T | Create[T] | Mapping[str, PgValue]) -> Insert[T]: ...
-    def from_select(
-        self,
-        columns: Sequence[Col[Any]],
-        query: Select[Any],
-    ) -> InsertFromSelect[T]: ...
-    def on_conflict_do_nothing(self, *target: Col[Any]) -> Insert[T]: ...
-    def on_conflict_do_update(
-        self,
-        *target: Col[Any],
-        set_: Sequence[Assign],
-        where: Expr[bool] | None = None,
-    ) -> Insert[T]: ...
-    def on_conflict_do_select(self, *target: Col[Any]) -> Insert[T]: ...
-    def returning(self, *cols: ReturningRef | Col[Any]) -> Insert[Any]: ...
-    def tag(self, op_tag: str) -> Insert[T]: ...
-    def timeout_ms(self, ms: int) -> Insert[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Insert[T: Table](_OnConflictMixin[T], Executable[T]): ...
 ```
+<!-- /dorm:sig -->
 
 Single-row `INSERT` builder with `ON CONFLICT DO NOTHING / DO UPDATE / DO SELECT` and `RETURNING` support.
 
 ### `InsertFromSelect` {#InsertFromSelect}
 
+<!-- dorm:sig pgdorm:InsertFromSelect -->
 ```python title="signature"
-class InsertFromSelect[T: Table](Executable[T]):
-    def returning(self, *cols: ReturningRef | Col[Any]) -> InsertFromSelect[Any]: ...
-    def tag(self, op_tag: str) -> InsertFromSelect[T]: ...
-    def timeout_ms(self, ms: int) -> InsertFromSelect[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertFromSelect[T: Table](_OnConflictMixin[T], Executable[T]): ...
 ```
+<!-- /dorm:sig -->
 
 `INSERT INTO <table> (...) SELECT ...` builder produced by `Insert.from_select(...)`.
 
 ### `insert_many` {#insert_many}
 
+<!-- dorm:sig pgdorm:insert_many -->
 ```python title="signature"
-def insert_many[T: Table](table: type[T], rows: Sequence[T | Create[T]]) -> InsertMany[T]: ...
+@overload
+def insert_many[T: Table](
+    table: type[T], instances: Sequence[T], *, by_name: Literal[False] = False
+) -> InsertMany[T]: ...
+
+@overload
+def insert_many[T: Table](
+    table: type[T],
+    instances: Sequence[object],
+    *,
+    by_name: Literal[True],
+    exclude: Sequence[ColBase | str] = (),
+) -> InsertMany[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts a constant-shape bulk `INSERT` using PostgreSQL `UNNEST(...) WITH ORDINALITY ORDER BY u.ord` so any batch size shares one prepared statement. See [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md).
 
 ### `InsertMany` {#InsertMany}
 
+<!-- dorm:sig pgdorm:InsertMany -->
 ```python title="signature"
-class InsertMany[T: Table](Executable[T]):
-    def on_conflict_do_nothing(self, *target: Col[Any]) -> InsertMany[T]: ...
-    def on_conflict_do_update(
-        self,
-        *target: Col[Any],
-        set_: Sequence[Assign],
-        where: Expr[bool] | None = None,
-    ) -> InsertMany[T]: ...
-    def returning(self, *cols: ReturningRef | Col[Any]) -> InsertMany[Any]: ...
-    def tag(self, op_tag: str) -> InsertMany[T]: ...
-    def timeout_ms(self, ms: int) -> InsertMany[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertMany[T: Table](_OnConflictMixin[T], Executable[T]): ...
 ```
+<!-- /dorm:sig -->
 
 Bulk `UNNEST`-backed `INSERT` builder.
 
 ### `insert_subtype` {#insert_subtype}
 
+<!-- dorm:sig pgdorm:insert_subtype -->
 ```python title="signature"
-def insert_subtype[T: Table](
-    subtype: type[T],
-    row: T | Create[T],
-) -> InsertSubtype[T]: ...
+def insert_subtype[T: Table](table: type[T], **values: PgValue | UnsetType) -> InsertSubtype[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Atomically inserts a Class-Table Inheritance (CTI) base row and subtype row in a single 1-RTT writable CTE. See [Inheritance, Payments & Tasks](../story/07_inheritance_payments_tasks.md).
 
 ### `InsertSubtype` {#InsertSubtype}
 
+<!-- dorm:sig pgdorm:InsertSubtype -->
 ```python title="signature"
-class InsertSubtype[T: Table](Executable[T]):
-    def tag(self, op_tag: str) -> InsertSubtype[T]: ...
-    def timeout_ms(self, ms: int) -> InsertSubtype[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InsertSubtype[T: Table](_ReturningMixin[T], Executable[T]): ...
 ```
+<!-- /dorm:sig -->
 
 Executable 1-RTT CTI subtype insert statement returned by `insert_subtype(...)`.
 
 ### `update` {#update}
 
+<!-- dorm:sig pgdorm:update -->
 ```python title="signature"
 def update[T: Table](table: type[T]) -> Update[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts an `UPDATE <table>` builder. Raises `UnsafeDmlError` on compile/execute if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
 
 ### `Update` {#Update}
 
+<!-- dorm:sig pgdorm:Update -->
 ```python title="signature"
-class Update[T: Table](Executable[T]):
-    def set(self, *assigns: Assign) -> Update[T]: ...
-    def patch(self, dto: Patch[T]) -> Update[T]: ...
-    def where(self, predicate: Expr[bool]) -> Update[T]: ...
-    def from_(self, *tables: type[Table] | CteTarget) -> Update[T]: ...
-    def allow_full_table(self, *, reason: str) -> Update[T]: ...
-    def returning(self, *cols: ReturningRef | Col[Any]) -> Update[Any]: ...
-    def tag(self, op_tag: str) -> Update[T]: ...
-    def timeout_ms(self, ms: int) -> Update[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Update[T: Table](_FilteredDmlMixin[T], Executable[T]): ...
 ```
+<!-- /dorm:sig -->
 
 Immutable `UPDATE` builder supporting `SET`, `Patch[T]`, `FROM`, and PostgreSQL 18+ `RETURNING OLD.* / NEW.*`.
 
 ### `Assign` {#Assign}
 
+<!-- dorm:sig pgdorm:Assign -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Assign:
-    column: Col[Any]
-    value: PgValue | Expr[Any] | Col[Any] | ParamRef | UnsetType
+    column: ColBase
+    value: PgValue | ExprBase | ColBase | ParamRefBase | UnsetType
 ```
+<!-- /dorm:sig -->
 
 Column assignment pair produced by `Col.set(value)` and passed to `Update.set(...)` or `on_conflict_do_update(set_=...)`.
 
 ### `delete` {#delete}
 
+<!-- dorm:sig pgdorm:delete -->
 ```python title="signature"
 def delete[T: Table](table: type[T]) -> Delete[T]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts a `DELETE FROM <table>` builder. Raises `UnsafeDmlError` if neither `.where(...)` nor `.allow_full_table(reason=...)` is called.
 
 ### `Delete` {#Delete}
 
+<!-- dorm:sig pgdorm:Delete -->
 ```python title="signature"
-class Delete[T: Table](Executable[T]):
-    def where(self, predicate: Expr[bool]) -> Delete[T]: ...
-    def using(self, *tables: type[Table] | CteTarget) -> Delete[T]: ...
-    def allow_full_table(self, *, reason: str) -> Delete[T]: ...
-    def returning(self, *cols: ReturningRef | Col[Any]) -> Delete[Any]: ...
-    def tag(self, op_tag: str) -> Delete[T]: ...
-    def timeout_ms(self, ms: int) -> Delete[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]): ...
 ```
+<!-- /dorm:sig -->
 
 Immutable `DELETE` builder supporting `USING` and `RETURNING`.
 
 ### `merge` {#merge}
 
+<!-- dorm:sig pgdorm:merge -->
 ```python title="signature"
-def merge[T: Table](target: type[T]) -> Merge[T]: ...
+def merge[T: Table](target: type[T]) -> Merge[T, Table]: ...
 ```
+<!-- /dorm:sig -->
 
 Starts a PostgreSQL 18+ `MERGE INTO <target>` builder. See [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
 ### `Merge` {#Merge}
 
+<!-- dorm:sig pgdorm:Merge -->
 ```python title="signature"
-class Merge[T: Table](Executable[T]):
-    def using(
-        self,
-        source: type[Table] | Select[Any] | Sequence[Mapping[str, PgValue]],
-        *,
-        on: Expr[bool],
-    ) -> Merge[T]: ...
-    def when_matched_update(
-        self,
-        *assigns: Assign,
-        and_: Expr[bool] | None = None,
-    ) -> Merge[T]: ...
-    def when_matched_delete(self, *, and_: Expr[bool] | None = None) -> Merge[T]: ...
-    def when_not_matched_insert(
-        self,
-        *assigns: Assign,
-        and_: Expr[bool] | None = None,
-    ) -> Merge[T]: ...
-    def returning(self, *cols: ReturningRef | Col[Any] | Expr[Any]) -> Merge[ResultRow]: ...
-    def tag(self, op_tag: str) -> Merge[T]: ...
-    def timeout_ms(self, ms: int) -> Merge[T]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Merge[TargetT: Table, SourceT: Table](
+    _FilterableReturningMixin[TargetT], Executable[TargetT]
+): ...
 ```
+<!-- /dorm:sig -->
 
 Immutable `MERGE` builder supporting table, `SELECT`, or `UNNEST` sources and `RETURNING merge_action(), ...`.
 
 ### `merge_action` {#merge_action}
 
+<!-- dorm:sig pgdorm:merge_action -->
 ```python title="signature"
-def merge_action() -> Expr[str]: ...
+def merge_action() -> ReturningRef[str]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'INSERT'`, `'UPDATE'`, or `'DELETE'`).
 
@@ -264,41 +231,56 @@ Emits PostgreSQL's `merge_action()` expression inside `Merge.returning(...)` (`'
 
 ### `excluded` {#excluded}
 
+<!-- dorm:sig pgdorm:excluded -->
 ```python title="signature"
-def excluded[T](column: Col[T]) -> Expr[T]: ...
+@overload
+def excluded[T: PgValue](col: Col[T]) -> Expr[T]: ...
+
+@overload
+def excluded(col: ColBase) -> Expr[PgValue]: ...
 ```
+<!-- /dorm:sig -->
 
 References `EXCLUDED.<column>` inside `Insert.on_conflict_do_update(...)` and `InsertMany.on_conflict_do_update(...)`.
 
 ### `old` {#old}
 
+<!-- dorm:sig pgdorm:old -->
 ```python title="signature"
-def old[T](column: Col[T]) -> ReturningRef: ...
+def old[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
+<!-- /dorm:sig -->
 
 References PostgreSQL 18+ `OLD.<column>` inside `Update.returning(...)`, `Delete.returning(...)`, or `Merge.returning(...)`. See [Patch & Returning](../story/02_patch_and_returning.md).
 
 ### `new` {#new}
 
+<!-- dorm:sig pgdorm:new -->
 ```python title="signature"
-def new[T](column: Col[T]) -> ReturningRef: ...
+def new[T: PgValue](col: Col[T]) -> ReturningRef[T]: ...
 ```
+<!-- /dorm:sig -->
 
 References PostgreSQL 18+ `NEW.<column>` inside `Insert.returning(...)`, `Update.returning(...)`, or `Merge.returning(...)`.
 
 ### `Returning` {#Returning}
 
+<!-- dorm:sig pgdorm:Returning -->
 ```python title="signature"
-class Returning: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Returning[RetT](_TimeoutMixin, Executable[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Sentinel/type namespace representing `RETURNING` projections on DML statements.
 
 ### `ReturningRef` {#ReturningRef}
 
+<!-- dorm:sig pgdorm:ReturningRef -->
 ```python title="signature"
-class ReturningRef: ...
+class ReturningRef[T = PgValue](ReturningRefBase): ...
 ```
+<!-- /dorm:sig -->
 
 Typed reference to a column, `old(col)`, `new(col)`, or expression returned by a DML `RETURNING` clause.
 
@@ -308,25 +290,38 @@ Typed reference to a column, `old(col)`, `new(col)`, or expression returned by a
 
 ### `cte` {#cte}
 
+<!-- dorm:sig pgdorm:cte -->
 ```python title="signature"
+@overload
 def cte(
     name: str,
-    query: Select[Any] | SetOp[Any] | Executable[Any],
+    query: ReadQuery[object],
     *,
-    columns: Sequence[str] = (),
     materialized: bool | None = None,
-) -> Cte | WriteCte: ...
+    columns: Sequence[str] = (),
+) -> Cte: ...
+
+@overload
+def cte(
+    name: str,
+    query: Executable[object],
+    *,
+    materialized: bool | None = None,
+    columns: Sequence[str] = (),
+) -> WriteCte: ...
 ```
+<!-- /dorm:sig -->
 
 Defines a named Common Table Expression (`WITH <name> AS [NOT] MATERIALIZED (...)`). Returns `WriteCte` when wrapping a DML statement (`Insert`/`Update`/`Delete`/`Merge`), or `Cte` for read queries.
 
 ### `recursive_cte` {#recursive_cte}
 
+<!-- dorm:sig pgdorm:recursive_cte -->
 ```python title="signature"
 def recursive_cte(
     name: str,
-    base: Select[Any],
-    step: Callable[[CteRef], Select[Any]],
+    base: Select[object],
+    step: Callable[[CteRef], Select[object]],
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
@@ -334,243 +329,296 @@ def recursive_cte(
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte: ...
 ```
+<!-- /dorm:sig -->
 
 Defines a `WITH RECURSIVE` CTE with optional SQL-standard `SEARCH DEPTH/BREADTH FIRST` and `CYCLE` detection clauses. See [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md).
 
 ### `Cte` {#Cte}
 
+<!-- dorm:sig pgdorm:Cte -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class Cte:
+class Cte(_CteColMixin):
     name: str
-    columns: tuple[str, ...]
-    recursive: bool
-    materialized: bool | None
-    base: Select[object] | SetOp[object]
+    columns: tuple[str, ...] = ()
+    recursive: bool = False
+    materialized: bool | None = None
+    base: Select[object] | SetOpBase
+    recursive_step: tuple[bool, Select[object]] | None = None
+    search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
+    cycle: tuple[tuple[str, ...], str, str] | None = None
 ```
+<!-- /dorm:sig -->
 
 Read-only CTE definition. Access columns via `my_cte.c.col_name` or `my_cte["col_name"]`.
 
 ### `WriteCte` {#WriteCte}
 
+<!-- dorm:sig pgdorm:WriteCte -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class WriteCte:
+class WriteCte(_CteColMixin):
     name: str
-    columns: tuple[str, ...]
-    stmt: Executable[object]
+    columns: tuple[str, ...] = ()
+    materialized: bool | None = None
+    base: Executable[object]
 ```
+<!-- /dorm:sig -->
 
 Data-modifying CTE wrapping an `Insert`, `Update`, `Delete`, or `Merge` with `RETURNING`.
 
 ### `CteRef` {#CteRef}
 
+<!-- dorm:sig pgdorm:CteRef -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class CteRef:
+class CteRef(_CteColMixin):
     name: str
 ```
+<!-- /dorm:sig -->
 
 Self-reference handle passed into the `step` callback of `recursive_cte(...)`.
 
 ### `CteTarget` {#CteTarget}
 
+<!-- dorm:sig pgdorm:CteTarget -->
 ```python title="signature"
 class CteTarget(Protocol):
     @property
+    def __pg_is_cte__(self) -> bool: ...
+    @property
     def name(self) -> str: ...
+    def col(self, col_name: str) -> Expr: ...
 ```
+<!-- /dorm:sig -->
 
 Protocol satisfied by `Cte`, `WriteCte`, and `CteRef` when used as a `FROM` or `JOIN` target.
 
 ### `with_` {#with_}
 
+<!-- dorm:sig pgdorm:with_ -->
 ```python title="signature"
+@overload
+def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> WithQuery[RetT]: ...
+
+@overload
 def with_[RetT](
-    first: Cte | WriteCte,
-    *rest: Cte | WriteCte,
-    query: Executable[RetT],
-) -> WithQuery[RetT] | WriteWithQuery[RetT]: ...
+    first: Cte | WriteCte, *rest: Cte | WriteCte, query: Executable[RetT]
+) -> WriteWithQuery[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Attaches one or more CTEs to a main query. Returns `WithQuery[RetT]` (a `ReadQuery`) when all CTEs and `query` are read-only, or `WriteWithQuery[RetT]` (an `Executable`) when any CTE or `query` writes.
 
 ### `WithQuery` {#WithQuery}
 
+<!-- dorm:sig pgdorm:WithQuery -->
 ```python title="signature"
-class WithQuery[RetT](ReadQuery[RetT]): ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WithQuery[RetT = ResultRow](_TaggableMixin, ReadQuery[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Read-only `WITH ... SELECT ...` query accepted by `Pool`, `ReadPool`, `Transaction`, and `ReadTransaction`.
 
 ### `WriteWithQuery` {#WriteWithQuery}
 
+<!-- dorm:sig pgdorm:WriteWithQuery -->
 ```python title="signature"
-class WriteWithQuery[RetT](Executable[RetT]): ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WriteWithQuery[RetT = ResultRow](_TaggableMixin, Executable[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically rejected by `ReadPool` / `ReadTransaction`).
 
 ### `lateral` {#lateral}
 
+<!-- dorm:sig pgdorm:lateral -->
 ```python title="signature"
-def lateral(sub: Select[Any], *, alias: str) -> LateralSubquery: ...
+def lateral(subquery: object, *, alias: str) -> LateralSubquery: ...
 ```
+<!-- /dorm:sig -->
 
 Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
 
 ### `LateralSubquery` {#LateralSubquery}
 
+<!-- dorm:sig pgdorm:LateralSubquery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSubquery:
-    sub: Select[object]
+    subquery: object
     alias: str
 ```
+<!-- /dorm:sig -->
 
 Correlated lateral subquery descriptor passed to `Select.join_lateral(...)`.
 
 ### `LateralJoinKind` {#LateralJoinKind}
 
+<!-- dorm:sig pgdorm:LateralJoinKind -->
 ```python title="signature"
-type LateralJoinKind = Literal["inner", "left"]
+type LateralJoinKind = Literal["inner", "left", "cross"]
 ```
+<!-- /dorm:sig -->
 
 Join kind for `Select.join_lateral(...)` (`INNER JOIN LATERAL` or `LEFT JOIN LATERAL ... ON TRUE`).
 
 ### `lateral_jsonb` {#lateral_jsonb}
 
+<!-- dorm:sig pgdorm:lateral_jsonb -->
 ```python title="signature"
 def lateral_jsonb(
-    expr: Expr[Any] | Col[Any],
+    parent: type[Table],
+    child: type[Table],
     *,
+    on: tuple[ColBase, ColBase],
+    fields: Sequence[ColBase | tuple[str, str]],
     alias: str,
-    columns: Sequence[tuple[str, str]],
+    parent_cols: Sequence[ColBase] | None = None,
+    child_order_by: Sequence[OrderSpec] = (),
 ) -> LateralJsonb: ...
 ```
+<!-- /dorm:sig -->
 
 Builds a `LATERAL jsonb_to_recordset(...) AS <alias>(...)` set-returning join source.
 
 ### `LateralJsonb` {#LateralJsonb}
 
+<!-- dorm:sig pgdorm:LateralJsonb -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class LateralJsonb:
-    expr: Expr[Any] | Col[Any]
-    alias: str
-    columns: tuple[tuple[str, str], ...]
+class LateralJsonb(_WhereOrderLimitMixin, ReadQuery[ResultRow]): ...
 ```
+<!-- /dorm:sig -->
 
 Descriptor for a `jsonb_to_recordset` lateral join.
 
 ### `JoinKind` {#JoinKind}
 
+<!-- dorm:sig pgdorm:JoinKind -->
 ```python title="signature"
-type JoinKind = Literal["inner", "left", "right", "full"]
+type JoinKind = Literal["inner", "left", "right", "full", "cross"]
 ```
+<!-- /dorm:sig -->
 
 Join type accepted by `Select.join(..., kind=...)`.
 
 ### `RowLockWait` {#RowLockWait}
 
+<!-- dorm:sig pgdorm:RowLockWait -->
 ```python title="signature"
 type RowLockWait = Literal["wait", "nowait", "skip_locked"]
 ```
+<!-- /dorm:sig -->
 
 Row-level lock wait policy for `Select.for_update(wait=...)` and `Select.for_share(wait=...)`. See [Transactions, Locks & Queues](../story/08_transactions_locks_queue.md).
 
 ### `union` {#union}
 
+<!-- dorm:sig pgdorm:union -->
 ```python title="signature"
-def union[RetT](
-    left: Select[RetT] | SetOp[RetT],
-    right: Select[RetT] | SetOp[RetT],
-) -> SetOp[RetT]: ...
+def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Combines two compatible queries with `UNION` (deduplicating rows).
 
 ### `union_all` {#union_all}
 
+<!-- dorm:sig pgdorm:union_all -->
 ```python title="signature"
 def union_all[RetT](
-    left: Select[RetT] | SetOp[RetT],
-    right: Select[RetT] | SetOp[RetT],
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Combines two compatible queries with `UNION ALL`.
 
 ### `intersect` {#intersect}
 
+<!-- dorm:sig pgdorm:intersect -->
 ```python title="signature"
 def intersect[RetT](
-    left: Select[RetT] | SetOp[RetT],
-    right: Select[RetT] | SetOp[RetT],
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Combines two compatible queries with `INTERSECT`.
 
 ### `except_` {#except_}
 
+<!-- dorm:sig pgdorm:except_ -->
 ```python title="signature"
 def except_[RetT](
-    left: Select[RetT] | SetOp[RetT],
-    right: Select[RetT] | SetOp[RetT],
+    left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Combines two compatible queries with `EXCEPT`.
 
 ### `SetOp` {#SetOp}
 
+<!-- dorm:sig pgdorm:SetOp -->
 ```python title="signature"
-class SetOp[RetT](ReadQuery[RetT]):
-    def order_by(self, *specs: OrderSpec | Col[Any] | Expr[Any]) -> SetOp[RetT]: ...
-    def limit(self, n: int) -> SetOp[RetT]: ...
-    def offset(self, n: int) -> SetOp[RetT]: ...
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Executable set-operation query (`UNION`, `UNION ALL`, `INTERSECT`, `EXCEPT`).
 
 ### `subquery` {#subquery}
 
+<!-- dorm:sig pgdorm:subquery -->
 ```python title="signature"
-def subquery(sub: Select[Any], *, pg_type: str | None = None) -> Expr[PgValue]: ...
+def subquery[RetT](sub: Select[RetT], *, pg_type: str | None = None) -> Expr[PgValue]: ...
 ```
+<!-- /dorm:sig -->
 
 Wraps a scalar `Select` as a parenthesized scalar subquery expression.
 
 ### `exists` {#exists}
 
+<!-- dorm:sig pgdorm:exists -->
 ```python title="signature"
-def exists(sub: Select[Any]) -> Expr[bool]: ...
+def exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `EXISTS (<subquery>)`.
 
 ### `not_exists` {#not_exists}
 
+<!-- dorm:sig pgdorm:not_exists -->
 ```python title="signature"
-def not_exists(sub: Select[Any]) -> Expr[bool]: ...
+def not_exists[RetT](sub: Select[RetT]) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `NOT EXISTS (<subquery>)`.
 
 ### `in_subquery` {#in_subquery}
 
+<!-- dorm:sig pgdorm:in_subquery -->
 ```python title="signature"
-def in_subquery(lhs: Col[Any] | Expr[Any], sub: Select[Any]) -> Expr[bool]: ...
+def in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `<lhs> IN (<subquery>)`.
 
 ### `not_in_subquery` {#not_in_subquery}
 
+<!-- dorm:sig pgdorm:not_in_subquery -->
 ```python title="signature"
-def not_in_subquery(lhs: Col[Any] | Expr[Any], sub: Select[Any]) -> Expr[bool]: ...
+def not_in_subquery[RetT](lhs: ColBase | ExprBase, sub: Select[RetT]) -> Expr[bool]: ...
 ```
+<!-- /dorm:sig -->
 
 Emits `<lhs> NOT IN (<subquery>)`.
 
@@ -580,14 +628,21 @@ Emits `<lhs> NOT IN (<subquery>)`.
 
 ### `compile` {#compile}
 
+<!-- dorm:sig pgdorm:compile -->
 ```python title="signature"
-def compile(stmt: Executable[object]) -> CompiledQuery: ...
+def compile(
+    stmt: Executable[object],
+    *,
+    search_path: str | None = None,
+) -> CompiledQuery: ...
 ```
+<!-- /dorm:sig -->
 
 Compiles any `Executable` query or DML builder in Rust without a database connection and returns its canonical `CompiledQuery`.
 
 ### `CompiledQuery` {#CompiledQuery}
 
+<!-- dorm:sig pgdorm:CompiledQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CompiledQuery:
@@ -596,98 +651,128 @@ class CompiledQuery:
     param_types: tuple[str, ...]
     cacheable: bool
     requires_pg19: bool
-    op_tag: str | None
+    op_tag: str | None = None
 ```
+<!-- /dorm:sig -->
 
 Deterministic Rust compilation output containing canonical SQL, 64-bit `shape_hash`, PostgreSQL parameter type OIDs/names, and PG 19 capability flag.
 
 ### `prepare` {#prepare}
 
+<!-- dorm:sig pgdorm:prepare -->
 ```python title="signature"
+@overload
+def prepare[RetT](
+    stmt_or_fn: ReadQuery[RetT] | Callable[..., ReadQuery[RetT]],
+) -> ReadPreparedQuery[RetT]: ...
+
+@overload
 def prepare[RetT](
     stmt_or_fn: Executable[RetT] | Callable[..., Executable[RetT]],
 ) -> PreparedQuery[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Pre-compiles a parameterized statement (using `param(...)` placeholders) once into a reusable `PreparedQuery[RetT]` (or `ReadPreparedQuery[RetT]`). See [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md).
 
 ### `PreparedQuery` {#PreparedQuery}
 
+<!-- dorm:sig pgdorm:PreparedQuery -->
 ```python title="signature"
 class PreparedQuery[RetT]:
-    def bind(self, **values: PgValue) -> BoundQuery[RetT]: ...
+    @property
+    def param_names(self) -> tuple[str, ...]: ...
+    @property
+    def sql(self) -> str: ...
+    def bind(self, *args: PgValue, **kwargs: PgValue) -> BoundQuery[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Pre-compiled statement ready to bind named `param(...)` arguments without re-running Python AST construction.
 
 ### `ReadPreparedQuery` {#ReadPreparedQuery}
 
+<!-- dorm:sig pgdorm:ReadPreparedQuery -->
 ```python title="signature"
 class ReadPreparedQuery[RetT](PreparedQuery[RetT]):
-    def bind(self, **values: PgValue) -> ReadBoundQuery[RetT]: ...
+    def bind(self, *args: PgValue, **kwargs: PgValue) -> ReadBoundQuery[RetT]: ...
 ```
+<!-- /dorm:sig -->
 
 Read-only specialization of `PreparedQuery[RetT]` whose `.bind(...)` returns a `ReadBoundQuery[RetT]`.
 
 ### `BoundQuery` {#BoundQuery}
 
+<!-- dorm:sig pgdorm:BoundQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BoundQuery[RetT](Executable[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Executable statement pairing a `PreparedQuery[RetT]` with concrete parameter bindings.
 
 ### `ReadBoundQuery` {#ReadBoundQuery}
 
+<!-- dorm:sig pgdorm:ReadBoundQuery -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
-class ReadBoundQuery[RetT](ReadQuery[RetT]): ...
+class ReadBoundQuery[RetT](BoundQuery[RetT], ReadQuery[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Read-only specialization of `BoundQuery[RetT]` accepted by `ReadPool` and `ReadTransaction`.
 
 ### `Executable` {#Executable}
 
+<!-- dorm:sig pgdorm:Executable -->
 ```python title="signature"
-class Executable[RetT]: ...
+class Executable[RetT]:
+    def pipe[R](self, fn: Callable[[Self], R]) -> R: ...
 ```
+<!-- /dorm:sig -->
 
 Base type for all executable statements (reads and writes) accepted by `Pool` and `Transaction`.
 
 ### `ReadQuery` {#ReadQuery}
 
+<!-- dorm:sig pgdorm:ReadQuery -->
 ```python title="signature"
 class ReadQuery[RetT](Executable[RetT]): ...
 ```
+<!-- /dorm:sig -->
 
 Base type for read-only queries (`Select`, `SetOp`, `WithQuery`, `ReadBoundQuery`) accepted by `ReadPool` and `ReadTransaction`.
 
 ### `ResultRow` {#ResultRow}
 
+<!-- dorm:sig pgdorm:ResultRow -->
 ```python title="signature"
-class ResultRow:
-    def __getitem__(self, key: int | str) -> PgValue: ...
-    def __getattr__(self, name: str) -> PgValue: ...
+type ResultRow = tuple[PgValue, ...]
 ```
+<!-- /dorm:sig -->
 
 Lightweight projected row returned by `.columns(...)`, `select_expr(...)`, and custom `RETURNING` projections. Supports both positional indexing and attribute/key access.
 
 ### `currval` {#currval}
 
+<!-- dorm:sig pgdorm:currval -->
 ```python title="signature"
-def currval(column: Col[int]) -> CurrvalRef: ...
+def currval(col: Col[int]) -> int: ...
 ```
+<!-- /dorm:sig -->
 
 References PostgreSQL `currval(pg_get_serial_sequence(...))` for an identity/serial column within a pipelined transaction.
 
 ### `CurrvalRef` {#CurrvalRef}
 
+<!-- dorm:sig pgdorm:CurrvalRef -->
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class CurrvalRef:
-    table: type[Table]
+    table: TableRef
     column: str
 ```
+<!-- /dorm:sig -->
 
 Descriptor returned by `currval(...)`.

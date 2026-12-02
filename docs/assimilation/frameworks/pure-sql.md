@@ -833,70 +833,71 @@ Run `plan_adoption()` **once** before executing Phase 2 DDL, then execute Phases
 <details class="contender" data-label="psycopg (async)" markdown="1">
 <summary>psycopg (async)</summary>
 
-```python
-import psycopg
-import pgdorm as pg
-import pgdorm.migrate as pgm
-from app.models import ADOPTION_MAP, APP
-
-
-async def assimilate_pure_sql(dsn: str, schema: str = "public") -> None:
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#assimilate_pure_sql_psycopg -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · assimilate_pure_sql_psycopg"
+async def assimilate_pure_sql(
+    dsn: str,
+    app: pgm.MigrationApp,
+    adoption_map: pgm.AdoptionMap,
+    connect_ext: Callable[[str], AbstractAsyncContextManager[_AsyncExtConn]],
+    schema: str = "public",
+) -> None:
     async with await pg.Pool.connect(dsn, search_path=schema) as pool:
         ap = await pgm.plan_adoption(
             pool,
-            APP.tables,
-            adoption=ADOPTION_MAP,
+            app.tables,
+            adoption=adoption_map,
             schema=schema,
             version="0001_assimilate",
             name="pure_sql_billing",
         )
 
-    # Phases 1–3: DROP VIEW + pgdorm transactional DDL + recreated VIEW in ONE atomic TX.
-    async with await psycopg.AsyncConnection.connect(dsn) as ext_conn:
-        async with ext_conn.transaction():
-            await ext_conn.execute(f'SET LOCAL search_path TO "{schema}", public')
-            await ext_conn.execute("DROP VIEW v_open_orders")
-            await pgm.execute_plan_tx(ap.plan, ext_conn.execute)
-            await ext_conn.execute(
-                """
-                CREATE VIEW v_open_orders AS
-                SELECT o.order_id, a.email, o.total_eur
-                FROM "order" o
-                JOIN account a USING (account_id)
-                JOIN order_status_type s ON s.order_status_type_id = o.status_id
-                WHERE s.code = 'pending'
-                """
-            )
+    # Phases 1-3: DROP VIEW + pgdorm transactional DDL + recreated VIEW in ONE atomic TX.
+    async with connect_ext(dsn) as ext_conn, ext_conn.transaction():
+        await ext_conn.execute(f'SET LOCAL search_path TO "{schema}", public')
+        await ext_conn.execute("DROP VIEW v_open_orders")
+        await pgm.execute_plan_tx(ap.plan, ext_conn.execute)
+        await ext_conn.execute(
+            """
+            CREATE VIEW v_open_orders AS
+            SELECT o.order_id, a.email, o.total_eur
+            FROM "order" o
+            JOIN account a USING (account_id)
+            JOIN order_status_type s ON s.order_status_type_id = o.status_id
+            WHERE s.code = 'pending'
+            """
+        )
 
     # Phase 4: run SyncTypeTable + CONCURRENTLY indexes + UNIQUE attach and record ledger.
     async with await pg.Pool.connect(dsn, search_path=schema) as pool:
         await pgm.finalize_external(
-            pool, ap.plan, tables=APP.tables, schema=schema, ignore_tables=APP.ignore_tables
+            pool, ap.plan, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
         )
         drift = await pgm.check_drift(
-            pool, schema=schema, tables=APP.tables, ignore_tables=APP.ignore_tables
+            pool, schema=schema, tables=app.tables, ignore_tables=app.ignore_tables
         )
         assert drift.in_sync
 ```
+<!-- /dorm:test-code -->
 
 </details>
 
 <details class="contender" data-label="psql --single-transaction (zero extra Python deps)" markdown="1">
 <summary>psql --single-transaction (zero extra Python deps)</summary>
 
-```python
-import subprocess
-import pgdorm as pg
-import pgdorm.migrate as pgm
-from app.models import ADOPTION_MAP, APP
-
-
-async def assimilate_via_psql(dsn: str, schema: str = "public") -> None:
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#assimilate_pure_sql_psql -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · assimilate_pure_sql_psql"
+async def assimilate_via_psql(
+    dsn: str,
+    app: pgm.MigrationApp,
+    adoption_map: pgm.AdoptionMap,
+    schema: str = "public",
+) -> None:
     async with await pg.Pool.connect(dsn, search_path=schema) as pool:
         ap = await pgm.plan_adoption(
             pool,
-            APP.tables,
-            adoption=ADOPTION_MAP,
+            app.tables,
+            adoption=adoption_map,
             schema=schema,
             version="0001_assimilate",
             name="pure_sql_billing",
@@ -908,17 +909,22 @@ async def assimilate_via_psql(dsn: str, schema: str = "public") -> None:
             tx_sql.append(stmt)
 
         await pgm.execute_plan_tx(ap.plan, _collect)
-        script = ";\n".join([
-            f'SET search_path TO "{schema}", public',
-            "DROP VIEW v_open_orders",
-            *tx_sql,
-            """CREATE VIEW v_open_orders AS
-            SELECT o.order_id, a.email, o.total_eur
-            FROM "order" o
-            JOIN account a USING (account_id)
-            JOIN order_status_type s ON s.order_status_type_id = o.status_id
-            WHERE s.code = 'pending'""",
-        ]) + ";\n"
+        script = (
+            ";\n".join(
+                [
+                    f'SET search_path TO "{schema}", public',
+                    "DROP VIEW v_open_orders",
+                    *tx_sql,
+                    """CREATE VIEW v_open_orders AS
+                    SELECT o.order_id, a.email, o.total_eur
+                    FROM "order" o
+                    JOIN account a USING (account_id)
+                    JOIN order_status_type s ON s.order_status_type_id = o.status_id
+                    WHERE s.code = 'pending'""",
+                ]
+            )
+            + ";\n"
+        )
 
         subprocess.run(
             ["psql", dsn, "-v", "ON_ERROR_STOP=1", "--single-transaction"],
@@ -929,9 +935,10 @@ async def assimilate_via_psql(dsn: str, schema: str = "public") -> None:
 
         # Pass the SAME ap.plan into finalize_external() for Phase 4 online steps + ledger.
         await pgm.finalize_external(
-            pool, ap.plan, tables=APP.tables, schema=schema, ignore_tables=APP.ignore_tables
+            pool, ap.plan, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
         )
 ```
+<!-- /dorm:test-code -->
 
 </details>
 
