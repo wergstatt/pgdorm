@@ -150,7 +150,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -178,23 +180,35 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
--- [6] → 3 rows
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
+-- [7] → 3 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC
--- [7] → 4 rows
+-- [8] → 4 rows
 SELECT "migration_status_type_id", "code"
 FROM "_pgdorm"."migration_status_type"
 ORDER BY "migration_status_type_id" ASC
--- [8] → 7 rows
+-- [9] → 7 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT "hazard_level_type_id", "code"
 FROM "_pgdorm"."hazard_level_type"
 ORDER BY "hazard_level_type_id" ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC
@@ -295,7 +309,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -323,6 +339,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 22 · 1 RTT
 -- [1] → 1 row
@@ -386,7 +414,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -414,6 +444,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 26 · 1 RTT
 -- [1] → 1 row
@@ -459,7 +501,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -487,6 +531,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 28 · 1 RTT
 -- [1] → 1 row
@@ -568,7 +624,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -596,6 +654,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 33 · 1 RTT
 -- [1]
@@ -678,7 +748,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -706,6 +778,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 40 · 1 RTT
 -- [1] → 1 row
@@ -782,7 +866,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -810,6 +896,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 44 · 1 RTT
 -- [1]
@@ -935,7 +1033,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -963,23 +1063,35 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
--- [6] → 3 rows
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
+-- [7] → 3 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC
--- [7] → 4 rows
+-- [8] → 4 rows
 SELECT "migration_status_type_id", "code"
 FROM "_pgdorm"."migration_status_type"
 ORDER BY "migration_status_type_id" ASC
--- [8] → 7 rows
+-- [9] → 7 rows
 SELECT "migration_event_type_id", "code"
 FROM "_pgdorm"."migration_event_type"
 ORDER BY "migration_event_type_id" ASC
--- [9] → 4 rows
+-- [10] → 4 rows
 SELECT "hazard_level_type_id", "code"
 FROM "_pgdorm"."hazard_level_type"
 ORDER BY "hazard_level_type_id" ASC
--- [10] → 5 rows
+-- [11] → 5 rows
 SELECT "lock_mode_type_id", "code"
 FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC
@@ -1174,7 +1286,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -1202,6 +1316,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 84 · 1 RTT
 -- [1] → 1 row
@@ -1265,7 +1391,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC
@@ -1293,6 +1421,18 @@ ORDER BY "idx_cls"."relname" ASC
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1)
+-- [6]
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4))
 
 -- flush 88 · 1 RTT
 -- [1] → 1 row

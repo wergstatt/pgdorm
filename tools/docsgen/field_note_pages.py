@@ -85,4 +85,30 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         scene="basement",
         deep_dives=("tests/integration/docs/test_field_notes_assimilation.py",),
     ),
+    Page(
+        path="story/field_notes_wire_and_json.md",
+        title=(
+            "Field Note 5 — Straight From the Wire (Slot Hydration, JSON Modes & Concierge Search)"
+        ),
+        nav="5 · Wire Hydration & JSON Modes",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 17:00",
+        example="wire_slots_and_json_modes",
+        difficulty=4,
+        features=(
+            "Direct Slot Hydration",
+            'pool.json(mode="client"|"server")',
+            "copy_to_arrow()",
+            "ts_match() & jsonb_path_exists()",
+            "INSERT ... SELECT",
+        ),
+        pitch=(
+            "Matching output paths to consumers: Direct Slot Hydration, Wire JSON Transcoding "
+            "vs. Server JSON Aggregation, Arrow COPY, FTS/jsonpath, and INSERT ... SELECT."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/docs/test_field_notes_wire_json.py",),
+    ),
 )
