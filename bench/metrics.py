@@ -152,6 +152,25 @@ def has_hw_counters() -> bool:
     return read_counters().instructions is not None
 
 
+def ensure_release_pgdorm(*, allow_debug: bool = False) -> None:
+    """Abort benchmark runs if `_pgdorm` was compiled in debug mode unless explicitly overridden."""
+    if allow_debug:
+        os.environ["PGDORM_BENCH_ALLOW_DEBUG"] = "1"
+        return
+    if os.environ.get("PGDORM_BENCH_ALLOW_DEBUG") == "1":
+        return
+    from pgdorm import _pgdorm
+
+    if _pgdorm.is_debug_build():
+        raise RuntimeError(
+            "pgdorm._pgdorm is a debug build (debug_assertions=true); benchmark numbers would be "
+            "invalid. Rebuild in release mode first:\n"
+            '  PATH="/opt/homebrew/opt/rustup/bin:$PATH" '
+            "uv run --no-sync maturin develop --release\n"
+            "Or pass --allow-debug / set PGDORM_BENCH_ALLOW_DEBUG=1 to override."
+        )
+
+
 def _iqr(values: list[float] | list[int]) -> float:
     if len(values) < 4:
         return float(max(values) - min(values)) if values else 0.0

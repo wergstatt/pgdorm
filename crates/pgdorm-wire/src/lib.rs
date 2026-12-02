@@ -32,13 +32,16 @@ pub use config::{
 };
 pub use conn::PgConn;
 pub use error::WireError;
-pub use json::{civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object};
+pub use json::{
+    civil_from_pg_micros, query_result_to_json_array, query_result_to_json_object,
+    write_pg_numeric_ascii, write_pg_numeric_buf,
+};
 pub use listen::{PgListener, PgNotification};
 pub use observer::{
     ExecutedStmt, FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder,
     WireFlushEvent,
 };
 pub use pool::{AfterConnectHook, PgPool};
-pub use row::{ColumnMeta, PgRow, QueryResult};
+pub use row::{ColumnMeta, PgRow, QueryResult, RawCol};
 pub use stream::{PgRowStream, PgStreamState};
 pub use tx::{IsolationLevel, PgTx, TxOptions};

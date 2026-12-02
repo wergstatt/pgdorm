@@ -12,6 +12,7 @@ mod arrow;
 mod convert;
 mod ddl;
 mod ddl_helpers;
+mod decode_py;
 mod errors;
 mod expr;
 mod expr_window;
@@ -48,6 +49,11 @@ fn engine_version() -> String {
 }
 
 #[pyfunction]
+const fn is_debug_build() -> bool {
+    cfg!(debug_assertions)
+}
+
+#[pyfunction]
 fn min_postgres_version() -> u32 {
     pgdorm_ir::MIN_POSTGRES_VERSION
 }
@@ -66,6 +72,7 @@ fn qualify_table(schema: Option<&str>, table: &str) -> String {
 #[pymodule(gil_used = false)]
 fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(engine_version, m)?)?;
+    m.add_function(wrap_pyfunction!(is_debug_build, m)?)?;
     m.add_function(wrap_pyfunction!(min_postgres_version, m)?)?;
     m.add_function(wrap_pyfunction!(clamp_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(qualify_table, m)?)?;

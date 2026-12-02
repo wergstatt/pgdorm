@@ -30,7 +30,7 @@ from bench.dataset import (
     make_reverse_etl_expected,
     make_tenant_items,
 )
-from bench.metrics import measure_memory, measure_work
+from bench.metrics import ensure_release_pgdorm, measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
 from bench.worker_stay import run_deep_join_graph
 
@@ -732,13 +732,13 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=None)
     parser.add_argument("--warmup", type=int, default=None)
     parser.add_argument("--out", required=True, help="Output JSON path for this worker.")
+    parser.add_argument("--allow-debug", action="store_true")
     args = parser.parse_args()
-
+    if args.adapter == "pgdorm":
+        ensure_release_pgdorm(allow_debug=args.allow_debug)
     scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()]
-    payload = asyncio.run(
-        run_worker(args.adapter, args.dsn, args.scale, scenarios, args.repeats, args.warmup)
-    )
-    Path(args.out).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    coro = run_worker(args.adapter, args.dsn, args.scale, scenarios, args.repeats, args.warmup)
+    Path(args.out).write_text(json.dumps(asyncio.run(coro), indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

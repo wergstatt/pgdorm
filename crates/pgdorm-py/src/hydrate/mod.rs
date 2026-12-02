@@ -1,14 +1,15 @@
 //! PyO3 Rust hydration entrypoints (`QueryResult` -> `pg.Table`, flat/nested `.into()`, or tuples).
 
 mod nested;
+mod slots;
 mod table;
 
 use pgdorm_wire::QueryResult;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyTuple};
 
-use crate::convert::value_to_py;
-use crate::errors::wire_err_to_py;
+use crate::convert::py_types;
+use crate::decode_py::decode_row_col_to_py;
 
 pub fn hydrate_query_result_with_py(
     py: Python<'_>,
@@ -27,13 +28,13 @@ pub fn hydrate_query_result_with_py(
             nested::hydrate_into_model(py, bound, &res)?
         }
     } else {
+        let cache = py_types(py)?;
         let mut rows = Vec::with_capacity(res.rows.len());
         let ncols = res.columns.len();
         for row in &res.rows {
             let mut cols = Vec::with_capacity(ncols);
             for i in 0..ncols {
-                let val = row.decode_col(i).map_err(wire_err_to_py)?;
-                cols.push(value_to_py(py, val)?);
+                cols.push(decode_row_col_to_py(py, row, i, cache)?);
             }
             rows.push(PyTuple::new(py, cols)?.into_any().unbind());
         }
