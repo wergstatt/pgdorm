@@ -45,7 +45,7 @@ Network latency multiplies every sequential `await`. Over a 15 ms link, four rou
 `pool.pipeline()` queues every query into one wire buffer and sends a single `Sync` when the `async with` block exits:
 
 <!-- dorm:code pipelining_prepared_stream#load_desk_in_one_rtt -->
-```python title="examples/124_pipelining_prepared_stream.py · load_desk_in_one_rtt"
+```python title="examples/124_pipelining_prepared_stream.py · load_desk_in_one_rtt" hl_lines="15"
 async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
     # Pipeline three independent queries into one TCP flush / Sync = 1 single round trip.
     async with pool.trace() as tr, pool.pipeline() as pipe:
@@ -60,6 +60,7 @@ async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
         f"desk loaded {dorm.code}: {len(h_rooms.all())} rooms, "
         f"{len(h_guests.all())} guests in {tr.rtts} RTT"
     )
+    # => desk loaded LIS: 12 rooms, 3 guests in 1 RTT
 ```
 <!-- /dorm:code -->
 
@@ -73,7 +74,7 @@ async def load_desk_in_one_rtt(pool: pg.Pool, dorm_id: int) -> None:
 Normally you can't pipeline a child insert behind a parent insert because you don't know the parent's auto-generated primary key yet. `pg.currval(Booking.booking_id)` solves that inside PostgreSQL itself:
 
 <!-- dorm:code pipelining_prepared_stream#book_and_bill_in_one_rtt -->
-```python title="examples/124_pipelining_prepared_stream.py · book_and_bill_in_one_rtt"
+```python title="examples/124_pipelining_prepared_stream.py · book_and_bill_in_one_rtt" hl_lines="36"
 async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -> None:
     # BEGIN + INSERT booking + INSERT charge referencing currval(booking_id) + COMMIT = 1 RTT!
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
@@ -109,6 +110,7 @@ async def book_and_bill_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: int) -
         f"booked {booking.reference_code} + charged EUR {charge.amount} "
         f"({tr.statement_count} stmts in {tr.rtts} RTT)"
     )
+    # => booked PIPE-901 + charged EUR 330.00 (4 stmts in 1 RTT)
 ```
 <!-- /dorm:code -->
 
@@ -129,7 +131,7 @@ FIND_GUEST_BY_EMAIL = pg.prepare(lambda email: pg.select(Guest).where(Guest.emai
 Pair it with `pool.read_only()` and chunked server-side portal streaming:
 
 <!-- dorm:code pipelining_prepared_stream#prepared_readonly_and_streaming -->
-```python title="examples/124_pipelining_prepared_stream.py · prepared_readonly_and_streaming" hl_lines="7 14"
+```python title="examples/124_pipelining_prepared_stream.py · prepared_readonly_and_streaming" hl_lines="7 14 22"
 async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
     # ReadPool enforces BEGIN READ ONLY at the type & wire layer in 1 RTT.
     ro = pool.read_only()
@@ -151,6 +153,7 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
         first_chunk = [r.number for r in batch]
         break
     print(f"early-break stream peeked: {first_chunk}")
+    # => early-break stream peeked: ['101', '102', '103']
 ```
 <!-- /dorm:code -->
 

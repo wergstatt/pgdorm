@@ -70,7 +70,7 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
 Tusk Inn's guest history has multiple stays per email. PostgreSQL's `SELECT DISTINCT ON (guest_email)` (via `.distinct(TuskStay.guest_email)`) returns the single latest stay per guest in **1 RTT** — and when a caller tries to insert a zero-second stay, `pgdorm` raises a typed `CheckViolationError` with structured PostgreSQL protocol fields (`sqlstate`, `table_name`, `constraint_name`, `detail`):
 
 <!-- dorm:code assimilating_legacy_hostel#distinct_on_and_structured_errors -->
-```python title="examples/150_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45"
+```python title="examples/150_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45 62"
 async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
     # 1. Seed multiple stays per guest, then deduplicate with PostgreSQL SELECT DISTINCT ON.
     t1 = datetime(2026, 9, 1, 14, 0, tzinfo=UTC)
@@ -132,6 +132,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
         )
     except pg.CheckViolationError as exc:
         print(f"error: sqlstate={exc.sqlstate} table={exc.table_name} ck={exc.constraint_name}")
+        # => error: sqlstate=23514 table=tusk_stay ck=ck_tusk_stay_positive_duration
 ```
 <!-- /dorm:code -->
 

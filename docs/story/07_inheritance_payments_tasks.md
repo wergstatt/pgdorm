@@ -86,7 +86,7 @@ Notice that `pg.discriminator(PaymentMethodType.payment_method_type_id)` referen
 ## 2. Single-table payments with polymorphic hydration
 
 <!-- dorm:code inheritance_payments_tasks#polymorphic_payments_sti -->
-```python title="examples/162_inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53"
+```python title="examples/162_inheritance_payments_tasks.py · polymorphic_payments_sti" hl_lines="48 53 63"
 async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest) -> None:
     booking = await pool.one(
         pg.insert(Booking)
@@ -149,6 +149,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
         .order_by(Payment.payment_id.asc())
     )
     print("payment ledger:", [(code, str(amt)) for code, amt in summary])
+    # => payment ledger: [('card', '180.00'), ('transfer', '240.00'), ('voucher', '50.00')]
 ```
 <!-- /dorm:code -->
 
@@ -164,7 +165,7 @@ async def polymorphic_payments_sti(pool: pg.Pool, dorm: Dormitory, guest: Guest)
 When subtypes carry distinct columns and defaults (`extra_towels` and `peanut_refill_kg` vs `requires_welder` and `parts_cost`), `joined=True` puts shared columns in `task` and subtype columns in `cleaning_task` and `maintenance_task` sharing the same `task_id` primary key:
 
 <!-- dorm:code inheritance_payments_tasks#joined_tasks_cti -->
-```python title="examples/162_inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41"
+```python title="examples/162_inheritance_payments_tasks.py · joined_tasks_cti" hl_lines="30 32 34 41 47 48"
 async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     # Class-table inheritance (`joined=True`) inserts into both `task` and the subtype table
     # atomically in 1 RTT via a writable CTE (`WITH _pgdorm_cti_0 AS (...) INSERT INTO ...`).
@@ -211,6 +212,8 @@ async def joined_tasks_cti(pool: pg.Pool, rooms: list[Room]) -> None:
     queue = await pool.all(pg.select(Task).order_by(Task.task_id.asc()))
     for task in queue:
         print(f"queue [{task.task_kind_id.name}]: {task.summary}")
+        # => queue [CLEANING]: Restock bamboo pillows in 101
+        # => queue [MAINTENANCE]: Weld mammoth bunk ladder in 104
 ```
 <!-- /dorm:code -->
 

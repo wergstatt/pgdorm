@@ -36,8 +36,8 @@ def test_swap_nav_links_wraps_story_chapters_and_sets_wcag_aria_label() -> None:
     out = components.swap_nav_links(sample)
     assert '<span class="dorm-swap">' in out
     assert '<span class="dorm-swap__story">8 · The 3 AM Task Board</span>' in out
-    assert '<span class="dorm-swap__tech">8 · Locks, SKIP LOCKED &amp; LISTEN/NOTIFY</span>' in out
-    assert 'aria-label="8 · The 3 AM Task Board — Locks, SKIP LOCKED &amp; LISTEN/NOTIFY"' in out
+    assert '<span class="dorm-swap__tech">8 · Locks, SKIP LOCKED &amp; NOTIFY</span>' in out
+    assert 'aria-label="8 · The 3 AM Task Board — Locks, SKIP LOCKED &amp; NOTIFY"' in out
 
 
 def test_pager_md_emits_dorm_swap_for_story_chapters() -> None:

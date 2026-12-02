@@ -40,7 +40,7 @@ Instead of mocking PostgreSQL or rolling back giant outer transactions (which br
 ## 2. Four invariants every production app should assert
 
 <!-- dorm:code testing_your_app#verify_app_invariants -->
-```python title="examples/075_testing_your_app.py · verify_app_invariants" hl_lines="13 25 38"
+```python title="examples/075_testing_your_app.py · verify_app_invariants" hl_lines="13 25 38 44"
 async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
@@ -84,6 +84,7 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     svg = pg.to_svg_erd(*ACT1_TABLES)
     assert svg.startswith("<svg") and "guest" in svg
     print(f"ERD generated from {len(ACT1_TABLES)} tables (valid_svg={svg.startswith('<svg')})")
+    # => ERD generated from 7 tables (valid_svg=True)
 ```
 <!-- /dorm:code -->
 

@@ -42,7 +42,7 @@ In this chapter, Maya wires up a complete **ETL + analytical extract + Parquet a
 First, an **ETL / EtLT ingest** step prepares a typed Polars DataFrame (`Datetime("us", "UTC")`, `Decimal(10, 2)`, `list[str]`) and loads it into PostgreSQL's `door_event_2026_07` partition via `copy_from_arrow()`:
 
 <!-- dorm:code arrow_duckdb_lakehouse#etl_ingest_from_polars -->
-```python title="examples/144_arrow_duckdb_lakehouse.py · etl_ingest_from_polars"
+```python title="examples/144_arrow_duckdb_lakehouse.py · etl_ingest_from_polars" hl_lines="34"
 async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
     await pool.create_partition(
         DoorEvent,
@@ -76,6 +76,7 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
     )
     loaded = await pool.copy_from_arrow(DoorEvent, initial_df)
     print(f"ETL ingest: loaded {loaded} door scans from Polars into PostgreSQL")
+    # => ETL ingest: loaded 4 door scans from Polars into PostgreSQL
 ```
 <!-- /dorm:code -->
 
@@ -84,7 +85,7 @@ async def etl_ingest_from_polars(pool: pg.Pool, dormitory_id: int) -> None:
 Next, Maya extracts the partitioned table from PostgreSQL into DuckDB, runs analytical SQL, writes a Parquet snapshot (verified in Polars), and executes a **Reverse ETL** write-back straight from DuckDB into PostgreSQL — preserving `Decimal(10, 2)`, UTC timestamps, and `TEXT[]` tag arrays end to end:
 
 <!-- dorm:code arrow_duckdb_lakehouse#lakehouse_audit_and_reverse_etl -->
-```python title="examples/144_arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 29 30 31 32 44"
+```python title="examples/144_arrow_duckdb_lakehouse.py · lakehouse_audit_and_reverse_etl" hl_lines="26 29 30 31 32 44 68"
 async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> None:
     # 1. Extract (PostgreSQL -> Arrow -> DuckDB): decode COPY BINARY in Rust with zero Python
     #    row objects, hand off the Arrow C Stream zero-copy, and register it in DuckDB.
@@ -152,6 +153,7 @@ async def lakehouse_audit_and_reverse_etl(pool: pg.Pool, dormitory_id: int) -> N
         f"Reverse ETL: wrote {written} audited row from DuckDB back to PostgreSQL "
         f"(total={total_rows})"
     )
+    # => Reverse ETL: wrote 1 audited row from DuckDB back to PostgreSQL (total=5)
 ```
 <!-- /dorm:code -->
 

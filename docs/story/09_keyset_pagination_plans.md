@@ -37,7 +37,7 @@ A growing guest directory exposes two silent performance killers: `OFFSET` pagin
 In [`examples/schema.py`](../../examples/schema.py), `Guest` declares a composite index matching the sort order: `pg.Index(last_name, guest_id, name="idx_guest_directory")`. Adding `guest_id` as a tie-breaker guarantees a strict total order even when two elephants share a last name (like Pip and Dumbo Kinabatangan).
 
 <!-- dorm:code keyset_pagination_plans#paginate_guest_directory -->
-```python title="examples/118_keyset_pagination_plans.py · paginate_guest_directory" hl_lines="33 47 57"
+```python title="examples/118_keyset_pagination_plans.py · paginate_guest_directory" hl_lines="33 47 57 62"
 async def paginate_guest_directory(pool: pg.Pool) -> None:
     await pool.execute(
         pg.insert_many(
@@ -99,6 +99,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     plan = await pool.explain(page2_q, disable_seqscan=True)
     plan.assert_uses_index("idx_guest_directory")
     print(f"keyset query hit composite index: {'idx_guest_directory' in plan.summary()}")
+    # => keyset query hit composite index: True
 ```
 <!-- /dorm:code -->
 
@@ -115,7 +116,7 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
 When an API endpoint wants a dormitory alongside an ordered JSON array of its rooms in a single query without row duplication, `pg.lateral_jsonb()` builds a correlated `LEFT JOIN LATERAL (...)` that aggregates child rows inside PostgreSQL:
 
 <!-- dorm:code keyset_pagination_plans#nested_rooms_with_lateral_jsonb -->
-```python title="examples/118_keyset_pagination_plans.py · nested_rooms_with_lateral_jsonb"
+```python title="examples/118_keyset_pagination_plans.py · nested_rooms_with_lateral_jsonb" hl_lines="21"
 async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
     # LATERAL JSONB aggregates child rooms directly in PostgreSQL without Cartesian bloat.
     q_lat = (
@@ -136,6 +137,7 @@ async def nested_rooms_with_lateral_jsonb(pool: pg.Pool) -> None:
     assert isinstance(rooms_list, list)
     first_three = [r["number"] for r in rooms_list[:3] if isinstance(r, dict)]
     print(f"lateral_jsonb nested {len(rooms_list)} rooms (first 3: {first_three})")
+    # => lateral_jsonb nested 12 rooms (first 3: ['101', '102', '103'])
 ```
 <!-- /dorm:code -->
 

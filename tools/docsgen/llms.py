@@ -16,6 +16,31 @@ _NAV_BLOCK_RE = re.compile(r"<!-- dorm:nav\b.*?<!-- /dorm:nav -->\n?", re.DOTALL
 _SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.DOTALL)
 _MULTI_BLANK_RE = re.compile(r"\n{3,}")
 
+_ASCII_PUNCT_TABLE = str.maketrans(
+    {
+        "\u2014": "--",
+        "\u2013": "-",
+        "\u00b7": "|",
+        "\u2192": "->",
+        "\u2194": "<->",
+        "\u2264": "<=",
+        "\u2265": ">=",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u00d7": "x",
+        "\u2212": "-",
+        "\u00a0": " ",
+    }
+)
+
+
+def _normalize_ascii(text: str) -> str:
+    """Normalize non-ASCII punctuation and strip remaining non-ASCII chars for `.txt` outputs."""
+    return text.translate(_ASCII_PUNCT_TABLE).encode("ascii", "ignore").decode("ascii")
+
 
 def _page_url(doc_path: str) -> str:
     if doc_path == "index.md":
@@ -110,13 +135,13 @@ def render_llms_txt() -> str:
         for p in sec_pages:
             lines.append(_format_page_bullet(p))
         lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    return _normalize_ascii("\n".join(lines).rstrip() + "\n")
 
 
 def render_llms_full_txt(docs_dir: Path = DOCS_DIR) -> str:
     """Concatenate token-clean Markdown of Guides and Reference pages."""
     chunks: list[str] = [
-        "# pgdorm — Full Guides & Reference (LLM Edition)",
+        "# pgdorm -- Full Guides & Reference (LLM Edition)",
         "",
         f"Canonical site: {SITE_URL}/",
         "",
@@ -132,7 +157,7 @@ def render_llms_full_txt(docs_dir: Path = DOCS_DIR) -> str:
             continue
         cleaned = strip_for_llm(src.read_text(encoding="utf-8"))
         chunks.append(f"---\n\n<!-- source: {p.path} | url: {_page_url(p.path)} -->\n\n{cleaned}")
-    return "\n\n".join(chunks).rstrip() + "\n"
+    return _normalize_ascii("\n\n".join(chunks).rstrip() + "\n")
 
 
 def llms_files(docs_dir: Path = DOCS_DIR) -> dict[Path, str]:

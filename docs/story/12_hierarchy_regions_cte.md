@@ -128,7 +128,7 @@ async def seed_european_regions(pool: pg.Pool) -> dict[str, Region]:
 Now traverse the entire empire without a single recursive Python call or raw SQL string:
 
 <!-- dorm:code hierarchy_regions_cte#traverse_regions_and_set_ops -->
-```python title="examples/157_hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="12 40 49"
+```python title="examples/157_hierarchy_regions_cte.py · traverse_regions_and_set_ops" hl_lines="12 40 49 62"
 async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]) -> None:
     # 1. Typed self-join via `Region.alias("parent")` lists each region with its direct parent.
     parent = Region.alias("parent")
@@ -190,6 +190,7 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
         ).order_by(pg.col_ref("name").asc())
     )
     print("flagship hubs:", [name for (name,) in both_capitals])
+    # => flagship hubs: ['Lisbon Coast', 'Madrid']
 ```
 <!-- /dorm:code -->
 

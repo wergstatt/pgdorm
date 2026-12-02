@@ -29,7 +29,7 @@ ORDER BY dorm_event_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_business_hours -->
-```python title="examples/402_hall_of_shame.py · exhibit_business_hours"
+```python title="examples/402_hall_of_shame.py · exhibit_business_hours" hl_lines="21"
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
     isodow = pg.extract("ISODOW", local_ts)
@@ -50,6 +50,7 @@ async def exhibit_business_hours(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 1 ({tr.rtts} RTT): {rows}")
+    # => exhibit 1 (1 RTT): [('Jumbo', 'business'), ('Pip', 'after_hours'), ('Tusk', 'weekend')]
 ```
 <!-- /dorm:code -->
 
@@ -97,7 +98,7 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_gap_and_island -->
-```python title="examples/402_hall_of_shame.py · exhibit_gap_and_island"
+```python title="examples/402_hall_of_shame.py · exhibit_gap_and_island" hl_lines="51"
 async def exhibit_gap_and_island(pool: pg.Pool) -> None:
     prev_day = pg.lag(StayCheckin.stay_day).over(
         partition_by=[StayCheckin.guest_name],
@@ -148,6 +149,7 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 2 ({tr.rtts} RTT): {[(g, n) for g, _s, _e, n in streaks]}")
+    # => exhibit 2 (1 RTT): [('Jumbo', 3), ('Pip', 2)]
 ```
 <!-- /dorm:code -->
 
@@ -209,7 +211,7 @@ ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_recursive_cube -->
-```python title="examples/402_hall_of_shame.py · exhibit_recursive_cube"
+```python title="examples/402_hall_of_shame.py · exhibit_recursive_cube" hl_lines="49"
 async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     tree = pg.recursive_cte(
         "wing_tree",
@@ -258,6 +260,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     assert tr.rtts == 1
     summary = [(t, m, str(tot)) for _r, t, m, _v, tot in rollup_rows]
     print(f"exhibit 3 ({tr.rtts} RTT): {summary}")
+    # => exhibit 3 (1 RTT): [('std', 0, '12'), ('vip', 0, '12'), (None, 1, '24'), (None, 3, '24')]
 ```
 <!-- /dorm:code -->
 
@@ -322,7 +325,7 @@ ORDER BY score DESC, concierge_item_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_hybrid_fts_jsonpath -->
-```python title="examples/402_hall_of_shame.py · exhibit_hybrid_fts_jsonpath"
+```python title="examples/402_hall_of_shame.py · exhibit_hybrid_fts_jsonpath" hl_lines="24"
 async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(ConciergeItem.body, config="english")
     q_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -346,6 +349,7 @@ async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 4 ({tr.rtts} RTT): {[t for t, _s in ranked]}")
+    # => exhibit 4 (1 RTT): ['VIP Mud Spa', 'Garden Mud Bath', 'Peanut Platter']
 ```
 <!-- /dorm:code -->
 
@@ -404,7 +408,7 @@ RETURNING wing_code, priority;
 **The zero-SQL `pgdorm` AST (1+1 RTTs, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_queue_claim_and_archive -->
-```python title="examples/402_hall_of_shame.py · exhibit_queue_claim_and_archive"
+```python title="examples/402_hall_of_shame.py · exhibit_queue_claim_and_archive" hl_lines="51"
 async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
     # 1. Single-statement lock-free queue claim: FOR UPDATE SKIP LOCKED + UPDATE ... FROM.
     candidate = pg.cte(
@@ -455,6 +459,7 @@ async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
         )
     assert tr_arch.rtts == 1
     print(f"exhibit 5 ({tr_claim.rtts}+{tr_arch.rtts} RTTs): claimed={claimed} archived={archived}")
+    # => exhibit 5 (1+1 RTTs): claimed=[('EAST', 'claimed', 10)] archived=[('EAST', 3)]
 ```
 <!-- /dorm:code -->
 
@@ -523,7 +528,7 @@ ORDER BY w.code ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_lateral_percentiles_jsonb -->
-```python title="examples/402_hall_of_shame.py · exhibit_lateral_percentiles_jsonb"
+```python title="examples/402_hall_of_shame.py · exhibit_lateral_percentiles_jsonb" hl_lines="40"
 async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     top_two = pg.lateral(
         pg.select(ConciergeItem)
@@ -563,6 +568,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 6 ({tr.rtts} RTT): {[(c, p95, fl) for c, p95, fl in rows]}")
+    # => exhibit 6 (1 RTT): [('EAST', 174.0, 'penthouse,terrace'), ('WEST', 90.0, 'garden')]
 ```
 <!-- /dorm:code -->
 

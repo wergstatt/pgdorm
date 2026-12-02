@@ -87,7 +87,7 @@ async def outfit_dormitory(pool: pg.Pool) -> Dormitory:
 ## 2. Import, look up and sync the herd
 
 <!-- dorm:code bulk_insert_and_upsert#import_and_sync_herd -->
-```python title="examples/160_bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45"
+```python title="examples/160_bulk_insert_and_upsert.py · import_and_sync_herd" hl_lines="34 45 78 79"
 async def import_and_sync_herd(pool: pg.Pool) -> None:
     # insert_many binds one array per column via UNNEST WITH ORDINALITY, so 3 guests or 3,000
     # share one SQL text and one prepared-statement entry in pg_stat_statements.
@@ -165,6 +165,8 @@ async def import_and_sync_herd(pool: pg.Pool) -> None:
     )
     for g in synced:
         print(f"synced {g.full_name} [{g.loyalty_tier.name}] phone={g.phone}")
+        # => synced Koko Odzala-Mbomo [SILVER] phone=+242 06 555 010
+        # => synced Pip Kinabatangan [CALF] phone=None
 ```
 <!-- /dorm:code -->
 

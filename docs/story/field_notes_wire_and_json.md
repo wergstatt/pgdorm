@@ -22,7 +22,7 @@ When your Python code needs domain objects, `pool.all(Guest)` uses **Direct Slot
 When the consumer is Polars, DuckDB, or PyArrow, `pool.copy_to_arrow()` streams PostgreSQL `COPY (...) TO STDOUT` directly into Arrow buffers with zero per-row Python object allocation:
 
 <!-- dorm:code wire_slots_and_json_modes#slot_hydration_vs_columnar_arrow -->
-```python title="examples/168_wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8"
+```python title="examples/168_wire_slots_and_json_modes.py · slot_hydration_vs_columnar_arrow" hl_lines="8 17"
 async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
     # 1. Direct Slot Hydration: Rust decodes PG v3 binary DataRow frames directly into
     #    __slots__ descriptors (zero __dict__, ~380 B/row, 1 RTT).
@@ -39,6 +39,7 @@ async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
         )
     )
     print(f"arrow (COPY): {table.num_rows} rows x {table.num_columns} cols")
+    # => arrow (COPY): 5 rows x 3 cols
 ```
 <!-- /dorm:code -->
 
@@ -54,7 +55,7 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 | `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`COALESCE(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`250.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
-```python title="examples/168_wire_slots_and_json_modes.py · client_vs_server_json_modes"
+```python title="examples/168_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
 async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     q = (
         pg.select(ConciergeNote)
@@ -76,6 +77,7 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
         f"client ({tr_client.rtts} RTT, limit={client_first['credit_limit']!r}) vs "
         f"server ({tr_server.rtts} RTT, limit={server_first['credit_limit']!r})"
     )
+    # => client (1 RTT, limit='250.00') vs server (1 RTT, limit=250.0)
 ```
 <!-- /dorm:code -->
 
@@ -95,7 +97,7 @@ The concierge desk needs full-text search across guest notes, `jsonpath` filteri
 - **1-RTT archival**: `pg.insert(ConciergeArchive).from_select(src).returning(...)`.
 
 <!-- dorm:code wire_slots_and_json_modes#concierge_search_and_archival -->
-```python title="examples/168_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16"
+```python title="examples/168_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 29"
 async def concierge_search_and_archival(pool: pg.Pool) -> None:
     # 1. Full-text search + jsonpath metadata filter in 1 RTT.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -124,5 +126,6 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
             pg.insert(ConciergeArchive).from_select(src).returning(ConciergeArchive.title)
         )
     print(f"archived ({tr_arch.rtts} RTT): {archived}")
+    # => archived (1 RTT): [('VIP Mud Spa Request',)]
 ```
 <!-- /dorm:code -->

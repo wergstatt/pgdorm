@@ -137,7 +137,7 @@ async def create_group_bookings(
 Because every table uses `<table_name>_id`, `BookingGuest.booking_id` and `Booking.booking_id` share the exact same name. pgdorm sees that symmetry and emits `JOIN … USING ("booking_id")` automatically — and refuses to guess when a join is ambiguous or violates `require_using=True`:
 
 <!-- dorm:code joins_and_folios#demonstrate_joins_and_split_load -->
-```python title="examples/207_joins_and_folios.py · demonstrate_joins_and_split_load" hl_lines="11 15 16 17 18 26 35 57 68 69"
+```python title="examples/207_joins_and_folios.py · demonstrate_joins_and_split_load" hl_lines="11 15 16 17 18 26 35 57 68 69 78"
 async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
     # Symmetric FKs auto-emit `JOIN ... USING`; `via=` disambiguates multiple FKs to Guest.
     using_q = (
@@ -215,6 +215,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
         .order_by(Charge.charge_id.asc())
     )
     print("charges:", [(code, str(amt)) for code, amt in charge_codes])
+    # => charges: [('nightly_rate', '360.00'), ('peanut_bar', '30.00'), ('mud_spa', '85.00')]
 ```
 <!-- /dorm:code -->
 

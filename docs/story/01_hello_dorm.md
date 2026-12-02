@@ -104,11 +104,12 @@ async def check_in(pool: pg.Pool) -> Guest:
 ## 3. Look him up, and look up a ghost
 
 <!-- dorm:code hello_dorm#look_up -->
-```python title="examples/097_hello_dorm.py · look_up"
+```python title="examples/097_hello_dorm.py · look_up" hl_lines="5"
 async def look_up(pool: pg.Pool, guest_id: int) -> None:
     found = await pool.one(pg.select(Guest).where(Guest.guest_id == guest_id))
     missing = await pool.one_or_none(pg.select(Guest).where(Guest.email == "ghost@tundra.org"))
     print(f"lookup: found={found.first_name}, missing={missing}")
+    # => lookup: found=Jumbo, missing=None
 ```
 <!-- /dorm:code -->
 
@@ -121,7 +122,7 @@ async def look_up(pool: pg.Pool, guest_id: int) -> None:
 ## 4. Upgrade, then check out
 
 <!-- dorm:code hello_dorm#upgrade_and_check_out -->
-```python title="examples/097_hello_dorm.py · upgrade_and_check_out" hl_lines="11"
+```python title="examples/097_hello_dorm.py · upgrade_and_check_out" hl_lines="11 15"
 async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
     upgraded = await pool.one(
         pg.update(Guest)
@@ -136,6 +137,7 @@ async def upgrade_and_check_out(pool: pg.Pool, guest_id: int) -> None:
 
     deleted = await pool.execute(pg.delete(Guest).where(Guest.guest_id == guest_id))
     print(f"checked out {deleted} guest")
+    # => checked out 1 guest
 ```
 <!-- /dorm:code -->
 

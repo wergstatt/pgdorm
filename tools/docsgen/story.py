@@ -19,7 +19,7 @@ ACTS: tuple[Act, ...] = (
         ),
         scene="lobby",
         erd="act1",
-        tech_nav="Typed CRUD, UNNEST Bulk & DDL",
+        tech_nav="Typed CRUD, Bulk & DDL",
     ),
     Act(
         number=2,
@@ -40,7 +40,7 @@ ACTS: tuple[Act, ...] = (
             "Thousands of guests, a harbour café with flaky Wi-Fi, and Management wants reports."
         ),
         scene="cafe",
-        tech_nav="Keyset, Pipelining & Analytics",
+        tech_nav="Keyset, Pipelines & Stats",
     ),
     Act(
         number=4,
@@ -52,7 +52,7 @@ ACTS: tuple[Act, ...] = (
         ),
         scene="arctic",
         erd="act4",
-        tech_nav="MERGE, RLS, Partitions & Arrow",
+        tech_nav="MERGE, RLS & Arrow",
     ),
     Act(
         number=5,
@@ -63,7 +63,7 @@ ACTS: tuple[Act, ...] = (
         ),
         scene="launch",
         erd="full",
-        tech_nav="Web API, Migrations & Testing",
+        tech_nav="FastAPI, Migrations & Tests",
     ),
 )
 
@@ -168,7 +168,7 @@ PAGES: tuple[Page, ...] = (
             "back in the same round trip."
         ),
         scene="lobby",
-        tech_nav="INSERT RETURNING & Typed CRUD",
+        tech_nav="INSERT RETURNING & CRUD",
         deep_dives=("tests/integration/crud/test_quickstart.py",),
     ),
     _ch(
@@ -185,7 +185,7 @@ PAGES: tuple[Page, ...] = (
             "and a DELETE that refuses to delete everything."
         ),
         scene="lobby",
-        tech_nav="Partial PATCH, UNSET & Guardrails",
+        tech_nav="Partial PATCH & Guardrails",
         deep_dives=("tests/integration/crud/test_quickstart.py",),
     ),
     _ch(
@@ -229,7 +229,7 @@ PAGES: tuple[Page, ...] = (
             "Enums the database can enforce, typed JSONB, UUIDv7 and PostgreSQL virtual columns."
         ),
         scene="lobby",
-        tech_nav="TypeTable, JSONB, UUIDv7 & DDL",
+        tech_nav="TypeTable, JSONB & UUIDv7",
         deep_dives=(
             "tests/integration/codecs/test_codecs.py",
             "tests/integration/features/pg18/test_pg18.py",
@@ -250,7 +250,7 @@ PAGES: tuple[Page, ...] = (
             "and load parents plus children in 2 round trips."
         ),
         scene="desk",
-        tech_nav="FK Joins, USING & split_load()",
+        tech_nav="FK Joins, USING & split_load",
         deep_dives=("tests/integration/relations/links/test_links.py",),
     ),
     _ch(
@@ -269,7 +269,7 @@ PAGES: tuple[Page, ...] = (
         ),
         pitch="PostgreSQL makes double bookings impossible inside the primary key itself.",
         scene="desk",
-        tech_nav="WITHOUT OVERLAPS Temporal Keys",
+        tech_nav="WITHOUT OVERLAPS Ranges",
         deep_dives=("tests/integration/features/pg18/test_pg18.py",),
     ),
     _ch(
@@ -288,7 +288,7 @@ PAGES: tuple[Page, ...] = (
         ),
         pitch="Polymorphic models backed by real foreign keys instead of magic strings.",
         scene="closet",
-        tech_nav="Single- & Class-Table Inheritance",
+        tech_nav="STI & CTI Polymorphism",
         deep_dives=(
             "tests/integration/models/inheritance/test_inheritance.py",
             "tests/integration/models/grid/test_grid.py",
@@ -314,7 +314,7 @@ PAGES: tuple[Page, ...] = (
             "PostgreSQL does the locking and the messaging."
         ),
         scene="closet",
-        tech_nav="Locks, SKIP LOCKED & LISTEN/NOTIFY",
+        tech_nav="Locks, SKIP LOCKED & NOTIFY",
         deep_dives=("tests/integration/runtime/listen/test_listen.py",),
     ),
     _act(3),
@@ -331,7 +331,7 @@ PAGES: tuple[Page, ...] = (
             "Page 10,000 is as fast as page 1, and the planner's index choice is asserted in tests."
         ),
         scene="desk",
-        tech_nav="Keyset Pagination & EXPLAIN Plans",
+        tech_nav="Keyset & EXPLAIN Plans",
         deep_dives=(
             "tests/integration/analytics/test_keyset_and_locks.py",
             "tests/integration/plans/test_plans.py",
@@ -348,7 +348,7 @@ PAGES: tuple[Page, ...] = (
         features=("pipeline()", "currval()", "pg.prepare()", "read_only()", "stream()"),
         pitch="BEGIN, two inserts and COMMIT in a single round trip, even over terrible Wi-Fi.",
         scene="cafe",
-        tech_nav="1-RTT Pipelining & Cursor Streaming",
+        tech_nav="1-RTT Pipelining & Streams",
         deep_dives=(
             "tests/integration/runtime/pipelining/test_pipelining.py",
             "tests/integration/crud/test_readonly.py",
@@ -368,7 +368,7 @@ PAGES: tuple[Page, ...] = (
             "Subtotals, grand totals and top-N per group without pulling a single row into Python."
         ),
         scene="office",
-        tech_nav="ROLLUP, Window Frames & QUALIFY",
+        tech_nav="ROLLUP, Windows & QUALIFY",
         deep_dives=(
             "tests/integration/analytics/test_rollup_and_grouping.py",
             "tests/integration/analytics/test_windows_and_qualify.py",
@@ -391,7 +391,7 @@ PAGES: tuple[Page, ...] = (
         ),
         pitch="Walk a whole tree in one typed recursive query, with cycle protection built in.",
         scene="office",
-        tech_nav="Recursive CTEs, CYCLE & Set Ops",
+        tech_nav="Recursive CTEs & Set Ops",
         deep_dives=(
             "tests/integration/graph/test_recursive_cte.py",
             "tests/integration/graph/test_set_ops.py",
@@ -417,7 +417,7 @@ PAGES: tuple[Page, ...] = (
             "Stage a whole partner feed and MERGE it with full OLD/NEW reporting in one round trip."
         ),
         scene="basement",
-        tech_nav="pg_temp Staging & MERGE RETURNING",
+        tech_nav="Staging & MERGE RETURNING",
         deep_dives=("tests/integration/staging/test_staging.py",),
     ),
     _ch(
@@ -434,7 +434,7 @@ PAGES: tuple[Page, ...] = (
             "and still one round trip behind PgBouncer."
         ),
         scene="office",
-        tech_nav="Row-Level Security & PgBouncer",
+        tech_nav="RLS Policies & PgBouncer",
         deep_dives=(
             "tests/integration/runtime/pipelining/test_pipelining.py",
             "tests/integration/runtime/pgbouncer/test_pgbouncer.py",
@@ -459,7 +459,7 @@ PAGES: tuple[Page, ...] = (
             "and EXPLAIN proof that old months are skipped."
         ),
         scene="basement",
-        tech_nav="Declarative Range Partitioning",
+        tech_nav="Range Partitioning",
         deep_dives=(
             "tests/integration/models/partitioning/test_partitioning.py",
             "tests/integration/plans/test_plans.py",
@@ -479,7 +479,7 @@ PAGES: tuple[Page, ...] = (
             "with zero Python row objects."
         ),
         scene="arctic",
-        tech_nav="Zero-Copy Arrow COPY & Polars",
+        tech_nav="Zero-Copy Arrow & Polars",
         deep_dives=("tests/integration/arrow/test_arrow.py",),
     ),
     _ch(
@@ -495,7 +495,7 @@ PAGES: tuple[Page, ...] = (
             "Zero-CSV ETL, Parquet archival, and Reverse ETL across PostgreSQL, Polars, and DuckDB."
         ),
         scene="arctic",
-        tech_nav="Arrow C Stream, DuckDB & Parquet",
+        tech_nav="Arrow C Stream & DuckDB",
         deep_dives=("tests/integration/arrow/test_arrow.py",),
     ),
     _act(5),
@@ -513,7 +513,7 @@ PAGES: tuple[Page, ...] = (
             "and JSON encoded directly from wire bytes in Rust."
         ),
         scene="launch",
-        tech_nav="FastAPI DTOs, Wire JSON & Telemetry",
+        tech_nav="FastAPI, Wire JSON & Stats",
         deep_dives=(
             "tests/integration/runtime/web/test_web.py",
             "tests/integration/runtime/telemetry/test_telemetry.py",
@@ -555,7 +555,7 @@ PAGES: tuple[Page, ...] = (
         features=("pool.trace()", "tr.rtts", "assert_uses_index()", "compile()", "to_svg_erd()"),
         pitch="Round-trip budgets, index assertions and SQL shape checks that run in CI.",
         scene="lab",
-        tech_nav="1-RTT Budgets & Schema Test Isolation",
+        tech_nav="1-RTT & Schema Test Lab",
         deep_dives=("tests/integration/plans/test_plans.py", "tests/README.md"),
     ),
     Page(

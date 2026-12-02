@@ -1,4 +1,4 @@
-# pgdorm — Full Guides & Reference (LLM Edition)
+# pgdorm -- Full Guides & Reference (LLM Edition)
 
 
 
@@ -12,7 +12,7 @@ Canonical site: https://wergstatt.gitlab.io/pgdorm/
 
 # Before Your First Shift
 
-Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL 18+ container humming on localhost and your first typed query running — no repo clone required.
+Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL 18+ container humming on localhost and your first typed query running -- no repo clone required.
 
 ## 60-Second Single-File Quickstart
 
@@ -69,8 +69,8 @@ uv run python app.py
 
 1. **Singular `snake_case` table names**: `class OrderItem(pg.Table)` maps to `"order_item"`. Passing `name="order_items"` is forbidden (`SchemaLintError`).
 2. **Own-PK `<table_name>_id`**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`). Binding a legacy database with `id`? Pass `strict_pk=False` (or use `pgdorm scaffold --mode bind`).
-3. **`TypeTable` classes end in `Type`**: Use `class RoomStatusType(pg.TypeTable)` backed by an `IntEnum` — string discriminators and unvalidated `status: Col[str]` enums are forbidden.
-4. **Zero raw SQL execution**: Never call `pool.execute("SELECT ...")` or `pg.raw(...)` — they do not exist. Compose everything with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.func`, `pg.cast`, and `pg.lit`.
+3. **`TypeTable` classes end in `Type`**: Use `class RoomStatusType(pg.TypeTable)` backed by an `IntEnum` -- string discriminators and unvalidated `status: Col[str]` enums are forbidden.
+4. **Zero raw SQL execution**: Never call `pool.execute("SELECT ...")` or `pg.raw(...)` -- they do not exist. Compose everything with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.func`, `pg.cast`, and `pg.lit`.
 5. **Explicit, indexed joins & `= ANY($1)`**: `JoinLintError` blocks ambiguous or unindexed foreign-key joins (opt out explicitly with `.allow_seq_scan(reason="...")`), and membership filters use `Col.in_any(values)` so PostgreSQL caches one prepared statement forever.
 
 Hit a linter or runtime error? Jump to **[House Rules & Error Fixes](house-rules-and-errors.md)** or look up any signature in the **[API Reference](../reference/index.md)**.
@@ -86,7 +86,7 @@ Want to run all 20 standalone tutorial chapters from **The Elephant Dormitory** 
 - **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
 - **PostgreSQL 18+** (run `pgdorm doctor` to verify server compatibility)
 - **`uv`** (recommended Python package manager)
-- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only needed when building from source inside a repo clone
+- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) -- only needed when building from source inside a repo clone
 
 ### Clone and build the Rust extension
 
@@ -107,11 +107,11 @@ uv run --no-sync python examples/097_hello_dorm.py
 ```
 <!-- /dorm:run -->
 
-You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and check out — matching every highlighted `# =>` line in [Chapter 1](../story/01_hello_dorm.md).
+You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and check out -- matching every highlighted `# =>` line in [Chapter 1](../story/01_hello_dorm.md).
 
 ### Verify the whole book
 
-Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? Two advanced chapters in the book demonstrate optional PostgreSQL features (`btree_gist` for `WITHOUT OVERLAPS` temporal keys in [Chapter 6](../story/06_temporal_bookings.md) and a non-superuser role for Row-Level Security in [Chapter 14](../story/14_multitenancy_rls.md)) — neither is required for normal `pgdorm` apps, only to run the full 20-chapter suite:
+Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? Two advanced chapters in the book demonstrate optional PostgreSQL features (`btree_gist` for `WITHOUT OVERLAPS` temporal keys in [Chapter 6](../story/06_temporal_bookings.md) and a non-superuser role for Row-Level Security in [Chapter 14](../story/14_multitenancy_rls.md)) -- neither is required for normal `pgdorm` apps, only to run the full 20-chapter suite:
 
 ```bash
 # Optional: only needed to run the temporal-keys (Act II) and RLS (Ch. 14) chapters
@@ -280,7 +280,7 @@ Raised at query-build time when `pg.update(T)` or `pg.delete(T)` has no `.where(
 await pool.execute(pg.delete(SessionToken))  # UnsafeDmlError: full-table DELETE blocked
 ```
 
-**Idiomatic `pgdorm` fix:** Add a `.where(...)` clause — or, if a full-table mutation is genuinely intentional, opt in explicitly with `.allow_full_table(reason="...")`:
+**Idiomatic `pgdorm` fix:** Add a `.where(...)` clause -- or, if a full-table mutation is genuinely intentional, opt in explicitly with `.allow_full_table(reason="...")`:
 
 ```python
 # Scoped delete (almost always what you want):
@@ -301,7 +301,7 @@ Raised at query-build time for structurally invalid SQL that would otherwise fai
 **What your AI agent wrote:**
 
 ```python
-# Missing .returning(...) — outer query cannot reference columns from the CTE
+# Missing .returning(...) -- outer query cannot reference columns from the CTE
 claimed = pg.write_cte("claimed", pg.update(Task).set(status=2).where(Task.status == 1))
 ```
 
@@ -342,7 +342,7 @@ PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE
 **What your AI agent wrote:**
 
 ```python
-# Raw transaction without retry — crashes on transient 40001 / 40P01
+# Raw transaction without retry -- crashes on transient 40001 / 40P01
 async with pool.transaction(isolation="serializable") as tx:
     await transfer_balance(tx, from_id, to_id, amount)
 ```
@@ -364,28 +364,28 @@ For the full exception class hierarchy and SQLSTATE mapping, see [Errors & Linte
 
 # Coming From Another ORM?
 
-Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
+Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome -- this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
 
 Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](hall-of-shame.md)** for side-by-side Python, compiled SQL, and live PG 18 `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 
-1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
-2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
-3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
+1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 | Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
+2. **PostgreSQL only -- by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE ... RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
+3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature -- from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations -- is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
 
 ## Quick stack comparison (SQLModel, Prisma, Supabase SDK & classic ORMs)
 
 | Stack | How it works | What changes in `pgdorm` |
 | :--- | :--- | :--- |
 | **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pg.Create[T]` / `pg.Patch[T]` generate API DTOs on demand; Rust wire client replaces Python driver + Session tracking. |
-| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth — no separate DSL or codegen step, and native PG 18+ primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
+| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth -- no separate DSL or codegen step, and native PG 18+ primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
 | **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode="transaction"`). |
 | **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 
 ## Vocabulary map
 
-| If you know… | In `pgdorm` | Where to see it |
+| If you know... | In `pgdorm` | Where to see it |
 | :--- | :--- | :--- |
 | `Session` / `AsyncSession` | `pg.Pool` + `async with pool.transaction() as tx:` | [Ch. 1](../story/01_hello_dorm.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `session.add(obj); session.commit()` | `await pool.one(pg.insert(T).values(obj).returning(T))` | [Ch. 1](../story/01_hello_dorm.md) |
@@ -408,7 +408,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 
 ## House rules that will surprise you (in a good way)
 
-- **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
+- **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically -- and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
 - **No accidental full-table wipes:** `pg.delete(Room)` or `pg.update(Room).set(...)` without a `.where(...)` raises `UnsafeDmlError` at query-build time (before anything hits the wire) unless you explicitly pass `.allow_full_table(reason="...")`.
 - **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (Modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
 - **PgBouncer-first:** `Pool.connect(..., pool_mode="transaction")` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit="drop"` keeps temp staging tables collision-free.
@@ -421,13 +421,13 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 # The Zero-SQL Hall of Shame
 
-> *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy — and proof that it still compiles to 1-RTT canonical PostgreSQL 18+ SQL.*
+> *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy -- and proof that it still compiles to 1-RTT canonical PostgreSQL 18+ SQL.*
 
 `pgdorm` intentionally has **no** `text()`, `raw()`, `execute_raw()`, or `query_raw()` escape hatch. Every query in this page is a live-verified, 1-RTT PostgreSQL 18+ statement from the `hall_of_shame` example, type-checked with `ty` and `mypy --strict`.
 
 ---
 
-## Exhibit 1 (🌶️🌶️) — The Timezone Business-Hours Classifier
+## Exhibit 1 () -- The Timezone Business-Hours Classifier
 
 Classify UTC timestamps in Lisbon local time into `"weekend"`, `"business"`, or `"after_hours"` in 1 RTT:
 
@@ -450,7 +450,7 @@ ORDER BY dorm_event_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_business_hours -->
-```python title="examples/402_hall_of_shame.py · exhibit_business_hours"
+```python title="examples/402_hall_of_shame.py | exhibit_business_hours" hl_lines="21"
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
     isodow = pg.extract("ISODOW", local_ts)
@@ -471,6 +471,7 @@ async def exhibit_business_hours(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 1 ({tr.rtts} RTT): {rows}")
+    # => exhibit 1 (1 RTT): [('Jumbo', 'business'), ('Pip', 'after_hours'), ('Tusk', 'weekend')]
 ```
 <!-- /dorm:code -->
 
@@ -478,7 +479,7 @@ async def exhibit_business_hours(pool: pg.Pool) -> None:
 
 <!-- dorm:sql hall_of_shame match="EXTRACT(ISODOW" -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 SELECT "guest_name", CASE WHEN EXTRACT(ISODOW FROM "occurred_at" AT TIME ZONE $1) = ANY($2) THEN $3 WHEN EXTRACT(HOUR FROM "occurred_at" AT TIME ZONE $4) BETWEEN $5 AND $6 THEN $7 ELSE $8 END AS "bucket"
 FROM "dorm_event"
 ORDER BY "dorm_event_id" ASC;
@@ -487,7 +488,7 @@ ORDER BY "dorm_event_id" ASC;
 
 ---
 
-## Exhibit 2 (🌶️🌶️🌶️) — The 2-CTE Gap-and-Island Streak Detector
+## Exhibit 2 () -- The 2-CTE Gap-and-Island Streak Detector
 
 Find every guest's consecutive-night stay streaks of at least 2 nights using `LAG`, a `CASE` boundary flag, a running `SUM(...) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)`, and a `HAVING COUNT(*) >= 2` aggregation.
 
@@ -518,7 +519,7 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_gap_and_island -->
-```python title="examples/402_hall_of_shame.py · exhibit_gap_and_island"
+```python title="examples/402_hall_of_shame.py | exhibit_gap_and_island" hl_lines="51"
 async def exhibit_gap_and_island(pool: pg.Pool) -> None:
     prev_day = pg.lag(StayCheckin.stay_day).over(
         partition_by=[StayCheckin.guest_name],
@@ -569,6 +570,7 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 2 ({tr.rtts} RTT): {[(g, n) for g, _s, _e, n in streaks]}")
+    # => exhibit 2 (1 RTT): [('Jumbo', 3), ('Pip', 2)]
 ```
 <!-- /dorm:code -->
 
@@ -576,7 +578,7 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
 
 <!-- dorm:sql hall_of_shame match='WITH "ordered"' -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 WITH "ordered" AS (
 SELECT "guest_name", "stay_day", CASE WHEN CAST("stay_day" - LAG("stay_day") OVER (PARTITION BY "guest_name" ORDER BY "stay_day" ASC) AS INTEGER) = $1 THEN $2 ELSE $3 END AS "is_new"
 FROM "stay_checkin"
@@ -599,7 +601,7 @@ ORDER BY "guest_name" ASC, MIN("stay_day") ASC;
 
 ---
 
-## Exhibit 3 (🌶️🌶️🌶️🌶️) — The Recursive Hierarchy Cube Rollup
+## Exhibit 3 () -- The Recursive Hierarchy Cube Rollup
 
 Walk a self-referencing wing tree with PostgreSQL's `WITH RECURSIVE ... SEARCH DEPTH FIRST ... CYCLE ... SET is_cycle USING path`, filter out cycles, and aggregate across `GROUP BY ROLLUP(...)` with `GROUPING(...)` bitmasks and conditional `SUM(...) FILTER (WHERE ...)`:
 
@@ -630,7 +632,7 @@ ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_recursive_cube -->
-```python title="examples/402_hall_of_shame.py · exhibit_recursive_cube"
+```python title="examples/402_hall_of_shame.py | exhibit_recursive_cube" hl_lines="49"
 async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     tree = pg.recursive_cte(
         "wing_tree",
@@ -679,6 +681,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     assert tr.rtts == 1
     summary = [(t, m, str(tot)) for _r, t, m, _v, tot in rollup_rows]
     print(f"exhibit 3 ({tr.rtts} RTT): {summary}")
+    # => exhibit 3 (1 RTT): [('std', 0, '12'), ('vip', 0, '12'), (None, 1, '24'), (None, 3, '24')]
 ```
 <!-- /dorm:code -->
 
@@ -686,7 +689,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
 
 <!-- dorm:sql hall_of_shame match='WITH RECURSIVE "wing_tree"' -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 WITH RECURSIVE "wing_tree" AS (
 SELECT
   "wing_node_id",
@@ -721,9 +724,9 @@ ORDER BY GROUPING("region_code", "tier") ASC, "region_code" ASC, "tier" ASC;
 
 ---
 
-## Exhibit 4 (🌶️🌶️🌶️🌶️) — The Hybrid Full-Text + SQL/JSON Path Concierge Ranker
+## Exhibit 4 () -- The Hybrid Full-Text + SQL/JSON Path Concierge Ranker
 
-Blend cover-density full-text ranking (`pg.ts_rank_cd`) with a `CASE`-based `jsonb_path_exists` VIP multiplier and `pg.coalesce` / `pg.greatest` floor clamping — all in a single 1-RTT statement:
+Blend cover-density full-text ranking (`pg.ts_rank_cd`) with a `CASE`-based `jsonb_path_exists` VIP multiplier and `pg.coalesce` / `pg.greatest` floor clamping -- all in a single 1-RTT statement:
 
 **Equivalent Raw SQL:**
 
@@ -743,7 +746,7 @@ ORDER BY score DESC, concierge_item_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_hybrid_fts_jsonpath -->
-```python title="examples/402_hall_of_shame.py · exhibit_hybrid_fts_jsonpath"
+```python title="examples/402_hall_of_shame.py | exhibit_hybrid_fts_jsonpath" hl_lines="24"
 async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(ConciergeItem.body, config="english")
     q_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -767,6 +770,7 @@ async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 4 ({tr.rtts} RTT): {[t for t, _s in ranked]}")
+    # => exhibit 4 (1 RTT): ['VIP Mud Spa', 'Garden Mud Bath', 'Peanut Platter']
 ```
 <!-- /dorm:code -->
 
@@ -774,7 +778,7 @@ async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
 
 <!-- dorm:sql hall_of_shame match="ts_rank_cd" -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 SELECT "title", GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($1 AS REGCONFIG), "body"), websearch_to_tsquery(CAST($2 AS REGCONFIG), $3)), $4) * CASE WHEN jsonb_path_exists("meta", $5) THEN $6 ELSE $7 END, $8) AS "score"
 FROM "concierge_item"
 WHERE to_tsvector(CAST($9 AS REGCONFIG), "body") @@ websearch_to_tsquery(CAST($10 AS REGCONFIG), $11) AND jsonb_path_exists("meta", $12)
@@ -784,7 +788,7 @@ ORDER BY GREATEST(COALESCE(ts_rank_cd(to_tsvector(CAST($13 AS REGCONFIG), "body"
 
 ---
 
-## Exhibit 5 (🌶️🌶️🌶️🌶️) — Single-Statement Lock-Free Queue Claim & Atomic Archive
+## Exhibit 5 () -- Single-Statement Lock-Free Queue Claim & Atomic Archive
 
 Two classic concurrency patterns that usually force developers out of an ORM:
 
@@ -825,7 +829,7 @@ RETURNING wing_code, priority;
 **The zero-SQL `pgdorm` AST (1+1 RTTs, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_queue_claim_and_archive -->
-```python title="examples/402_hall_of_shame.py · exhibit_queue_claim_and_archive"
+```python title="examples/402_hall_of_shame.py | exhibit_queue_claim_and_archive" hl_lines="51"
 async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
     # 1. Single-statement lock-free queue claim: FOR UPDATE SKIP LOCKED + UPDATE ... FROM.
     candidate = pg.cte(
@@ -876,6 +880,7 @@ async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
         )
     assert tr_arch.rtts == 1
     print(f"exhibit 5 ({tr_claim.rtts}+{tr_arch.rtts} RTTs): claimed={claimed} archived={archived}")
+    # => exhibit 5 (1+1 RTTs): claimed=[('EAST', 'claimed', 10)] archived=[('EAST', 3)]
 ```
 <!-- /dorm:code -->
 
@@ -883,7 +888,7 @@ async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
 
 <!-- dorm:sql hall_of_shame match="FOR UPDATE SKIP LOCKED" -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 WITH "candidate" AS (
 SELECT "dispatch_job_id"
 FROM "dispatch_job"
@@ -902,7 +907,7 @@ RETURNING "wing_code", "state", "priority";
 
 <!-- dorm:sql hall_of_shame match='WITH "purged"' -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 WITH "purged" AS (
 DELETE FROM "dispatch_job"
 USING "wing_node"
@@ -918,7 +923,7 @@ RETURNING "wing_code", "priority";
 
 ---
 
-## Exhibit 6 (🌶️🌶️🌶️🌶️🌶️) — Correlated `LATERAL` Top-K + `WITHIN GROUP` Percentiles + Deep JSONB Surgery
+## Exhibit 6 () -- Correlated `LATERAL` Top-K + `WITHIN GROUP` Percentiles + Deep JSONB Surgery
 
 Join each wing to its top-2 concierge items via `LEFT JOIN LATERAL`, filter JSONB payloads with `.json_has_all_keys(...)` (`?&`), extract nested strings with `.json_path_text(...)` (`#>>`), and aggregate with `pg.percentile_cont(0.95, order_by=...)` and ordered `pg.string_agg(...)`:
 
@@ -944,7 +949,7 @@ ORDER BY w.code ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_lateral_percentiles_jsonb -->
-```python title="examples/402_hall_of_shame.py · exhibit_lateral_percentiles_jsonb"
+```python title="examples/402_hall_of_shame.py | exhibit_lateral_percentiles_jsonb" hl_lines="40"
 async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     top_two = pg.lateral(
         pg.select(ConciergeItem)
@@ -984,6 +989,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
         )
     assert tr.rtts == 1
     print(f"exhibit 6 ({tr.rtts} RTT): {[(c, p95, fl) for c, p95, fl in rows]}")
+    # => exhibit 6 (1 RTT): [('EAST', 174.0, 'penthouse,terrace'), ('WEST', 90.0, 'garden')]
 ```
 <!-- /dorm:code -->
 
@@ -991,7 +997,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
 
 <!-- dorm:sql hall_of_shame match="LEFT JOIN LATERAL" -->
 ```sql
--- captured live from PostgreSQL · examples/__wire__/hall_of_shame.sql
+-- captured live from PostgreSQL | examples/__wire__/hall_of_shame.sql
 SELECT "wing_node"."code", PERCENTILE_CONT($1) WITHIN GROUP (ORDER BY "top_two"."fee" ASC) AS "p95_fee", STRING_AGG("top_two"."floor", $2 ORDER BY "top_two"."fee" DESC) AS "floors"
 FROM "wing_node"
 LEFT JOIN LATERAL (
@@ -1031,7 +1037,7 @@ When your database owns views, triggers, or PL/pgSQL functions alongside `pgdorm
 
 # Building a Library on `pgdorm`
 
-Shipping a reusable async Python package (`my-library[pgdorm]`) — such as a job queue, workflow checkpointer, auth extension, or event store — has different requirements from an application. Your library must **never** pollute the host app's global registry, **must** participate cleanly in the caller's transactions, and **must** behave predictably behind PgBouncer.
+Shipping a reusable async Python package (`my-library[pgdorm]`) -- such as a job queue, workflow checkpointer, auth extension, or event store -- has different requirements from an application. Your library must **never** pollute the host app's global registry, **must** participate cleanly in the caller's transactions, and **must** behave predictably behind PgBouncer.
 
 This guide covers the exact contracts for embedding `pgdorm` inside a downstream package.
 
@@ -1149,7 +1155,7 @@ async def claim_idempotent(pool: pg.Pool, key: str) -> bool:
 
 ### Telemetry (`TelemetryHook` & `set_telemetry`)
 
-`pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pg.set_telemetry(hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build — `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
+`pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pg.set_telemetry(hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build -- `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
 
 ### `PoolMode` Capability Contract (`"direct"` vs `"transaction"`)
 
@@ -1204,12 +1210,12 @@ async def db(pg_dsn: str):
 
 # Cloud & Managed Postgres
 
-`pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
+`pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively -- including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
 
 Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
 
-1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
-2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
+1. **Engine reality** -- does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
+2. **Transport & auth hygiene** -- TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
 
 ---
 
@@ -1235,7 +1241,7 @@ For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure)
 
 ## Compatibility Matrix (3 Architectural Tiers)
 
-### Tier 1 — Compatible (Upstream PostgreSQL)
+### Tier 1 -- Compatible (Upstream PostgreSQL)
 
 All of these run genuine upstream PostgreSQL backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream PostgreSQL and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify server compatibility (and optional extension allow-lists like `btree_gist` if you use temporal `WITHOUT OVERLAPS` keys):
 
@@ -1255,14 +1261,14 @@ All of these run genuine upstream PostgreSQL backends (some with decoupled stora
 | **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
 | **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PostgreSQL DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |
 
-### Tier 2 — PG-Forked Distributed Engines (Tracks Upstream PG)
+### Tier 2 -- PG-Forked Distributed Engines (Tracks Upstream PG)
 
 | Engine | Status |
 | :--- | :--- |
 | **YugabyteDB (YSQL)** | Reuses a forked PostgreSQL query layer, but tracks an older upstream PostgreSQL major version below `pgdorm`'s baseline (`pgdorm doctor` checks this at handshake). |
 | **Citus** | Sharded PostgreSQL extension; supported on current upstream PostgreSQL builds (note distributed-table FK/DDL rules from Citus apply). |
 
-### Tier 3 — Wire-Protocol Rewrites (Explicitly Unsupported)
+### Tier 3 -- Wire-Protocol Rewrites (Explicitly Unsupported)
 
 > [!WARNING]
 > **All-in on genuine PostgreSQL**
@@ -1305,7 +1311,7 @@ pool = await pg.Pool.connect(
 
 ### AWS RDS, Aurora & RDS Proxy (with IAM Auth)
 
-`Pool.connect(..., password=callable)` invokes your sync or async token generator every time a new physical connection is opened — no AWS SDK dependency is required inside `pgdorm`:
+`Pool.connect(..., password=callable)` invokes your sync or async token generator every time a new physical connection is opened -- no AWS SDK dependency is required inside `pgdorm`:
 
 ```python
 import boto3
@@ -1441,18 +1447,18 @@ Generated directly from `ALL_TABLES` using `pg.to_svg_erd(*ALL_TABLES)` (pure Ru
 
 ## Schema conventions
 
-- **Singular `snake_case` table names** (`OrderItem` → `"order_item"`), derived strictly 1-to-1 from the Python class name.
-- **Strict `<table_name>_id` primary keys** on every permanent table (including junction tables like `BookingGuest`), enabling automatic `JOIN … USING (...)`.
+- **Singular `snake_case` table names** (`OrderItem` -> `"order_item"`), derived strictly 1-to-1 from the Python class name.
+- **Strict `<table_name>_id` primary keys** on every permanent table (including junction tables like `BookingGuest`), enabling automatic `JOIN ... USING (...)`.
 - **`TypeTable` lookups** (`INTEGER` PK + unique `code`) instead of free-text strings or PostgreSQL `ENUM` migrations.
 - **Automatic foreign-key indexes** (`auto_index_fk = True`) with leftmost-prefix deduplication.
-- **Zero raw SQL** — constraints, generated columns, partial indexes, temporal keys, and partitions are all typed Python.
+- **Zero raw SQL** -- constraints, generated columns, partial indexes, temporal keys, and partitions are all typed Python.
 
 ## Domain types & codecs
 
 `Annotated` aliases pick exact PostgreSQL types (`NUMERIC(10, 2)`, `VARCHAR(2)`, `VARCHAR(8)`), while `LowerEmail` normalizes emails on both bind and hydration, and `StayPreferences` maps a frozen dataclass to typed `JSONB`:
 
 <!-- dorm:schema LowerEmail, StayPreferences -->
-```python title="examples/schema.py · LowerEmail, StayPreferences"
+```python title="examples/schema.py | LowerEmail, StayPreferences"
 class LowerEmail(pg.TypeDecorator[str, str]):
     """Normalize guest email addresses to lowercase before binding and on hydration."""
 
@@ -1479,7 +1485,7 @@ class StayPreferences:
 Every controlled vocabulary is backed by a Python `IntEnum` and a seeded lookup table:
 
 <!-- dorm:schema SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType -->
-```python title="examples/schema.py · SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType"
+```python title="examples/schema.py | SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType"
 class SpeciesType(pg.TypeTable, enum=Species):
     species_type_id: Col[Species] = pg.pk()
 
@@ -1506,10 +1512,10 @@ class TaskKindType(pg.TypeTable, enum=TaskKind):
 ```
 <!-- /dorm:schema -->
 
-## Act I — Core building & guests
+## Act I -- Core building & guests
 
 <!-- dorm:schema Region, Dormitory, Room, Guest -->
-```python title="examples/schema.py · Region, Dormitory, Room, Guest"
+```python title="examples/schema.py | Region, Dormitory, Room, Guest"
 class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
@@ -1584,10 +1590,10 @@ class Guest(pg.Table):
 ```
 <!-- /dorm:schema -->
 
-## Act II — Bookings, temporal guards, payments (STI) & tasks (CTI)
+## Act II -- Bookings, temporal guards, payments (STI) & tasks (CTI)
 
 <!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment, Rate -->
-```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment, Rate"
+```python title="examples/schema.py | Booking, BookingGuest, Charge, RoomAssignment, Rate"
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
     dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
@@ -1639,7 +1645,7 @@ class Rate(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
-```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
+```python title="examples/schema.py | Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
 class Payment(pg.Table):
     payment_id: Col[int] = pg.pk(default=pg.identity())
     payment_method_id: Col[PaymentMethod] = pg.discriminator(
@@ -1676,10 +1682,10 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 ```
 <!-- /dorm:schema -->
 
-## Act IV — Partitioned telemetry & ephemeral staging
+## Act IV -- Partitioned telemetry & ephemeral staging
 
 <!-- dorm:schema DoorEvent, StageBookingImport -->
-```python title="examples/schema.py · DoorEvent, StageBookingImport"
+```python title="examples/schema.py | DoorEvent, StageBookingImport"
 class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
@@ -1731,20 +1737,20 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ## Machine-Readable Indexes
 
-- [`/pgdorm/llms.txt`](../llms.txt) — Concise site map and API overview for LLM agents
-- [`/pgdorm/llms-full.txt`](../llms-full.txt) — Full concatenated documentation corpus
+- [`/pgdorm/llms.txt`](../llms.txt) -- Concise site map and API overview for LLM agents
+- [`/pgdorm/llms-full.txt`](../llms-full.txt) -- Full concatenated documentation corpus
 
 ## Reference Pages
 
-1. **[Models & Types](models-and-types.md)** — `Table`, `TypeTable`, `Col`, column/constraint descriptors, `Registry`, `Create`/`Patch` DTOs, PostgreSQL type markers, `Range`, JSON/FTS types, ERD export, and version helpers.
-2. **[Queries & DML](queries-and-dml.md)** — `select`, `insert`, `insert_many`, `insert_subtype`, `update`, `delete`, `merge`, `RETURNING`, CTEs, `LATERAL` joins, set operations, subqueries, `compile`, `prepare`, and `ResultRow`.
-3. **[Expressions & Functions](expressions-and-functions.md)** — `Expr`, `OrderSpec`, `param`, `lit`, `func`, `cast`, `case`, aggregates, grouping sets, window functions & frames, full-text search, and JSONB/SQL-JSON helpers.
-4. **[Runtime & Pool](runtime-and-pool.md)** — `Pool`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `ArrowStream`, `SplitResult`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
-5. **[Errors & Linters](errors-and-linters.md)** — `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
-6. **[Typing](typing-and-testing.md)** — Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
-7. **[Migrations](migrations-and-assimilation.md)** — `pgdorm.migrate` schema snapshots, diffs, operations, and online migration runner.
-8. **[Testing](typing-and-testing.md)** — `pgdorm.testing` container helpers and database fixtures.
-9. **[CLI](cli.md)** — `pgdorm` command-line subcommands and flags.
+1. **[Models & Types](models-and-types.md)** -- `Table`, `TypeTable`, `Col`, column/constraint descriptors, `Registry`, `Create`/`Patch` DTOs, PostgreSQL type markers, `Range`, JSON/FTS types, ERD export, and version helpers.
+2. **[Queries & DML](queries-and-dml.md)** -- `select`, `insert`, `insert_many`, `insert_subtype`, `update`, `delete`, `merge`, `RETURNING`, CTEs, `LATERAL` joins, set operations, subqueries, `compile`, `prepare`, and `ResultRow`.
+3. **[Expressions & Functions](expressions-and-functions.md)** -- `Expr`, `OrderSpec`, `param`, `lit`, `func`, `cast`, `case`, aggregates, grouping sets, window functions & frames, full-text search, and JSONB/SQL-JSON helpers.
+4. **[Runtime & Pool](runtime-and-pool.md)** -- `Pool`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `ArrowStream`, `SplitResult`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
+5. **[Errors & Linters](errors-and-linters.md)** -- `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
+6. **[Typing](typing-and-testing.md)** -- Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
+7. **[Migrations](migrations-and-assimilation.md)** -- `pgdorm.migrate` schema snapshots, diffs, operations, and online migration runner.
+8. **[Testing](typing-and-testing.md)** -- `pgdorm.testing` container helpers and database fixtures.
+9. **[CLI](cli.md)** -- `pgdorm` command-line subcommands and flags.
 
 ---
 
@@ -2281,7 +2287,7 @@ Returns the minimum supported PostgreSQL `server_version_num` (`180000` for Post
 
 # Queries & DML
 
-`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL 18+ SQL and a `ShapeHash` in Rust — with zero raw SQL execution.
+`pgdorm` compiles typed Python query and DML builders into deterministic PostgreSQL 18+ SQL and a `ShapeHash` in Rust -- with zero raw SQL execution.
 
 See [Patch & Returning](../story/02_patch_and_returning.md), [Bulk Insert & Upsert](../story/03_bulk_insert_and_upsert.md), [Joins & Folios](../story/05_joins_and_folios.md), [Hierarchy Regions & CTEs](../story/12_hierarchy_regions_cte.md), and [Staging & Merge Import](../story/13_staging_and_merge_import.md).
 
@@ -4267,7 +4273,7 @@ Raised when a transaction exceeds `max_savepoints` (default `64`), protecting Po
 
 # Migrations & Assimilation Reference
 
-Complete API reference for all 172 public exports of `pgdorm.migrate` — online PostgreSQL 18+ schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
+Complete API reference for all 172 public exports of `pgdorm.migrate` -- online PostgreSQL 18+ schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
 
 For conceptual walkthroughs and operational playbooks, see [Online Migrations](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
 
@@ -6146,13 +6152,13 @@ Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assim
 
 # Typing & Testing Reference
 
-Public typing primitives in `pgdorm.typing` (strictly types, protocols, and aliases — zero runtime helper functions) and zero-mock PostgreSQL 18+ test helpers in `pgdorm.testing`.
+Public typing primitives in `pgdorm.typing` (strictly types, protocols, and aliases -- zero runtime helper functions) and zero-mock PostgreSQL 18+ test helpers in `pgdorm.testing`.
 
 For usage guides, see [Testing Your App](../story/20_testing_your_app.md) and [Library Authors](../guide/library-authors.md).
 
 ---
 
-## `pgdorm.typing` — Typing-Only Protocols & Aliases
+## `pgdorm.typing` -- Typing-Only Protocols & Aliases
 
 These symbols are exported exclusively from `pgdorm.typing` for static type checking (`ty --error unused-ignore-comment` and `mypy --strict`) and generic library code.
 
@@ -6319,7 +6325,7 @@ All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public
 
 ---
 
-## `pgdorm.testing` — Zero-Mock Test Helpers
+## `pgdorm.testing` -- Zero-Mock Test Helpers
 
 `pgdorm` enforces a zero-mock testing pyramid against live PostgreSQL 18+. Import these helpers from `pgdorm.testing` (`testcontainers` is lazily imported via PEP 810).
 
@@ -6502,9 +6508,9 @@ Keyset pagination
 : Cursor-based pagination using row-value comparisons such as `(last_name, guest_id) > ($1, $2)` so page 10,000 hits a B-tree index in O(log N) time instead of scanning and discarding rows like `OFFSET`. See [Chapter 9](../story/09_keyset_pagination_plans.md).
 
 Lateral Subquery (`Select.join_lateral`)
-: A correlated `JOIN LATERAL (...) ON TRUE` subquery that can reference columns from preceding `FROM` items, enabling O(W·K) index-backed Top-K per group without scanning the full detail table. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
+: A correlated `JOIN LATERAL (...) ON TRUE` subquery that can reference columns from preceding `FROM` items, enabling O(W|K) index-backed Top-K per group without scanning the full detail table. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
 
-`MERGE … RETURNING`
+`MERGE ... RETURNING`
 : PostgreSQL statement that atomically updates matching target rows and inserts non-matching rows from a source table (such as a `pg_temp` staging table), returning `merge_action()` (`INSERT`/`UPDATE`) plus `OLD` and `NEW` values in one statement. See [Chapter 13](../story/13_staging_and_merge_import.md).
 
 Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
@@ -6517,7 +6523,7 @@ Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
 : Row-locking modifier (`FOR UPDATE SKIP LOCKED`) that skips rows currently locked by another transaction instead of blocking, turning an ordinary PostgreSQL table into a concurrent work queue. See [Chapter 8](../story/08_transactions_locks_queue.md).
 
 `split_load()`
-: `pgdorm`'s eager-loading helper that loads parent rows in RTT 1 and pipelines all child relation queries (`= ANY($1)`) in RTT 2 under a single `REPEATABLE READ` snapshot — zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
+: `pgdorm`'s eager-loading helper that loads parent rows in RTT 1 and pipelines all child relation queries (`= ANY($1)`) in RTT 2 under a single `REPEATABLE READ` snapshot -- zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
 
 ## Wire Protocol, Hydration & Pooling
 
@@ -6528,16 +6534,16 @@ Direct Slot Hydration
 : Decoding PostgreSQL v3 binary wire cells straight into CPython `tp_alloc` + `Py_tp_descr_set` slot descriptors in a single pass without intermediate Rust `Value` trees, Python attribute dictionaries, or tuple call frames. See [Field Note 5](../story/field_notes_wire_and_json.md).
 
 ETL / ELT / EtLT
-: Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars → `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+: Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars -> `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
 PgBouncer (`pool_mode="transaction"`)
 : A lightweight PostgreSQL connection pooler that assigns a server connection only for the duration of one transaction. Requires transaction-scoped settings (`set_config(..., true)`) and `ON COMMIT DROP` temp tables. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 14](../story/14_multitenancy_rls.md).
 
 Pipeline (`pool.pipeline()` / `tx.pipeline()`)
-: Sending multiple PostgreSQL extended-query messages (`Parse`/`Bind`/`Execute`) in one TCP write before a single `Sync`, completing all statements — including lazy `BEGIN` and `COMMIT` — in **1 RTT**. See [Chapter 10](../story/10_pipelining_prepared_stream.md).
+: Sending multiple PostgreSQL extended-query messages (`Parse`/`Bind`/`Execute`) in one TCP write before a single `Sync`, completing all statements -- including lazy `BEGIN` and `COMMIT` -- in **1 RTT**. See [Chapter 10](../story/10_pipelining_prepared_stream.md).
 
 Reverse ETL
-: Moving curated analytical outputs (audit records, scores, customer segments, pricing tiers) from an analytical engine or lakehouse (DuckDB, Parquet, Polars) *back* into an operational PostgreSQL OLTP database — done zero-CSV in `pgdorm` via `copy_from_arrow()` (append) or `pg_temp` staging + `pg.merge()` (upsert). See [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+: Moving curated analytical outputs (audit records, scores, customer segments, pricing tiers) from an analytical engine or lakehouse (DuckDB, Parquet, Polars) *back* into an operational PostgreSQL OLTP database -- done zero-CSV in `pgdorm` via `copy_from_arrow()` (append) or `pg_temp` staging + `pg.merge()` (upsert). See [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
 <span id="rtt"></span>RTT (Round Trip Time)
 : One full network exchange between your application and PostgreSQL. Counted explicitly in tests with `pool.trace()` (`assert tr.rtts == 1`). See [Prologue](../story/00_prologue.md) and [Chapter 10](../story/10_pipelining_prepared_stream.md).
