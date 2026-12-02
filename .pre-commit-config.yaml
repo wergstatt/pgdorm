@@ -47,11 +47,11 @@ repos:
         files: ^(Cargo\.toml|Cargo\.lock|crates/.*/Cargo\.toml|pyproject\.toml|uv\.lock)$
 
       - id: release-tool-tests
-        name: pytest tools/ (release & repo hygiene unit tests)
-        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py
+        name: pytest tools/ (release, repo hygiene & upstream-reference pin tests)
+        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py
         language: system
         pass_filenames: false
-        files: ^(tools/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
+        files: ^(tools/|tests/proving/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
 
       - id: examples-check
         name: examples LOC prefix & docsgen check
@@ -139,6 +139,22 @@ repos:
       - id: bench-regression
         name: bench regression (PG 18 RTT, O(1) SQL shapes, __slots__ & Arrow heap invariants)
         entry: uv run --no-sync python -m bench.check
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: compat-api
+        name: compat api (griffe public-API diff vs latest release tag & SemVer bump)
+        entry: uv run --no-sync python tools/compat.py api
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      - id: compat-old-examples
+        name: compat old examples (latest release's examples keep their output on HEAD)
+        entry: uv run --no-sync python tools/compat.py old-examples -q -n 4
         language: system
         pass_filenames: false
         always_run: true

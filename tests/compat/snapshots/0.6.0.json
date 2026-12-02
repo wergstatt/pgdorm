@@ -1,0 +1,2654 @@
+{
+ "schema": "public",
+ "tables": {
+  "booking": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "booking_id",
+     "not_null_constraint": "booking_booking_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "dormitory_id",
+     "not_null_constraint": "booking_dormitory_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "primary_guest_id",
+     "not_null_constraint": "booking_primary_guest_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "status",
+     "not_null_constraint": "booking_status_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "channel",
+     "not_null_constraint": "booking_channel_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "stay",
+     "not_null_constraint": "booking_stay_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "daterange",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "reference_code",
+     "not_null_constraint": "booking_reference_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": "now()",
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "created_at",
+     "not_null_constraint": "booking_created_at_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "timestamp with time zone",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "channel"
+     ],
+     "name": "booking_channel_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "booking_channel_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "booking_channel_type",
+     "validated": true
+    },
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "booking_dormitory_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "dormitory_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "dormitory",
+     "validated": true
+    },
+    {
+     "columns": [
+      "primary_guest_id"
+     ],
+     "name": "booking_primary_guest_id_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "guest_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "guest",
+     "validated": true
+    },
+    {
+     "columns": [
+      "status"
+     ],
+     "name": "booking_status_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "booking_status_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "booking_status_type",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "channel"
+     ],
+     "name": "idx_booking_channel",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "idx_booking_dormitory_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "primary_guest_id"
+     ],
+     "name": "idx_booking_primary_guest_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "status"
+     ],
+     "name": "idx_booking_status",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "booking",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "booking_id"
+   ],
+   "primary_key_name": "booking_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "reference_code"
+     ],
+     "name": "booking_reference_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "booking_channel_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "booking_channel_type_id",
+     "not_null_constraint": "booking_channel_type_booking_channel_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "booking_channel_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "booking_channel_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "booking_channel_type_id"
+   ],
+   "primary_key_name": "booking_channel_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "direct"
+    ],
+    [
+     "2",
+     "herd_ota"
+    ],
+    [
+     "3",
+     "travel_desk"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "booking_channel_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "booking_guest": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "booking_guest_id",
+     "not_null_constraint": "booking_guest_booking_guest_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "booking_id",
+     "not_null_constraint": "booking_guest_booking_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "guest_id",
+     "not_null_constraint": "booking_guest_guest_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "booking_guest_booking_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "booking_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "booking",
+     "validated": true
+    },
+    {
+     "columns": [
+      "guest_id"
+     ],
+     "name": "booking_guest_guest_id_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "guest_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "guest",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "guest_id"
+     ],
+     "name": "idx_booking_guest_guest_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "booking_guest",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "booking_guest_id"
+   ],
+   "primary_key_name": "booking_guest_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "booking_id",
+      "guest_id"
+     ],
+     "name": "booking_guest_booking_id_guest_id_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "booking_status_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "booking_status_type_id",
+     "not_null_constraint": "booking_status_type_booking_status_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "booking_status_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "booking_status_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "booking_status_type_id"
+   ],
+   "primary_key_name": "booking_status_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "pending"
+    ],
+    [
+     "2",
+     "confirmed"
+    ],
+    [
+     "3",
+     "checked_in"
+    ],
+    [
+     "4",
+     "checked_out"
+    ],
+    [
+     "5",
+     "cancelled"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "booking_status_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "charge": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "charge_id",
+     "not_null_constraint": "charge_charge_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "booking_id",
+     "not_null_constraint": "charge_booking_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "kind",
+     "not_null_constraint": "charge_kind_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "description",
+     "not_null_constraint": "charge_description_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "quantity",
+     "not_null_constraint": "charge_quantity_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "smallint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "unit_price",
+     "not_null_constraint": "charge_unit_price_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": "quantity * unit_price",
+     "generated_stored": true,
+     "identity": false,
+     "name": "amount",
+     "not_null_constraint": "charge_amount_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "charge_booking_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "booking_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "booking",
+     "validated": true
+    },
+    {
+     "columns": [
+      "kind"
+     ],
+     "name": "charge_kind_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "charge_kind_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "charge_kind_type",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "idx_charge_booking_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "kind"
+     ],
+     "name": "idx_charge_kind",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "charge",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "charge_id"
+   ],
+   "primary_key_name": "charge_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "charge_kind_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "charge_kind_type_id",
+     "not_null_constraint": "charge_kind_type_charge_kind_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "charge_kind_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "charge_kind_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "charge_kind_type_id"
+   ],
+   "primary_key_name": "charge_kind_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "nightly_rate"
+    ],
+    [
+     "2",
+     "peanut_bar"
+    ],
+    [
+     "3",
+     "mud_spa"
+    ],
+    [
+     "4",
+     "city_tax"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "charge_kind_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "cleaning_task": {
+   "checks": [
+    {
+     "expr_sql": "task_kind_id = 1",
+     "name": "chk_cleaning_task_task_kind_id",
+     "validated": true
+    }
+   ],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "task_id",
+     "not_null_constraint": "cleaning_task_task_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": "1",
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "task_kind_id",
+     "not_null_constraint": "cleaning_task_task_kind_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "extra_towels",
+     "not_null_constraint": "cleaning_task_extra_towels_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "smallint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "peanut_refill_kg",
+     "not_null_constraint": "cleaning_task_peanut_refill_kg_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "smallint",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "task_id",
+      "task_kind_id"
+     ],
+     "name": "cleaning_task_task_id_task_kind_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "task_id",
+      "task_kind_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "task",
+     "validated": true
+    }
+   ],
+   "indexes": [],
+   "name": "cleaning_task",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "task_id"
+   ],
+   "primary_key_name": "cleaning_task_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "door_event": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "door_event_id",
+     "not_null_constraint": "door_event_door_event_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "scanned_at",
+     "not_null_constraint": "door_event_scanned_at_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "timestamp with time zone",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "dormitory_id",
+     "not_null_constraint": "door_event_dormitory_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "room_number",
+     "not_null_constraint": "door_event_room_number_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "character varying(8)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "badge_code",
+     "not_null_constraint": "door_event_badge_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "species_code",
+     "not_null_constraint": "door_event_species_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "granted",
+     "not_null_constraint": "door_event_granted_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "boolean",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "weight_kg",
+     "not_null_constraint": "door_event_weight_kg_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "double precision",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "tariff_eur",
+     "not_null_constraint": "door_event_tariff_eur_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "tags",
+     "not_null_constraint": "door_event_tags_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text[]",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "door_event_dormitory_id_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "dormitory_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "dormitory",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "idx_door_event_dormitory_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "door_event",
+   "partition_by": {
+    "columns": [
+     "scanned_at"
+    ],
+    "strategy": "RANGE"
+   },
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "door_event_id",
+    "scanned_at"
+   ],
+   "primary_key_name": "door_event_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "dormitory": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "dormitory_id",
+     "not_null_constraint": "dormitory_dormitory_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "region_id",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "dormitory_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "character varying(8)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "name",
+     "not_null_constraint": "dormitory_name_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "city",
+     "not_null_constraint": "dormitory_city_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "country",
+     "not_null_constraint": "dormitory_country_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "character varying(2)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "timezone",
+     "not_null_constraint": "dormitory_timezone_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "check_in",
+     "not_null_constraint": "dormitory_check_in_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "time without time zone",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "check_out",
+     "not_null_constraint": "dormitory_check_out_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "time without time zone",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "city_tax",
+     "not_null_constraint": "dormitory_city_tax_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "opened_on",
+     "not_null_constraint": "dormitory_opened_on_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "date",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "region_id"
+     ],
+     "name": "dormitory_region_id_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "region_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "region",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "region_id"
+     ],
+     "name": "idx_dormitory_region_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": "region_id IS NOT NULL"
+    }
+   ],
+   "name": "dormitory",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "dormitory_id"
+   ],
+   "primary_key_name": "dormitory_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "dormitory_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "guest": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "guest_id",
+     "not_null_constraint": "guest_guest_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": "uuidv7()",
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "public_id",
+     "not_null_constraint": "guest_public_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "uuid",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "email",
+     "not_null_constraint": "guest_email_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "first_name",
+     "not_null_constraint": "guest_first_name_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "last_name",
+     "not_null_constraint": "guest_last_name_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": "first_name || ' ' || last_name",
+     "generated_stored": false,
+     "identity": false,
+     "name": "full_name",
+     "not_null_constraint": "guest_full_name_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "species",
+     "not_null_constraint": "guest_species_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "phone",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "country",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "character varying(2)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "birth_date",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "date",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "loyalty_tier",
+     "not_null_constraint": "guest_loyalty_tier_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "peanut_points",
+     "not_null_constraint": "guest_peanut_points_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "preferences",
+     "not_null_constraint": "guest_preferences_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "jsonb",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "marketing_opt_in",
+     "not_null_constraint": "guest_marketing_opt_in_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "boolean",
+     "primary_key": false
+    },
+    {
+     "default_sql": "now()",
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "created_at",
+     "not_null_constraint": "guest_created_at_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "timestamp with time zone",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "loyalty_tier"
+     ],
+     "name": "guest_loyalty_tier_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "loyalty_tier_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "loyalty_tier_type",
+     "validated": true
+    },
+    {
+     "columns": [
+      "species"
+     ],
+     "name": "guest_species_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "species_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "species_type",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "last_name",
+      "guest_id"
+     ],
+     "name": "idx_guest_directory",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "loyalty_tier"
+     ],
+     "name": "idx_guest_loyalty_tier",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "species"
+     ],
+     "name": "idx_guest_species",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "guest",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "guest_id"
+   ],
+   "primary_key_name": "guest_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "email"
+     ],
+     "name": "guest_email_key"
+    },
+    {
+     "columns": [
+      "public_id"
+     ],
+     "name": "guest_public_id_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "loyalty_tier_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "loyalty_tier_type_id",
+     "not_null_constraint": "loyalty_tier_type_loyalty_tier_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "loyalty_tier_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "loyalty_tier_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "loyalty_tier_type_id"
+   ],
+   "primary_key_name": "loyalty_tier_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "calf"
+    ],
+    [
+     "2",
+     "silver"
+    ],
+    [
+     "3",
+     "gold"
+    ],
+    [
+     "4",
+     "matriarch"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "loyalty_tier_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "maintenance_task": {
+   "checks": [
+    {
+     "expr_sql": "task_kind_id = 2",
+     "name": "chk_maintenance_task_task_kind_id",
+     "validated": true
+    }
+   ],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "task_id",
+     "not_null_constraint": "maintenance_task_task_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": "2",
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "task_kind_id",
+     "not_null_constraint": "maintenance_task_task_kind_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "requires_welder",
+     "not_null_constraint": "maintenance_task_requires_welder_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "boolean",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "parts_cost",
+     "not_null_constraint": "maintenance_task_parts_cost_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "task_id",
+      "task_kind_id"
+     ],
+     "name": "maintenance_task_task_id_task_kind_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "task_id",
+      "task_kind_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "task",
+     "validated": true
+    }
+   ],
+   "indexes": [],
+   "name": "maintenance_task",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "task_id"
+   ],
+   "primary_key_name": "maintenance_task_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "payment": {
+   "checks": [
+    {
+     "expr_sql": "payment_method_id <> 1 OR (card_last4 IS NOT NULL AND iban IS NULL AND voucher_code IS NULL)",
+     "name": "chk_payment_card",
+     "validated": true
+    },
+    {
+     "expr_sql": "payment_method_id IN (1, 2, 3)",
+     "name": "chk_payment_payment_method_id_variants",
+     "validated": true
+    },
+    {
+     "expr_sql": "payment_method_id <> 2 OR (iban IS NOT NULL AND card_last4 IS NULL AND voucher_code IS NULL)",
+     "name": "chk_payment_transfer",
+     "validated": true
+    },
+    {
+     "expr_sql": "payment_method_id <> 3 OR (voucher_code IS NOT NULL AND card_last4 IS NULL AND iban IS NULL)",
+     "name": "chk_payment_voucher",
+     "validated": true
+    }
+   ],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "payment_id",
+     "not_null_constraint": "payment_payment_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "payment_method_id",
+     "not_null_constraint": "payment_payment_method_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "booking_id",
+     "not_null_constraint": "payment_booking_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "amount",
+     "not_null_constraint": "payment_amount_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    },
+    {
+     "default_sql": "now()",
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "paid_at",
+     "not_null_constraint": "payment_paid_at_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "timestamp with time zone",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "card_last4",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "iban",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "voucher_code",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "payment_booking_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "booking_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "booking",
+     "validated": true
+    },
+    {
+     "columns": [
+      "payment_method_id"
+     ],
+     "name": "payment_payment_method_id_fkey",
+     "on_delete": "RESTRICT",
+     "ref_columns": [
+      "payment_method_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "payment_method_type",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "idx_payment_booking_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "payment_method_id"
+     ],
+     "name": "idx_payment_payment_method_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "payment",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "payment_id"
+   ],
+   "primary_key_name": "payment_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "payment_method_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "payment_method_type_id",
+     "not_null_constraint": "payment_method_type_payment_method_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "payment_method_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "payment_method_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "payment_method_type_id"
+   ],
+   "primary_key_name": "payment_method_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "card"
+    ],
+    [
+     "2",
+     "transfer"
+    ],
+    [
+     "3",
+     "voucher"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "payment_method_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "rate": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "rate_id",
+     "not_null_constraint": "rate_rate_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "dormitory_id",
+     "not_null_constraint": "rate_dormitory_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "category",
+     "not_null_constraint": "rate_category_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "valid_during",
+     "not_null_constraint": "rate_valid_during_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "daterange",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "nightly_price",
+     "not_null_constraint": "rate_nightly_price_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "numeric(10,2)",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "category"
+     ],
+     "name": "rate_category_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "room_category_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "room_category_type",
+     "validated": true
+    },
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "rate_dormitory_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "dormitory_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "dormitory",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "category"
+     ],
+     "name": "idx_rate_category",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "idx_rate_dormitory_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "rate",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "rate_id"
+   ],
+   "primary_key_name": "rate_pkey",
+   "schema": null,
+   "temporal_constraints": [
+    {
+     "columns": [
+      "dormitory_id",
+      "category"
+     ],
+     "is_primary_key": false,
+     "name": "rate_dormitory_id_category_valid_during_key",
+     "range_column": "valid_during"
+    }
+   ],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "region": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "region_id",
+     "not_null_constraint": "region_region_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "region_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "character varying(8)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "name",
+     "not_null_constraint": "region_name_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "parent_region_id",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "bigint",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "parent_region_id"
+     ],
+     "name": "region_parent_region_id_fkey",
+     "on_delete": "SET NULL",
+     "ref_columns": [
+      "region_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "region",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "parent_region_id"
+     ],
+     "name": "idx_region_parent_region_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": "parent_region_id IS NOT NULL"
+    }
+   ],
+   "name": "region",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "region_id"
+   ],
+   "primary_key_name": "region_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "region_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "room": {
+   "checks": [
+    {
+     "expr_sql": "max_guests BETWEEN 1 AND 8",
+     "name": "room_max_guests",
+     "validated": true
+    },
+    {
+     "expr_sql": "max_weight_kg >= 500",
+     "name": "room_min_load",
+     "validated": true
+    }
+   ],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "room_id",
+     "not_null_constraint": "room_room_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "dormitory_id",
+     "not_null_constraint": "room_dormitory_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "number",
+     "not_null_constraint": "room_number_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "character varying(8)",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "floor",
+     "not_null_constraint": "room_floor_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "smallint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "category",
+     "not_null_constraint": "room_category_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "max_weight_kg",
+     "not_null_constraint": "room_max_weight_kg_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "max_guests",
+     "not_null_constraint": "room_max_guests_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "smallint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "amenities",
+     "not_null_constraint": "room_amenities_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text[]",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "out_of_service",
+     "not_null_constraint": "room_out_of_service_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "boolean",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "category"
+     ],
+     "name": "room_category_fkey",
+     "on_delete": null,
+     "ref_columns": [
+      "room_category_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "room_category_type",
+     "validated": true
+    },
+    {
+     "columns": [
+      "dormitory_id"
+     ],
+     "name": "room_dormitory_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "dormitory_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "dormitory",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "dormitory_id",
+      "category"
+     ],
+     "name": "idx_room_available_by_category",
+     "unique": false,
+     "valid": true,
+     "where_sql": "out_of_service IS FALSE"
+    },
+    {
+     "columns": [
+      "category"
+     ],
+     "name": "idx_room_category",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "room",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "room_id"
+   ],
+   "primary_key_name": "room_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "dormitory_id",
+      "number"
+     ],
+     "name": "room_dormitory_id_number_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "room_assignment": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "room_id",
+     "not_null_constraint": "room_assignment_room_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "stay",
+     "not_null_constraint": "room_assignment_stay_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "daterange",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "booking_id",
+     "not_null_constraint": "room_assignment_booking_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "room_assignment_booking_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "booking_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "booking",
+     "validated": true
+    },
+    {
+     "columns": [
+      "room_id"
+     ],
+     "name": "room_assignment_room_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "room_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "room",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "booking_id"
+     ],
+     "name": "idx_room_assignment_booking_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "room_id"
+     ],
+     "name": "idx_room_assignment_room_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "room_assignment",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [],
+   "primary_key_name": null,
+   "schema": null,
+   "temporal_constraints": [
+    {
+     "columns": [
+      "room_id"
+     ],
+     "is_primary_key": true,
+     "name": "room_assignment_room_id_stay_pkey",
+     "range_column": "stay"
+    }
+   ],
+   "type_seeds": [],
+   "unique_constraints": [],
+   "unmanaged_indexes": []
+  },
+  "room_category_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "room_category_type_id",
+     "not_null_constraint": "room_category_type_room_category_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "room_category_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "room_category_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "room_category_type_id"
+   ],
+   "primary_key_name": "room_category_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "bunk"
+    ],
+    [
+     "2",
+     "pod"
+    ],
+    [
+     "3",
+     "private"
+    ],
+    [
+     "4",
+     "penthouse"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "room_category_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "species_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "species_type_id",
+     "not_null_constraint": "species_type_species_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "species_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "species_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "species_type_id"
+   ],
+   "primary_key_name": "species_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "savanna"
+    ],
+    [
+     "2",
+     "forest"
+    ],
+    [
+     "3",
+     "pygmy"
+    ],
+    [
+     "4",
+     "mammoth"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "species_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "task": {
+   "checks": [
+    {
+     "expr_sql": "task_kind_id IN (1, 2)",
+     "name": "chk_task_task_kind_id_variants",
+     "validated": true
+    }
+   ],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": true,
+     "name": "task_id",
+     "not_null_constraint": "task_task_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "task_kind_id",
+     "not_null_constraint": "task_task_kind_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "room_id",
+     "not_null_constraint": "task_room_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "bigint",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "summary",
+     "not_null_constraint": "task_summary_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "claimed_by",
+     "not_null_constraint": null,
+     "not_null_validated": true,
+     "nullable": true,
+     "pg_type": "text",
+     "primary_key": false
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "done",
+     "not_null_constraint": "task_done_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "boolean",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [
+    {
+     "columns": [
+      "room_id"
+     ],
+     "name": "task_room_id_fkey",
+     "on_delete": "CASCADE",
+     "ref_columns": [
+      "room_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "room",
+     "validated": true
+    },
+    {
+     "columns": [
+      "task_kind_id"
+     ],
+     "name": "task_task_kind_id_fkey",
+     "on_delete": "RESTRICT",
+     "ref_columns": [
+      "task_kind_type_id"
+     ],
+     "ref_schema": "public",
+     "ref_table": "task_kind_type",
+     "validated": true
+    }
+   ],
+   "indexes": [
+    {
+     "columns": [
+      "room_id"
+     ],
+     "name": "idx_task_room_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    },
+    {
+     "columns": [
+      "task_kind_id"
+     ],
+     "name": "idx_task_task_kind_id",
+     "unique": false,
+     "valid": true,
+     "where_sql": null
+    }
+   ],
+   "name": "task",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "task_id"
+   ],
+   "primary_key_name": "task_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [],
+   "unique_constraints": [
+    {
+     "columns": [
+      "task_id",
+      "task_kind_id"
+     ],
+     "name": "task_task_id_task_kind_id_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  },
+  "task_kind_type": {
+   "checks": [],
+   "columns": [
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "task_kind_type_id",
+     "not_null_constraint": "task_kind_type_task_kind_type_id_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "integer",
+     "primary_key": true
+    },
+    {
+     "default_sql": null,
+     "generated_expr": null,
+     "generated_stored": false,
+     "identity": false,
+     "name": "code",
+     "not_null_constraint": "task_kind_type_code_not_null",
+     "not_null_validated": true,
+     "nullable": false,
+     "pg_type": "text",
+     "primary_key": false
+    }
+   ],
+   "foreign_keys": [],
+   "indexes": [],
+   "name": "task_kind_type",
+   "partition_by": null,
+   "preserved_constraints": [],
+   "primary_key_columns": [
+    "task_kind_type_id"
+   ],
+   "primary_key_name": "task_kind_type_pkey",
+   "schema": null,
+   "temporal_constraints": [],
+   "type_seeds": [
+    [
+     "1",
+     "cleaning"
+    ],
+    [
+     "2",
+     "maintenance"
+    ]
+   ],
+   "unique_constraints": [
+    {
+     "columns": [
+      "code"
+     ],
+     "name": "task_kind_type_code_key"
+    }
+   ],
+   "unmanaged_indexes": []
+  }
+ }
+}
