@@ -5,8 +5,6 @@ import pytest
 
 import pgdorm as pg
 from pgdorm import Col, Table
-from pgdorm.model._arith import resolve_arith_pg_types
-from pgdorm.model._meta import is_column_annotation
 from pgdorm.query import compile_statement as compile_stmt
 
 pytestmark = pytest.mark.unit
@@ -17,6 +15,7 @@ class _TupleRow(Table, strict_pk=False):
     _user: Col[str]
     _object: Annotated[Col[str], "meta"]
     _private_helper: int = 42
+    __dunder__: Col[str] = pg.col(default="x")
 
 
 class _Booking(Table, strict_pk=False):
@@ -28,7 +27,6 @@ class _Booking(Table, strict_pk=False):
 
 
 def test_leading_underscore_columns_bug_42() -> None:
-    assert not is_column_annotation("__dunder__", Col[str])
     assert "_user" in _TupleRow.__pg_columns__
     assert "_object" in _TupleRow.__pg_columns__
     assert "_private_helper" not in _TupleRow.__pg_columns__
@@ -65,9 +63,9 @@ def test_temporal_arithmetic_promotion_bug_6() -> None:
     assert elapsed._pg_type == "interval"
     assert (_Booking.end_date - date(2026, 1, 1))._pg_type == "int4"
     assert (_Booking.run_after - datetime(2026, 1, 1, tzinfo=UTC))._pg_type == "interval"
-    assert resolve_arith_pg_types(None, "+", 1) == (None, None)
-    assert resolve_arith_pg_types("date", "*", 2) == ("date", None)
-    assert resolve_arith_pg_types("timestamptz", "*", 2) == ("timestamptz", None)
+    assert (pg.func("coalesce", _Booking.start_date, _Booking.end_date) + 1)._pg_type is None
+    assert (_Booking.start_date + pg.lit("x"))._pg_type == "date"  # type: ignore[arg-type]  # ty: ignore[unsupported-operator]
+    assert (_Booking.run_after + pg.lit(2))._pg_type == "timestamptz"  # type: ignore[arg-type]  # ty: ignore[unsupported-operator]
     later = _Booking.run_after + timedelta(hours=1)
     assert later._pg_type == "timestamptz"
     earlier = _Booking.run_after - timedelta(minutes=5)

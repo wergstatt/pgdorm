@@ -39,6 +39,14 @@ REGION_KINDS = frozenset(
         "onboarding-matrix",
         "assimilation-mosaic",
         "assimilation-case",
+        "proving-case",
+        "proving-models",
+        "proving-adoption",
+        "proving-findings",
+        "case-ladder",
+        "case-replay",
+        "case-links",
+        "case-issues",
     }
 )
 MARKER_KINDS = frozenset({"comic"})

@@ -155,6 +155,11 @@ nav:
       - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
       - "9 · Nested JSON API": benchmarks/nested-json-api.md
       - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
+  - "Proving Grounds":
+      - proving/index.md
+      - "Case Studies":
+          - "LangGraph Checkpointer": proving/langgraph.md
+          - "FastAPI-Users": proving/fastapi-users.md
   - "Assimilation":
       - assimilation/index.md
       - "By Source Framework":

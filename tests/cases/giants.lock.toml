@@ -1,0 +1,23 @@
+# ADR-0001 Upstream Giants Lockfile.
+# Materialized into gitignored `.research/giants/<name>/` via `uv run --no-sync python tools/giants.py sync`.
+
+[giants.fastapi_users]
+repo = "https://github.com/fastapi-users/fastapi-users.git"
+ref = "HEAD"
+commit = "e9c57ff7ff2fd385bb0f6f795b524e9736b64290"
+licence = "MIT"
+sparse_paths = [
+    "tests/test_db_base.py",
+    "tests/test_manager.py",
+]
+pytest_targets = ["tests/cases/fastapi_users/test_their_code.py"]
+
+[giants.langgraph]
+repo = "https://github.com/langchain-ai/langgraph.git"
+ref = "HEAD"
+commit = "8bad677b0ae59209a21790b3f4c995357893d2b1"
+licence = "MIT"
+sparse_paths = [
+    "libs/checkpoint-postgres/tests",
+]
+pytest_targets = ["tests/cases/langgraph/test_their_code.py"]

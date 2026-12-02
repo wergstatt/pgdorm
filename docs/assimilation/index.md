@@ -250,7 +250,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 ### [Unsupported Features & Support Matrix](deal-breakers.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--danger">2 BLOCKER findings</span><span class="dorm-pill dorm-pill--danger">CLI exit code 3</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--danger">1 BLOCKER findings</span><span class="dorm-pill dorm-pill--danger">CLI exit code 3</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">INHERITS table inheritance, foreign tables (FDW), non-temporal EXCLUDE constraints, multi-dimensional arrays, and composite types — plus the full rule matrix.</p>
 
@@ -339,5 +339,5 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 | Previous | Next |
 | :--- | ---: |
-| [← 10 · Reverse ETL DuckDB](../benchmarks/reverse-etl-duckdb.md) | [Pure SQL →](frameworks/pure-sql.md) |
+| [← FastAPI-Users](../proving/fastapi-users.md) | [Pure SQL →](frameworks/pure-sql.md) |
 <!-- /dorm:nav -->

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+
 import upstream_common
 import upstream_git
 from upstream_common import git_blob_sha
@@ -26,7 +27,8 @@ def test_git_source_drift_detects_changed_and_new_upstream_files(
     case_dir.mkdir(parents=True)
     sha = "a" * 40
     (case_dir / "source.toml").write_text(
-        f'[[file]]\nlocal = "schema.sql"\nupstream_path = "sql/schema.sql"\nupstream_sha = "{sha}"\n',
+        '[[file]]\nlocal = "schema.sql"\nupstream_path = "sql/schema.sql"\n'
+        f'upstream_sha = "{sha}"\n',
         encoding="utf-8",
     )
     src = GitFiles(
