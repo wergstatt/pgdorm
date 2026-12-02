@@ -92,12 +92,12 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._plan` | 17 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
 | `runtime` | 10 | `query`, `model`, `_pgdorm` | 7 | 0.30 |
-| `query` | 18 | `model`, `_pgdorm` | 6 | 0.25 |
-| `model` | 19 | `_pgdorm` | 9 | 0.10 |
+| `query` | 20 | `model`, `_pgdorm` | 6 | 0.25 |
+| `model` | 20 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.model` (44), `pgdorm._pgdorm` (38), `pgdorm.migrate._catalog` (37), `pgdorm.migrate._plan` (14), `pgdorm.query` (14).
+**Most imported from other packages:** `pgdorm.model` (46), `pgdorm._pgdorm` (39), `pgdorm.migrate._catalog` (37), `pgdorm.migrate._plan` (14), `pgdorm.query` (14).
 
-**Widest importers:** `pgdorm.model` (13), `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query._compile` (12), `pgdorm.query` (10), `pgdorm.runtime._pool` (10).
+**Widest importers:** `pgdorm.model` (14), `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query` (12), `pgdorm.query._compile` (12), `pgdorm.query._compile_dml` (10).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -181,7 +181,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/assimilation_compare.py::_parse_py_source` | 22 |
 | `tools/release.py::_cmd_pre_push` | 22 |
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
-| `pgdorm/query/_compile_select.py::compile_select` | 21 |
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
 | `pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg` | 19 |
@@ -193,6 +192,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
+| `pgdorm/query/_compile_select.py::compile_select` | 16 |
 | `tools/docsgen/lint.py::check_registry` | 16 |
 
 </details>
@@ -203,19 +203,19 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | File | Cap |
 | :--- | ---: |
 | `tools/docsgen/bench.py` | 993 |
-| `tools/docsgen/story.py` | 721 |
 | `crates/pgdorm-wire/src/config.rs` | 710 |
 | `bench/worker.py` | 677 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
+| `tools/docsgen/story.py` | 646 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
 | `tools/release.py` | 606 |
-| `crates/pgdorm-compiler/src/emit/mod.rs` | 604 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 591 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
+| `crates/pgdorm-compiler/src/emit/mod.rs` | 573 |
 | `python/pgdorm/model/_expr.py` | 566 |
-| `crates/pgdorm-compiler/src/compose.rs` | 559 |
+| `crates/pgdorm-compiler/src/compose.rs` | 546 |
 | `python/pgdorm/model/_table.py` | 541 |
 | `python/pgdorm/migrate/_plan/_diff.py` | 516 |
 | `tools/docsgen/assimilation.py` | 510 |
@@ -249,11 +249,11 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 371 |
 | `tools/docsgen/render.py` | 370 |
 | `crates/pgdorm-py/src/convert.rs` | 367 |
-| `crates/pgdorm-py/src/query/mod.rs` | 364 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `python/pgdorm/migrate/_exec/_ledger.py` | 359 |
 | `python/pgdorm/runtime/_doctor.py` | 358 |
 | `python/pgdorm/migrate/__init__.py` | 355 |
+| `crates/pgdorm-py/src/query/mod.rs` | 354 |
 
 </details>
 <!-- /dorm:arch -->

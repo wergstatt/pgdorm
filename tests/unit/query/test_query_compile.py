@@ -266,10 +266,10 @@ _WRONG_PATCH: Any = pg.Patch(Child, other_id=1)
             id="tuple-arity",
         ),
         pytest.param(
-            lambda: pg.with_(pg.cte("c", pg.select(Parent)), query=_BAD_DELETE),
-            TypeError,
-            "SELECT or SetOp",
-            id="with-dml-query",
+            lambda: pg.cte("c", _BAD_DELETE),
+            pg.QueryBuildError,
+            "returning",
+            id="write-cte-missing-returning",
         ),
         pytest.param(
             lambda: pg.select(Parent).for_update(nowait=True, skip_locked=True),

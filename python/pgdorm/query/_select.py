@@ -22,12 +22,13 @@ from pgdorm.query._joins import (
     FromSource,
     JoinKind,
     JoinSpec,
+    LateralJoinKind,
     OnJoin,
     ScalarSource,
     UsingJoin,
-    resolve_join,
 )
 from pgdorm.query._joins import TableSource as TableSource
+from pgdorm.query._lateral import LateralSubquery, build_lateral_join, build_table_join
 from pgdorm.query._select_cols import (
     AllTableCols as AllTableCols,
 )
@@ -174,29 +175,28 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         *,
         kind: JoinKind = "inner",
         via: ColBase | tuple[ColBase, ...] | None = None,
+        on: Expr[bool] | None = None,
         require_using: bool = False,
     ) -> Select[RetT]:
-        if getattr(target, "__pg_is_cte__", False):
-            raise TypeError(
-                "Select.join(...) only joins schema Tables along declared foreign keys; "
-                "use .join_cte(cte, left_col, right_col) for CTE targets."
-            )
-        if not isinstance(self._source, TableSource):
-            raise TypeError("Cannot join a Table onto a table-less or CTE-rooted Select")
-        root_tbl = (
-            self._source.table
-            if self._source.alias is None
-            else self._source.table.alias(self._source.alias)
+        spec = build_table_join(
+            self._source,
+            self._joins,
+            target,
+            kind=kind,
+            via=via,
+            on=on,
+            require_using=require_using,
         )
-        existing = (
-            root_tbl,
-            *(
-                j.target.table if j.target.alias is None else j.target.table.alias(j.target.alias)
-                for j in self._joins
-                if isinstance(j.target, TableSource)
-            ),
-        )
-        spec = resolve_join(existing, target, kind=kind, via=via, require_using=require_using)
+        return replace(self, _joins=(*self._joins, spec))
+
+    def join_lateral(
+        self,
+        target: LateralSubquery,
+        *,
+        kind: LateralJoinKind = "left",
+        on: Expr[bool] | None = None,
+    ) -> Select[RetT]:
+        spec = build_lateral_join(target, kind=kind, on=on)
         return replace(self, _joins=(*self._joins, spec))
 
     @overload

@@ -1,6 +1,7 @@
 # mypy: disable-error-code="overload-overlap,override"
 # Stdlib `datetime` subclasses `date` (overlap) and SQL `__eq__`/`__ne__` return `Expr[bool]`.
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Self, cast, disjoint_base, overload
@@ -23,6 +24,7 @@ from pgdorm.model._expr_ops import (
     _IntOpt,
     _NumAny,
     _OptOp,
+    _Orderable,
     _Td,
     _to_rust_arg,
     _ToRustValue,
@@ -352,35 +354,42 @@ class _ExprOpsMixin[T]:
             RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), True)
         )
 
-    def is_true(self) -> Expr[bool]:
-        return Expr(RustExpr.is_bool(self._lhs_rust(), True, False))
+    def _jbin[R](self, op: str, val: object, ty: str, out: str | None = None) -> Expr[R]:
+        # typing-boundary: JSON/text[] operator rhs is a PgValue scalar or list[str]
+        rhs = RustExpr.param(val, ty)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=out)
 
-    def is_false(self) -> Expr[bool]:
-        return Expr(RustExpr.is_bool(self._lhs_rust(), False, False))
-
-    def is_not_true(self) -> Expr[bool]:
-        return Expr(RustExpr.is_bool(self._lhs_rust(), True, True))
-
+    # fmt: off
+    def is_true(self) -> Expr[bool]: return Expr(RustExpr.is_bool(self._lhs_rust(), True, False))
+    def is_false(self) -> Expr[bool]: return Expr(RustExpr.is_bool(self._lhs_rust(), False, False))
+    def is_not_true(self) -> Expr[bool]: return Expr(RustExpr.is_bool(self._lhs_rust(), True, True))
     def is_not_false(self) -> Expr[bool]:
         return Expr(RustExpr.is_bool(self._lhs_rust(), False, True))
-
-    def json_get(self, key: str | int) -> Expr[JsonValue]:
-        rhs = RustExpr.param(key, "int4" if isinstance(key, int) else "text")
-        return Expr(RustExpr.binary(self._lhs_rust(), "->", rhs), pg_type="jsonb")
-
-    def json_text(self, key: str | int) -> Expr[str | None]:
-        rhs = RustExpr.param(key, "int4" if isinstance(key, int) else "text")
-        return Expr(RustExpr.binary(self._lhs_rust(), "->>", rhs), pg_type="text")
-
-    def json_path(self, path: Sequence[str]) -> Expr[JsonValue]:
-        rhs = RustExpr.param(list(path), "text[]")
-        return Expr(RustExpr.binary(self._lhs_rust(), "#>", rhs), pg_type="jsonb")
-
-    def json_has_key(self, key: str) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._lhs_rust(), "?", RustExpr.param(key, "text")))
-
-    def json_path_exists(self, jsonpath: str) -> Expr[bool]:
-        return Expr(RustExpr.binary(self._lhs_rust(), "@?", RustExpr.param(jsonpath, "text")))
+    def json_get(self, k: str | int) -> Expr[JsonValue]:
+        return self._jbin("->", k, "int4" if isinstance(k, int) else "text", "jsonb")
+    def json_text(self, k: str | int) -> Expr[str | None]:
+        return self._jbin("->>", k, "int4" if isinstance(k, int) else "text", "text")
+    def json_path(self, p: Sequence[str]) -> Expr[JsonValue]:
+        return self._jbin("#>", list(p), "text[]", "jsonb")
+    def json_has_key(self, key: str) -> Expr[bool]: return self._jbin("?", key, "text")
+    def json_path_exists(self, jp: str) -> Expr[bool]: return self._jbin("@?", jp, "text")
+    def not_ilike(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("NOT ILIKE", p)
+    def regex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("~", p)
+    def iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("~*", p)
+    def not_regex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~", p)
+    def not_iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~*", p)
+    def contained_by(self, other: object) -> Expr[bool]: return self._cmp("<@", other)
+    def json_path_text(self, *p: str) -> Expr[str | None]:
+        return self._jbin("#>>", list(p), "text[]", "text")
+    def json_has_any_key(self, ks: Sequence[str]) -> Expr[bool]:
+        return self._jbin("?|", list(ks), "text[]")
+    def json_has_all_keys(self, ks: Sequence[str]) -> Expr[bool]:
+        return self._jbin("?&", list(ks), "text[]")
+    def json_delete(self, k: str | int) -> Expr[JsonValue]:
+        return self._jbin("json_minus", k, "int4" if isinstance(k, int) else "text", "jsonb")
+    def json_delete_path(self, p: Sequence[str]) -> Expr[JsonValue]:
+        return self._jbin("#-", list(p), "text[]", "jsonb")
+    # fmt: on
 
     def ts_match(self, query: str | ValueExpr[str] | ValueExpr[str | None]) -> Expr[bool]:
         rhs = (
@@ -471,12 +480,11 @@ class ExprBase:
             expr=self._rust,
         )
 
+    # fmt: off
     def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return self._order_spec(descending=False, nulls_first=nulls_first, nulls_last=nulls_last)
-
     def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return self._order_spec(descending=True, nulls_first=nulls_first, nulls_last=nulls_last)
-
     @overload
     def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
     @overload
@@ -486,6 +494,7 @@ class ExprBase:
     ) -> Expr[R] | Expr[PgValue]:
         _ = returns
         return Expr(RustExpr.cast(self._rust, pg_type), pg_type=pg_type)
+    # fmt: on
 
 
 class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
@@ -495,29 +504,24 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         # typing-boundary: unbounded Expr[T] operand allows TypeDecorator PyT alongside PgValue
         return self._coerce_rhs(cast(ExprArg, other))
 
+    # fmt: off
     def alias(self, name: str) -> Self:
-        return type(self)(
-            self._rust,
-            pg_type=self._pg_type,
-            alias=name,
-            col_ref=self._col_ref,
-            tuple_types=self._tuple_types,
-            func=self._func,
-        )
-
+        return type(self)(self._rust, pg_type=self._pg_type, alias=name,
+            col_ref=self._col_ref, tuple_types=self._tuple_types, func=self._func)
     def filter(self, predicate: Expr[bool]) -> Self:
         if self._func is None:
             raise TypeError("`.filter(...)` can only be applied to aggregate expressions")
-        spec = _FuncCallSpec(
-            name=self._func.name,
-            args=self._func.args,
-            distinct=self._func.distinct,
-            filter_expr=predicate._rust,
-            partition_by=self._func.partition_by,
-            order_by=self._func.order_by,
-            frame=self._func.frame,
-        )
+        spec = replace(self._func, filter_expr=predicate._rust)
         return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
+    def within_group(self, *order_by: OrderSpec | _Orderable) -> Self:
+        if self._func is None:
+            raise TypeError("`.within_group(...)` can only be applied to aggregate expressions")
+        if not order_by:
+            raise ValueError("`.within_group(...)` requires at least one OrderSpec")
+        specs = tuple(o if isinstance(o, OrderSpec) else o.asc() for o in order_by)
+        spec = replace(self._func, within_group=specs)
+        return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
+    # fmt: on
 
     def over(
         self,
@@ -533,11 +537,8 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
                 "`.over(frame=...)` requires a typed pg.WindowFrame "
                 "(raw SQL frame strings are forbidden)"
             )
-        spec = _FuncCallSpec(
-            name=self._func.name,
-            args=self._func.args,
-            distinct=self._func.distinct,
-            filter_expr=self._func.filter_expr,
+        spec = replace(
+            self._func,
             partition_by=tuple(_to_rust_arg(p) for p in partition_by),
             order_by=tuple(order_by),
             frame=frame,
@@ -556,11 +557,10 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
         elem_ty = self._pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
         return Expr(RustExpr.eq_any(self._cmp_lhs(), vals, elem_ty))
 
+    # fmt: off
     def __and__(self: Expr[bool], other: Expr[bool]) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust, "AND", other._rust))
-
     def __or__(self: Expr[bool], other: Expr[bool]) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust, "OR", other._rust))
-
-    def __invert__(self: Expr[bool]) -> Expr[bool]:
-        return Expr(RustExpr.not_(self._rust))
+    def __invert__(self: Expr[bool]) -> Expr[bool]: return Expr(RustExpr.not_(self._rust))
+    # fmt: on

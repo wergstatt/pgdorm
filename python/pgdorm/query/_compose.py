@@ -1,14 +1,18 @@
+# mypy: disable-error-code="overload-overlap"
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal, cast, overload
 
 from pgdorm._pgdorm import RustExpr
-from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, Table
+from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, QueryBuildError, Table
 from pgdorm.query._select import (
+    Executable,
     ReadQuery,
     ResultRow,
+    Returning,
     Select,
     _OrderLimitMixin,
+    _ReturningMixin,
     _TaggableMixin,
     _WhereOrderLimitMixin,
     row_model_fields,
@@ -48,37 +52,82 @@ class Cte(_CteColMixin):
     columns: tuple[str, ...] = ()
     recursive: bool = False
     materialized: bool | None = None
-    base: Select[object]
+    base: Select[object] | SetOpBase
     recursive_step: tuple[bool, Select[object]] | None = None
     search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WriteCte(_CteColMixin):
+    """Writable Common Table Expression wrapping an INSERT/UPDATE/DELETE with RETURNING."""
+
+    name: str
+    columns: tuple[str, ...] = ()
+    materialized: bool | None = None
+    base: Executable[object]
+
+
+_WRITABLE_CTE_KINDS = frozenset({"Insert", "InsertFromSelect", "Update", "Delete"})
 
 
 def _ensure_select_only[RetT](query: Select[RetT], fn_name: str) -> Select[RetT]:
     if isinstance(query, Select):
         return query
     raise TypeError(  # pragma: no cover - runtime guard for untyped callers
-        f"{fn_name} only supports SELECT queries (got {type(query).__name__}); "
-        "use tx.pipeline() + pg_temp staging tables for multi-statement writes so every "
-        "DML keeps its own pg_stat_statements shape and avoids writable-CTE snapshot surprises."
+        f"{fn_name} only supports SELECT queries (got {type(query).__name__})"
     )
+
+
+@overload
+def cte(
+    name: str,
+    query: ReadQuery[object],
+    *,
+    materialized: bool | None = None,
+    columns: Sequence[str] = (),
+) -> Cte: ...
+
+
+@overload
+def cte(
+    name: str,
+    query: Executable[object],
+    *,
+    materialized: bool | None = None,
+    columns: Sequence[str] = (),
+) -> WriteCte: ...
 
 
 def cte(
     name: str,
-    query: Select[object],
+    query: Executable[object],
     *,
     materialized: bool | None = None,
     columns: Sequence[str] = (),
-) -> Cte:
-    """Declare a SELECT-only Common Table Expression (`WITH ... AS (...)`)."""
-    checked = _ensure_select_only(query, "pg.cte()")
-    return Cte(
+) -> Cte | WriteCte:
+    """Declare a Common Table Expression (`WITH ... AS (...)`) for SELECT, SetOp, or DML."""
+    if isinstance(query, (Select, SetOpBase)):
+        return Cte(
+            name=name,
+            columns=tuple(columns),
+            recursive=False,
+            materialized=materialized,
+            base=query,
+        )
+    inner = query._stmt if isinstance(query, Returning) else query
+    if not isinstance(inner, _ReturningMixin) or type(inner).__name__ not in _WRITABLE_CTE_KINDS:
+        raise QueryBuildError(f"pg.cte() does not support {type(query).__name__} queries")
+    if not inner._returning:
+        raise QueryBuildError(
+            f"Writable CTE {name!r} ({type(inner).__name__}) must include a non-empty "
+            ".returning(...) clause"
+        )
+    return WriteCte(
         name=name,
         columns=tuple(columns),
-        recursive=False,
         materialized=materialized,
-        base=checked,
+        base=query,
     )
 
 
@@ -171,11 +220,39 @@ class WithQuery[RetT = ResultRow](_TaggableMixin, ReadQuery[RetT]):
         return cast(WithQuery[M], replace(self, _into=model))
 
 
-def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> WithQuery[RetT]:
-    """Attach one or more SELECT-only CTEs to a main SELECT or SetOp query."""
-    if not isinstance(query, (Select, SetOp)):
-        raise TypeError("pg.with_(..., query=...) only accepts SELECT or SetOp queries")
-    return WithQuery(_ctes=(first, *rest), _main=query)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class WriteWithQuery[RetT = ResultRow](_TaggableMixin, Executable[RetT]):
+    """`WITH ...` statement containing at least one writable CTE or DML main body."""
+
+    _ctes: tuple[Cte | WriteCte, ...]
+    _main: Executable[object]
+    _into: type[object] | None = None
+
+    def into[M](self, model: type[M]) -> WriteWithQuery[M]:
+        row_model_fields(model)
+        base: WriteWithQuery[M] = WriteWithQuery(_ctes=self._ctes, _main=self._main, _into=model)
+        return replace(base, _tag=self._tag, _timeout_ms=self._timeout_ms)
+
+
+@overload
+def with_[RetT](first: Cte, *rest: Cte, query: Select[RetT] | SetOp[RetT]) -> WithQuery[RetT]: ...
+
+
+@overload
+def with_[RetT](
+    first: Cte | WriteCte, *rest: Cte | WriteCte, query: Executable[RetT]
+) -> WriteWithQuery[RetT]: ...
+
+
+def with_[RetT](
+    first: Cte | WriteCte, *rest: Cte | WriteCte, query: Executable[RetT]
+) -> WithQuery[RetT] | WriteWithQuery[RetT]:
+    """Attach one or more CTEs to a SELECT, SetOp, or DML main query."""
+    ctes = (first, *rest)
+    if all(isinstance(c, Cte) for c in ctes) and isinstance(query, (Select, SetOp)):
+        read_ctes = tuple(c for c in ctes if isinstance(c, Cte))
+        return WithQuery(_ctes=read_ctes, _main=query)
+    return WriteWithQuery(_ctes=ctes, _main=query)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

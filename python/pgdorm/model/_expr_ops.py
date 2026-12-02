@@ -49,6 +49,10 @@ class _ToRustValue(Protocol):
     def _to_rust_value(self) -> RustExpr: ...
 
 
+class _Orderable(Protocol):
+    def asc(self) -> OrderSpec: ...
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ParamRefBase:
     name: str
@@ -109,8 +113,26 @@ class _FuncCallSpec:
     partition_by: tuple[RustExpr, ...] | None = None
     order_by: tuple[OrderSpec, ...] | None = None
     frame: WindowFrame | None = None
+    agg_order_by: tuple[OrderSpec, ...] | None = None
+    within_group: tuple[OrderSpec, ...] | None = None
 
     def to_rust(self) -> RustExpr:
+        if self.within_group:
+            return RustExpr.func(
+                self.name,
+                list(self.args),
+                distinct=self.distinct,
+                filter=self.filter_expr,
+                within_group=list(self.within_group),
+            )
+        if self.agg_order_by:
+            return RustExpr.func(
+                self.name,
+                list(self.args),
+                distinct=self.distinct,
+                filter=self.filter_expr,
+                agg_order_by=list(self.agg_order_by),
+            )
         order_list = list(self.order_by) if self.order_by is not None else None
         part_list = list(self.partition_by) if self.partition_by is not None else None
         return RustExpr.func(

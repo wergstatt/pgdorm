@@ -47,6 +47,7 @@ from pgdorm.query._insert_select import (
 from pgdorm.query._insert_select import (
     OnConflictSpec as OnConflictSpec,
 )
+from pgdorm.query._joins import CteTarget
 from pgdorm.query._select import (
     Executable,
     UpdateValue,
@@ -151,7 +152,9 @@ class _FilteredDmlMixin[T: Table](_FilterableReturningMixin[T]):
             raise ValueError("allow_full_table requires a non-empty reason")
         return replace(self, _allow_full_table_reason=reason)
 
-    def where(self, predicate: Expr[bool]) -> Self:
+    def where(self, predicate: Expr[bool] | None) -> Self:
+        if predicate is None:
+            return self
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 
@@ -159,6 +162,12 @@ class _FilteredDmlMixin[T: Table](_FilterableReturningMixin[T]):
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
     _sets: tuple[tuple[str, UpdateValue], ...] = ()
+    _from_tables: tuple[type[Table] | CteTarget, ...] = ()
+
+    def from_(self, *sources: type[Table] | CteTarget) -> Update[T]:
+        if not sources:
+            raise QueryBuildError("Update.from_(...) requires at least one source table or CTE")
+        return replace(self, _from_tables=(*self._from_tables, *sources))
 
     def set(self, *assignments: Assign, **values: UpdateValue | UnsetType) -> Update[T]:
         if unknown := sorted(set(values) - set(self._table.__pg_columns__)):
@@ -189,7 +198,12 @@ class Update[T: Table](_FilteredDmlMixin[T], Executable[T]):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Delete[T: Table](_FilteredDmlMixin[T], Executable[T]):
-    pass
+    _using_tables: tuple[type[Table] | CteTarget, ...] = ()
+
+    def using(self, *sources: type[Table] | CteTarget) -> Delete[T]:
+        if not sources:
+            raise QueryBuildError("Delete.using(...) requires at least one source table or CTE")
+        return replace(self, _using_tables=(*self._using_tables, *sources))
 
 
 def insert[T: Table](table: type[T]) -> Insert[T]:

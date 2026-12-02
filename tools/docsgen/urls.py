@@ -71,9 +71,7 @@ def check_urls(docs_dir: Path = DOCS_DIR) -> list[str]:
     manifest_path = docs_dir / "urls.txt"
     expected = render_urls_manifest(docs_dir)
     if not manifest_path.is_file() or manifest_path.read_text(encoding="utf-8") != expected:
-        return [
-            "docs/urls.txt is out of date (run `uv run --no-sync python tools/docsgen sync`)"
-        ]
+        return ["docs/urls.txt is out of date (run `uv run --no-sync python tools/docsgen sync`)"]
     return []
 
 

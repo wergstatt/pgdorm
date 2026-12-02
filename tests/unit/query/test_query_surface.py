@@ -232,9 +232,11 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
     assert hydration_target(wq.into(AcctSummaryDC)) is AcctSummaryDC
     assert hydration_target(pg.with_(base_cte, query=s1)) is Account
 
-    bad_query: Any = pg.delete(Account).where(Account.account_id == 1)
-    with pytest.raises(TypeError, match="only accepts SELECT or SetOp"):
-        pg.with_(base_cte, query=bad_query)
+    dml_query = pg.delete(Account).where(Account.account_id == 1)
+    wwq = pg.with_(base_cte, query=dml_query)
+    assert isinstance(wwq, pg.WriteWithQuery)
+    assert not isinstance(wwq, pg.ReadQuery)
+    assert "DELETE FROM" in compile_statement(wwq).sql
 
     lat = (
         pg.lateral_jsonb(

@@ -162,6 +162,41 @@ def check_positive_type_reveals(
     assert_type(pg.row_to_json(Guest), pg.Expr[pg.JsonObject])
     assert_type(pg.json_object(id=Guest.guest_id, name=Guest.first_name), pg.Expr[pg.JsonObject])
 
+    # Multi-table DML, writable CTEs, lateral, combinators, funcs, and operators
+    w_cte = pg.cte("del_g", pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))
+    assert_type(w_cte, pg.WriteCte)
+    assert_type(pg.with_(w_cte, query=pg.select(Guest)), pg.WriteWithQuery[Guest])
+    assert_type(pg.with_(c_pair, query=pg.select(Guest)), pg.WithQuery[Guest])
+    assert_type(pg.update(Guest).set(first_name="x").from_(c_pair), pg.Update[Guest])
+    assert_type(pg.delete(Guest).using(c_pair), pg.Delete[Guest])
+
+    lat = pg.lateral(pg.select(Guest).columns(Guest.guest_id), alias="lg")
+    assert_type(lat, pg.LateralSubquery)
+    assert_type(lat.col("guest_id", int), pg.Expr[int])
+    assert_type(pg.select(Guest).join_lateral(lat), pg.Select[Guest])
+    assert_type(pg.select(Guest).pipe(lambda q: q.limit(5)), pg.Select[Guest])
+
+    opt_pred: pg.Expr[bool] | None = None
+    assert_type(pg.and_(Guest.guest_id == 1, opt_pred), pg.Expr[bool])
+    assert_type(pg.and_(opt_pred, opt_pred), pg.Expr[bool] | None)
+    assert_type(pg.or_(Guest.guest_id == 1, opt_pred), pg.Expr[bool])
+    assert_type(pg.or_(opt_pred), pg.Expr[bool] | None)
+    assert_type(pg.select(Guest).where(opt_pred), pg.Select[Guest])
+
+    assert_type(pg.coalesce(Guest.first_name, "anon"), pg.Expr[str])
+    assert_type(pg.nullif(Guest.first_name, ""), pg.Expr[str | None])
+    assert_type(pg.greatest(Guest.peanut_points, 0), pg.Expr[int])
+    assert_type(pg.least(Guest.peanut_points, 100), pg.Expr[int])
+    assert_type(pg.string_agg(Guest.first_name, ","), pg.Expr[str | None])
+    assert_type(pg.array_agg(Guest.guest_id), pg.Expr[list[int] | None])
+    assert_type(pg.bool_and(Guest.peanut_points > 0), pg.Expr[bool | None])
+    assert_type(pg.bool_or(Guest.peanut_points > 0), pg.Expr[bool | None])
+    assert_type(pg.percentile_cont(0.5, order_by=Guest.peanut_points), pg.Expr[float | None])
+    assert_type(Guest.first_name.not_ilike("%a%"), pg.Expr[bool])
+    assert_type(Guest.first_name.regex("^a"), pg.Expr[bool])
+    assert_type(pg.to_jsonb(Guest).json_path_text("email"), pg.Expr[str | None])
+    assert_type(pg.to_jsonb(Guest).json_has_all_keys(["email"]), pg.Expr[bool])
+
 
 def test_typing_reveal_matrix_compiles_cleanly() -> None:
     q = pg.select(Guest).into(GuestCard)

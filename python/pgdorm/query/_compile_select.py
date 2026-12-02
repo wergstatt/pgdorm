@@ -4,14 +4,18 @@ from typing import Literal, assert_never
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, RustPgType, qualify_table
 from pgdorm.model import ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
 from pgdorm.query._joins import (
+    CrossJoin,
     CteSource,
     JoinLintError,
     JoinSpec,
+    LateralSource,
+    OnExprJoin,
     OnJoin,
     ScalarSource,
     TableSource,
     UsingJoin,
 )
+from pgdorm.query._lateral import RichJoinSpec
 from pgdorm.query._select import (
     AllTableCols,
     QueryRow,
@@ -194,51 +198,54 @@ def relation_filter(
 
 def _compile_join_spec(
     j: JoinSpec, *, search_path: str | None, include_user_filters: bool = True
-) -> tuple[
-    str,
-    str | None,
-    str,
-    str | None,
-    list[str] | None,
-    list[tuple[str, str, str, str]] | None,
-    RustExpr | None,
-]:
+) -> RichJoinSpec:
+    spec: RichJoinSpec = {"kind": j.kind}
     match j.target:
         case TableSource(table=j_tbl, alias=j_alias):
-            j_schema = resolve_schema(j_tbl, search_path)
-            j_name = j_tbl.__pg_table__
+            spec["schema"] = resolve_schema(j_tbl, search_path)
+            spec["table"] = j_tbl.__pg_table__
+            spec["alias"] = j_alias
             rel_f = relation_filter(
                 j_tbl, qualifier=j_alias, include_user_filters=include_user_filters
             )
-            extra_filter = rel_f._rust if rel_f is not None else None
+            spec["extra_filter"] = rel_f._rust if rel_f is not None else None
         case CteSource(name=cte_name):
-            j_schema = None
-            j_name = cte_name
-            j_alias = None
-            extra_filter = None
+            spec["table"] = cte_name
+        case LateralSource(subquery=sub, alias=lat_alias):
+            if not isinstance(sub, Select):
+                raise TypeError(f"pg.lateral() expects a Select query, got {type(sub).__name__}")
+            spec["table"] = ""
+            spec["alias"] = lat_alias
+            spec["lateral_subquery"] = compile_select(sub, search_path=search_path)
         case _:
             assert_never(j.target)
     match j.predicate:
         case UsingJoin(cols=ucols):
-            using_cols: list[str] | None = list(ucols)
-            on_pairs: list[tuple[str, str, str, str]] | None = None
+            spec["using_cols"] = list(ucols)
         case OnJoin(pairs=opairs):
-            using_cols = None
-            on_pairs = list(opairs)
+            spec["on_pairs"] = list(opairs)
+        case OnExprJoin(expr=oexpr):
+            spec["on_expr"] = oexpr._rust
+        case CrossJoin():
+            pass
         case _:
             assert_never(j.predicate)
-    return (j.kind, j_schema, j_name, j_alias, using_cols, on_pairs, extra_filter)
+    return spec
 
 
 def _distinct_spec(distinct: tuple[RustExpr, ...] | None) -> list[RustExpr] | None:
     return list(distinct) if distinct is not None else None
 
 
-def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
+def _check_join_lint(stmt: Select[object]) -> None:
     if stmt._allow_seq_scan_reason is None:
         for j in stmt._joins:
             if j.lint_warning is not None:
                 raise JoinLintError(j.lint_warning)
+
+
+def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
+    _check_join_lint(stmt)
 
     use_user_filters = stmt._unfiltered_reason is None
     eff_filter = stmt._filter

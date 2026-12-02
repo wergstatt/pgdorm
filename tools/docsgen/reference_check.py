@@ -116,9 +116,7 @@ def check_backlinks(ref_dir: Path) -> list[str]:
             continue
         text = md.read_text(encoding="utf-8")
         if not _BACKLINK_RE.search(text):
-            errors.append(
-                f"reference/{md.name}: missing backlink to a Learn/Story/Guide page"
-            )
+            errors.append(f"reference/{md.name}: missing backlink to a Learn/Story/Guide page")
     return errors
 
 

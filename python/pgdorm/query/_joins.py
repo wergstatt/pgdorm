@@ -11,7 +11,8 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 
-type JoinKind = Literal["inner", "left"]
+type JoinKind = Literal["inner", "left", "right", "full", "cross"]
+type LateralJoinKind = Literal["inner", "left", "cross"]
 
 
 @runtime_checkable
@@ -43,12 +44,18 @@ class CteSource:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class LateralSource:
+    subquery: object
+    alias: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class ScalarSource:
     pass
 
 
 type FromSource = TableSource | CteSource | ScalarSource
-type JoinTarget = TableSource | CteSource
+type JoinTarget = TableSource | CteSource | LateralSource
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -61,7 +68,17 @@ class OnJoin:
     pairs: tuple[tuple[str, str, str, str], ...]
 
 
-type JoinPredicate = UsingJoin | OnJoin
+@dataclass(frozen=True, kw_only=True, slots=True)
+class OnExprJoin:
+    expr: Expr[bool]
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CrossJoin:
+    pass
+
+
+type JoinPredicate = UsingJoin | OnJoin | OnExprJoin | CrossJoin
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
