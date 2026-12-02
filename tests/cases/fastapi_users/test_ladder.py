@@ -29,7 +29,6 @@ def _setup(pg_db: TestDB, pg_info: PgContainerInfo, schema: str) -> None:
     apply_sql(pg_db, pg_info, schema, UPSTREAM_SQL)
 
 
-@pytest.mark.asyncio
 async def test_1_audit(
     pg_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:
@@ -42,7 +41,6 @@ async def test_1_audit(
         drop_schema(pg_db, pg_info, schema)
 
 
-@pytest.mark.asyncio
 async def test_2_bind(
     pg_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:
@@ -55,7 +53,6 @@ async def test_2_bind(
         drop_schema(pg_db, pg_info, schema)
 
 
-@pytest.mark.asyncio
 async def test_3_fresh_build(
     pg_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:
@@ -71,7 +68,6 @@ async def test_3_fresh_build(
         drop_schema(pg_db, pg_info, src)
 
 
-@pytest.mark.asyncio
 async def test_5_assimilate(
     pg_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:

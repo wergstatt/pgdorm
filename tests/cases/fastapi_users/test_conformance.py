@@ -27,7 +27,6 @@ class _RttRecorder:
         self.flushes.clear()
 
 
-@pytest.mark.asyncio
 async def test_fastapi_users_conformance_crud_oauth_and_1rtt(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:

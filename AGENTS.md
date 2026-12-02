@@ -71,6 +71,7 @@ Python user code (model/, query/, runtime/)
   - Enforced rule sets: `E, F, I, UP, B, SIM, RUF, PIE, C4, RSE, RET, PT, TID252, FURB, PGH, SLOT` (`PT` applies to pytest suites under `tests/` and `tools/test_*.py`; exempted in runtime code and `examples/`). Relative imports (`TID252`) are banned everywhere.
   - Never import `_`-prefixed helpers across modules in `tools/` or `bench/`; promote shared helpers to public names.
 - **Minimal comments**: Skip boilerplate docstrings; comment *why*, non-obvious invariants, or PostgreSQL protocol/planner quirks.
+- **Timeless domain essence (zero process/issue artifacts)**: Code, modules, tests, schemas, and comments must express the timeless PostgreSQL or domain concept, never conversation history, implementation waves (`wave2`, `w3`), backlog priorities (`p0`), ticket/MR numbers (`Issue #10`, `bug_33`), or generic `*_fixes` / `*_bugs` grab-bags (AST-enforced); historical "why" and issue links belong in commit messages and MR descriptions.
 - **Rust discipline (`Cargo.toml` + `clippy.toml`)**:
   - Workspace denies `unused_crate_dependencies`, `clippy::disallowed_types` (`std::sync::Mutex` -> use `parking_lot::Mutex`), `format_push_string`, `unwrap_used`, `too_many_arguments`, `cognitive_complexity`, and `too_many_lines` (>100 lines; test targets exempt at crate roots).
   - Centralize SQL identifier quoting/clamping in `pgdorm_ir::{quote_ident, push_quoted_ident, clamp_pg_ident}` (`SqlWriter` + `itoa` for SQL emission), and return typed `thiserror::Error` enums (`IrError`, `WireError`) at crate boundaries rather than `Result<_, String>`.
@@ -83,6 +84,7 @@ Python user code (model/, query/, runtime/)
 ## Testing Architecture (4-Tier Pyramid & Zero Mocking)
 
 - **Zero mocking**: `unittest.mock`, `mock`, and `pytest_mock` are AST-forbidden in `tests/`. The only sanctioned fault injector is the loopback `TcpListener` in `crates/pgdorm-wire/tests/protocol_faults.rs`.
+- **Concept-scoped, single-responsibility tests**: Organize unit and integration tests by domain concept rather than change history, fold regression proofs into topical suites, and rely on global `asyncio_mode = "auto"` without redundant `@pytest.mark.asyncio` decorators.
 - **Single-source container & Domain fixtures (`tests/test_support/`)**:
   - Use `pgdorm.testing.postgres_container(...)` / `PG18_IMAGE` (lazy PEP 810 `testcontainers` import) instead of duplicating `PostgresContainer("postgres:18-alpine", ...)` in new harnesses.
   - Never put test-only hacks in `examples/schema.py`; re-export through `tests/test_support/dorm.py`.
@@ -92,7 +94,7 @@ Python user code (model/, query/, runtime/)
 - **Architecture test modules (`tests/architecture/`)**:
   - `test_archmap.py`: `import-linter` contracts, `budget.toml` size/complexity ratchet, snapshot/diagram freshness.
   - `test_layers.py`: subpackage `_`-prefix layout, acyclic imports, zero `if TYPE_CHECKING:`, test-tree isolation.
-  - `test_invariants.py`: zero mocking, zero raw SQL API/DDL strings, `@dataclass` hygiene, `dataclasses.replace`, typed `_cli/` (no `getattr`), FFI arity `<= 8`, `Read*`/`_WriteExecutor` boundaries.
+  - `test_invariants.py`: zero mocking, zero raw SQL API/DDL strings, `@dataclass` hygiene, `dataclasses.replace`, typed `_cli/` (no `getattr`), FFI arity `<= 8`, `Read*`/`_WriteExecutor` boundaries, timeless domain naming (no process/issue artifacts), and no redundant `@pytest.mark.asyncio`.
   - `test_typing_invariants.py`: `_pgdorm.pyi` no-`Any`/no-dead-stubs/`*IrSpec` parity, `# typing-boundary:` on `Any`/`cast`, `# ty: ignore` parity, sorted `__all__` & pure-type `pgdorm.typing`.
   - `test_ci_parity.py`: zero `from __future__ import annotations`, `.gitlab-ci.yml` `python-typecheck` / `.pre-commit-config.yaml` root parity.
   - `test_readme.py`: `tests/README.md` generator & verification.

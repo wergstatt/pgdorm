@@ -11,7 +11,6 @@ from tests.test_support.ladder import schema_pool
 pytestmark = [pytest.mark.cases, pytest.mark.integration]
 
 
-@pytest.mark.asyncio
 async def test_langgraph_conformance_tuple_list_writes_isolation(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:

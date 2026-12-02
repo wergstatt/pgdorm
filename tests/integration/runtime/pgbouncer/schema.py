@@ -21,5 +21,15 @@ class StageLedgerDelete(pg.Table, temp=True, on_commit="delete_rows"):
     amount: Col[int] = pg.col()
 
 
+class TenantItem(pg.Table):
+    tenant_item_id: Col[int] = pg.pk(default=pg.identity())
+    code: Col[str] = pg.col(unique=True)
+
+
+class SharedCatalog(pg.Table):
+    shared_catalog_id: Col[int] = pg.pk(default=pg.identity())
+    name: Col[str] = pg.col()
+
+
 LedgerStageDrop = StageLedgerDrop
 LedgerStageDelete = StageLedgerDelete

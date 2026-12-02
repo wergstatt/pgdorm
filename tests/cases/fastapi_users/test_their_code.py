@@ -83,7 +83,6 @@ def _build_app(db: PgdormUserDatabase) -> FastAPI:
     return app
 
 
-@pytest.mark.asyncio
 async def test_7_their_code(
     pg_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:

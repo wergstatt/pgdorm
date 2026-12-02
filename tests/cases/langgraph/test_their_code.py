@@ -44,7 +44,6 @@ class _RttCounter:
         self.rtts += 1
 
 
-@pytest.mark.asyncio
 async def test_7_their_code(
     pg_db: TestDB, pg_info: PgContainerInfo, request: pytest.FixtureRequest
 ) -> None:

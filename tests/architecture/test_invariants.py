@@ -1,5 +1,8 @@
 import ast
 import importlib
+import io
+import re
+import tokenize
 
 import pytest
 
@@ -314,4 +317,116 @@ def _is_docstring_stmt(stmt: ast.stmt) -> bool:
         isinstance(stmt, ast.Expr)
         and isinstance(stmt.value, ast.Constant)
         and isinstance(stmt.value.value, str)
+    )
+
+
+_PROCESS_TOKEN_RE = re.compile(
+    r"(?i)(?:^|_)(?:wave\d+[a-z]?|w\d+[a-z]?|p[0-4]|issue\d*|bug\d*|bugs|fixes|hotfix|pr\d+|mr\d+|sprint\d*)(?:_|$)"
+)
+_PROCESS_PASCAL_RE = re.compile(r"^(?:Wave\d+[a-z]?|W\d+[a-z]?|Issue\d+|Bug\d+)[A-Z]")
+_PROCESS_COMMENT_RE = re.compile(
+    r"(?i)(?:\b(?:issue|bug|gh|gl)\s*#?\d+\b|\b(?:mr|pr)\s*[#!]?\d+\b|#\s*#\d+\b"
+    r"|\bwave\s+\d+\s+(?:user\s+flows|cross-schema))"
+)
+# Legitimate domain terms whose identifiers happen to match the process-token pattern:
+# - catalog introspection RTT wave (`_enqueue_wave2`)
+# - wire-pipelining `@pipe.wave` callback (`wave2`)
+# - docsgen case-study GitLab link formatter (`issue_links`)
+_TIMELESS_DEF_ALLOWLIST = frozenset(
+    {
+        ("python/pgdorm/migrate/_assimilate/_audit_pg.py", "_enqueue_wave2"),
+        ("tests/integration/runtime/pipelining/test_pipelining.py", "wave2"),
+        ("tools/docsgen/cases.py", "issue_links"),
+    }
+)
+
+
+def _scan_process_file_stems() -> list[str]:
+    hits: list[str] = []
+    for root_name in ("python", "tests", "tools", "bench", "examples", "crates"):
+        root = REPO_ROOT / root_name
+        if not root.exists():
+            continue
+        for p in sorted(root.rglob("*")):
+            if (
+                p.is_file()
+                and p.suffix in (".py", ".pyi", ".rs")
+                and _PROCESS_TOKEN_RE.search(p.stem)
+            ):
+                hits.append(f"file stem: {p.relative_to(REPO_ROOT)}")
+    return hits
+
+
+def _scan_process_defs() -> list[str]:
+    hits: list[str] = []
+    for root_name in ("python", "tests", "tools", "bench"):
+        root = REPO_ROOT / root_name
+        if not root.exists():
+            continue
+        for p in sorted(root.rglob("*.py")):
+            rel = p.relative_to(REPO_ROOT).as_posix()
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                if (rel, node.name) in _TIMELESS_DEF_ALLOWLIST:
+                    continue
+                if _PROCESS_TOKEN_RE.search(node.name) or _PROCESS_PASCAL_RE.search(node.name):
+                    hits.append(f"symbol: {rel}:{node.lineno} {node.name}")
+    return hits
+
+
+def _scan_process_comments_and_docstrings() -> list[str]:
+    hits: list[str] = []
+    for root_name in ("python", "tests"):
+        root = REPO_ROOT / root_name
+        for p in sorted(root.rglob("*.py")):
+            rel = p.relative_to(REPO_ROOT).as_posix()
+            src = p.read_text(encoding="utf-8")
+            tree = ast.parse(src, filename=str(p))
+            for node in ast.walk(tree):
+                if isinstance(
+                    node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+                ):
+                    doc = ast.get_docstring(node, clean=False)
+                    if doc and (m := _PROCESS_COMMENT_RE.search(doc)):
+                        lineno = getattr(node, "lineno", 1)
+                        hits.append(f"docstring: {rel}:{lineno} ({m.group(0)!r})")
+            for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+                if tok.type == tokenize.COMMENT and (m := _PROCESS_COMMENT_RE.search(tok.string)):
+                    hits.append(f"comment: {rel}:{tok.start[0]} ({m.group(0)!r})")
+    return hits
+
+
+def test_timeless_domain_naming_no_process_artifacts() -> None:
+    """Forbid wave/sprint/priority/ticket/bug-grab-bag names and tracker refs in code and tests."""
+    violations = [
+        *_scan_process_file_stems(),
+        *_scan_process_defs(),
+        *_scan_process_comments_and_docstrings(),
+    ]
+    assert not violations, (
+        "Modules, symbols, docstrings, and comments must express timeless domain concepts "
+        "(no wave/priority/ticket/bug-bag artifacts):\n  " + "\n  ".join(violations)
+    )
+
+
+def test_no_redundant_asyncio_mark() -> None:
+    """Forbid redundant `pytest.mark.asyncio` in `tests/` (`asyncio_mode = 'auto'` is global)."""
+    hits: list[str] = []
+    for p in sorted(TESTS_ROOT.rglob("*.py")):
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr == "asyncio"
+                and isinstance(node.value, ast.Attribute)
+                and node.value.attr == "mark"
+                and isinstance(node.value.value, ast.Name)
+                and node.value.value.id == "pytest"
+            ):
+                hits.append(f"{p.relative_to(TESTS_ROOT)}:{node.lineno}")
+    assert not hits, (
+        "Remove redundant `pytest.mark.asyncio` (global `asyncio_mode = 'auto'` is enabled):\n  "
+        + "\n  ".join(hits)
     )
