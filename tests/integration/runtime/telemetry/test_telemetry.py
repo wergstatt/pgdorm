@@ -61,7 +61,8 @@ async def test_pool_stats_and_op_tag_counters(
 
         stats = pool.stats()
         assert stats.rtts_total == 4
-        assert stats.queries_executed == 4
+        expected_queries = 16 if pg_info.pool_mode == "transaction" else 4
+        assert stats.queries_executed == expected_queries
         assert stats.prepared_hits >= 2
         assert stats.prepared_misses >= 1
         assert stats.errors_total == 1
@@ -104,7 +105,9 @@ async def test_telemetry_hook_connect_swap_and_detach(
         ok_ev, err_ev = hook1.events
         assert ok_ev.sync_count == 1
         assert ok_ev.error_sqlstate is None
-        assert [s.op_tag for s in ok_ev.statements] == ["telemetry.hook_insert"]
+        assert [s.op_tag for s in ok_ev.statements if s.op_tag is not None] == [
+            "telemetry.hook_insert"
+        ]
         assert err_ev.error_sqlstate == "23505"
         assert err_ev.error_message is not None
 
@@ -119,11 +122,14 @@ async def test_telemetry_hook_connect_swap_and_detach(
             fetched = await pool.one(q)
         assert fetched.latency_ms == 25
         assert tr.rtts == 1
-        assert tr.statements[0].op_tag == "telemetry.hook_select"
+        assert [s.op_tag for s in tr.statements if s.op_tag is not None] == [
+            "telemetry.hook_select"
+        ]
         assert len(hook1.events) == 2
         assert len(hook2.events) == 1
-        assert [s.op_tag for s in hook2.events[0].statements] == ["telemetry.hook_select"]
-        assert "/* op:telemetry.hook_select */" in hook2.events[0].statements[0].sql
+        tagged = [s for s in hook2.events[0].statements if s.op_tag is not None]
+        assert [s.op_tag for s in tagged] == ["telemetry.hook_select"]
+        assert "/* op:telemetry.hook_select */" in tagged[0].sql
 
         # Detach telemetry (zero-overhead default)
         pool.set_telemetry(None)

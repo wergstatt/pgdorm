@@ -667,5 +667,5 @@ mod tests {
 }
 
 pub(crate) mod pipeline;
-mod search_path;
-pub(crate) use search_path::{apply_pooler_search_path, format_config_search_path_option};
+pub(crate) mod search_path;
+pub(crate) use search_path::format_config_search_path_option;
