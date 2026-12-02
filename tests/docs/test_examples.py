@@ -128,7 +128,7 @@ async def test_example_sqllogictest(
     slug_name = slug_match.group(2)
     # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so `online_migrations.sql`
     # is deterministic regardless of whether `tests/migrations/` ran earlier in the same container.
-    if slug_name == "online_migrations":
+    if slug_name in {"online_migrations", "assimilating_legacy_hostel"}:
         await pgm.ensure_pgdorm_schema(pg_db)
 
     recorder = _WireRecorder()

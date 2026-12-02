@@ -505,5 +505,5 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 
 | Previous | Next |
 | :--- | ---: |
-| [← Epilogue](epilogue.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Epilogue](epilogue.md) | [2 · TypeTable vs. ENUM Evolution →](field_notes_type_tables_and_enums.md) |
 <!-- /dorm:nav -->

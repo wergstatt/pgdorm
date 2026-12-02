@@ -147,7 +147,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 <!-- dorm:arch budget -->
 - **File size:** 34 Python modules and 21 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 36 Python functions score over 15.
+- **Cognitive complexity:** 35 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -168,14 +168,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/query/_joins.py::resolve_join` | 32 |
 | `pgdorm/query/_cti.py::compile_cti_insert` | 31 |
 | `bench/metrics.py::measure_work` | 27 |
-| `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 25 |
 | `pgdorm/migrate/_assimilate/_external.py::render_phased_sql` | 24 |
 | `tools/docsgen/assimilation.py::render_case_part` | 24 |
 | `tools/docsgen/bench.py::render_value` | 24 |
+| `tools/docsgen/bench_code.py::_extract_adapter_snippets` | 24 |
 | `pgdorm/query/_compile.py::_result_formats_for_stmt` | 23 |
 | `tools/docsgen/assimilation_compare.py::_parse_py_source` | 22 |
 | `tools/release.py::_cmd_pre_push` | 22 |
-| `bench/check.py::check_invariants` | 21 |
 | `pgdorm/migrate/_plan/_order.py::_defer_cross_op_fks` | 21 |
 | `pgdorm/query/_compile_select.py::compile_select` | 21 |
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
@@ -198,9 +197,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 | File | Cap |
 | :--- | ---: |
-| `tools/docsgen/bench.py` | 1093 |
-| `tools/docsgen/story.py` | 819 |
-| `bench/worker.py` | 755 |
+| `tools/docsgen/bench.py` | 1092 |
+| `bench/worker.py` | 745 |
+| `tools/docsgen/story.py` | 721 |
 | `crates/pgdorm-wire/src/config.rs` | 710 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
@@ -224,15 +223,15 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/model/_columns.py` | 487 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 479 |
-| `tools/docsgen/bench_code.py` | 474 |
 | `bench/adapters/django_adapter.py` | 473 |
+| `tools/docsgen/bench_code.py` | 465 |
 | `crates/pgdorm-py/src/ddl.rs` | 463 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 461 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 458 |
-| `bench/adapters/pgdorm_adapter.py` | 439 |
 | `crates/pgdorm-ir/src/schema.rs` | 439 |
+| `bench/adapters/pgdorm_adapter.py` | 434 |
 | `crates/pgdorm-wire/src/tx.rs` | 425 |
-| `bench/adapters/piccolo_adapter.py` | 415 |
+| `bench/adapters/piccolo_adapter.py` | 414 |
 | `python/pgdorm/model/_types.py` | 409 |
 | `bench/orm_benchmarks/pgdorm_bench.py` | 405 |
 | `python/pgdorm/migrate/_plan/_ops.py` | 405 |

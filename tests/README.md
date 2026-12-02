@@ -7,10 +7,10 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | Tier | Marker | Scopes | Modules | Purpose |
 | :--- | :--- | :---: | :---: | :--- |
 | [`tests/unit/`](./unit/) | `unit` | 4 | 27 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
-| [`tests/integration/`](./integration/) | `integration` | 27 | 82 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
+| [`tests/integration/`](./integration/) | `integration` | 27 | 85 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
 | [`tests/docs/`](./docs/) | `docs` | 1 | 2 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
 | [`tests/compat/`](./compat/) | `unit` | 1 | 1 | Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/` |
-| [`tests/cases/`](./cases/) | `cases` | 3 | 9 | Real upstream applications: adoption ladders, migration replays and ported data paths graded by upstream SQL |
+| [`tests/cases/`](./cases/) | `cases` | 6 | 21 | Real upstream applications: adoption ladders, migration replays and ported data paths graded by upstream SQL |
 | [`tests/typing/`](./typing/) | `typing` | 1 | 2 | Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`) |
 | [`tests/architecture/`](./architecture/) | `architecture` | 1 | 7 | import-linter contracts, size & complexity ratchet, fresh architecture maps, and AST invariants |
 | [`tests/test_support/`](./test_support/) | `—` | 2 | 7 | Root `conftest.py`, shared Elephant Dormitory re-exports, seed factories & 3-tier DB fixtures |
@@ -43,7 +43,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 27 scopes · 82 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 27 scopes · 85 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -51,7 +51,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | [`arrow/`](./integration/arrow/) | `schema`, `test_arrow`, `typecheck` | — |
 | [`codecs/`](./integration/codecs/) | `schema`, `test_codecs` | — |
 | [`crud/`](./integration/crud/) | `schema`, `test_crud_verbs`, `test_into_projections`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
-| [`docs/`](./integration/docs/) | `test_field_notes_uow` | — |
+| [`docs/`](./integration/docs/) | `test_field_notes_assimilation`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow` | — |
 | [`features/pg18/`](./integration/features/pg18/) | `schema`, `test_pg18` | — |
 | [`features/pg19/`](./integration/features/pg19/) | `schema`, `test_pg19` | — |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
@@ -96,13 +96,16 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
-<summary><strong><code>tests/cases/</code></strong> — 3 scopes · 9 modules</summary>
+<summary><strong><code>tests/cases/</code></strong> — 6 scopes · 21 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/cases/`](./cases/) | `test_giants_conformance` | — |
+| [`apscheduler/`](./cases/apscheduler/) | `datastore`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
+| [`eventsourcing/`](./cases/eventsourcing/) | `recorder`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
 | [`fastapi_users/`](./cases/fastapi_users/) | `db`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
 | [`langgraph/`](./cases/langgraph/) | `saver`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
+| [`langgraph_store/`](./cases/langgraph_store/) | `store`, `test_conformance`, `test_ladder`, `test_their_code` | `test_support.ladder` |
 
 </details>
 
@@ -134,4 +137,4 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (137 test modules across 40 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (152 test modules across 43 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

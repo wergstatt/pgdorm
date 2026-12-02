@@ -167,7 +167,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -311,7 +312,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -401,7 +403,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -473,7 +476,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -581,7 +585,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -690,7 +695,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -793,7 +799,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -945,7 +952,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -1183,7 +1191,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
@@ -1273,7 +1282,8 @@ SELECT
   "pg_index"."indisvalid",
   pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
   "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid")
+  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
+  "pg_index"."indoption"
 FROM "pg_catalog"."pg_index"
 INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
