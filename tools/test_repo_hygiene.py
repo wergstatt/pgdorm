@@ -11,7 +11,13 @@ def test_allowlist_accepts_known_and_rejects_binaries() -> None:
     assert is_allowed_path(Path("docs/assets/fonts/Geist-Variable.woff2"))
     assert is_allowed_path(Path(".coveragerc.unit"))
     assert is_allowed_path(Path("tests/quickstart/__snapshots__/test_a.ambr"))
+    assert is_allowed_path(Path(".agents/skills/wizard/template.sh"))
+    assert is_allowed_path(
+        Path(".agents/skills/setup-ts-deep-modules/dependency-cruiser.config.cjs")
+    )
 
+    assert not is_allowed_path(Path("scripts/deploy.sh"))
+    assert not is_allowed_path(Path("tools/helper.cjs"))
     assert not is_allowed_path(Path("random/font.woff2"))
     assert not is_allowed_path(Path("dist/pgdorm-0.1.0.whl"))
     assert not is_allowed_path(Path("python/pgdorm/_pgdorm.abi3.so"))

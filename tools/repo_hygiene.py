@@ -36,6 +36,12 @@ ALLOWED_BINARY_PREFIXES: dict[str, tuple[str, ...]] = {
     ".woff2": ("docs/assets/fonts/",),
 }
 
+# Text extensions explicitly permitted only under narrow path prefixes.
+ALLOWED_SCOPED_EXTENSIONS: dict[str, tuple[str, ...]] = {
+    ".cjs": (".agents/skills/",),
+    ".sh": (".agents/skills/",),
+}
+
 ALLOWED_EXACT_NAMES: frozenset[str] = frozenset(
     {
         ".coveragerc.unit",
@@ -57,6 +63,9 @@ def is_allowed_path(path: Path) -> bool:
     if path.name in ALLOWED_EXACT_NAMES:
         return True
     ext = path.suffix.lower()
+    scoped = ALLOWED_SCOPED_EXTENSIONS.get(ext)
+    if scoped is not None:
+        return path.as_posix().startswith(scoped)
     if ext not in ALLOWED_EXTENSIONS:
         return False
     prefixes = ALLOWED_BINARY_PREFIXES.get(ext)

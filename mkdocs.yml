@@ -10,6 +10,8 @@ docs_dir: docs
 site_dir: site
 exclude_docs: |
   includes/
+  agents/
+  adr/
 hooks:
   - tools/docsgen/mkdocs_hooks.py
 
