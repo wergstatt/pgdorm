@@ -6,8 +6,7 @@ use crate::ddl::qualify_table;
 use crate::emit::write_on_conflict;
 use crate::writer::{CompiledQuery, SqlWriter};
 
-pub fn compile_insert_from_select(stmt: &InsertFromSelectStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
+pub(crate) fn write_insert_from_select(w: &mut SqlWriter, stmt: &InsertFromSelectStmt) {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if !stmt.columns.is_empty() {
@@ -16,11 +15,16 @@ pub fn compile_insert_from_select(stmt: &InsertFromSelectStmt) -> CompiledQuery 
         w.push_str(")");
     }
     w.push_str("\n");
-    write_query_ast(&mut w, &stmt.source);
+    write_query_ast(w, &stmt.source);
     if let Some(oc) = &stmt.on_conflict {
-        write_on_conflict(&mut w, oc);
+        write_on_conflict(w, oc);
     }
     w.write_returning(&stmt.returning);
+}
+
+pub fn compile_insert_from_select(stmt: &InsertFromSelectStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_insert_from_select(&mut w, stmt);
     w.finish()
 }
 

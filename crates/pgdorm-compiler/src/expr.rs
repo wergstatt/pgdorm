@@ -1,6 +1,6 @@
 //! Expression, window-function, and window-frame SQL emission for `SqlWriter`.
 
-use crate::ast::{validate_func_name, BinOp, Expr, FrameBound, WindowFrame, WindowSpec};
+use crate::ast::{validate_func_name, BinOp, Expr, FrameBound, OrderBy, WindowFrame, WindowSpec};
 use crate::ddl::quote_ident;
 use crate::writer::{OrderQualify, SqlWriter};
 use pgdorm_ir::Value;
@@ -74,14 +74,16 @@ impl SqlWriter {
                 name,
                 args,
                 distinct,
+                order_by,
+                within_group,
                 filter,
                 over,
             } => self.write_func_expr(
                 name,
                 args,
                 *distinct,
-                filter.as_deref(),
-                over.as_ref(),
+                (order_by, within_group),
+                (filter.as_deref(), over.as_ref()),
                 qualify_tables,
             ),
             Expr::Between { .. }
@@ -245,20 +247,36 @@ impl SqlWriter {
         name: &str,
         args: &[Expr],
         distinct: bool,
-        filter: Option<&Expr>,
-        over: Option<&WindowSpec>,
+        ordering: (&[OrderBy], &[OrderBy]),
+        clauses: (Option<&Expr>, Option<&WindowSpec>),
         qualify_tables: bool,
     ) {
         if let Err(err) = validate_func_name(name) {
             panic!("invalid func name {name:?}: {err}");
         }
+        let (order_by, within_group) = ordering;
+        let (filter, over) = clauses;
+        let q = if qualify_tables {
+            OrderQualify::Table
+        } else {
+            OrderQualify::None
+        };
         self.sql.push_str(name);
         self.with_parens(true, |w| {
             if distinct {
                 w.sql.push_str("DISTINCT ");
             }
             w.write_sep(args, ", ", |w, arg| w.write_expr(arg, 0, qualify_tables));
+            if !order_by.is_empty() {
+                w.sql.push_str(" ORDER BY ");
+                w.write_window_order_by(order_by, q);
+            }
         });
+        if !within_group.is_empty() {
+            self.sql.push_str(" WITHIN GROUP (ORDER BY ");
+            self.write_window_order_by(within_group, q);
+            self.sql.push(')');
+        }
         if let Some(pred) = filter {
             self.sql.push_str(" FILTER (WHERE ");
             self.write_expr(pred, 0, qualify_tables);
@@ -308,12 +326,12 @@ impl SqlWriter {
             FrameBound::UnboundedFollowing => self.sql.push_str("UNBOUNDED FOLLOWING"),
             FrameBound::Preceding(n) | FrameBound::Following(n) => {
                 self.sql.push_str(self.itoa_buf.format(n));
-                self.sql
-                    .push_str(if matches!(bound, FrameBound::Preceding(_)) {
-                        " PRECEDING"
-                    } else {
-                        " FOLLOWING"
-                    });
+                let suf = if matches!(bound, FrameBound::Preceding(_)) {
+                    " PRECEDING"
+                } else {
+                    " FOLLOWING"
+                };
+                self.sql.push_str(suf);
             }
         }
     }

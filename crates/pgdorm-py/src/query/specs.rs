@@ -1,25 +1,15 @@
 //! `#[derive(FromPyObject)]` FFI specification structs for `RustCompiledQuery`.
 
-use pgdorm_compiler::{
-    GroupByItem, JoinClause, JoinCondition, JoinKind, LockMode, OrderBy, RowLock, RowLockWait,
-};
+use pgdorm_compiler::{LockMode, OrderBy, RowLock, RowLockWait};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
 use crate::expr::PyExpr;
+use crate::query::joins::{PyFromTableSpec, PyJoinItem};
 use crate::query::PyCompiledQuery;
 
 pub(super) type PyColDefault = Option<(Vec<bool>, Option<String>)>;
-pub(super) type PyJoinSpec = (
-    String,
-    Option<String>,
-    String,
-    Option<String>,
-    Option<Vec<String>>,
-    Option<Vec<(String, String, String, String)>>,
-    Option<PyExpr>,
-);
 pub(super) type PyMergeClause = (bool, String, Vec<(String, String)>);
 pub(super) type PyCteSearchSpec = (String, Vec<String>, String);
 pub(super) type PyCteCycleSpec = (Vec<String>, String, String);
@@ -91,7 +81,7 @@ pub(super) struct PySelectSpec {
     #[pyo3(default)]
     pub(super) distinct: Option<Vec<PyExpr>>,
     #[pyo3(default)]
-    pub(super) joins: Option<Vec<PyJoinSpec>>,
+    pub(super) joins: Option<Vec<PyJoinItem>>,
     #[pyo3(default)]
     pub(super) filter: Option<PyExpr>,
     #[pyo3(default)]
@@ -161,6 +151,8 @@ pub(super) struct PyUpdateSpec<'py> {
     pub(super) set_columns: Vec<String>,
     pub(super) set_values: Bound<'py, PyList>,
     pub(super) set_types: Bound<'py, PyList>,
+    #[pyo3(default)]
+    pub(super) from_tables: Option<Vec<PyFromTableSpec>>,
     #[pyo3(default)]
     pub(super) filter: Option<PyExpr>,
     #[pyo3(default)]
@@ -248,60 +240,6 @@ pub(super) struct PyInsertSubtypeSpec<'py> {
     pub(super) returning: Vec<(String, String)>,
     #[pyo3(default)]
     pub(super) tag: Option<String>,
-}
-
-pub(super) fn parse_join_clauses(joins: Option<Vec<PyJoinSpec>>) -> PyResult<Vec<JoinClause>> {
-    let mut clauses = Vec::new();
-    for (kind_str, schema, table, alias, using_cols, on_pairs, extra_filter) in
-        joins.unwrap_or_default()
-    {
-        let kind = match kind_str.as_str() {
-            "inner" => JoinKind::Inner,
-            "left" => JoinKind::Left,
-            other => return Err(PyValueError::new_err(format!("unknown join kind: {other}"))),
-        };
-        let condition = if let Some(u) = using_cols {
-            JoinCondition::Using(u)
-        } else if let Some(on) = on_pairs {
-            JoinCondition::On(on)
-        } else {
-            return Err(PyValueError::new_err(
-                "join requires using_cols or on_pairs",
-            ));
-        };
-        clauses.push(JoinClause {
-            kind,
-            schema,
-            table,
-            alias,
-            condition,
-            extra_filter: extra_filter.map(|e| e.inner),
-        });
-    }
-    Ok(clauses)
-}
-
-pub(super) fn parse_group_by(groups: Option<Vec<PyGroupBySpec>>) -> PyResult<Vec<GroupByItem>> {
-    let mut items = Vec::new();
-    for g in groups.unwrap_or_default() {
-        match g.kind.as_str() {
-            "expr" => items.extend(
-                g.sets
-                    .into_iter()
-                    .flatten()
-                    .map(|e| GroupByItem::Expr(e.inner)),
-            ),
-            "rollup" => items.push(GroupByItem::Rollup(
-                g.sets.into_iter().flatten().map(|e| e.inner).collect(),
-            )),
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown group_by kind: {other}"
-                )))
-            }
-        }
-    }
-    Ok(items)
 }
 
 pub(super) fn parse_row_lock(lock: Option<PyRowLockSpec>) -> PyResult<Option<RowLock>> {

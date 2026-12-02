@@ -1,7 +1,10 @@
 //! Helpers for SELECT projection lists and GROUP BY expression parameter deduplication.
 
-use crate::ast::{Expr, GroupByItem, SelectColumn, SelectItem};
-use crate::ddl::quote_ident;
+use crate::ast::{
+    Expr, GroupByItem, JoinClause, JoinCondition, JoinKind, SelectColumn, SelectItem,
+};
+use crate::ddl::{qualify_table, quote_ident};
+use crate::emit::write_select;
 use crate::writer::SqlWriter;
 
 fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
@@ -102,5 +105,77 @@ pub(super) fn write_group_by_clause(
             w.write_sep(exprs, ", ", |w, e| write_group_expr(w, e, qualify, cache));
             w.push_str(")");
         }
+        GroupByItem::Cube(exprs) => {
+            w.push_str("CUBE (");
+            w.write_sep(exprs, ", ", |w, e| write_group_expr(w, e, qualify, cache));
+            w.push_str(")");
+        }
+        GroupByItem::GroupingSets(sets) => {
+            w.push_str("GROUPING SETS (");
+            w.write_sep(sets, ", ", |w, set| {
+                w.push_str("(");
+                w.write_sep(set, ", ", |w, e| write_group_expr(w, e, qualify, cache));
+                w.push_str(")");
+            });
+            w.push_str(")");
+        }
     });
+}
+
+pub(super) fn write_join_clause(w: &mut SqlWriter, j: &JoinClause) {
+    w.push_str("\n");
+    w.push_str(j.kind.as_sql());
+    if let Some(sub) = &j.lateral_subquery {
+        w.push_str(" LATERAL (\n");
+        write_select(w, sub);
+        w.push_str("\n) AS ");
+        w.push_str(&quote_ident(j.alias.as_deref().unwrap_or(&j.table)));
+    } else {
+        let q = qualify_table(
+            j.schema.as_deref().or(w.default_schema.as_deref()),
+            &j.table,
+        );
+        w.push_str(" ");
+        w.push_str(&q);
+        if let Some(alias) = &j.alias {
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(alias));
+        }
+    }
+    match &j.condition {
+        JoinCondition::Using(cols) => {
+            w.push_str(" USING (");
+            w.write_idents(cols);
+            w.push_str(")");
+        }
+        JoinCondition::On(pairs) => {
+            w.push_str(" ON ");
+            w.write_sep(pairs, " AND ", |w, (lt, lc, rt, rc)| {
+                w.push_str(&quote_ident(lt));
+                w.push_str(".");
+                w.push_str(&quote_ident(lc));
+                w.push_str(" = ");
+                w.push_str(&quote_ident(rt));
+                w.push_str(".");
+                w.push_str(&quote_ident(rc));
+            });
+            if let Some(extra) = &j.extra_filter {
+                w.push_str(" AND ");
+                w.write_expr(extra, 2, true);
+            }
+        }
+        JoinCondition::OnExpr(expr) => {
+            w.push_str(" ON ");
+            w.write_expr(expr, 0, true);
+            if let Some(extra) = &j.extra_filter {
+                w.push_str(" AND ");
+                w.write_expr(extra, 2, true);
+            }
+        }
+        JoinCondition::None => {
+            if !matches!(j.kind, JoinKind::Cross) && j.lateral_subquery.is_some() {
+                w.push_str(" ON TRUE");
+            }
+        }
+    }
 }

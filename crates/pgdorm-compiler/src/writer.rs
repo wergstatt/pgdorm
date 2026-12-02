@@ -320,6 +320,8 @@ mod tests {
             name: "bad; DROP TABLE users".into(),
             args: vec![],
             distinct: false,
+            order_by: vec![],
+            within_group: vec![],
             filter: None,
             over: None,
         };

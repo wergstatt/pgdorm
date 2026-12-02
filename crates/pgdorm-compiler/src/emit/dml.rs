@@ -3,36 +3,68 @@
 use pgdorm_ir::Value;
 
 use crate::ast::{
-    DeleteStmt, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, UpdateStmt,
+    DeleteStmt, FromTable, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
+    UpdateStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::emit::write_select;
 use crate::writer::{CompiledQuery, SqlWriter};
 
+fn write_from_tables(w: &mut SqlWriter, kw: &str, tables: &[FromTable]) {
+    if tables.is_empty() {
+        return;
+    }
+    w.push_str(kw);
+    w.write_sep(tables, ", ", |w, t| {
+        let eff_schema = t.schema.as_deref().or(if t.is_cte_ref {
+            None
+        } else {
+            w.default_schema.as_deref()
+        });
+        w.push_str(&qualify_table(eff_schema, &t.table));
+        if let Some(alias) = &t.alias {
+            w.push_str(" AS ");
+            w.push_str(&quote_ident(alias));
+        }
+    });
+}
+
+pub(crate) fn write_update(w: &mut SqlWriter, stmt: &UpdateStmt) {
+    let qualify = !stmt.from.is_empty();
+    w.push_str("UPDATE ");
+    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
+    w.write_assignments("\nSET", "  ", &stmt.sets, qualify);
+    write_from_tables(w, "\nFROM ", &stmt.from);
+    if let Some(filter) = &stmt.filter {
+        w.push_str("\nWHERE ");
+        w.write_expr(filter, 0, qualify);
+    }
+    w.write_returning(&stmt.returning);
+}
+
 pub fn compile_update(stmt: &UpdateStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.default_schema = stmt.schema.clone();
-    w.push_str("UPDATE ");
+    write_update(&mut w, stmt);
+    w.finish()
+}
+
+pub(crate) fn write_delete(w: &mut SqlWriter, stmt: &DeleteStmt) {
+    let qualify = !stmt.using.is_empty();
+    w.push_str("DELETE FROM ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    w.write_assignments("\nSET", "  ", &stmt.sets, false);
+    write_from_tables(w, "\nUSING ", &stmt.using);
     if let Some(filter) = &stmt.filter {
         w.push_str("\nWHERE ");
-        w.write_expr(filter, 0, false);
+        w.write_expr(filter, 0, qualify);
     }
     w.write_returning(&stmt.returning);
-    w.finish()
 }
 
 pub fn compile_delete(stmt: &DeleteStmt) -> CompiledQuery {
     let mut w = SqlWriter::new(stmt.tag.as_deref());
     w.default_schema = stmt.schema.clone();
-    w.push_str("DELETE FROM ");
-    w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
-    if let Some(filter) = &stmt.filter {
-        w.push_str("\nWHERE ");
-        w.write_expr(filter, 0, false);
-    }
-    w.write_returning(&stmt.returning);
+    write_delete(&mut w, stmt);
     w.finish()
 }
 

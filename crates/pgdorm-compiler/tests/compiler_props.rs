@@ -111,6 +111,8 @@ fn gen_expr(rng: &mut SplitMix64, depth: usize, value_salt: i64) -> Expr {
                 gen_expr(rng, 0, value_salt),
             ],
             distinct: false,
+            order_by: vec![],
+            within_group: vec![],
             filter: None,
             over: None,
         },

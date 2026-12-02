@@ -3,16 +3,17 @@
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    InsertManyStmt, InsertStmt, InsertValue, JoinCondition, OnConflictAction, RowLockWait,
-    SelectStmt,
+    InsertManyStmt, InsertStmt, InsertValue, OnConflictAction, RowLockWait, SelectStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, OrderQualify, SqlWriter};
 
+mod qualify;
 mod select;
-use select::{write_group_by_clause, write_select_projection};
+use qualify::write_select_with_qualify;
+use select::{write_group_by_clause, write_join_clause, write_select_projection};
 
-fn write_select_body(
+pub(super) fn write_select_body(
     w: &mut SqlWriter,
     stmt: &SelectStmt,
     include_tail: bool,
@@ -43,41 +44,7 @@ fn write_select_body(
     }
 
     for j in &stmt.joins {
-        let q = qualify_table(
-            j.schema.as_deref().or(w.default_schema.as_deref()),
-            &j.table,
-        );
-        w.push_str("\n");
-        w.push_str(j.kind.as_sql());
-        w.push_str(" ");
-        w.push_str(&q);
-        if let Some(alias) = &j.alias {
-            w.push_str(" AS ");
-            w.push_str(&quote_ident(alias));
-        }
-        match &j.condition {
-            JoinCondition::Using(cols) => {
-                w.push_str(" USING (");
-                w.write_idents(cols);
-                w.push_str(")");
-            }
-            JoinCondition::On(pairs) => {
-                w.push_str(" ON ");
-                w.write_sep(pairs, " AND ", |w, (lt, lc, rt, rc)| {
-                    w.push_str(&quote_ident(lt));
-                    w.push_str(".");
-                    w.push_str(&quote_ident(lc));
-                    w.push_str(" = ");
-                    w.push_str(&quote_ident(rt));
-                    w.push_str(".");
-                    w.push_str(&quote_ident(rc));
-                });
-                if let Some(extra) = &j.extra_filter {
-                    w.push_str(" AND ");
-                    w.write_expr(extra, 2, true);
-                }
-            }
-        }
+        write_join_clause(w, j);
     }
 
     if let Some(filter) = &stmt.filter {
@@ -97,7 +64,7 @@ fn write_select_body(
     }
 }
 
-fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
+pub(super) fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
     if !stmt.order_by.is_empty() {
         w.push_str("\nORDER BY ");
         let q = if qualify {
@@ -138,11 +105,7 @@ pub(crate) fn write_select_subquery(w: &mut SqlWriter, stmt: &SelectStmt, exists
 
 fn write_select_inner(w: &mut SqlWriter, stmt: &SelectStmt, force_qualify: bool, exists_one: bool) {
     if let Some(qualify_expr) = &stmt.qualify {
-        w.push_str("SELECT *\nFROM (\n");
-        write_select_body(w, stmt, false, force_qualify, exists_one);
-        w.push_str("\n) AS \"_q\"\nWHERE ");
-        w.write_expr(qualify_expr, 0, false);
-        write_select_tail(w, stmt, false);
+        write_select_with_qualify(w, stmt, qualify_expr, force_qualify, exists_one);
     } else {
         write_select_body(w, stmt, true, force_qualify, exists_one);
     }
@@ -202,8 +165,7 @@ pub(crate) fn write_on_conflict(w: &mut SqlWriter, oc: &crate::ast::OnConflict) 
     }
 }
 
-pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
-    let mut w = SqlWriter::new(stmt.tag.as_deref());
+pub(crate) fn write_insert(w: &mut SqlWriter, stmt: &InsertStmt) {
     w.push_str("INSERT INTO ");
     w.push_str(&qualify_table(stmt.schema.as_deref(), &stmt.table));
     if stmt.columns.is_empty() {
@@ -217,10 +179,15 @@ pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
     }
 
     if let Some(oc) = &stmt.on_conflict {
-        write_on_conflict(&mut w, oc);
+        write_on_conflict(w, oc);
     }
 
     w.write_returning(&stmt.returning);
+}
+
+pub fn compile_insert(stmt: &InsertStmt) -> CompiledQuery {
+    let mut w = SqlWriter::new(stmt.tag.as_deref());
+    write_insert(&mut w, stmt);
     w.finish()
 }
 
@@ -339,7 +306,9 @@ mod dml;
 mod insert_select;
 mod json_server;
 pub use dml::{compile_delete, compile_explain, compile_merge, compile_update};
+pub(crate) use dml::{write_delete, write_update};
 pub use insert_select::compile_insert_from_select;
+pub(crate) use insert_select::write_insert_from_select;
 pub use json_server::wrap_server_json;
 
 /// Compile an idempotent `TypeTable` seed upsert (`INSERT ... VALUES ... ON CONFLICT DO UPDATE`).

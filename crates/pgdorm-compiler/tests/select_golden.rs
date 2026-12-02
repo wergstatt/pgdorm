@@ -53,6 +53,7 @@ fn golden_select_joins_predicates_and_row_locks() {
         alias: None,
         condition: JoinCondition::Using(vec!["room_id".into()]),
         extra_filter: None,
+        lateral_subquery: None,
     });
     stmt.joins.push(JoinClause {
         kind: JoinKind::Left,
@@ -66,6 +67,7 @@ fn golden_select_joins_predicates_and_row_locks() {
             "region_id".into(),
         )]),
         extra_filter: Some(Expr::IsNotNull(Box::new(col(Some("parent"), "code")))),
+        lateral_subquery: None,
     });
     stmt.filter = Some(Expr::Binary {
         left: Box::new(Expr::EqAny {
@@ -145,6 +147,8 @@ fn golden_select_rollup_windows_and_qualify() {
         name: "LAG".into(),
         args: vec![col(Some("charge"), "amount")],
         distinct: false,
+        order_by: vec![],
+        within_group: vec![],
         filter: None,
         over: Some(WindowSpec {
             partition_by: vec![col(Some("charge"), "booking_id")],
@@ -167,6 +171,8 @@ fn golden_select_rollup_windows_and_qualify() {
         name: "SUM".into(),
         args: vec![col(Some("charge"), "amount")],
         distinct: false,
+        order_by: vec![],
+        within_group: vec![],
         filter: Some(Box::new(Expr::IsBool {
             expr: Box::new(col(Some("charge"), "paid")),
             expected: true,
@@ -202,6 +208,8 @@ fn golden_select_rollup_windows_and_qualify() {
                 name: "COUNT".into(),
                 args: vec![Expr::Star],
                 distinct: false,
+                order_by: vec![],
+                within_group: vec![],
                 filter: None,
                 over: None,
             }),
