@@ -208,6 +208,9 @@ FROM "guest";
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** When you only need targeted multi-table mutations rather than a full `MERGE`, use `Update.from_(...)`, `Delete.using(...)`, or `Insert.from_select(...)` — see the [Queries & DML Reference](../reference/queries-and-dml.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"Porto's front desk just saw Lisbon's private desk notes because someone forgot a `WHERE dorm_code = 'OPO'`. NEVER AGAIN. Enforce tenant isolation inside PostgreSQL itself — and don't break Rocco's pooler!"*

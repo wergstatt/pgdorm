@@ -319,6 +319,9 @@ LEFT JOIN LATERAL (
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** For general O(W·K) index-backed Top-K per group beyond JSON nesting, compose correlated lateral joins with `Select.join_lateral(...)` — see [Field Note 6 · Search, JSON & Advanced DML](field_notes_search_json_and_dml.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"I'm working from the harbour café today. The Wi-Fi ping is 15 ms and loading the desk screen takes forever. Fix the round trips!"*

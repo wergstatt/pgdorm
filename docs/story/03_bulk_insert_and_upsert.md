@@ -306,6 +306,9 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** Need to insert rows directly from another query (`INSERT INTO ... SELECT ...`)? Use `Insert.from_select(...)` — see the [Queries & DML Reference](../reference/queries-and-dml.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"The mammoth typed his email in CAPITALS with spaces. Twice. Also he wants a glacier-foam pillow. FIX THE KIOSK."*

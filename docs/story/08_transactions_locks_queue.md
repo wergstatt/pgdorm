@@ -1,7 +1,7 @@
 # Chapter 8 — The 3 AM Task Board
 
 <!-- dorm:hero -->
-**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `savepoint()` · `advisory_xact_lock()` · `retry_transaction()` · `SKIP LOCKED` · `LISTEN/NOTIFY`
 
@@ -430,6 +430,9 @@ COMMIT;
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/runtime/listen/test_listen.py`](../../tests/integration/runtime/listen/test_listen.py) (live PostgreSQL test suites & snapshots)
 <!-- /dorm:dives -->
+
+> [!NOTE]
+> **Also in `pgdorm`:** Collapse `SELECT ... FOR UPDATE SKIP LOCKED` + `UPDATE` into a single statement using `WriteCte` (`pg.write_cte`) and `Update.from_` — see [Field Note 6 · Search, JSON & Advanced DML](field_notes_search_json_and_dml.md).
 
 > [!NOTE]
 > **📝 Sticky note from Management**
