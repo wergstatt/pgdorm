@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Bulk OLTP read: pgdorm 147.1M (86.7M+60.4M) and 383 B/row; fastest peer SQLDataclass 331.4M (258.7M+72.7M)">
+<title>3. Bulk OLTP Read (10,000 rows) — Total CPU &amp; Retained Memory (lower is better)</title>
+<desc>Full typed ORM hydration; CPU and tracemalloc measured in separate passes</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

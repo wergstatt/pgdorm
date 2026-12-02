@@ -1,0 +1,116 @@
+# pgdorm
+
+> Typed Python 3.15+ ORM with a compiled Rust core targeting PostgreSQL 18+. Zero raw SQL execution, 1-RTT pipelined wire protocol, and constant SQL shapes.
+
+## Quick Start
+
+- Install: `uv add pgdorm` (requires Python 3.15+ and PostgreSQL 18+).
+- Connect: `async with await pg.Pool.connect(dsn) as pool:`
+- Define tables: subclass `pg.Table` (or `pg.TypeTable` for `*Type` lookup enums).
+- Raw Markdown twins: append `.md` to any page URL or read `llms-full.txt`.
+
+## The 5 House Rules
+
+1. **100% PostgreSQL 18+**: Baseline is `server_version_num >= 180_000`; PG 19+ features are capability-gated.
+2. **Zero raw SQL execution**: `query_raw`, `execute_raw`, `pg.sql`, `pg.raw`, `pg.RunSql` do not exist. Use typed ORM primitives (`pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.merge`, `pg.func`, `pg.cast`, `pg.lit`, `pg.select_expr`).
+3. **1-RTT & constant SQL shape**: Use `col.in_any(vals)` (`= ANY($1)`), `pg.insert_many()` (`UNNEST WITH ORDINALITY`), and `pool.pipeline()` so PostgreSQL caches one prepared statement per shape.
+4. **Strict 1-to-1 naming**: Class `OrderItem` maps to `order_item` (no `name=` overrides). Permanent tables declare `<table_name>_id` (`Col[int]` -> `BIGINT`; `TypeTable` -> `INTEGER` + unique `code`).
+5. **FK & Join hygiene**: `auto_index_fk = True` by default; symmetric FKs emit `JOIN ... USING (...)`; ambiguous or unindexed joins fail fast with `JoinLintError`.
+
+## Error -> Fix
+
+- `QueryBuildError`: Invalid query/DML AST -> fix builder arguments or types.
+- `SchemaLintError`: Table/PK/TypeTable naming violation -> use singular `snake_case`, `<table_name>_id`, and `*Type` suffix.
+- `JoinLintError`: Ambiguous or unindexed FK join -> specify explicit `on=`, add index, or `.allow_seq_scan(reason=...)`.
+- `UnsafeDmlError`: `UPDATE`/`DELETE` without `WHERE` -> add `.where(...)` or `.allow_unfiltered()`.
+- `NoResultError` / `MultipleResultsError`: `.one()` cardinality mismatch -> use `.one_or_none()` or `.all()`.
+- `UniqueViolationError` / `ExclusionViolationError`: Constraint conflict -> handle or use `.on_conflict_do_update()`.
+
+## Get Started
+
+- [Before Your First Shift](https://wergstatt.gitlab.io/pgdorm/guide/first-shift/)
+- [Coming From Another ORM?](https://wergstatt.gitlab.io/pgdorm/guide/coming-from-other-orms/)
+- [Cloud & Managed Postgres](https://wergstatt.gitlab.io/pgdorm/guide/cloud-postgres/)
+
+## The Story
+
+- [Story Map](https://wergstatt.gitlab.io/pgdorm/story/)
+- [Cast](https://wergstatt.gitlab.io/pgdorm/story/cast/)
+- [Prologue](https://wergstatt.gitlab.io/pgdorm/story/00_prologue/)
+- [Ch. 1 — First Check-In](https://wergstatt.gitlab.io/pgdorm/story/01_hello_dorm/): INSERT RETURNING & Typed CRUD
+- [Ch. 2 — Partial Updates & Guardrails](https://wergstatt.gitlab.io/pgdorm/story/02_patch_and_returning/): Partial PATCH, UNSET & Guardrails
+- [Ch. 3 — The 01:00 Herd](https://wergstatt.gitlab.io/pgdorm/story/03_bulk_insert_and_upsert/): UNNEST Bulk Insert & Upsert
+- [Ch. 4 — A Mammoth at the Kiosk](https://wergstatt.gitlab.io/pgdorm/story/04_column_types_and_ddl/): TypeTable, JSONB, UUIDv7 & DDL
+- [Ch. 5 — Group Bookings & Folios](https://wergstatt.gitlab.io/pgdorm/story/05_joins_and_folios/): FK Joins, USING & split_load()
+- [Ch. 6 — No Double Bookings](https://wergstatt.gitlab.io/pgdorm/story/06_temporal_bookings/): WITHOUT OVERLAPS Temporal Keys
+- [Ch. 7 — Payments & Chores](https://wergstatt.gitlab.io/pgdorm/story/07_inheritance_payments_tasks/): Single- & Class-Table Inheritance
+- [Ch. 8 — The 3 AM Task Board](https://wergstatt.gitlab.io/pgdorm/story/08_transactions_locks_queue/): Locks, SKIP LOCKED & LISTEN/NOTIFY
+- [Ch. 9 — The Endless Guest List](https://wergstatt.gitlab.io/pgdorm/story/09_keyset_pagination_plans/): Keyset Pagination & EXPLAIN Plans
+- [Ch. 10 — Harbour Wi-Fi](https://wergstatt.gitlab.io/pgdorm/story/10_pipelining_prepared_stream/): 1-RTT Pipelining & Cursor Streaming
+- [Ch. 11 — The Morning Revenue Digest](https://wergstatt.gitlab.io/pgdorm/story/11_analytics_revenue_report/): ROLLUP, Window Frames & QUALIFY
+- [Ch. 12 — Mapping the Empire](https://wergstatt.gitlab.io/pgdorm/story/12_hierarchy_regions_cte/): Recursive CTEs, CYCLE & Set Ops
+- [Ch. 13 — The Nightly Feed](https://wergstatt.gitlab.io/pgdorm/story/13_staging_and_merge_import/): pg_temp Staging & MERGE RETURNING
+- [Ch. 14 — Lisbon Can't See Porto](https://wergstatt.gitlab.io/pgdorm/story/14_multitenancy_rls/): Row-Level Security & PgBouncer
+- [Ch. 15 — A Million Door Scans](https://wergstatt.gitlab.io/pgdorm/story/15_partitioning_door_events/): Declarative Range Partitioning
+- [Ch. 16 — The Polar Bears Arrive](https://wergstatt.gitlab.io/pgdorm/story/16_arrow_polars_analytics/): Zero-Copy Arrow COPY & Polars
+- [Ch. 17 — ETL, Lakehouse & Reverse ETL](https://wergstatt.gitlab.io/pgdorm/story/17_arrow_duckdb_lakehouse/): Arrow C Stream, DuckDB & Parquet
+- [Ch. 18 — The Booking Desk API](https://wergstatt.gitlab.io/pgdorm/story/18_web_api_and_telemetry/): FastAPI DTOs, Wire JSON & Telemetry
+- [Ch. 19 — Renovating While Open](https://wergstatt.gitlab.io/pgdorm/story/19_online_migrations/): Lock-Safe Online Migrations
+- [Ch. 20 — Moby's Test Lab](https://wergstatt.gitlab.io/pgdorm/story/20_testing_your_app/): 1-RTT Budgets & Schema Test Isolation
+- [Epilogue](https://wergstatt.gitlab.io/pgdorm/story/epilogue/)
+- [1 · Unit of Work & Identity Map](https://wergstatt.gitlab.io/pgdorm/story/field_notes_uow_and_identity_map/)
+- [2 · TypeTable vs. ENUM Evolution](https://wergstatt.gitlab.io/pgdorm/story/field_notes_type_tables_and_enums/)
+- [3 · Nested Hydration & Graphs](https://wergstatt.gitlab.io/pgdorm/story/field_notes_nested_hydration/)
+- [4 · Legacy Assimilation](https://wergstatt.gitlab.io/pgdorm/story/field_notes_legacy_assimilation/)
+- [5 · Wire Hydration & JSON Modes](https://wergstatt.gitlab.io/pgdorm/story/field_notes_wire_and_json/)
+- [Dormitory Schema](https://wergstatt.gitlab.io/pgdorm/story/schema_reference/)
+
+## Reference
+
+- [Glossary](https://wergstatt.gitlab.io/pgdorm/guide/glossary/)
+
+## Assimilation
+
+- [Assimilation](https://wergstatt.gitlab.io/pgdorm/assimilation/)
+- [Pure SQL](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/pure-sql/)
+- [SQLAlchemy 2](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/sqlalchemy/)
+- [SQLModel](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/sqlmodel/)
+- [Django ORM](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/django/)
+- [Tortoise ORM](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/tortoise/)
+- [Piccolo ORM](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/piccolo/)
+- [Peewee](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/peewee/)
+- [Serials, Plurals & PKs](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/serial-to-identity/)
+- [TypeTables & _type Clashes](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/type-tables/)
+- [Views, Triggers & GIN Indexes](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/unmanaged-objects/)
+- [Enums, Timestamps & Defaults](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/types-and-defaults/)
+- [Composite & Natural PKs](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/composite-and-natural-pks/)
+- [Deal Breakers & Matrix](https://wergstatt.gitlab.io/pgdorm/assimilation/deal-breakers/)
+- [pgbench (TPC-B-Like)](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/pgbench/)
+- [Derived from TPC-C](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/tpcc-derived/)
+- [Pagila (DVD Rental)](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/pagila/)
+- [Chinook (Media Store)](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/chinook/)
+
+## Benchmarks
+
+- [Benchmarks](https://wergstatt.gitlab.io/pgdorm/benchmarks/)
+- [★ ORM Benchmarks (A–K)](https://wergstatt.gitlab.io/pgdorm/benchmarks/orm-benchmarks/)
+- [1 · Multi-Stmt Tx](https://wergstatt.gitlab.io/pgdorm/benchmarks/pipeline-tx/)
+- [2 · Bulk Insert](https://wergstatt.gitlab.io/pgdorm/benchmarks/bulk-insert/)
+- [3 · OLTP Read](https://wergstatt.gitlab.io/pgdorm/benchmarks/bulk-read-oltp/)
+- [4 · API JSON](https://wergstatt.gitlab.io/pgdorm/benchmarks/api-json/)
+- [5 · Split Load](https://wergstatt.gitlab.io/pgdorm/benchmarks/split-load/)
+- [6 · PG ↔ Polars](https://wergstatt.gitlab.io/pgdorm/benchmarks/arrow-polars/)
+- [7 · Nightly Merge](https://wergstatt.gitlab.io/pgdorm/benchmarks/staging-merge/)
+- [8 · Multi-Tenant RLS](https://wergstatt.gitlab.io/pgdorm/benchmarks/rls-tenant-query/)
+- [9 · Nested JSON API](https://wergstatt.gitlab.io/pgdorm/benchmarks/nested-json-api/)
+- [10 · Reverse ETL DuckDB](https://wergstatt.gitlab.io/pgdorm/benchmarks/reverse-etl-duckdb/)
+- [11 · Deep Stay Graph](https://wergstatt.gitlab.io/pgdorm/benchmarks/deep-join-graph/)
+
+## Proving Grounds
+
+- [Proving Grounds](https://wergstatt.gitlab.io/pgdorm/proving/)
+- [LangGraph Checkpointer](https://wergstatt.gitlab.io/pgdorm/proving/langgraph/)
+- [LangGraph Store](https://wergstatt.gitlab.io/pgdorm/proving/langgraph-store/)
+- [FastAPI-Users](https://wergstatt.gitlab.io/pgdorm/proving/fastapi-users/)
+- [APScheduler 4](https://wergstatt.gitlab.io/pgdorm/proving/apscheduler/)
+- [Python eventsourcing](https://wergstatt.gitlab.io/pgdorm/proving/eventsourcing/)

@@ -131,6 +131,22 @@ def _audit_site(base_url: str, paths: list[str]) -> list[str]:
                                 f"[light-1440] /story/01_hello_dorm/: expected dark night-shift "
                                 f"code bg rgb(15, 20, 36), got {bg!r}"
                             )
+                        nav_link = page.locator("a.md-nav__link:has(.dorm-swap__tech)").first
+                        if nav_link.count() == 0:
+                            errors.append(
+                                "[light-1440] /story/01_hello_dorm/: missing .dorm-swap nav link"
+                            )
+                        else:
+                            nav_link.hover()
+                            tech_style = nav_link.locator(".dorm-swap__tech").evaluate(
+                                "el => ({vis: getComputedStyle(el).visibility, "
+                                "op: getComputedStyle(el).opacity})"
+                            )
+                            if tech_style.get("vis") != "visible" or tech_style.get("op") != "1":
+                                errors.append(
+                                    "[light-1440] /story/01_hello_dorm/: hovering .md-nav__link "
+                                    f"did not reveal .dorm-swap__tech ({tech_style!r})"
+                                )
                 ctx.close()
         finally:
             browser.close()

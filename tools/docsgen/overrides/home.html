@@ -90,7 +90,13 @@
               {% for ch in act.chapters %}
                 <a class="dorm-card dorm-card--act{{ ch.act }}" href="{{ ch.url | url }}">
                   <span class="dorm-card__num">Ch. {{ ch.chapter }}</span>
-                  <strong class="dorm-card__title">{{ ch.title }}</strong>
+                  <strong class="dorm-card__title">
+                    {%- if ch.tech_title -%}
+                      <span class="dorm-swap"><span class="dorm-swap__story">{{ ch.title }}</span><span class="dorm-swap__tech">{{ ch.tech_title }}</span></span>
+                    {%- else -%}
+                      {{ ch.title }}
+                    {%- endif -%}
+                  </strong>
                   <span class="dorm-card__pitch">{{ ch.pitch }}</span>
                   <span class="dorm-card__chips">{% for f in ch.features[:2] %}<code>{{ f }}</code>{% endfor %}</span>
                 </a>

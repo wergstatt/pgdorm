@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="DuckDB Reverse ETL total CPU instructions: pgdorm 395.5M (242.1M+153.4M); best peer Django ORM 966.6M (795.0M+171.6M)">
+<title>10. Reverse ETL via DuckDB (20,000 → 200 rows) — Total CPU: Client + PG</title>
+<desc>Extract PG → DuckDB GROUP BY → upsert curated table back to PG</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

@@ -298,5 +298,5 @@ class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [Glossary →](../guide/glossary.md) |
+| [← 5 · Wire Hydration & JSON Modes](field_notes_wire_and_json.md) | [Benchmarks →](../benchmarks/index.md) |
 <!-- /dorm:nav -->

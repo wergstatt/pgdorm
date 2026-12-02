@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Geometric mean rows/sec for Projections (ops G-H) and Mutations (ops I-K), higher is better">
+<title>Operation Families — Projections (G-H) vs. Mutations (I-K) (rows/sec, higher is better)</title>
+<desc>Sequential in-tx loops (pgdorm) vs 1-RTT pipelining (pgdorm prep+pipe) vs peers</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

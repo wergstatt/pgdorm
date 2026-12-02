@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Parent-child graph load: pgdorm 51.4M (38.3M+13.0M); best peer SQLDataclass 82.3M (65.0M+17.3M)">
+<title>5. Parent + Children (200 + 2,000 rows) — Total CPU: Client + PG Server</title>
+<desc>pgdorm split_load() (= ANY($1)) vs selectinload / prefetch_related</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

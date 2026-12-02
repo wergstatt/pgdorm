@@ -1,0 +1,716 @@
+# pgdorm — Full Guides & Reference (LLM Edition)
+
+
+
+Canonical site: https://wergstatt.gitlab.io/pgdorm/
+
+
+
+---
+
+<!-- source: guide/first-shift.md | url: https://wergstatt.gitlab.io/pgdorm/guide/first-shift/ -->
+
+# Before Your First Shift
+
+Never run PostgreSQL or `pgdorm` on your machine before? Ten minutes from now you'll have a live PostgreSQL container humming on localhost and your first elephant checked in.
+
+## What you need
+
+- **Python** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
+- **PostgreSQL** (run `pgdorm doctor` to verify server compatibility — easiest via Docker, OrbStack, or Colima, or a local Homebrew/native install)
+- **`uv`** (recommended Python package manager) or `pip`
+- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only if you clone this repository to build from source and run the book's `examples/`
+
+## 1. Start PostgreSQL
+
+Spin up a stock PostgreSQL instance in Docker (or point `DATABASE_URL` at any existing PostgreSQL server — **no extra extensions or custom roles are required** to get started):
+
+```bash
+docker run -d \
+  --name dorm-pg \
+  -e POSTGRES_PASSWORD=dorm \
+  -p 5432:5432 \
+  postgres:18
+```
+
+Point `DATABASE_URL` at it:
+
+```bash
+export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
+```
+
+## 2. Install `pgdorm`
+
+### Path A — Use `pgdorm` in your own project
+
+```bash
+uv add pgdorm
+# or
+pip install pgdorm
+```
+
+Optional extras: `pgdorm[arrow]`, `pgdorm[testing]`.
+
+### Path B — Clone this repository to run the book's examples
+
+The 20 standalone chapter scripts live in this repository's [`examples/`](../../examples/README.md) folder. Clone the repo and compile the Rust extension once:
+
+```bash
+git clone https://gitlab.com/wergstatt/pgdorm.git
+cd pgdorm
+uv sync --group dev --group docs
+uv run --no-sync maturin develop
+```
+
+## 3. Run Chapter 1 live (from your clone)
+
+Every chapter in **The Elephant Dormitory** is a standalone Python file in [`examples/`](../../examples/README.md). Each script drops and recreates only its own `ex_<slug>` schema, so running it repeatedly is always clean:
+
+<!-- dorm:run hello_dorm -->
+```bash
+uv run --no-sync python examples/097_hello_dorm.py
+```
+<!-- /dorm:run -->
+
+You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and check out — matching every highlighted `# =>` line in [Chapter 1](../story/01_hello_dorm.md).
+
+## 4. Verify the whole book
+
+Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? Two advanced chapters in the book demonstrate optional PostgreSQL features (`btree_gist` for `WITHOUT OVERLAPS` temporal keys in [Chapter 6](../story/06_temporal_bookings.md) and a non-superuser role for Row-Level Security in [Chapter 14](../story/14_multitenancy_rls.md)) — neither is required for normal `pgdorm` apps, only to run the full 20-chapter suite:
+
+```bash
+# Optional: only needed to run the temporal-keys (Act II) and RLS (Ch. 14) chapters
+docker exec -i dorm-pg psql -U postgres \
+  -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" \
+  -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
+
+uv run --no-sync pytest tests/docs/test_examples.py -v
+```
+
+Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the spreadsheet.
+
+---
+
+<!-- source: guide/coming-from-other-orms.md | url: https://wergstatt.gitlab.io/pgdorm/guide/coming-from-other-orms/ -->
+
+# Coming From Another ORM?
+
+Already comfortable with SQLAlchemy, Django ORM, Tortoise, Piccolo, or Peewee? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
+
+## The three biggest shifts
+
+1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
+2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
+3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
+
+## Vocabulary map
+
+| If you know… | In `pgdorm` | Where to see it |
+| :--- | :--- | :--- |
+| `Session` / `AsyncSession` | `pg.Pool` + `async with pool.transaction() as tx:` | [Ch. 1](../story/01_hello_dorm.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
+| `session.add(obj); session.commit()` | `await pool.one(pg.insert(T).values(obj).returning(T))` | [Ch. 1](../story/01_hello_dorm.md) |
+| `bulk_insert_mappings` / `bulk_create` | `pg.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
+| `.where(Col.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
+| `selectinload()` / `prefetch_related()` | `pool.split_load(parent_q, relations=(...))` (2 RTTs) | [Ch. 5](../story/05_joins_and_folios.md) |
+| `exclude_unset=True` PATCH boilerplate | `pg.UNSET` + `pg.Patch[T]` + `.patch(body)` | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
+| String `polymorphic_identity` | `pg.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
+| `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
+| Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
+| Alembic autogenerate | `pgdorm.migrate` (`plan_migration`, `sync_schema`, `check_drift`) | [Ch. 19](../story/19_online_migrations.md) |
+| `inspectdb` / `sqlacodegen` | `pgdorm audit-schema` + `pgdorm scaffold` + `adopt-plan` | [Assimilation](../assimilation/index.md) |
+| `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
+| Pandas `read_sql` / CSV ETL | `pool.arrow()`, `copy_to_arrow()`, `copy_from_arrow()` | [Ch. 16](../story/16_arrow_polars_analytics.md), [Ch. 17](../story/17_arrow_duckdb_lakehouse.md) |
+
+## House rules that will surprise you (in a good way)
+
+- **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
+- **No accidental full-table wipes:** `pg.delete(Room)` or `pg.update(Room).set(...)` without a `.where(...)` raises `UnsafeDmlError` at query-build time (before anything hits the wire) unless you explicitly pass `.allow_full_table(reason="...")`.
+- **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (Modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
+- **PgBouncer-first:** `Pool.connect(..., pool_mode="transaction")` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit="drop"` keeps temp staging tables collision-free.
+
+Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/index.md), migrate an existing schema in the [Assimilation Hub](../assimilation/index.md), compare numbers in [Benchmarks](../benchmarks/index.md), or start with the [Prologue](../story/00_prologue.md).
+
+---
+
+<!-- source: guide/cloud-postgres.md | url: https://wergstatt.gitlab.io/pgdorm/guide/cloud-postgres/ -->
+
+# Cloud & Managed Postgres
+
+`pgdorm` is **all-in on modern PostgreSQL**. Every managed, serverless, and lakehouse-attached PostgreSQL service that runs genuine upstream PostgreSQL works natively — including 1-RTT pipelining, `UNNEST WITH ORDINALITY`, `RETURNING OLD/NEW`, `MERGE`, `uuidv7()`, `WITHOUT OVERLAPS`, Row-Level Security, Arrow `COPY BINARY`, and online migrations.
+
+Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
+
+1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
+2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
+
+---
+
+## Verify Your Database in One Command (`pgdorm doctor`)
+
+Before migrating any application code, point `pgdorm doctor` at your cloud database (read-only by default; add `--write-probe` to also test `pg_temp`, `UNNEST`, and `RETURNING OLD/NEW` inside an immediately rolled-back transaction):
+
+```bash
+pgdorm --dsn "$DATABASE_URL" doctor --write-probe
+```
+
+Behind a transaction pooler (Neon `-pooler`, Supabase Supavisor, AWS RDS Proxy, Azure PgBouncer):
+
+```bash
+pgdorm --dsn "$DATABASE_URL" --pool-mode transaction doctor --write-probe
+```
+
+*(If running from a source clone of this repository, prefix commands with `uv run --no-sync`.)*
+
+For CI pipelines, pass `--json` (exits `0` when all checks pass, `1` on failure) or call `await pg.doctor(pool, write_probe=True)` from Python.
+
+---
+
+## Compatibility Matrix (3 Architectural Tiers)
+
+### Tier 1 — Compatible (Upstream PostgreSQL)
+
+All of these run genuine upstream PostgreSQL backends (some with decoupled storage, serverless scale-to-zero, NVMe/CDC bridges, or managed connection poolers). Local CI exercises upstream PostgreSQL and PgBouncer on every push; run `pgdorm doctor --write-probe` or `-m cloud_smoke` against your own cloud instance to verify server compatibility (and optional extension allow-lists like `btree_gist` if you use temporal `WITHOUT OVERLAPS` keys):
+
+| Provider | Notes & Connection Profile |
+| :--- | :--- |
+| **AWS RDS for PostgreSQL** | Direct (`pool_mode="direct"`), `?sslmode=verify-full&sslrootcert=<rds-ca.pem>`, optional IAM `password=` factory |
+| **Amazon Aurora PostgreSQL** | Same as RDS; multi-host `writer,reader?target_session_attrs=read-write` or `prefer-standby` + `connect_timeout=5` |
+| **AWS RDS Proxy** | `pool_mode="transaction"`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
+| **Google Cloud SQL** | Cloud SQL Auth Proxy (Unix socket `?host=/cloudsql/...` or localhost TCP), or direct mTLS (`sslcert`/`sslkey`) + IAM |
+| **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
+| **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode="transaction"`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
+| **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode="transaction"` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
+| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
+| **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
+| **Supabase** | Direct port `5432` (`pool_mode="direct"`) or Supavisor port `6543` (`pool_mode="transaction", prepared_statements=False`) |
+| **TigerData (formerly Timescale)** | PostgreSQL + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
+| **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
+| **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PostgreSQL DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |
+
+### Tier 2 — PG-Forked Distributed Engines (Tracks Upstream PG)
+
+| Engine | Status |
+| :--- | :--- |
+| **YugabyteDB (YSQL)** | Reuses a forked PostgreSQL query layer, but tracks an older upstream PostgreSQL major version below `pgdorm`'s baseline (`pgdorm doctor` checks this at handshake). |
+| **Citus** | Sharded PostgreSQL extension; supported on current upstream PostgreSQL builds (note distributed-table FK/DDL rules from Citus apply). |
+
+### Tier 3 — Wire-Protocol Rewrites (Explicitly Unsupported)
+
+> [!WARNING]
+> **All-in on genuine PostgreSQL**
+>
+> `pgdorm` intentionally does **not** support PostgreSQL wire-protocol emulators such as **CockroachDB**, **Amazon Aurora DSQL**, or **Google Cloud Spanner (PGAdapter)**. Supporting them would require giving up core `pgdorm` guarantees: FK-enforced joins (`JOIN USING`), range types and `TemporalPrimaryKey` (`WITHOUT OVERLAPS` / `btree_gist`, which also requires `btree_gist` to be installable/allow-listed on managed services), `pg_temp` staging + `MERGE`, binary `COPY` Arrow transfers, `pg_catalog` online migrations, and `RETURNING OLD/NEW`.
+
+---
+
+## Provider Connection Recipes
+
+### Neon & Databricks Lakebase
+
+Neon's default connection string (including `channel_binding=require` and `SCRAM-SHA-256-PLUS`) works unmodified:
+
+```python
+import pgdorm as pg
+
+# Pooled serverless endpoint (`-pooler` hostname)
+pool = await pg.Pool.connect(
+    "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
+    "?sslmode=require&channel_binding=require",
+    pool_mode="transaction",
+)
+```
+
+For **Databricks Lakebase** OAuth token rotation, pass an async `password=` factory paired with `max_lifetime`:
+
+```python
+async def lakebase_oauth_token() -> str:
+    # Call your Databricks SDK credential helper to mint a fresh OAuth token
+    return await fetch_databricks_pg_token()
+
+pool = await pg.Pool.connect(
+    "postgresql://service_principal@instance.database.azuredatabricks.net/app"
+    "?sslmode=verify-full&sslrootcert=system",
+    password=lakebase_oauth_token,
+    max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
+)
+```
+
+### AWS RDS, Aurora & RDS Proxy (with IAM Auth)
+
+`Pool.connect(..., password=callable)` invokes your sync or async token generator every time a new physical connection is opened — no AWS SDK dependency is required inside `pgdorm`:
+
+```python
+import boto3
+import pgdorm as pg
+
+rds = boto3.client("rds", region_name="eu-central-1")
+
+def rds_iam_token() -> str:
+    return rds.generate_db_auth_token(
+        DBHostname="dorm-cluster.cluster-abc.eu-central-1.rds.amazonaws.com",
+        Port=5432,
+        DBUsername="app_iam",
+    )
+
+# Direct Aurora writer/reader failover with RDS Global CA bundle
+pool = await pg.Pool.connect(
+    "postgresql://app_iam@writer.rds.amazonaws.com,reader.rds.amazonaws.com/dorm"
+    "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem"
+    "&target_session_attrs=read-write&connect_timeout=5",
+    password=rds_iam_token,
+    max_lifetime=600.0,  # rotate before 15-minute IAM token TTL
+)
+
+# Behind AWS RDS Proxy: avoid backend pinning by disabling named prepared statements
+proxy_pool = await pg.Pool.connect(
+    "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
+    "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
+    password=rds_iam_token,
+    pool_mode="transaction",
+    prepared_statements=False,
+    max_lifetime=600.0,
+)
+```
+
+### Google Cloud SQL & AlloyDB
+
+- **Via Cloud SQL Auth Proxy (Unix socket):**
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app_user:secret@/dorm?host=/cloudsql/my-proj:europe-west1:dorm-pg",
+)
+```
+
+- **Direct mTLS + IAM token:**
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app@10.20.0.5:5432/dorm"
+    "?sslmode=verify-ca&sslrootcert=/certs/server-ca.pem"
+    "&sslcert=/certs/client-cert.pem&sslkey=/certs/client-key.pem",
+    password=fetch_gcp_iam_token,
+    max_lifetime=2700.0,
+)
+```
+
+### Azure Database for PostgreSQL (Flexible Server)
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
+    "?sslmode=verify-full&sslrootcert=system",
+    password=fetch_entra_id_token,
+    pool_mode="transaction",  # when using built-in PgBouncer on port 6432
+    max_lifetime=2700.0,
+)
+```
+
+### Snowflake Postgres (Crunchy Data) & ClickHouse Managed Postgres (Ubicloud)
+
+```python
+pool = await pg.Pool.connect(
+    "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
+    "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
+    pool_mode="direct",  # switch to "transaction" on pooled endpoints
+)
+```
+
+### Supabase (Direct vs Supavisor)
+
+```python
+# Direct connection (port 5432): full session features + LISTEN/NOTIFY
+direct = await pg.Pool.connect(
+    "postgresql://postgres:secret@db.projectref.supabase.co:5432/postgres"
+    "?sslmode=verify-full&sslrootcert=system",
+)
+
+# Supavisor transaction pooler (port 6543)
+pooled = await pg.Pool.connect(
+    "postgresql://postgres.projectref:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
+    "?sslmode=require",
+    pool_mode="transaction",
+    prepared_statements=False,
+)
+```
+
+---
+
+## Running the Conformance Suite Against Your Own Cloud DB
+
+`pgdorm` ships a portable `@pytest.mark.cloud_smoke` conformance suite in this repository (requires cloning the repo; `tests/` is excluded from the published wheel) that isolates every test inside a temporary `t_<hex>` schema and requires zero superuser privileges:
+
+```bash
+uv run --no-sync pytest -m cloud_smoke \
+  --dsn "$DATABASE_URL" \
+  --pool-mode transaction \
+  -v
+```
+
+You can also run the local Docker suite against any vendor-packaged PostgreSQL Docker image using `--pg-image`:
+
+```bash
+uv run --no-sync pytest -m cloud_smoke \
+  --pg-image=timescale/timescaledb:latest-pg18 \
+  -v
+```
+
+---
+
+<!-- source: story/schema_reference.md | url: https://wergstatt.gitlab.io/pgdorm/story/schema_reference/ -->
+
+# Schema Reference
+
+Every example in **The Elephant Dormitory** imports from one shared, canonical model in [`examples/schema.py`](../../examples/schema.py). Instead of inventing toy `users` and `posts` tables per page, the entire twenty-chapter story grows cleanly out of this single schema.
+
+## Full Entity-Relationship Diagram
+
+Generated directly from `ALL_TABLES` using `pg.to_svg_erd(*ALL_TABLES)` (pure Rust, zero Graphviz):
+
+<!-- dorm:erd full -->
+[![Entity-relationship diagram of the full schema, generated by pg.to_svg_erd()](../assets/erd/schema_full.svg)](../assets/erd/schema_full.svg)
+<!-- /dorm:erd -->
+
+## Schema conventions
+
+- **Singular `snake_case` table names** (`OrderItem` → `"order_item"`), derived strictly 1-to-1 from the Python class name.
+- **Strict `<table_name>_id` primary keys** on every permanent table (including junction tables like `BookingGuest`), enabling automatic `JOIN … USING (...)`.
+- **`TypeTable` lookups** (`INTEGER` PK + unique `code`) instead of free-text strings or PostgreSQL `ENUM` migrations.
+- **Automatic foreign-key indexes** (`auto_index_fk = True`) with leftmost-prefix deduplication.
+- **Zero raw SQL** — constraints, generated columns, partial indexes, temporal keys, and partitions are all typed Python.
+
+## Domain types & codecs
+
+`Annotated` aliases pick exact PostgreSQL types (`NUMERIC(10, 2)`, `VARCHAR(2)`, `VARCHAR(8)`), while `LowerEmail` normalizes emails on both bind and hydration, and `StayPreferences` maps a frozen dataclass to typed `JSONB`:
+
+<!-- dorm:schema LowerEmail, StayPreferences -->
+```python title="examples/schema.py · LowerEmail, StayPreferences"
+class LowerEmail(pg.TypeDecorator[str, str]):
+    """Normalize guest email addresses to lowercase before binding and on hydration."""
+
+    impl = "text"
+
+    def process_bind_param(self, value: str) -> str:
+        return value.strip().lower()
+
+    def process_result_value(self, value: str) -> str:
+        return value.lower()
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class StayPreferences:
+    reinforced_floor: bool = False
+    extra_peanuts: bool = False
+    mud_bath_access: bool = False
+    pillow: str | None = None
+    dietary: tuple[str, ...] = ()
+```
+<!-- /dorm:schema -->
+
+## Lookup `TypeTable`s
+
+Every controlled vocabulary is backed by a Python `IntEnum` and a seeded lookup table:
+
+<!-- dorm:schema SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType -->
+```python title="examples/schema.py · SpeciesType, RoomCategoryType, LoyaltyTierType, BookingStatusType, BookingChannelType, ChargeKindType, PaymentMethodType, TaskKindType"
+class SpeciesType(pg.TypeTable, enum=Species):
+    species_type_id: Col[Species] = pg.pk()
+
+class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
+    room_category_type_id: Col[RoomCategory] = pg.pk()
+
+class LoyaltyTierType(pg.TypeTable, enum=LoyaltyTier):
+    loyalty_tier_type_id: Col[LoyaltyTier] = pg.pk()
+
+class BookingStatusType(pg.TypeTable, enum=BookingStatus):
+    booking_status_type_id: Col[BookingStatus] = pg.pk()
+
+class BookingChannelType(pg.TypeTable, enum=BookingChannel):
+    booking_channel_type_id: Col[BookingChannel] = pg.pk()
+
+class ChargeKindType(pg.TypeTable, enum=ChargeKind):
+    charge_kind_type_id: Col[ChargeKind] = pg.pk()
+
+class PaymentMethodType(pg.TypeTable, enum=PaymentMethod):
+    payment_method_type_id: Col[PaymentMethod] = pg.pk()
+
+class TaskKindType(pg.TypeTable, enum=TaskKind):
+    task_kind_type_id: Col[TaskKind] = pg.pk()
+```
+<!-- /dorm:schema -->
+
+## Act I — Core building & guests
+
+<!-- dorm:schema Region, Dormitory, Room, Guest -->
+```python title="examples/schema.py · Region, Dormitory, Room, Guest"
+class Region(pg.Table):
+    region_id: Col[int] = pg.pk(default=pg.identity())
+    code: Col[Code] = pg.col(unique=True)
+    name: Col[str] = pg.col()
+    parent_region_id: Col[int | None] = pg.col(default=None)
+
+    __constraints__ = (
+        pg.ForeignKey(
+            local_refs=(parent_region_id,),
+            ref_cols=(region_id,),
+            on_delete="set_null",
+        ),
+    )
+
+class Dormitory(pg.Table):
+    dormitory_id: Col[int] = pg.pk(default=pg.identity())
+    region_id: Col[int | None] = pg.fk(Region.region_id, default=None)
+    code: Col[Code] = pg.col(unique=True)
+    name: Col[str] = pg.col()
+    city: Col[str] = pg.col()
+    country: Col[Country] = pg.col()
+    timezone: Col[str] = pg.col()
+    check_in: Col[time] = pg.col(default=time(15, 0))
+    check_out: Col[time] = pg.col(default=time(11, 0))
+    city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
+    opened_on: Col[date] = pg.col()
+
+class Room(pg.Table):
+    room_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
+    number: Col[Code] = pg.col()
+    floor: Col[pg.Int2] = pg.col()
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2] = pg.col()
+    amenities: Col[list[str]] = pg.col(default_factory=list)
+    out_of_service: Col[bool] = pg.col(default=False)
+
+    __constraints__ = (
+        pg.Unique(dormitory_id, number),
+        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8", name="room_max_guests"),
+        pg.Check(expr_sql="max_weight_kg >= 500", name="room_min_load"),
+        pg.Index(
+            dormitory_id,
+            category,
+            name="idx_room_available_by_category",
+            where="out_of_service IS FALSE",
+        ),
+    )
+
+class Guest(pg.Table):
+    guest_id: Col[int] = pg.pk(default=pg.identity())
+    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+    email: Col[Email] = pg.col(unique=True)
+    first_name: Col[str] = pg.col()
+    last_name: Col[str] = pg.col()
+    full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
+    species: Col[Species] = pg.fk(SpeciesType.species_type_id, default=Species.SAVANNA)
+    phone: Col[str | None] = pg.col(default=None)
+    country: Col[Country | None] = pg.col(default=None)
+    birth_date: Col[date | None] = pg.col(default=None)
+    loyalty_tier: Col[LoyaltyTier] = pg.fk(
+        LoyaltyTierType.loyalty_tier_type_id,
+        default=LoyaltyTier.CALF,
+    )
+    peanut_points: Col[int] = pg.col(default=0)
+    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    marketing_opt_in: Col[bool] = pg.col(default=False)
+    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+    __constraints__ = (pg.Index(last_name, guest_id, name="idx_guest_directory"),)
+```
+<!-- /dorm:schema -->
+
+## Act II — Bookings, temporal guards, payments (STI) & tasks (CTI)
+
+<!-- dorm:schema Booking, BookingGuest, Charge, RoomAssignment, Rate -->
+```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment, Rate"
+class Booking(pg.Table):
+    booking_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
+    primary_guest_id: Col[int] = pg.fk(Guest.guest_id)
+    status: Col[BookingStatus] = pg.fk(
+        BookingStatusType.booking_status_type_id,
+        default=BookingStatus.CONFIRMED,
+    )
+    channel: Col[BookingChannel] = pg.fk(
+        BookingChannelType.booking_channel_type_id,
+        default=BookingChannel.DIRECT,
+    )
+    stay: Col[Range[date]] = pg.col()
+    reference_code: Col[str] = pg.col(unique=True)
+    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+class BookingGuest(pg.Table):
+    booking_guest_id: Col[int] = pg.pk(default=pg.identity())
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest.guest_id)
+
+    __constraints__ = (pg.Unique(booking_id, guest_id),)
+
+class Charge(pg.Table):
+    charge_id: Col[int] = pg.pk(default=pg.identity())
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+    kind: Col[ChargeKind] = pg.fk(ChargeKindType.charge_kind_type_id)
+    description: Col[str] = pg.col()
+    quantity: Col[pg.Int2] = pg.col(default=1)
+    unit_price: Col[Money] = pg.col()
+    amount: Col[Money] = pg.generated("quantity * unit_price", mode="stored")
+
+class RoomAssignment(pg.Table):
+    room_id: Col[int] = pg.fk(Room.room_id, on_delete="cascade")
+    stay: Col[Range[date]] = pg.col()
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+
+    __constraints__ = (pg.TemporalPrimaryKey(room_id, stay),)
+
+class Rate(pg.Table):
+    rate_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
+    valid_during: Col[Range[date]] = pg.col()
+    nightly_price: Col[Money] = pg.col()
+
+    __constraints__ = (pg.TemporalUnique(dormitory_id, category, valid_during),)
+```
+<!-- /dorm:schema -->
+
+<!-- dorm:schema Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask -->
+```python title="examples/schema.py · Payment, CardPayment, BankTransfer, VoucherPayment, Task, CleaningTask, MaintenanceTask"
+class Payment(pg.Table):
+    payment_id: Col[int] = pg.pk(default=pg.identity())
+    payment_method_id: Col[PaymentMethod] = pg.discriminator(
+        PaymentMethodType.payment_method_type_id
+    )
+    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+    amount: Col[Money] = pg.col()
+    paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+class CardPayment(Payment, variant=PaymentMethod.CARD):
+    card_last4: Col[str] = pg.col()
+
+class BankTransfer(Payment, variant=PaymentMethod.TRANSFER):
+    iban: Col[str] = pg.col()
+
+class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
+    voucher_code: Col[str] = pg.col()
+
+class Task(pg.Table):
+    task_id: Col[int] = pg.pk(default=pg.identity())
+    task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
+    room_id: Col[int] = pg.fk(Room.room_id, on_delete="cascade")
+    summary: Col[str] = pg.col()
+    claimed_by: Col[str | None] = pg.col(default=None)
+    done: Col[bool] = pg.col(default=False)
+
+class CleaningTask(Task, joined=True, variant=TaskKind.CLEANING):
+    extra_towels: Col[pg.Int2] = pg.col(default=2)
+    peanut_refill_kg: Col[pg.Int2] = pg.col(default=5)
+
+class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
+    requires_welder: Col[bool] = pg.col(default=False)
+    parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
+```
+<!-- /dorm:schema -->
+
+## Act IV — Partitioned telemetry & ephemeral staging
+
+<!-- dorm:schema DoorEvent, StageBookingImport -->
+```python title="examples/schema.py · DoorEvent, StageBookingImport"
+class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
+    door_event_id: Col[int] = pg.pk(default=pg.identity())
+    scanned_at: Col[datetime] = pg.pk()
+    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id)
+    room_number: Col[Code] = pg.col()
+    badge_code: Col[str] = pg.col()
+    species_code: Col[str] = pg.col()
+    granted: Col[bool] = pg.col()
+    weight_kg: Col[float] = pg.col()
+    tariff_eur: Col[Money] = pg.col()
+    tags: Col[list[str]] = pg.col(default_factory=list)
+
+class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
+    reference_code: Col[str] = pg.col()
+    guest_email: Col[str] = pg.col()
+    stay_start: Col[date] = pg.col()
+    stay_end: Col[date] = pg.col()
+```
+<!-- /dorm:schema -->
+
+---
+
+<!-- source: guide/glossary.md | url: https://wergstatt.gitlab.io/pgdorm/guide/glossary/ -->
+
+# Glossary
+
+Every PostgreSQL and `pgdorm` term used across **The Elephant Dormitory**, in plain language.
+
+Arrow C Stream (`__arrow_c_stream__`)
+: A standard zero-copy C interface for streaming columnar Apache Arrow `RecordBatch`es between Python libraries (`pgdorm`, Polars, DuckDB, PyArrow) without converting rows into Python objects or CSVs. See [Chapter 16](../story/16_arrow_polars_analytics.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+
+<span id="cti"></span>CTI (Class-Table Inheritance)
+: Polymorphic modeling where a shared base table (`task`) holds common columns and each subtype (`cleaning_task`, `maintenance_task`) lives in its own joined table sharing the same primary key. Enabled via `joined=True`. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
+
+<span id="cte"></span>CTE (Common Table Expression)
+: A named temporary result set inside a single SQL statement (`WITH ... AS (...)`). `pgdorm` supports both standard CTEs, writable CTEs (used automatically for 1-RTT CTI inserts), and typed `WITH RECURSIVE` CTEs with `SEARCH` and `CYCLE`. See [Chapter 12](../story/12_hierarchy_regions_cte.md).
+
+Discriminator
+: A column identifying which subtype a polymorphic row belongs to. `pgdorm` forbids string discriminators: `pg.discriminator(...)` must reference a `TypeTable` primary key, and variants must be `IntEnum` members. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
+
+ETL / ELT / EtLT
+: Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars → `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+
+<span id="gist"></span>Exclusion constraint / `WITHOUT OVERLAPS` (GiST)
+: A native PostgreSQL temporal constraint (`PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` or `UNIQUE (... WITHOUT OVERLAPS)`) backed by a GiST index (requiring `btree_gist` for scalar key columns) that forbids overlapping ranges for the same key. Violations raise `ExclusionViolationError` (`23P01`). See [Chapter 6](../story/06_temporal_bookings.md).
+
+Keyset pagination
+: Cursor-based pagination using row-value comparisons such as `(last_name, guest_id) > ($1, $2)` so page 10,000 hits a B-tree index in O(log N) time instead of scanning and discarding rows like `OFFSET`. See [Chapter 9](../story/09_keyset_pagination_plans.md).
+
+`MERGE … RETURNING`
+: PostgreSQL statement that atomically updates matching target rows and inserts non-matching rows from a source table (such as a `pg_temp` staging table), returning `merge_action()` (`INSERT`/`UPDATE`) plus `OLD` and `NEW` values in one statement. See [Chapter 13](../story/13_staging_and_merge_import.md).
+
+Online migration
+: Schema evolution broken into lock-friendly steps (`CREATE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`) guarded by `lock_timeout` / `statement_timeout` so production reads and writes stay unblocked. Provided by `pgdorm.migrate`. See [Chapter 19](../story/19_online_migrations.md).
+
+Partial index
+: An index with a `WHERE` predicate (for example `WHERE out_of_service IS FALSE`) that indexes only the active subset of rows, staying smaller and faster. See [Chapter 4](../story/04_column_types_and_ddl.md).
+
+PgBouncer (`pool_mode="transaction"`)
+: A lightweight PostgreSQL connection pooler that assigns a server connection only for the duration of one transaction. Requires transaction-scoped settings (`set_config(..., true)`) and `ON COMMIT DROP` temp tables. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 14](../story/14_multitenancy_rls.md).
+
+Pipeline (`pool.pipeline()` / `tx.pipeline()`)
+: Sending multiple PostgreSQL extended-query messages (`Parse`/`Bind`/`Execute`) in one TCP write before a single `Sync`, completing all statements — including lazy `BEGIN` and `COMMIT` — in **1 RTT**. See [Chapter 10](../story/10_pipelining_prepared_stream.md).
+
+Prepared-statement shape stability (`= ANY($1)` / `UNNEST`)
+: Keeping one canonical SQL text regardless of list or batch length so PostgreSQL parses, plans, and caches **one** prepared statement and produces stable log and `pg_stat_statements` entries (including for bulk inserts, which `IN`-list squashing does not cover). See [Chapter 3](../story/03_bulk_insert_and_upsert.md).
+
+`RETURNING OLD/NEW`
+: Native PostgreSQL clause allowing `UPDATE`, `DELETE`, and `MERGE` to return both the previous (`pg.old(...)`) and updated (`pg.new(...)`) values of a row in a single round trip. See [Chapter 2](../story/02_patch_and_returning.md).
+
+Reverse ETL
+: Moving curated analytical outputs (audit records, scores, customer segments, pricing tiers) from an analytical engine or lakehouse (DuckDB, Parquet, Polars) *back* into an operational PostgreSQL OLTP database — done zero-CSV in `pgdorm` via `copy_from_arrow()` (append) or `pg_temp` staging + `pg.merge()` (upsert). See [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
+
+<span id="rls"></span>RLS (Row-Level Security)
+: Database-enforced per-row access policies (`USING` for reads, `WITH CHECK` for writes) evaluated inside PostgreSQL on every query. Paired with `local_settings=` in `pgdorm` for 1-RTT, PgBouncer-safe multi-tenancy. See [Chapter 14](../story/14_multitenancy_rls.md).
+
+<span id="rtt"></span>RTT (Round Trip Time)
+: One full network exchange between your application and PostgreSQL. Counted explicitly in tests with `pool.trace()` (`assert tr.rtts == 1`). See [Prologue](../story/00_prologue.md) and [Chapter 10](../story/10_pipelining_prepared_stream.md).
+
+`SKIP LOCKED`
+: Row-locking modifier (`FOR UPDATE SKIP LOCKED`) that skips rows currently locked by another transaction instead of blocking, turning an ordinary PostgreSQL table into a concurrent work queue. See [Chapter 8](../story/08_transactions_locks_queue.md).
+
+`split_load()`
+: `pgdorm`'s eager-loading helper that loads parent rows in RTT 1 and pipelines all child relation queries (`= ANY($1)`) in RTT 2 under a single `REPEATABLE READ` snapshot — zero N+1 and zero Cartesian bloat. See [Chapter 5](../story/05_joins_and_folios.md).
+
+<span id="sti"></span>STI (Single-Table Inheritance)
+: Polymorphic modeling where all variants (`CardPayment`, `BankTransfer`, `VoucherPayment`) live in one table guarded by a `TypeTable` discriminator and auto-generated disjoint `CHECK` constraints. See [Chapter 7](../story/07_inheritance_payments_tasks.md).
+
+`TypeDecorator`
+: A reusable column codec subclassing `pg.TypeDecorator[PyT, DbT]` that transforms values automatically on bind (`process_bind_param`) and hydration (`process_result_value`), such as `LowerEmail`. See [Chapter 4](../story/04_column_types_and_ddl.md).
+
+`TypeTable`
+: A small lookup table auto-generated and seeded from a Python `IntEnum`, using an `INTEGER` PK and a unique `code` column. Enforced by real foreign keys instead of raw strings. See [Chapter 4](../story/04_column_types_and_ddl.md).
+
+`UNSET` (`pg.UNSET`)
+: Sentinel distinguishing "field omitted in PATCH" from `None` (deliberate SQL `NULL`). Prevents partial updates from wiping existing columns. See [Chapter 2](../story/02_patch_and_returning.md).
+
+<span id="uuidv7"></span>`UUIDv7` (`pg.uuidv7()`)
+: Time-ordered UUID built natively into PostgreSQL, combining unguessable public identifiers with B-tree index locality. See [Chapter 4](../story/04_column_types_and_ddl.md).
+
+Virtual generated column
+: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode="stored"` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).

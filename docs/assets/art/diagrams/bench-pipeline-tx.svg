@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 376" role="img" aria-label="Multi-statement checkout wire RTTs: pgdorm 1 RTT; peers 4–5 RTTs">
+<title>1. Multi-Statement Transaction — Wire Round Trips (lower is better)</title>
+<desc>BEGIN + INSERT booking + 3 INSERT charges + COMMIT</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

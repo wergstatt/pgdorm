@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Geometric mean rows/sec by model width: Test 1 Simple (4 columns) vs Test 3 Wide (35 columns with JSONB and Numeric), higher is better">
+<title>By Model Width — Simple 4-Col vs. Wide 35-Col (rows/sec, higher is better)</title>
+<desc>Geometric mean across all 11 operations (A-K) per model complexity</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

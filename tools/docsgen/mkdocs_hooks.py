@@ -4,8 +4,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from docsgen import callouts, comics, components
+from docsgen import callouts, comics, components, llms, urls
 from docsgen.cast import CAST
+from docsgen.paths import DOCS_DIR
 from docsgen.render import stats
 from docsgen.story import ACTS, PAGES, chapters, page_by_path
 
@@ -45,7 +46,27 @@ def on_page_content(html: str, *, page: Any, config: Any, files: Any) -> str:
 
 def on_post_page(output: str, *, page: Any, config: Any) -> str:
     _ = (page, config)
-    return components.patch_material_a11y(output)
+    return components.swap_nav_links(components.patch_material_a11y(output))
+
+
+def on_post_build(*, config: Any) -> None:
+    site_dir = Path(str(config["site_dir"]))
+    favicon_png = site_dir / "assets" / "images" / "favicon.png"
+    if favicon_png.is_file():
+        favicon_png.unlink()
+    for p in PAGES:
+        src = DOCS_DIR / p.path
+        if not src.is_file():
+            continue
+        twin = site_dir / p.path
+        twin.parent.mkdir(parents=True, exist_ok=True)
+        cleaned = llms.strip_for_llm(src.read_text(encoding="utf-8")) + "\n"
+        twin.write_text(cleaned, encoding="utf-8")
+    for name in ("llms.txt", "llms-full.txt"):
+        src = DOCS_DIR / name
+        if src.is_file():
+            (site_dir / name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    urls.emit_redirects(site_dir)
 
 
 def _site_url(doc_path: str) -> str:
@@ -79,6 +100,7 @@ def on_page_context(context: dict[str, Any], *, page: Any, config: Any, nav: Any
                         "act": ch.act,
                         "act_label": a.label,
                         "title": ch.nav,
+                        "tech_title": ch.tech_nav,
                         "pitch": ch.pitch,
                         "features": ch.features,
                         "url": _site_url(ch.path),

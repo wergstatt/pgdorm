@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Deep 7-table stay graph total CPU instructions: pgdorm 51.4M (30.9M+20.5M); closest peer SQLAlchemy 2 146.3M (120.6M+25.7M).">
+<title>11. Deep 7-Table Stay Graph (200 stays) — Total CPU: Client + PG</title>
+<desc>pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

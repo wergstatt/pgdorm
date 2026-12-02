@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Geometric mean rows/sec for Writes (ops A-C) and Reads (ops D-F), higher is better">
+<title>Operation Families — Writes (A-C) vs. Reads (D-F) (rows/sec, higher is better)</title>
+<desc>Geometric mean across all 3 models (Test 1 + Test 2 + Test 3)</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

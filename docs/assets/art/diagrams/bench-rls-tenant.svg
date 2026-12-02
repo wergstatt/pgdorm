@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Multi-tenant RLS request wire RTTs: pgdorm 1 RTT; peers 5–7 RTTs">
+<title>8. Multi-Tenant RLS Request — Wire Round Trips (lower is better)</title>
+<desc>BEGIN + set_config(role, tenant) + RLS SELECT + UPDATE RETURNING + COMMIT</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
