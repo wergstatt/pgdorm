@@ -1,13 +1,13 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
-use pgdorm_compiler::{validate_func_name, BinOp, Expr, OrderBy, SelectStmt, WindowSpec};
+use pgdorm_compiler::{validate_func_name, Expr, OrderBy, SelectStmt, WindowSpec};
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use crate::convert::{extract_pg_type, py_to_value};
-use crate::expr_window::{parse_window_frame, validate_extract_field, PyFrameSpec};
+use crate::expr_window::{parse_bin_op, parse_window_frame, validate_extract_field, PyFrameSpec};
 use crate::query::PyCompiledQuery;
 
 fn extract_opt<T>(d: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<T>>
@@ -99,36 +99,7 @@ impl PyExpr {
 
     #[staticmethod]
     fn binary(left: &PyExpr, op: &str, right: &PyExpr) -> PyResult<Self> {
-        let bin_op = match op {
-            "=" => BinOp::Eq,
-            "<>" => BinOp::Ne,
-            "IS DISTINCT FROM" => BinOp::IsDistinctFrom,
-            "IS NOT DISTINCT FROM" => BinOp::IsNotDistinctFrom,
-            "<" => BinOp::Lt,
-            "<=" => BinOp::Le,
-            ">" => BinOp::Gt,
-            ">=" => BinOp::Ge,
-            "LIKE" => BinOp::Like,
-            "NOT LIKE" => BinOp::NotLike,
-            "ILIKE" => BinOp::ILike,
-            "AND" => BinOp::And,
-            "OR" => BinOp::Or,
-            "&&" => BinOp::Overlaps,
-            "@>" => BinOp::Contains,
-            "||" => BinOp::Concat,
-            "->" => BinOp::JsonGet,
-            "->>" => BinOp::JsonText,
-            "#>" => BinOp::JsonPath,
-            "?" => BinOp::JsonHasKey,
-            "@?" => BinOp::JsonPathExists,
-            "@@" => BinOp::TsMatch,
-            "+" => BinOp::Add,
-            "-" => BinOp::Sub,
-            "*" => BinOp::Mul,
-            "/" => BinOp::Div,
-            "%" => BinOp::Mod,
-            other => return Err(PyValueError::new_err(format!("unknown BinOp: {other}"))),
-        };
+        let bin_op = parse_bin_op(op)?;
         Ok(Self {
             inner: Expr::Binary {
                 left: Box::new(left.inner.clone()),
@@ -302,13 +273,15 @@ impl PyExpr {
         window: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<Self> {
         validate_func_name(&name).map_err(PyValueError::new_err)?;
-        let (partition_by, order_by, frame) = match window {
+        let (partition_by, order_by, frame, agg_order_by, within_group) = match window {
             Some(d) => (
                 extract_opt::<Vec<PyExpr>>(d, "partition_by")?,
                 extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "order_by")?,
                 extract_opt::<PyFrameSpec>(d, "frame")?,
+                extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "agg_order_by")?,
+                extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "within_group")?,
             ),
-            None => (None, None, None),
+            None => (None, None, None, None, None),
         };
         let parsed_frame = frame.map(parse_window_frame).transpose()?;
         let over =
@@ -331,6 +304,16 @@ impl PyExpr {
             name,
             args: args.into_iter().map(|e| e.inner).collect(),
             distinct,
+            order_by: agg_order_by
+                .unwrap_or_default()
+                .into_iter()
+                .map(OrderBy::from)
+                .collect(),
+            within_group: within_group
+                .unwrap_or_default()
+                .into_iter()
+                .map(OrderBy::from)
+                .collect(),
             filter: filter.map(|f| Box::new(f.inner)),
             over,
         }))

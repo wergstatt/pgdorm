@@ -2,6 +2,7 @@
 
 mod compose;
 mod insert_select;
+mod joins;
 pub(crate) mod specs;
 pub(crate) use compose::flush_event_to_py;
 pub use compose::PyTraceRecorder;
@@ -12,25 +13,24 @@ use crate::schema::PyTableIrSpec;
 use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
     build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict, parse_returning_items,
-    parse_update_sets,
 };
 use insert_select::{
     build_insert_from_select, build_temp_analyze, build_temp_ddl, build_temp_index,
     wrap_query_server_json, PyInsertFromSelectSpec,
 };
+use joins::{build_delete, build_update, parse_group_by, parse_join_clauses, PyFromTableSpec};
 use pgdorm_compiler::{
-    compile_delete, compile_insert, compile_insert_many, compile_select, compile_type_table_seed,
-    compile_update, CompiledQuery, DeleteStmt, InsertManyStmt, InsertStmt, QueryAst, SelectColumn,
-    SelectItem, SelectStmt, UpdateStmt,
+    compile_insert, compile_insert_many, compile_select, compile_type_table_seed, CompiledQuery,
+    InsertManyStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt,
 };
 use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use specs::{
-    parse_group_by, parse_join_clauses, parse_row_lock, PyCteDefSpec, PyCtiInsertSpec,
-    PyInsertManySpec, PyInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
-    PyOrderBySpec, PyReturningSpec, PySelectSpec, PyUpdateSpec,
+    parse_row_lock, PyCteDefSpec, PyCtiInsertSpec, PyInsertManySpec, PyInsertSpec,
+    PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec, PyOrderBySpec, PyReturningSpec,
+    PySelectSpec, PyUpdateSpec,
 };
 
 #[pyclass(name = "RustCompiledQuery", frozen, from_py_object)]
@@ -125,16 +125,19 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_insert<'py>(spec: PyInsertSpec<'py>) -> PyResult<Self> {
-        let typed_vals = parse_insert_values(&spec.values, &spec.value_types)?;
-        Ok(Self::from_compiled(compile_insert(&InsertStmt {
+        let stmt = InsertStmt {
             schema: spec.schema,
             table: spec.table,
             columns: spec.columns,
-            values: typed_vals,
+            values: parse_insert_values(&spec.values, &spec.value_types)?,
             on_conflict: parse_on_conflict(spec.on_conflict.as_ref())?,
             returning: parse_returning_items(spec.returning)?,
             tag: spec.tag,
-        })))
+        };
+        Ok(Self {
+            inner: compile_insert(&stmt),
+            ast: Some(QueryAst::Insert(Box::new(stmt))),
+        })
     }
 
     #[staticmethod]
@@ -173,33 +176,20 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_update<'py>(spec: PyUpdateSpec<'py>) -> PyResult<Self> {
-        let sets = parse_update_sets(spec.set_columns, &spec.set_values, &spec.set_types)?;
-        Ok(Self::from_compiled(compile_update(&UpdateStmt {
-            schema: spec.schema,
-            table: spec.table,
-            sets,
-            filter: spec.filter.map(|e| e.inner),
-            returning: parse_returning_items(spec.returning.unwrap_or_default())?,
-            tag: spec.tag,
-        })))
+        build_update(spec)
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, filter=None, returning=None, tag=None))]
+    #[pyo3(signature = (schema, table, filter=None, returning=None, tag=None, using_tables=None))]
     fn compile_delete(
         schema: Option<String>,
         table: String,
         filter: Option<PyExpr>,
         returning: Option<Vec<PyReturningSpec>>,
         tag: Option<String>,
+        using_tables: Option<Vec<PyFromTableSpec>>,
     ) -> PyResult<Self> {
-        Ok(Self::from_compiled(compile_delete(&DeleteStmt {
-            schema,
-            table,
-            filter: filter.map(|e| e.inner),
-            returning: parse_returning_items(returning.unwrap_or_default())?,
-            tag,
-        })))
+        build_delete(schema, table, filter, returning, tag, using_tables)
     }
 
     #[staticmethod]

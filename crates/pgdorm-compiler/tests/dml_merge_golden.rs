@@ -113,6 +113,7 @@ fn golden_update_delete_merge_and_cti_dml() {
                 UpdateValue::Param(Value::Text("Jumbo".into()), PgType::Text),
             ),
         ],
+        from: vec![],
         filter: Some(Expr::Binary {
             left: Box::new(Expr::Column {
                 table: Some("guest".into()),
@@ -146,6 +147,7 @@ fn golden_update_delete_merge_and_cti_dml() {
     let del = DeleteStmt {
         schema: Some("dorm".into()),
         table: "guest".into(),
+        using: vec![],
         filter: Some(Expr::Binary {
             left: Box::new(Expr::Column {
                 table: Some("guest".into()),

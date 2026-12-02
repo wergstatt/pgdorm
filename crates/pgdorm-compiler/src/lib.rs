@@ -10,7 +10,9 @@
 
 pub mod ast;
 mod ast_dml;
+mod ast_ops;
 pub mod compose;
+mod compose_dml;
 pub mod ddl;
 pub mod ddl_ops;
 pub mod emit;
@@ -18,7 +20,7 @@ mod expr;
 pub mod writer;
 
 pub use ast::{
-    validate_func_name, BinOp, DeleteStmt, Expr, FrameBound, FrameUnits, GroupByItem,
+    validate_func_name, BinOp, DeleteStmt, Expr, FrameBound, FrameUnits, FromTable, GroupByItem,
     InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
     JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
     OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn,

@@ -2,7 +2,7 @@
 
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_insert_from_select, wrap_server_json, CompiledQuery,
-    DdlStmt, InsertFromSelectStmt,
+    DdlStmt, InsertFromSelectStmt, QueryAst,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -34,17 +34,20 @@ pub(super) fn build_insert_from_select(
     let source = spec.source.ast.ok_or_else(|| {
         PyValueError::new_err("INSERT ... SELECT source must be a Select, SetOp, or WithQuery")
     })?;
-    Ok(PyCompiledQuery::from_compiled(compile_insert_from_select(
-        &InsertFromSelectStmt {
-            schema: spec.schema,
-            table: spec.table,
-            columns: spec.columns,
-            source,
-            on_conflict: parse_on_conflict(spec.on_conflict.as_ref())?,
-            returning: parse_returning_items(spec.returning)?,
-            tag: spec.tag,
-        },
-    )))
+    let stmt = InsertFromSelectStmt {
+        schema: spec.schema,
+        table: spec.table,
+        columns: spec.columns,
+        source,
+        on_conflict: parse_on_conflict(spec.on_conflict.as_ref())?,
+        returning: parse_returning_items(spec.returning)?,
+        tag: spec.tag,
+    };
+    let inner = compile_insert_from_select(&stmt);
+    Ok(PyCompiledQuery {
+        inner,
+        ast: Some(QueryAst::InsertFromSelect(Box::new(stmt))),
+    })
 }
 
 pub(super) fn wrap_query_server_json(

@@ -79,23 +79,10 @@ pub struct WithStmt {
     pub tag: Option<String>,
 }
 
-/// Composable query AST emitted into a single `SqlWriter` with structural `$1..$N` numbering (M2).
-#[derive(Debug, Clone)]
-pub enum QueryAst {
-    Select(Box<SelectStmt>),
-    SetOp(Box<SetOpStmt>),
-    With(Box<WithStmt>),
-}
+pub(crate) use crate::compose_dml::write_query_ast;
+pub use crate::compose_dml::QueryAst;
 
-pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
-    match ast {
-        QueryAst::Select(stmt) => write_select(w, stmt),
-        QueryAst::SetOp(stmt) => write_set_op(w, stmt),
-        QueryAst::With(stmt) => write_with_ctes(w, stmt),
-    }
-}
-
-fn write_set_op(w: &mut SqlWriter, stmt: &SetOpStmt) {
+pub(crate) fn write_set_op(w: &mut SqlWriter, stmt: &SetOpStmt) {
     w.with_parens(true, |w| write_query_ast(w, &stmt.left));
     w.push_str("\n");
     w.push_str(stmt.op.as_sql());
@@ -119,7 +106,7 @@ pub fn compile_set_op(stmt: &SetOpStmt) -> CompiledQuery {
     w.finish()
 }
 
-fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
+pub(crate) fn write_with_ctes(w: &mut SqlWriter, stmt: &WithStmt) {
     let any_recursive = stmt.ctes.iter().any(|c| c.recursive);
     w.push_str(if any_recursive {
         "WITH RECURSIVE "

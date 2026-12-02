@@ -1,8 +1,52 @@
 //! Window frame and EXTRACT field parsing helpers for `RustExpr`.
 
-use pgdorm_compiler::{FrameBound, FrameUnits, WindowFrame};
+use pgdorm_compiler::{BinOp, FrameBound, FrameUnits, WindowFrame};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+
+pub(crate) fn parse_bin_op(op: &str) -> PyResult<BinOp> {
+    match op {
+        "=" => Ok(BinOp::Eq),
+        "<>" => Ok(BinOp::Ne),
+        "IS DISTINCT FROM" => Ok(BinOp::IsDistinctFrom),
+        "IS NOT DISTINCT FROM" => Ok(BinOp::IsNotDistinctFrom),
+        "<" => Ok(BinOp::Lt),
+        "<=" => Ok(BinOp::Le),
+        ">" => Ok(BinOp::Gt),
+        ">=" => Ok(BinOp::Ge),
+        "LIKE" => Ok(BinOp::Like),
+        "NOT LIKE" => Ok(BinOp::NotLike),
+        "ILIKE" => Ok(BinOp::ILike),
+        "NOT ILIKE" => Ok(BinOp::NotILike),
+        "~" => Ok(BinOp::Regex),
+        "~*" => Ok(BinOp::IRegex),
+        "!~" => Ok(BinOp::NotRegex),
+        "!~*" => Ok(BinOp::NotIRegex),
+        "AND" => Ok(BinOp::And),
+        "OR" => Ok(BinOp::Or),
+        "&&" => Ok(BinOp::Overlaps),
+        "@>" => Ok(BinOp::Contains),
+        "<@" => Ok(BinOp::ContainedBy),
+        "||" => Ok(BinOp::Concat),
+        "->" => Ok(BinOp::JsonGet),
+        "->>" => Ok(BinOp::JsonText),
+        "#>" => Ok(BinOp::JsonPath),
+        "#>>" => Ok(BinOp::JsonPathText),
+        "?" => Ok(BinOp::JsonHasKey),
+        "?|" => Ok(BinOp::JsonHasAny),
+        "?&" => Ok(BinOp::JsonHasAll),
+        "json_minus" => Ok(BinOp::JsonMinus),
+        "#-" => Ok(BinOp::JsonMinusPath),
+        "@?" => Ok(BinOp::JsonPathExists),
+        "@@" => Ok(BinOp::TsMatch),
+        "+" => Ok(BinOp::Add),
+        "-" => Ok(BinOp::Sub),
+        "*" => Ok(BinOp::Mul),
+        "/" => Ok(BinOp::Div),
+        "%" => Ok(BinOp::Mod),
+        other => Err(PyValueError::new_err(format!("unknown BinOp: {other}"))),
+    }
+}
 
 pub(crate) type PyFrameBound = (String, Option<u64>);
 pub(crate) type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>);

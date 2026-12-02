@@ -338,6 +338,8 @@ class RustExpr:
         partition_by: list[RustExpr] | None = None,
         order_by: Sequence[_OrderBySpecProto] | None = None,
         frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None = None,
+        agg_order_by: Sequence[_OrderBySpecProto] | None = None,
+        within_group: Sequence[_OrderBySpecProto] | None = None,
     ) -> RustExpr: ...
 
 class _CreateTableDdlSpec(TypedDict):
@@ -538,6 +540,8 @@ class _ReturningSpecProto(Protocol):
     @property
     def column(self) -> str: ...
 
+type _FromTableSpec = tuple[str | None, str, str | None, bool]
+
 type _JoinWireSpec = tuple[
     str,
     str | None,
@@ -548,11 +552,22 @@ type _JoinWireSpec = tuple[
     RustExpr | None,
 ]
 
+class _RichJoinSpec(TypedDict, total=False):
+    kind: str
+    schema: str | None
+    table: str
+    alias: str | None
+    using_cols: list[str] | None
+    on_pairs: list[tuple[str, str, str, str]] | None
+    on_expr: RustExpr | None
+    extra_filter: RustExpr | None
+    lateral_subquery: RustCompiledQuery | None
+
 class _SelectCompileSpec(TypedDict, total=False):
     schema: str | None
     table: str
     columns: list[tuple[str | None, str]]
-    joins: Sequence[_JoinWireSpec] | None
+    joins: Sequence[_JoinWireSpec | _RichJoinSpec] | None
     filter: RustExpr | None
     order_by: Sequence[_OrderBySpecProto] | None
     limit: int | None
@@ -602,6 +617,7 @@ class _UpdateCompileSpec(TypedDict, total=False):
     set_columns: list[str]
     set_values: Sequence[_UpdateParam]
     set_types: Sequence[RustPgType | str]
+    from_tables: Sequence[_FromTableSpec] | None
     filter: RustExpr | None
     returning: Sequence[_ReturningSpecProto] | None
     tag: str | None
@@ -702,6 +718,7 @@ class RustCompiledQuery:
         filter: RustExpr | None = None,
         returning: Sequence[_ReturningSpecProto] | None = None,
         tag: str | None = None,
+        using_tables: Sequence[_FromTableSpec] | None = None,
     ) -> RustCompiledQuery: ...
     @staticmethod
     def compile_type_table_seed(

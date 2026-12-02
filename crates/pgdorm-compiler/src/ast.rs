@@ -26,105 +26,7 @@ macro_rules! sql_enum {
 }
 pub(crate) use sql_enum;
 
-sql_enum! {
-    pub enum BinOp {
-        Eq => "=",
-        Ne => "<>",
-        IsDistinctFrom => "IS DISTINCT FROM",
-        IsNotDistinctFrom => "IS NOT DISTINCT FROM",
-        Lt => "<",
-        Le => "<=",
-        Gt => ">",
-        Ge => ">=",
-        Like => "LIKE",
-        NotLike => "NOT LIKE",
-        ILike => "ILIKE",
-        And => "AND",
-        Or => "OR",
-        Overlaps => "&&",
-        Contains => "@>",
-        Concat => "||",
-        JsonGet => "->",
-        JsonText => "->>",
-        JsonPath => "#>",
-        JsonHasKey => "?",
-        JsonPathExists => "@?",
-        TsMatch => "@@",
-        Add => "+",
-        Sub => "-",
-        Mul => "*",
-        Div => "/",
-        Mod => "%",
-    }
-}
-
-impl BinOp {
-    pub const fn precedence(self) -> u8 {
-        match self {
-            BinOp::Or => 1,
-            BinOp::And => 2,
-            BinOp::IsDistinctFrom | BinOp::IsNotDistinctFrom => 3,
-            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => 4,
-            BinOp::Like | BinOp::NotLike | BinOp::ILike => 5,
-            BinOp::Overlaps
-            | BinOp::Contains
-            | BinOp::Concat
-            | BinOp::JsonGet
-            | BinOp::JsonText
-            | BinOp::JsonPath
-            | BinOp::JsonHasKey
-            | BinOp::JsonPathExists
-            | BinOp::TsMatch => 6,
-            BinOp::Add | BinOp::Sub => 7,
-            BinOp::Mul | BinOp::Div | BinOp::Mod => 8,
-        }
-    }
-
-    /// Comparison operators in PostgreSQL are non-associative (`(a = b) = c` requires parens).
-    pub const fn is_non_associative(self) -> bool {
-        matches!(
-            self,
-            BinOp::Eq
-                | BinOp::Ne
-                | BinOp::Lt
-                | BinOp::Le
-                | BinOp::Gt
-                | BinOp::Ge
-                | BinOp::IsDistinctFrom
-                | BinOp::IsNotDistinctFrom
-        )
-    }
-}
-
-/// Validate a PostgreSQL function name as 1 or 2 dot-separated ASCII SQL identifiers.
-pub fn validate_func_name(name: &str) -> Result<(), String> {
-    if name.is_empty() {
-        return Err("SQL function name must be non-empty".into());
-    }
-    let parts: Vec<&str> = name.split('.').collect();
-    if parts.len() > 2 {
-        return Err(format!(
-            "Invalid SQL function name {name:?}: expected `func` or `schema.func`"
-        ));
-    }
-    for part in parts {
-        let mut chars = part.chars();
-        let Some(first) = chars.next() else {
-            return Err(format!("Invalid SQL function name {name:?}: empty segment"));
-        };
-        if !(first.is_ascii_alphabetic() || first == '_') {
-            return Err(format!(
-                "Invalid SQL function identifier {name:?}: must start with ASCII letter or `_`"
-            ));
-        }
-        if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$') {
-            return Err(format!(
-                "Invalid SQL function identifier {name:?}: contains forbidden characters"
-            ));
-        }
-    }
-    Ok(())
-}
+pub use crate::ast_ops::{validate_func_name, BinOp};
 
 sql_enum! {
     /// Window frame unit (`ROWS` | `RANGE` | `GROUPS`).
@@ -251,13 +153,15 @@ pub enum Expr {
         name: String,
         args: Vec<Expr>,
         distinct: bool,
+        order_by: Vec<OrderBy>,
+        within_group: Vec<OrderBy>,
         filter: Option<Box<Expr>>,
         over: Option<WindowSpec>,
     },
 }
 
 pub use crate::ast_dml::{
-    DeleteStmt, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, LockMode,
+    DeleteStmt, FromTable, InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, LockMode,
     MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, OnConflict,
     OnConflictAction, ReturningItem, UpdateStmt, UpdateValue,
 };
@@ -275,14 +179,19 @@ sql_enum! {
     pub enum JoinKind {
         Inner => "INNER JOIN",
         Left => "LEFT JOIN",
+        Right => "RIGHT JOIN",
+        Full => "FULL JOIN",
+        Cross => "CROSS JOIN",
     }
 }
 /// Join predicate: prefers PostgreSQL `USING ("col", ...)` for symmetric natural/composite keys.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum JoinCondition {
     Using(Vec<String>),
     /// `(left_table, left_col, right_table, right_col)`
     On(Vec<(String, String, String, String)>),
+    OnExpr(Expr),
+    None,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -303,6 +212,8 @@ pub struct RowLock {
 pub enum GroupByItem {
     Expr(Expr),
     Rollup(Vec<Expr>),
+    Cube(Vec<Expr>),
+    GroupingSets(Vec<Vec<Expr>>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -313,6 +224,7 @@ pub struct JoinClause {
     pub alias: Option<String>,
     pub condition: JoinCondition,
     pub extra_filter: Option<Expr>,
+    pub lateral_subquery: Option<Box<SelectStmt>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -24,6 +24,7 @@ sql_enum! {
 }
 
 /// PostgreSQL `ON CONFLICT` action (`DO NOTHING`, `DO UPDATE`, and PG 19 `DO SELECT`).
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum OnConflictAction {
     DoNothing,
@@ -94,6 +95,15 @@ pub struct InsertFromSelectStmt {
     pub tag: Option<String>,
 }
 
+/// Table or CTE relation referenced in `UPDATE ... FROM` or `DELETE ... USING`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FromTable {
+    pub schema: Option<String>,
+    pub table: String,
+    pub alias: Option<String>,
+    pub is_cte_ref: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum UpdateValue {
     Param(Value, PgType),
@@ -105,6 +115,7 @@ pub struct UpdateStmt {
     pub schema: Option<String>,
     pub table: String,
     pub sets: Vec<(String, UpdateValue)>,
+    pub from: Vec<FromTable>,
     pub filter: Option<Expr>,
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
@@ -114,6 +125,7 @@ pub struct UpdateStmt {
 pub struct DeleteStmt {
     pub schema: Option<String>,
     pub table: String,
+    pub using: Vec<FromTable>,
     pub filter: Option<Expr>,
     pub returning: Vec<ReturningItem>,
     pub tag: Option<String>,
