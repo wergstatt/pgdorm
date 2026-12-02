@@ -674,18 +674,15 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         )
         out[DIAGRAMS_DIR / "bench-reverse-etl.svg"] = render_single_chart(
             aria_label=re_aria,
-            title=(
-                f"10. Reverse ETL via DuckDB ({n_retl_ev:,} \u2192 {n_retl_bk} rows) "
-                "— CPU Instructions (lower is better)"
-            ),
-            subtitle=(
-                "Extract from PG \u2192 DuckDB GROUP BY aggregation "
-                "\u2192 upsert curated table back to PG"
-            ),
+            title=f"10. Reverse ETL via DuckDB ({n_retl_ev:,} \u2192 {n_retl_bk} rows) — CPU",
+            subtitle="Extract PG \u2192 DuckDB GROUP BY \u2192 upsert curated table back to PG",
             rows=rows_retl,
             footer="pgdorm bridges PG <-> DuckDB over Arrow C Stream + COPY BINARY + MERGE.",
         )
 
+    from docsgen.bench_stay import maybe_add_deep_join_chart
+
+    maybe_add_deep_join_chart(out, adapters, scale)
     return out
 
 
@@ -775,10 +772,10 @@ def _render_summary(
         _add("9. Nested JSON API (200+2k)", "nested-json-api", lambda s: s["nested_json_api"])
     if "reverse_etl_duckdb" in pg_sc:
         _add(
-            "10. Reverse ETL DuckDB (20k)",
-            "reverse-etl-duckdb",
-            lambda s: s["reverse_etl_duckdb"],
+            "10. Reverse ETL DuckDB (20k)", "reverse-etl-duckdb", lambda s: s["reverse_etl_duckdb"]
         )
+    if "deep_join_graph" in pg_sc:
+        _add("11. Deep 7-Table Stay Graph", "deep-join-graph", lambda s: s["deep_join_graph"])
     return "\n".join(rows)
 
 
@@ -985,7 +982,9 @@ def _render_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any
             )
         return "\n".join(lines)
 
-    raise KeyError(f"Unknown bench region section: {section!r}")
+    from docsgen.bench_stay import render_extra_scenario_table
+
+    return render_extra_scenario_table(section, adapters)
 
 
 def render_value(key: str, data: dict[str, Any] | None = None) -> str:

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-label="DuckDB Reverse ETL CPU instructions: pgdorm 249.8M instr; best peer Django ORM 796.8M instr">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="DuckDB Reverse ETL CPU instructions: pgdorm 596.2M instr; best peer Django ORM 799.4M instr">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
@@ -13,37 +13,41 @@
 .b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
-<rect width="760" height="316" class="b-bg"/>
-<text x="20" y="28" class="b-h">10. Reverse ETL via DuckDB (20,000 → 200 rows) — CPU Instructions (lower is better)</text>
-<text x="20" y="48" class="b-s">Extract from PG → DuckDB GROUP BY aggregation → upsert curated table back to PG</text>
+<rect width="760" height="346" class="b-bg"/>
+<text x="20" y="28" class="b-h">10. Reverse ETL via DuckDB (20,000 → 200 rows) — CPU</text>
+<text x="20" y="48" class="b-s">Extract PG → DuckDB GROUP BY → upsert curated table back to PG</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="35.6" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">249.8M instr<tspan class="b-sub">  (82.6 KiB peak, 32.71 ms)</tspan></text>
+<rect x="178" y="72" width="84.8" height="18" rx="4" class="b-fast"/>
+<text x="530" y="85.0" class="b-val">596.2M instr<tspan class="b-sub">  (81.4 KiB peak, 75.08 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="102" width="113.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">796.8M instr<tspan class="b-sub">  (12.56 MiB peak, 76.48 ms)</tspan></text>
+<text x="530" y="115.0" class="b-val">799.4M instr<tspan class="b-sub">  (12.56 MiB peak, 76.08 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="135.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">949.8M instr<tspan class="b-sub">  (12.85 MiB peak, 75.74 ms)</tspan></text>
+<rect x="178" y="132" width="135.4" height="18" rx="4" class="b-peer"/>
+<text x="530" y="145.0" class="b-val">952.2M instr<tspan class="b-sub">  (12.78 MiB peak, 76.87 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="142.5" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">998.7M instr<tspan class="b-sub">  (10.64 MiB peak, 85.58 ms)</tspan></text>
-<text x="168" y="205.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="178" y="162" width="142.2" height="18" rx="4" class="b-peer"/>
+<text x="530" y="175.0" class="b-val">999.8M instr<tspan class="b-sub">  (10.64 MiB peak, 87.13 ms)</tspan></text>
+<text x="168" y="205.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="164.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">1.15B instr<tspan class="b-sub">  (13.29 MiB peak, 98.34 ms)</tspan></text>
-<text x="168" y="235.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="178" y="192" width="145.6" height="18" rx="4" class="b-peer"/>
+<text x="530" y="205.0" class="b-val">1.02B instr<tspan class="b-sub">  (7.47 MiB peak, 97.55 ms)</tspan></text>
+<text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="175.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">1.23B instr<tspan class="b-sub">  (12.61 MiB peak, 106.9 ms)</tspan></text>
-<text x="168" y="265.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="178" y="222" width="163.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="235.0" class="b-val">1.15B instr<tspan class="b-sub">  (13.28 MiB peak, 92.66 ms)</tspan></text>
+<text x="168" y="265.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="252" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">2.38B instr<tspan class="b-sub">  (44.48 MiB peak, 187.7 ms)</tspan></text>
-<text x="20" y="306" class="b-s">pgdorm bridges PG &lt;-&gt; DuckDB over Arrow C Stream + COPY BINARY + MERGE.</text>
+<rect x="178" y="252" width="175.1" height="18" rx="4" class="b-peer"/>
+<text x="530" y="265.0" class="b-val">1.23B instr<tspan class="b-sub">  (12.64 MiB peak, 109.9 ms)</tspan></text>
+<text x="168" y="295.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
+<rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
+<text x="530" y="295.0" class="b-val">2.39B instr<tspan class="b-sub">  (44.43 MiB peak, 194.7 ms)</tspan></text>
+<text x="20" y="336" class="b-s">pgdorm bridges PG &lt;-&gt; DuckDB over Arrow C Stream + COPY BINARY + MERGE.</text>
 </svg>

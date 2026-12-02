@@ -16,6 +16,7 @@ from bench.dataset import (
     SummaryInput,
     TenantItemInput,
 )
+from bench.stay_graph import StayGraphDataset
 
 RLS_ROLE = "bench_rls_user"
 type MergeDelta = tuple[str, str, Decimal | None, Decimal]
@@ -130,6 +131,16 @@ class OrmAdapter(ABC):
 
     @abstractmethod
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]: ...
+
+    # Scenario 11: 7-table Elephant Dormitory Stay Graph (deep N:1 chain + 2 parallel 1:N branches)
+    @abstractmethod
+    async def clear_stay_graph(self) -> None: ...
+
+    @abstractmethod
+    async def seed_stay_graph(self, dataset: StayGraphDataset) -> None: ...
+
+    @abstractmethod
+    async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]: ...
 
 
 def verify_nested_json_payload(

@@ -14,6 +14,7 @@ from piccolo.engine.postgres import PostgresEngine
 from piccolo.table import Table
 
 from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
+from bench.adapters.stay_piccolo import PiccoloStayMixin, build_piccolo_stay_tables
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -25,7 +26,7 @@ from bench.dataset import (
 )
 
 
-class PiccoloAdapter(OrmAdapter):
+class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
     name = "piccolo"
     label = "Piccolo ORM"
     driver = "asyncpg"
@@ -33,12 +34,8 @@ class PiccoloAdapter(OrmAdapter):
     def __init__(self) -> None:
         self._engine: PostgresEngine | None = None
         self._schema = ""
-        self._Event: Any = None
-        self._Booking: Any = None
-        self._Charge: Any = None
-        self._FeedItem: Any = None
-        self._TenantItem: Any = None
-        self._SkuSummary: Any = None
+        self._Event = self._Booking = self._Charge = None
+        self._FeedItem = self._TenantItem = self._SkuSummary = None
 
     def version(self) -> str:
         return str(piccolo.__VERSION__)
@@ -107,19 +104,21 @@ class PiccoloAdapter(OrmAdapter):
         self._FeedItem = _PFeedItem
         self._TenantItem = _PTenantItem
         self._SkuSummary = _PSkuSummary
+        self._stay_tables = build_piccolo_stay_tables(engine)
 
     async def setup_schema(self) -> None:
         assert self._engine is not None
         await self._engine.run_ddl(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
         await self._engine.run_ddl(f'CREATE SCHEMA "{self._schema}"')
-        for tbl in (
+        base = (
             self._Event,
             self._Booking,
             self._Charge,
             self._FeedItem,
             self._TenantItem,
             self._SkuSummary,
-        ):
+        )
+        for tbl in (*base, *self._stay_tables):
             await tbl.create_table(if_not_exists=True)
         for stmt in rls_setup_ddl(self._schema):
             await self._engine.run_ddl(stmt)

@@ -20,12 +20,15 @@ _CORE_BENCH_FILES = (
     "bench/check.py",
     "bench/run.py",
     "bench/worker.py",
+    "bench/worker_stay.py",
     "bench/profile.py",
     "bench/proxy.py",
     "bench/base.py",
     "bench/dataset.py",
+    "bench/stay_graph.py",
     "bench/metrics.py",
     "bench/adapters/pgdorm_adapter.py",
+    "bench/adapters/stay_pgdorm.py",
     "bench/orm_benchmarks/pgdorm_bench.py",
 )
 

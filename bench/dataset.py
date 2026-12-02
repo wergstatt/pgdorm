@@ -22,6 +22,13 @@ class ScaleConfig:
     rls_rows_per_tenant: int
     reverse_etl_events: int
     reverse_etl_buckets_per_cat: int
+    stay_regions: int
+    stay_dorms: int
+    stay_rooms: int
+    stay_guests: int
+    stay_bookings: int
+    stay_charges_per_booking: int
+    stay_payments_per_booking: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -43,6 +50,13 @@ SCALES: dict[str, ScaleConfig] = {
         rls_rows_per_tenant=10,
         reverse_etl_events=2_000,
         reverse_etl_buckets_per_cat=5,
+        stay_regions=4,
+        stay_dorms=8,
+        stay_rooms=40,
+        stay_guests=60,
+        stay_bookings=80,
+        stay_charges_per_booking=5,
+        stay_payments_per_booking=1,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -62,6 +76,13 @@ SCALES: dict[str, ScaleConfig] = {
         rls_rows_per_tenant=25,
         reverse_etl_events=20_000,
         reverse_etl_buckets_per_cat=25,
+        stay_regions=4,
+        stay_dorms=20,
+        stay_rooms=200,
+        stay_guests=300,
+        stay_bookings=400,
+        stay_charges_per_booking=5,
+        stay_payments_per_booking=1,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
         warmup=3,

@@ -8,6 +8,7 @@ ADAPTER_ORDER: tuple[str, ...] = (
     "pgdorm",
     "sqlalchemy",
     "sqlmodel",
+    "sqldataclass",
     "django",
     "tortoise",
     "piccolo",
@@ -20,6 +21,7 @@ def load_adapter(name: str) -> OrmAdapter:
         "pgdorm": _load_pgdorm,
         "sqlalchemy": _load_sqlalchemy,
         "sqlmodel": _load_sqlmodel,
+        "sqldataclass": _load_sqldataclass,
         "django": _load_django,
         "tortoise": _load_tortoise,
         "piccolo": _load_piccolo,
@@ -46,6 +48,12 @@ def _load_sqlmodel() -> OrmAdapter:
     from bench.adapters.sqlmodel_adapter import SqlModelAdapter
 
     return SqlModelAdapter()
+
+
+def _load_sqldataclass() -> OrmAdapter:
+    from bench.adapters.sqldataclass_adapter import SqlDataclassAdapter
+
+    return SqlDataclassAdapter()
 
 
 def _load_django() -> OrmAdapter:
