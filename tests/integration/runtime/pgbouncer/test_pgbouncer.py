@@ -140,7 +140,10 @@ async def test_unnamed_prepared_statements_mode(
             r2 = await pool.one(q)
         assert r1.amount == 77
         assert r2.amount == 77
-        assert [s.prepared_hit for s in tr_q.statements] == [False, False]
+        selects = [
+            s for s in tr_q.statements if s.sql.startswith("SELECT") and "set_config" not in s.sql
+        ]
+        assert [s.prepared_hit for s in selects] == [False, False]
     finally:
         await pool.close()
 

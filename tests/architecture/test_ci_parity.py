@@ -83,6 +83,19 @@ def test_ci_and_pre_commit_typecheck_parity() -> None:
     )
 
 
+def test_ci_and_pre_push_pgbouncer_parity() -> None:
+    """`.pre-commit-config.yaml` `pre-push` mirrors `.gitlab-ci.yml`'s `integration-pgbouncer`."""
+    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
+    entry = _find_hook_entry(pc_lines, "pytest-pgbouncer")
+    assert "--pgbouncer" in entry
+    assert "--pg=18" in entry
+
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    assert "\nintegration-pgbouncer:\n" in ci_text
+    job_body = ci_text.split("\nintegration-pgbouncer:\n", 1)[1].split("\n\n", 1)[0]
+    assert "--pgbouncer" in job_body
+
+
 def test_ci_publish_pypi_signs_pep740_attestations() -> None:
     """`publish-pypi` must sign PEP 740 attestations and pass `dist/*` to `uv publish`."""
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")

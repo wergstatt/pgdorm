@@ -6,20 +6,14 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use arrow_array::RecordBatch;
-use arrow_schema::Schema;
 use parking_lot::Mutex;
-use pgdorm_compiler::CompiledQuery;
-use pgdorm_ir::{PgCapabilities, PgType};
+use pgdorm_ir::PgCapabilities;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::{PgConfig, PoolMode};
 use crate::conn::{spawn_cancel_request, PgConn};
 use crate::error::WireError;
-use crate::listen::PgListener;
 use crate::observer::{FlushHooks, PoolCounters, PoolStatsSnapshot, TelemetrySink, TraceRecorder};
-use crate::row::QueryResult;
-use crate::tx::{control_query, set_local_statement_timeout_query, PgTx, TxOptions};
 
 pub type AfterConnectHook = Arc<
     dyn Fn(PgConn) -> Pin<Box<dyn Future<Output = Result<PgConn, WireError>> + Send>> + Send + Sync,
@@ -362,7 +356,7 @@ impl PgPool {
         })
     }
 
-    async fn with_conn<T, F, Fut>(&self, op: F) -> Result<T, WireError>
+    pub(crate) async fn with_conn<T, F, Fut>(&self, op: F) -> Result<T, WireError>
     where
         F: FnOnce(PooledConn) -> Fut,
         Fut: Future<Output = (PooledConn, Result<T, WireError>)>,
@@ -375,7 +369,7 @@ impl PgPool {
         res
     }
 
-    async fn with_reused_retry<T, F, Fut>(&self, mut op: F) -> Result<T, WireError>
+    pub(crate) async fn with_reused_retry<T, F, Fut>(&self, mut op: F) -> Result<T, WireError>
     where
         F: FnMut(PooledConn) -> Fut,
         Fut: Future<Output = (PooledConn, Result<T, WireError>)>,
@@ -398,138 +392,5 @@ impl PgPool {
             }
         }
         res
-    }
-
-    pub async fn execute_simple(&self, sql: &str) -> Result<(), WireError> {
-        self.with_reused_retry(|mut guard| async move {
-            let res = match guard.conn_or_err() {
-                Ok(conn) => conn.execute_simple(sql).await,
-                Err(e) => Err(e),
-            };
-            (guard, res)
-        })
-        .await
-    }
-
-    async fn run_compiled_on_guard(
-        &self,
-        guard: &mut PooledConn,
-        query: &CompiledQuery,
-    ) -> Result<QueryResult, WireError> {
-        let hooks = self.flush_hooks(guard.take_wait_us());
-        let conn = guard.conn_or_err()?;
-        if let Some(ms) = query.statement_timeout_ms {
-            let batch = [
-                control_query("BEGIN".to_string()),
-                set_local_statement_timeout_query(ms),
-                query.clone(),
-                control_query("COMMIT".to_string()),
-            ];
-            match conn.query_pipeline(&batch, &hooks).await {
-                Ok(mut results) => Ok(results.remove(2)),
-                Err(err) => {
-                    if conn.tx_status() == b'E' || conn.tx_status() == b'T' {
-                        let _ = conn.execute_simple("ROLLBACK").await;
-                    }
-                    Err(err)
-                }
-            }
-        } else {
-            conn.query_compiled(query, &hooks).await
-        }
-    }
-
-    pub async fn query_compiled(&self, query: &CompiledQuery) -> Result<QueryResult, WireError> {
-        self.with_reused_retry(|mut guard| async move {
-            let res = self.run_compiled_on_guard(&mut guard, query).await;
-            (guard, res)
-        })
-        .await
-    }
-
-    pub async fn query_pipeline(
-        &self,
-        queries: &[CompiledQuery],
-    ) -> Result<Vec<QueryResult>, WireError> {
-        self.with_reused_retry(|mut guard| async move {
-            let hooks = self.flush_hooks(guard.take_wait_us());
-            let res = match guard.conn_or_err() {
-                Ok(conn) => conn.query_pipeline(queries, &hooks).await,
-                Err(e) => Err(e),
-            };
-            (guard, res)
-        })
-        .await
-    }
-
-    pub async fn explain_compiled(
-        &self,
-        query: &CompiledQuery,
-        disable_seqscan: bool,
-        analyze: bool,
-        buffers: bool,
-    ) -> Result<String, WireError> {
-        self.with_conn(|mut guard| async move {
-            let res = match guard.conn_or_err() {
-                Ok(conn) => {
-                    conn.explain_compiled(query, disable_seqscan, analyze, buffers)
-                        .await
-                }
-                Err(e) => Err(e),
-            };
-            (guard, res)
-        })
-        .await
-    }
-
-    /// Stream `COPY (...) TO STDOUT (FORMAT BINARY)` into chunked Arrow `RecordBatch`es.
-    pub async fn copy_to_arrow(
-        &self,
-        copy_sql: &str,
-        columns: &[(String, PgType)],
-        batch_size: usize,
-    ) -> Result<(Arc<Schema>, Vec<RecordBatch>), WireError> {
-        self.with_conn(|mut guard| async move {
-            let res = match guard.conn_or_err() {
-                Ok(conn) => conn.copy_to_arrow(copy_sql, columns, batch_size).await,
-                Err(e) => Err(e),
-            };
-            (guard, res)
-        })
-        .await
-    }
-
-    /// Stream Arrow `RecordBatch`es into PostgreSQL via `COPY ... FROM STDIN`.
-    pub async fn copy_from_arrow(
-        &self,
-        copy_sql: &str,
-        col_types: &[PgType],
-        batches: &[RecordBatch],
-        text_format: bool,
-        requires_pg19: bool,
-    ) -> Result<u64, WireError> {
-        self.with_conn(|mut guard| async move {
-            let res = match guard.conn_or_err() {
-                Ok(conn) => {
-                    conn.copy_from_arrow(copy_sql, col_types, batches, text_format, requires_pg19)
-                        .await
-                }
-                Err(e) => Err(e),
-            };
-            (guard, res)
-        })
-        .await
-    }
-
-    /// Open a dedicated `LISTEN` connection subscribed to `channels` (direct mode only).
-    pub async fn listen(&self, channels: &[String]) -> Result<PgListener, WireError> {
-        PgListener::connect(&self.inner.config, channels).await
-    }
-
-    pub async fn begin(&self, mut options: TxOptions) -> Result<PgTx, WireError> {
-        crate::conn::apply_pooler_search_path(&self.inner.config, &mut options);
-        let mut guard = self.acquire().await?;
-        let hooks = self.flush_hooks(guard.take_wait_us());
-        Ok(PgTx::new(guard, hooks, options))
     }
 }

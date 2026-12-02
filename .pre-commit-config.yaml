@@ -120,6 +120,14 @@ repos:
         always_run: true
         stages: [pre-push]
 
+      - id: pytest-pgbouncer
+        name: pytest pgbouncer (PG 18 transaction-pooler integration matrix)
+        entry: uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m "not docs" --check-readmes
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
       - id: pytest-docs
         name: pytest docs (live Elephant Dormitory examples & docsgen)
         entry: uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0

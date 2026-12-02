@@ -12,6 +12,7 @@ from pgdorm.testing import (
 from tests.integration.runtime.pipelining.schema import Account, AuditEvent, LedgerEntry
 
 
+@pytest.mark.pool_mode("direct")
 async def test_1rtt_transactional_currval_and_rls_local_settings(
     pg_db: TestDB, pg_snapshot: Any
 ) -> None:
@@ -67,13 +68,15 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
         )
 
     assert tr.rtts == 1
-    assert tr.statement_count == 7  # BEGIN + 2x set_config + 3 INSERTs + COMMIT
+    expected_stmts = 8 if pg_db.pool_mode == "transaction" else 7
+    assert tr.statement_count == expected_stmts
     acc = h_acc.one()
     led = h_led.one()
     aud = h_aud.one()
     assert led.account_id == acc.account_id
     assert [acc, led, aud] == pg_snapshot(name="rls_currval_1rtt_rows")
-    assert tr == pg_snapshot(name="rls_currval_1rtt_trace")
+    if pg_db.pool_mode == "direct":
+        assert tr == pg_snapshot(name="rls_currval_1rtt_trace")
 
     # Verify real PG RLS isolation: another tenant sees 0 rows; `acme` sees its row!
     async with pg_db.transaction(
@@ -90,6 +93,7 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
         assert [a.code for a in visible] == ["ACCT-001"]
 
 
+@pytest.mark.pool_mode("direct")
 async def test_wavefront_two_wave_pipeline(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(Account, LedgerEntry, AuditEvent)
 

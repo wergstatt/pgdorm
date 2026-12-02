@@ -102,7 +102,9 @@ async def test_stale_plan_auto_recovery_deallocate_and_alter(
         async with pool.trace() as tr_warm:
             second = await pool.one(q)
         assert second.balance == 42
-        assert tr_warm.statements[0].prepared_hit is True
+        assert any(
+            s.op_tag == "wire.stale_plan_select" and s.prepared_hit for s in tr_warm.statements
+        )
 
         # 2. DEALLOCATE ALL triggers SQLSTATE 26000 on direct connections -> transparent recovery!
         #    (PgBouncer manages server prepared statements itself and drops client on DEALLOCATE.)

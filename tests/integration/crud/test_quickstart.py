@@ -4,6 +4,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
+
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm.testing import (
@@ -138,6 +140,7 @@ async def test_bulk_unnest_insert_in_any_update_and_delete(pg_db: TestDB, pg_sna
     assert [p.post_id for p in remaining] == [2, 3, 4]
 
 
+@pytest.mark.pool_mode("direct")
 async def test_single_rtt_pipeline_and_warm_prepared_cache(pg_db: TestDB, pg_snapshot: Any) -> None:
     await pg_db.create_all(User, Post)
 
