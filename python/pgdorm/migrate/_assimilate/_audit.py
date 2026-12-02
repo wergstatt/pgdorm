@@ -109,11 +109,16 @@ def _build_workflow_steps(
     return tuple(steps)
 
 
+def is_legacy_migration_table(table_name: str) -> bool:
+    """Return True for known external migration/tool ledger tables (incl. `alembic_version_*`)."""
+    return table_name in LEGACY_MIGRATION_TABLES or table_name.startswith("alembic_version_")
+
+
 def _check_legacy_migration_tables(
     snapshot: SchemaSnapshot, auto_ignored: set[str], findings: list[OnboardingFinding]
 ) -> None:
     for tname in sorted(snapshot.tables):
-        if tname not in auto_ignored and tname in LEGACY_MIGRATION_TABLES:
+        if tname not in auto_ignored and is_legacy_migration_table(tname):
             auto_ignored.add(tname)
             findings.append(
                 make_finding(

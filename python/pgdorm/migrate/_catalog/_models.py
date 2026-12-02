@@ -11,6 +11,7 @@ from pgdorm._pgdorm import (
 from pgdorm._pgdorm import (
     clamp_pg_ident as _rust_clamp_pg_ident,
 )
+from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
 from pgdorm.model import JsonObject, JsonValue, PgdormError
 from pgdorm.runtime import Transaction
 
@@ -191,7 +192,6 @@ _CAST_SUFFIX_RE = re.compile(
     r"|\"?[a-z_][a-z0-9_]*\"?\[\])$",
     re.IGNORECASE,
 )
-_SIMPLE_QUOTED_IDENT_RE = re.compile(r'"([a-z_][a-z0-9_]*)"')
 
 
 def _lowercase_outside_quotes(raw: str) -> str:
@@ -247,7 +247,7 @@ def normalize_sql_expr(expr: str | None) -> str | None:
     s = _CAST_SUFFIX_RE.sub("", s).strip()
     while s.startswith("(") and s.endswith(")") and _balanced_outer_parens(s):
         s = s[1:-1].strip()
-    s = _SIMPLE_QUOTED_IDENT_RE.sub(r"\1", s)
+    s = unquote_simple_idents(s)
     low = s.lower()
     if low in ("current_timestamp", "now()"):
         return "now()"
