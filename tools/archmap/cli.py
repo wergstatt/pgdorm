@@ -2,6 +2,7 @@ import argparse
 from pathlib import Path
 
 from archmap.history import hotspots
+from archmap.loc_chart import LOC_CHART_SVG, write_loc_chart
 from archmap.maps import DIAGRAMS, Diagram
 from archmap.metrics import budget_violations, load_budget, render_budget
 from archmap.paths import BUDGET_TOML, SNAPSHOT_JSON, rel
@@ -46,6 +47,8 @@ def _update(args: argparse.Namespace) -> int:
         print(f"archmap: rendered {rel(d.path)}")
     _write(SNAPSHOT_JSON, dump(build()))
     _write(BUDGET_TOML, render_budget(load_budget(), accept_new_debt=args.accept_new_debt))
+    write_loc_chart()
+    print(f"archmap: rendered {rel(LOC_CHART_SVG)}")
     for synced in sync():  # re-render the `dorm:arch` tables from the new snapshot
         print(f"archmap: synced {synced}")
     problems = budget_violations(load_budget())
@@ -78,6 +81,12 @@ def _hotspots(args: argparse.Namespace) -> int:
     return 0
 
 
+def _loc_chart(_args: argparse.Namespace) -> int:
+    write_loc_chart()
+    print(f"archmap: rendered {rel(LOC_CHART_SVG)}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         prog="archmap", description="Architecture maps, size & complexity ratchet, hotspots."
@@ -92,6 +101,8 @@ def main() -> int:
     hs = sub.add_parser("hotspots", help="rank files by change frequency x complexity")
     hs.add_argument("--limit", type=int, default=12)
     hs.set_defaults(fn=_hotspots)
+    lc = sub.add_parser("loc-chart", help="render the codebase SLOC sunburst SVG")
+    lc.set_defaults(fn=_loc_chart)
     args = parser.parse_args()
     result: int = args.fn(args)
     return result
