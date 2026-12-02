@@ -153,7 +153,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 156 statements in 90 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 166 statements in 90 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -270,7 +270,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 10 · 10 statements pipelined ──
+-- ── round trip 10 · 11 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -298,7 +298,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC;
@@ -326,6 +328,17 @@ ORDER BY "idx_cls"."relname" ASC;
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;
@@ -409,7 +422,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 1 row
 
--- ── round trip 21 · 5 statements pipelined ──
+-- ── round trip 21 · 6 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -436,7 +449,9 @@ SELECT
   "confdeltype",
   "confdelsetcols",
   "conindid",
-  pg_catalog.pg_get_constraintdef("oid")
+  pg_catalog.pg_get_constraintdef("oid"),
+  "condeferrable",
+  "condeferred"
 FROM "pg_catalog"."pg_constraint"
 WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
 ORDER BY "conname" ASC;
@@ -464,26 +479,19 @@ ORDER BY "idx_cls"."relname" ASC;
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
+SELECT
+  "view_nsp"."nspname",
+  "view_cls"."relname",
+  "view_cls"."relkind",
+  "pg_depend"."refobjid",
+  "pg_depend"."refobjsubid"
+FROM "pg_catalog"."pg_depend"
+INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
+INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
+INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
+WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
 
--- ── round trip 22 ──
-UPDATE "_pgdorm"."migration"
-SET
-  "migration_status_id" = $1,
-  "schema_snapshot" = $2,
-  "locked_by" = $3,
-  "lease_expires_at" = $4,
-  "finished_at" = $5,
-  "duration_ms" = $6
-WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
--- → 1 row
-
--- ── round trip 23 ──
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
-
--- … 116 more statements in examples/__wire__/online_migrations.sql
+-- … 126 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

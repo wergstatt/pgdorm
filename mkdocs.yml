@@ -145,6 +145,7 @@ nav:
           - "2 · TypeTable vs. ENUM Evolution": story/field_notes_type_tables_and_enums.md
           - "3 · Nested Hydration & Graphs": story/field_notes_nested_hydration.md
           - "4 · Legacy Assimilation": story/field_notes_legacy_assimilation.md
+          - "5 · Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
   - "Benchmarks":
       - benchmarks/index.md
       - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md

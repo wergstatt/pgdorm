@@ -300,5 +300,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← 4 · Legacy Assimilation](../story/field_notes_legacy_assimilation.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
+| [← 5 · Wire Hydration & JSON Modes](../story/field_notes_wire_and_json.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->
