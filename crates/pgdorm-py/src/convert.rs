@@ -147,29 +147,24 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         .strip_prefix("numeric(")
         .and_then(|s| s.strip_suffix(')'))
     {
-        let parts: Vec<&str> = rest.split(',').map(str::trim).collect();
-        return match parts.as_slice() {
-            [p] => Ok(PgType::Numeric {
-                precision: Some(
-                    p.parse()
-                        .map_err(|_| PyTypeError::new_err(spec.to_string()))?,
-                ),
-                scale: None,
-            }),
-            [p, s] => Ok(PgType::Numeric {
-                precision: Some(
-                    p.parse()
-                        .map_err(|_| PyTypeError::new_err(spec.to_string()))?,
-                ),
-                scale: Some(
-                    s.parse()
-                        .map_err(|_| PyTypeError::new_err(spec.to_string()))?,
-                ),
-            }),
-            _ => Err(PyTypeError::new_err(format!(
-                "invalid numeric spec: {spec}"
-            ))),
+        let mut parts = rest.split(',').map(|s| s.trim().parse::<u16>());
+        let p = parts
+            .next()
+            .and_then(Result::ok)
+            .ok_or_else(|| PyTypeError::new_err(spec.to_string()))?;
+        let scale = match (parts.next(), parts.next()) {
+            (None, _) => None,
+            (Some(Ok(s)), None) => Some(s),
+            _ => {
+                return Err(PyTypeError::new_err(format!(
+                    "invalid numeric spec: {spec}"
+                )))
+            }
         };
+        return Ok(PgType::Numeric {
+            precision: Some(p),
+            scale,
+        });
     }
     if let Some(custom_name) = spec.strip_prefix("custom:") {
         if custom_name.is_empty() {
@@ -205,6 +200,9 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
             precision: None,
             scale: None,
         }),
+        other if pgdorm_compiler::validate_func_name(other).is_ok() => {
+            Ok(PgType::Custom(other.to_string()))
+        }
         other => Err(PyTypeError::new_err(format!(
             "unknown PgType spec: {other}"
         ))),

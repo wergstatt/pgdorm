@@ -297,16 +297,16 @@ pub struct OrderBy {
     pub table: Option<String>,
     pub column: String,
     pub descending: bool,
+    pub nulls_first: bool,
     pub nulls_last: bool,
+    pub expr: Option<Expr>,
 }
-
 sql_enum! {
     pub enum JoinKind {
         Inner => "INNER JOIN",
         Left => "LEFT JOIN",
     }
 }
-
 /// Join predicate: prefers PostgreSQL `USING ("col", ...)` for symmetric natural/composite keys.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JoinCondition {

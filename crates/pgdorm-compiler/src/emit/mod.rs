@@ -3,49 +3,30 @@
 use pgdorm_ir::{PgType, Value};
 
 use crate::ast::{
-    GroupByItem, InsertManyStmt, InsertStmt, InsertValue, JoinCondition, OnConflictAction,
-    RowLockWait, SelectColumn, SelectItem, SelectStmt,
+    InsertManyStmt, InsertStmt, InsertValue, JoinCondition, OnConflictAction, RowLockWait,
+    SelectStmt,
 };
 use crate::ddl::{qualify_table, quote_ident};
 use crate::writer::{compute_shape_hash, CompiledQuery, OrderQualify, SqlWriter};
 
-fn write_select_col(w: &mut SqlWriter, col: &SelectColumn, qualify: bool) {
-    if qualify {
-        if let Some(t) = &col.table {
-            w.push_str(&quote_ident(t));
-            w.push_str(".");
-        }
-    }
-    w.push_str(&quote_ident(&col.name));
-}
+mod select;
+use select::{write_group_by_clause, write_select_projection};
 
-fn write_select_item(w: &mut SqlWriter, item: &SelectItem, qualify: bool) {
-    match item {
-        SelectItem::Column(col) => write_select_col(w, col, qualify),
-        SelectItem::Expr { expr, alias } => {
-            w.write_expr(expr, 0, qualify);
-            if let Some(a) = alias {
-                w.push_str(" AS ");
-                w.push_str(&quote_ident(a));
-            }
-        }
-    }
-}
-
-fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
-    let qualify = !stmt.joins.is_empty() || stmt.table_alias.is_some();
-    if stmt.items.len() <= 3 {
-        w.push_str("SELECT ");
-        w.write_sep(&stmt.items, ", ", |w, item| {
-            write_select_item(w, item, qualify)
-        });
-    } else {
-        w.push_str("SELECT\n");
-        w.write_sep(&stmt.items, ",\n", |w, item| {
-            w.push_str("  ");
-            write_select_item(w, item, qualify);
-        });
-    }
+fn write_select_body(
+    w: &mut SqlWriter,
+    stmt: &SelectStmt,
+    include_tail: bool,
+    force_qualify: bool,
+    exists_one: bool,
+) {
+    let qualify = force_qualify || !stmt.joins.is_empty() || stmt.table_alias.is_some();
+    let select_cache = write_select_projection(
+        w,
+        &stmt.items,
+        qualify,
+        exists_one,
+        !stmt.group_by.is_empty(),
+    );
     if !stmt.table.is_empty() {
         let eff_schema = stmt.schema.as_deref().or(if stmt.is_cte_ref {
             None
@@ -104,17 +85,7 @@ fn write_select_body(w: &mut SqlWriter, stmt: &SelectStmt, include_tail: bool) {
         w.write_expr(filter, 0, qualify);
     }
 
-    if !stmt.group_by.is_empty() {
-        w.push_str("\nGROUP BY ");
-        w.write_sep(&stmt.group_by, ", ", |w, g| match g {
-            GroupByItem::Expr(e) => w.write_expr(e, 0, qualify),
-            GroupByItem::Rollup(exprs) => {
-                w.push_str("ROLLUP (");
-                w.write_sep(exprs, ", ", |w, e| w.write_expr(e, 0, qualify));
-                w.push_str(")");
-            }
-        });
-    }
+    write_group_by_clause(w, &stmt.group_by, qualify, &select_cache);
 
     if let Some(having) = &stmt.having {
         w.push_str("\nHAVING ");
@@ -158,14 +129,22 @@ fn write_select_tail(w: &mut SqlWriter, stmt: &SelectStmt, qualify: bool) {
 }
 
 pub(crate) fn write_select(w: &mut SqlWriter, stmt: &SelectStmt) {
+    write_select_inner(w, stmt, false, false);
+}
+
+pub(crate) fn write_select_subquery(w: &mut SqlWriter, stmt: &SelectStmt, exists_one: bool) {
+    write_select_inner(w, stmt, true, exists_one);
+}
+
+fn write_select_inner(w: &mut SqlWriter, stmt: &SelectStmt, force_qualify: bool, exists_one: bool) {
     if let Some(qualify_expr) = &stmt.qualify {
         w.push_str("SELECT *\nFROM (\n");
-        write_select_body(w, stmt, false);
+        write_select_body(w, stmt, false, force_qualify, exists_one);
         w.push_str("\n) AS \"_q\"\nWHERE ");
         w.write_expr(qualify_expr, 0, false);
         write_select_tail(w, stmt, false);
     } else {
-        write_select_body(w, stmt, true);
+        write_select_body(w, stmt, true, force_qualify, exists_one);
     }
 }
 
@@ -301,8 +280,7 @@ fn write_insert_many_unnest(w: &mut SqlWriter, stmt: &InsertManyStmt) {
         if unnest_arg_count > 0 {
             w.push_str(", ");
         }
-        let arr_ty = PgType::Array(Box::new(ty.clone()));
-        w.push_param(Value::Array(ty.clone(), arr.clone()), arr_ty);
+        w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
         unnest_arg_count += 1;
 
         if let Some(Some((provided, Some(_)))) = stmt.column_defaults.get(i) {
@@ -443,6 +421,7 @@ pub fn compile_raw(
 mod tests {
     use super::*;
     use crate::ast::{BinOp, Expr, LockMode, OnConflict, OrderBy, ReturningItem};
+    use crate::ast::{SelectColumn, SelectItem};
 
     #[test]
     fn emits_type_table_seed_upsert() {
@@ -501,7 +480,9 @@ mod tests {
                     table: None,
                     column: "id".into(),
                     descending: false,
+                    nulls_first: false,
                     nulls_last: false,
+                    expr: None,
                 }],
                 limit: Some(10),
                 for_lock: None,

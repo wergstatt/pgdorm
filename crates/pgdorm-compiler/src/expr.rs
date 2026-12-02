@@ -1,6 +1,6 @@
 //! Expression, window-function, and window-frame SQL emission for `SqlWriter`.
 
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::Value;
 
 use crate::ast::{validate_func_name, BinOp, Expr, FrameBound, WindowFrame, WindowSpec};
 use crate::ddl::quote_ident;
@@ -43,9 +43,9 @@ impl SqlWriter {
                 self.with_parens(4 < parent_prec, |w| {
                     w.write_expr(e, 5, qualify_tables);
                     w.sql.push_str(op);
-                    w.push_bind(
+                    w.push_array_bind(
                         Value::Array(elem_type.clone(), values.clone()),
-                        PgType::Array(Box::new(elem_type.clone())),
+                        elem_type,
                         None,
                     );
                     w.sql.push(')');
@@ -58,11 +58,7 @@ impl SqlWriter {
             } => self.with_parens(4 < parent_prec, |w| {
                 w.write_expr(e, 5, qualify_tables);
                 w.sql.push_str(" = ANY(");
-                w.push_bind(
-                    Value::Null,
-                    PgType::Array(Box::new(elem_type.clone())),
-                    Some(name.clone()),
-                );
+                w.push_array_bind(Value::Null, elem_type, Some(name.clone()));
                 w.sql.push(')');
             }),
             Expr::Case { whens, else_expr } => {
@@ -138,7 +134,7 @@ impl SqlWriter {
             Expr::Exists { subquery, negated } => {
                 self.sql
                     .push_str(if *negated { "NOT EXISTS (" } else { "EXISTS (" });
-                crate::emit::write_select(self, subquery);
+                crate::emit::write_select_subquery(self, subquery, true);
                 self.sql.push(')');
             }
             Expr::InSubquery {
@@ -148,11 +144,13 @@ impl SqlWriter {
             } => self.with_parens(4 < parent_prec, |w| {
                 w.write_expr(expr, 5, qualify_tables);
                 w.sql.push_str(if *negated { " NOT IN (" } else { " IN (" });
-                crate::emit::write_select(w, subquery);
+                crate::emit::write_select_subquery(w, subquery, false);
                 w.sql.push(')');
             }),
             Expr::ScalarSubquery(subquery) => {
-                self.with_parens(true, |w| crate::emit::write_select(w, subquery));
+                self.with_parens(true, |w| {
+                    crate::emit::write_select_subquery(w, subquery, false)
+                });
             }
             Expr::Collate { expr, collation } => self.with_parens(9 < parent_prec, |w| {
                 w.write_expr(expr, 9, qualify_tables);
@@ -285,7 +283,7 @@ impl SqlWriter {
             } else {
                 OrderQualify::None
             };
-            self.write_order_by(&win.order_by, q);
+            self.write_window_order_by(&win.order_by, q);
             need_space = true;
         }
         if let Some(frame) = &win.frame {

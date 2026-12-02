@@ -3,16 +3,11 @@ from pgdorm.model._columns import (
     Col,
     ColBase,
     col,
-    default_expr,
-    default_literal,
     discriminator,
     fk,
     generated,
-    identity,
-    now,
     param,
     pk,
-    uuidv7,
     xmin,
 )
 from pgdorm.model._constraints import (
@@ -34,26 +29,27 @@ from pgdorm.model._constraints import (
     TemporalUnique,
     Unique,
 )
+from pgdorm.model._defaults import (
+    default_expr,
+    default_literal,
+    identity,
+    now,
+    uuidv7,
+)
 from pgdorm.model._dto import Create, Patch
 from pgdorm.model._expr import (
     Expr,
     ExprArg,
     ExprBase,
-    FrameBound,
-    FrameUnits,
     OrderSpec,
     ParamRef,
     ParamRefBase,
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
-    WindowFrame,
     case,
-    groups_between,
     make_func_expr,
     make_lit_expr,
-    range_between,
-    rows_between,
 )
 from pgdorm.model._meta import TableMeta
 from pgdorm.model._registry import FrozenRegistry, Registry
@@ -87,6 +83,14 @@ from pgdorm.model._types import (
     TypeDecorator,
     UnsetType,
     dump_json,
+)
+from pgdorm.model._window import (
+    FrameBound,
+    FrameUnits,
+    WindowFrame,
+    groups_between,
+    range_between,
+    rows_between,
 )
 
 __all__ = [

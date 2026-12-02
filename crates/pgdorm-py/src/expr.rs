@@ -12,7 +12,6 @@ use pyo3::types::{PyDict, PyList};
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::query::PyCompiledQuery;
 
-type PyOrderSpec = (Option<String>, String, bool, bool);
 type PyFrameBound = (String, Option<u64>);
 type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>);
 
@@ -326,7 +325,7 @@ impl PyExpr {
         let (partition_by, order_by, frame) = match window {
             Some(d) => (
                 extract_opt::<Vec<PyExpr>>(d, "partition_by")?,
-                extract_opt::<Vec<PyOrderSpec>>(d, "order_by")?,
+                extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "order_by")?,
                 extract_opt::<PyFrameSpec>(d, "frame")?,
             ),
             None => (None, None, None),
@@ -342,12 +341,7 @@ impl PyExpr {
                 order_by: order_by
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|(table, column, descending, nulls_last)| OrderBy {
-                        table,
-                        column,
-                        descending,
-                        nulls_last,
-                    })
+                    .map(OrderBy::from)
                     .collect(),
                 frame: parsed_frame,
             })

@@ -1,11 +1,12 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from enum import Enum
-from typing import Literal, Protocol, Self, cast, disjoint_base, overload, runtime_checkable
+from typing import Protocol, Self, cast, disjoint_base, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.model._arith import resolve_arith_pg_types
 from pgdorm.model._types import (
     SCALAR_PG_TYPES,
     UNSET,
@@ -13,8 +14,8 @@ from pgdorm.model._types import (
     PgValue,
     QueryBuildError,
     UnsetType,
-    is_plain_int,
 )
+from pgdorm.model._window import WindowFrame
 
 _FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?$")
 
@@ -49,12 +50,6 @@ def _check_session_safe_func(name: str, args: Sequence[ExprArg]) -> None:
             "transaction-scoped; use pool.transaction(local_settings=...) or Connection.set_config "
             "inside an after_connect hook."
         )
-
-
-type FrameUnits = Literal["rows", "range", "groups"]
-type FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
-type FrameOffsetDir = Literal["preceding", "following"]
-type FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 
 
 class ValueExpr[T]:
@@ -103,52 +98,6 @@ type TypedOperand[T] = T | ValueExpr[T] | UntypedParamRef
 type ExprArg = ExprBase | _ToRustValue | ParamRefBase | PgValue
 
 
-def _encode_frame_bound(bound: FrameBound) -> tuple[str, int | None]:
-    if isinstance(bound, tuple):
-        offset, direction = bound
-        if not is_plain_int(offset) or offset < 0:
-            raise ValueError(f"Window frame offset must be a non-negative integer, got {offset!r}")
-        if direction not in ("preceding", "following"):
-            raise ValueError(
-                f"Window frame offset direction must be 'preceding' or 'following', "
-                f"got {direction!r}"
-            )
-        return (direction, offset)
-    if bound not in ("unbounded_preceding", "current_row", "unbounded_following"):
-        raise ValueError(f"Unknown window frame bound: {bound!r}")
-    return (bound, None)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class WindowFrame:
-    """Typed PostgreSQL window frame specification (forbids raw SQL frame strings)."""
-
-    units: FrameUnits = "rows"
-    start: FrameBound = "unbounded_preceding"
-    end: FrameBound | None = "current_row"
-
-    def _to_rust_spec(
-        self,
-    ) -> tuple[str, tuple[str, int | None], tuple[str, int | None] | None]:
-        return (
-            self.units,
-            _encode_frame_bound(self.start),
-            _encode_frame_bound(self.end) if self.end is not None else None,
-        )
-
-
-def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
-    return WindowFrame(units="rows", start=start, end=end)
-
-
-def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
-    return WindowFrame(units="range", start=start, end=end)
-
-
-def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
-    return WindowFrame(units="groups", start=start, end=end)
-
-
 _VALUE_PG_TYPES: frozendict[object, str] = frozendict(
     {**SCALAR_PG_TYPES, bytearray: "bytea", dict: "jsonb", list: "jsonb"}
 )
@@ -164,8 +113,14 @@ def _infer_scalar_pg_type(value: PgValue) -> str:
 class OrderSpec:
     column: str
     descending: bool = False
+    nulls_first: bool = False
     nulls_last: bool = False
     table: str | None = None
+    expr: RustExpr | None = None
+
+    def __post_init__(self) -> None:
+        if self.nulls_first and self.nulls_last:
+            raise ValueError("OrderSpec cannot set both nulls_first=True and nulls_last=True")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -179,11 +134,7 @@ class _FuncCallSpec:
     frame: WindowFrame | None = None
 
     def to_rust(self) -> RustExpr:
-        order_tuples = (
-            [(o.table, o.column, o.descending, o.nulls_last) for o in self.order_by]
-            if self.order_by is not None
-            else None
-        )
+        order_list = list(self.order_by) if self.order_by is not None else None
         part_list = list(self.partition_by) if self.partition_by is not None else None
         return RustExpr.func(
             self.name,
@@ -191,7 +142,7 @@ class _FuncCallSpec:
             distinct=self.distinct,
             filter=self.filter_expr,
             partition_by=part_list,
-            order_by=order_tuples,
+            order_by=order_list,
             frame=self.frame._to_rust_spec() if self.frame is not None else None,
         )
 
@@ -318,17 +269,55 @@ class _ExprOpsMixin[T]:
     def ilike(self, pattern: str) -> Expr[bool]:
         return Expr(RustExpr.binary(self._lhs_rust(), "ILIKE", RustExpr.param(pattern, "text")))
 
-    def __add__(self, other: TypedOperand[T]) -> Expr[T]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "+", self._rhs_rust(other)),
-            pg_type=self._expr_pg_type(),
-        )
+    def _arith_expr(
+        self,
+        op: str,
+        other: TypedOperand[T] | int | date | datetime | timedelta | _ToRustValue,
+    ) -> ExprBase:
+        res_pg, rhs_pg = resolve_arith_pg_types(self._expr_pg_type(), op, other)
+        if isinstance(other, _ToRustValue):
+            rhs = other._to_rust_value()
+        elif isinstance(other, (int, date, datetime, timedelta)) and rhs_pg is not None:
+            rhs = RustExpr.param(other, rhs_pg)
+        else:
+            # typing-boundary: non-temporal scalar/UntypedParamRef delegated to subclass _rhs_rust
+            rhs = self._rhs_rust(other)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        return Expr(RustExpr.binary(self._lhs_rust(), op, rhs), pg_type=res_pg)
 
-    def __sub__(self, other: TypedOperand[T]) -> Expr[T]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "-", self._rhs_rust(other)),
-            pg_type=self._expr_pg_type(),
-        )
+    @overload
+    def __add__(
+        self: _ExprOpsMixin[datetime], other: timedelta | ValueExpr[timedelta]
+    ) -> Expr[datetime]: ...
+
+    @overload
+    def __add__(self: _ExprOpsMixin[date], other: int | ValueExpr[int]) -> Expr[date]: ...
+
+    @overload
+    def __add__(self, other: TypedOperand[T]) -> Expr[T]: ...
+
+    def __add__(
+        self, other: TypedOperand[T] | int | date | datetime | timedelta | _ToRustValue
+    ) -> ExprBase:
+        return self._arith_expr("+", other)
+
+    @overload
+    def __sub__(
+        self: _ExprOpsMixin[datetime], other: timedelta | ValueExpr[timedelta]
+    ) -> Expr[datetime]: ...
+
+    @overload
+    def __sub__(self: _ExprOpsMixin[date], other: date | ValueExpr[date]) -> Expr[int]: ...
+
+    @overload
+    def __sub__(self: _ExprOpsMixin[date], other: int | ValueExpr[int]) -> Expr[date]: ...
+
+    @overload
+    def __sub__(self, other: TypedOperand[T]) -> Expr[T]: ...
+
+    def __sub__(
+        self, other: TypedOperand[T] | int | date | datetime | timedelta | _ToRustValue
+    ) -> ExprBase:
+        return self._arith_expr("-", other)
 
     def __mul__(self, other: TypedOperand[T]) -> Expr[T]:
         return Expr(
@@ -485,17 +474,21 @@ class ExprBase:
         pg_ty = self._pg_type or _infer_scalar_pg_type(other)
         return RustExpr.param(other, pg_ty)
 
-    def asc(self, *, nulls_last: bool = False) -> OrderSpec:
-        col_name = self._alias or (self._col_ref[1] if self._col_ref is not None else None)
-        if col_name is None:
-            raise TypeError("Call `.alias('name')` before ordering by a computed expression")
-        return OrderSpec(column=col_name, descending=False, nulls_last=nulls_last, table=None)
+    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
+        col = self._alias or (self._col_ref[1] if self._col_ref is not None else "")
+        return OrderSpec(
+            column=col, nulls_first=nulls_first, nulls_last=nulls_last, expr=self._rust
+        )
 
-    def desc(self, *, nulls_last: bool = False) -> OrderSpec:
-        col_name = self._alias or (self._col_ref[1] if self._col_ref is not None else None)
-        if col_name is None:
-            raise TypeError("Call `.alias('name')` before ordering by a computed expression")
-        return OrderSpec(column=col_name, descending=True, nulls_last=nulls_last, table=None)
+    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
+        col = self._alias or (self._col_ref[1] if self._col_ref is not None else "")
+        return OrderSpec(
+            column=col,
+            descending=True,
+            nulls_first=nulls_first,
+            nulls_last=nulls_last,
+            expr=self._rust,
+        )
 
     @overload
     def cast[R: PgValue](self, pg_type: str, *, returns: type[R]) -> Expr[R]: ...
