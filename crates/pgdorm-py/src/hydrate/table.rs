@@ -2,26 +2,17 @@
 
 use pgdorm_wire::{PgRow, QueryResult};
 use pyo3::exceptions::PyValueError;
+use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyString};
 
-use crate::convert::value_to_py;
-use crate::errors::wire_err_to_py;
+use crate::convert::{py_types, PyTypeCache};
+use crate::decode_py::decode_row_col_to_py;
+use crate::hydrate::slots::{ClassSlotPlan, ColPostProcess, SlotTarget};
 
 static OBJECT_NEW: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-static OMITTED_MASK_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
-static XMIN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
 static HYDRATION_PLAN_ATTR: PyOnceLock<Py<PyString>> = PyOnceLock::new();
-
-fn intern_attr<'a, 'py>(
-    py: Python<'py>,
-    slot: &'a PyOnceLock<Py<PyString>>,
-    name: &str,
-) -> &'a Bound<'py, PyString> {
-    slot.get_or_init(py, || PyString::intern(py, name).unbind())
-        .bind(py)
-}
 
 fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
     OBJECT_NEW
@@ -35,66 +26,21 @@ fn object_new_fn(py: Python<'_>) -> PyResult<&Bound<'_, PyAny>> {
         .map(|f| f.bind(py))
 }
 
-struct ColPostProcess {
-    enum_cls: Option<Py<PyAny>>,
-    type_decorator: Option<Py<PyAny>>,
-    json_adapter: Option<Py<PyAny>>,
-}
-
-impl ColPostProcess {
-    fn from_col_desc(col_desc: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let opt = |attr: &str| -> PyResult<Option<Py<PyAny>>> {
-            let v = col_desc.getattr(attr)?;
-            Ok(if v.is_none() { None } else { Some(v.unbind()) })
-        };
-        Ok(Self {
-            enum_cls: opt("enum_type")?,
-            type_decorator: opt("type_decorator")?,
-            json_adapter: opt("json_adapter")?,
-        })
-    }
-
-    #[inline]
-    fn apply(&self, py: Python<'_>, mut py_val: Py<PyAny>) -> PyResult<Py<PyAny>> {
-        if py_val.is_none(py) {
-            return Ok(py_val);
-        }
-        if let Some(dec) = &self.type_decorator {
-            py_val = dec
-                .bind(py)
-                .call_method1("process_result_value", (py_val,))?
-                .unbind();
-            if py_val.is_none(py) {
-                return Ok(py_val);
-            }
-        }
-        if let Some(et) = &self.enum_cls {
-            py_val = et.bind(py).call1((py_val,))?.unbind();
-        }
-        if let Some(adapter) = &self.json_adapter {
-            py_val = adapter
-                .bind(py)
-                .call_method1("validate_python", (py_val,))?
-                .unbind();
-        }
-        Ok(py_val)
-    }
-}
-
 struct VariantTarget {
     key: Py<PyAny>,
-    cls: Py<PyAny>,
-    slots: Vec<(Py<PyString>, usize)>,
+    alloc: ClassSlotPlan,
+    slots: Vec<(SlotTarget, usize)>,
 }
 
 enum HydrateKind {
     Direct {
-        slots: Vec<(Py<PyString>, ColPostProcess)>,
+        slots: Vec<(SlotTarget, ColPostProcess)>,
+        has_any_post_process: bool,
     },
     PolymorphicSti {
         col_post: Vec<ColPostProcess>,
         disc_idx: usize,
-        root_slots: Vec<Py<PyString>>,
+        root_slots: Vec<SlotTarget>,
         variants: Vec<VariantTarget>,
     },
 }
@@ -103,7 +49,7 @@ enum HydrateKind {
 pub struct TableHydrationPlan {
     col_order_len: usize,
     variants_len: usize,
-    table_cls: Py<PyAny>,
+    root_alloc: ClassSlotPlan,
     expected_oids: Vec<(String, u32)>,
     kind: HydrateKind,
 }
@@ -129,6 +75,7 @@ fn oids_compatible(expected: u32, actual: u32) -> bool {
 fn build_sti_kind(
     py: Python<'_>,
     table_cls: &Bound<'_, PyAny>,
+    root_allow_direct: bool,
     col_order: &[String],
     cols_dict: &Bound<'_, PyAny>,
     variants_dict: &Bound<'_, PyDict>,
@@ -146,7 +93,12 @@ fn build_sti_kind(
         }
         let col_desc = cols_dict.get_item(col_name)?;
         let slot_str: String = col_desc.getattr("slot_name")?.extract()?;
-        root_slots.push(PyString::intern(py, &slot_str).unbind());
+        root_slots.push(SlotTarget::resolve(
+            py,
+            table_cls,
+            &slot_str,
+            root_allow_direct,
+        ));
         col_post.push(ColPostProcess::from_col_desc(&col_desc)?);
     }
     let disc_idx = disc_idx.ok_or_else(|| {
@@ -156,6 +108,7 @@ fn build_sti_kind(
     })?;
     let mut variants = Vec::with_capacity(variants_dict.len());
     for (v_key, v_cls) in variants_dict.iter() {
+        let v_alloc = ClassSlotPlan::from_cls(py, &v_cls);
         let v_order: Vec<String> = v_cls.getattr("__pg_column_order__")?.extract()?;
         let v_cols = v_cls.getattr("__pg_columns__")?;
         let mut v_slots = Vec::with_capacity(v_order.len());
@@ -172,11 +125,14 @@ fn build_sti_kind(
                 .get_item(v_col_name)?
                 .getattr("slot_name")?
                 .extract()?;
-            v_slots.push((PyString::intern(py, &slot_str).unbind(), root_idx));
+            v_slots.push((
+                SlotTarget::resolve(py, &v_cls, &slot_str, v_alloc.allow_direct_descr),
+                root_idx,
+            ));
         }
         variants.push(VariantTarget {
             key: v_key.unbind(),
-            cls: v_cls.unbind(),
+            alloc: v_alloc,
             slots: v_slots,
         });
     }
@@ -188,12 +144,20 @@ fn build_sti_kind(
     })
 }
 
+struct RowHydrateCtx<'py> {
+    cache: &'static PyTypeCache,
+    obj_new: &'py Bound<'py, PyAny>,
+    zero_ptr: *mut ffi::PyObject,
+    none_ptr: *mut ffi::PyObject,
+}
+
 impl TableHydrationPlan {
     fn from_table_cls(py: Python<'_>, table_cls: &Bound<'_, PyAny>) -> PyResult<Self> {
         let col_order: Vec<String> = table_cls.getattr("__pg_column_order__")?.extract()?;
         let cols_dict = table_cls.getattr("__pg_columns__")?;
         let variants_obj = table_cls.getattr("__pg_variants__")?;
         let variants_dict = variants_obj.cast::<PyDict>()?;
+        let root_alloc = ClassSlotPlan::from_cls(py, table_cls);
         let mut expected_oids = Vec::with_capacity(col_order.len());
         for col_name in &col_order {
             let oid: u32 = cols_dict
@@ -205,52 +169,75 @@ impl TableHydrationPlan {
         }
         let kind = if variants_dict.is_empty() {
             let mut slots = Vec::with_capacity(col_order.len());
+            let mut has_any_post_process = false;
             for col_name in &col_order {
                 let col_desc = cols_dict.get_item(col_name)?;
                 let slot_str: String = col_desc.getattr("slot_name")?.extract()?;
+                let post = ColPostProcess::from_col_desc(&col_desc)?;
+                has_any_post_process |= post.is_active();
                 slots.push((
-                    PyString::intern(py, &slot_str).unbind(),
-                    ColPostProcess::from_col_desc(&col_desc)?,
+                    SlotTarget::resolve(py, table_cls, &slot_str, root_alloc.allow_direct_descr),
+                    post,
                 ));
             }
-            HydrateKind::Direct { slots }
+            HydrateKind::Direct {
+                slots,
+                has_any_post_process,
+            }
         } else {
-            build_sti_kind(py, table_cls, &col_order, &cols_dict, variants_dict)?
+            build_sti_kind(
+                py,
+                table_cls,
+                root_alloc.allow_direct_descr,
+                &col_order,
+                &cols_dict,
+                variants_dict,
+            )?
         };
         Ok(Self {
             col_order_len: col_order.len(),
             variants_len: variants_dict.len(),
-            table_cls: table_cls.clone().unbind(),
+            root_alloc,
             expected_oids,
             kind,
         })
     }
 
-    fn hydrate_row_at(
+    #[inline]
+    fn hydrate_row(
         &self,
         py: Python<'_>,
         row: &PgRow,
-        col_offset: usize,
         xmin_col: Option<usize>,
+        ctx: &RowHydrateCtx<'_>,
     ) -> PyResult<Py<PyAny>> {
-        let obj_new = object_new_fn(py)?;
-        let omitted_attr = intern_attr(py, &OMITTED_MASK_ATTR, "_pg_omitted_mask");
-        let xmin_a = intern_attr(py, &XMIN_ATTR, "_pg_xmin");
-        let xmin_val: Py<PyAny> = match xmin_col {
-            Some(idx) => value_to_py(py, row.decode_col(idx).map_err(wire_err_to_py)?)?,
-            None => py.None(),
+        let xmin_holder: Option<Py<PyAny>> = match xmin_col {
+            Some(idx) => Some(decode_row_col_to_py(py, row, idx, ctx.cache)?),
+            None => None,
         };
+        let xmin_ptr = xmin_holder.as_ref().map_or(ctx.none_ptr, Py::as_ptr);
         match &self.kind {
-            HydrateKind::Direct { slots } => {
-                let inst = obj_new.call1((self.table_cls.bind(py),))?;
-                inst.setattr(omitted_attr, 0u8)?;
-                inst.setattr(xmin_a, xmin_val.bind(py))?;
-                for (i, (slot_name, post)) in slots.iter().enumerate() {
-                    let val = row.decode_col(col_offset + i).map_err(wire_err_to_py)?;
-                    let py_val = post.apply(py, value_to_py(py, val)?)?;
-                    inst.setattr(slot_name.bind(py), py_val)?;
+            HydrateKind::Direct {
+                slots,
+                has_any_post_process,
+            } => {
+                let inst =
+                    self.root_alloc
+                        .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
+                let inst_ptr = inst.as_ptr();
+                if *has_any_post_process {
+                    for (i, (slot, post)) in slots.iter().enumerate() {
+                        let raw = decode_row_col_to_py(py, row, i, ctx.cache)?;
+                        let py_val = post.apply(py, raw)?;
+                        slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
+                    }
+                } else {
+                    for (i, (slot, _)) in slots.iter().enumerate() {
+                        let py_val = decode_row_col_to_py(py, row, i, ctx.cache)?;
+                        slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
+                    }
                 }
-                Ok(inst.unbind())
+                Ok(inst)
             }
             HydrateKind::PolymorphicSti {
                 col_post,
@@ -260,28 +247,30 @@ impl TableHydrationPlan {
             } => {
                 let mut decoded = Vec::with_capacity(col_post.len());
                 for (i, post) in col_post.iter().enumerate() {
-                    let val = row.decode_col(col_offset + i).map_err(wire_err_to_py)?;
-                    decoded.push(post.apply(py, value_to_py(py, val)?)?);
+                    let raw = decode_row_col_to_py(py, row, i, ctx.cache)?;
+                    decoded.push(post.apply(py, raw)?);
                 }
                 let disc_val = decoded[*disc_idx].bind(py);
                 for v in variants {
                     if disc_val.eq(v.key.bind(py))? {
-                        let inst = obj_new.call1((v.cls.bind(py),))?;
-                        inst.setattr(omitted_attr, 0u8)?;
-                        inst.setattr(xmin_a, xmin_val.bind(py))?;
-                        for (slot_name, root_idx) in &v.slots {
-                            inst.setattr(slot_name.bind(py), decoded[*root_idx].bind(py))?;
+                        let inst =
+                            v.alloc
+                                .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
+                        let inst_ptr = inst.as_ptr();
+                        for (slot, root_idx) in &v.slots {
+                            slot.set_ptr(py, inst_ptr, decoded[*root_idx].as_ptr())?;
                         }
-                        return Ok(inst.unbind());
+                        return Ok(inst);
                     }
                 }
-                let inst = obj_new.call1((self.table_cls.bind(py),))?;
-                inst.setattr(omitted_attr, 0u8)?;
-                inst.setattr(xmin_a, xmin_val.bind(py))?;
-                for (slot_name, py_val) in root_slots.iter().zip(decoded.iter()) {
-                    inst.setattr(slot_name.bind(py), py_val.bind(py))?;
+                let inst =
+                    self.root_alloc
+                        .alloc_initialized(py, ctx.obj_new, ctx.zero_ptr, xmin_ptr)?;
+                let inst_ptr = inst.as_ptr();
+                for (slot, py_val) in root_slots.iter().zip(decoded.iter()) {
+                    slot.set_ptr(py, inst_ptr, py_val.as_ptr())?;
                 }
-                Ok(inst.unbind())
+                Ok(inst)
             }
         }
     }
@@ -311,9 +300,17 @@ impl TableHydrationPlan {
             }
         }
         let xmin_col = if has_xmin { Some(expected) } else { None };
+        let zero_obj = 0u8.into_pyobject(py)?;
+        let none_obj = py.None();
+        let ctx = RowHydrateCtx {
+            cache: py_types(py)?,
+            obj_new: object_new_fn(py)?,
+            zero_ptr: zero_obj.as_ptr(),
+            none_ptr: none_obj.as_ptr(),
+        };
         let mut out = Vec::with_capacity(res.rows.len());
         for row in &res.rows {
-            out.push(self.hydrate_row_at(py, row, 0, xmin_col)?);
+            out.push(self.hydrate_row(py, row, xmin_col, &ctx)?);
         }
         Ok(out)
     }
@@ -323,7 +320,11 @@ pub(super) fn get_or_build_plan<'py>(
     py: Python<'py>,
     table_cls: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, TableHydrationPlan>> {
-    let plan_attr = intern_attr(py, &HYDRATION_PLAN_ATTR, "__pg_hydration_plan__");
+    let plan_attr = HYDRATION_PLAN_ATTR
+        .get_or_init(py, || {
+            PyString::intern(py, "__pg_hydration_plan__").unbind()
+        })
+        .bind(py);
     let cur_cols_len = table_cls.getattr("__pg_column_order__")?.len()?;
     let cur_variants_len = table_cls.getattr("__pg_variants__")?.len()?;
     if let Ok(existing) = table_cls.getattr(plan_attr) {
@@ -331,7 +332,7 @@ pub(super) fn get_or_build_plan<'py>(
             let plan_ref = cached.borrow();
             if plan_ref.col_order_len == cur_cols_len
                 && plan_ref.variants_len == cur_variants_len
-                && plan_ref.table_cls.bind(py).is(table_cls)
+                && plan_ref.root_alloc.cls.bind(py).is(table_cls)
             {
                 drop(plan_ref);
                 return Ok(cached.clone());

@@ -8,28 +8,28 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use uuid::Uuid;
 
-struct PyTypeCache {
-    enum_cls: Py<PyAny>,
-    uuid_cls: Py<PyAny>,
-    decimal_cls: Py<PyAny>,
-    datetime_cls: Py<PyAny>,
-    date_cls: Py<PyAny>,
-    time_cls: Py<PyAny>,
-    timedelta_cls: Py<PyAny>,
-    utc_tz: Py<PyAny>,
-    pg_epoch_dt: Py<PyAny>,
-    pg_epoch_naive_dt: Py<PyAny>,
-    pg_epoch_date: Py<PyAny>,
-    ip_address_fn: Py<PyAny>,
-    ip_interface_fn: Py<PyAny>,
-    range_cls: Py<PyAny>,
-    dump_json: Py<PyAny>,
-    json_loads: Py<PyAny>,
+pub(crate) struct PyTypeCache {
+    pub(crate) enum_cls: Py<PyAny>,
+    pub(crate) uuid_cls: Py<PyAny>,
+    pub(crate) decimal_cls: Py<PyAny>,
+    pub(crate) datetime_cls: Py<PyAny>,
+    pub(crate) date_cls: Py<PyAny>,
+    pub(crate) time_cls: Py<PyAny>,
+    pub(crate) timedelta_cls: Py<PyAny>,
+    pub(crate) utc_tz: Py<PyAny>,
+    pub(crate) pg_epoch_dt: Py<PyAny>,
+    pub(crate) pg_epoch_naive_dt: Py<PyAny>,
+    pub(crate) pg_epoch_date: Py<PyAny>,
+    pub(crate) ip_address_fn: Py<PyAny>,
+    pub(crate) ip_interface_fn: Py<PyAny>,
+    pub(crate) range_cls: Py<PyAny>,
+    pub(crate) dump_json: Py<PyAny>,
+    pub(crate) json_loads: Py<PyAny>,
 }
 
 static PY_TYPE_CACHE: PyOnceLock<PyTypeCache> = PyOnceLock::new();
 
-fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
+pub(crate) fn py_types(py: Python<'_>) -> PyResult<&'static PyTypeCache> {
     PY_TYPE_CACHE.get_or_try_init(py, || {
         let dt_mod = py.import("datetime")?;
         let datetime_cls_bound = dt_mod.getattr("datetime")?;
@@ -64,12 +64,7 @@ fn py_types(py: Python<'_>) -> PyResult<&PyTypeCache> {
 #[pyfunction]
 pub fn new_uuidv7(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let u = Uuid::now_v7();
-    let cache = py_types(py)?;
-    let obj = cache
-        .uuid_cls
-        .bind(py)
-        .call1((py.None(), PyBytes::new(py, u.as_bytes())))?;
-    Ok(obj.unbind())
+    crate::decode_py::uuid_bytes_to_py(py, u.as_bytes(), py_types(py)?)
 }
 
 /// Frozen PyO3 PostgreSQL type handle resolved once per `Col` (M8 / O11 / O14).

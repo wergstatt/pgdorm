@@ -7,7 +7,7 @@ from urllib.parse import urlparse, urlunparse
 
 from bench.base import OrmAdapter
 from bench.dataset import ScaleConfig
-from bench.metrics import measure_memory, measure_work
+from bench.metrics import ensure_release_pgdorm, measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
 from bench.stay_graph import (
     TARGET_REGION_CODES,
@@ -82,6 +82,8 @@ async def run_deep_join_graph(
     cfg: ScaleConfig,
     read_server_ms: Callable[[], float | None],
 ) -> dict[str, Any]:
+    if adapter.name == "pgdorm":
+        ensure_release_pgdorm()
     dataset = make_stay_graph_dataset(
         n_regions=cfg.stay_regions,
         n_dorms=cfg.stay_dorms,

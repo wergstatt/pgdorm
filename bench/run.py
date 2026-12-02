@@ -20,7 +20,7 @@ from typing import Any
 from bench.adapters import ADAPTER_ORDER
 from bench.base import RLS_ROLE
 from bench.dataset import SCALES
-from bench.metrics import has_hw_counters
+from bench.metrics import ensure_release_pgdorm, has_hw_counters
 from bench.worker import ALL_SCENARIOS
 from pgdorm.testing import postgres_container
 
@@ -117,6 +117,8 @@ def _run_suite(
     scale: str,
     repeats: int | None,
     warmup: int | None,
+    *,
+    allow_debug: bool = False,
 ) -> dict[str, Any]:
     cfg = SCALES[scale]
     _ensure_rls_role(dsn)
@@ -152,6 +154,8 @@ def _run_suite(
                 cmd += ["--repeats", str(repeats)]
             if warmup is not None:
                 cmd += ["--warmup", str(warmup)]
+            if allow_debug:
+                cmd += ["--allow-debug"]
 
             env = os.environ.copy()
             env["PYTHONPATH"] = str(REPO_ROOT)
@@ -291,13 +295,19 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=None)
     parser.add_argument("--dsn", type=str, default=None, help="Existing PostgreSQL 18 DSN.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--allow-debug", action="store_true", help="Allow debug _pgdorm build.")
     args = parser.parse_args()
 
     adapters = [a.strip() for a in args.adapters.split(",") if a.strip()]
     scenarios = [s.strip() for s in args.scenarios.split(",") if s.strip()]
+    if "pgdorm" in adapters:
+        ensure_release_pgdorm(allow_debug=args.allow_debug)
 
+    run_kw = {"allow_debug": args.allow_debug}
     if args.dsn:
-        report = _run_suite(args.dsn, adapters, scenarios, args.scale, args.repeats, args.warmup)
+        report = _run_suite(
+            args.dsn, adapters, scenarios, args.scale, args.repeats, args.warmup, **run_kw
+        )
     else:
         with postgres_container(
             password="pgdorm_bench_password",
@@ -312,7 +322,9 @@ def main() -> None:
             )
             with _psycopg().connect(dsn, autocommit=True) as conn:
                 conn.execute("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
-            report = _run_suite(dsn, adapters, scenarios, args.scale, args.repeats, args.warmup)
+            report = _run_suite(
+                dsn, adapters, scenarios, args.scale, args.repeats, args.warmup, **run_kw
+            )
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

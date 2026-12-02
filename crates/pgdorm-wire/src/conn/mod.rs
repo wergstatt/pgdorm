@@ -75,7 +75,7 @@ impl PgConn {
         let now = Instant::now();
         let mut conn = Self {
             stream,
-            read_buf: BytesMut::with_capacity(8192),
+            read_buf: BytesMut::with_capacity(65_536),
             write_buf: BytesMut::with_capacity(4096),
             capabilities: PgCapabilities::from_version_num(pgdorm_ir::MIN_POSTGRES_VERSION)?,
             server_version_str: String::new(),

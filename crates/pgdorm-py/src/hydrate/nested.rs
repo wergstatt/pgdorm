@@ -7,8 +7,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple};
 
-use crate::convert::value_to_py;
-use crate::errors::wire_err_to_py;
+use crate::convert::py_types;
+use crate::decode_py::decode_row_col_to_py;
 
 enum NestedFieldKind {
     Leaf(usize),
@@ -122,13 +122,13 @@ pub(super) fn hydrate_nested_model(
             expected
         )));
     }
+    let cache = py_types(py)?;
     let mut out = Vec::with_capacity(res.rows.len());
     let mut decoded: Vec<Py<PyAny>> = Vec::with_capacity(expected);
     for row in &res.rows {
         decoded.clear();
         for i in 0..expected {
-            let val = row.decode_col(i).map_err(wire_err_to_py)?;
-            decoded.push(value_to_py(py, val)?);
+            decoded.push(decode_row_col_to_py(py, row, i, cache)?);
         }
         out.push(root.hydrate(py, &decoded)?);
     }
@@ -156,13 +156,13 @@ pub(super) fn hydrate_into_model(
         }
         col_names.push(PyString::intern(py, &col.name));
     }
+    let cache = py_types(py)?;
     let model_validate = model_cls.getattr("model_validate").ok();
     let mut out = Vec::with_capacity(res.rows.len());
     for row in &res.rows {
         let kwargs = PyDict::new(py);
         for (i, name) in col_names.iter().enumerate() {
-            let val = row.decode_col(i).map_err(wire_err_to_py)?;
-            kwargs.set_item(name, value_to_py(py, val)?)?;
+            kwargs.set_item(name, decode_row_col_to_py(py, row, i, cache)?)?;
         }
         let inst = if let Some(ref validate_fn) = model_validate {
             validate_fn.call1((&kwargs,))?
