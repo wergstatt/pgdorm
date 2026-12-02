@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep, SchemaSnapshot
-from pgdorm.migrate._plan._hazards import analyze_op_hazards
+from pgdorm.migrate._plan._hazards import analyze_op_hazards, view_dependency_hazards
 from pgdorm.migrate._plan._op_base import CompileContext
 from pgdorm.migrate._plan._ops import (
     CreateTable,
@@ -35,6 +35,7 @@ def compile_plan(
     name: str = "adhoc",
     online: bool = True,
     target_snapshot: SchemaSnapshot | None = None,
+    current_snapshot: SchemaSnapshot | None = None,
 ) -> MigrationPlan:
     """Compile typed `MigrationOp`s into PG 18 online lock-safe `MigrationStep`s + hazards."""
     steps: list[MigrationStep] = []
@@ -46,7 +47,10 @@ def compile_plan(
             new_tables.add(op.table.name)
         target = op.target_table
         is_new = target is not None and target in new_tables
-        op_hazards = analyze_op_hazards(op, is_new_table=is_new)
+        op_hazards = (
+            *analyze_op_hazards(op, is_new_table=is_new),
+            *view_dependency_hazards(op, current_snapshot),
+        )
         hazards.extend(op_hazards)
         steps.extend(
             compile_op_steps(

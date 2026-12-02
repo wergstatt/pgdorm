@@ -89,13 +89,13 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._cli` | 6 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `model` | 1 | 0.86 |
 | `migrate._assimilate` | 17 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
 | `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 3 | 0.67 |
-| `migrate._plan` | 16 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
-| `migrate._catalog` | 8 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
+| `migrate._plan` | 17 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
+| `migrate._catalog` | 10 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
 | `runtime` | 9 | `query`, `model`, `_pgdorm` | 7 | 0.30 |
 | `query` | 15 | `model`, `_pgdorm` | 6 | 0.25 |
 | `model` | 17 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.model` (38), `pgdorm.migrate._catalog` (37), `pgdorm._pgdorm` (32), `pgdorm.migrate._plan` (13), `pgdorm.runtime` (13).
+**Most imported from other packages:** `pgdorm.model` (40), `pgdorm.migrate._catalog` (37), `pgdorm._pgdorm` (32), `pgdorm.migrate._plan` (14), `pgdorm.query` (13).
 
 **Widest importers:** `pgdorm.migrate._assimilate._runner` (12), `pgdorm.model` (11), `pgdorm.query` (10), `pgdorm.query._compile` (10), `pgdorm.model._table` (9).
 <!-- /dorm:arch -->
@@ -152,8 +152,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 34 Python modules and 21 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 35 Python functions score over 15.
+- **File size:** 34 Python modules and 20 Rust files are over the 350-line budget.
+- **Cognitive complexity:** 34 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -190,7 +190,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/lint.py::check_markdown` | 18 |
 | `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |
 | `tools/docsgen/wire.py::render_book_sql` | 18 |
-| `pgdorm/migrate/_catalog/_models.py::SchemaSnapshot::unvalidated_constraints` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
 | `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
@@ -209,23 +208,22 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/config.rs` | 710 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
-| `python/pgdorm/migrate/_catalog/_models.py` | 635 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 623 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
 | `tools/release.py` | 606 |
 | `python/pgdorm/query/_select.py` | 599 |
+| `python/pgdorm/migrate/_catalog/_models.py` | 591 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/model/_expr.py` | 568 |
 | `crates/pgdorm-compiler/src/compose.rs` | 559 |
 | `python/pgdorm/model/_table.py` | 541 |
-| `crates/pgdorm-wire/src/json.rs` | 529 |
 | `python/pgdorm/migrate/_plan/_diff.py` | 521 |
 | `tools/docsgen/assimilation.py` | 510 |
 | `python/pgdorm/runtime/_executors.py` | 506 |
-| `crates/pgdorm-py/src/convert.rs` | 502 |
 | `crates/pgdorm-py/src/query/compose.rs` | 499 |
 | `crates/pgdorm-compiler/src/ast.rs` | 498 |
+| `crates/pgdorm-py/src/convert.rs` | 497 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/model/_columns.py` | 487 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 479 |

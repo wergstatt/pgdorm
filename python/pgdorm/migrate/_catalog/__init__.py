@@ -4,6 +4,7 @@ from pgdorm.migrate._catalog._from_pg import (
     introspect_schema,
 )
 from pgdorm.migrate._catalog._from_tables import is_leftmost_prefix, snapshot_from_tables
+from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._models import (
     PG_MAX_IDENT_BYTES,
     PGDORM_SCHEMA,
@@ -37,7 +38,6 @@ from pgdorm.migrate._catalog._models import (
     UnmanagedIndexSnapshot,
     UnsafeMigrationError,
     clamp_pg_ident,
-    dataclass_to_json_dict,
     normalize_pg_type,
     normalize_sql_expr,
 )
@@ -63,6 +63,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgType,
 )
 from pgdorm.migrate._catalog._pooler import catalog_pipeline, pooler_search_path
+from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 
 __all__ = [
     "PGDORM_SCHEMA",
@@ -115,6 +116,7 @@ __all__ = [
     "UniqueSnapshot",
     "UnmanagedIndexSnapshot",
     "UnsafeMigrationError",
+    "ViewDependencySnapshot",
     "as_int",
     "canonicalize_snapshot_with_pg",
     "catalog_pipeline",

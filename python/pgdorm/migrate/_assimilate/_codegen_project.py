@@ -13,6 +13,7 @@ from pgdorm.migrate._catalog import (
     TemporalSnapshot,
     UniqueSnapshot,
 )
+from pgdorm.migrate._plan import rewrite_table_column_refs
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -50,6 +51,22 @@ def _make_surrogate_column(target_name: str, surrogate_pk: str) -> ColumnSnapsho
     )
 
 
+def _rewrite_expr(
+    expr: str | None,
+    tbl_name: str,
+    mapping: TableMapping,
+) -> str | None:
+    if expr is None:
+        return None
+    t_rename = (tbl_name, mapping.target) if tbl_name != mapping.target else None
+    return rewrite_table_column_refs(
+        expr,
+        mapping.columns,
+        table_names=(tbl_name, mapping.target),
+        table_rename=t_rename,
+    )
+
+
 def _project_columns(
     tbl: TableSnapshot,
     mapping: TableMapping,
@@ -64,7 +81,7 @@ def _project_columns(
                 primary_key=c.primary_key,
                 identity=c.identity,
                 default_sql=c.default_sql,
-                generated_expr=c.generated_expr,
+                generated_expr=_rewrite_expr(c.generated_expr, tbl.name, mapping),
                 generated_stored=c.generated_stored,
             )
             for c in tbl.columns
@@ -92,7 +109,7 @@ def _project_columns(
                 primary_key=(renamed_c in part_col_set),
                 identity=c.identity,
                 default_sql=c.default_sql,
-                generated_expr=c.generated_expr,
+                generated_expr=_rewrite_expr(c.generated_expr, tbl.name, mapping),
                 generated_stored=c.generated_stored,
             )
         )
@@ -152,12 +169,15 @@ def project_table(
             columns=tuple(c_map.get(c, c) for c in idx.columns),
             column_orders=idx.column_orders,
             unique=idx.unique,
-            where_sql=idx.where_sql,
+            where_sql=_rewrite_expr(idx.where_sql, tbl.name, mapping),
             valid=idx.valid,
         )
         for idx in tbl.indexes
     )
-    checks = tuple(CheckSnapshot(name=ck.name, expr_sql=ck.expr_sql) for ck in tbl.checks)
+    checks = tuple(
+        CheckSnapshot(name=ck.name, expr_sql=_rewrite_expr(ck.expr_sql, tbl.name, mapping) or "")
+        for ck in tbl.checks
+    )
     temporals = tuple(
         TemporalSnapshot(
             name=tc.name,

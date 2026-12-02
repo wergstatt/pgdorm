@@ -11,6 +11,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
 )
+from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
     OperationDependency,
@@ -29,9 +30,26 @@ from pgdorm.migrate._plan._seq_helpers import sequence_ddls_for_columns
 
 
 def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSnapshot:
-    new_cols = tuple(replace(c, name=new) if c.name == old else c for c in tbl.columns)
+    col_map = {old: new}
+    t_names = (tbl.name,)
+    new_cols = tuple(
+        replace(
+            c,
+            name=new if c.name == old else c.name,
+            generated_expr=(
+                rewrite_table_column_refs(c.generated_expr, col_map, table_names=t_names)
+                if c.generated_expr is not None
+                else None
+            ),
+        )
+        for c in tbl.columns
+    )
     new_uqs = tuple(
         replace(u, columns=rename_in_tuple(u.columns, old, new)) for u in tbl.unique_constraints
+    )
+    new_chks = tuple(
+        replace(ck, expr_sql=rewrite_table_column_refs(ck.expr_sql, col_map, table_names=t_names))
+        for ck in tbl.checks
     )
     new_tcs = tuple(
         replace(
@@ -41,7 +59,18 @@ def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSn
         )
         for tc in tbl.temporal_constraints
     )
-    new_idxs = tuple(replace(i, columns=rename_in_tuple(i.columns, old, new)) for i in tbl.indexes)
+    new_idxs = tuple(
+        replace(
+            i,
+            columns=rename_in_tuple(i.columns, old, new),
+            where_sql=(
+                rewrite_table_column_refs(i.where_sql, col_map, table_names=t_names)
+                if i.where_sql is not None
+                else None
+            ),
+        )
+        for i in tbl.indexes
+    )
     new_part = (
         replace(tbl.partition_by, columns=rename_in_tuple(tbl.partition_by.columns, old, new))
         if tbl.partition_by is not None
@@ -52,6 +81,7 @@ def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSn
         columns=new_cols,
         primary_key_columns=rename_in_tuple(tbl.primary_key_columns, old, new),
         unique_constraints=new_uqs,
+        checks=new_chks,
         temporal_constraints=new_tcs,
         indexes=new_idxs,
         partition_by=new_part,

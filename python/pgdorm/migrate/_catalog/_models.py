@@ -1,73 +1,33 @@
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import Field, dataclass, fields, is_dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from enum import IntEnum
-from typing import ClassVar, Protocol, assert_never
+from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm._pgdorm import clamp_pg_ident as _rust_clamp_pg_ident
 from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
+from pgdorm.migrate._catalog._json_serde import (
+    as_mapping as _as_mapping,
+)
+from pgdorm.migrate._catalog._json_serde import (
+    as_mapping_seq as _as_mapping_seq,
+)
+from pgdorm.migrate._catalog._json_serde import (
+    as_str_pairs as _as_str_pairs,
+)
+from pgdorm.migrate._catalog._json_serde import (
+    dataclass_to_json_dict,
+)
+from pgdorm.migrate._catalog._json_serde import (
+    opt_str as _opt_str,
+)
+from pgdorm.migrate._catalog._json_serde import (
+    str_tuple as _str_tuple,
+)
+from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 from pgdorm.model import JsonObject, JsonValue, PgdormError
 from pgdorm.runtime import Transaction
-
-
-# typing-boundary: stdlib dataclasses.is_dataclass/fields accepts arbitrary dataclass instances
-def to_json_data(obj: object) -> JsonValue:
-    if is_dataclass(obj) and not isinstance(obj, type):
-        return {
-            f.name: to_json_data(getattr(obj, f.name))
-            for f in fields(obj)
-            if not (f.name == "column_orders" and not getattr(obj, f.name))
-        }
-    if isinstance(obj, Mapping):
-        return {str(k): to_json_data(v) for k, v in sorted(obj.items())}
-    if isinstance(obj, (tuple, list)):
-        return [to_json_data(item) for item in obj]
-    if obj is None or isinstance(obj, (bool, int, float, str)):
-        return obj
-    raise TypeError(f"Unsupported value in migration JSON data: {type(obj).__name__}")
-
-
-class _DataclassProto(Protocol):
-    __dataclass_fields__: ClassVar[dict[str, Field[object]]]
-
-
-def dataclass_to_json_dict(obj: _DataclassProto) -> JsonObject:
-    return {f.name: to_json_data(getattr(obj, f.name)) for f in fields(obj)}
-
-
-def _opt_str(val: JsonValue) -> str | None:
-    return None if val is None else str(val)
-
-
-def _str_tuple(val: JsonValue) -> tuple[str, ...]:
-    if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
-        return tuple(str(x) for x in val)
-    raise TypeError(f"Expected sequence of strings, got {type(val).__name__}")
-
-
-def _as_mapping(val: JsonValue, field_name: str) -> Mapping[str, JsonValue]:
-    if isinstance(val, Mapping):
-        return val
-    raise TypeError(f"Expected mapping for {field_name!r}, got {type(val).__name__}")
-
-
-def _as_mapping_seq(val: JsonValue, field_name: str) -> tuple[Mapping[str, JsonValue], ...]:
-    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
-        raise TypeError(f"Expected sequence for {field_name!r}, got {type(val).__name__}")
-    return tuple(_as_mapping(item, field_name) for item in val)
-
-
-def _as_str_pairs(val: JsonValue, field_name: str) -> tuple[tuple[str, str], ...]:
-    if not isinstance(val, Sequence) or isinstance(val, (str, bytes)):
-        raise TypeError(f"Expected sequence for {field_name!r}, got {type(val).__name__}")
-    pairs: list[tuple[str, str]] = []
-    for item in val:
-        if not isinstance(item, Sequence) or isinstance(item, (str, bytes)) or len(item) != 2:
-            raise TypeError(f"Expected 2-item pair in {field_name!r}, got {item!r}")
-        pairs.append((str(item[0]), str(item[1])))
-    return tuple(pairs)
-
 
 PGDORM_SCHEMA = "_pgdorm"
 PG_MAX_IDENT_BYTES = 63
@@ -518,6 +478,7 @@ class TableSnapshot:
 class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
+    view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
@@ -525,27 +486,22 @@ class SchemaSnapshot:
 
     @property
     def invalid_indexes(self) -> tuple[tuple[str, str], ...]:
-        found: list[tuple[str, str]] = []
-        for tname in sorted(self.tables):
-            for idx in self.tables[tname].indexes:
-                if not idx.valid:
-                    found.append((tname, idx.name))
-        return tuple(found)
+        return tuple(
+            (t, i.name) for t in sorted(self.tables) for i in self.tables[t].indexes if not i.valid
+        )
 
     @property
     def unvalidated_constraints(self) -> tuple[tuple[str, str], ...]:
         found: list[tuple[str, str]] = []
         for tname in sorted(self.tables):
             tbl = self.tables[tname]
-            for col in tbl.columns:
-                if not col.not_null_validated and col.not_null_constraint:
-                    found.append((tname, col.not_null_constraint))
-            for fk in tbl.foreign_keys:
-                if not fk.validated:
-                    found.append((tname, fk.name))
-            for chk in tbl.checks:
-                if not chk.validated:
-                    found.append((tname, chk.name))
+            found.extend(
+                (tname, c.not_null_constraint)
+                for c in tbl.columns
+                if not c.not_null_validated and c.not_null_constraint
+            )
+            found.extend((tname, fk.name) for fk in tbl.foreign_keys if not fk.validated)
+            found.extend((tname, ck.name) for ck in tbl.checks if not ck.validated)
         return tuple(found)
 
     def to_dict(self) -> JsonObject:
@@ -554,13 +510,13 @@ class SchemaSnapshot:
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> SchemaSnapshot:
         raw_tables = _as_mapping(data.get("tables", {}), "tables")
-        return cls(
-            schema=str(data.get("schema", "public")),
-            tables={
-                k: TableSnapshot.from_dict(_as_mapping(v, f"tables[{k!r}]"))
-                for k, v in sorted(raw_tables.items())
-            },
-        )
+        raw_vdeps = _as_mapping_seq(data.get("view_dependencies", ()), "view_dependencies")
+        tables = {
+            k: TableSnapshot.from_dict(_as_mapping(v, f"tables[{k!r}]"))
+            for k, v in sorted(raw_tables.items())
+        }
+        vdeps = tuple(ViewDependencySnapshot.from_dict(d) for d in raw_vdeps)
+        return cls(schema=str(data.get("schema", "public")), tables=tables, view_dependencies=vdeps)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -632,4 +588,4 @@ class DriftReport:
 
     @property
     def in_sync(self) -> bool:
-        return not self.items and not self.invalid_indexes and not self.unvalidated_constraints
+        return not (self.items or self.invalid_indexes or self.unvalidated_constraints)

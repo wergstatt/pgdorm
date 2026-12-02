@@ -439,6 +439,7 @@ async def plan_migration(
         name=name,
         online=online,
         target_snapshot=canon_desired,
+        current_snapshot=live,
     )
 
 
@@ -486,14 +487,13 @@ async def sync_schema(
     if plan.is_empty:
         return None
     latest = await latest_applied(pool, target_schema=target_schema)
-    parent_version = latest[0].version if latest is not None else None
     return await _execute_plan(
         pool,
         plan,
         target_schema=target_schema,
         tables=tables,
         mode=MigrationModeEnum.SYNC,
-        parent_version=parent_version,
+        parent_version=latest[0].version if latest is not None else None,
         allow_destructive=allow_destructive,
         allow_breaking=allow_breaking,
         lock_timeout=lock_timeout,
