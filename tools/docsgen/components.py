@@ -300,6 +300,8 @@ def _nav_swap_map() -> dict[str, tuple[str, str]]:
         elif p.kind == "act" and p.act is not None:
             act_label = ACTS[p.act - 1].label
             mapping[p.nav] = (f"{act_label} · {p.tech_nav}", p.tech_nav)
+        elif p.section == "The Story":
+            mapping[p.nav] = (p.tech_nav, p.tech_nav)
     return mapping
 
 

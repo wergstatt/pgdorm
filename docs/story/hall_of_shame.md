@@ -1,5 +1,14 @@
 # The Zero-SQL Hall of Shame
 
+<!-- dorm:comic scene=basement -->
+> *After hours in Ferris' humming server room. The night shift is over, the lobby is quiet, and one last dare is taped to the rack.*
+>
+> **🐼 Panda (smug):** Sure, typed ORM queries work for cute check-ins. Now try timezone business-hour buckets, gap-and-island streaks, recursive `CUBE` rollups, hybrid full-text + JSONPath, `SKIP LOCKED` write CTEs, and `LATERAL` percentiles — *without* raw SQL!
+>
+> **🦀 Ferris (smug):** Hold my coffee. Six production monsters, zero SQL strings, 1 round trip each, and `ty` + `mypy --strict` verified.
+>
+> **👩‍💻 Maya (happy):** Wait — you actually built a Hall of Shame of the wildest things you can force through `pgdorm`?
+
 > *What's the wildest thing you might expect to write in `pgdorm` under a strict zero-raw-SQL & O(1)-SQL-shape policy — and proof that it still compiles to 1-RTT canonical PostgreSQL 18+ SQL.*
 
 `pgdorm` intentionally has **no** `text()`, `raw()`, `execute_raw()`, or `query_raw()` escape hatch. Every query in this page is a live-verified, 1-RTT PostgreSQL 18+ statement from the `hall_of_shame` example, type-checked with `ty` and `mypy --strict`.
@@ -609,3 +618,11 @@ When your database owns views, triggers, or PL/pgSQL functions alongside `pgdorm
 - [Queries & DML Reference](../reference/queries-and-dml.md)
 - [Expressions & Functions Reference](../reference/expressions-and-functions.md)
 - [Coming From Other ORMs](../guide/coming-from-other-orms.md)
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Dormitory Schema](schema_reference.md) | [Benchmarks →](../benchmarks/index.md) |
+<!-- /dorm:nav -->

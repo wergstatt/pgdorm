@@ -1,6 +1,6 @@
 from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
-from docsgen.field_note_pages import FIELD_NOTE_PAGES
+from docsgen.field_note_pages import FIELD_NOTE_PAGES, STORY_CLOSER_PAGES
 from docsgen.guide_pages import GUIDE_PAGES
 from docsgen.proving_pages import PROVING_PAGES
 from docsgen.reference_pages import REFERENCE_PAGES
@@ -121,7 +121,11 @@ def _act(n: int) -> Page:
 
 PAGES: tuple[Page, ...] = (
     Page(
-        path="index.md", title="The Elephant Dormitory", nav="Welcome", kind="home", section="Home"
+        path="index.md",
+        title="The Elephant Dormitory",
+        nav="Welcome",
+        kind="home",
+        section="Home",
     ),
     *GUIDE_PAGES,
     Page(
@@ -568,13 +572,7 @@ PAGES: tuple[Page, ...] = (
         scene="lobby",
     ),
     *FIELD_NOTE_PAGES,
-    Page(
-        path="story/schema_reference.md",
-        title="Schema Reference",
-        nav="Dormitory Schema",
-        kind="ref",
-        section="The Story",
-    ),
+    *STORY_CLOSER_PAGES,
     *BENCHMARK_PAGES,
     *PROVING_PAGES,
     *ASSIMILATION_PAGES,

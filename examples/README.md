@@ -46,6 +46,6 @@ Each script drops and recreates only its own `ex_<slug>` schema. Inline `# =>` c
 | `207` | [`207_joins_and_folios.py`](./207_joins_and_folios.py) | [Ch. 5 — Group Bookings & Folios](../docs/story/05_joins_and_folios.md) | Auto JOIN USING, role-named ON joins, JoinLintError, M2M links, and 2-RTT split_load folios. |
 | `234` | [`234_nested_hydration_and_graphs.py`](./234_nested_hydration_and_graphs.py) | [Field Notes · ORM Design · 3 · Nested Hydration & Graphs](../docs/story/field_notes_nested_hydration.md) | Explicit Nested Select.into(), split_load() anti-Cartesian loading, and 1-RTT pool.json(). |
 | `309` | [`309_fts_jsonpath_and_dml.py`](./309_fts_jsonpath_and_dml.py) | [Field Notes · ORM Design · 6 · Search, JSONPath & DML](../docs/story/field_notes_search_json_and_dml.md) | Field Note 6 — Search, JSONPath, Lateral, Multi-Table DML & Deferrable FKs. |
-| `402` | [`402_hall_of_shame.py`](./402_hall_of_shame.py) | [Zero-SQL Hall of Shame](../docs/guide/hall-of-shame.md) | The Zero-SQL Hall of Shame — 6 Live-Verified 1-RTT PostgreSQL 18 Monster Exhibits. |
+| `402` | [`402_hall_of_shame.py`](./402_hall_of_shame.py) | [Zero-SQL Hall of Shame](../docs/story/hall_of_shame.md) | The Zero-SQL Hall of Shame — 6 Live-Verified 1-RTT PostgreSQL 18 Monster Exhibits. |
 
 > Keep line-count prefixes, this index and the book in sync after edits with `uv run --no-sync python examples/_tools.py sync-names`.

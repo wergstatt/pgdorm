@@ -298,5 +298,5 @@ class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
 
 | Previous | Next |
 | :--- | ---: |
-| [← 6 · Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← 6 · Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [Zero-SQL Hall of Shame →](hall_of_shame.md) |
 <!-- /dorm:nav -->

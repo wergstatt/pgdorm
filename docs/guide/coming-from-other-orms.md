@@ -2,7 +2,7 @@
 
 Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
 
-Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](hall-of-shame.md)** for side-by-side Python, compiled SQL, and live PG 18 `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
+Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](../story/hall_of_shame.md)** for side-by-side Python, compiled SQL, and live PG 18+ `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 
@@ -56,5 +56,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← House Rules & Error Fixes](house-rules-and-errors.md) | [Zero-SQL Hall of Shame →](hall-of-shame.md) |
+| [← House Rules & Error Fixes](house-rules-and-errors.md) | [Building Libraries on pgdorm →](library-authors.md) |
 <!-- /dorm:nav -->
