@@ -5,12 +5,12 @@ from typing import Any
 
 from docsgen.bench import (
     BarRow,
-    _fmt_server_ms,
-    _metric_value,
     fmt_bytes,
-    fmt_instr,
+    fmt_instr_cell,
     fmt_ms,
+    fmt_server_ms,
     instr_key,
+    metric_parts,
     ratio,
     render_single_chart,
 )
@@ -67,13 +67,14 @@ def render_deep_join_chart(
         sc = info["scenarios"].get("deep_join_graph")
         if sc is None:
             continue
-        val, val_txt = _metric_value(sc["work"])
+        val, sval, val_txt = metric_parts(sc["work"])
         rtts = int(sc["wire"]["rtts"])
         ms_s = fmt_ms(float(sc["work"]["wall_ms_median"]))
         rows.append(
             BarRow(
                 label=info["label"],
                 value=val,
+                server_value=sval,
                 value_text=val_txt,
                 note=f"{rtts} RTT, {ms_s}",
                 tone="fast" if name == "pgdorm" else "peer",
@@ -84,17 +85,18 @@ def render_deep_join_chart(
     pg_row = next((r for r in rows if r.tone == "fast"), None)
     best_peer = next((r for r in rows if r.tone != "fast"), None)
     aria = (
-        f"Deep 7-table stay graph CPU instructions: pgdorm {pg_row.value_text}; "
+        f"Deep 7-table stay graph total CPU instructions: pgdorm {pg_row.value_text}; "
         f"closest peer {best_peer.label} {best_peer.value_text}."
         if pg_row and best_peer
-        else "Deep 7-table stay graph CPU instructions across ORMs."
+        else "Deep 7-table stay graph total CPU instructions across ORMs."
     )
     return render_single_chart(
         aria_label=aria,
-        title=f"11. Deep 7-Table Stay Graph ({n_bk:,} stays: 4-hop N:1 + 2\u00d7 1:N)",
-        subtitle="pgdorm nested .into() + = ANY($1) pipeline (2 RTT) vs ORM eager-load graphs",
+        title=f"11. Deep 7-Table Stay Graph ({n_bk:,} stays) — Total CPU: Client + PG",
+        subtitle="pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs",
         rows=rows,
         footer="Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).",
+        id_prefix="bench-deep-join-graph",
     )
 
 
@@ -106,7 +108,7 @@ def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str
 
 def render_deep_join_table(adapters: list[tuple[str, dict[str, Any]]]) -> str:
     lines = [
-        "| ORM | Instr | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |",
+        "| ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     ordered = sorted(adapters, key=lambda kv: instr_key(kv[1]["scenarios"]["deep_join_graph"]))
@@ -118,8 +120,8 @@ def render_deep_join_table(adapters: list[tuple[str, dict[str, Any]]]) -> str:
         bpr_s = fmt_bytes(bpr) if bpr is not None else "n/a"
         lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
         lines.append(
-            f"| {lbl} | {fmt_instr(w['instructions_median'])} | "
+            f"| {lbl} | {fmt_instr_cell(w)} | "
             f"{bpr_s} | {wire['rtts']} | {shapes} | "
-            f"{_fmt_server_ms(w)} | {fmt_ms(w['wall_ms_median'])} |"
+            f"{fmt_server_ms(w)} | {fmt_ms(w['wall_ms_median'])} |"
         )
     return "\n".join(lines)

@@ -2,9 +2,7 @@
 
 import argparse
 import asyncio
-import importlib
 import json
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -30,8 +28,9 @@ from bench.dataset import (
     make_reverse_etl_expected,
     make_tenant_items,
 )
-from bench.metrics import ensure_release_pgdorm, measure_memory, measure_work
+from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
+from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
 from bench.worker_stay import run_deep_join_graph
 
 ALL_SCENARIOS: tuple[str, ...] = (
@@ -64,45 +63,23 @@ def _normalize_sql_shape(sql: str) -> str:
     return " ".join(sql.split())
 
 
-class _ServerTimeReader:
-    """Optional PostgreSQL total_exec_time reader via pg_stat_statements (outside timed calls)."""
-
-    __slots__ = ("_conn",)
-
-    def __init__(self, dsn: str) -> None:
-        self._conn: Any = None
-        try:
-            psycopg = importlib.import_module("psycopg")
-
-            conn = psycopg.connect(dsn, autocommit=True)
-            with conn.cursor() as cur:
-                cur.execute("SELECT COALESCE(SUM(total_exec_time), 0) FROM pg_stat_statements")
-                cur.fetchone()
-            self._conn = conn
-        except Exception:
-            self._conn = None
-
-    def read_ms(self) -> float | None:
-        if self._conn is None:
-            return None
-        try:
-            with self._conn.cursor() as cur:
-                cur.execute(
-                    "SELECT COALESCE(SUM(total_exec_time), 0)::double precision "
-                    "FROM pg_stat_statements "
-                    "WHERE toplevel AND query NOT ILIKE '%pg_stat_statements%'"
-                )
-                row = cur.fetchone()
-                return float(row[0]) if row and row[0] is not None else None
-        except Exception:
-            return None
-
-    def close(self) -> None:
-        if self._conn is not None:
-            try:
-                self._conn.close()
-            finally:
-                self._conn = None
+async def _measure(
+    op: Any,
+    probes: ServerProbes,
+    cfg: ScaleConfig,
+    *,
+    before_each: Any = None,
+    verify: Any = None,
+) -> WorkStats:
+    return await measure_work(
+        op,
+        before_each=before_each,
+        verify=verify,
+        read_server_ms=probes.read_ms,
+        read_server_instr=probes.read_instr,
+        warmup=cfg.warmup,
+        repeats=cfg.repeats,
+    )
 
 
 async def _wire_audit(
@@ -146,7 +123,7 @@ async def _run_pipeline_tx(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     seq = 0
 
@@ -161,9 +138,7 @@ async def _run_pipeline_tx(
         assert bid > 0 and n_charges == 3, f"bad checkout result: {res}"
 
     await adapter.clear_bookings()
-    work = await measure_work(
-        op, verify=verify, read_server_ms=read_server_ms, warmup=cfg.warmup, repeats=cfg.repeats
-    )
+    work = await _measure(op, probes, cfg, verify=verify)
     mem = await measure_memory(op, verify=verify, rows=4)
 
     async def wire_run(a: OrmAdapter) -> None:
@@ -187,13 +162,7 @@ async def _run_pipeline_tx(
             booking, charges = make_checkout_payload(seq)
             return await adapter.tx_checkout_prepared(booking, charges)
 
-        work_p = await measure_work(
-            op_prep,
-            verify=verify,
-            read_server_ms=read_server_ms,
-            warmup=cfg.warmup,
-            repeats=cfg.repeats,
-        )
+        work_p = await _measure(op_prep, probes, cfg, verify=verify)
         mem_p = await measure_memory(op_prep, verify=verify, rows=4)
 
         async def wire_run_p(a: OrmAdapter) -> None:
@@ -217,7 +186,7 @@ async def _run_bulk_insert(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     events = make_events(cfg.oltp_rows)
 
@@ -227,14 +196,7 @@ async def _run_bulk_insert(
     def verify(n: int) -> None:
         assert n == cfg.oltp_rows, f"inserted {n}, expected {cfg.oltp_rows}"
 
-    work = await measure_work(
-        op,
-        before_each=adapter.clear_events,
-        verify=verify,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    work = await _measure(op, probes, cfg, before_each=adapter.clear_events, verify=verify)
     mem = await measure_memory(
         op, before_each=adapter.clear_events, verify=verify, rows=cfg.oltp_rows
     )
@@ -314,7 +276,7 @@ async def _run_bulk_read_oltp(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     await adapter.clear_events()
     await adapter.bulk_insert_events(make_events(cfg.oltp_rows))
@@ -322,13 +284,7 @@ async def _run_bulk_read_oltp(
     def verify(rows: Any) -> None:
         assert len(rows) == cfg.oltp_rows, f"read {len(rows)}, expected {cfg.oltp_rows}"
 
-    work = await measure_work(
-        adapter.bulk_read_events,
-        verify=verify,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    work = await _measure(adapter.bulk_read_events, probes, cfg, verify=verify)
     mem = await measure_memory(adapter.bulk_read_events, verify=verify, rows=cfg.oltp_rows)
 
     async def wire_run(a: OrmAdapter) -> None:
@@ -343,7 +299,7 @@ async def _run_api_json(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     await adapter.clear_events()
     await adapter.bulk_insert_events(make_events(cfg.json_rows))
@@ -354,9 +310,7 @@ async def _run_api_json(
     def verify(payload: bytes) -> None:
         verify_json_payload(payload, cfg.json_rows)
 
-    work = await measure_work(
-        op, verify=verify, read_server_ms=read_server_ms, warmup=cfg.warmup, repeats=cfg.repeats
-    )
+    work = await _measure(op, probes, cfg, verify=verify)
     mem = await measure_memory(op, verify=verify, rows=cfg.json_rows)
 
     async def wire_run(a: OrmAdapter) -> None:
@@ -374,13 +328,7 @@ async def _run_api_json(
         async def op_pyd() -> bytes:
             return await adapter.api_json_events_pydantic(cfg.json_rows)
 
-        work_p = await measure_work(
-            op_pyd,
-            verify=verify,
-            read_server_ms=read_server_ms,
-            warmup=cfg.warmup,
-            repeats=cfg.repeats,
-        )
+        work_p = await _measure(op_pyd, probes, cfg, verify=verify)
         mem_p = await measure_memory(op_pyd, verify=verify, rows=cfg.json_rows)
 
         async def wire_run_p(a: OrmAdapter) -> None:
@@ -393,6 +341,24 @@ async def _run_api_json(
             "wire": wire_p.to_dict(),
         }
 
+    if type(adapter).api_json_server is not OrmAdapter.api_json_server:
+
+        async def op_srv() -> bytes:
+            return await adapter.api_json_server(cfg.json_rows)
+
+        work_s = await _measure(op_srv, probes, cfg, verify=verify)
+        mem_s = await measure_memory(op_srv, verify=verify, rows=cfg.json_rows)
+
+        async def wire_run_s(a: OrmAdapter) -> None:
+            verify(await a.api_json_server(cfg.json_rows))
+
+        wire_s = await _wire_audit(adapter, dsn, schema, None, wire_run_s)
+        result["server_json_variant"] = {
+            "work": work_s.to_dict(),
+            "memory": mem_s.to_dict(),
+            "wire": wire_s.to_dict(),
+        }
+
     return result
 
 
@@ -401,7 +367,7 @@ async def _run_split_load(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     await adapter.clear_bookings()
     items = make_bookings_and_charges(cfg.split_parents, cfg.split_children_per_parent)
@@ -417,13 +383,7 @@ async def _run_split_load(
                 f"expected {cfg.split_children_per_parent} charges, got {n_ch}"
             )
 
-    work = await measure_work(
-        adapter.load_bookings_with_charges,
-        verify=verify,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    work = await _measure(adapter.load_bookings_with_charges, probes, cfg, verify=verify)
     mem = await measure_memory(
         adapter.load_bookings_with_charges, verify=verify, rows=expected_total_rows
     )
@@ -440,7 +400,7 @@ async def _run_arrow_polars(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     df_in = make_events_df(cfg.arrow_rows)
 
@@ -450,13 +410,8 @@ async def _run_arrow_polars(
     def verify_ingest(n: int) -> None:
         assert n == cfg.arrow_rows, f"ingested {n}, expected {cfg.arrow_rows}"
 
-    ingest_work = await measure_work(
-        op_ingest,
-        before_each=adapter.clear_events,
-        verify=verify_ingest,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
+    ingest_work = await _measure(
+        op_ingest, probes, cfg, before_each=adapter.clear_events, verify=verify_ingest
     )
     ingest_mem = await measure_memory(
         op_ingest, before_each=adapter.clear_events, verify=verify_ingest, rows=cfg.arrow_rows
@@ -477,13 +432,7 @@ async def _run_arrow_polars(
     def verify_export(df: Any) -> None:
         verify_polars_df(df, cfg.arrow_rows)
 
-    export_work = await measure_work(
-        adapter.export_events_to_polars,
-        verify=verify_export,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    export_work = await _measure(adapter.export_events_to_polars, probes, cfg, verify=verify_export)
     export_mem = await measure_memory(
         adapter.export_events_to_polars, verify=verify_export, rows=cfg.arrow_rows
     )
@@ -511,7 +460,7 @@ async def _run_staging_merge(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     seed, feed, expected = make_feed_dataset(
         cfg.merge_initial, cfg.merge_updates, cfg.merge_inserts
@@ -527,14 +476,7 @@ async def _run_staging_merge(
     def verify(deltas: Any) -> None:
         verify_merge_deltas(deltas, expected)
 
-    work = await measure_work(
-        op,
-        before_each=reset_feed,
-        verify=verify,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    work = await _measure(op, probes, cfg, before_each=reset_feed, verify=verify)
     mem = await measure_memory(op, before_each=reset_feed, verify=verify, rows=len(feed))
 
     async def wire_setup(a: OrmAdapter) -> None:
@@ -553,7 +495,7 @@ async def _run_rls_tenant_query(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     from decimal import Decimal
 
@@ -577,9 +519,7 @@ async def _run_rls_tenant_query(
         )
         assert updated_bal > Decimal("100.00"), f"unexpected RLS updated balance: {updated_bal}"
 
-    work = await measure_work(
-        op, verify=verify, read_server_ms=read_server_ms, warmup=cfg.warmup, repeats=cfg.repeats
-    )
+    work = await _measure(op, probes, cfg, verify=verify)
     mem = await measure_memory(op, verify=verify, rows=cfg.rls_rows_per_tenant)
 
     async def wire_run(a: OrmAdapter) -> None:
@@ -597,7 +537,7 @@ async def _run_nested_json_api(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     await adapter.clear_bookings()
     items = make_bookings_and_charges(cfg.split_parents, cfg.split_children_per_parent)
@@ -607,13 +547,7 @@ async def _run_nested_json_api(
     def verify(payload: bytes) -> None:
         verify_nested_json_payload(payload, cfg.split_parents, cfg.split_children_per_parent)
 
-    work = await measure_work(
-        adapter.nested_json_bookings,
-        verify=verify,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    work = await _measure(adapter.nested_json_bookings, probes, cfg, verify=verify)
     mem = await measure_memory(
         adapter.nested_json_bookings, verify=verify, rows=expected_total_rows
     )
@@ -630,7 +564,7 @@ async def _run_reverse_etl_duckdb(
     dsn: str,
     schema: str,
     cfg: ScaleConfig,
-    read_server_ms: Callable[[], float | None],
+    probes: ServerProbes,
 ) -> dict[str, Any]:
     await adapter.clear_events()
     await adapter.bulk_insert_events(make_events(cfg.reverse_etl_events))
@@ -648,14 +582,7 @@ async def _run_reverse_etl_duckdb(
     def verify(rows: Any) -> None:
         verify_reverse_etl_rows(rows, expected)
 
-    work = await measure_work(
-        op,
-        before_each=reset_summaries,
-        verify=verify,
-        read_server_ms=read_server_ms,
-        warmup=cfg.warmup,
-        repeats=cfg.repeats,
-    )
+    work = await _measure(op, probes, cfg, before_each=reset_summaries, verify=verify)
     mem = await measure_memory(
         op, before_each=reset_summaries, verify=verify, rows=cfg.reverse_etl_events
     )
@@ -702,14 +629,19 @@ async def run_worker(
     )
     schema = f"bench_{adapter_name}"
     adapter = load_adapter(adapter_name)
-    server_reader = _ServerTimeReader(dsn)
+    server_reader = ServerTimeReader(dsn)
+    server_instr = ServerInstructionReader(dsn)
+    probes = ServerProbes(
+        read_ms=server_reader.read_ms,
+        read_instr=server_instr.read_instructions,
+    )
     await adapter.connect(dsn, schema)
     try:
         await adapter.setup_schema()
         results: dict[str, Any] = {}
         for scenario in scenarios:
             runner = SCENARIO_RUNNERS[scenario]
-            results[scenario] = await runner(adapter, dsn, schema, cfg, server_reader.read_ms)
+            results[scenario] = await runner(adapter, dsn, schema, cfg, probes)
         return {
             "name": adapter.name,
             "label": adapter.label,

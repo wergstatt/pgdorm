@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Parent-child graph load: pgdorm 109.2M instr; best peer SQLDataclass 65.0M instr">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Parent-child graph load: pgdorm 51.4M (38.3M+13.0M); best peer SQLDataclass 82.3M (65.0M+17.3M)">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
 .b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -10,44 +11,93 @@
 .b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
-.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
+<defs>
+<pattern id="bench-split-load-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-split-load-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-split-load-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
+<clipPath id="bench-split-load-clip-0"><rect x="162" y="72" width="73.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-1"><rect x="162" y="102" width="116.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-2"><rect x="162" y="132" width="193.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-3"><rect x="162" y="162" width="198.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-4"><rect x="162" y="192" width="203.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-5"><rect x="162" y="222" width="223.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-6"><rect x="162" y="252" width="257.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-split-load-clip-7"><rect x="162" y="282" width="266.0" height="18" rx="4"/></clipPath>
+</defs>
 <rect width="760" height="346" class="b-bg"/>
-<text x="20" y="28" class="b-h">5. Parent + Children (200 + 2,000 rows) — CPU &amp; RTTs (lower is better)</text>
-<text x="20" y="48" class="b-s">pgdorm split_load() (= ANY($1)) vs selectinload / prefetch_related / 2-query</text>
+<text x="20" y="28" class="b-h">5. Parent + Children (200 + 2,000 rows) — Total CPU: Client + PG Server</text>
+<text x="20" y="48" class="b-s">pgdorm split_load() (= ANY($1)) vs selectinload / prefetch_related</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
-<text x="168" y="85.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
-<rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="128.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="85.0" class="b-val">65.0M instr<tspan class="b-sub">  (4 RTTs, 7.71 ms)</tspan></text>
-<text x="168" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
-<rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="215.8" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="115.0" class="b-val">109.2M instr<tspan class="b-sub">  (2 RTTs, 15.69 ms)</tspan></text>
-<text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
-<rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="240.1" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">121.6M instr<tspan class="b-sub">  (4 RTTs, 13.58 ms)</tspan></text>
-<text x="168" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
-<rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="249.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">126.5M instr<tspan class="b-sub">  (4 RTTs, 11.06 ms)</tspan></text>
-<text x="168" y="205.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="251.5" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">127.3M instr<tspan class="b-sub">  (2 RTTs, 10.46 ms)</tspan></text>
-<text x="168" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
-<rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="281.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">142.3M instr<tspan class="b-sub">  (4 RTTs, 15.82 ms)</tspan></text>
-<text x="168" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
-<rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="252" width="327.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">165.9M instr<tspan class="b-sub">  (2 RTTs, 12.79 ms)</tspan></text>
-<text x="168" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">172.1M instr<tspan class="b-sub">  (4 RTTs, 13.34 ms)</tspan></text>
+<rect x="604" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
+<text x="620" y="48" class="b-s">Client</text>
+<rect x="666" y="39" width="12" height="10" rx="2" fill="url(#bench-split-load-hatch-pgdorm)"/>
+<text x="682" y="48" class="b-s">PG Server</text>
+<text x="152" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
+<rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-0)">
+<rect x="162" y="72" width="54.5" height="18" class="b-pgdorm"/>
+<rect x="216.5" y="72" width="18.5" height="18" fill="url(#bench-split-load-hatch-pgdorm)"/>
+<line x1="216.5" y1="72" x2="216.5" y2="90" class="b-div"/>
+</g>
+<text x="438" y="85.0" class="b-val">51.4M (38.3M+13.0M)<tspan class="b-sub">  (2 RTT, 7.68 ms)</tspan></text>
+<text x="152" y="115.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-1)">
+<rect x="162" y="102" width="92.3" height="18" class="b-peer"/>
+<rect x="254.3" y="102" width="24.6" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="254.3" y1="102" x2="254.3" y2="120" class="b-div"/>
+</g>
+<text x="438" y="115.0" class="b-val">82.3M (65.0M+17.3M)<tspan class="b-sub">  (4 RTT, 7.52 ms)</tspan></text>
+<text x="152" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-2)">
+<rect x="162" y="132" width="173.1" height="18" class="b-peer"/>
+<rect x="335.1" y="132" width="20.0" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="335.1" y1="132" x2="335.1" y2="150" class="b-div"/>
+</g>
+<text x="438" y="145.0" class="b-val">135.9M (121.8M+14.1M)<tspan class="b-sub">  (4 RTT, 15.83 ms)</tspan></text>
+<text x="152" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-3)">
+<rect x="162" y="162" width="179.1" height="18" class="b-peer"/>
+<rect x="341.1" y="162" width="19.8" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="341.1" y1="162" x2="341.1" y2="180" class="b-div"/>
+</g>
+<text x="438" y="175.0" class="b-val">140.0M (126.1M+13.9M)<tspan class="b-sub">  (2 RTT, 11.09 ms)</tspan></text>
+<text x="152" y="205.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-4)">
+<rect x="162" y="192" width="182.4" height="18" class="b-peer"/>
+<rect x="344.4" y="192" width="21.2" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="344.4" y1="192" x2="344.4" y2="210" class="b-div"/>
+</g>
+<text x="438" y="205.0" class="b-val">143.3M (128.4M+14.9M)<tspan class="b-sub">  (4 RTT, 10.79 ms)</tspan></text>
+<text x="152" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="162" y="222" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-5)">
+<rect x="162" y="222" width="202.1" height="18" class="b-peer"/>
+<rect x="364.1" y="222" width="20.9" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="364.1" y1="222" x2="364.1" y2="240" class="b-div"/>
+</g>
+<text x="438" y="235.0" class="b-val">157.0M (142.2M+14.7M)<tspan class="b-sub">  (4 RTT, 15.64 ms)</tspan></text>
+<text x="152" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="162" y="252" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-6)">
+<rect x="162" y="252" width="236.2" height="18" class="b-peer"/>
+<rect x="398.2" y="252" width="21.5" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="398.2" y1="252" x2="398.2" y2="270" class="b-div"/>
+</g>
+<text x="438" y="265.0" class="b-val">181.4M (166.3M+15.2M)<tspan class="b-sub">  (2 RTT, 14.07 ms)</tspan></text>
+<text x="152" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="162" y="282" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-split-load-clip-7)">
+<rect x="162" y="282" width="245.2" height="18" class="b-peer"/>
+<rect x="407.2" y="282" width="20.8" height="18" fill="url(#bench-split-load-hatch-peer)"/>
+<line x1="407.2" y1="282" x2="407.2" y2="300" class="b-div"/>
+</g>
+<text x="438" y="295.0" class="b-val">187.2M (172.6M+14.7M)<tspan class="b-sub">  (4 RTT, 13.30 ms)</tspan></text>
 <text x="20" y="336" class="b-s">RTT differences come from session BEGIN/ROLLBACK and asyncpg pool RESET ALL.</text>
 </svg>

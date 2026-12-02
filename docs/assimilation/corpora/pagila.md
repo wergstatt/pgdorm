@@ -1046,7 +1046,7 @@ class Staff(pg.Table, preserved_constraints=('staff_store_id_fkey',)):
 
 class Store(pg.Table):
     store_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    manager_staff_id: pg.Col[pg.Int4] = pg.fk(Staff.staff_id, on_delete='restrict')
+    manager_staff_id: pg.Col[pg.Int4] = pg.fk(Staff.staff_id, on_delete='restrict', deferrable=True, initially_deferred=True)
     address_id: pg.Col[pg.Int4] = pg.fk(Address.address_id, on_delete='restrict', auto_index=False)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     __constraints__ = (

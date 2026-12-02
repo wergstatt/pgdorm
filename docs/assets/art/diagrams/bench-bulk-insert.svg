@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Bulk insert client CPU instructions: pgdorm 623.7M instr; best peer 780.6M instr">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Bulk insert total CPU instructions: pgdorm 465.6M (217.1M+248.4M); best peer 1.35B (778.4M+568.8M)">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
 .b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -10,44 +11,93 @@
 .b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
-.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
+<defs>
+<pattern id="bench-bulk-insert-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-bulk-insert-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-bulk-insert-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
+<clipPath id="bench-bulk-insert-clip-0"><rect x="162" y="72" width="27.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-1"><rect x="162" y="102" width="79.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-2"><rect x="162" y="132" width="79.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-3"><rect x="162" y="162" width="120.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-4"><rect x="162" y="192" width="135.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-5"><rect x="162" y="222" width="143.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-6"><rect x="162" y="252" width="166.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-7"><rect x="162" y="282" width="266.0" height="18" rx="4"/></clipPath>
+</defs>
 <rect width="760" height="346" class="b-bg"/>
-<text x="20" y="28" class="b-h">2. Bulk Insert (10,000 rows) — Client CPU Instructions (lower is better)</text>
-<text x="20" y="48" class="b-s">Hardware instructions retired + distinct SQL shapes across 5 batch / 5 IN sizes</text>
+<text x="20" y="28" class="b-h">2. Bulk Insert (10,000 rows) — Total CPU Instructions: Client + PG Server</text>
+<text x="20" y="48" class="b-s">Retired CPU instructions + distinct SQL shapes (5 batch / 5 IN sizes)</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
-<text x="168" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
-<rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="57.2" height="18" rx="4" class="b-pgdorm"/>
-<text x="530" y="85.0" class="b-val">623.7M instr<tspan class="b-sub">  (1/1 SQL shapes, 70.72 ms)</tspan></text>
-<text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLModel</text>
-<rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="71.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">780.6M instr<tspan class="b-sub">  (1/5 SQL shapes, 95.45 ms)</tspan></text>
-<text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
-<rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="71.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">781.7M instr<tspan class="b-sub">  (1/5 SQL shapes, 93.39 ms)</tspan></text>
-<text x="168" y="175.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
-<rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="104.1" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">1.14B instr<tspan class="b-sub">  (1/5 SQL shapes, 157.2 ms)</tspan></text>
-<text x="168" y="205.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
-<rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="127.1" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">1.39B instr<tspan class="b-sub">  (1/5 SQL shapes, 142.7 ms)</tspan></text>
-<text x="168" y="235.0" text-anchor="end" class="b-lbl">Django ORM</text>
-<rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="193.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">2.10B instr<tspan class="b-sub">  (5/5 SQL shapes, 162.2 ms)</tspan></text>
-<text x="168" y="265.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="252" width="213.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">2.33B instr<tspan class="b-sub">  (5/5 SQL shapes, 203.3 ms)</tspan></text>
-<text x="168" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">3.71B instr<tspan class="b-sub">  (5/5 SQL shapes, 309.3 ms)</tspan></text>
+<rect x="604" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
+<text x="620" y="48" class="b-s">Client</text>
+<rect x="666" y="39" width="12" height="10" rx="2" fill="url(#bench-bulk-insert-hatch-pgdorm)"/>
+<text x="682" y="48" class="b-s">PG Server</text>
+<text x="152" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
+<rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-0)">
+<rect x="162" y="72" width="12.8" height="18" class="b-pgdorm"/>
+<rect x="174.8" y="72" width="14.7" height="18" fill="url(#bench-bulk-insert-hatch-pgdorm)"/>
+<line x1="174.8" y1="72" x2="174.8" y2="90" class="b-div"/>
+</g>
+<text x="438" y="85.0" class="b-val">465.6M (217.1M+248.4M)<tspan class="b-sub">  (1/1 shapes, 33.75 ms)</tspan></text>
+<text x="152" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-1)">
+<rect x="162" y="102" width="46.0" height="18" class="b-peer"/>
+<rect x="208.0" y="102" width="33.6" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="208.0" y1="102" x2="208.0" y2="120" class="b-div"/>
+</g>
+<text x="438" y="115.0" class="b-val">1.35B (778.4M+568.8M)<tspan class="b-sub">  (1/5 shapes, 93.05 ms)</tspan></text>
+<text x="152" y="145.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-2)">
+<rect x="162" y="132" width="46.7" height="18" class="b-peer"/>
+<rect x="208.7" y="132" width="33.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="208.7" y1="132" x2="208.7" y2="150" class="b-div"/>
+</g>
+<text x="438" y="145.0" class="b-val">1.35B (789.9M+563.0M)<tspan class="b-sub">  (1/5 shapes, 92.93 ms)</tspan></text>
+<text x="152" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-3)">
+<rect x="162" y="162" width="81.5" height="18" class="b-peer"/>
+<rect x="243.5" y="162" width="38.9" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="243.5" y1="162" x2="243.5" y2="180" class="b-div"/>
+</g>
+<text x="438" y="175.0" class="b-val">2.04B (1.38B+659.2M)<tspan class="b-sub">  (1/5 shapes, 138.2 ms)</tspan></text>
+<text x="152" y="205.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-4)">
+<rect x="162" y="192" width="69.0" height="18" class="b-peer"/>
+<rect x="231.0" y="192" width="66.2" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="231.0" y1="192" x2="231.0" y2="210" class="b-div"/>
+</g>
+<text x="438" y="205.0" class="b-val">2.29B (1.17B+1.12B)<tspan class="b-sub">  (1/5 shapes, 174.3 ms)</tspan></text>
+<text x="152" y="235.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="162" y="222" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-5)">
+<rect x="162" y="222" width="125.0" height="18" class="b-peer"/>
+<rect x="287.0" y="222" width="18.8" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="287.0" y1="222" x2="287.0" y2="240" class="b-div"/>
+</g>
+<text x="438" y="235.0" class="b-val">2.44B (2.12B+318.6M)<tspan class="b-sub">  (5/5 shapes, 164.3 ms)</tspan></text>
+<text x="152" y="265.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="162" y="252" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-6)">
+<rect x="162" y="252" width="137.6" height="18" class="b-peer"/>
+<rect x="299.6" y="252" width="28.7" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="299.6" y1="252" x2="299.6" y2="270" class="b-div"/>
+</g>
+<text x="438" y="265.0" class="b-val">2.82B (2.33B+486.1M)<tspan class="b-sub">  (5/5 shapes, 197.8 ms)</tspan></text>
+<text x="152" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="162" y="282" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-bulk-insert-clip-7)">
+<rect x="162" y="282" width="219.2" height="18" class="b-peer"/>
+<rect x="381.2" y="282" width="46.8" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="381.2" y1="282" x2="381.2" y2="300" class="b-div"/>
+</g>
+<text x="438" y="295.0" class="b-val">4.50B (3.71B+791.6M)<tspan class="b-sub">  (5/5 shapes, 305.6 ms)</tspan></text>
 <text x="20" y="336" class="b-s">pgdorm emits 1 UNNEST shape and 1 = ANY($1) shape regardless of batch size.</text>
 </svg>

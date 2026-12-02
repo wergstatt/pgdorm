@@ -2,6 +2,7 @@
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
 .b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -10,7 +11,7 @@
 .b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
-.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
 <rect width="760" height="346" class="b-bg"/>
@@ -20,34 +21,34 @@
 <text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="72" width="48.6" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">1 RTT<tspan class="b-sub">  (3.2M instr, 2.75 ms)</tspan></text>
+<text x="528" y="85.0" class="b-val">1 RTT<tspan class="b-sub">  (3.4M (1.7M+1.7M), 1.70 ms)</tspan></text>
 <text x="168" y="115.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="102" width="242.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">5 RTTs<tspan class="b-sub">  (3.2M instr, 3.05 ms)</tspan></text>
+<text x="528" y="115.0" class="b-val">5 RTTs<tspan class="b-sub">  (7.3M (3.2M+4.1M), 3.37 ms)</tspan></text>
 <text x="168" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="132" width="242.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">5 RTTs<tspan class="b-sub">  (6.0M instr, 5.15 ms)</tspan></text>
+<text x="528" y="145.0" class="b-val">5 RTTs<tspan class="b-sub">  (9.9M (6.0M+3.9M), 3.93 ms)</tspan></text>
 <text x="168" y="175.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="162" width="242.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">5 RTTs<tspan class="b-sub">  (6.2M instr, 5.77 ms)</tspan></text>
+<text x="528" y="175.0" class="b-val">5 RTTs<tspan class="b-sub">  (10.1M (6.2M+3.9M), 4.03 ms)</tspan></text>
 <text x="168" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="192" width="291.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">6 RTTs<tspan class="b-sub">  (4.0M instr, 3.72 ms)</tspan></text>
+<text x="528" y="205.0" class="b-val">6 RTTs<tspan class="b-sub">  (8.9M (4.0M+4.9M), 3.68 ms)</tspan></text>
 <text x="168" y="235.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="222" width="291.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">6 RTTs<tspan class="b-sub">  (3.3M instr, 3.29 ms)</tspan></text>
+<text x="528" y="235.0" class="b-val">6 RTTs<tspan class="b-sub">  (7.6M (3.3M+4.3M), 3.29 ms)</tspan></text>
 <text x="168" y="265.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="252" width="291.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">6 RTTs<tspan class="b-sub">  (2.7M instr, 3.30 ms)</tspan></text>
+<text x="528" y="265.0" class="b-val">6 RTTs<tspan class="b-sub">  (7.0M (2.7M+4.3M), 3.37 ms)</tspan></text>
 <text x="168" y="295.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
 <rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">7 RTTs<tspan class="b-sub">  (4.6M instr, 3.92 ms)</tspan></text>
+<text x="528" y="295.0" class="b-val">7 RTTs<tspan class="b-sub">  (9.4M (4.6M+4.8M), 4.00 ms)</tspan></text>
 <text x="20" y="336" class="b-s">pgdorm fuses transaction-scoped local_settings + pipeline + COMMIT into 1 RTT.</text>
 </svg>
