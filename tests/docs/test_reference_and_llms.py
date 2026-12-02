@@ -1,5 +1,6 @@
 """Unit tests for `.dorm-swap`, SVG a11y, zero-raster, `llms`, `urls`, and `reference_check`."""
 
+import importlib
 from pathlib import Path
 
 import pytest
@@ -151,6 +152,15 @@ def test_urls_manifest_and_redirect_emitter(tmp_path: Path) -> None:
 
 def test_reference_check_skips_when_index_absent(tmp_path: Path) -> None:
     assert reference_check.check_reference(tmp_path / "reference") == []
+
+
+def test_collect_public_exports_matches_runtime_dunder_all() -> None:
+    ast_exports = reference_check.collect_public_exports()
+    runtime_exports = {
+        mod_name: set(getattr(importlib.import_module(mod_name), "__all__", ()))
+        for mod_name in reference_check.EXPORT_MODULES
+    }
+    assert ast_exports == runtime_exports
 
 
 def test_reference_check_bidirectional_exports_cli_backlinks_and_signatures(

@@ -157,7 +157,7 @@ python-lint:
     - uv run --no-sync ruff format --check python tests examples tools bench
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
-    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py -q
+    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py -q
     - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
@@ -199,7 +199,8 @@ docs-check:
         - examples/**/*
         - tools/docsgen/**/*
         - tools/archmap/**/*
-        - python/pgdorm/migrate/_assimilate/_rules.py
+        - python/pgdorm/**/*
+        - tests/**/*
         - mkdocs.yml
         - bench/README.md
         - bench/results.json
