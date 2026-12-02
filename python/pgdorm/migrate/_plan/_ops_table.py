@@ -24,6 +24,7 @@ from pgdorm.migrate._plan._op_base import (
     require_table,
     with_table,
 )
+from pgdorm.migrate._plan._seq_helpers import sequence_ddls_for_columns
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -129,7 +130,11 @@ class CreateTable(_BaseOp):
             if tbl.partition_by is not None
             else None
         )
+        seq_before, seq_after = sequence_ddls_for_columns(
+            tbl.columns, table_schema=eff_schema, table_name=tbl.name
+        )
         ddls = [
+            *seq_before,
             RustCompiledDdl.create_table(
                 {
                     "schema": eff_schema,
@@ -146,6 +151,7 @@ class CreateTable(_BaseOp):
                     "partition_by": part,
                 }
             ),
+            *seq_after,
             *(
                 RustCompiledDdl.create_index(
                     eff_schema,

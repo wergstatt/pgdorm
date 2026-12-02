@@ -526,8 +526,8 @@ impl PgPool {
         PgListener::connect(&self.inner.config, channels).await
     }
 
-    /// Acquire a pinned connection and start a `PgTx` (lazy `BEGIN` + 0-RTT `local_settings`).
-    pub async fn begin(&self, options: TxOptions) -> Result<PgTx, WireError> {
+    pub async fn begin(&self, mut options: TxOptions) -> Result<PgTx, WireError> {
+        crate::conn::apply_pooler_search_path(&self.inner.config, &mut options);
         let mut guard = self.acquire().await?;
         let hooks = self.flush_hooks(guard.take_wait_us());
         Ok(PgTx::new(guard, hooks, options))

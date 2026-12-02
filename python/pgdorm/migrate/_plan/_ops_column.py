@@ -25,6 +25,7 @@ from pgdorm.migrate._plan._op_base import (
     require_table,
     with_table,
 )
+from pgdorm.migrate._plan._seq_helpers import sequence_ddls_for_columns
 
 
 def _rename_table_column_refs(tbl: TableSnapshot, old: str, new: str) -> TableSnapshot:
@@ -167,14 +168,14 @@ class AddColumn(_TableOp):
                 tuple(h for h in ctx.op_hazards if h.code != "identifier_too_long")
             )
         )
+        seq_before, seq_after = sequence_ddls_for_columns(
+            (self.column,), table_schema=ctx.schema, table_name=self.table
+        )
         ddl = RustCompiledDdl.add_column(ctx.schema, self.table, col_spec(self.column))
-        return (
-            self._step(
-                ddl,
-                f"Add column {self.table}.{self.column.name}",
-                hazard=level,
-                retry=not ctx.is_new_table,
-            ),
+        desc = f"Add column {self.table}.{self.column.name}"
+        return tuple(
+            self._step(d, desc, hazard=level, retry=not ctx.is_new_table)
+            for d in (*seq_before, ddl, *seq_after)
         )
 
 

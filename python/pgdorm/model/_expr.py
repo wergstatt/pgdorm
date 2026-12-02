@@ -53,8 +53,6 @@ def _check_session_safe_func(name: str, args: Sequence[ExprArg]) -> None:
 
 
 class ValueExpr[T]:
-    """Covariant marker base for typed SQL expressions, columns, and parameters yielding `T`."""
-
     __slots__ = ()
 
     def _pg_value_type(self) -> T:
@@ -71,8 +69,6 @@ class _ToRustValue(Protocol):
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ParamRefBase:
-    """Non-generic base for named parameter slots in compile-once prepared queries (E7)."""
-
     name: str
     pg_type: str | None = None
 
@@ -86,12 +82,12 @@ class ParamRefBase:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class UntypedParamRef(ParamRefBase):
-    """Parameter placeholder whose PG type is inferred from the column it is compared against."""
+    pass
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class ParamRef[T = PgValue](ParamRefBase, ValueExpr[T]):
-    """Typed named parameter placeholder (`pg.param('id', int) -> ParamRef[int]`)."""
+    pass
 
 
 type TypedOperand[T] = T | ValueExpr[T] | UntypedParamRef
@@ -208,8 +204,6 @@ def case(
 
 
 class _ExprOpsMixin[T]:
-    """Shared strictly-typed PostgreSQL expression algebra for both `Col[T]` and `Expr[T]`."""
-
     __slots__ = ()
 
     def _lhs_rust(self) -> RustExpr:
@@ -319,48 +313,43 @@ class _ExprOpsMixin[T]:
     ) -> ExprBase:
         return self._arith_expr("-", other)
 
-    def __mul__(self, other: TypedOperand[T]) -> Expr[T]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "*", self._rhs_rust(other)),
-            pg_type=self._expr_pg_type(),
+    def _bin(self, op: str, other: TypedOperand[T], *, rev: bool = False) -> Expr[T]:
+        lhs, rhs = (
+            (self._rhs_rust(other), self._lhs_rust())
+            if rev
+            else (self._lhs_rust(), self._rhs_rust(other))
         )
+        return Expr(RustExpr.binary(lhs, op, rhs), pg_type=self._expr_pg_type())
+
+    def __mul__(self, other: TypedOperand[T]) -> Expr[T]:
+        return self._bin("*", other)
+
+    def __radd__(self, other: TypedOperand[T]) -> Expr[T]:
+        return self._bin("+", other, rev=True)
+
+    def __rsub__(self, other: TypedOperand[T]) -> Expr[T]:
+        return self._bin("-", other, rev=True)
+
+    def __rmul__(self, other: TypedOperand[T]) -> Expr[T]:
+        return self._bin("*", other, rev=True)
 
     def __truediv__(self, other: TypedOperand[T]) -> Expr[T]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "/", self._rhs_rust(other)),
-            pg_type=self._expr_pg_type(),
-        )
+        return self._bin("/", other)
 
     def __mod__(self, other: TypedOperand[T]) -> Expr[T]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "%", self._rhs_rust(other)),
-            pg_type=self._expr_pg_type(),
-        )
+        return self._bin("%", other)
 
     def concat(self, other: TypedOperand[T]) -> Expr[T]:
-        return Expr(
-            RustExpr.binary(self._lhs_rust(), "||", self._rhs_rust(other)),
-            pg_type=self._expr_pg_type(),
-        )
+        return self._bin("||", other)
 
     def between(self, low: TypedOperand[T], high: TypedOperand[T]) -> Expr[bool]:
         return Expr(
-            RustExpr.between(
-                self._lhs_rust(),
-                self._rhs_rust(low),
-                self._rhs_rust(high),
-                False,
-            )
+            RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), False)
         )
 
     def not_between(self, low: TypedOperand[T], high: TypedOperand[T]) -> Expr[bool]:
         return Expr(
-            RustExpr.between(
-                self._lhs_rust(),
-                self._rhs_rust(low),
-                self._rhs_rust(high),
-                True,
-            )
+            RustExpr.between(self._lhs_rust(), self._rhs_rust(low), self._rhs_rust(high), True)
         )
 
     def is_true(self) -> Expr[bool]:
@@ -403,8 +392,6 @@ class _ExprOpsMixin[T]:
 
 @disjoint_base
 class ExprBase:
-    """Non-generic expression base so heterogeneous expression lists avoid `Expr[Any]`."""
-
     __slots__ = ("_alias", "_col_ref", "_func", "_pg_type", "_rust", "_tuple_types")
 
     def __init__(
@@ -558,6 +545,18 @@ class Expr[T = PgValue](ExprBase, _ExprOpsMixin[T], ValueExpr[T]):
             frame=frame,
         )
         return type(self)(spec.to_rust(), pg_type=self._pg_type, alias=self._alias, func=spec)
+
+    def in_any(
+        self, values: Sequence[T] | ParamRef[Sequence[T]] | ParamRef[list[T]] | UntypedParamRef
+    ) -> Expr[bool]:
+        if isinstance(values, ParamRefBase):
+            pg_ty = values.pg_type or self._pg_type
+            if pg_ty is None:
+                raise TypeError(f"pg.param({values.name!r}) requires an explicit Python or PG type")
+            return Expr(RustExpr.eq_any_slot(self._cmp_lhs(), values.name, pg_ty))
+        vals: list[PgValue] = list(values)  # type: ignore[arg-type]  # ty: ignore[invalid-assignment]
+        elem_ty = self._pg_type or (_infer_scalar_pg_type(vals[0]) if vals else "text")
+        return Expr(RustExpr.eq_any(self._cmp_lhs(), vals, elem_ty))
 
     def __and__(self: Expr[bool], other: Expr[bool]) -> Expr[bool]:
         return Expr(RustExpr.binary(self._rust, "AND", other._rust))

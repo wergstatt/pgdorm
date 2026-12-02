@@ -233,3 +233,17 @@ pub(super) fn encode_json_bytes(res: QueryResult, single_object: bool) -> PyResu
     };
     Python::attach(|py| Ok(PyBytes::new(py, &bytes).into_any().unbind()))
 }
+
+#[derive(FromPyObject)]
+pub(super) enum PySearchPath {
+    Single(String),
+    Multi(Vec<String>),
+}
+
+pub(super) fn split_search_path(sp: Option<PySearchPath>) -> (Option<String>, Vec<String>) {
+    match sp {
+        Some(PySearchPath::Single(s)) => (Some(s), Vec::new()),
+        Some(PySearchPath::Multi(v)) => (None, v),
+        None => (None, Vec::new()),
+    }
+}

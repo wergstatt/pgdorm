@@ -89,6 +89,8 @@ pub(super) struct PySelectSpec {
     #[pyo3(default)]
     pub(super) columns: Vec<(Option<String>, String)>,
     #[pyo3(default)]
+    pub(super) distinct: Option<Vec<PyExpr>>,
+    #[pyo3(default)]
     pub(super) joins: Option<Vec<PyJoinSpec>>,
     #[pyo3(default)]
     pub(super) filter: Option<PyExpr>,

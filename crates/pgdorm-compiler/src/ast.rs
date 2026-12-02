@@ -233,18 +233,17 @@ pub enum Expr {
     IsNull(Box<Expr>),
     IsNotNull(Box<Expr>),
     Not(Box<Expr>),
-    /// Wildcard `*` for `COUNT(*)`.
     Star,
-    /// Row-value tuple `(a, b)` for index-backed keyset pagination `(a, b) > ($1, $2)`.
     Tuple(Vec<Expr>),
-    /// Explicit PostgreSQL type cast (`CAST(expr AS pg_type)`).
     Cast {
         expr: Box<Expr>,
         pg_type: PgType,
     },
-    /// Excluded row column reference inside `ON CONFLICT DO UPDATE` (`EXCLUDED."col"`).
+    Extract {
+        field: String,
+        source: Box<Expr>,
+    },
     Excluded(String),
-    /// Aggregate, scalar, or window function call with optional `FILTER`, `OVER`.
     Func {
         name: String,
         args: Vec<Expr>,
@@ -355,8 +354,8 @@ pub struct SelectColumn {
 pub enum SelectItem {
     Column(SelectColumn),
     Expr { expr: Expr, alias: Option<String> },
+    Distinct(Vec<Expr>),
 }
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectStmt {
     pub schema: Option<String>,
