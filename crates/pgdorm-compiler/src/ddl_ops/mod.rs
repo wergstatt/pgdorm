@@ -1,7 +1,7 @@
 //! Pure algebraic PostgreSQL 18+ DDL statement AST and deterministic SQL emitter.
 
 mod alter;
-mod sequence;
+pub(crate) mod sequence;
 mod table;
 
 use std::fmt::Arguments;

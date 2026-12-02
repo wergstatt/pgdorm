@@ -1,3 +1,4 @@
+import builtins
 import keyword
 import re
 from collections.abc import Mapping
@@ -90,6 +91,15 @@ def singularize_ident(snake: str) -> str:
     return f"{prefix}{sep}{sing}" if sep else sing
 
 
+_BUILTIN_NAMES: frozenset[str] = frozenset(dir(builtins))
+
+
+def is_builtin_class_name(snake: str) -> bool:
+    """Return True when the PascalCase class name for `snake` shadows a Python builtin."""
+    pascal = "".join(part.capitalize() for part in snake.split("_") if part)
+    return pascal in _BUILTIN_NAMES
+
+
 def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str:
     """Compute a compliant singular `snake_case` target table name for full assimilation."""
     s = _to_snake_ident(raw)
@@ -103,7 +113,7 @@ def assimilate_table_name(raw: str, *, as_type_table: bool = False) -> str:
     if s.endswith("_type"):
         return f"{singularize_ident(s.removesuffix('_type'))}_kind"
     s = singularize_ident(s)
-    if keyword.iskeyword(s) or s == "type":
+    if keyword.iskeyword(s) or s == "type" or is_builtin_class_name(s):
         s = f"{s}_record"
     return s
 
@@ -157,10 +167,17 @@ class AdoptionMap:
     tables: Mapping[str, TableMapping] = frozendict()
     ignore_tables: frozenset[str] = frozenset()
     drop_tables: frozenset[str] = frozenset()
+    enum_types: Mapping[str, tuple[str, ...]] = frozendict()
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
             object.__setattr__(self, "tables", frozendict(self.tables))
+        if not isinstance(self.enum_types, frozendict):
+            object.__setattr__(
+                self,
+                "enum_types",
+                frozendict({k: tuple(v) for k, v in self.enum_types.items()}),
+            )
 
     def target_for(self, source_table: str) -> str:
         mapping = self.tables.get(source_table)

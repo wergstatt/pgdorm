@@ -259,7 +259,7 @@ INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "accounts"
     },
     {
@@ -271,7 +271,7 @@ INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "orders"
     },
     {

@@ -51,6 +51,8 @@ struct PyUniqueIrSpec {
 struct PyIndexIrSpec {
     name: String,
     columns: Vec<String>,
+    #[pyo3(default)]
+    column_orders: Vec<String>,
     unique: bool,
     where_sql: Option<String>,
 }
@@ -190,6 +192,7 @@ pub fn parse_table_def(spec: PyTableIrSpec) -> PyResult<TableDef> {
         .map(|idx| IndexDef {
             name: idx.name,
             columns: idx.columns,
+            column_orders: idx.column_orders,
             unique: idx.unique,
             where_sql: idx.where_sql,
         })

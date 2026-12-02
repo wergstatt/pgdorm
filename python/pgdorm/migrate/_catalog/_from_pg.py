@@ -28,7 +28,11 @@ from pgdorm.migrate._catalog._pg_catalog import (
     PgNamespace,
     PgPartitionedTable,
 )
-from pgdorm.migrate._catalog._pooler import catalog_pipeline
+from pgdorm.migrate._catalog._pooler import (
+    catalog_pipeline,
+    decode_indoptions,
+    unmanaged_index_reason,
+)
 from pgdorm.model import PgValue, Table
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
@@ -256,14 +260,7 @@ def _classify_table_indexes(
     for row in idx_rows:
         iname, am_str, nkey, natts = str(row[2]), str(row[10]), as_int(row[5]), as_int(row[4])
         key_attnums = _as_int_list(row[3])[:nkey]
-        if am_str != "btree":
-            reason: str | None = f"non_btree:{am_str}"
-        elif any(n == 0 for n in key_attnums):
-            reason = "expression_index"
-        elif natts > nkey:
-            reason = "include_columns"
-        else:
-            reason = None
+        reason = unmanaged_index_reason(am_str, key_attnums, natts, nkey)
         if reason is not None:
             unmanaged.append(
                 UnmanagedIndexSnapshot(
@@ -275,14 +272,16 @@ def _classify_table_indexes(
             IndexSnapshot(
                 name=iname,
                 columns=tuple(col_map[n] for n in key_attnums if n > 0 and n in col_map),
+                column_orders=decode_indoptions(
+                    _as_int_list(row[12]) if len(row) > 12 else [], nkey
+                ),
                 unique=bool(row[6]),
                 where_sql=normalize_sql_expr(str(row[9]) if row[9] is not None else None),
                 valid=bool(row[8]),
             )
         )
-    return (
-        tuple(sorted(indexes, key=lambda i: i.name)),
-        tuple(sorted(unmanaged, key=lambda i: i.name)),
+    return tuple(sorted(indexes, key=lambda i: i.name)), tuple(
+        sorted(unmanaged, key=lambda i: i.name)
     )
 
 
@@ -380,6 +379,7 @@ async def introspect_schema(
                 func("pg_catalog.pg_get_expr", PgIndex.indpred, PgIndex.indrelid),
                 PgAm.amname,
                 func("pg_catalog.pg_get_indexdef", PgIndex.indexrelid),
+                PgIndex.indoption,
             )
             .join(idx_cls, via=PgIndex.indexrelid)
             .join(PgAm, via=idx_cls.relam)

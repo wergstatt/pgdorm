@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Protocol
 
+from pgdorm.model._expr import OrderSpec
 from pgdorm.model._types import UNSET, PgValue, ReferentialAction, TableRef, UnsetType
 
 
@@ -81,6 +82,25 @@ type ColRefArg = str | _NamedCol | _FieldSpec
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
+class _IndexOrder:
+    col_ref: ColRefArg
+    desc: bool = False
+    nulls_first: bool = False
+    nulls_last: bool = False
+
+
+type IndexColArg = ColRefArg | _IndexOrder | OrderSpec
+
+
+def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> str:
+    if nulls_first and nulls_last:
+        raise ValueError("Index column cannot specify both nulls_first=True and nulls_last=True.")
+    if desc:
+        return "DESC NULLS LAST" if nulls_last else "DESC"
+    return "ASC NULLS FIRST" if nulls_first else ""
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
 class SetNull:
     col_refs: tuple[ColRefArg, ...]
 
@@ -117,17 +137,17 @@ class Unique:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Index:
-    """Declarative table-level B-tree index (supports composite, unique, and partial `where=`)."""
+    """Declarative table-level B-tree index (composite, unique, sort order, and `where=`)."""
 
-    col_refs: tuple[ColRefArg, ...]
+    col_refs: tuple[IndexColArg, ...]
     name: str | None = None
     unique: bool = False
     where_sql: str | None = None
 
     def __init__(
         self,
-        first: ColRefArg,
-        *rest: ColRefArg,
+        first: IndexColArg,
+        *rest: IndexColArg,
         name: str | None = None,
         unique: bool = False,
         where: str | None = None,
@@ -136,6 +156,14 @@ class Index:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "unique", unique)
         object.__setattr__(self, "where_sql", where)
+
+    @staticmethod
+    def asc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:
+        return _IndexOrder(col_ref=col, desc=False, nulls_first=nulls_first, nulls_last=nulls_last)
+
+    @staticmethod
+    def desc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:
+        return _IndexOrder(col_ref=col, desc=True, nulls_first=nulls_first, nulls_last=nulls_last)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -249,6 +277,7 @@ class ResolvedCheck:
 class ResolvedIndex:
     name: str
     columns: tuple[str, ...]
+    column_orders: tuple[str, ...] = ()
     unique: bool = False
     where_sql: str | None = None
 

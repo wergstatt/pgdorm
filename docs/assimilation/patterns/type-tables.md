@@ -288,7 +288,7 @@ INSERT INTO invoices (status_id, content_type_id) VALUES (1, 1), (2, 2);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "content_type"
     },
     {
@@ -300,7 +300,7 @@ INSERT INTO invoices (status_id, content_type_id) VALUES (1, 1), (2, 2);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "invoices"
     },
     {
@@ -312,7 +312,7 @@ INSERT INTO invoices (status_id, content_type_id) VALUES (1, 1), (2, 2);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order_statuses"
     },
     {

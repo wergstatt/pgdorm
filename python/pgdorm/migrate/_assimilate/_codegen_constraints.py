@@ -170,8 +170,23 @@ def _render_unique_constraints(
     return out
 
 
+def _render_index_col(col: str, order: str) -> str:
+    if order == "DESC":
+        return f"pg.Index.desc({col!r})"
+    if order == "DESC NULLS LAST":
+        return f"pg.Index.desc({col!r}, nulls_last=True)"
+    if order == "ASC NULLS FIRST":
+        return f"pg.Index.asc({col!r}, nulls_first=True)"
+    return repr(col)
+
+
 def _render_index_constraint(idx: IndexSnapshot) -> str:
-    i_parts = [", ".join(repr(c) for c in idx.columns), f"name={idx.name!r}"]
+    orders = idx.column_orders
+    col_args = ", ".join(
+        _render_index_col(c, orders[i] if i < len(orders) else "")
+        for i, c in enumerate(idx.columns)
+    )
+    i_parts = [col_args, f"name={idx.name!r}"]
     if idx.unique:
         i_parts.append("unique=True")
     if idx.where_sql is not None:

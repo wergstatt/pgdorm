@@ -150,6 +150,7 @@ def project_table(
         IndexSnapshot(
             name=idx.name,
             columns=tuple(c_map.get(c, c) for c in idx.columns),
+            column_orders=idx.column_orders,
             unique=idx.unique,
             where_sql=idx.where_sql,
             valid=idx.valid,

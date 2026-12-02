@@ -485,7 +485,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "accounts"
     },
     {
@@ -497,7 +497,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order_statuses"
     },
     {
@@ -521,7 +521,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "orders"
     },
     {
@@ -533,7 +533,7 @@ Notice how `audit-schema` simultaneously identifies every naming/key delta, surf
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "tags"
     },
     {

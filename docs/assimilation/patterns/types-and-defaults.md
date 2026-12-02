@@ -190,7 +190,7 @@ INSERT INTO tickets (title, priority, retries) VALUES ('Fix login', 'high', 1), 
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "tickets"
     },
     {
@@ -206,7 +206,7 @@ INSERT INTO tickets (title, priority, retries) VALUES ('Fix login', 'high', 1), 
       "table": "tickets"
     },
     {
-      "auto_fixable": false,
+      "auto_fixable": true,
       "category": "types",
       "code": "PG_NATIVE_ENUM",
       "doc_anchor": "column-types",
@@ -214,7 +214,7 @@ INSERT INTO tickets (title, priority, retries) VALUES ('Fix login', 'high', 1), 
       "object_kind": "column",
       "object_name": "priority",
       "severity": "info",
-      "suggestion": "Use `pg.CustomType` directly, or migrate to an `IntEnum` `pg.TypeTable` later.",
+      "suggestion": "Use `mode='assimilate'` to migrate PG enums into seeded `IntEnum` `pg.TypeTable`s.",
       "table": "tickets"
     }
   ],

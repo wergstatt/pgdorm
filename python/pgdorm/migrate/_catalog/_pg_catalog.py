@@ -81,6 +81,7 @@ class PgIndex(Table, schema="pg_catalog", read_only=True):
     indisprimary: Col[bool] = col()
     indisvalid: Col[bool] = col()
     indkey: Col[list[Int2]] = col()
+    indoption: Col[list[Int2]] = col()
     indpred: Col[str | None] = col(default=None)
 
 

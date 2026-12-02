@@ -184,6 +184,7 @@ class CreateIndex(_TableOp):
             unique=self.index.unique,
             concurrently=use_concurrent,
             where_sql=self.index.where_sql,
+            column_orders=list(self.index.column_orders) or None,
         )
         return (
             self._step(

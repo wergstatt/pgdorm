@@ -15,6 +15,7 @@ from pgdorm.migrate._assimilate._adoption import (
     validate_adoption_map,
 )
 from pgdorm.migrate._assimilate._audit import (
+    LEGACY_MIGRATION_TABLES,
     CatalogExtras,
     ExclusionConstraintInfo,
     FkMetaInfo,
@@ -42,7 +43,6 @@ from pgdorm.migrate._assimilate._external import (
     split_plan_phases,
 )
 from pgdorm.migrate._assimilate._rules import (
-    LEGACY_MIGRATION_TABLES,
     ONBOARDING_RULES,
     RULE_BY_CODE,
     AuditSeverity,

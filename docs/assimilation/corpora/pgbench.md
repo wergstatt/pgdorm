@@ -202,7 +202,7 @@ CREATE TABLE pgbench_history (
       "object_kind": "primary_key",
       "object_name": "aid",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "pgbench_accounts"
     },
     {
@@ -214,7 +214,7 @@ CREATE TABLE pgbench_history (
       "object_kind": "primary_key",
       "object_name": "bid",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "pgbench_branches"
     },
     {
@@ -238,7 +238,7 @@ CREATE TABLE pgbench_history (
       "object_kind": "primary_key",
       "object_name": "tid",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "pgbench_tellers"
     },
     {

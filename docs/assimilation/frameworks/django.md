@@ -506,7 +506,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_account"
     },
     {
@@ -518,7 +518,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_order"
     },
     {
@@ -530,7 +530,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_order_tags"
     },
     {
@@ -542,7 +542,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_orderstatus"
     },
     {
@@ -554,7 +554,7 @@ With `--ignore-table django_migrations --ignore-table django_content_type`, noti
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_tag"
     },
     {

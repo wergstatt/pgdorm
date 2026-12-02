@@ -8,6 +8,7 @@ from pgdorm.model._constraints import (
     ColRefArg,
     ForeignKey,
     Index,
+    IndexColArg,
     InheritanceInfo,
     PartitionBy,
     PrimaryKey,
@@ -21,7 +22,10 @@ from pgdorm.model._constraints import (
     TemporalPrimaryKey,
     TemporalUnique,
     Unique,
+    _IndexOrder,
+    canonical_index_order,
 )
+from pgdorm.model._expr import OrderSpec
 from pgdorm.model._types import SchemaLintError, TableRef
 
 
@@ -125,13 +129,42 @@ def _resolve_foreign_key_constraint(
     )
 
 
+def _resolve_index_col(
+    cls: SchemaTableCls,
+    item: IndexColArg,
+    resolve_ref: Callable[[ColRefArg], str],
+) -> tuple[str, str]:
+    if isinstance(item, _IndexOrder):
+        return (
+            resolve_ref(item.col_ref),
+            canonical_index_order(
+                desc=item.desc, nulls_first=item.nulls_first, nulls_last=item.nulls_last
+            ),
+        )
+    if isinstance(item, OrderSpec):
+        if not item.column:
+            raise SchemaLintError(
+                f"Index on table {cls.__name__!r} only accepts column references in OrderSpec."
+            )
+        return (
+            resolve_ref(item.column),
+            canonical_index_order(
+                desc=item.descending, nulls_first=item.nulls_first, nulls_last=item.nulls_last
+            ),
+        )
+    return (resolve_ref(item), "")
+
+
 def _resolve_index_constraint(
     cls: SchemaTableCls,
     constraint: Index,
     resolve_ref: Callable[[ColRefArg], str],
     seen_index_names: set[str],
 ) -> ResolvedIndex:
-    col_names = tuple(resolve_ref(r) for r in constraint.col_refs)
+    resolved = [_resolve_index_col(cls, r, resolve_ref) for r in constraint.col_refs]
+    col_names = tuple(c for c, _ in resolved)
+    orders = tuple(o for _, o in resolved)
+    column_orders = orders if any(orders) else ()
     final_idx_name = constraint.name or f"idx_{cls.__pg_table__}_{'_'.join(col_names)}"
     if final_idx_name in seen_index_names:
         raise SchemaLintError(
@@ -142,6 +175,7 @@ def _resolve_index_constraint(
     return ResolvedIndex(
         name=final_idx_name,
         columns=col_names,
+        column_orders=column_orders,
         unique=constraint.unique,
         where_sql=constraint.where_sql,
     )

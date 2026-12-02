@@ -165,6 +165,7 @@ pub(super) fn compile_index_and_admin_ddl(stmt: &DdlStmt) -> String {
             name,
             &qualify_table(Some(schema), table),
             columns,
+            &[],
             where_sql.as_deref(),
         ),
         DdlStmt::DropIndex {
