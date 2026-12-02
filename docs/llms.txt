@@ -31,7 +31,6 @@
 - [Before Your First Shift](https://wergstatt.gitlab.io/pgdorm/guide/first-shift/): 60-Second Quickstart & 5 House Rules
 - [House Rules & Error Fixes](https://wergstatt.gitlab.io/pgdorm/guide/house-rules-and-errors/): Symptom-to-Fix Hub for Lint & Runtime Errors
 - [Coming From Another ORM?](https://wergstatt.gitlab.io/pgdorm/guide/coming-from-other-orms/): SQLAlchemy, Django, Prisma & SQLModel Map
-- [Zero-SQL Hall of Shame](https://wergstatt.gitlab.io/pgdorm/guide/hall-of-shame/): 6 Gnarly PostgreSQL Queries in 100% Typed Python
 - [Building Libraries on pgdorm](https://wergstatt.gitlab.io/pgdorm/guide/library-authors/): Registries, Protocols, Migrations & Testing
 - [Cloud & Managed Postgres](https://wergstatt.gitlab.io/pgdorm/guide/cloud-postgres/): PgBouncer, Transaction Pooling & Cloud Setup
 
@@ -68,6 +67,7 @@
 - [5 | Wire Hydration & JSON Modes](https://wergstatt.gitlab.io/pgdorm/story/field_notes_wire_and_json/)
 - [6 | Search, JSONPath & DML](https://wergstatt.gitlab.io/pgdorm/story/field_notes_search_json_and_dml/)
 - [Dormitory Schema](https://wergstatt.gitlab.io/pgdorm/story/schema_reference/)
+- [Zero-SQL Hall of Shame](https://wergstatt.gitlab.io/pgdorm/story/hall_of_shame/): 6 Gnarly 1-RTT PG Queries
 
 ## Reference
 

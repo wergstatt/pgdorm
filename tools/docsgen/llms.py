@@ -149,7 +149,8 @@ def render_llms_full_txt(docs_dir: Path = DOCS_DIR) -> str:
     selected = [
         p
         for p in PAGES
-        if p.section in {"Get Started", "Reference"} or p.path == "story/schema_reference.md"
+        if p.section in {"Get Started", "Reference"}
+        or p.path in {"story/schema_reference.md", "story/hall_of_shame.md"}
     ]
     for p in selected:
         src = docs_dir / p.path

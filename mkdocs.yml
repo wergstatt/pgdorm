@@ -109,7 +109,6 @@ nav:
       - "Before Your First Shift": guide/first-shift.md
       - "House Rules & Error Fixes": guide/house-rules-and-errors.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
-      - "Zero-SQL Hall of Shame": guide/hall-of-shame.md
       - "Building Libraries on pgdorm": guide/library-authors.md
       - "Cloud & Managed Postgres": guide/cloud-postgres.md
   - "The Story":
@@ -155,6 +154,7 @@ nav:
           - "5 · Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
           - "6 · Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
       - "Dormitory Schema": story/schema_reference.md
+      - "Zero-SQL Hall of Shame": story/hall_of_shame.md
   - "Benchmarks":
       - benchmarks/index.md
       - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md
