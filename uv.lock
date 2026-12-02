@@ -6,6 +6,9 @@ resolution-markers = [
     "platform_python_implementation == 'PyPy'",
 ]
 
+[manifest]
+overrides = [{ name = "zstandard", marker = "sys_platform == 'never'" }]
+
 [[package]]
 name = "aiosqlite"
 version = "0.22.1"
@@ -1050,7 +1053,7 @@ dependencies = [
     { name = "uuid-utils" },
     { name = "websockets" },
     { name = "xxhash" },
-    { name = "zstandard" },
+    { name = "zstandard", marker = "sys_platform == 'never'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/2b/d8/40245421c1d6a35ffc141830bc8551d20abfca9e8580185b4df700f36c85/langsmith-0.16.4.tar.gz", hash = "sha256:58cdff427512b2b3bf13b3893f779b1c50393dee8f3dbef15a2fdcb7ea369c7d", size = 5144232, upload-time = "2026-12-01T18:49:02.895Z" }
 wheels = [

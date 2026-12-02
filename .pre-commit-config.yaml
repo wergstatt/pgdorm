@@ -40,18 +40,18 @@ repos:
         always_run: true
 
       - id: lockfiles-sync
-        name: lockfiles in sync (uv.lock & Cargo.lock)
-        entry: sh -c 'uv lock --check && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo metadata --locked --format-version 1 > /dev/null'
+        name: lockfiles in sync & prebuilt cp315 wheels (uv.lock & Cargo.lock)
+        entry: sh -c 'uv lock --check && uv sync --dry-run --locked --no-install-project --no-build --all-groups --python-platform x86_64-manylinux_2_40 && uv sync --dry-run --locked --no-install-project --no-build --all-groups && PATH="/opt/homebrew/opt/rustup/bin:$PATH" cargo metadata --locked --format-version 1 > /dev/null'
         language: system
         pass_filenames: false
         files: ^(Cargo\.toml|Cargo\.lock|crates/.*/Cargo\.toml|pyproject\.toml|uv\.lock)$
 
       - id: release-tool-tests
         name: pytest tools/ (release, repo hygiene & upstream-reference pin tests)
-        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py
+        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py
         language: system
         pass_filenames: false
-        files: ^(tools/|tests/proving/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
+        files: ^(tools/|tests/cases/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
 
       - id: examples-check
         name: examples LOC prefix & docsgen check
