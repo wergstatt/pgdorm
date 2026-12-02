@@ -251,4 +251,30 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "tests/integration/migrations/test_versioned_and_evolution.py",
         ),
     ),
+    _mch(
+        7,
+        "07_cli_and_ci_gates.md",
+        "The Foreman's Toolkit",
+        act=3,
+        clock="Year 2 · Autumn · 15:00",
+        example="mig_cli_and_ci_gates",
+        difficulty=2,
+        features=(
+            "pgdorm doctor",
+            "plan / render / sync",
+            "pgdorm drift (exit 2)",
+            "--json & --pool-mode",
+            "ReadPool static guard",
+        ),
+        pitch=(
+            "Drive migrations from the pgdorm CLI in CI/CD with --json plans, "
+            "exit-code-2 drift alarms, and static ReadPool checks."
+        ),
+        scene="lab",
+        tech_nav="pgdorm CLI, JSON & CI Gates",
+        deep_dives=(
+            "tests/integration/migrations/test_cli.py",
+            "tests/integration/migrations/test_versioned_and_evolution.py",
+        ),
+    ),
 )

@@ -1,0 +1,103 @@
+# Operational pgdorm CLI & CI gates: doctor, plan, render, sync, status, history, drift & --json.
+
+import asyncio
+import contextlib
+import io
+import json
+import os
+
+import pgdorm as pg
+import pgdorm.migrate as pgm
+from schema import DATABASE_URL
+
+SCHEMA = "ex_mig_cli_and_ci_gates"
+
+
+class ShiftRoster(pg.Table):
+    shift_roster_id: pg.Col[int] = pg.pk(default=pg.identity())
+    staff_name: pg.Col[str] = pg.col()
+    wing_code: pg.Col[str] = pg.col()
+
+
+class UnmanagedNote(pg.Table):
+    unmanaged_note_id: pg.Col[int] = pg.pk(default=pg.identity())
+    body: pg.Col[str] = pg.col()
+
+
+def build_app() -> pgm.MigrationApp:
+    return pgm.MigrationApp(tables=(ShiftRoster,))
+
+
+APP = build_app()
+
+
+async def _cli(*args: str) -> tuple[int, str]:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = await pgm.run_cli(list(args))
+    return rc, buf.getvalue()
+
+
+async def run_cli_lifecycle(pool: pg.Pool) -> None:
+    dsn = os.environ.get("DATABASE_URL", DATABASE_URL)
+    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
+    assert isinstance(schema_name, str)
+    common = ("--dsn", dsn, "--schema", schema_name, "--app", f"{__name__}:APP")
+
+    # 1. Preflight PostgreSQL 18+ capability probe (works without --app!).
+    rc_doc, out_doc = await _cli("--dsn", dsn, "--json", "doctor", "--write-probe")
+    doc = json.loads(out_doc)
+    print(f"doctor rc={rc_doc} ok={doc['ok']} major>={doc['server_version_num'] // 10000}")
+    # => doctor rc=0 ok=True major>=18
+
+    # 2. Dry-run JSON plan + render a reviewable Python Migration constant.
+    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--name", "init_roster")
+    plan_json = json.loads(out_plan)
+    rc_ren, out_ren = await _cli(
+        *common, "render", "--version", "0001", "--name", "init_roster", "--var-name", "M_0001"
+    )
+    ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_0001"))
+    print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | render rc={rc_ren} ({ren_head})")
+    # => plan rc=0 steps=1 | render rc=0 (M_0001 = pgm.Migration()
+
+    # 3. Sync via CLI, then inspect status + history in --json mode.
+    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--name", "init_roster")
+    sync_json = json.loads(out_sync)
+    rc_stat, out_stat = await _cli(*common, "--json", "status")
+    stat_json = json.loads(out_stat)
+    rc_hist, out_hist = await _cli(*common, "--json", "history")
+    hist_json = json.loads(out_hist)
+    assert rc_stat == 0 and rc_hist == 0
+    print(
+        f"sync rc={rc_sync} status={sync_json['status']} | "
+        f"in_sync={stat_json['in_sync']} pending={stat_json['pending_ops']} | "
+        f"history={len(hist_json)}"
+    )
+    # => sync rc=0 status=APPLIED | in_sync=True pending=0 | history=1
+
+    # 4. CI drift gate: exit 0 when clean, exit 2 the instant out-of-band DDL appears!
+    rc_clean, _ = await _cli(*common, "drift")
+    await pool.create_all(UnmanagedNote)
+    rc_drifted, _ = await _cli(*common, "drift")
+    rc_ignored, _ = await _cli(*common, "--ignore-table", "unmanaged_note", "drift")
+    print(f"drift exit codes: clean={rc_clean} drifted={rc_drifted} ignored={rc_ignored}")
+    # => drift exit codes: clean=0 drifted=2 ignored=0
+
+
+async def run(pool: pg.Pool) -> None:
+    await run_cli_lifecycle(pool)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await pgm.ensure_pgdorm_schema(pool)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

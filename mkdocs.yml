@@ -169,6 +169,7 @@ nav:
       - "Act III · The Whole Estate":
           - migrations/act3/index.md
           - "6 · Wings, Policies & Living Lookups": migrations/06_advanced_pg_evolution.md
+          - "7 · The Foreman's Toolkit": migrations/07_cli_and_ci_gates.md
   - "Assimilation":
       - assimilation/index.md
       - "By Source Framework":

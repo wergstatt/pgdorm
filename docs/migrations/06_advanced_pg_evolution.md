@@ -487,5 +487,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act III · The Whole Estate](act3/index.md) | [Assimilation →](../assimilation/index.md) |
+| [← Act III · The Whole Estate](act3/index.md) | [Chapter 7 · The Foreman's Toolkit →](07_cli_and_ci_gates.md) |
 <!-- /dorm:nav -->

@@ -78,6 +78,7 @@
 - [Ch. 4 -- Moving Elephants Mid-Renovation](https://wergstatt.gitlab.io/pgdorm/migrations/04_backfills_expand_contract/): RunPython & Expand-Contract
 - [Ch. 5 -- Hard Hats, Locks & Power Cuts](https://wergstatt.gitlab.io/pgdorm/migrations/05_locks_pgbouncer_recovery/): Lock Retries, Leases & Recovery
 - [Ch. 6 -- Wings, Policies & Living Lookups](https://wergstatt.gitlab.io/pgdorm/migrations/06_advanced_pg_evolution/): TypeTables, RLS & Partitions
+- [Ch. 7 -- The Foreman's Toolkit](https://wergstatt.gitlab.io/pgdorm/migrations/07_cli_and_ci_gates/): pgdorm CLI, JSON & CI Gates
 
 ## Reference
 
