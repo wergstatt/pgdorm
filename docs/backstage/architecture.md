@@ -81,15 +81,15 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `typing` | 1 | `migrate`, `runtime`, `query`, `model`, `_pgdorm` | 0 | 1.00 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog` | 1 | 0.83 |
 | `migrate._cli` | 6 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `model` | 1 | 0.86 |
-| `migrate._assimilate` | 16 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
+| `migrate._assimilate` | 17 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
 | `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 3 | 0.67 |
 | `migrate._plan` | 16 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
 | `migrate._catalog` | 8 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
 | `runtime` | 9 | `query`, `model`, `_pgdorm` | 7 | 0.30 |
-| `query` | 14 | `model`, `_pgdorm` | 6 | 0.25 |
+| `query` | 15 | `model`, `_pgdorm` | 6 | 0.25 |
 | `model` | 17 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.migrate._catalog` (36), `pgdorm.model` (36), `pgdorm._pgdorm` (32), `pgdorm.migrate._plan` (13), `pgdorm.runtime` (13).
+**Most imported from other packages:** `pgdorm.model` (38), `pgdorm.migrate._catalog` (37), `pgdorm._pgdorm` (32), `pgdorm.migrate._plan` (13), `pgdorm.runtime` (13).
 
 **Widest importers:** `pgdorm.migrate._assimilate._runner` (12), `pgdorm.model` (11), `pgdorm.query` (10), `pgdorm.query._compile` (10), `pgdorm.model._table` (9).
 <!-- /dorm:arch -->
@@ -146,7 +146,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 34 Python modules and 22 Rust files are over the 350-line budget.
+- **File size:** 34 Python modules and 21 Rust files are over the 350-line budget.
 - **Cognitive complexity:** 36 Python functions score over 15.
 
 <details markdown="1">
@@ -209,7 +209,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 623 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
 | `tools/release.py` | 606 |
-| `python/pgdorm/query/_select.py` | 603 |
+| `python/pgdorm/query/_select.py` | 599 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/model/_expr.py` | 568 |
 | `crates/pgdorm-compiler/src/compose.rs` | 559 |
@@ -221,13 +221,12 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/convert.rs` | 502 |
 | `crates/pgdorm-py/src/query/compose.rs` | 499 |
 | `crates/pgdorm-compiler/src/ast.rs` | 498 |
-| `crates/pgdorm-py/src/hydrate.rs` | 494 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/model/_columns.py` | 487 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 479 |
 | `tools/docsgen/bench_code.py` | 474 |
 | `bench/adapters/django_adapter.py` | 473 |
-| `crates/pgdorm-py/src/ddl.rs` | 466 |
+| `crates/pgdorm-py/src/ddl.rs` | 463 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 461 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 458 |
 | `bench/adapters/pgdorm_adapter.py` | 439 |
@@ -238,9 +237,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `bench/orm_benchmarks/pgdorm_bench.py` | 405 |
 | `python/pgdorm/migrate/_plan/_ops.py` | 405 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 404 |
-| `python/pgdorm/migrate/_assimilate/_rules.py` | 397 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 394 |
+| `python/pgdorm/migrate/_assimilate/_rules.py` | 391 |
 | `crates/pgdorm-wire/src/codec/mod.rs` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
 | `python/pgdorm/__init__.py` | 384 |

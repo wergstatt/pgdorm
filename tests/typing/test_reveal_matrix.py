@@ -89,6 +89,14 @@ def check_positive_type_reveals(
     assert_type(pg.select(Room), pg.Select[Room])
     assert_type(pg.select(Payment), pg.Select[Payment])
 
+    @dataclass(frozen=True, slots=True)
+    class _NestedPaymentCard:
+        payment_id: int
+        guest: GuestCard
+
+    q_nested = pg.select(Payment).join(Guest).into(_NestedPaymentCard)
+    assert_type(q_nested, pg.Select[_NestedPaymentCard])
+
 
 def test_typing_reveal_matrix_compiles_cleanly() -> None:
     q = pg.select(Guest).into(GuestCard)

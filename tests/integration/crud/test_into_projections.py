@@ -207,3 +207,128 @@ def test_into_guardrails() -> None:
         pg.select(IntoCustomer).into(int)
     with pytest.raises(pg.QueryBuildError, match="do not exist on IntoCustomer"):
         pg.select(IntoCustomer).into(_BadFieldDto)
+
+
+class IntoRegion(pg.Table):
+    into_region_id: pg.Col[int] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col()
+
+
+class IntoDorm(pg.Table):
+    into_dorm_id: pg.Col[int] = pg.pk(default=pg.identity())
+    into_region_id: pg.Col[int] = pg.fk(IntoRegion.into_region_id)
+    name: pg.Col[str] = pg.col()
+
+
+class IntoStay(pg.Table):
+    into_stay_id: pg.Col[int] = pg.pk(default=pg.identity())
+    into_customer_id: pg.Col[int] = pg.fk(IntoCustomer.into_customer_id)
+    into_dorm_id: pg.Col[int] = pg.fk(IntoDorm.into_dorm_id)
+
+
+class IntoReceipt(pg.Table):
+    into_receipt_id: pg.Col[int] = pg.pk(default=pg.identity())
+    into_stay_id: pg.Col[int] = pg.fk(IntoStay.into_stay_id)
+    amount: pg.Col[Decimal] = pg.col()
+
+
+@dataclass(frozen=True, slots=True)
+class _RegionCard:
+    into_region_id: int
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _DormCard:
+    into_dorm_id: int
+    name: str
+    into_region: _RegionCard
+
+
+@dataclass(frozen=True, slots=True)
+class _ReceiptCard:
+    into_receipt_id: int
+    amount: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class _StaySummary:
+    into_stay_id: int
+    into_customer: _CustomerCard
+    into_dorm: _DormCard
+    into_receipt: _ReceiptCard | None
+
+
+async def test_into_nested_multi_hop_and_left_join_end_to_end(pg_db: TestDB) -> None:
+    await pg_db.create_all(IntoRegion, IntoDorm, IntoCustomer, IntoStay, IntoReceipt)
+
+    reg = await pg_db.one(
+        pg.insert(IntoRegion).values(IntoRegion(name="Savanna")).returning(IntoRegion)
+    )
+    dorm = await pg_db.one(
+        pg.insert(IntoDorm)
+        .values(IntoDorm(into_region_id=reg.into_region_id, name="Baobab Hall"))
+        .returning(IntoDorm)
+    )
+    alice = await pg_db.one(
+        pg.insert(IntoCustomer)
+        .values(IntoCustomer(name="Alice", email="alice@example.com"))
+        .returning(IntoCustomer)
+    )
+    bob = await pg_db.one(
+        pg.insert(IntoCustomer)
+        .values(IntoCustomer(name="Bob", email="bob@example.com"))
+        .returning(IntoCustomer)
+    )
+    stay_paid = await pg_db.one(
+        pg.insert(IntoStay)
+        .values(IntoStay(into_customer_id=alice.into_customer_id, into_dorm_id=dorm.into_dorm_id))
+        .returning(IntoStay)
+    )
+    stay_unpaid = await pg_db.one(
+        pg.insert(IntoStay)
+        .values(IntoStay(into_customer_id=bob.into_customer_id, into_dorm_id=dorm.into_dorm_id))
+        .returning(IntoStay)
+    )
+    receipt = await pg_db.one(
+        pg.insert(IntoReceipt)
+        .values(IntoReceipt(into_stay_id=stay_paid.into_stay_id, amount=Decimal("99.50")))
+        .returning(IntoReceipt)
+    )
+
+    q = (
+        pg.select(IntoStay)
+        .join(IntoCustomer)
+        .join(IntoDorm)
+        .join(IntoRegion)
+        .join(IntoReceipt, kind="left")
+        .order_by(IntoStay.into_stay_id.asc())
+        .into(_StaySummary)
+    )
+    assert_type(q, pg.Select[_StaySummary])
+
+    async with pg_db.trace() as tr:
+        rows = await pg_db.all(q)
+    assert tr.rtts == 1
+    assert_type(rows, list[_StaySummary])
+    expected_dorm = _DormCard(
+        into_dorm_id=dorm.into_dorm_id,
+        name="Baobab Hall",
+        into_region=_RegionCard(into_region_id=reg.into_region_id, name="Savanna"),
+    )
+    assert rows == [
+        _StaySummary(
+            into_stay_id=stay_paid.into_stay_id,
+            into_customer=_CustomerCard(into_customer_id=alice.into_customer_id, name="Alice"),
+            into_dorm=expected_dorm,
+            into_receipt=_ReceiptCard(
+                into_receipt_id=receipt.into_receipt_id, amount=Decimal("99.50")
+            ),
+        ),
+        _StaySummary(
+            into_stay_id=stay_unpaid.into_stay_id,
+            into_customer=_CustomerCard(into_customer_id=bob.into_customer_id, name="Bob"),
+            into_dorm=expected_dorm,
+            into_receipt=None,
+        ),
+    ]
