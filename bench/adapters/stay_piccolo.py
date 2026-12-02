@@ -187,3 +187,30 @@ class PiccoloStayMixin:
             bk.charges = ch_map.get(bk.stay_booking_id, [])
             bk.payments = pm_map.get(bk.stay_booking_id, [])
         return bookings
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        _, _, _, _, guest_t, _, _, _ = self._stay_tables
+        rows = (
+            await guest_t.select(guest_t.stay_guest_id).order_by(guest_t.stay_guest_id).limit(limit)
+        )
+        return [int(r["stay_guest_id"]) for r in rows]
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        _, _, _, _, guest_t, _, _, _ = self._stay_tables
+        out: list[str] = []
+        for gid in ids:
+            row = await guest_t.objects().where(guest_t.stay_guest_id == gid).first()
+            assert row is not None
+            out.append(str(row.name))
+        return out
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        _, _, _, _, guest_t, _, _, _ = self._stay_tables
+        out: list[str] = []
+        async with guest_t._meta.db.transaction():
+            for _layer in range(3):
+                for gid in ids:
+                    row = await guest_t.objects().where(guest_t.stay_guest_id == gid).first()
+                    assert row is not None
+                    out.append(str(row.name))
+        return out

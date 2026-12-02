@@ -280,3 +280,34 @@ class SmStayMixin:
         )
         async with self._session_factory() as s:
             return list((await s.exec(stmt)).unique().all())
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        assert self._session_factory is not None
+        stmt = (
+            select(SmStayGuest.stay_guest_id).order_by(col(SmStayGuest.stay_guest_id)).limit(limit)
+        )
+        async with self._session_factory() as s:
+            return [int(v) for v in (await s.exec(stmt)).all() if v is not None]
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        assert self._session_factory is not None
+        out: list[str] = []
+        async with self._session_factory() as s:
+            for gid in ids:
+                row = await s.get(SmStayGuest, gid)
+                assert row is not None
+                out.append(row.name)
+        return out
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        assert self._session_factory is not None
+        out: list[str] = []
+        kept: list[SmStayGuest] = []
+        async with self._session_factory() as s:
+            for _layer in range(3):
+                for gid in ids:
+                    row = await s.get(SmStayGuest, gid)
+                    assert row is not None
+                    kept.append(row)
+                    out.append(row.name)
+        return out

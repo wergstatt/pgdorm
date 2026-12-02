@@ -201,3 +201,28 @@ class TortoiseStayMixin:
             .prefetch_related("charges", "payments")
             .order_by("stay_booking_id")
         )
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        rows = (
+            await TStayGuest.all()
+            .order_by("stay_guest_id")
+            .limit(limit)
+            .values_list("stay_guest_id", flat=True)
+        )
+        return [int(v) for v in rows]
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        out: list[str] = []
+        for gid in ids:
+            row = await TStayGuest.get(stay_guest_id=gid)
+            out.append(row.name)
+        return out
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        out: list[str] = []
+        async with in_transaction():
+            for _layer in range(3):
+                for gid in ids:
+                    row = await TStayGuest.get(stay_guest_id=gid)
+                    out.append(row.name)
+        return out

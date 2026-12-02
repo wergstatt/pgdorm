@@ -283,3 +283,44 @@ class PgdormStayMixin:
             )
             for c in cards
         ]
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        assert self._pool is not None
+        rows = await self._pool.all(
+            pg.select(StayGuest)
+            .columns(StayGuest.stay_guest_id)
+            .order_by(StayGuest.stay_guest_id.asc())
+            .limit(limit)
+        )
+        return [r[0] for r in rows]
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        assert self._pool is not None
+        out: list[str] = []
+        for gid in ids:
+            row = await self._pool.one(pg.select(StayGuest).where(StayGuest.stay_guest_id == gid))
+            out.append(row.name)
+        return out
+
+    async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
+        assert self._pool is not None
+        out: list[str] = []
+        for gid in ids:
+            row = await self._pool.one(_PREP_STAY_GUEST.bind(gid=gid))
+            out.append(row.name)
+        return out
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        assert self._pool is not None
+        out: list[str] = []
+        async with self._pool.transaction() as tx:
+            for _layer in range(3):
+                for gid in ids:
+                    row = await tx.one(pg.select(StayGuest).where(StayGuest.stay_guest_id == gid))
+                    out.append(row.name)
+        return out
+
+
+_PREP_STAY_GUEST = pg.prepare(
+    pg.select(StayGuest).where(StayGuest.stay_guest_id == pg.param("gid", int))
+)

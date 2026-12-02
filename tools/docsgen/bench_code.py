@@ -7,7 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from docsgen import bench, bench_orm
-from docsgen.bench_stay import DEEP_JOIN_META_KWARGS, adapter_path_for, deep_join_pills
+from docsgen.bench_stay import (
+    EXTRA_META_KWARGS,
+    adapter_path_for,
+    deep_join_pills,
+    render_tradeoffs_tile,
+)
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
 
 _MULT = "\u00d7"
@@ -51,7 +56,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         title="Bulk Insert & Plan Hygiene",
         short_title="Bulk Insert",
         chart="bench-bulk-insert.svg",
-        blurb="Insert 10,000 rows and audit SQL shapes across 5 batch sizes and 5 IN/ANY lengths.",
+        blurb="Insert 5,000 rows and audit SQL shapes across 5 batch sizes and 5 IN/ANY lengths.",
         methods=("bulk_insert_events", "in_lookup_events"),
         story_path="story/03_bulk_insert_and_upsert.md",
         story_label="Chapter 3 · The 01:00 Herd",
@@ -63,7 +68,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         title="Bulk OLTP Read & Slotted Memory",
         short_title="OLTP Read",
         chart="bench-oltp-read.svg",
-        blurb="Hydrate 10,000 typed ORM instances in order: binary decode CPU and heap/model.",
+        blurb="Hydrate 5,000 typed ORM instances in order: binary decode CPU and heap/model.",
         methods=("bulk_read_events",),
         story_path="story/01_hello_dorm.md",
         story_label="Chapter 1 · First Check-In",
@@ -109,7 +114,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         short_title="PG ↔ Polars",
         chart="bench-arrow-polars.svg",
         blurb=(
-            "Export 50,000 rows into Polars and ingest 50,000 rows back into PostgreSQL — "
+            "Export 20,000 rows into Polars and ingest 20,000 rows back into PostgreSQL — "
             "Rust `COPY BINARY` + Arrow C Stream vs row/dict loops."
         ),
         methods=("export_events_to_polars", "ingest_events_from_polars"),
@@ -171,7 +176,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         short_title="Reverse ETL DuckDB",
         chart="bench-reverse-etl.svg",
         blurb=(
-            "Extract 20,000 events into in-process DuckDB, aggregate 200 summary buckets, "
+            "Extract 10,000 events into in-process DuckDB, aggregate 200 summary buckets, "
             "and merge curated results back into PostgreSQL via Arrow + `COPY BINARY`."
         ),
         methods=("reverse_etl_duckdb",),
@@ -179,7 +184,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         story_path="story/17_arrow_duckdb_lakehouse.md",
         story_label="Chapter 17 · ETL, Lakehouse & Reverse ETL",
     ),
-    BenchScenarioMeta(**DEEP_JOIN_META_KWARGS),
+    *(BenchScenarioMeta(**kw) for kw in EXTRA_META_KWARGS),
 )
 
 SCENARIO_BY_KEY: dict[str, BenchScenarioMeta] = {s.key: s for s in BENCH_SCENARIOS}
@@ -328,8 +333,8 @@ def _tile_pills(key: str, loaded: dict[str, Any]) -> list[tuple[str, str]]:
             (f"{int(pg_sc['wire']['rtts'])} RTT", "primary"),
         ]
 
-    if key == "deep_join_graph":
-        return deep_join_pills(pg_sc, peers)
+    if key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
+        return deep_join_pills(pg_sc, peers, key=key)
 
     # reverse_etl_duckdb
     best_cpu = min(bench.instr_key(p) for p in peers)
@@ -373,7 +378,7 @@ def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
                 "</article>\n",
             ]
         )
-    lines.append("</div>")
+    lines.extend([render_tradeoffs_tile(src), "</div>"])
     return "\n".join(lines)
 
 

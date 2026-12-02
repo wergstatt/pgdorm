@@ -92,4 +92,25 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         kind="ref",
         section="Benchmarks",
     ),
+    Page(
+        path="benchmarks/point-lookup.md",
+        title="12 · Single-Row Ad-Hoc Point Lookups",
+        nav="12 · Point Lookups",
+        kind="ref",
+        section="Benchmarks",
+    ),
+    Page(
+        path="benchmarks/identity-map-read.md",
+        title="13 · Repeated-PK Service Lookups",
+        nav="13 · Identity Map Reads",
+        kind="ref",
+        section="Benchmarks",
+    ),
+    Page(
+        path="benchmarks/trade-offs.md",
+        title="Where pgdorm Does Not Win (Honest Trade-Offs)",
+        nav="Honest Trade-Offs",
+        kind="ref",
+        section="Benchmarks",
+    ),
 )

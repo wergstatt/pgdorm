@@ -155,3 +155,31 @@ class SdStayMixin:
                 where=bk.c.stay_booking_id.in_(subq),
                 order_by=bk.c.stay_booking_id,
             )
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        assert self._engine is not None
+        tbl = SdStayGuest.__table__
+        stmt = select(tbl.c.stay_guest_id).order_by(tbl.c.stay_guest_id).limit(limit)
+        with self._engine.connect() as conn:
+            return [int(r[0]) for r in conn.execute(stmt).all()]
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        assert self._engine is not None
+        tbl = SdStayGuest.__table__
+        out: list[str] = []
+        with self._engine.connect() as conn:
+            for gid in ids:
+                rows = SdStayGuest.load_all(conn, where=tbl.c.stay_guest_id == gid)
+                out.append(rows[0].name)
+        return out
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        assert self._engine is not None
+        tbl = SdStayGuest.__table__
+        out: list[str] = []
+        with self._engine.connect() as conn:
+            for _layer in range(3):
+                for gid in ids:
+                    rows = SdStayGuest.load_all(conn, where=tbl.c.stay_guest_id == gid)
+                    out.append(rows[0].name)
+        return out
