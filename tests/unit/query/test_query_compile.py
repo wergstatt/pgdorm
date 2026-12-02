@@ -247,8 +247,18 @@ _WRONG_PATCH: Any = pg.Patch(Child, other_id=1)
             id="filter-non-agg",
         ),
         pytest.param(lambda: _CAST_EXPR.over(), TypeError, "window", id="over-non-win"),
-        pytest.param(lambda: _CAST_EXPR.asc(), TypeError, "alias", id="asc-unaliased"),
-        pytest.param(lambda: _CAST_EXPR.desc(), TypeError, "alias", id="desc-unaliased"),
+        pytest.param(
+            lambda: _CAST_EXPR.asc(nulls_first=True, nulls_last=True),
+            ValueError,
+            "nulls_first",
+            id="asc-nulls-conflict",
+        ),
+        pytest.param(
+            lambda: _CAST_EXPR.desc(nulls_first=True, nulls_last=True),
+            ValueError,
+            "nulls_first",
+            id="desc-nulls-conflict",
+        ),
         pytest.param(
             lambda: pg.tuple_(Parent.parent_id, Parent.name) == (1,),
             ValueError,

@@ -36,11 +36,13 @@ pub(super) type PyCteDefSpec = (
 
 /// Extracts directly from Python `OrderSpec` dataclass (zero intermediate tuple allocation).
 #[derive(FromPyObject)]
-pub(super) struct PyOrderBySpec {
-    pub(super) table: Option<String>,
-    pub(super) column: String,
-    pub(super) descending: bool,
-    pub(super) nulls_last: bool,
+pub(crate) struct PyOrderBySpec {
+    pub(crate) table: Option<String>,
+    pub(crate) column: String,
+    pub(crate) descending: bool,
+    pub(crate) nulls_first: bool,
+    pub(crate) nulls_last: bool,
+    pub(crate) expr: Option<PyExpr>,
 }
 
 impl From<PyOrderBySpec> for OrderBy {
@@ -49,7 +51,9 @@ impl From<PyOrderBySpec> for OrderBy {
             table: o.table,
             column: o.column,
             descending: o.descending,
+            nulls_first: o.nulls_first,
             nulls_last: o.nulls_last,
+            expr: o.expr.map(|e| e.inner),
         }
     }
 }

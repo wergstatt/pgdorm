@@ -1,6 +1,6 @@
 //! UPDATE, DELETE, and MERGE SQL emitters.
 
-use pgdorm_ir::{PgType, Value};
+use pgdorm_ir::Value;
 
 use crate::ast::{
     DeleteStmt, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, UpdateStmt,
@@ -66,8 +66,7 @@ fn write_merge_source(w: &mut SqlWriter, source: &MergeSource) -> bool {
                 if i > 0 {
                     w.push_str(", ");
                 }
-                let arr_ty = PgType::Array(Box::new(ty.clone()));
-                w.push_param(Value::Array(ty.clone(), arr.clone()), arr_ty);
+                w.push_array_bind(Value::Array(ty.clone(), arr.clone()), ty, None);
             }
             w.push_str(") WITH ORDINALITY AS u(");
             w.write_idents(columns);

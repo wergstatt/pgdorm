@@ -114,26 +114,67 @@ impl SqlWriter {
     }
 
     pub(crate) fn write_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify<'_>) {
+        self.write_order_by_inner(items, qualify, false);
+    }
+
+    pub(crate) fn write_window_order_by(&mut self, items: &[OrderBy], qualify: OrderQualify<'_>) {
+        self.write_order_by_inner(items, qualify, true);
+    }
+
+    fn write_order_by_inner(
+        &mut self,
+        items: &[OrderBy],
+        qualify: OrderQualify<'_>,
+        prefer_expr: bool,
+    ) {
         self.write_sep(items, ", ", |w, ob| {
-            match qualify {
-                OrderQualify::None => {}
-                OrderQualify::Table => {
-                    if let Some(t) = &ob.table {
-                        w.push_str(&quote_ident(t));
+            if let Some(expr) = ob
+                .expr
+                .as_ref()
+                .filter(|_| prefer_expr || ob.column.is_empty())
+            {
+                w.write_expr(expr, 0, !matches!(qualify, OrderQualify::None));
+            } else {
+                match qualify {
+                    OrderQualify::None => {}
+                    OrderQualify::Table => {
+                        if let Some(t) = &ob.table {
+                            w.push_str(&quote_ident(t));
+                            w.sql.push('.');
+                        }
+                    }
+                    OrderQualify::Fixed(alias) => {
+                        w.push_str(&quote_ident(alias));
                         w.sql.push('.');
                     }
                 }
-                OrderQualify::Fixed(alias) => {
-                    w.push_str(&quote_ident(alias));
-                    w.sql.push('.');
-                }
+                w.push_str(&quote_ident(&ob.column));
             }
-            w.push_str(&quote_ident(&ob.column));
             w.push_str(if ob.descending { " DESC" } else { " ASC" });
-            if ob.nulls_last {
+            if ob.nulls_first {
+                w.push_str(" NULLS FIRST");
+            } else if ob.nulls_last {
                 w.push_str(" NULLS LAST");
             }
         });
+    }
+
+    pub(crate) fn push_array_bind(
+        &mut self,
+        value: Value,
+        elem_type: &PgType,
+        slot: Option<String>,
+    ) {
+        let arr_ty = PgType::Array(Box::new(elem_type.clone()));
+        if let PgType::Custom(name) = elem_type {
+            self.sql.push_str("CAST(");
+            self.push_bind(value, arr_ty, slot);
+            self.sql.push_str(" AS ");
+            self.sql.push_str(name);
+            self.sql.push_str("[])");
+        } else {
+            self.push_bind(value, arr_ty, slot);
+        }
     }
 
     pub(crate) fn write_assignments_with<T>(

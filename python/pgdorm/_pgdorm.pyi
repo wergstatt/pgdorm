@@ -321,7 +321,7 @@ class RustExpr:
         distinct: bool = False,
         filter: RustExpr | None = None,
         partition_by: list[RustExpr] | None = None,
-        order_by: list[tuple[str | None, str, bool, bool]] | None = None,
+        order_by: Sequence[_OrderBySpecProto] | None = None,
         frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None = None,
     ) -> RustExpr: ...
 
@@ -488,7 +488,11 @@ class _OrderBySpecProto(Protocol):
     @property
     def descending(self) -> bool: ...
     @property
+    def nulls_first(self) -> bool: ...
+    @property
     def nulls_last(self) -> bool: ...
+    @property
+    def expr(self) -> RustExpr | None: ...
 
 class _GroupBySpecProto(Protocol):
     @property

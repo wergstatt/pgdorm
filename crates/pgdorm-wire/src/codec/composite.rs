@@ -151,16 +151,20 @@ pub(super) fn encode_array(
     buf: &mut BytesMut,
 ) -> Result<(), WireError> {
     let has_null = items.iter().any(|v| matches!(v, Value::Null));
+    let wire_elem_oid = match elem_ty {
+        PgType::Custom(_) => PgType::Text.pg_oid(),
+        _ => elem_ty.pg_oid(),
+    };
     if items.is_empty() {
         buf.put_i32(0); // ndim = 0
         buf.put_i32(0); // has_null = 0
-        buf.put_u32(elem_ty.pg_oid());
+        buf.put_u32(wire_elem_oid);
         return Ok(());
     }
 
     buf.put_i32(1); // ndim = 1
     buf.put_i32(i32::from(has_null));
-    buf.put_u32(elem_ty.pg_oid());
+    buf.put_u32(wire_elem_oid);
     buf.put_i32(items.len() as i32); // dim length
     buf.put_i32(1); // lower bound = 1
 

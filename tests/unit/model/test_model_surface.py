@@ -147,10 +147,10 @@ def test_expr_operators_coercion_ordering_and_filters() -> None:
     assert aliased.desc().descending is True
     assert isinstance(pg.count().filter(Widget.active == True), pg.Expr)  # noqa: E712
 
-    with pytest.raises(TypeError, match=r"Call `\.alias"):
-        _ = e_id.asc()
-    with pytest.raises(TypeError, match=r"Call `\.alias"):
-        _ = e_id.desc()
+    assert e_id.asc().expr is not None
+    assert e_id.desc(nulls_first=True).nulls_first is True
+    with pytest.raises(ValueError, match="nulls_first=True and nulls_last=True"):
+        _ = e_id.asc(nulls_first=True, nulls_last=True)
     with pytest.raises(TypeError, match="aggregate expressions"):
         _ = e_id.filter(Widget.active == True)  # noqa: E712
 

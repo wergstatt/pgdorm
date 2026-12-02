@@ -1,7 +1,7 @@
 //! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
 
 mod compose;
-mod specs;
+pub(crate) mod specs;
 pub(crate) use compose::flush_event_to_py;
 pub use compose::PyTraceRecorder;
 

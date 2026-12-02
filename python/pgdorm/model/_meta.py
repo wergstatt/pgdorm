@@ -1,7 +1,8 @@
 from annotationlib import Format, call_annotate_function, get_annotate_from_class_namespace
 from collections.abc import Iterator, Mapping
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, cast, get_args
 
+from pgdorm.model._columns import Col
 from pgdorm.model._constraints import _FieldSpec
 from pgdorm.model._types import UNSET, TypeFormLike, get_type_origin
 
@@ -15,8 +16,19 @@ def extract_class_annotations(ns: Mapping[str, object]) -> dict[str, TypeFormLik
     return dict(raw) if isinstance(raw, Mapping) else {}
 
 
+def _peel_annotated(ann: TypeFormLike) -> object:
+    cur: object = ann
+    while get_type_origin(cur) is Annotated:
+        cur = get_args(cur)[0]
+    return cur
+
+
 def is_column_annotation(name: str, ann: TypeFormLike) -> bool:
-    return not name.startswith("_") and get_type_origin(ann) is not ClassVar
+    if name.startswith("__"):
+        return False
+    if name.startswith("_"):
+        return get_type_origin(_peel_annotated(ann)) is Col
+    return get_type_origin(ann) is not ClassVar
 
 
 def iter_own_field_specs(

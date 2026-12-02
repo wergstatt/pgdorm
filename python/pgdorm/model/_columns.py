@@ -1,12 +1,11 @@
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
 from enum import Enum
 from typing import Any, Literal, TypeForm, cast, disjoint_base, overload
 
-from pgdorm._pgdorm import RustExpr, RustPgType, new_uuidv7
+from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.model._constraints import DiscriminatorSpec, ForeignKeySpec, GeneratedSpec, _FieldSpec
+from pgdorm.model._defaults import ServerDefault, ServerDefaultExprBase
 from pgdorm.model._expr import (
     Expr,
     ExprArg,
@@ -40,7 +39,6 @@ class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
-        "alias",
         "default",
         "default_factory",
         "default_sql",
@@ -63,6 +61,7 @@ class ColBase:
         "secret",
         "server_managed",
         "slot_name",
+        "table_alias",
         "type_decorator",
         "unique",
     )
@@ -82,7 +81,7 @@ class ColBase:
         numeric_scale: int | None = None,
         type_decorator: BindParamProto | None = None,
         json_adapter: JsonAdapterProto | None = None,
-        alias: str | None = None,
+        table_alias: str | None = None,
     ) -> None:
         self.name = name
         self.slot_name = f"_col_{name}"
@@ -90,7 +89,7 @@ class ColBase:
         self.rust_pg_type = RustPgType.parse(pg_type)
         self.nullable = nullable
         self.owner = owner
-        self.alias = alias
+        self.table_alias = table_alias
         self.py_type = py_type
         self.enum_type = enum_type
         self.max_length = max_length
@@ -112,7 +111,7 @@ class ColBase:
 
     @property
     def qualifier(self) -> str:
-        return self.alias or self.owner.__pg_table__
+        return self.table_alias or self.owner.__pg_table__
 
     def _clone(
         self,
@@ -120,7 +119,7 @@ class ColBase:
         owner: TableRef,
         spec: _FieldSpec,
         nullable: bool | None = None,
-        alias: str | None = None,
+        table_alias: str | None = None,
     ) -> ColBase:
         return Col(
             name=self.name,
@@ -135,7 +134,7 @@ class ColBase:
             numeric_scale=self.numeric_scale,
             type_decorator=self.type_decorator,
             json_adapter=self.json_adapter,
-            alias=alias,
+            table_alias=table_alias,
         )
 
     def _bind_value(self, value: object) -> PgValue:
@@ -158,7 +157,7 @@ class ColBase:
             generated=self.generated,
             discriminator=self.discriminator,
         )
-        return self._clone(owner=self.owner, spec=spec, alias=alias)
+        return self._clone(owner=self.owner, spec=spec, table_alias=alias)
 
     def _rust_col(self) -> RustExpr:
         return RustExpr.column(self.name, self.qualifier)
@@ -215,14 +214,22 @@ class ColBase:
         _ = returns
         return Expr(RustExpr.cast(self._rust_col(), pg_type), pg_type=pg_type)
 
-    def asc(self, *, nulls_last: bool = False) -> OrderSpec:
+    def asc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
-            column=self.name, descending=False, nulls_last=nulls_last, table=self.qualifier
+            column=self.name,
+            descending=False,
+            nulls_first=nulls_first,
+            nulls_last=nulls_last,
+            table=self.qualifier,
         )
 
-    def desc(self, *, nulls_last: bool = False) -> OrderSpec:
+    def desc(self, *, nulls_first: bool = False, nulls_last: bool = False) -> OrderSpec:
         return OrderSpec(
-            column=self.name, descending=True, nulls_last=nulls_last, table=self.qualifier
+            column=self.name,
+            descending=True,
+            nulls_first=nulls_first,
+            nulls_last=nulls_last,
+            table=self.qualifier,
         )
 
 
@@ -236,6 +243,14 @@ class Assign:
 
 class Col[T](ColBase, _ExprOpsMixin[T], ValueExpr[T]):
     __slots__ = ()
+
+    def alias(self, name: str) -> Expr[T]:
+        return Expr(
+            self._rust_col(),
+            pg_type=self.pg_type,
+            alias=name,
+            col_ref=(self.qualifier, self.name),
+        )
 
     def _rhs_rust(self, other: TypedOperand[T] | ExprArg) -> RustExpr:
         if isinstance(other, ParamRefBase):
@@ -355,56 +370,6 @@ def xmin(table: TableRef) -> Col[int]:
     )
 
 
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ServerDefault:
-    sql: str | None = None
-    is_identity: bool = False
-    client_factory: Callable[[], PgValue] | None = None
-
-
-def identity() -> ServerDefault:
-    return ServerDefault(is_identity=True)
-
-
-def now() -> ServerDefault:
-    return ServerDefault(sql="now()")
-
-
-def uuidv7(*, client_generated: bool = False) -> ServerDefault:
-    return ServerDefault(
-        sql="uuidv7()",
-        client_factory=new_uuidv7 if client_generated else None,
-    )
-
-
-def default_literal(value: bool | int | float | str | Decimal) -> ServerDefault:
-    """Declare a typed PostgreSQL literal column `DEFAULT` (e.g. `default_literal(False)`)."""
-    if isinstance(value, bool):
-        return ServerDefault(sql="true" if value else "false")
-    if isinstance(value, int):
-        return ServerDefault(sql=str(value))
-    if isinstance(value, Decimal):
-        if not value.is_finite():
-            raise ValueError(f"default_literal() requires a finite Decimal, got {value!r}")
-        return ServerDefault(sql=str(value))
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            raise ValueError(f"default_literal() requires a finite float, got {value!r}")
-        return ServerDefault(sql=repr(value))
-    if isinstance(value, str):
-        escaped = value.replace("'", "''")
-        return ServerDefault(sql=f"'{escaped}'")
-    raise TypeError(f"Unsupported default_literal() value type: {type(value).__name__}")
-
-
-def default_expr(expr_sql: str) -> ServerDefault:
-    """Declare a PostgreSQL server-side column `DEFAULT` expression (e.g. `nextval(...)`)."""
-    stripped = expr_sql.strip()
-    if not stripped:
-        raise ValueError("default_expr() requires a non-empty SQL expression")
-    return ServerDefault(sql=stripped)
-
-
 def generated(
     expr_sql: str,
     *,
@@ -423,10 +388,10 @@ def col(
     unique: bool = False,
     server_managed: bool = False,
     secret: bool = False,
-    default: PgValue | ServerDefault | UnsetType = UNSET,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    if isinstance(default, ServerDefault):
+    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(
             unique=unique,
             server_managed=server_managed,
@@ -446,10 +411,10 @@ def col(
 
 def pk(
     *,
-    default: PgValue | ServerDefault | UnsetType = UNSET,
+    default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    if isinstance(default, ServerDefault):
+    if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(
             primary_key=True,
             identity=default.is_identity,

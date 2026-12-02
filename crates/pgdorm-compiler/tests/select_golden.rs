@@ -106,7 +106,9 @@ fn golden_select_joins_predicates_and_row_locks() {
         table: Some("guest".into()),
         column: "guest_id".into(),
         descending: true,
+        nulls_first: false,
         nulls_last: true,
+        expr: None,
     });
     stmt.limit = Some(25);
     stmt.for_lock = Some(RowLock {
@@ -124,7 +126,7 @@ fn golden_select_joins_predicates_and_row_locks() {
             "FROM \"dorm\".\"guest\"\n",
             "INNER JOIN \"dorm\".\"room\" USING (\"room_id\")\n",
             "LEFT JOIN \"dorm\".\"region\" AS \"parent\" ON \"guest\".\"region_id\" = \"parent\".\"region_id\" AND \"parent\".\"code\" IS NOT NULL\n",
-            "WHERE \"guest\".\"guest_id\" = ANY($1) AND (\"guest\".\"country\" <> ALL($2) AND (\"guest\".\"peanut_points\" BETWEEN $3 AND $4 AND EXISTS (SELECT \"booking_id\", \"name\"\n",
+            "WHERE \"guest\".\"guest_id\" = ANY($1) AND (\"guest\".\"country\" <> ALL($2) AND (\"guest\".\"peanut_points\" BETWEEN $3 AND $4 AND EXISTS (SELECT 1\n",
             "FROM \"dorm\".\"booking\")))\n",
             "ORDER BY \"guest\".\"guest_id\" DESC NULLS LAST\n",
             "LIMIT $5\n",
@@ -150,7 +152,9 @@ fn golden_select_rollup_windows_and_qualify() {
                 table: Some("charge".into()),
                 column: "charge_id".into(),
                 descending: false,
+                nulls_first: false,
                 nulls_last: false,
+                expr: None,
             }],
             frame: Some(WindowFrame {
                 units: FrameUnits::Rows,
@@ -245,7 +249,9 @@ fn golden_set_op_recursive_cte_lateral_nested_and_explain() {
             table: None,
             column: "name".into(),
             descending: false,
+            nulls_first: false,
             nulls_last: false,
+            expr: None,
         }],
         limit: Some(10),
         tag: Some("graph.union".into()),
