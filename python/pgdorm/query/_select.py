@@ -23,6 +23,7 @@ from pgdorm.model import (
     unwrap_table_alias,
 )
 from pgdorm.query._agg import GroupBySpec, RowLockWait
+from pgdorm.query._into import resolve_into
 from pgdorm.query._joins import (
     CteSource,
     CteTarget,
@@ -467,18 +468,13 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     def into[M](self, model: type[M]) -> Select[M]:
         fields = row_model_fields(model)
         if isinstance(self._projection, AllTableCols) and isinstance(self._source, TableSource):
-            tbl = self._source.table
-            missing = [f for f in fields if f not in tbl.__pg_columns__]
-            if missing:
-                raise QueryBuildError(
-                    f"Row model {model.__name__} field(s) {missing} do not exist on "
-                    f"{tbl.__name__}; call .columns(...) with explicit aliases before .into(...)"
-                )
-            qual = self._source.alias
-            projected = tuple((qual or tbl.__pg_columns__[f].owner.__pg_table__, f) for f in fields)
-            pg_types = tuple(tbl.__pg_columns__[f].pg_type for f in fields)
-            proj = SelectedCols(cols=projected, pg_types=pg_types)
-            return self._retype(projection=proj, into=model)
+            projected, pg_types, target = resolve_into(
+                model, fields, self._source, self._joins, row_model_fields
+            )
+            return self._retype(
+                projection=SelectedCols(cols=projected, pg_types=pg_types),
+                into=target,
+            )
         return self._retype(into=model)
 
     def group_by(self, *items: ColBase | ExprBase | GroupBySpec) -> Select[RetT]:
