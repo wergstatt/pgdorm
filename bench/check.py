@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from bench.base import RLS_ROLE
+from bench.metrics import ensure_release_pgdorm
 from bench.worker import ALL_SCENARIOS, run_worker
 from pgdorm.testing import postgres_container
 
@@ -36,6 +37,8 @@ EXPECTED_RTTS: dict[str, int] = {
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_ARROW_PEAK_PY_BYTES = 65_536
 MAX_CPU_REGRESSION_RATIO = 1.35
+# Fixed per-query compile/wire dispatch overhead amortized over smaller quick-scale row counts.
+FIXED_CALL_OVERHEAD_INSTR = 800_000
 
 
 def check_invariants(
@@ -106,6 +109,11 @@ def _check_optional_scenarios(scenarios: dict[str, Any]) -> list[str]:
         if prep_rtts != 1:
             errors.append(f"pipeline_tx.prepared_variant: expected 1 wire RTT, got {prep_rtts}")
 
+    if "server_json_variant" in scenarios["api_json"]:
+        srv_rtts = int(scenarios["api_json"]["server_json_variant"]["wire"]["rtts"])
+        if srv_rtts != 1:
+            errors.append(f"api_json.server_json_variant: expected 1 wire RTT, got {srv_rtts}")
+
     if "reverse_etl_duckdb" in scenarios:
         retl_rtts = int(scenarios["reverse_etl_duckdb"]["wire"]["rtts"])
         if retl_rtts > 5:
@@ -157,15 +165,20 @@ def _check_cpu_against_baseline(scenarios: dict[str, Any], baseline: dict[str, A
             continue
         cur_per_row = cur_instr / cur_rows
         base_per_row = base_instr / base_rows
-        if cur_per_row > base_per_row * MAX_CPU_REGRESSION_RATIO:
+        limit_per_row = base_per_row * MAX_CPU_REGRESSION_RATIO + (
+            FIXED_CALL_OVERHEAD_INSTR / cur_rows
+        )
+        if cur_per_row > limit_per_row:
             errors.append(
                 f"{label}: {cur_per_row:,.0f} instr/row regressed >{MAX_CPU_REGRESSION_RATIO}x "
-                f"vs baseline {base_per_row:,.0f} instr/row"
+                f"vs baseline {base_per_row:,.0f} instr/row (limit {limit_per_row:,.0f})"
             )
     return errors
 
 
 def _run_check(dsn: str, *, check_cpu: bool) -> int:
+    if check_cpu:
+        ensure_release_pgdorm()
     result = asyncio.run(
         run_worker(
             "pgdorm", dsn, "quick", list(ALL_SCENARIOS), repeats_override=3, warmup_override=1

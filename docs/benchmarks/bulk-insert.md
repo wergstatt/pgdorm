@@ -9,16 +9,16 @@ Insert **10,000 rows** with mixed types (`TEXT`, `INT4`, `NUMERIC(12,2)`, `BOOLE
 ![Bulk insert CPU instructions and SQL plan shapes chart](../assets/art/diagrams/bench-bulk-insert.svg)
 
 <!-- dorm:bench bulk_insert -->
-| ORM | Instr | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
+| ORM | Instr (Client + PG) | RTTs | Server ms | Sent | Ins / IN Shapes | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | :---: | ---: |
-| **pgdorm** | 623.7M | 1 | 15.48 ms | 528.5 KiB | 1 / 1 | 70.72 ms |
-| SQLModel | 780.6M | 3 | 24.41 ms | 1.03 MiB | 1 / 5 | 95.45 ms |
-| SQLAlchemy 2 | 781.7M | 3 | 23.70 ms | 1.03 MiB | 1 / 5 | 93.39 ms |
-| SQLDataclass | 1.14B | 3 | 53.94 ms | 918.2 KiB | 1 / 5 | 157.2 ms |
-| Tortoise ORM | 1.39B | 4 | 26.16 ms | 1.02 MiB | 1 / 5 | 142.7 ms |
-| Django ORM | 2.10B | 3 | 16.82 ms | 507.2 KiB | 5 / 5 | 162.2 ms |
-| Peewee | 2.33B | 3 | 18.36 ms | 1.12 MiB | 5 / 5 | 203.3 ms |
-| Piccolo ORM | 3.71B | 5 | 17.44 ms | 1.02 MiB | 5 / 5 | 309.3 ms |
+| **pgdorm** | **465.6M** (217.1M + 248.4M) | 1 | 15.11 ms | 528.5 KiB | 1 / 1 | 33.75 ms |
+| SQLAlchemy 2 | **1.35B** (778.4M + 568.8M) | 3 | 24.00 ms | 1.03 MiB | 1 / 5 | 93.05 ms |
+| SQLModel | **1.35B** (789.9M + 563.0M) | 3 | 23.38 ms | 1.03 MiB | 1 / 5 | 92.93 ms |
+| Tortoise ORM | **2.04B** (1.38B + 659.2M) | 4 | 24.86 ms | 1.02 MiB | 1 / 5 | 138.2 ms |
+| SQLDataclass | **2.29B** (1.17B + 1.12B) | 3 | 73.27 ms | 918.2 KiB | 1 / 5 | 174.3 ms |
+| Django ORM | **2.44B** (2.12B + 318.6M) | 3 | 16.46 ms | 507.2 KiB | 5 / 5 | 164.3 ms |
+| Peewee | **2.82B** (2.33B + 486.1M) | 3 | 18.38 ms | 1.12 MiB | 5 / 5 | 197.8 ms |
+| Piccolo ORM | **4.50B** (3.71B + 791.6M) | 5 | 17.49 ms | 1.02 MiB | 5 / 5 | 305.6 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -34,7 +34,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.7.0` (pgdorm-wire (Rust)) · **1 RTT** · **623.7M** instr · 70.72 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
+**pgdorm** `0.8.0` (pgdorm-wire (Rust)) · **1 RTT** · **217.1M** instr · 33.75 ms · [`pgdorm_adapter.py`](../../bench/adapters/pgdorm_adapter.py)
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -53,7 +53,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **781.7M** instr · 93.39 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **778.4M** instr · 93.05 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/sqlalchemy_adapter.py)
 
 ```python title="bench/adapters/sqlalchemy_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -78,7 +78,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **780.6M** instr · 95.45 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **789.9M** instr · 92.93 ms · [`sqlmodel_adapter.py`](../../bench/adapters/sqlmodel_adapter.py)
 
 ```python title="bench/adapters/sqlmodel_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -103,7 +103,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **1.14B** instr · 157.2 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **1.17B** instr · 174.3 ms · [`sqldataclass_adapter.py`](../../bench/adapters/sqldataclass_adapter.py)
 
 ```python title="bench/adapters/sqldataclass_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -133,7 +133,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **2.10B** instr · 162.2 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
+**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **2.12B** instr · 164.3 ms · [`django_adapter.py`](../../bench/adapters/django_adapter.py)
 
 ```python title="bench/adapters/django_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -163,7 +163,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **4 RTTs** · **1.39B** instr · 142.7 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **4 RTTs** · **1.38B** instr · 138.2 ms · [`tortoise_adapter.py`](../../bench/adapters/tortoise_adapter.py)
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -192,7 +192,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **5 RTTs** · **3.71B** instr · 309.3 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **5 RTTs** · **3.71B** instr · 305.6 ms · [`piccolo_adapter.py`](../../bench/adapters/piccolo_adapter.py)
 
 ```python title="bench/adapters/piccolo_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:
@@ -223,7 +223,7 @@ async def in_lookup_events(self, codes: list[int]) -> int:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **3 RTTs** · **2.33B** instr · 203.3 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
+**Peewee** `4.5.3` (psycopg3) · **3 RTTs** · **2.33B** instr · 197.8 ms · [`peewee_adapter.py`](../../bench/adapters/peewee_adapter.py)
 
 ```python title="bench/adapters/peewee_adapter.py"
 async def bulk_insert_events(self, rows: list[EventInput]) -> int:

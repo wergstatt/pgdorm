@@ -160,10 +160,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 | Function | Cap |
 | :--- | ---: |
-| `tools/docsgen/bench.py::chart_files` | 115 |
+| `tools/docsgen/bench.py::chart_files` | 113 |
 | `bench/orm_benchmarks/pgdorm_bench.py::run_pgdorm_suite` | 82 |
-| `tools/docsgen/bench.py::_render_scenario_table` | 82 |
 | `tools/docsgen/assimilation_compare.py::_parse_adoption_map` | 68 |
+| `tools/docsgen/bench.py::_render_scenario_table` | 68 |
 | `pgdorm/migrate/_plan/_diff.py::_diff_table_constraints` | 58 |
 | `pgdorm/migrate/_plan/_diff.py::_diff_table_columns` | 57 |
 | `tools/docsgen/assimilation_compare.py::_class_tablename` | 50 |
@@ -173,7 +173,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/assimilation_compare.py::_parse_scaffold` | 36 |
 | `pgdorm/query/_joins.py::resolve_join` | 32 |
 | `pgdorm/query/_cti.py::compile_cti_insert` | 31 |
-| `bench/metrics.py::measure_work` | 27 |
 | `pgdorm/migrate/_assimilate/_external.py::render_phased_sql` | 24 |
 | `tools/docsgen/assimilation.py::render_case_part` | 24 |
 | `tools/docsgen/bench.py::render_value` | 24 |
@@ -186,6 +185,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `pgdorm/query/_cti.py::compile_insert_subtype` | 21 |
 | `tools/archmap/dot.py::modules_dot` | 20 |
 | `pgdorm/migrate/_catalog/_canon.py::canonicalize_snapshot_with_pg` | 19 |
+| `bench/metrics.py::measure_work` | 18 |
 | `tools/docsgen/assimilation_compare.py::render_compare` | 18 |
 | `tools/docsgen/lint.py::check_markdown` | 18 |
 | `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |
@@ -202,10 +202,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 
 | File | Cap |
 | :--- | ---: |
-| `tools/docsgen/bench.py` | 1092 |
-| `bench/worker.py` | 745 |
+| `tools/docsgen/bench.py` | 993 |
 | `tools/docsgen/story.py` | 721 |
 | `crates/pgdorm-wire/src/config.rs` | 710 |
+| `bench/worker.py` | 677 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |

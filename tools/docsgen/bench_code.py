@@ -80,7 +80,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
             "comparing Rust wire-encoded `pool.json()` and OLTP+Pydantic."
         ),
         methods=("api_json_events",),
-        pgdorm_extra_methods=("api_json_events_pydantic",),
+        pgdorm_extra_methods=("api_json_server", "api_json_events_pydantic"),
         pgdorm_helpers=("_TA_EVENTS",),
         story_path="story/18_web_api_and_telemetry.md",
         story_label="Chapter 18 · The Booking Desk API",

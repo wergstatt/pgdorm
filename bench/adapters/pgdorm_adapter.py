@@ -93,14 +93,7 @@ class BenchSummaryStage(pg.Table, temp=True, on_commit="delete_rows"):
 _PREP_BOOKING = pg.prepare(
     lambda ref, guest, nights, total: (
         pg.insert(BenchBooking)
-        .values(
-            BenchBooking(
-                reference_code=ref,
-                guest_name=guest,
-                nights=nights,
-                total_eur=total,
-            )
-        )
+        .values(BenchBooking(reference_code=ref, guest_name=guest, nights=nights, total_eur=total))
         .returning(BenchBooking)
     )
 )
@@ -298,6 +291,13 @@ class PgdormAdapter(PgdormStayMixin, OrmAdapter):
         assert self._pool is not None
         return await self._pool.json(
             pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit)
+        )
+
+    async def api_json_server(self, limit: int) -> bytes:
+        assert self._pool is not None
+        return await self._pool.json(
+            pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit),
+            mode="server",
         )
 
     async def api_json_events_pydantic(self, limit: int) -> bytes:

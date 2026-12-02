@@ -93,11 +93,17 @@ class WorkStats:
     wall_ms_iqr: float
     server_ms_median: float | None
     repeats: int
+    server_instructions_median: int | None = None
+    server_instructions_iqr: int | None = None
+    total_instructions_median: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "instructions_median": self.instructions_median,
             "instructions_iqr": self.instructions_iqr,
+            "server_instructions_median": self.server_instructions_median,
+            "server_instructions_iqr": self.server_instructions_iqr,
+            "total_instructions_median": self.total_instructions_median,
             "cycles_median": self.cycles_median,
             "cpu_ms_median": round(self.cpu_ms_median, 3),
             "wall_ms_median": round(self.wall_ms_median, 3),
@@ -148,6 +154,16 @@ def read_counters() -> ProcessSnapshot:
     return ProcessSnapshot(instructions=None, cycles=None, cpu_ns=cpu_ns, phys_footprint=phys)
 
 
+def read_pid_instructions(pid: int) -> int | None:
+    """Read retired hardware CPU instructions for a user-owned process via macOS libproc."""
+    if _LIBPROC is None:
+        return None
+    info = _RusageInfoV6()
+    if _LIBPROC.proc_pid_rusage(pid, 6, ctypes.byref(info)) != 0:
+        return None
+    return int(info.ri_instructions) if info.ri_instructions else None
+
+
 def has_hw_counters() -> bool:
     return read_counters().instructions is not None
 
@@ -178,16 +194,30 @@ def _iqr(values: list[float] | list[int]) -> float:
     return float(qs[2] - qs[0])
 
 
+def _append_int_delta(buf: list[int], start: int | None, end: int | None) -> None:
+    if start is not None and end is not None:
+        buf.append(max(0, end - start))
+
+
+def _median_int(buf: list[int]) -> int | None:
+    return int(statistics.median(buf)) if buf else None
+
+
+def _iqr_int(buf: list[int]) -> int | None:
+    return int(_iqr(buf)) if buf else None
+
+
 async def measure_work[T](
     fn: Callable[[], Awaitable[T]],
     *,
     before_each: Callable[[], Awaitable[None]] | None = None,
     verify: Callable[[T], None] | None = None,
     read_server_ms: Callable[[], float | None] | None = None,
+    read_server_instr: Callable[[], int | None] | None = None,
     warmup: int = 3,
     repeats: int = 11,
 ) -> WorkStats:
-    """Measure hardware CPU instructions, cycles, CPU/wall time, and optional PG server time."""
+    """Measure hardware CPU instructions, cycles, CPU/wall time, and optional PG server metrics."""
     for _ in range(warmup):
         if before_each is not None:
             await before_each()
@@ -196,37 +226,48 @@ async def measure_work[T](
             verify(res)
 
     instrs: list[int] = []
+    server_instrs: list[int] = []
     cycles: list[int] = []
     cpu_ms_list: list[float] = []
     wall_ms_list: list[float] = []
     server_ms_list: list[float] = []
+    probe_ms = read_server_ms or (lambda: None)
+    probe_instr = read_server_instr or (lambda: None)
 
     for _ in range(repeats):
         if before_each is not None:
             await before_each()
         gc.collect()
-        s0 = read_server_ms() if read_server_ms is not None else None
+        s0 = probe_ms()
+        si0 = probe_instr()
         c0 = read_counters()
         t0 = time.perf_counter_ns()
         res = await fn()
         t1 = time.perf_counter_ns()
         c1 = read_counters()
-        s1 = read_server_ms() if read_server_ms is not None else None
+        si1 = probe_instr()
+        s1 = probe_ms()
         if verify is not None:
             verify(res)
-        if c0.instructions is not None and c1.instructions is not None:
-            instrs.append(max(0, c1.instructions - c0.instructions))
-        if c0.cycles is not None and c1.cycles is not None:
-            cycles.append(max(0, c1.cycles - c0.cycles))
+        _append_int_delta(instrs, c0.instructions, c1.instructions)
+        _append_int_delta(server_instrs, si0, si1)
+        _append_int_delta(cycles, c0.cycles, c1.cycles)
         cpu_ms_list.append(max(0, c1.cpu_ns - c0.cpu_ns) / 1_000_000)
         wall_ms_list.append(max(0, t1 - t0) / 1_000_000)
         if s0 is not None and s1 is not None:
             server_ms_list.append(max(0.0, s1 - s0))
 
+    c_med = _median_int(instrs)
+    s_med = _median_int(server_instrs)
+    tot_med = (c_med + s_med) if (c_med is not None and s_med is not None) else c_med
+
     return WorkStats(
-        instructions_median=int(statistics.median(instrs)) if instrs else None,
-        instructions_iqr=int(_iqr(instrs)) if instrs else None,
-        cycles_median=int(statistics.median(cycles)) if cycles else None,
+        instructions_median=c_med,
+        instructions_iqr=_iqr_int(instrs),
+        server_instructions_median=s_med,
+        server_instructions_iqr=_iqr_int(server_instrs),
+        total_instructions_median=tot_med,
+        cycles_median=_median_int(cycles),
         cpu_ms_median=float(statistics.median(cpu_ms_list)),
         wall_ms_median=float(statistics.median(wall_ms_list)),
         wall_ms_iqr=float(_iqr(wall_ms_list)),

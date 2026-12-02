@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Deep 7-table stay graph CPU instructions: pgdorm 82.1M instr; closest peer SQLDataclass 117.5M instr.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Deep 7-table stay graph total CPU instructions: pgdorm 51.4M (30.9M+20.5M); closest peer SQLAlchemy 2 146.3M (120.6M+25.7M).">
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
 .b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -10,44 +11,93 @@
 .b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
-.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
+<defs>
+<pattern id="bench-deep-join-graph-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-deep-join-graph-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-deep-join-graph-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
+<clipPath id="bench-deep-join-graph-clip-0"><rect x="162" y="72" width="57.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-1"><rect x="162" y="102" width="164.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-2"><rect x="162" y="132" width="176.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-3"><rect x="162" y="162" width="185.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-4"><rect x="162" y="192" width="190.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-5"><rect x="162" y="222" width="191.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-6"><rect x="162" y="252" width="192.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-deep-join-graph-clip-7"><rect x="162" y="282" width="266.0" height="18" rx="4"/></clipPath>
+</defs>
 <rect width="760" height="346" class="b-bg"/>
-<text x="20" y="28" class="b-h">11. Deep 7-Table Stay Graph (200 stays: 4-hop N:1 + 2× 1:N)</text>
-<text x="20" y="48" class="b-s">pgdorm nested .into() + = ANY($1) pipeline (2 RTT) vs ORM eager-load graphs</text>
+<text x="20" y="28" class="b-h">11. Deep 7-Table Stay Graph (200 stays) — Total CPU: Client + PG</text>
+<text x="20" y="48" class="b-s">pgdorm nested .into() + = ANY($1) (2 RTT) vs ORM eager-load graphs</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
-<text x="168" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
-<rect x="178" y="72" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="72" width="131.8" height="18" rx="4" class="b-fast"/>
-<text x="530" y="85.0" class="b-val">82.1M instr<tspan class="b-sub">  (2 RTT, 13.22 ms)</tspan></text>
-<text x="168" y="115.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
-<rect x="178" y="102" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="102" width="188.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="115.0" class="b-val">117.5M instr<tspan class="b-sub">  (8 RTT, 17.75 ms)</tspan></text>
-<text x="168" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="178" y="132" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="132" width="190.5" height="18" rx="4" class="b-peer"/>
-<text x="530" y="145.0" class="b-val">118.7M instr<tspan class="b-sub">  (3 RTT, 14.00 ms)</tspan></text>
-<text x="168" y="175.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
-<rect x="178" y="162" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="162" width="193.4" height="18" rx="4" class="b-peer"/>
-<text x="530" y="175.0" class="b-val">120.4M instr<tspan class="b-sub">  (5 RTT, 17.97 ms)</tspan></text>
-<text x="168" y="205.0" text-anchor="end" class="b-lbl">SQLModel</text>
-<rect x="178" y="192" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="192" width="221.6" height="18" rx="4" class="b-peer"/>
-<text x="530" y="205.0" class="b-val">138.0M instr<tspan class="b-sub">  (5 RTT, 18.67 ms)</tspan></text>
-<text x="168" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
-<rect x="178" y="222" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="222" width="228.9" height="18" rx="4" class="b-peer"/>
-<text x="530" y="235.0" class="b-val">142.6M instr<tspan class="b-sub">  (6 RTT, 13.82 ms)</tspan></text>
-<text x="168" y="265.0" text-anchor="end" class="b-lbl">Django ORM</text>
-<rect x="178" y="252" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="252" width="232.7" height="18" rx="4" class="b-peer"/>
-<text x="530" y="265.0" class="b-val">144.9M instr<tspan class="b-sub">  (3 RTT, 14.69 ms)</tspan></text>
-<text x="168" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="178" y="282" width="340" height="18" rx="4" class="b-track"/>
-<rect x="178" y="282" width="340.0" height="18" rx="4" class="b-peer"/>
-<text x="530" y="295.0" class="b-val">211.8M instr<tspan class="b-sub">  (8 RTT, 20.25 ms)</tspan></text>
+<rect x="604" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
+<text x="620" y="48" class="b-s">Client</text>
+<rect x="666" y="39" width="12" height="10" rx="2" fill="url(#bench-deep-join-graph-hatch-pgdorm)"/>
+<text x="682" y="48" class="b-s">PG Server</text>
+<text x="152" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
+<rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-0)">
+<rect x="162" y="72" width="34.8" height="18" class="b-fast"/>
+<rect x="196.8" y="72" width="23.1" height="18" fill="url(#bench-deep-join-graph-hatch-fast)"/>
+<line x1="196.8" y1="72" x2="196.8" y2="90" class="b-div"/>
+</g>
+<text x="438" y="85.0" class="b-val">51.4M (30.9M+20.5M)<tspan class="b-sub">  (2 RTT, 5.18 ms)</tspan></text>
+<text x="152" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-1)">
+<rect x="162" y="102" width="135.5" height="18" class="b-peer"/>
+<rect x="297.5" y="102" width="28.9" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="297.5" y1="102" x2="297.5" y2="120" class="b-div"/>
+</g>
+<text x="438" y="115.0" class="b-val">146.3M (120.6M+25.7M)<tspan class="b-sub">  (5 RTT, 17.80 ms)</tspan></text>
+<text x="152" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-2)">
+<rect x="162" y="132" width="134.0" height="18" class="b-peer"/>
+<rect x="296.0" y="132" width="42.2" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="296.0" y1="132" x2="296.0" y2="150" class="b-div"/>
+</g>
+<text x="438" y="145.0" class="b-val">156.8M (119.2M+37.6M)<tspan class="b-sub">  (3 RTT, 14.23 ms)</tspan></text>
+<text x="152" y="175.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-3)">
+<rect x="162" y="162" width="132.0" height="18" class="b-peer"/>
+<rect x="294.0" y="162" width="53.0" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="294.0" y1="162" x2="294.0" y2="180" class="b-div"/>
+</g>
+<text x="438" y="175.0" class="b-val">164.6M (117.4M+47.1M)<tspan class="b-sub">  (8 RTT, 16.75 ms)</tspan></text>
+<text x="152" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-4)">
+<rect x="162" y="192" width="162.3" height="18" class="b-peer"/>
+<rect x="324.3" y="192" width="28.5" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="324.3" y1="192" x2="324.3" y2="210" class="b-div"/>
+</g>
+<text x="438" y="205.0" class="b-val">169.8M (144.4M+25.4M)<tspan class="b-sub">  (3 RTT, 14.30 ms)</tspan></text>
+<text x="152" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="162" y="222" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-5)">
+<rect x="162" y="222" width="160.7" height="18" class="b-peer"/>
+<rect x="322.7" y="222" width="31.1" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="322.7" y1="222" x2="322.7" y2="240" class="b-div"/>
+</g>
+<text x="438" y="235.0" class="b-val">170.7M (143.0M+27.7M)<tspan class="b-sub">  (6 RTT, 14.56 ms)</tspan></text>
+<text x="152" y="265.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="162" y="252" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-6)">
+<rect x="162" y="252" width="155.3" height="18" class="b-peer"/>
+<rect x="317.3" y="252" width="37.6" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="317.3" y1="252" x2="317.3" y2="270" class="b-div"/>
+</g>
+<text x="438" y="265.0" class="b-val">171.6M (138.2M+33.4M)<tspan class="b-sub">  (5 RTT, 17.35 ms)</tspan></text>
+<text x="152" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="162" y="282" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-deep-join-graph-clip-7)">
+<rect x="162" y="282" width="237.6" height="18" class="b-peer"/>
+<rect x="399.6" y="282" width="28.4" height="18" fill="url(#bench-deep-join-graph-hatch-peer)"/>
+<line x1="399.6" y1="282" x2="399.6" y2="300" class="b-div"/>
+</g>
+<text x="438" y="295.0" class="b-val">236.7M (211.4M+25.2M)<tspan class="b-sub">  (8 RTT, 20.76 ms)</tspan></text>
 <text x="20" y="336" class="b-s">Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).</text>
 </svg>

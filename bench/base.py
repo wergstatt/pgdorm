@@ -79,8 +79,11 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def api_json_events(self, limit: int) -> bytes: ...
 
-    # Optional secondary JSON variant (used by pgdorm to show OLTP + Pydantic alongside pool.json)
+    # Optional secondary JSON variants (used by pgdorm for OLTP+Pydantic and mode="server")
     async def api_json_events_pydantic(self, limit: int) -> bytes:
+        raise NotImplementedError
+
+    async def api_json_server(self, limit: int) -> bytes:
         raise NotImplementedError
 
     # Scenario 5: Parent + children graph load (200 bookings + 2,000 charges)
@@ -186,6 +189,8 @@ def verify_json_payload(payload: bytes, expected_rows: int) -> None:
     for key in ("category", "code", "amount", "active"):
         if key not in first:
             raise AssertionError(f"missing JSON key {key!r} in {first!r}")
+    # Accept both exact string ("12.34", mode="client") and JSON number (12.34, mode="server").
+    Decimal(str(first["amount"]))
 
 
 def verify_polars_df(df: pl.DataFrame, expected_rows: int) -> None:

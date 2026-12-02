@@ -2,6 +2,7 @@
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
 .b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -10,7 +11,7 @@
 .b-lbl{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-lbl-b{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-primary,#3b4bdb)}
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
-.b-val{font:600 11.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
+.b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
 <rect width="760" height="366" class="b-bg"/>
@@ -22,58 +23,58 @@
 <text x="142" y="105.0" text-anchor="end" class="b-lbl-ok">pgdorm (prep+pipe)</text>
 <rect x="152" y="92" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="92" width="200.0" height="18" rx="4" class="b-fast"/>
-<text x="360" y="105.0" class="b-val">45.1k/s</text>
+<text x="358" y="105.0" class="b-val">45.1k/s</text>
 <rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="92" width="200.0" height="18" rx="4" class="b-fast"/>
-<text x="676" y="105.0" class="b-val">96.3k/s</text>
+<text x="674" y="105.0" class="b-val">96.3k/s</text>
 <text x="142" y="135.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="122" width="81.4" height="18" rx="4" class="b-pgdorm"/>
-<text x="360" y="135.0" class="b-val">18.4k/s</text>
+<text x="358" y="135.0" class="b-val">18.4k/s</text>
 <rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="122" width="184.6" height="18" rx="4" class="b-pgdorm"/>
-<text x="676" y="135.0" class="b-val">88.9k/s</text>
+<text x="674" y="135.0" class="b-val">88.9k/s</text>
 <text x="142" y="165.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="152" y="152" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="152" width="45.5" height="18" rx="4" class="b-peer"/>
-<text x="360" y="165.0" class="b-val">10.2k/s</text>
+<text x="358" y="165.0" class="b-val">10.2k/s</text>
 <rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="152" width="72.7" height="18" rx="4" class="b-peer"/>
-<text x="676" y="165.0" class="b-val">35.0k/s</text>
+<text x="674" y="165.0" class="b-val">35.0k/s</text>
 <text x="142" y="195.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="152" y="182" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="182" width="23.5" height="18" rx="4" class="b-peer"/>
-<text x="360" y="195.0" class="b-val">5,306/s</text>
+<text x="358" y="195.0" class="b-val">5,306/s</text>
 <rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="182" width="66.6" height="18" rx="4" class="b-peer"/>
-<text x="676" y="195.0" class="b-val">32.1k/s</text>
+<text x="674" y="195.0" class="b-val">32.1k/s</text>
 <text x="142" y="225.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="152" y="212" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="212" width="56.6" height="18" rx="4" class="b-peer"/>
-<text x="360" y="225.0" class="b-val">12.8k/s</text>
+<text x="358" y="225.0" class="b-val">12.8k/s</text>
 <rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="212" width="60.7" height="18" rx="4" class="b-peer"/>
-<text x="676" y="225.0" class="b-val">29.3k/s</text>
+<text x="674" y="225.0" class="b-val">29.3k/s</text>
 <text x="142" y="255.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="152" y="242" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="242" width="43.4" height="18" rx="4" class="b-peer"/>
-<text x="360" y="255.0" class="b-val">9,779/s</text>
+<text x="358" y="255.0" class="b-val">9,779/s</text>
 <rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="242" width="54.3" height="18" rx="4" class="b-peer"/>
-<text x="676" y="255.0" class="b-val">26.2k/s</text>
+<text x="674" y="255.0" class="b-val">26.2k/s</text>
 <text x="142" y="285.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="152" y="272" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="272" width="25.3" height="18" rx="4" class="b-peer"/>
-<text x="360" y="285.0" class="b-val">5,708/s</text>
+<text x="358" y="285.0" class="b-val">5,708/s</text>
 <rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="272" width="38.1" height="18" rx="4" class="b-peer"/>
-<text x="676" y="285.0" class="b-val">18.4k/s</text>
+<text x="674" y="285.0" class="b-val">18.4k/s</text>
 <text x="142" y="315.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="152" y="302" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="302" width="17.0" height="18" rx="4" class="b-peer"/>
-<text x="360" y="315.0" class="b-val">3,831/s</text>
+<text x="358" y="315.0" class="b-val">3,831/s</text>
 <rect x="468" y="302" width="200" height="18" rx="4" class="b-track"/>
 <rect x="468" y="302" width="30.2" height="18" rx="4" class="b-peer"/>
-<text x="676" y="315.0" class="b-val">14.5k/s</text>
+<text x="674" y="315.0" class="b-val">14.5k/s</text>
 <text x="20" y="356" class="b-s">Metric: rows/sec (higher is better) · upstream tortoise/orm-benchmarks (6a5b4eb) · ITERATIONS=1000, CONCURRENTS=10, PG 18</text>
 </svg>

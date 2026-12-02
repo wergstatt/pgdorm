@@ -416,3 +416,62 @@ def test_bench_renders_tables_and_valid_svgs(tmp_path: Path) -> None:
     assert bench.render_value("pipeline_tx.peers.rtts_range", sample) == "4"
     assert bench.render_value("meta.pipeline_iqr_max_pct", sample) == "5.0%"
     assert bench.render_value("arrow_polars.ingest.ratio_range", sample) == "6\u00d7\u20136\u00d7"
+
+
+def test_bench_stacked_server_instructions_hatch_svg(tmp_path: Path) -> None:
+    single = bench.render_single_chart(
+        aria_label="Stacked CPU test",
+        title="Stacked Client + PG Server",
+        subtitle="Test chart",
+        rows=[
+            bench.BarRow(
+                label="pgdorm (pool.json)",
+                value=15_000_000.0,
+                server_value=9_000_000.0,
+                value_text="15.0M (6.0M+9.0M)",
+                tone="fast",
+            ),
+            bench.BarRow(
+                label="pgdorm (server JSON)",
+                value=12_000_000.0,
+                server_value=10_000_000.0,
+                value_text="12.0M (2.0M+10.0M)",
+                tone="pgdorm",
+            ),
+        ],
+        footer="Test footer",
+        id_prefix="bench-api-json",
+    )
+    assert '<pattern id="bench-api-json-hatch-fast"' in single
+    assert '<clipPath id="bench-api-json-clip-0">' in single
+    assert ">Client</text>" in single
+    assert ">PG Server</text>" in single
+    svg_path = tmp_path / "bench-api-json.svg"
+    svg_path.write_text(single, encoding="utf-8")
+    assert lint.check_svg(svg_path) == []
+
+    dual = bench.render_dual_chart(
+        aria_label="Stacked Dual CPU test",
+        title="Stacked Dual",
+        subtitle="Test dual",
+        left_heading="Total CPU",
+        right_heading="Heap",
+        rows=[
+            bench.DualBarRow(
+                label="pgdorm",
+                left_value=10_000_000.0,
+                left_server_value=4_000_000.0,
+                left_text="10.0M (6.0M+4.0M)",
+                right_value=360.0,
+                right_text="360 B/row",
+                tone="pgdorm",
+            ),
+        ],
+        footer="Test footer",
+        id_prefix="bench-oltp-read",
+    )
+    assert '<pattern id="bench-oltp-read-hatch-pgdorm"' in dual
+    assert '<clipPath id="bench-oltp-read-clip-l-0">' in dual
+    dual_path = tmp_path / "bench-oltp-read.svg"
+    dual_path.write_text(dual, encoding="utf-8")
+    assert lint.check_svg(dual_path) == []

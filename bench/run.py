@@ -21,6 +21,7 @@ from bench.adapters import ADAPTER_ORDER
 from bench.base import RLS_ROLE
 from bench.dataset import SCALES
 from bench.metrics import ensure_release_pgdorm, has_hw_counters
+from bench.server_counters import ServerInstructionReader
 from bench.worker import ALL_SCENARIOS
 from pgdorm.testing import postgres_container
 
@@ -123,10 +124,14 @@ def _run_suite(
     cfg = SCALES[scale]
     _ensure_rls_role(dsn)
     pg_version = pg_server_version(dsn)
+    server_hw = ServerInstructionReader(dsn).active
     print(
         f"Benchmarking {len(adapters)} ORMs x {len(scenarios)} scenarios on PostgreSQL {pg_version}"
     )
-    print(f"  scale={scale}  hw_counters={has_hw_counters()}  cpu={cpu_model()}")
+    print(
+        f"  scale={scale}  hw_counters={has_hw_counters()}  "
+        f"server_hw_counters={server_hw}  cpu={cpu_model()}"
+    )
 
     adapter_results: dict[str, Any] = {}
     with tempfile.TemporaryDirectory(prefix="pgdorm_bench_") as tmpdir:
@@ -201,6 +206,7 @@ def _run_suite(
             "python": platform.python_version(),
             "postgresql": pg_version,
             "hw_counters": has_hw_counters(),
+            "server_hw_counters": server_hw,
             "vcs_revision": vcs_revision(),
         },
         "scale": {
