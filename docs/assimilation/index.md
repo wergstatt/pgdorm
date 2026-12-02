@@ -339,5 +339,5 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 7 · The Foreman's Toolkit](../migrations/07_cli_and_ci_gates.md) | [Pure SQL →](frameworks/pure-sql.md) |
+| [← Chapter 8 · Buying the Building Next Door](../migrations/08_adopting_legacy_schemas.md) | [Pure SQL →](frameworks/pure-sql.md) |
 <!-- /dorm:nav -->

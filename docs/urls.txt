@@ -358,6 +358,14 @@
 /migrations/07_cli_and_ci_gates/#2-live-cli-lifecycle-doctor-plan-render-sync-status-drift
 /migrations/07_cli_and_ci_gates/#3-static-safety-in-ci-readpool-rejected-before-tests-even-run
 /migrations/07_cli_and_ci_gates/#what-postgresql-actually-received
+/migrations/08_adopting_legacy_schemas/
+/migrations/08_adopting_legacy_schemas/#chapter-8-buying-the-building-next-door
+/migrations/08_adopting_legacy_schemas/#the-mission
+/migrations/08_adopting_legacy_schemas/#1-the-legacy-hostel-vs-the-assimilated-pgdorm-models
+/migrations/08_adopting_legacy_schemas/#2-auditing-comparing-mode-bind-vs-mode-assimilate
+/migrations/08_adopting_legacy_schemas/#3-compiling-the-phased-adoptionplan-migrating-in-place
+/migrations/08_adopting_legacy_schemas/#what-postgresql-actually-received
+/migrations/08_adopting_legacy_schemas/#where-to-go-next-the-assimilation-handbook
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases
 /assimilation/#pathway-a-start-from-your-framework

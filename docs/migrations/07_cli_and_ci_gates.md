@@ -214,5 +214,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 6 · Wings, Policies & Living Lookups](06_advanced_pg_evolution.md) | [Assimilation →](../assimilation/index.md) |
+| [← Chapter 6 · Wings, Policies & Living Lookups](06_advanced_pg_evolution.md) | [Chapter 8 · Buying the Building Next Door →](08_adopting_legacy_schemas.md) |
 <!-- /dorm:nav -->
