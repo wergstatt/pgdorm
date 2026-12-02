@@ -38,6 +38,7 @@
 | :---: | :--- | :--- | :--- |
 | 3 | [Signed Work Orders](03_versioned_migrations.md) | Ship code-reviewed Python migrations with explicit renames, SHA-256 checksums, and history-divergence guards. | `Migration` `MigrationApp` `upgrade_schema()` |
 | 4 | [Moving Elephants Mid-Renovation](04_backfills_expand_contract.md) | Split columns zero-downtime via Expand -> RunPython Backfill -> Enforce -> Contract and replay ops in memory. | `RunPython` `add_column() / set_not_null()` `Expand-Contract` |
+| 5 | [Hard Hats, Locks & Power Cuts](05_locks_pgbouncer_recovery.md) | Survive lock queues, PgBouncer transaction pooling, and interrupted CONCURRENTLY indexes with self-healing recovery. | `lock_timeout / lock_retries` `MigrationLockError` `PgBouncer leases` |
 
 ## [Act III — The Whole Estate](act3/index.md)
 

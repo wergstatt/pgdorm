@@ -563,5 +563,5 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 3 · Signed Work Orders](03_versioned_migrations.md) | [Act III · The Whole Estate →](act3/index.md) |
+| [← Chapter 3 · Signed Work Orders](03_versioned_migrations.md) | [Chapter 5 · Hard Hats, Locks & Power Cuts →](05_locks_pgbouncer_recovery.md) |
 <!-- /dorm:nav -->

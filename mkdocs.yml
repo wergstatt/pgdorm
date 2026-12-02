@@ -165,6 +165,7 @@ nav:
           - migrations/act2/index.md
           - "3 · Signed Work Orders": migrations/03_versioned_migrations.md
           - "4 · Moving Elephants Mid-Renovation": migrations/04_backfills_expand_contract.md
+          - "5 · Hard Hats, Locks & Power Cuts": migrations/05_locks_pgbouncer_recovery.md
       - "Act III · The Whole Estate":
           - migrations/act3/index.md
   - "Assimilation":

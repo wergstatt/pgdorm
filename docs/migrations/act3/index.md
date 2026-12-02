@@ -21,5 +21,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 4 · Moving Elephants Mid-Renovation](../04_backfills_expand_contract.md) | [Assimilation →](../../assimilation/index.md) |
+| [← Chapter 5 · Hard Hats, Locks & Power Cuts](../05_locks_pgbouncer_recovery.md) | [Assimilation →](../../assimilation/index.md) |
 <!-- /dorm:nav -->
