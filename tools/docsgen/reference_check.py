@@ -1,0 +1,155 @@
+"""Bidirectional Reference coverage checker for `__all__`, CLI, signatures, and backlinks."""
+
+import ast
+import importlib
+import re
+from pathlib import Path
+
+from docsgen.paths import DOCS_DIR, REPO_ROOT
+
+REFERENCE_DIR = DOCS_DIR / "reference"
+EXPORT_MODULES: tuple[str, ...] = (
+    "pgdorm",
+    "pgdorm.migrate",
+    "pgdorm.typing",
+    "pgdorm.testing",
+)
+CLI_PARSER_PATH = REPO_ROOT / "python" / "pgdorm" / "migrate" / "_cli" / "_parser.py"
+
+_ANCHOR_ID_RE = re.compile(r'<a\s+id="([A-Za-z_][A-Za-z0-9_]*)"\s*></a>')
+_HEADING_SYMBOL_RE = re.compile(
+    r"^#{2,4}\s+`?(?P<sym>[A-Za-z_][A-Za-z0-9_]*)`?(?:\s*\([^)]*\))?\s*(?:\{#(?P<id>[^}]+)\})?$",
+    re.MULTILINE,
+)
+_BACKLINK_RE = re.compile(r"\]\((?:\.\./)+(?:story|guide|assimilation|proving)/")
+_SIG_BLOCK_RE = re.compile(
+    r'```python\s+title="signature"\n(?P<code>.*?)```',
+    re.DOTALL,
+)
+
+
+def collect_public_exports(
+    modules: tuple[str, ...] = EXPORT_MODULES,
+) -> dict[str, set[str]]:
+    exports: dict[str, set[str]] = {}
+    for mod_name in modules:
+        mod = importlib.import_module(mod_name)
+        exports[mod_name] = set(getattr(mod, "__all__", ()))
+    return exports
+
+
+def collect_cli_surface(parser_path: Path = CLI_PARSER_PATH) -> tuple[set[str], set[str]]:
+    """Extract CLI subcommands and `--flags` from `_parser.py` via AST."""
+    if not parser_path.is_file():
+        return set(), set()
+    tree = ast.parse(parser_path.read_text(encoding="utf-8"), filename=str(parser_path))
+    subcommands: set[str] = set()
+    flags: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr == "add_parser" and node.args:
+            arg0 = node.args[0]
+            if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+                subcommands.add(arg0.value)
+        elif node.func.attr == "add_argument":
+            for arg in node.args:
+                if (
+                    isinstance(arg, ast.Constant)
+                    and isinstance(arg.value, str)
+                    and arg.value.startswith("--")
+                ):
+                    flags.add(arg.value)
+    return subcommands, flags
+
+
+def collect_reference_anchors(ref_dir: Path) -> set[str]:
+    anchors: set[str] = set()
+    for md in sorted(ref_dir.glob("*.md")):
+        text = md.read_text(encoding="utf-8")
+        anchors.update(_ANCHOR_ID_RE.findall(text))
+        for m in _HEADING_SYMBOL_RE.finditer(text):
+            anchors.add(m.group("id") or m.group("sym"))
+    return anchors
+
+
+def check_export_coverage(
+    exports: dict[str, set[str]],
+    ref_dir: Path,
+) -> list[str]:
+    anchors = collect_reference_anchors(ref_dir)
+    all_exported = {sym for syms in exports.values() for sym in syms}
+    errors: list[str] = []
+    for mod_name, syms in sorted(exports.items()):
+        for sym in sorted(syms - anchors):
+            errors.append(f"reference: exported symbol `{mod_name}.{sym}` has no #{sym} anchor")
+    for md in sorted(ref_dir.glob("*.md")):
+        if md.name in {"index.md", "cli.md"}:
+            continue
+        text = md.read_text(encoding="utf-8")
+        for sym in _ANCHOR_ID_RE.findall(text):
+            if sym not in all_exported:
+                errors.append(f"reference/{md.name}: anchor #{sym} is not in any public __all__")
+    return errors
+
+
+def check_cli_coverage(
+    subcommands: set[str],
+    flags: set[str],
+    ref_dir: Path,
+) -> list[str]:
+    corpus = "\n".join(p.read_text(encoding="utf-8") for p in sorted(ref_dir.glob("*.md")))
+    errors: list[str] = []
+    for sub in sorted(subcommands):
+        if sub not in corpus:
+            errors.append(f"reference: CLI subcommand `{sub}` is not documented")
+    for flag in sorted(flags):
+        if flag not in corpus:
+            errors.append(f"reference: CLI flag `{flag}` is not documented")
+    return errors
+
+
+def check_backlinks(ref_dir: Path) -> list[str]:
+    errors: list[str] = []
+    for md in sorted(ref_dir.glob("*.md")):
+        if md.name == "index.md":
+            continue
+        text = md.read_text(encoding="utf-8")
+        if not _BACKLINK_RE.search(text):
+            errors.append(
+                f"reference/{md.name}: missing backlink to a Learn/Story/Guide page"
+            )
+    return errors
+
+
+def check_signature_blocks(ref_dir: Path) -> list[str]:
+    errors: list[str] = []
+    for md in sorted(ref_dir.glob("*.md")):
+        text = md.read_text(encoding="utf-8")
+        for idx, m in enumerate(_SIG_BLOCK_RE.finditer(text), start=1):
+            try:
+                ast.parse(m.group("code"))
+            except SyntaxError as exc:
+                errors.append(
+                    f"reference/{md.name}: signature block #{idx} invalid Python syntax: {exc.msg}"
+                )
+    return errors
+
+
+def check_reference(
+    ref_dir: Path = REFERENCE_DIR,
+    *,
+    exports: dict[str, set[str]] | None = None,
+    cli_surface: tuple[set[str], set[str]] | None = None,
+) -> list[str]:
+    """Run all Reference checks when `docs/reference/index.md` exists."""
+    if not (ref_dir / "index.md").is_file():
+        return []
+    exp = exports if exports is not None else collect_public_exports()
+    subs, flags = cli_surface if cli_surface is not None else collect_cli_surface()
+    errors: list[str] = []
+    errors += check_export_coverage(exp, ref_dir)
+    errors += check_cli_coverage(subs, flags, ref_dir)
+    errors += check_backlinks(ref_dir)
+    errors += check_signature_blocks(ref_dir)
+    return errors

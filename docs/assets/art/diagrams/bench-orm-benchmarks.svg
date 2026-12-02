@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="tortoise/orm-benchmarks overall geometric mean rows/sec (higher is better): pgdorm prepared+pipe 121k, pgdorm standard 45.0k">
+<title>Overall Geometric Mean — 33 Workloads (rows/sec, higher is better)</title>
+<desc>Upstream tortoise/orm-benchmarks (Tests 1-3 x Ops A-K) executed verbatim on PG 18</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

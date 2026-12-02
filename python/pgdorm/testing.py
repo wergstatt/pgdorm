@@ -23,6 +23,19 @@ from pgdorm import (
 )
 from pgdorm import compile as compile_query
 
+__all__ = [
+    "PG18_IMAGE",
+    "PgContainerInfo",
+    "SnapshotValue",
+    "TestDB",
+    "assert_compiles",
+    "compile_query",
+    "make_syrupy_extension",
+    "normalize_sql_for_docs",
+    "postgres_container",
+    "write_or_check_readme",
+]
+
 PG18_IMAGE = "postgres:18-alpine"
 
 type _SnapshotAtom = Table | Trace | ExplainPlan | PgValue

@@ -29,6 +29,7 @@ class Act:
     tagline: str
     scene: str
     erd: str | None = None
+    tech_nav: str = ""
 
     @property
     def label(self) -> str:
@@ -54,6 +55,7 @@ class Page:
     deep_dives: tuple[str, ...] = ()
     wire: bool = True
     description: str = ""
+    tech_nav: str = ""
 
     @property
     def label(self) -> str:

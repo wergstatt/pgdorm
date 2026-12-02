@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="PostgreSQL and Polars bridge: pgdorm export 540.2M (226.2M+314.0M) / ingest 965.9M (254.2M+711.7M); fastest export peer Django ORM 1.88B (1.53B+353.1M)">
+<title>6. PostgreSQL ↔ Polars (50,000 rows) — Total CPU: Client + PG Server</title>
+<desc>pgdorm Rust COPY BINARY + Arrow C Stream vs ORM row/dict bridges</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

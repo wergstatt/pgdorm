@@ -1,7 +1,7 @@
 """Theme-aware SVG bar chart renderers with optional stacked client + PG server hatching."""
 
 from dataclasses import dataclass
-from html import escape
+from html import escape, unescape
 
 _SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
 _MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
@@ -48,6 +48,10 @@ class DualBarRow:
     left_server_value: float = 0.0
     right_server_value: float = 0.0
     tone: str = "peer"
+
+
+def _esc(s: str) -> str:
+    return escape(unescape(s))
 
 
 def _tone_key(tone: str) -> str:
@@ -157,8 +161,8 @@ def render_single_chart(
     defs: list[str] = _hatch_patterns(id_prefix) if has_stacked else []
     body: list[str] = [
         f'<rect width="{w}" height="{h}" class="b-bg"/>',
-        f'<text x="20" y="28" class="b-h">{escape(title)}</text>',
-        f'<text x="20" y="48" class="b-s">{escape(subtitle)}</text>',
+        f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
+        f'<text x="20" y="48" class="b-s">{_esc(subtitle)}</text>',
         f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
     ]
     if has_stacked:
@@ -199,7 +203,9 @@ def render_single_chart(
     body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
     header = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" '
-        f'aria-label="{escape(aria_label)}">',
+        f'aria-label="{escape(unescape(aria_label))}">',
+        f"<title>{escape(unescape(title))}</title>",
+        f"<desc>{escape(unescape(subtitle))}</desc>",
         "<style>",
         _SVG_STYLE,
         "</style>",
@@ -237,11 +243,11 @@ def render_dual_chart(
     defs: list[str] = _hatch_patterns(id_prefix) if has_stacked else []
     body: list[str] = [
         f'<rect width="{w}" height="{h}" class="b-bg"/>',
-        f'<text x="20" y="28" class="b-h">{escape(title)}</text>',
-        f'<text x="20" y="48" class="b-s">{escape(subtitle)}</text>',
+        f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
+        f'<text x="20" y="48" class="b-s">{_esc(subtitle)}</text>',
         f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
-        f'<text x="{lx}" y="79" class="b-sh">{escape(left_heading)}</text>',
-        f'<text x="{rx}" y="79" class="b-sh">{escape(right_heading)}</text>',
+        f'<text x="{lx}" y="79" class="b-sh">{_esc(left_heading)}</text>',
+        f'<text x="{rx}" y="79" class="b-sh">{_esc(right_heading)}</text>',
     ]
     if has_stacked:
         body.extend(_render_legend(id_prefix, w))
@@ -299,7 +305,9 @@ def render_dual_chart(
     body.append(f'<text x="20" y="{h - 10}" class="b-s">{escape(footer)}</text>')
     header = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" role="img" '
-        f'aria-label="{escape(aria_label)}">',
+        f'aria-label="{escape(unescape(aria_label))}">',
+        f"<title>{escape(unescape(title))}</title>",
+        f"<desc>{escape(unescape(subtitle))}</desc>",
         "<style>",
         _SVG_STYLE,
         "</style>",

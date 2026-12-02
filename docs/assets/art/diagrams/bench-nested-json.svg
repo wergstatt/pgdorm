@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Nested parent-child JSON API total CPU instructions: pgdorm 85.8M (2.2M+83.6M); best peer Piccolo ORM 83.3M (64.0M+19.3M)">
+<title>9. Nested JSON API (200 + 2,000 rows) — Total CPU: Client + PG Server</title>
+<desc>pgdorm lateral_jsonb() + pool.json() (1 RTT) vs ORM prefetch + JSON</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

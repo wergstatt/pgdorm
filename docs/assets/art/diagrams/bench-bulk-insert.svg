@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Bulk insert total CPU instructions: pgdorm 465.6M (217.1M+248.4M); best peer 1.35B (778.4M+568.8M)">
+<title>2. Bulk Insert (10,000 rows) — Total CPU Instructions: Client + PG Server</title>
+<desc>Retired CPU instructions + distinct SQL shapes (5 batch / 5 IN sizes)</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}

@@ -1,0 +1,157 @@
+"""Unit tests for `.dorm-swap`, SVG a11y, zero-raster, `llms`, `urls`, and `reference_check`."""
+
+from pathlib import Path
+
+import pytest
+
+import pgdorm.testing as pg_testing
+from docsgen import bench_charts, components, lint, llms, reference_check, urls
+from docsgen.story import page_by_path
+
+pytestmark = pytest.mark.unit
+
+
+def test_testing_module_all_is_explicit_and_sorted() -> None:
+    expected = [
+        "PG18_IMAGE",
+        "PgContainerInfo",
+        "SnapshotValue",
+        "TestDB",
+        "assert_compiles",
+        "compile_query",
+        "make_syrupy_extension",
+        "normalize_sql_for_docs",
+        "postgres_container",
+        "write_or_check_readme",
+    ]
+    assert pg_testing.__all__ == expected
+    assert pg_testing.__all__ == sorted(pg_testing.__all__)
+
+
+def test_swap_nav_links_wraps_story_chapters_and_sets_wcag_aria_label() -> None:
+    sample = (
+        '<a href="../08_transactions_locks_queue/" class="md-nav__link">'
+        '\n  <span class="md-ellipsis">\n    8 · The 3 AM Task Board\n  </span>\n</a>'
+    )
+    out = components.swap_nav_links(sample)
+    assert '<span class="dorm-swap">' in out
+    assert '<span class="dorm-swap__story">8 · The 3 AM Task Board</span>' in out
+    assert (
+        '<span class="dorm-swap__tech">8 · Locks, SKIP LOCKED &amp; LISTEN/NOTIFY</span>' in out
+    )
+    assert (
+        'aria-label="8 · The 3 AM Task Board — Locks, SKIP LOCKED &amp; LISTEN/NOTIFY"' in out
+    )
+
+
+def test_pager_md_emits_dorm_swap_for_story_chapters() -> None:
+    ch8 = page_by_path("story/08_transactions_locks_queue.md")
+    assert ch8 is not None
+    rendered = components.pager_md(ch8)
+    assert '<span class="dorm-swap">' in rendered
+    assert "dorm-swap__story" in rendered
+    assert "dorm-swap__tech" in rendered
+
+
+def test_bench_charts_svg_has_title_desc_role_and_no_double_escape() -> None:
+    svg = bench_charts.render_single_chart(
+        aria_label="Client &amp; Server Latency",
+        title="Client &amp; Server",
+        subtitle="Lower is better &amp; faster",
+        rows=[bench_charts.BarRow(label="pgdorm", value=1.0, value_text="1.0 ms", tone="pgdorm")],
+        footer="PG 18+",
+        id_prefix="test-chart",
+    )
+    assert 'role="img"' in svg
+    assert "<title>Client &amp; Server</title>" in svg
+    assert "<desc>Lower is better &amp; faster</desc>" in svg
+    assert 'aria-label="Client &amp; Server Latency"' in svg
+    assert "&amp;amp;" not in svg
+
+
+def test_check_no_rasters_detects_png_in_docs_and_site(tmp_path: Path) -> None:
+    docs_dir = tmp_path / "docs"
+    site_dir = tmp_path / "site"
+    docs_dir.mkdir()
+    site_dir.mkdir()
+    assert lint.check_no_rasters(docs_dir, site_dir) == []
+
+    (docs_dir / "bad.png").write_bytes(b"\x89PNG")
+    (site_dir / "favicon.ico").write_bytes(b"ico")
+    errors = lint.check_no_rasters(docs_dir, site_dir)
+    assert len(errors) == 2
+    assert any("bad.png" in e for e in errors)
+    assert any("favicon.ico" in e for e in errors)
+
+
+def test_llms_txt_under_10kb_and_strips_comics_and_svgs() -> None:
+    txt = llms.render_llms_txt()
+    assert len(txt.encode("utf-8")) < 10_240
+    assert "## The 5 House Rules" in txt
+    assert "## Error -> Fix" in txt
+    assert "https://wergstatt.gitlab.io/pgdorm/" in txt
+
+    raw = (
+        "# Heading\n\n"
+        "<!-- dorm:comic -->\nJumbo: Hi\n<!-- /dorm:comic -->\n\n"
+        '<svg viewBox="0 0 10 10"><rect/></svg>\n\n'
+        "Real content.\n"
+    )
+    cleaned = llms.strip_for_llm(raw)
+    assert "Jumbo" not in cleaned
+    assert "<svg" not in cleaned
+    assert "Real content." in cleaned
+
+
+def test_urls_manifest_and_redirect_emitter(tmp_path: Path) -> None:
+    md = "# Hello World\n```python\n# Not a heading\n```\n## `Foo` Bar\n"
+    anchors = urls.extract_headings(md)
+    assert anchors == ["hello-world", "foo-bar"]
+
+    redirects_toml = tmp_path / "redirects.toml"
+    redirects_toml.write_text('[redirects]\n"/old/path/" = "/new/path/"\n', encoding="utf-8")
+    site_dir = tmp_path / "site"
+    emitted = urls.emit_redirects(site_dir, redirects_toml)
+    assert len(emitted) == 1
+    html_out = (site_dir / "old" / "path" / "index.html").read_text(encoding="utf-8")
+    assert 'http-equiv="refresh" content="0; url=/new/path/"' in html_out
+    assert '<link rel="canonical" href="/new/path/">' in html_out
+
+
+def test_reference_check_skips_when_index_absent(tmp_path: Path) -> None:
+    assert reference_check.check_reference(tmp_path / "reference") == []
+
+
+def test_reference_check_bidirectional_exports_cli_backlinks_and_signatures(
+    tmp_path: Path,
+) -> None:
+    ref_dir = tmp_path / "reference"
+    ref_dir.mkdir()
+    (ref_dir / "index.md").write_text("# Reference\n", encoding="utf-8")
+    (ref_dir / "core.md").write_text(
+        "# Core\n\n"
+        '<a id="Table"></a>\n'
+        "### `Table`\n\n"
+        '<a id="GhostSymbol"></a>\n'
+        '```python title="signature"\n'
+        "def bad_sig(:\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    (ref_dir / "cli.md").write_text(
+        "# CLI\n\nSee [Online Migrations](../story/19_online_migrations.md).\n\n"
+        "Subcommand: `plan` with `--dsn`.\n",
+        encoding="utf-8",
+    )
+
+    errors = reference_check.check_reference(
+        ref_dir,
+        exports={"pgdorm": {"Table", "Pool"}},
+        cli_surface=({"plan", "apply"}, {"--dsn", "--dry-run"}),
+    )
+    assert any("pgdorm.Pool" in e for e in errors)
+    assert any("GhostSymbol" in e for e in errors)
+    assert any("`apply`" in e for e in errors)
+    assert any("`--dry-run`" in e for e in errors)
+    assert any("core.md: missing backlink" in e for e in errors)
+    assert any("core.md: signature block #1" in e for e in errors)

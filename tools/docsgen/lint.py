@@ -5,6 +5,7 @@ from docsgen import comics, wire
 from docsgen.cast import CAST, character
 from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
+from docsgen.reference_check import check_reference
 from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
 from docsgen.story import ACTS, PAGES
 from docsgen.sync import markdown_sources, planned_changes
@@ -223,6 +224,24 @@ def check_assets(texts: dict[Path, str]) -> list[str]:
     return errors
 
 
+_RASTER_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico"})
+
+
+def check_no_rasters(docs_dir: Path = DOCS_DIR, site_dir: Path | None = None) -> list[str]:
+    """Fail if any raster image (.png/.jpg/.jpeg/.webp/.gif/.ico) exists in docs/ or site/."""
+    errors: list[str] = []
+    roots = [docs_dir]
+    if site_dir is not None and site_dir.is_dir():
+        roots.append(site_dir)
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for p in sorted(root.rglob("*")):
+            if p.is_file() and p.suffix.lower() in _RASTER_EXTS:
+                errors.append(f"{_rel(p)}: raster asset forbidden (use SVG instead)")
+    return errors
+
+
 def check_pg_version_claims(src: Path, text: str) -> list[str]:
     """Keep documentation claims general ('PostgreSQL' or 'PostgreSQL 18+'), not 'PostgreSQL 18'."""
     if _PINNED_PG18_RE.search(text):
@@ -240,7 +259,9 @@ def check_all() -> list[str]:
         errors += check_markdown(src, text)
         errors += check_pg_version_claims(src, text)
     errors += check_assets(texts)
+    errors += check_no_rasters()
     errors += check_token_contrast()
+    errors += check_reference()
     if not errors:
         errors += check_freshness()
     return errors

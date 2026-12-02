@@ -82,5 +82,5 @@ Virtual generated column
 
 | Previous | Next |
 | :--- | ---: |
-| [← Schema Reference](../story/schema_reference.md) | [How This Book Is Built →](../backstage/index.md) |
+| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [How This Book Is Built →](../backstage/index.md) |
 <!-- /dorm:nav -->

@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Nightly feed merge: pgdorm 214.4M (47.4M+166.9M) (1 RTT, 20.84 ms); best peer SQLAlchemy 2 532.2M (304.6M+227.6M)">
+<title>7. Nightly Feed Merge (2,000 rows) — Total CPU: Client + PG Server</title>
+<desc>Sync updates + inserts and return (action, sku, old, new) audit deltas</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
