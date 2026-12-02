@@ -2,6 +2,12 @@
 
 A 4-tier test pyramid with zero mocking. User-facing executable tutorials live in [The Elephant Dormitory](../docs/index.md) (`examples/` + `docs/`); the package architecture (import layers, coupling, size & complexity budget, hotspots) is mapped on [Architecture Map & Code Health](../docs/backstage/architecture.md).
 
+## Codebase Footprint
+
+![Codebase SLOC breakdown](../docs/assets/art/diagrams/codebase_loc.svg)
+
+*Non-blank, non-comment SLOC across the repository. Rust crates are split into production code (`crates/*/src/`) vs. tests (`crates/*/tests/` and inline `#[cfg(test)]` blocks). Refresh with `uv run --no-sync python tools/archmap loc-chart`.*
+
 ## Test Pyramid
 
 | Tier | Marker | Scopes | Modules | Purpose |

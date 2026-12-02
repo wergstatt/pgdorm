@@ -136,7 +136,7 @@ _SIMPLE_TOP_BUCKETS: frozendict[str, tuple[str, str]] = frozendict(
         "bench": ("Tools & Bench", "bench (.py)"),
     }
 )
-_KNOWN_TEST_SUBS = frozenset({"integration", "proving", "cases", "unit"})
+_KNOWN_TEST_SUBS = frozenset({"integration", "cases", "unit"})
 
 
 def _classify_rust(

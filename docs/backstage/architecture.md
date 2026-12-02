@@ -8,6 +8,12 @@
 - **[Graphviz](https://graphviz.org/)** lays the graphs out: `tred` removes implied edges and `dot` draws the layers.
 - **[complexipy](https://github.com/rohaquinlop/complexipy)** scores the cognitive complexity of Python functions with SonarSource's rules.
 
+## Codebase footprint
+
+![pgdorm codebase SLOC breakdown](../assets/art/diagrams/codebase_loc.svg)
+
+Non-blank, non-comment SLOC across the repository (excluding vendored `upstream/` fixtures). Rust crates are split into production code (`crates/*/src/`) vs. tests (`crates/*/tests/` and inline `#[cfg(test)]` blocks).
+
 ## How to read the maps
 
 - An arrow **A → B** means *A imports B*. Imports only ever point down, toward the Rust core.
