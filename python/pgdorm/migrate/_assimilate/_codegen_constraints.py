@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from pgdorm.migrate._assimilate._audit import _is_fk_covered_in_snapshot
-from pgdorm.migrate._catalog import FkSnapshot, IndexSnapshot, TableSnapshot
+from pgdorm.migrate._catalog import ColumnSnapshot, FkSnapshot, IndexSnapshot, TableSnapshot
 
 ON_DELETE_MAP: frozendict[str, str] = frozendict(
     {
@@ -148,6 +148,10 @@ def _render_table_fk_constraint(
         fk_parts.append(f"on_delete={on_del!r}")
     if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
         fk_parts.append("auto_index=False")
+    if fk.deferrable:
+        fk_parts.append("deferrable=True")
+        if fk.initially_deferred:
+            fk_parts.append("initially_deferred=True")
     fk_parts.append(f"name={fk.name!r}")
     return f"pg.ForeignKey({', '.join(fk_parts)})"
 
@@ -226,3 +230,26 @@ def render_table_constraints(
             continue
         constraints.append(_render_index_constraint(idx))
     return constraints
+
+
+def render_inline_fk_rhs(
+    tbl: TableSnapshot,
+    col: ColumnSnapshot,
+    fk: FkSnapshot,
+    cls_by_target: Mapping[str, str],
+    *,
+    bind_mode: bool,
+) -> str:
+    fk_args = [f"{cls_by_target[fk.ref_table]}.{fk.ref_columns[0]}"]
+    on_del = ON_DELETE_MAP.get(fk.on_delete or "")
+    if on_del and on_del != "no_action":
+        fk_args.append(f"on_delete={on_del!r}")
+    if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
+        fk_args.append("auto_index=False")
+    if fk.deferrable:
+        fk_args.append("deferrable=True")
+        if fk.initially_deferred:
+            fk_args.append("initially_deferred=True")
+    if col.nullable:
+        fk_args.append("default=None")
+    return f"pg.fk({', '.join(fk_args)})"

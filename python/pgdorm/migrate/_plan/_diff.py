@@ -48,7 +48,6 @@ def _topo_sort_tables(
     *,
     schema: str,
 ) -> tuple[list[str], dict[str, tuple[str, ...]]]:
-    """Topologically order tables by same-schema FK dependencies; defer cycle-closing FKs."""
     names = sorted(tables)
     deps: dict[str, set[str]] = {n: set() for n in names}
     fk_by_dep: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -79,15 +78,19 @@ def _topo_sort_tables(
     return ordered, {k: tuple(sorted(set(v))) for k, v in deferred_fks.items()}
 
 
-def _fk_sig(
-    fk: FkSnapshot, default_schema: str
-) -> tuple[tuple[str, ...], str, str, tuple[str, ...], str | None]:
+type _FkSig = tuple[tuple[str, ...], str, str, tuple[str, ...], str | None, bool, bool]
+
+
+def _fk_sig(fk: FkSnapshot, default_schema: str) -> _FkSig:
+    on_del = (fk.on_delete or "").upper() or None
     return (
         fk.columns,
         fk.ref_schema or default_schema,
         fk.ref_table,
         fk.ref_columns,
-        (fk.on_delete or "").upper() or None,
+        on_del,
+        fk.deferrable,
+        fk.initially_deferred,
     )
 
 
@@ -496,23 +499,15 @@ def detect_potential_renames(
 
 
 def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
-    """Compare last DB-recorded `SchemaSnapshot` against live `pg_catalog` introspection."""
     ops = diff_snapshots(recorded, live)
     items: list[DriftItem] = []
     for op in ops:
         if isinstance(op, ValidateConstraint):
             continue
-        if isinstance(op, DropIndex) and any(
-            t == op.table and idx == op.name for t, idx in live.invalid_indexes
-        ):
+        if isinstance(op, DropIndex) and (op.table, op.name) in live.invalid_indexes:
             continue
-        items.append(
-            DriftItem(
-                kind=op.op_kind,
-                table=op_target_table(op) or "",
-                detail=f"Live DB differs from last recorded snapshot ({op.op_kind})",
-            )
-        )
+        detail = f"Live DB differs from last recorded snapshot ({op.op_kind})"
+        items.append(DriftItem(kind=op.op_kind, table=op_target_table(op) or "", detail=detail))
     return DriftReport(
         schema=live.schema,
         items=tuple(items),

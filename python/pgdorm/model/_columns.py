@@ -426,6 +426,8 @@ def fk(
     *,
     on_delete: ReferentialAction | None = None,
     auto_index: bool = True,
+    deferrable: bool = False,
+    initially_deferred: bool = False,
     default: PgValue | UnsetType = UNSET,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     return _FieldSpec(
@@ -436,6 +438,8 @@ def fk(
             ref_schema=target.owner.__pg_schema__,
             on_delete=on_delete,
             auto_index=auto_index,
+            deferrable=deferrable,
+            initially_deferred=initially_deferred,
         ),
     )
 
@@ -449,23 +453,13 @@ def discriminator(
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _ = init
     if not isinstance(target, ColBase):
-        raise SchemaLintError(
-            "pg.discriminator(target) requires a TypeTable primary key column "
-            "(e.g. pg.discriminator(PaymentType.payment_type_id)); string discriminators "
-            "are forbidden."
-        )
+        raise SchemaLintError("TypeTable PK required; string discriminators are forbidden.")
     owner = target.owner
     enum_cls = getattr(owner, "__pg_type_enum__", None)
     if not getattr(owner, "__pg_is_type_table__", False) or enum_cls is None:
-        raise SchemaLintError(
-            f"pg.discriminator({owner.__name__}.{target.name}) target must belong to a "
-            "pg.TypeTable subclass backed by an Enum."
-        )
+        raise SchemaLintError(f"{owner.__name__}.{target.name} must belong to a pg.TypeTable.")
     if not target.primary_key:
-        raise SchemaLintError(
-            f"pg.discriminator({owner.__name__}.{target.name}) must reference the TypeTable's "
-            "primary key column."
-        )
+        raise SchemaLintError(f"{owner.__name__}.{target.name} must be a primary key column.")
     return _FieldSpec(
         default=None,
         fk=ForeignKeySpec(

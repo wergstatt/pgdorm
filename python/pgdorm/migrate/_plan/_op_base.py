@@ -177,7 +177,9 @@ def col_spec(col: ColumnSnapshot) -> tuple[str, str, bool, bool, str | None, str
     )
 
 
-def fk_spec(fk: FkSnapshot) -> tuple[str, list[str], str | None, str, list[str], str | None]:
+def fk_spec(
+    fk: FkSnapshot,
+) -> tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]:
     return (
         fk.name,
         list(fk.columns),
@@ -185,6 +187,8 @@ def fk_spec(fk: FkSnapshot) -> tuple[str, list[str], str | None, str, list[str],
         fk.ref_table,
         list(fk.ref_columns),
         fk.on_delete,
+        fk.deferrable,
+        fk.initially_deferred,
     )
 
 

@@ -2,7 +2,7 @@
 
 use crate::ddl::{
     format_check_clause, format_create_index_sql, format_fk_clause, format_ident_list,
-    format_temporal_clause, format_unique_clause, qualify_table, quote_ident,
+    format_temporal_clause, format_unique_clause, qualify_table, quote_ident, FkClauseSpec,
 };
 
 use super::{alter_table, format_column_ddl, DdlStmt, GrantScope};
@@ -37,14 +37,16 @@ fn compile_create_table_ddl(stmt: &DdlStmt) -> String {
             .map(|(n, c, r, pk)| format_temporal_clause(Some(n), c, r, *pk)),
     );
     defs.extend(fks.iter().map(|fk| {
-        format_fk_clause(
-            Some(&fk.name),
-            &fk.columns,
-            Some(fk.ref_schema.as_deref().unwrap_or(schema)),
-            &fk.ref_table,
-            &fk.ref_columns,
-            fk.on_delete.as_deref(),
-        )
+        format_fk_clause(&FkClauseSpec {
+            name: Some(&fk.name),
+            cols: &fk.columns,
+            ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
+            ref_table: &fk.ref_table,
+            ref_cols: &fk.ref_columns,
+            on_delete: fk.on_delete.as_deref(),
+            deferrable: fk.deferrable,
+            initially_deferred: fk.initially_deferred,
+        })
     }));
     defs.extend(checks.iter().map(|(n, e)| format_check_clause(Some(n), e)));
     let part_sql = partition_by.as_ref().map_or_else(String::new, |(s, c)| {

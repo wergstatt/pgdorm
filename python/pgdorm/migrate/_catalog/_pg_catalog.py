@@ -67,6 +67,7 @@ class PgConstraint(Table, schema="pg_catalog", read_only=True):
     confdeltype: Col[str] = col()
     confupdtype: Col[str] = col()
     condeferrable: Col[bool] = col()
+    condeferred: Col[bool] = col()
     confdelsetcols: Col[list[Int2] | None] = col(default=None)
 
 

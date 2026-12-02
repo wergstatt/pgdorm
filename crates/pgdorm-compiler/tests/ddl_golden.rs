@@ -44,6 +44,8 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
         ref_table: "dormitory".into(),
         ref_columns: vec!["dormitory_id".into()],
         on_delete: Some("CASCADE".into()),
+        deferrable: false,
+        initially_deferred: false,
     };
 
     let ct = compile_ddl(&DdlStmt::CreateTable {
@@ -227,10 +229,32 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
     assert!(compile_ddl(&DdlStmt::AddForeignKey {
         schema: "dorm".into(),
         table: "room".into(),
-        fk,
+        fk: fk.clone(),
         not_valid: true,
     })
     .ends_with("NOT VALID"));
+    assert!(compile_ddl(&DdlStmt::AddForeignKey {
+        schema: "dorm".into(),
+        table: "room".into(),
+        fk: DdlFk {
+            deferrable: true,
+            initially_deferred: true,
+            ..fk.clone()
+        },
+        not_valid: true,
+    })
+    .ends_with("ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED NOT VALID"));
+    assert!(compile_ddl(&DdlStmt::AddForeignKey {
+        schema: "dorm".into(),
+        table: "room".into(),
+        fk: DdlFk {
+            deferrable: true,
+            initially_deferred: false,
+            ..fk
+        },
+        not_valid: false,
+    })
+    .ends_with("ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE"));
     assert_eq!(
         compile_ddl(&DdlStmt::AddCheck {
             schema: "dorm".into(),

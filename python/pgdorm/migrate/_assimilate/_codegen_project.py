@@ -143,6 +143,8 @@ def _project_fks(
                 ref_columns=ref_cols,
                 on_delete=fk.on_delete,
                 validated=fk.validated,
+                deferrable=fk.deferrable,
+                initially_deferred=fk.initially_deferred,
             )
         )
     return tuple(fks)
