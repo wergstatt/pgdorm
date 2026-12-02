@@ -44,15 +44,15 @@ CREATE TABLE bookings (
 <div class="dorm-audit">
 <div class="dorm-audit__head">
 <div><span class="dorm-pill dorm-pill--danger">blocked · exit 3</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--danger">2 blocker</span><span class="dorm-pill dorm-pill--primary">4 migration</span><span class="dorm-pill dorm-pill--warn">1 unmanaged</span></div>
+<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--danger">1 blocker</span><span class="dorm-pill dorm-pill--primary">4 migration</span><span class="dorm-pill dorm-pill--warn">2 unmanaged</span></div>
 </div>
 <ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--danger">BLOCKER</span><span class="dorm-audit__code">EXCLUSION_CONSTRAINT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Exclusion constraint &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27;: EXCLUDE USING gist (room_no WITH =, span WITH &amp;&amp;)</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--danger">BLOCKER</span><span class="dorm-audit__code">PG_TABLE_INHERITANCE</span></div><span class="dorm-audit__target">child_item</span></div><div class="dorm-audit__detail">Table &#x27;child_item&#x27; uses classical PostgreSQL INHERITS (&#x27;base_item&#x27;).</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">bookings</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; appears plural; assimilate to singular snake_case.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">base_item · id</span></div><div class="dorm-audit__detail">Table &#x27;base_item&#x27; PK is &#x27;id&#x27; instead of &#x27;base_item_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">bookings · id</span></div><div class="dorm-audit__detail">Table &#x27;bookings&#x27; PK is &#x27;id&#x27; instead of &#x27;bookings_id&#x27;.</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_MISSING</span></div><span class="dorm-audit__target">child_item</span></div><div class="dorm-audit__detail">Table &#x27;child_item&#x27; has no primary key.</div></li>
+<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">EXCLUSION_CONSTRAINT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Exclusion constraint &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27;: EXCLUDE USING gist (room_no WITH =, span WITH &amp;&amp;)</div></li>
 <li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">bookings · bookings_room_no_span_excl</span></div><div class="dorm-audit__detail">Index &#x27;bookings_room_no_span_excl&#x27; on &#x27;bookings&#x27; (gist, non_btree:gist) will be preserved untouched.</div></li>
 </ul>
 </div>
@@ -63,24 +63,12 @@ CREATE TABLE bookings (
 ```json
 {
   "counts": {
-    "blocker": 2,
+    "blocker": 1,
     "info": 0,
     "migration_required": 4,
-    "unmanaged": 1
+    "unmanaged": 2
   },
   "findings": [
-    {
-      "auto_fixable": false,
-      "category": "unsupported",
-      "code": "EXCLUSION_CONSTRAINT",
-      "doc_anchor": "unsupported-blockers",
-      "message": "Exclusion constraint 'bookings_room_no_span_excl' on 'bookings': EXCLUDE USING gist (room_no WITH =, span WITH &&)",
-      "object_kind": "constraint",
-      "object_name": "bookings_room_no_span_excl",
-      "severity": "blocker",
-      "suggestion": "Replace range overlaps with `WITHOUT OVERLAPS` or pass `--ignore-table`.",
-      "table": "bookings"
-    },
     {
       "auto_fixable": false,
       "category": "unsupported",
@@ -140,6 +128,18 @@ CREATE TABLE bookings (
       "severity": "migration_required",
       "suggestion": "Add `<table_name>_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY`.",
       "table": "child_item"
+    },
+    {
+      "auto_fixable": false,
+      "category": "unmanaged",
+      "code": "EXCLUSION_CONSTRAINT",
+      "doc_anchor": "unmanaged-objects",
+      "message": "Exclusion constraint 'bookings_room_no_span_excl' on 'bookings': EXCLUDE USING gist (room_no WITH =, span WITH &&)",
+      "object_kind": "constraint",
+      "object_name": "bookings_room_no_span_excl",
+      "severity": "unmanaged",
+      "suggestion": "Preserved automatically; replace overlaps with `WITHOUT OVERLAPS` if desired.",
+      "table": "bookings"
     },
     {
       "auto_fixable": false,

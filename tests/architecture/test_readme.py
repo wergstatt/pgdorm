@@ -30,17 +30,17 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
             "Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks",
         ),
         (
-            "proving",
-            "tests/proving/",
-            "docs",
-            "Proving Grounds: famous upstream exercises (pgexercises.com) vs typed `pgdorm` "
-            "solutions, pinned upstream references",
-        ),
-        (
             "compat",
             "tests/compat/",
             "unit",
             "Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/`",
+        ),
+        (
+            "cases",
+            "tests/cases/",
+            "cases",
+            "Real upstream applications: adoption ladders, migration replays and ported data "
+            "paths graded by upstream SQL",
         ),
         (
             "typing",

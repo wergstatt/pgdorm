@@ -1,0 +1,61 @@
+{
+  "1_audit": {
+    "counts": {
+      "blocker": 0,
+      "info": 1,
+      "migration_required": 2,
+      "unmanaged": 0
+    },
+    "status": "pass",
+    "tables": 2,
+    "unmanaged": {
+      "extensions": 0,
+      "indexes": 0,
+      "rls_policies": 0,
+      "routines": 0,
+      "triggers": 0,
+      "views": 0
+    }
+  },
+  "2_bind": {
+    "residual_ops": 0,
+    "status": "pass"
+  },
+  "3_fresh_build": {
+    "planned_ops": 2,
+    "status": "pass"
+  },
+  "5_assimilate": {
+    "detail": "2 tables assimilated cleanly (0 residual ops)",
+    "residual_ops": 0,
+    "status": "pass",
+    "tables": 2
+  },
+  "7_their_code": {
+    "db_methods_called": [
+      "add_oauth_account",
+      "create",
+      "get",
+      "get_by_email",
+      "get_by_oauth_account",
+      "update",
+      "update_oauth_account"
+    ],
+    "rtts": {
+      "add_oauth_account": 1,
+      "get_by_oauth_account": 1,
+      "update_oauth_account": 1
+    },
+    "status": "pass",
+    "tasks_run": [
+      "POST /auth/register",
+      "POST /auth/register (duplicate 400)",
+      "POST /auth/jwt/login",
+      "GET /users/me",
+      "PATCH /users/me",
+      "OAuth2 add_oauth_account (1 RTT)",
+      "OAuth2 get_by_oauth_account (1 RTT)",
+      "OAuth2 update_oauth_account (1 RTT)"
+    ]
+  }
+}

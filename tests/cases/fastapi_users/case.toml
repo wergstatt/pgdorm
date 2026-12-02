@@ -1,0 +1,21 @@
+# FastAPI-Users adoption ladder.
+title = "FastAPI-Users"
+upstream = "https://github.com/fastapi-users/fastapi-users"
+licence = "MIT"
+ports = "db.py"
+
+[rungs.1_audit]
+title = "Audit the live schema"
+
+[rungs.2_bind]
+title = "Bind models to the live schema, zero DDL"
+
+[rungs.3_fresh_build]
+title = "Build a fresh database from the models alone"
+
+[rungs.5_assimilate]
+title = "Assimilate onto pgdorm conventions"
+
+[rungs.7_their_code]
+title = "Run real FastAPI-Users auth, JWT & OAuth2 on pgdorm"
+summary = "All 8/8 BaseUserDatabase methods, 5 JWT endpoints & 1-RTT OAuth2 verified end-to-end"

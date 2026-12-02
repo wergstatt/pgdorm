@@ -1,0 +1,64 @@
+"""Story data types shared by `story.py` and section modules such as `proving.py`."""
+
+from dataclasses import dataclass
+from typing import Literal
+
+# `Page.label` needs the act table, which itself is built from these types.
+lazy from docsgen.story import ACTS
+
+type Kind = Literal["home", "guide", "story-map", "prologue", "act", "chapter", "epilogue", "ref"]
+type Section = Literal[
+    "Home",
+    "Get Started",
+    "The Story",
+    "Benchmarks",
+    "Proving Grounds",
+    "Assimilation",
+    "Reference",
+    "Backstage",
+]
+
+ROMAN = ("", "I", "II", "III", "IV", "V")
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Act:
+    number: int
+    title: str
+    period: str
+    tagline: str
+    scene: str
+    erd: str | None = None
+
+    @property
+    def label(self) -> str:
+        return f"Act {ROMAN[self.number]}"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Page:
+    path: str
+    title: str
+    nav: str
+    kind: Kind
+    section: Section
+    group: str | None = None
+    act: int | None = None
+    chapter: int | None = None
+    clock: str = ""
+    example: str | None = None
+    difficulty: int = 0
+    features: tuple[str, ...] = ()
+    pitch: str = ""
+    scene: str = ""
+    deep_dives: tuple[str, ...] = ()
+    wire: bool = True
+    description: str = ""
+
+    @property
+    def label(self) -> str:
+        if self.kind == "chapter":
+            return f"Chapter {self.chapter}"
+        if self.kind == "act" and self.act is not None:
+            return ACTS[self.act - 1].label
+        return self.nav
