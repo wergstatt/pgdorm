@@ -13,7 +13,7 @@ The progressive adoption of an existing database into managed domain models, sta
 _Avoid_: Legacy migration, schema takeover, onboarding
 
 **TypeTable**:
-A dedicated lookup table of enumerated integer codes and names that replaces string discriminators in a schema.
+A dedicated lookup table of enumerated integer codes and names serving as the sole managed database enum representation, replacing string discriminators and enabling transactional category additions, renames, and removals without table rewrites.
 _Avoid_: Enum table, lookup entity, code table
 
 **ShapeHash**:
@@ -31,3 +31,7 @@ _Avoid_: Third-party tests, external fixtures, vendor suite
 **Online Plan**:
 A schema-evolution plan composed exclusively of lock-safe PostgreSQL operations that preserve concurrent reads and writes without blocking production traffic.
 _Avoid_: Zero-downtime migration, safe DDL, non-blocking diff
+
+**Hero Moment**:
+A measurable simplification—such as collapsing multi-round-trip workflows into a single pipelined round trip or eliminating lock-inducing rewrites—that justifies adopting a PostgreSQL-specialized model over a general-purpose persistence layer.
+_Avoid_: Selling point, showcase, killer feature
