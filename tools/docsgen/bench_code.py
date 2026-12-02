@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from docsgen import bench
-from docsgen.paths import BENCH_DIR, DIAGRAMS_DIR, DOCS_DIR, rel_link
+from docsgen.bench_stay import DEEP_JOIN_META_KWARGS, adapter_path_for, deep_join_pills
+from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
 
 _MULT = "\u00d7"
 
@@ -36,11 +37,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         title="Multi-Statement Transaction",
         short_title="Multi-Stmt Tx",
         chart="bench-pipeline-tx.svg",
-        blurb=(
-            "Insert 1 booking + 3 charges + commit atomically. "
-            "Compares 1-RTT fused pipelining & compile-once `pg.prepare()` "
-            "against 4\u20135 RTT peers."
-        ),
+        blurb="Insert 1 booking + 3 charges + commit: 1-RTT pipeline vs 4\u20135 RTT peers.",
         methods=("tx_checkout",),
         pgdorm_extra_methods=("tx_checkout_prepared",),
         pgdorm_helpers=("_PREP_BOOKING", "_PREP_CHARGE"),
@@ -54,10 +51,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         title="Bulk Insert & Plan Hygiene",
         short_title="Bulk Insert",
         chart="bench-bulk-insert.svg",
-        blurb=(
-            "Insert 10,000 mixed-type rows and audit SQL shapes across 5 batch sizes "
-            "and 5 IN / = ANY($1) lookup lengths."
-        ),
+        blurb="Insert 10,000 rows and audit SQL shapes across 5 batch sizes and 5 IN/ANY lengths.",
         methods=("bulk_insert_events", "in_lookup_events"),
         story_path="story/03_bulk_insert_and_upsert.md",
         story_label="Chapter 3 · The 01:00 Herd",
@@ -69,10 +63,7 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         title="Bulk OLTP Read & Slotted Memory",
         short_title="OLTP Read",
         chart="bench-oltp-read.svg",
-        blurb=(
-            "Hydrate 10,000 typed ORM model instances in order — measuring binary decode CPU "
-            "and retained Python heap per model."
-        ),
+        blurb="Hydrate 10,000 typed ORM instances in order: binary decode CPU and heap/model.",
         methods=("bulk_read_events",),
         story_path="story/01_hello_dorm.md",
         story_label="Chapter 1 · First Check-In",
@@ -188,9 +179,17 @@ BENCH_SCENARIOS: tuple[BenchScenarioMeta, ...] = (
         story_path="story/17_arrow_duckdb_lakehouse.md",
         story_label="Chapter 17 · ETL, Lakehouse & Reverse ETL",
     ),
+    BenchScenarioMeta(**DEEP_JOIN_META_KWARGS),
 )
 
 SCENARIO_BY_KEY: dict[str, BenchScenarioMeta] = {s.key: s for s in BENCH_SCENARIOS}
+
+
+def _adapter_methods(tree: ast.Module) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    adapters = [c for c in classes if c.name.endswith("Adapter")]
+    nodes = [item for cls in (adapters or classes) for item in cls.body] + list(tree.body)
+    return {n.name: n for n in nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
 def _extract_adapter_snippets(
@@ -222,29 +221,18 @@ def _extract_adapter_snippets(
                 end = node.end_lineno or node.lineno
                 parts.append("\n".join(lines[node.lineno - 1 : end]))
 
-    adapter_cls: ast.ClassDef | None = None
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name.endswith("Adapter"):
-            adapter_cls = node
-            break
-    if adapter_cls is None:
-        raise ValueError(f"No *Adapter class found in {adapter_path}")
-
-    methods_by_name: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {
-        item.name: item
-        for item in adapter_cls.body
-        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    for m_name in method_names:
-        fn = methods_by_name.get(m_name)
-        if fn is None:
-            raise KeyError(f"Method {m_name!r} not found in {adapter_path.name}")
-        start = fn.lineno - 1
-        if fn.decorator_list:
-            start = min(start, *(d.lineno - 1 for d in fn.decorator_list))
-        end = fn.end_lineno or fn.lineno
-        snippet = textwrap.dedent("\n".join(lines[start:end]))
-        parts.append(snippet)
+    if method_names:
+        methods_by_name = _adapter_methods(tree)
+        for m_name in method_names:
+            fn = methods_by_name.get(m_name)
+            if fn is None:
+                raise KeyError(f"Method {m_name!r} not found in {adapter_path.name}")
+            start = fn.lineno - 1
+            if fn.decorator_list:
+                start = min(start, *(d.lineno - 1 for d in fn.decorator_list))
+            end = fn.end_lineno or fn.lineno
+            snippet = textwrap.dedent("\n".join(lines[start:end]))
+            parts.append(snippet)
 
     return "\n\n\n".join(parts)
 
@@ -339,6 +327,9 @@ def _tile_pills(key: str, loaded: dict[str, Any]) -> list[tuple[str, str]]:
             (f"{bench.ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
             (f"{int(pg_sc['wire']['rtts'])} RTT", "primary"),
         ]
+
+    if key == "deep_join_graph":
+        return deep_join_pills(pg_sc, peers)
 
     # reverse_etl_duckdb
     best_cpu = min(bench.instr_key(p) for p in peers)
@@ -444,7 +435,7 @@ def render_contender_code(
     for name, info in bench.ordered_adapters(loaded):
         if scenario_key not in info["scenarios"]:
             continue
-        adapter_path = BENCH_DIR / "adapters" / f"{name}_adapter.py"
+        adapter_path = adapter_path_for(scenario_key, name)
         adapter_href = rel_link(src, adapter_path)
         methods = (*meta.methods, *meta.pgdorm_extra_methods) if name == "pgdorm" else meta.methods
         helpers = meta.pgdorm_helpers if name == "pgdorm" else ()

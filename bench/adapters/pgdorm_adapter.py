@@ -12,6 +12,7 @@ from pydantic import TypeAdapter
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
+from bench.adapters.stay_pgdorm import STAY_TABLES, PgdormStayMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -174,7 +175,7 @@ _MERGE_FEED_STMT = (
 )
 
 
-class PgdormAdapter(OrmAdapter):
+class PgdormAdapter(PgdormStayMixin, OrmAdapter):
     name = "pgdorm"
     label = "pgdorm"
     driver = "pgdorm-wire (Rust)"
@@ -194,14 +195,8 @@ class PgdormAdapter(OrmAdapter):
         assert self._pool is not None
         await self._pool.drop_schema(self._schema, cascade=True)
         await self._pool.create_schema(self._schema)
-        await self._pool.create_all(
-            BenchEvent,
-            BenchBooking,
-            BenchCharge,
-            BenchFeedItem,
-            BenchTenantItem,
-            BenchSkuSummary,
-        )
+        await self._pool.create_all(BenchEvent, BenchBooking, BenchCharge, BenchFeedItem)
+        await self._pool.create_all(BenchTenantItem, BenchSkuSummary, *STAY_TABLES)
         await pgm.apply_ddl(
             self._pool,
             pgm.grant_schema(self._schema, role=RLS_ROLE, scope="schema_usage"),

@@ -5,6 +5,7 @@ import asyncio
 import importlib
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
@@ -31,6 +32,7 @@ from bench.dataset import (
 )
 from bench.metrics import measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
+from bench.worker_stay import run_deep_join_graph
 
 ALL_SCENARIOS: tuple[str, ...] = (
     "pipeline_tx",
@@ -43,6 +45,7 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "rls_tenant_query",
     "nested_json_api",
     "reverse_etl_duckdb",
+    "deep_join_graph",
 )
 
 
@@ -679,6 +682,7 @@ SCENARIO_RUNNERS = {
     "rls_tenant_query": _run_rls_tenant_query,
     "nested_json_api": _run_nested_json_api,
     "reverse_etl_duckdb": _run_reverse_etl_duckdb,
+    "deep_join_graph": run_deep_join_graph,
 }
 
 
@@ -691,22 +695,8 @@ async def run_worker(
     warmup_override: int | None,
 ) -> dict[str, Any]:
     base_cfg = SCALES[scale_name]
-    cfg = ScaleConfig(
-        name=base_cfg.name,
-        oltp_rows=base_cfg.oltp_rows,
-        json_rows=base_cfg.json_rows,
-        split_parents=base_cfg.split_parents,
-        split_children_per_parent=base_cfg.split_children_per_parent,
-        arrow_rows=base_cfg.arrow_rows,
-        merge_initial=base_cfg.merge_initial,
-        merge_updates=base_cfg.merge_updates,
-        merge_inserts=base_cfg.merge_inserts,
-        rls_tenants=base_cfg.rls_tenants,
-        rls_rows_per_tenant=base_cfg.rls_rows_per_tenant,
-        reverse_etl_events=base_cfg.reverse_etl_events,
-        reverse_etl_buckets_per_cat=base_cfg.reverse_etl_buckets_per_cat,
-        batch_sizes=base_cfg.batch_sizes,
-        in_list_sizes=base_cfg.in_list_sizes,
+    cfg = replace(
+        base_cfg,
         warmup=warmup_override if warmup_override is not None else base_cfg.warmup,
         repeats=repeats_override if repeats_override is not None else base_cfg.repeats,
     )

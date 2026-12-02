@@ -16,6 +16,7 @@ from django.db import connection, models, transaction
 from django.db.models import F
 
 from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
+from bench.adapters.stay_django import DjangoStayMixin, build_django_stay_models
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -27,7 +28,7 @@ from bench.dataset import (
 )
 
 
-class DjangoAdapter(OrmAdapter):
+class DjangoAdapter(DjangoStayMixin, OrmAdapter):
     name = "django"
     label = "Django ORM"
     driver = "psycopg3"
@@ -189,23 +190,22 @@ class DjangoAdapter(OrmAdapter):
         )
 
     async def setup_schema(self) -> None:
-        assert self._Event is not None
-        assert self._Booking is not None
-        assert self._Charge is not None
-        assert self._FeedItem is not None
-        assert self._TenantItem is not None
-        assert self._SkuSummary is not None
+        models_to_create = (
+            self._Event,
+            self._Booking,
+            self._Charge,
+            self._FeedItem,
+            self._TenantItem,
+            self._SkuSummary,
+            *build_django_stay_models(),
+        )
         with connection.cursor() as cur:
             cur.execute(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
             cur.execute(f'CREATE SCHEMA "{self._schema}"')
             cur.execute(f'SET search_path TO "{self._schema}"')
         with connection.schema_editor() as editor:
-            editor.create_model(self._Event)
-            editor.create_model(self._Booking)
-            editor.create_model(self._Charge)
-            editor.create_model(self._FeedItem)
-            editor.create_model(self._TenantItem)
-            editor.create_model(self._SkuSummary)
+            for model in models_to_create:
+                editor.create_model(model)
         with connection.cursor() as cur:
             for stmt in rls_setup_ddl(self._schema):
                 cur.execute(stmt)

@@ -20,6 +20,7 @@ from bench.adapters._common import (
     summary_dicts,
     tenant_item_dicts,
 )
+from bench.adapters.stay_peewee import PeeweeStayMixin, build_peewee_stay_models
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -111,11 +112,12 @@ class _PWSkuSummary(_PWBase):
         table_name = "bench_sku_summary"
 
 
-class PeeweeAdapter(OrmAdapter):
+class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
     name = "peewee"
     label = "Peewee"
     driver = "psycopg3"
     sync_orm = True
+    _stay_models = build_peewee_stay_models(_DB_PROXY)
 
     def __init__(self) -> None:
         self._db: pw.PostgresqlDatabase | None = None
@@ -141,20 +143,18 @@ class PeeweeAdapter(OrmAdapter):
 
     async def setup_schema(self) -> None:
         assert self._db is not None
-        self._db.execute_sql(f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE')
-        self._db.execute_sql(f'CREATE SCHEMA "{self._schema}"')
-        self._db.execute_sql(f'SET search_path TO "{self._schema}"')
-        self._db.create_tables(
-            [_PWEvent, _PWBooking, _PWCharge, _PWFeedItem, _PWTenantItem, _PWSkuSummary]
+        self._db.execute_sql(
+            f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE; CREATE SCHEMA "{self._schema}"; '
+            f'SET search_path TO "{self._schema}"'
         )
-        for stmt in rls_setup_ddl(self._schema):
-            self._db.execute_sql(stmt)
+        self._db.create_tables([_PWEvent, _PWBooking, _PWCharge, _PWFeedItem, _PWTenantItem])
+        self._db.create_tables([_PWSkuSummary, *self._stay_models])
+        self._db.execute_sql("; ".join(rls_setup_ddl(self._schema)))
 
     async def close(self) -> None:
-        if self._db is not None:
-            if not self._db.is_closed():
-                self._db.close()
-            self._db = None
+        if self._db is not None and not self._db.is_closed():
+            self._db.close()
+        self._db = None
 
     async def clear_events(self) -> None:
         _PWEvent.delete().execute()

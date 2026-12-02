@@ -31,6 +31,7 @@ EXPECTED_RTTS: dict[str, int] = {
     "staging_merge": 1,
     "rls_tenant_query": 1,
     "nested_json_api": 1,
+    "deep_join_graph": 2,
 }
 MAX_RETAINED_BYTES_PER_ROW = 450.0
 MAX_ARROW_PEAK_PY_BYTES = 65_536
@@ -90,6 +91,16 @@ def check_invariants(
                 f"budget ({MAX_ARROW_PEAK_PY_BYTES:,} B)"
             )
 
+    errors.extend(_check_optional_scenarios(scenarios))
+
+    if check_cpu and baseline is not None:
+        errors.extend(_check_cpu_against_baseline(scenarios, baseline))
+
+    return errors
+
+
+def _check_optional_scenarios(scenarios: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
     if "prepared_variant" in scenarios["pipeline_tx"]:
         prep_rtts = int(scenarios["pipeline_tx"]["prepared_variant"]["wire"]["rtts"])
         if prep_rtts != 1:
@@ -100,9 +111,12 @@ def check_invariants(
         if retl_rtts > 5:
             errors.append(f"reverse_etl_duckdb: expected <=5 wire RTTs, got {retl_rtts}")
 
-    if check_cpu and baseline is not None:
-        errors.extend(_check_cpu_against_baseline(scenarios, baseline))
-
+    if "deep_join_graph" in scenarios:
+        stay_shapes = int(scenarios["deep_join_graph"]["plan_hygiene"]["select_sql_shapes"])
+        if stay_shapes > 3:
+            errors.append(
+                f"deep_join_graph: expected <=3 constant SQL shapes (= ANY($1)), got {stay_shapes}"
+            )
     return errors
 
 

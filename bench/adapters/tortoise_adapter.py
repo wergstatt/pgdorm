@@ -14,6 +14,7 @@ from tortoise.models import Model
 from tortoise.transactions import in_transaction
 
 from bench.adapters._common import duckdb_aggregate_dicts, json_default, rls_setup_ddl
+from bench.adapters.stay_tortoise import TortoiseStayMixin
 from bench.base import RLS_ROLE, MergeDelta, OrmAdapter, SummaryRow
 from bench.dataset import (
     BookingInput,
@@ -100,7 +101,7 @@ class _TSkuSummary(Model):
         table = "bench_sku_summary"
 
 
-class TortoiseAdapter(OrmAdapter):
+class TortoiseAdapter(TortoiseStayMixin, OrmAdapter):
     name = "tortoise"
     label = "Tortoise ORM"
     driver = "asyncpg"
@@ -131,7 +132,7 @@ class TortoiseAdapter(OrmAdapter):
             },
             "apps": {
                 "bench": {
-                    "models": ["bench.adapters.tortoise_adapter"],
+                    "models": ["bench.adapters.tortoise_adapter", "bench.adapters.stay_tortoise"],
                     "default_connection": "default",
                 }
             },
@@ -143,8 +144,7 @@ class TortoiseAdapter(OrmAdapter):
     async def setup_schema(self) -> None:
         conn = Tortoise.get_connection("default")
         await conn.execute_script(
-            f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE; '
-            f'CREATE SCHEMA "{self._schema}"; '
+            f'DROP SCHEMA IF EXISTS "{self._schema}" CASCADE; CREATE SCHEMA "{self._schema}"; '
             f'SET search_path TO "{self._schema}";'
         )
         await Tortoise.generate_schemas()

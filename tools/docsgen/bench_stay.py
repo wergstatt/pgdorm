@@ -1,0 +1,125 @@
+"""Workload 11 (deep_join_graph) chart, table, and code-tab helpers for docsgen."""
+
+from pathlib import Path
+from typing import Any
+
+from docsgen.bench import (
+    BarRow,
+    _fmt_server_ms,
+    _metric_value,
+    fmt_bytes,
+    fmt_instr,
+    fmt_ms,
+    instr_key,
+    ratio,
+    render_single_chart,
+)
+from docsgen.paths import BENCH_DIR, DIAGRAMS_DIR
+
+DEEP_JOIN_META_KWARGS: dict[str, Any] = {
+    "key": "deep_join_graph",
+    "slug": "deep-join-graph",
+    "number": 11,
+    "title": "Deep Multi-Join Stay Graph",
+    "short_title": "Deep Stay Graph",
+    "chart": "bench-deep-join-graph.svg",
+    "blurb": (
+        "Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): "
+        "nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders."
+    ),
+    "methods": ("load_deep_stay_graph",),
+    "story_path": "story/field_notes_nested_hydration.md",
+    "story_label": "Field Note 3 · Nested Hydration & Graphs",
+}
+
+
+def maybe_add_deep_join_chart(
+    out: dict[Path, str],
+    adapters: list[tuple[str, dict[str, Any]]],
+    scale: dict[str, Any],
+) -> None:
+    if any("deep_join_graph" in info["scenarios"] for _, info in adapters):
+        out[DIAGRAMS_DIR / "bench-deep-join-graph.svg"] = render_deep_join_chart(adapters, scale)
+
+
+def adapter_path_for(scenario_key: str, name: str) -> Path:
+    if scenario_key == "deep_join_graph":
+        mod = "stay_sa" if name == "sqlalchemy" else f"stay_{name}"
+        return BENCH_DIR / "adapters" / f"{mod}.py"
+    return BENCH_DIR / "adapters" / f"{name}_adapter.py"
+
+
+def deep_join_pills(pg_sc: dict[str, Any], peers: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    best_cpu = min(instr_key(p) for p in peers)
+    pg_cpu = instr_key(pg_sc)
+    return [
+        (f"{ratio(best_cpu, pg_cpu)} fewer CPU instr", "ok"),
+        (f"{int(pg_sc['wire']['rtts'])} RTTs", "primary"),
+    ]
+
+
+def render_deep_join_chart(
+    adapters: list[tuple[str, dict[str, Any]]],
+    scale: dict[str, Any],
+) -> str:
+    rows: list[BarRow] = []
+    for name, info in adapters:
+        sc = info["scenarios"].get("deep_join_graph")
+        if sc is None:
+            continue
+        val, val_txt = _metric_value(sc["work"])
+        rtts = int(sc["wire"]["rtts"])
+        ms_s = fmt_ms(float(sc["work"]["wall_ms_median"]))
+        rows.append(
+            BarRow(
+                label=info["label"],
+                value=val,
+                value_text=val_txt,
+                note=f"{rtts} RTT, {ms_s}",
+                tone="fast" if name == "pgdorm" else "peer",
+            )
+        )
+    rows.sort(key=lambda r: r.value)
+    n_bk = scale.get("stay_bookings", 400) // 2
+    pg_row = next((r for r in rows if r.tone == "fast"), None)
+    best_peer = next((r for r in rows if r.tone != "fast"), None)
+    aria = (
+        f"Deep 7-table stay graph CPU instructions: pgdorm {pg_row.value_text}; "
+        f"closest peer {best_peer.label} {best_peer.value_text}."
+        if pg_row and best_peer
+        else "Deep 7-table stay graph CPU instructions across ORMs."
+    )
+    return render_single_chart(
+        aria_label=aria,
+        title=f"11. Deep 7-Table Stay Graph ({n_bk:,} stays: 4-hop N:1 + 2\u00d7 1:N)",
+        subtitle="pgdorm nested .into() + = ANY($1) pipeline (2 RTT) vs ORM eager-load graphs",
+        rows=rows,
+        footer="Zero Cartesian blowup; constant = ANY($1) shapes vs variable-length IN (...).",
+    )
+
+
+def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
+    if section == "deep_join_graph":
+        return render_deep_join_table(adapters)
+    raise KeyError(f"Unknown bench region section: {section!r}")
+
+
+def render_deep_join_table(adapters: list[tuple[str, dict[str, Any]]]) -> str:
+    lines = [
+        "| ORM | Instr | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    ordered = sorted(adapters, key=lambda kv: instr_key(kv[1]["scenarios"]["deep_join_graph"]))
+    for name, info in ordered:
+        sc = info["scenarios"]["deep_join_graph"]
+        w, mem, wire = sc["work"], sc["memory"], sc["wire"]
+        shapes = int(sc.get("plan_hygiene", {}).get("select_sql_shapes", 0))
+        bpr = mem.get("retained_bytes_per_row")
+        bpr_s = fmt_bytes(bpr) if bpr is not None else "n/a"
+        lbl = f"**{info['label']}**" if name == "pgdorm" else info["label"]
+        lines.append(
+            f"| {lbl} | {fmt_instr(w['instructions_median'])} | "
+            f"{bpr_s} | {wire['rtts']} | {shapes} | "
+            f"{_fmt_server_ms(w)} | {fmt_ms(w['wall_ms_median'])} |"
+        )
+    return "\n".join(lines)

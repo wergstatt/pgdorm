@@ -41,6 +41,7 @@ class SqlAlchemyFamilyBase(OrmAdapter):
 
     driver = "asyncpg"
     _metadata: Any
+    _stay_metadata: Any = None
     _session_cls: type[AsyncSession] = AsyncSession
     _event_cls: Any
     _booking_cls: Any
@@ -73,6 +74,8 @@ class SqlAlchemyFamilyBase(OrmAdapter):
             await conn.exec_driver_sql(f'CREATE SCHEMA "{self._schema}"')
             await conn.exec_driver_sql(f'SET search_path TO "{self._schema}"')
             await conn.run_sync(self._metadata.create_all)
+            if self._stay_metadata is not None:
+                await conn.run_sync(self._stay_metadata.create_all)
             for stmt in rls_setup_ddl(self._schema):
                 await conn.exec_driver_sql(stmt)
 
