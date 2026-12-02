@@ -252,6 +252,7 @@ Never altered, dropped, or versioned in `_pgdorm`; live SQL definitions are expo
 | `RLS_POLICY_PRESENT` | `unmanaged` | **Existing Row-Level Security policies** — Existing RLS policies are preserved untouched during schema diffing. | Review policy expressions if referenced columns are renamed. |
 | `EXTENSION_PRESENT` | `unmanaged` | **Installed PostgreSQL extension** — Extensions are cluster/database-level objects outside table migrations. | Ensure the extension stays installed in every target environment. |
 | `LEGACY_MIGRATION_TABLE` | `unmanaged` | **Third-party migration ledger table** — Detected legacy tool ledger (`alembic_version`, `django_migrations`, etc.). | Auto-added to `ignore_tables` so `pgdorm.migrate` leaves it untouched. |
+| `EXCLUSION_CONSTRAINT` | `unmanaged` | **Exclusion constraint (`EXCLUDE USING ...`)** — Arbitrary `EXCLUDE USING` constraints are preserved untouched during diffing. | Preserved automatically; replace overlaps with `WITHOUT OVERLAPS` if desired. |
 
 ### Unsupported blockers
 
@@ -261,7 +262,6 @@ Detected as `BLOCKER` findings (`migratable=false`, CLI exit code `3`). Resolve 
 | :--- | :---: | :--- | :--- |
 | `PG_TABLE_INHERITANCE` | `blocker` | **PostgreSQL classical `INHERITS` table inheritance** — Classical `INHERITS` is unsupported; pgdorm uses STI/CTI or partitioning. | Flatten or convert to declarative partitioning / CTI before assimilating. |
 | `FOREIGN_TABLE_PRESENT` | `blocker` | **Foreign table (`FDW` / `relkind = 'f'`)** — Foreign Data Wrapper tables cannot be migrated by `pgdorm.migrate`. | Exclude via `--ignore-table` or access via a separate `read_only=True` model. |
-| `EXCLUSION_CONSTRAINT` | `blocker` | **Exclusion constraint (`EXCLUDE USING ...`)** — Arbitrary `EXCLUDE USING` constraints are not modeled (use `WITHOUT OVERLAPS`). | Replace range overlaps with `WITHOUT OVERLAPS` or pass `--ignore-table`. |
 | `COMPOSITE_COLUMN_TYPE` | `blocker` | **User-defined composite column type** — Columns using custom `CREATE TYPE ... AS (...)` row types are not supported. | Normalize into columns or `JSONB` before assimilating. |
 | `MULTIDIM_ARRAY_TYPE` | `blocker` | **Multi-dimensional PostgreSQL array column** — pgdorm binary array codecs support 1-D arrays (`T[]`), not `T[][]`. | Store nested arrays as `JSONB` or normalize into a child table. |
 | `RESERVED_SCHEMA_PGDORM` | `blocker` | **Reserved `_pgdorm` schema** — The `_pgdorm` schema is reserved exclusively for pgdorm's internal ledger. | Move user tables into another schema (e.g. `public` or `app`). |

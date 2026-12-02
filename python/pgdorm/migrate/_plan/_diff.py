@@ -308,9 +308,7 @@ def _diff_table_constraints(
     # auto-generated `chk_<table>_<disc>_variants`) always emit DropConstraint + AddCheck (F5).
     cur_chk_by_name = {c.name: c for c in cur.checks}
     des_chk_by_name = {c.name: c for c in des.checks}
-    canon_chk_by_name = {
-        c.name: c for c in (canon_des.checks if canon_des is not None else des.checks)
-    }
+    canon_chk_by_name = {c.name: c for c in (canon_des or des).checks}
     matched_cur: set[str] = set()
     matched_des: set[str] = set()
     for name, cur_chk in cur_chk_by_name.items():
@@ -319,14 +317,16 @@ def _diff_table_constraints(
             cmp_chk = canon_chk_by_name[name]
             matched_cur.add(name)
             matched_des.add(name)
-            if _check_sig(cur_chk) != _check_sig(cmp_chk):
+            if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(cmp_chk)):
                 ops.append(DropConstraint(table=tname, name=name, constraint_kind="check"))
                 ops.append(AddCheck(table=tname, check=des_chk))
             elif not cur_chk.validated:
                 ops.append(ValidateConstraint(table=tname, name=name))
     rem_cur = [c for c in cur.checks if c.name not in matched_cur]
     rem_des = [c for c in des.checks if c.name not in matched_des]
-    rem_des_sigs = {_check_sig(canon_chk_by_name[c.name]) for c in rem_des}
+    rem_des_sigs = {_check_sig(c) for c in rem_des} | {
+        _check_sig(canon_chk_by_name[c.name]) for c in rem_des
+    }
     rem_cur_sigs = {_check_sig(c) for c in rem_cur}
     for chk in rem_cur:
         if _check_sig(chk) not in rem_des_sigs:
@@ -335,7 +335,7 @@ def _diff_table_constraints(
         elif not chk.validated:
             ops.append(ValidateConstraint(table=tname, name=chk.name))
     for chk in rem_des:
-        if _check_sig(canon_chk_by_name[chk.name]) not in rem_cur_sigs:
+        if not ({_check_sig(chk), _check_sig(canon_chk_by_name[chk.name])} & rem_cur_sigs):
             ops.append(AddCheck(table=tname, check=chk))
 
     # Temporal constraints diff (E11)

@@ -18,8 +18,7 @@ from pgdorm.migrate._assimilate._adoption_models import (
     singularize_ident,
 )
 from pgdorm.migrate._assimilate._adoption_ops import build_adoption_ops, validate_adoption_map
-from pgdorm.migrate._assimilate._audit import TypeTableCandidate
-from pgdorm.migrate._assimilate._rules import LEGACY_MIGRATION_TABLES
+from pgdorm.migrate._assimilate._audit import TypeTableCandidate, is_legacy_migration_table
 from pgdorm.migrate._catalog import SchemaSnapshot, TableSnapshot
 
 __all__ = [
@@ -136,7 +135,7 @@ def suggest_adoption_map(
     mode: ScaffoldMode = "assimilate",
 ) -> AdoptionMap:
     """Propose an `AdoptionMap` (`assimilate` normalizes names/PKs; `bind` keeps live schema)."""
-    auto_ignore = set(ignore_tables) | (set(snapshot.tables) & LEGACY_MIGRATION_TABLES)
+    auto_ignore = set(ignore_tables) | {t for t in snapshot.tables if is_legacy_migration_table(t)}
 
     if mode == "bind":
         bind_mappings = {

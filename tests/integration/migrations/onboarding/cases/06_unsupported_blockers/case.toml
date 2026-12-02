@@ -1,2 +1,2 @@
 expect_migratable = false
-expect_blockers = ["PG_TABLE_INHERITANCE", "EXCLUSION_CONSTRAINT"]
+expect_blockers = ["PG_TABLE_INHERITANCE"]
