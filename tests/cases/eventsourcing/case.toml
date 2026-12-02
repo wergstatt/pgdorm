@@ -1,0 +1,24 @@
+# Python eventsourcing ApplicationRecorder adoption ladder.
+title = "Python eventsourcing"
+upstream = "https://github.com/pyeventsourcing/eventsourcing"
+licence = "BSD-3-Clause"
+ports = "recorder.py"
+
+[rungs.1_audit]
+title = "Audit the live schema"
+
+[rungs.2_bind]
+title = "Bind models to the live schema, zero DDL"
+
+[rungs.3_fresh_build]
+title = "Build a fresh database from the models alone"
+
+[rungs.5_assimilate]
+title = "Assimilate the upstream schema into idiomatic pgdorm"
+
+[rungs.6_ports]
+title = "Run core ApplicationRecorder operations (UNNEST insert_events, select_events, notifications)"
+
+[rungs.7_their_code]
+title = "Run real eventsourcing Application aggregate lifecycle on pgdorm"
+summary = "Live eventsourcing Application + 1-RTT UNNEST multi-event append + 1-RTT keyset notification log"

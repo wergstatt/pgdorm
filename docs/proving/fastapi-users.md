@@ -140,5 +140,5 @@ No `AsyncSession`, no `greenlet`, no `.unique()`, and no `MissingGreenlet` — j
 
 | Previous | Next |
 | :--- | ---: |
-| [← LangGraph Checkpointer](langgraph.md) | [Assimilation →](../assimilation/index.md) |
+| [← LangGraph Store](langgraph-store.md) | [APScheduler 4 →](apscheduler.md) |
 <!-- /dorm:nav -->

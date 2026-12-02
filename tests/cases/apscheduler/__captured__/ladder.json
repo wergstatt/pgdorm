@@ -1,0 +1,59 @@
+{
+  "1_audit": {
+    "counts": {
+      "blocker": 0,
+      "info": 8,
+      "migration_required": 9,
+      "unmanaged": 0
+    },
+    "status": "pass",
+    "tables": 5,
+    "unmanaged": {
+      "extensions": 0,
+      "indexes": 0,
+      "rls_policies": 0,
+      "routines": 0,
+      "triggers": 0,
+      "views": 0
+    }
+  },
+  "2_bind": {
+    "detail": "6 residual ops after bind",
+    "status": "fail"
+  },
+  "3_fresh_build": {
+    "detail": "PostgresError: PostgreSQL error [42704]: type \"coalescepolicy\" does not exist (pipeline step 1)",
+    "status": "fail"
+  },
+  "5_assimilate": {
+    "detail": "22 assimilation ops applied cleanly, 0 blockers, 0 residual ops",
+    "impact_warnings": 0,
+    "planned_ops": 22,
+    "residual_ops": 0,
+    "status": "pass"
+  },
+  "6_ports": {
+    "not_ported": {},
+    "ported": [
+      "add_task",
+      "add_job",
+      "acquire_jobs",
+      "release_job",
+      "get_job_result"
+    ],
+    "status": "pass"
+  },
+  "7_their_code": {
+    "datastore_methods_called": [
+      "acquire_jobs",
+      "add_job",
+      "add_task",
+      "release_job"
+    ],
+    "release_job_rtts": 1,
+    "status": "pass",
+    "tasks_run": [
+      "AsyncScheduler.run_job(_double_value, [21]) -> 42"
+    ]
+  }
+}

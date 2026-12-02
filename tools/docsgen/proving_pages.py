@@ -10,8 +10,9 @@ PROVING_PAGES: tuple[Page, ...] = (
         kind="ref",
         section="Proving Grounds",
         description=(
-            "Real open-source Python backends running end-to-end on pgdorm against live "
-            "PostgreSQL 18+: LangGraph Checkpointer and FastAPI-Users."
+            "Five real open-source Python backends running end-to-end on pgdorm against live "
+            "PostgreSQL 18+: LangGraph Checkpointer, LangGraph Store, FastAPI-Users, "
+            "APScheduler 4, and Python eventsourcing."
         ),
     ),
     Page(
@@ -23,7 +24,19 @@ PROVING_PAGES: tuple[Page, ...] = (
         group="Case Studies",
         description=(
             "Real LangGraph StateGraph workflows running end-to-end on pgdorm via "
-            "PgdormCheckpointSaver: 5 of 5 rungs green on PostgreSQL 18+."
+            "PgdormCheckpointSaver: 1-RTT aput and zero-N+1 history on PostgreSQL 18+."
+        ),
+    ),
+    Page(
+        path="proving/langgraph-store.md",
+        title="LangGraph Store on pgdorm — 1-RTT Fused abatch Long-Term Memory",
+        nav="LangGraph Store",
+        kind="ref",
+        section="Proving Grounds",
+        group="Case Studies",
+        description=(
+            "Real LangGraph StateGraph long-term memory on pgdorm via PgdormStore(BaseStore): "
+            "fusing UNNEST PutOp + GetOp + SearchOp + ListNamespacesOp into 1 wire RTT."
         ),
     ),
     Page(
@@ -35,7 +48,31 @@ PROVING_PAGES: tuple[Page, ...] = (
         group="Case Studies",
         description=(
             "FastAPI-Users running real registration, JWT login, and /users/me endpoints "
-            "directly on pgdorm via PgdormUserDatabase (4 of 4 rungs green)."
+            "directly on pgdorm via PgdormUserDatabase."
+        ),
+    ),
+    Page(
+        path="proving/apscheduler.md",
+        title="APScheduler 4 on pgdorm — 1-RTT release_job, SKIP LOCKED & LISTEN/NOTIFY",
+        nav="APScheduler 4",
+        kind="ref",
+        section="Proving Grounds",
+        group="Case Studies",
+        description=(
+            "Real APScheduler 4 AsyncScheduler running on pgdorm via PgdormDataStore + "
+            "PgdormEventBroker: 1-RTT release_job pipeline, SKIP LOCKED leases, and TypeTables."
+        ),
+    ),
+    Page(
+        path="proving/eventsourcing.md",
+        title="Python eventsourcing on pgdorm — 1-RTT UNNEST Event Store & Keyset Log",
+        nav="Python eventsourcing",
+        kind="ref",
+        section="Proving Grounds",
+        group="Case Studies",
+        description=(
+            "Real eventsourcing.application.Application aggregate lifecycle on pgdorm via "
+            "PgdormApplicationRecorder: 1-RTT UNNEST append and 1-RTT keyset notification log."
         ),
     ),
 )

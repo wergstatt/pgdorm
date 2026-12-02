@@ -1,0 +1,61 @@
+{
+  "1_audit": {
+    "counts": {
+      "blocker": 0,
+      "info": 1,
+      "migration_required": 2,
+      "unmanaged": 0
+    },
+    "status": "pass",
+    "tables": 1,
+    "unmanaged": {
+      "extensions": 0,
+      "indexes": 0,
+      "rls_policies": 0,
+      "routines": 0,
+      "triggers": 0,
+      "views": 0
+    }
+  },
+  "2_bind": {
+    "residual_ops": 0,
+    "status": "pass"
+  },
+  "3_fresh_build": {
+    "planned_ops": 1,
+    "status": "pass"
+  },
+  "5_assimilate": {
+    "detail": "2 assimilation ops applied cleanly, 0 blockers, 0 residual ops",
+    "impact_warnings": 0,
+    "planned_ops": 2,
+    "residual_ops": 0,
+    "status": "pass"
+  },
+  "6_ports": {
+    "not_ported": {},
+    "ported": [
+      "insert_events",
+      "select_events",
+      "select_notifications",
+      "max_notification_id",
+      "optimistic_concurrency"
+    ],
+    "status": "pass"
+  },
+  "7_their_code": {
+    "insert_rtts": 1,
+    "recorder_methods_called": [
+      "insert_events",
+      "select_events",
+      "select_notifications"
+    ],
+    "scan_rtts": 1,
+    "status": "pass",
+    "tasks_run": [
+      "BankApp.open_account('Alice')",
+      "BankApp.deposit(50) + deposit(75) -> balance=125",
+      "1-RTT UNNEST 3-event append + 1-RTT keyset notification scan"
+    ]
+  }
+}
