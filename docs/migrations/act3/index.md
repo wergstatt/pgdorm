@@ -15,6 +15,7 @@
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
 | 6 | [Wings, Policies & Living Lookups](../06_advanced_pg_evolution.md) | Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, and introspect partitioned tables. | `SyncTypeTable` `DEFERRABLE FKs` `enable_rls() / create_policy()` |
+| 7 | [The Foreman's Toolkit](../07_cli_and_ci_gates.md) | Drive migrations from the pgdorm CLI in CI/CD with --json plans, exit-code-2 drift alarms, and static ReadPool checks. | `pgdorm doctor` `plan / render / sync` `pgdorm drift (exit 2)` |
 <!-- /dorm:chapters -->
 
 <!-- dorm:nav -->

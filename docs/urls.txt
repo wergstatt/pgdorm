@@ -351,6 +351,13 @@
 /migrations/06_advanced_pg_evolution/#2-evolving-typetable-lookups-at-lockmodenone
 /migrations/06_advanced_pg_evolution/#3-deferrable-foreign-keys-rls-policies-and-partitioned-catalog-parity
 /migrations/06_advanced_pg_evolution/#what-postgresql-actually-received
+/migrations/07_cli_and_ci_gates/
+/migrations/07_cli_and_ci_gates/#chapter-7-the-foremans-toolkit-cli-ci
+/migrations/07_cli_and_ci_gates/#the-mission
+/migrations/07_cli_and_ci_gates/#1-zero-boilerplate-configuration-pyprojecttoml-migrationapp
+/migrations/07_cli_and_ci_gates/#2-live-cli-lifecycle-doctor-plan-render-sync-status-drift
+/migrations/07_cli_and_ci_gates/#3-static-safety-in-ci-readpool-rejected-before-tests-even-run
+/migrations/07_cli_and_ci_gates/#what-postgresql-actually-received
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases
 /assimilation/#pathway-a-start-from-your-framework
