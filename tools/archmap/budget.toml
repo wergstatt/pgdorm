@@ -57,7 +57,7 @@ function_cognitive = 15  # SonarSource default threshold
 "tools/docsgen/bench_code.py" = 465
 "tools/docsgen/bench_orm.py" = 379
 "tools/docsgen/render.py" = 370
-"tools/docsgen/story.py" = 646
+"tools/docsgen/story.py" = 626
 "tools/release.py" = 606
 
 # Grandfathered functions over `function_cognitive`: path::function = cap.
@@ -78,7 +78,6 @@ function_cognitive = 15  # SonarSource default threshold
 "python/pgdorm/query/_cti.py::compile_insert_subtype" = 21
 "python/pgdorm/query/_joins.py::resolve_join" = 32
 "tools/archmap/dot.py::modules_dot" = 20
-"tools/docs_a11y_check.py::_audit_site" = 38
 "tools/docsgen/art.py::_eyes" = 17
 "tools/docsgen/assimilation.py::render_case_part" = 24
 "tools/docsgen/assimilation_compare.py::_class_tablename" = 50

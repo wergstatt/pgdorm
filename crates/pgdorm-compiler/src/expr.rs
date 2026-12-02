@@ -324,24 +324,22 @@ impl SqlWriter {
             FrameBound::UnboundedPreceding => self.sql.push_str("UNBOUNDED PRECEDING"),
             FrameBound::CurrentRow => self.sql.push_str("CURRENT ROW"),
             FrameBound::UnboundedFollowing => self.sql.push_str("UNBOUNDED FOLLOWING"),
-            FrameBound::Preceding(n) | FrameBound::Following(n) => {
+            FrameBound::Preceding(n) => {
                 self.sql.push_str(self.itoa_buf.format(n));
-                let suf = if matches!(bound, FrameBound::Preceding(_)) {
-                    " PRECEDING"
-                } else {
-                    " FOLLOWING"
-                };
-                self.sql.push_str(suf);
+                self.sql.push_str(" PRECEDING");
+            }
+            FrameBound::Following(n) => {
+                self.sql.push_str(self.itoa_buf.format(n));
+                self.sql.push_str(" FOLLOWING");
             }
         }
     }
 
     fn write_window_frame(&mut self, frame: &WindowFrame) {
         self.sql.push_str(frame.units.as_sql());
-        self.sql.push_str(if frame.end.is_some() {
-            " BETWEEN "
-        } else {
-            " "
+        self.sql.push_str(match frame.end {
+            Some(_) => " BETWEEN ",
+            None => " ",
         });
         self.write_frame_bound(frame.start);
         if let Some(end) = frame.end {

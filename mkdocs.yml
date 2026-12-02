@@ -107,7 +107,10 @@ nav:
   - "Home": index.md
   - "Get Started":
       - "Before Your First Shift": guide/first-shift.md
+      - "House Rules & Error Fixes": guide/house-rules-and-errors.md
       - "Coming From Another ORM?": guide/coming-from-other-orms.md
+      - "Zero-SQL Hall of Shame": guide/hall-of-shame.md
+      - "Building Libraries on pgdorm": guide/library-authors.md
       - "Cloud & Managed Postgres": guide/cloud-postgres.md
   - "The Story":
       - story/index.md
@@ -150,6 +153,7 @@ nav:
           - "3 · Nested Hydration & Graphs": story/field_notes_nested_hydration.md
           - "4 · Legacy Assimilation": story/field_notes_legacy_assimilation.md
           - "5 · Wire Hydration & JSON Modes": story/field_notes_wire_and_json.md
+          - "6 · Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
       - "Dormitory Schema": story/schema_reference.md
   - "Benchmarks":
       - benchmarks/index.md
@@ -196,6 +200,15 @@ nav:
           - "Pagila (DVD Rental)": assimilation/corpora/pagila.md
           - "Chinook (Media Store)": assimilation/corpora/chinook.md
   - "Reference":
+      - reference/index.md
+      - "Models, Columns & Types": reference/models-and-types.md
+      - "Queries, Joins & DML": reference/queries-and-dml.md
+      - "Expressions & Functions": reference/expressions-and-functions.md
+      - "Runtime, Pool & Wire": reference/runtime-and-pool.md
+      - "Errors & Linters": reference/errors-and-linters.md
+      - "Migrations & Assimilation": reference/migrations-and-assimilation.md
+      - "CLI Reference": reference/cli.md
+      - "Typing & Testing": reference/typing-and-testing.md
       - "Glossary": guide/glossary.md
   - "Backstage":
       - backstage/index.md

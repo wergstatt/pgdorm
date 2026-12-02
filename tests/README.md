@@ -12,9 +12,9 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 
 | Tier | Marker | Scopes | Modules | Purpose |
 | :--- | :--- | :---: | :---: | :--- |
-| [`tests/unit/`](./unit/) | `unit` | 6 | 33 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
-| [`tests/integration/`](./integration/) | `integration` | 28 | 94 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
-| [`tests/docs/`](./docs/) | `docs` | 1 | 2 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
+| [`tests/unit/`](./unit/) | `unit` | 6 | 34 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
+| [`tests/integration/`](./integration/) | `integration` | 28 | 95 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
+| [`tests/docs/`](./docs/) | `docs` | 1 | 3 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
 | [`tests/compat/`](./compat/) | `unit` | 1 | 1 | Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/` |
 | [`tests/cases/`](./cases/) | `cases` | 6 | 21 | Real upstream applications: adoption ladders, migration replays and ported data paths graded by upstream SQL |
 | [`tests/typing/`](./typing/) | `typing` | 1 | 2 | Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`) |
@@ -37,7 +37,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 ## Test Suite Inventory
 
 <details>
-<summary><strong><code>tests/unit/</code></strong> — 6 scopes · 33 modules</summary>
+<summary><strong><code>tests/unit/</code></strong> — 6 scopes · 34 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -45,13 +45,13 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | [`migrate/`](./unit/migrate/) | `test_adoption_and_external`, `test_audit_pure`, `test_brownfield_bind_and_adoption`, `test_codegen_pure`, `test_ident_and_type_canonicalization`, `test_migrate_pure`, `test_migrate_surface`, `test_onboarding_assimilate_rules`, `test_owned_sequences`, `test_prerequisites`, `test_replay_and_order` | — |
 | [`migrations/`](./unit/migrations/) | `test_adoption_expression_rewrite`, `test_deferrable_fks`, `test_view_dependency_hazards` | — |
 | [`model/`](./unit/model/) | `test_column_and_temporal_ergonomics`, `test_fts_json_arith`, `test_index_ordering`, `test_model_surface`, `test_schema_rules`, `test_secret_and_ergonomics` | — |
-| [`query/`](./unit/query/) | `test_casts_extract_and_custom_arrays`, `test_insert_by_name`, `test_insert_select_and_cte`, `test_into_nested`, `test_merge_by_name`, `test_query_compile`, `test_query_surface`, `test_select_clauses_and_correlation`, `test_typed_exprs` | — |
+| [`query/`](./unit/query/) | `test_casts_extract_and_custom_arrays`, `test_insert_by_name`, `test_insert_select_and_cte`, `test_into_nested`, `test_merge_by_name`, `test_multi_table_dml_and_combinators`, `test_query_compile`, `test_query_surface`, `test_select_clauses_and_correlation`, `test_typed_exprs` | — |
 | [`runtime/`](./unit/runtime/) | `test_wire_decode_fastpaths` | — |
 
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 94 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 95 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -71,7 +71,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | [`models/mixins/`](./integration/models/mixins/) | `schema`, `test_mixins`, `typecheck` | — |
 | [`models/partitioning/`](./integration/models/partitioning/) | `schema`, `test_partitioning`, `typecheck` | — |
 | [`plans/`](./integration/plans/) | `test_plans` | `test_support.dorm`, `test_support.factories` |
-| [`query/`](./integration/query/) | `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_output_equivalence`, `test_relational_oracle` | `test_support.onboarding` |
+| [`query/`](./integration/query/) | `test_correlated_subqueries_and_distinct`, `test_expr_oracle_property`, `test_expressions_and_json_mode`, `test_expressions_casts_and_enums`, `test_multi_table_dml_and_lateral`, `test_output_equivalence`, `test_relational_oracle` | `test_support.onboarding` |
 | [`relations/composite/`](./integration/relations/composite/) | `schema`, `test_composite`, `typecheck` | — |
 | [`relations/links/`](./integration/relations/links/) | `schema`, `test_links` | — |
 | [`runtime/`](./integration/runtime/) | `test_concurrency_anomalies` | — |
@@ -87,11 +87,11 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
-<summary><strong><code>tests/docs/</code></strong> — 1 scope · 2 modules</summary>
+<summary><strong><code>tests/docs/</code></strong> — 1 scope · 3 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
-| [`tests/docs/`](./docs/) | `test_docsgen`, `test_examples` | — |
+| [`tests/docs/`](./docs/) | `test_docsgen`, `test_examples`, `test_reference_and_llms` | — |
 
 </details>
 
@@ -146,4 +146,4 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (167 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (170 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

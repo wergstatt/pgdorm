@@ -38,6 +38,23 @@ def collect_public_exports(
     return exports
 
 
+def _collect_call_cli_items(node: ast.Call, subcommands: set[str], flags: set[str]) -> None:
+    if not isinstance(node.func, ast.Attribute):
+        return
+    if node.func.attr == "add_parser" and node.args:
+        arg0 = node.args[0]
+        if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+            subcommands.add(arg0.value)
+    elif node.func.attr == "add_argument":
+        for arg in node.args:
+            if (
+                isinstance(arg, ast.Constant)
+                and isinstance(arg.value, str)
+                and arg.value.startswith("--")
+            ):
+                flags.add(arg.value)
+
+
 def collect_cli_surface(parser_path: Path = CLI_PARSER_PATH) -> tuple[set[str], set[str]]:
     """Extract CLI subcommands and `--flags` from `_parser.py` via AST."""
     if not parser_path.is_file():
@@ -46,20 +63,8 @@ def collect_cli_surface(parser_path: Path = CLI_PARSER_PATH) -> tuple[set[str], 
     subcommands: set[str] = set()
     flags: set[str] = set()
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-            continue
-        if node.func.attr == "add_parser" and node.args:
-            arg0 = node.args[0]
-            if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
-                subcommands.add(arg0.value)
-        elif node.func.attr == "add_argument":
-            for arg in node.args:
-                if (
-                    isinstance(arg, ast.Constant)
-                    and isinstance(arg.value, str)
-                    and arg.value.startswith("--")
-                ):
-                    flags.add(arg.value)
+        if isinstance(node, ast.Call):
+            _collect_call_cli_items(node, subcommands, flags)
     return subcommands, flags
 
 
