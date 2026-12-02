@@ -277,4 +277,30 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "tests/integration/migrations/test_versioned_and_evolution.py",
         ),
     ),
+    _mch(
+        8,
+        "08_adopting_legacy_schemas.md",
+        "Buying the Building Next Door",
+        act=3,
+        clock="Year 2 · Autumn · 17:30",
+        example="mig_adopting_legacy_schemas",
+        difficulty=4,
+        features=(
+            "audit_schema()",
+            "scaffold_from_db()",
+            "AdoptionMap",
+            "plan_adoption()",
+            "split_plan_phases()",
+        ),
+        pitch=(
+            "Audit legacy schemas, compare Zero-DDL Bind vs Full Assimilation, "
+            "and migrate in place with zero data loss."
+        ),
+        scene="launch",
+        tech_nav="Audit, Scaffold & AdoptionMap",
+        deep_dives=(
+            "tests/integration/migrations/test_adoption_atomicity.py",
+            "tests/integration/migrations/test_brownfield_bind_roundtrip.py",
+        ),
+    ),
 )
