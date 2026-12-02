@@ -1,7 +1,7 @@
 # Chapter 19 — Renovating While Open
 
 <!-- dorm:hero -->
-**Act V · Chapter 19** · 🕛 Launch Day · 12:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
+**Act V · Chapter 19** · 🕛 Launch Day · 12:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
 
 `plan_migration()` · `sync_schema()` · `check_drift()` · `CONCURRENTLY` · `NOT VALID`
 
@@ -510,6 +510,11 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 > **🧪 Try it yourself**
 >
 > After `evolve_schema_online` finishes, try updating Jumbo's badge with `tusk_span_cm=-5`. Watch PostgreSQL's newly validated `badge_tusk_positive` constraint reject it with `pg.CheckViolationError`.
+
+> [!TIP]
+> **🏗️ Want the full 8-chapter migration story?**
+>
+> This chapter is the Launch Day introduction to `pgdorm.migrate`. For the complete Year 2 journey — `pg_catalog` introspection, `baseline_schema()`, three-way `check_drift()`, Mode B versioned `MigrationApp` & checksums, `RunPython` Expand-Contract backfills, lock-timeout retries, PgBouncer leases, self-healing crash recovery, `SyncTypeTable` / RLS, the `pgdorm` CLI in CI, and legacy schema adoption — continue into **[The Renovations (Migrations Story)](../migrations/index.md)**!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_sync_lifecycle.py`](../../tests/integration/migrations/test_sync_lifecycle.py) · [`tests/integration/migrations/test_online_ddl_and_hazards.py`](../../tests/integration/migrations/test_online_ddl_and_hazards.py) (live PostgreSQL test suites & snapshots)

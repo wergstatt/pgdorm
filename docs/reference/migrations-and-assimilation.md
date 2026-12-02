@@ -2,7 +2,7 @@
 
 Complete API reference for all 172 public exports of `pgdorm.migrate` — online PostgreSQL 18+ schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
 
-For conceptual walkthroughs and operational playbooks, see [Online Migrations](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
+For conceptual walkthroughs and operational playbooks, see **[The Renovations — Migrations Story](../migrations/index.md)** (8 live-verified chapters), [Online Migrations (Launch Day)](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
 
 ## Execution & Lifecycle
 
