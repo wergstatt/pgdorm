@@ -12,8 +12,8 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 
 | Tier | Marker | Scopes | Modules | Purpose |
 | :--- | :--- | :---: | :---: | :--- |
-| [`tests/unit/`](./unit/) | `unit` | 6 | 34 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
-| [`tests/integration/`](./integration/) | `integration` | 28 | 95 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
+| [`tests/unit/`](./unit/) | `unit` | 7 | 35 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
+| [`tests/integration/`](./integration/) | `integration` | 28 | 96 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
 | [`tests/docs/`](./docs/) | `docs` | 1 | 3 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
 | [`tests/compat/`](./compat/) | `unit` | 1 | 1 | Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/` |
 | [`tests/cases/`](./cases/) | `cases` | 6 | 21 | Real upstream applications: adoption ladders, migration replays and ported data paths graded by upstream SQL |
@@ -37,11 +37,12 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 ## Test Suite Inventory
 
 <details>
-<summary><strong><code>tests/unit/</code></strong> — 6 scopes · 34 modules</summary>
+<summary><strong><code>tests/unit/</code></strong> — 7 scopes · 35 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/unit/`](./unit/) | `test_public_submodules`, `test_py315_features`, `test_testing_helpers` | — |
+| [`docs/`](./unit/docs/) | `test_doc_guide_snippets` | — |
 | [`migrate/`](./unit/migrate/) | `test_adoption_and_external`, `test_audit_pure`, `test_brownfield_bind_and_adoption`, `test_codegen_pure`, `test_ident_and_type_canonicalization`, `test_migrate_pure`, `test_migrate_surface`, `test_onboarding_assimilate_rules`, `test_owned_sequences`, `test_prerequisites`, `test_replay_and_order` | — |
 | [`migrations/`](./unit/migrations/) | `test_adoption_expression_rewrite`, `test_deferrable_fks`, `test_view_dependency_hazards` | — |
 | [`model/`](./unit/model/) | `test_column_and_temporal_ergonomics`, `test_fts_json_arith`, `test_index_ordering`, `test_model_surface`, `test_schema_rules`, `test_secret_and_ergonomics` | — |
@@ -51,7 +52,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
-<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 95 modules</summary>
+<summary><strong><code>tests/integration/</code></strong> — 28 scopes · 96 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
@@ -59,7 +60,7 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | [`arrow/`](./integration/arrow/) | `schema`, `test_arrow`, `typecheck` | — |
 | [`codecs/`](./integration/codecs/) | `schema`, `test_codecs` | — |
 | [`crud/`](./integration/crud/) | `schema`, `test_crud_verbs`, `test_into_projections`, `test_quickstart`, `test_readonly` | `test_support.dorm`, `test_support.factories` |
-| [`docs/`](./integration/docs/) | `test_field_notes_assimilation`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow`, `test_field_notes_wire_json` | — |
+| [`docs/`](./integration/docs/) | `test_doc_quickstart_and_library`, `test_field_notes_assimilation`, `test_field_notes_enums`, `test_field_notes_hydration`, `test_field_notes_uow`, `test_field_notes_wire_json` | — |
 | [`features/pg18/`](./integration/features/pg18/) | `schema`, `test_pg18` | — |
 | [`features/pg19/`](./integration/features/pg19/) | `schema`, `test_pg19` | — |
 | [`graph/`](./integration/graph/) | `test_lateral_and_split`, `test_recursive_cte`, `test_set_ops` | `test_support.dorm`, `test_support.factories` |
@@ -146,4 +147,4 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (170 test modules across 46 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (172 test modules across 47 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

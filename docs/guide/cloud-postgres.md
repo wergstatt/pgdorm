@@ -73,9 +73,8 @@ All of these run genuine upstream PostgreSQL backends (some with decoupled stora
 
 Neon's default connection string (including `channel_binding=require` and `SCRAM-SHA-256-PLUS`) works unmodified:
 
-```python
-import pgdorm as pg
-
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_neon -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_neon"
 # Pooled serverless endpoint (`-pooler` hostname)
 pool = await pg.Pool.connect(
     "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
@@ -83,10 +82,12 @@ pool = await pg.Pool.connect(
     pool_mode="transaction",
 )
 ```
+<!-- /dorm:test-code -->
 
 For **Databricks Lakebase** OAuth token rotation, pass an async `password=` factory paired with `max_lifetime`:
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_lakebase -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_lakebase"
 async def lakebase_oauth_token() -> str:
     # Call your Databricks SDK credential helper to mint a fresh OAuth token
     return await fetch_databricks_pg_token()
@@ -98,14 +99,15 @@ pool = await pg.Pool.connect(
     max_lifetime=2700.0,  # recycle connections before 60-minute OAuth expiry
 )
 ```
+<!-- /dorm:test-code -->
 
 ### AWS RDS, Aurora & RDS Proxy (with IAM Auth)
 
 `Pool.connect(..., password=callable)` invokes your sync or async token generator every time a new physical connection is opened — no AWS SDK dependency is required inside `pgdorm`:
 
+<!-- dorm:foreign reason="AWS boto3 IAM token generator (third-party AWS SDK)" -->
 ```python
 import boto3
-import pgdorm as pg
 
 rds = boto3.client("rds", region_name="eu-central-1")
 
@@ -115,7 +117,11 @@ def rds_iam_token() -> str:
         Port=5432,
         DBUsername="app_iam",
     )
+```
+<!-- /dorm:foreign -->
 
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_aws_rds -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_aws_rds"
 # Direct Aurora writer/reader failover with RDS Global CA bundle
 pool = await pg.Pool.connect(
     "postgresql://app_iam@writer.rds.amazonaws.com,reader.rds.amazonaws.com/dorm"
@@ -135,20 +141,24 @@ proxy_pool = await pg.Pool.connect(
     max_lifetime=600.0,
 )
 ```
+<!-- /dorm:test-code -->
 
 ### Google Cloud SQL & AlloyDB
 
 - **Via Cloud SQL Auth Proxy (Unix socket):**
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_gcp_proxy -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_gcp_proxy"
 pool = await pg.Pool.connect(
     "postgresql://app_user:secret@/dorm?host=/cloudsql/my-proj:europe-west1:dorm-pg",
 )
 ```
+<!-- /dorm:test-code -->
 
 - **Direct mTLS + IAM token:**
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_gcp_mtls -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_gcp_mtls"
 pool = await pg.Pool.connect(
     "postgresql://app@10.20.0.5:5432/dorm"
     "?sslmode=verify-ca&sslrootcert=/certs/server-ca.pem"
@@ -157,10 +167,12 @@ pool = await pg.Pool.connect(
     max_lifetime=2700.0,
 )
 ```
+<!-- /dorm:test-code -->
 
 ### Azure Database for PostgreSQL (Flexible Server)
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_azure -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_azure"
 pool = await pg.Pool.connect(
     "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
     "?sslmode=verify-full&sslrootcert=system",
@@ -169,20 +181,24 @@ pool = await pg.Pool.connect(
     max_lifetime=2700.0,
 )
 ```
+<!-- /dorm:test-code -->
 
 ### Snowflake Postgres (Crunchy Data) & ClickHouse Managed Postgres (Ubicloud)
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_snowflake -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_snowflake"
 pool = await pg.Pool.connect(
     "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
     "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
     pool_mode="direct",  # switch to "transaction" on pooled endpoints
 )
 ```
+<!-- /dorm:test-code -->
 
 ### Supabase (Direct vs Supavisor)
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#cloud_supabase -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · cloud_supabase"
 # Direct connection (port 5432): full session features + LISTEN/NOTIFY
 direct = await pg.Pool.connect(
     "postgresql://postgres:secret@db.projectref.supabase.co:5432/postgres"
@@ -197,6 +213,7 @@ pooled = await pg.Pool.connect(
     prepared_statements=False,
 )
 ```
+<!-- /dorm:test-code -->
 
 ---
 

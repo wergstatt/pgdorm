@@ -10,25 +10,30 @@ This guide covers the exact contracts for embedding `pgdorm` inside a downstream
 
 `pgdorm` does **not** require a global metaclass registry. Construct a private `pg.Registry()`, register your library's tables into it, and call `.freeze()` to produce an immutable `FrozenRegistry` validated by `validate_schema_set`:
 
-```python
-import pgdorm as pg
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_registry -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_registry"
+class Job(pg.Table):
+    job_id: pg.Col[int] = pg.pk(default=pg.identity())
+    queue: pg.Col[str] = pg.col()
+    payload: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
 
-class Job(pg.Table, schema="my_lib"):
-    job_id: pg.Col[int] = pg.col(pk=True)
-    queue: pg.Col[str] = pg.col(index=True)
-    payload: pg.Col[dict[str, object]]
+    __indexes__ = (pg.Index("queue"),)
 
-class JobAttempt(pg.Table, schema="my_lib"):
-    job_attempt_id: pg.Col[int] = pg.col(pk=True)
-    job_id: pg.Col[int] = pg.col(fk=Job.job_id)
+
+class JobAttempt(pg.Table):
+    job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
+    job_id: pg.Col[int] = pg.fk(Job.job_id)
+
 
 def build_registry() -> pg.FrozenRegistry:
     reg = pg.Registry()
     reg.register(Job, JobAttempt)
     return reg.freeze()
 
+
 LIB_REGISTRY: pg.FrozenRegistry = build_registry()
 ```
+<!-- /dorm:test-code -->
 
 Passing `LIB_REGISTRY` (or `list(LIB_REGISTRY.tables)`) to `pool.create_all(...)` or `MigrationApp` keeps your package's schema completely isolated from the host application's tables.
 
@@ -47,18 +52,16 @@ Never force host applications to hand your library a raw DSN and spin up a secon
 | `ReadQuery[Row]` | `Select[Row]` | Helper functions that compose or execute read queries |
 | `Executable[Row]` | `Select`, `Insert`, `Update`, `Delete`, `Merge` | Generic execution helpers accepting reads or writes |
 
-```python
-import pgdorm as pg
-from pgdorm.typing import ReadPool, Transaction
-
-async def get_job(conn: ReadPool, job_id: int) -> Job | None:
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_protocols -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_protocols"
+async def get_job(conn: ReadPool | Transaction, job_id: int) -> Job | None:
     return await conn.one_or_none(pg.select(Job).where(Job.job_id == job_id))
 
+
 async def enqueue_job(tx: Transaction, queue: str, payload: dict[str, object]) -> Job:
-    return await tx.one(
-        pg.insert(Job).values(queue=queue, payload=payload).returning(Job)
-    )
+    return await tx.one(pg.insert(Job).values(Job(queue=queue, payload=payload)).returning(Job))
 ```
+<!-- /dorm:test-code -->
 
 Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool, ...)` both type-check cleanly under `ty` and `mypy --strict`.
 
@@ -68,25 +71,24 @@ Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool
 
 Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pg.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations & CLI Reference](../reference/migrations-and-assimilation.md)):
 
-```python
-import pgdorm as pg
-from pgdorm.migrate import MigrationApp, check_drift, sync_schema, upgrade_schema
-
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_migrations -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_migrations"
 APP = MigrationApp(
     tables=LIB_REGISTRY.tables,
     schema="my_lib",
 )
 
-async def setup_library(pool: pg.Pool) -> None:
-    # Option A: Apply versioned migrations shipped inside your package
-    await upgrade_schema(pool, app=APP)
 
-async def ensure_no_drift(pool: pg.Pool) -> None:
-    # Option B: Verify live DB matches your library's expected schema
-    report = await check_drift(pool, tables=LIB_REGISTRY.tables, schema="my_lib")
-    if report.has_drift:
+async def setup_library(pool: pg.Pool, schema: str = "my_lib") -> None:
+    await sync_schema(pool, tables=LIB_REGISTRY.tables, schema=schema)
+
+
+async def ensure_no_drift(pool: pg.Pool, schema: str = "my_lib") -> None:
+    report = await check_drift(pool, tables=LIB_REGISTRY.tables, schema=schema)
+    if not report.in_sync:
         raise RuntimeError(f"my_lib schema drift detected: {report}")
 ```
+<!-- /dorm:test-code -->
 
 For development or ephemeral test databases, `await sync_schema(pool, tables=LIB_REGISTRY.tables, schema="my_lib")` reconciles schema state directly without maintaining revision files.
 
@@ -101,16 +103,18 @@ Catch specific `pgdorm` exceptions rather than parsing error strings (see [Error
 - **`pg.RetryablePgError`** (`40001` serialization failure, `40P01` deadlock): Wrap retryable library operations in `pool.retry_transaction(...)`.
 - **`pg.PostgresError`**: Base class for all server-returned PostgreSQL errors (exposes `.sqlstate`, `.message`, `.constraint_name`).
 
-```python
-import pgdorm as pg
-
-async def claim_idempotent(pool: pg.Pool, key: str) -> bool:
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_idempotent -->
+```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_idempotent"
+async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
     try:
-        await pool.execute(pg.insert(Job).values(queue="default", payload={"key": key}))
-        return True
+        await pool.execute(
+            pg.insert(Job).values(Job(job_id=job_id, queue="default", payload={"id": job_id}))
+        )
     except pg.UniqueViolationError:
         return False
+    return True
 ```
+<!-- /dorm:test-code -->
 
 ---
 
@@ -144,20 +148,22 @@ Install the optional `pgdorm[testing]` extra in your package's dev dependencies 
 - **`assert_compiles(query, expected_sql)`**: Fast, zero-Docker unit assertion for verifying compiled SQL shapes.
 - **`make_syrupy_extension(...)`**: Deterministic snapshot extension for pinning SQL and `EXPLAIN` plans in CI.
 
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_conftest title="tests/conftest.py" -->
 ```python title="tests/conftest.py"
-import pytest
-from pgdorm.testing import PG18_IMAGE, TestDB, postgres_container
-
 @pytest.fixture(scope="session")
-def pg_dsn():
-    with postgres_container(image=PG18_IMAGE) as dsn:
-        yield dsn
+def example_pg_dsn() -> Iterator[str]:
+    with postgres_container(image=PG18_IMAGE) as pg_container:
+        yield pg_container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+
 
 @pytest.fixture
-async def db(pg_dsn: str):
-    async with TestDB.create(pg_dsn, tables=LIB_REGISTRY.tables) as test_db:
+async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
+    async with await pg.Pool.connect(example_pg_dsn) as pool:
+        test_db = TestDB(pool, schema="public")
+        await test_db.create_all(*LIB_REGISTRY.tables)
         yield test_db
 ```
+<!-- /dorm:test-code -->
 
 ---
 

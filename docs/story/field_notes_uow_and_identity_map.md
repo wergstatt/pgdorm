@@ -61,6 +61,7 @@ async def masked_receipt_without_silent_write(pool: pg.Pool, guest_id: int) -> N
 
 **In SQLAlchemy 2 (`AsyncSession` · Unit of Work):**
 
+<!-- dorm:foreign reason="Upstream SQLAlchemy 2 AsyncSession comparison" -->
 ```python title="SQLAlchemy 2 · attached mutation persists on commit()"
 async with session_factory() as s, s.begin():
     sa_pip = await s.get(SaGuest, pip_id)
@@ -69,6 +70,7 @@ async with session_factory() as s, s.begin():
     # executes `UPDATE fn_guest SET email = 'p***@borneo.org' ...`!
     sa_pip.email = f"{sa_pip.email[0]}***@{sa_pip.email.split('@', 1)[1]}"
 ```
+<!-- /dorm:foreign -->
 
 **What just happened**
 
@@ -129,6 +131,7 @@ async def atomic_points_and_generated_truth(pool: pg.Pool, guest_id: int) -> Non
 
 **In SQLAlchemy 2 (`AsyncSession` · Identity Map):**
 
+<!-- dorm:foreign reason="Upstream SQLAlchemy 2 AsyncSession Identity Map comparison" -->
 ```python title="SQLAlchemy 2 · Identity Map aliasing & stale server-side UPDATE"
 async with session_factory() as s, s.begin():
     a = await s.get(SaGuest, jumbo_id)
@@ -145,6 +148,7 @@ async with session_factory() as s, s.begin():
     await s.refresh(a)           # Extra SELECT round trip to resync
     assert a.peanut_points == 250
 ```
+<!-- /dorm:foreign -->
 
 **What just happened**
 
@@ -235,6 +239,7 @@ async def checkin_and_charges_in_one_rtt(pool: pg.Pool, dorm_id: int, guest_id: 
 
 **In SQLAlchemy 2 (`AsyncSession` · UoW graph `flush()`):**
 
+<!-- dorm:foreign reason="Upstream SQLAlchemy 2 AsyncSession UoW flush comparison" -->
 ```python title="SQLAlchemy 2 · automatic FK topo-sort across multiple hops"
 async with session_factory() as s, s.begin():
     bk = SaBooking(
@@ -250,6 +255,7 @@ async with session_factory() as s, s.begin():
     s.add(bk)
 # Flush sends BEGIN -> INSERT booking RETURNING id -> INSERT charges -> COMMIT
 ```
+<!-- /dorm:foreign -->
 
 > [!TIP]
 > **🦀 Ferris' basement: Why `asyncio` and Unit of Work clash (`MissingGreenlet`)**

@@ -25,77 +25,93 @@ Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene ru
 
 **What your AI agent wrote:**
 
-```python
-class Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forbidden
-    id: pg.Col[int] = pg.col(pk=True)
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_table_name -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_table_name"
+class _Users(pg.Table, name="users"):  # SchemaLintError: explicit name= is forbidden
+    id: pg.Col[int] = pg.pk()
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Name the class in singular `PascalCase`; `pgdorm` derives singular `snake_case` (`User` -> `"user"`, `OrderItem` -> `"order_item"`):
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_table_name -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_table_name"
 class User(pg.Table):
-    user_id: pg.Col[int] = pg.col(pk=True)
+    user_id: pg.Col[int] = pg.pk()
 ```
+<!-- /dorm:test-code -->
 
 ### 2. Generic `id` primary key instead of `<table_name>_id`
 
 **What your AI agent wrote:**
 
-```python
-class Guest(pg.Table):
-    id: pg.Col[int] = pg.col(pk=True)  # SchemaLintError: expected guest_id
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_pk_name -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_pk_name"
+class _Guest(pg.Table):
+    id: pg.Col[int] = pg.pk()  # SchemaLintError: expected guest_id
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Declare `<table_name>_id` so joins emit `JOIN ... USING ("guest_id")` cleanly. Only opt out with `strict_pk=False` when binding an existing legacy schema (`pgdorm scaffold --mode bind`):
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_pk_name -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_pk_name"
 class Guest(pg.Table):
-    guest_id: pg.Col[int] = pg.col(pk=True)
+    guest_id: pg.Col[int] = pg.pk()
 
 # Legacy bind exception only:
 class LegacyGuest(pg.Table, strict_pk=False):
-    id: pg.Col[int] = pg.col(pk=True)
+    id: pg.Col[int] = pg.pk()
 ```
+<!-- /dorm:test-code -->
 
 ### 3. `TypeTable` missing `*Type` suffix (or regular `Table` ending in `Type`)
 
 **What your AI agent wrote:**
 
-```python
-class RoomStatus(pg.TypeTable):  # SchemaLintError: TypeTable must end with 'Type'
-    ...
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_type_table_suffix -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_type_table_suffix"
+class _BadRoomStatus(
+    pg.TypeTable, enum=_RoomStatus
+):  # SchemaLintError: must end with 'Type'
+    pass
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** `pg.TypeTable` subclasses must end with `Type` (`_type`), and regular `pg.Table` subclasses cannot:
 
-```python
-from enum import IntEnum
-
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_type_table_suffix -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_type_table_suffix"
 class RoomStatus(IntEnum):
     AVAILABLE = 1
     OCCUPIED = 2
 
 class RoomStatusType(pg.TypeTable, enum=RoomStatus):
-    pass
+    room_status_type_id: pg.Col[RoomStatus] = pg.pk()
 ```
+<!-- /dorm:test-code -->
 
 ### 4. String discriminators on polymorphic tables
 
 **What your AI agent wrote:**
 
-```python
-class Payment(pg.Table):
-    payment_id: pg.Col[int] = pg.col(pk=True)
-    kind: pg.Col[str] = pg.discriminator()  # SchemaLintError: string discriminator forbidden
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_discriminator -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_discriminator"
+class _Payment(pg.Table):
+    payment_id: pg.Col[int] = pg.pk()
+    kind: pg.Col[str] = pg.discriminator(PaymentType.payment_type_id)  # SchemaLintError
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Point `pg.discriminator(...)` at a `TypeTable` primary key backed by an `IntEnum` (see [Chapter 7](../story/07_inheritance_payments_tasks.md)):
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_discriminator -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_discriminator"
 class Payment(pg.Table):
-    payment_id: pg.Col[int] = pg.col(pk=True)
-    payment_type_id: pg.Col[int] = pg.discriminator(PaymentType.payment_type_id)
+    payment_id: pg.Col[int] = pg.pk()
+    payment_type_id: pg.Col[PaymentKind] = pg.discriminator(PaymentType.payment_type_id)
 ```
+<!-- /dorm:test-code -->
 
 ### 5. Partitioned table primary key missing the partition key
 
@@ -111,28 +127,36 @@ Raised at query-build time when a `.join(...)` is ambiguous, unindexed, or viola
 
 **What your AI agent wrote:**
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_ambiguous_join -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_ambiguous_join"
 # Message has both sender_guest_id and recipient_guest_id -> Guest
-pg.select(Message, Guest).join(Guest)  # JoinLintError: ambiguous FK path
+pg.select(Message).join(Guest)  # JoinLintError: ambiguous FK path
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Pass an explicit `on=` condition (and alias the table with `.alias(...)` if joining twice):
 
-```python
-pg.select(Message, Guest).join(Guest, on=Message.sender_guest_id == Guest.guest_id)
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_ambiguous_join -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_ambiguous_join"
+q = pg.select(Message).join(Guest, on=Message.sender_guest_id == Guest.guest_id)
 ```
+<!-- /dorm:test-code -->
 
 ### 2. Joining on an unindexed foreign key
 
-By default `auto_index_fk = True` indexes foreign keys automatically. If you disabled it (`index=False`) or bound a legacy table without an index on the FK column, `pgdorm` refuses to silently trigger a sequential scan.
+By default `auto_index_fk = True` indexes foreign keys automatically. If you disabled it or bound a legacy table without an index on the FK column, `pgdorm` refuses to silently trigger a sequential scan.
 
 **Idiomatic `pgdorm` fix:** Either add an index on the FK column, or explicitly acknowledge the sequential scan with a reason:
 
-```python
-pg.select(Order, LegacyNote).join(
-    LegacyNote, on=LegacyNote.order_id == Order.order_id
-).allow_seq_scan(reason="legacy_note has <200 lookup rows")
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_allow_seq_scan -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_allow_seq_scan"
+q = (
+    pg.select(Order)
+    .join(LegacyNote, on=LegacyNote.order_id == Order.order_id)
+    .allow_seq_scan(reason="legacy_note has <200 lookup rows")
+)
 ```
+<!-- /dorm:test-code -->
 
 ### 3. `require_using=True` violated
 
@@ -146,19 +170,23 @@ Raised at query-build time when `pg.update(T)` or `pg.delete(T)` has no `.where(
 
 **What your AI agent wrote:**
 
-```python
-await pool.execute(pg.delete(SessionToken))  # UnsafeDmlError: full-table DELETE blocked
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_unsafe_dml -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_unsafe_dml"
+pg.compile(pg.delete(SessionToken))  # UnsafeDmlError: full-table DELETE blocked
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Add a `.where(...)` clause — or, if a full-table mutation is genuinely intentional, opt in explicitly with `.allow_full_table(reason="...")`:
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_safe_dml -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_safe_dml"
 # Scoped delete (almost always what you want):
-await pool.execute(pg.delete(SessionToken).where(SessionToken.expired_at < pg.func.now()))
+scoped = pg.delete(SessionToken).where(SessionToken.expired_at < pg.func("now"))
 
 # Intentional full-table clear:
-await pool.execute(pg.delete(SessionToken).allow_full_table(reason="nightly staging reset"))
+full = pg.delete(SessionToken).allow_full_table(reason="nightly staging reset")
 ```
+<!-- /dorm:test-code -->
 
 ---
 
@@ -166,23 +194,27 @@ await pool.execute(pg.delete(SessionToken).allow_full_table(reason="nightly stag
 
 Raised at query-build time for structurally invalid SQL that would otherwise fail on PostgreSQL or produce undefined results.
 
-### 1. Writable CTE (`pg.write_cte`) without `.returning(...)`
+### 1. Writable CTE (`pg.cte`) without `.returning(...)`
 
 **What your AI agent wrote:**
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_write_cte -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_write_cte"
 # Missing .returning(...) — outer query cannot reference columns from the CTE
-claimed = pg.write_cte("claimed", pg.update(Task).set(status=2).where(Task.status == 1))
+pg.cte("claimed", pg.update(Task).set(status=2).where(Task.status == 1))
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Always attach `.returning(...)` to a data-modifying CTE so its columns are typed and selectable downstream:
 
-```python
-claimed = pg.write_cte(
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_write_cte -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_write_cte"
+claimed = pg.cte(
     "claimed",
     pg.update(Task).set(status=2).where(Task.status == 1).returning(Task.task_id, Task.room_id),
 )
 ```
+<!-- /dorm:test-code -->
 
 ### 2. Invalid `GROUP BY`, window, or scalar expression
 
@@ -211,19 +243,23 @@ PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE
 
 **What your AI agent wrote:**
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_raw_serializable_tx -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_raw_serializable_tx"
 # Raw transaction without retry — crashes on transient 40001 / 40P01
 async with pool.transaction(isolation="serializable") as tx:
     await transfer_balance(tx, from_id, to_id, amount)
 ```
+<!-- /dorm:test-code -->
 
 **Idiomatic `pgdorm` fix:** Wrap idempotent transactional work in `pool.retry_transaction(...)`, which catches `RetryablePgError` and retries with bounded backoff:
 
-```python
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_retry_transaction -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · good_retry_transaction"
 async def _step(tx: pg.Transaction) -> None:
     await transfer_balance(tx, from_id, to_id, amount)
 
 await pool.retry_transaction(_step, isolation="serializable", max_attempts=5)
 ```
+<!-- /dorm:test-code -->
 
 For the full exception class hierarchy and SQLSTATE mapping, see [Errors & Linters Reference](../reference/errors-and-linters.md).

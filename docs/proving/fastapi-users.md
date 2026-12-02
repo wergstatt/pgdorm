@@ -12,11 +12,8 @@
 
 With `strict_pk=False`, `AuthUser` and `OAuthAccount` satisfy FastAPI-Users' `UserOAuthProtocol` and `OAuthAccountProtocol` directly — no `_to_user()` mapping layer and no `__dict__` overhead:
 
-```python
-from uuid import UUID
-import pgdorm as pg
-
-
+<!-- dorm:test-code tests/cases/fastapi_users/db.py#models -->
+```python title="tests/cases/fastapi_users/db.py · models"
 class AuthUser(pg.Table, strict_pk=False):
     id: pg.Col[UUID] = pg.pk()
     email: pg.Col[str] = pg.col(unique=True)
@@ -25,10 +22,18 @@ class AuthUser(pg.Table, strict_pk=False):
     is_superuser: pg.Col[bool] = pg.col(default=False)
     is_verified: pg.Col[bool] = pg.col(default=False)
 
+    @property
+    def oauth_accounts(self) -> list[OAuthAccount]:
+        return _OAUTH_ACCOUNTS.setdefault(self.id, [])
+
+    @oauth_accounts.setter
+    def oauth_accounts(self, value: list[OAuthAccount]) -> None:
+        _OAUTH_ACCOUNTS[self.id] = value
+
 
 class OAuthAccount(pg.Table, strict_pk=False):
     id: pg.Col[UUID] = pg.pk()
-    user_id: pg.Col[UUID] = pg.fk(AuthUser.id, on_delete="cascade")  # auto-indexed
+    user_id: pg.Col[UUID] = pg.fk(AuthUser.id, on_delete="cascade")
     oauth_name: pg.Col[str] = pg.col()
     access_token: pg.Col[str] = pg.col()
     expires_at: pg.Col[int | None] = pg.col(default=None)
@@ -36,11 +41,13 @@ class OAuthAccount(pg.Table, strict_pk=False):
     account_id: pg.Col[str] = pg.col()
     account_email: pg.Col[str] = pg.col()
 ```
+<!-- /dorm:test-code -->
 
 ## Before vs After: 1-RTT OAuth Link (`add_oauth_account`)
 
 ### Before (`fastapi-users-db-sqlalchemy` — 3 RTTs)
 
+<!-- dorm:foreign reason="Upstream fastapi-users-db-sqlalchemy comparison" -->
 ```python
 # Upstream SQLAlchemy adapter: 3 network round trips per OAuth link
 async def add_oauth_account(self, user: UOAP, create_dict: dict[str, Any]) -> UOAP:
@@ -53,12 +60,28 @@ async def add_oauth_account(self, user: UOAP, create_dict: dict[str, Any]) -> UO
     await self.session.refresh(user)          # RTT 3: reload user + joined accounts
     return user
 ```
+<!-- /dorm:foreign -->
 
 ### After (`pgdorm` — 1 RTT via `tx.pipeline(commit=True)`)
 
-```python
-async def add_oauth_account(self, user: AuthUser, create_dict: dict[str, Any]) -> AuthUser:
-    account = OAuthAccount(id=create_dict.get("id") or uuid4(), user_id=user.id, **create_dict)
+<!-- dorm:test-code tests/cases/fastapi_users/db.py#PgdormUserDatabase.add_oauth_account -->
+```python title="tests/cases/fastapi_users/db.py · PgdormUserDatabase.add_oauth_account"
+async def add_oauth_account(  # ty: ignore[incompatible-method-override]
+    self, user: AuthUser, create_dict: dict[str, Any]
+) -> AuthUser:
+    self.calls.append("add_oauth_account")
+    expires_raw = create_dict.get("expires_at")
+    refresh_raw = create_dict.get("refresh_token")
+    account = OAuthAccount(
+        id=create_dict.get("id") or uuid4(),
+        user_id=user.id,
+        oauth_name=str(create_dict["oauth_name"]),
+        access_token=str(create_dict["access_token"]),
+        expires_at=int(expires_raw) if expires_raw is not None else None,
+        refresh_token=str(refresh_raw) if refresh_raw is not None else None,
+        account_id=str(create_dict["account_id"]),
+        account_email=str(create_dict["account_email"]),
+    )
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.add(pg.insert(OAuthAccount).values(account))
         accounts_handle = pipe.add(
@@ -66,9 +89,10 @@ async def add_oauth_account(self, user: AuthUser, create_dict: dict[str, Any]) -
             .where(OAuthAccount.user_id == user.id)
             .order_by(OAuthAccount.oauth_name.asc(), OAuthAccount.account_id.asc())
         )
-    user.oauth_accounts = accounts_handle.all()  # Verified: 1 RTT total!
+    user.oauth_accounts = accounts_handle.all()
     return user
 ```
+<!-- /dorm:test-code -->
 
 **What crosses the wire (1 `Sync`, `tr.rtts == 1`):**
 
@@ -84,6 +108,7 @@ async def add_oauth_account(self, user: AuthUser, create_dict: dict[str, Any]) -
 
 ### Before (`fastapi-users-db-sqlalchemy`)
 
+<!-- dorm:foreign reason="Upstream fastapi-users-db-sqlalchemy comparison" -->
 ```python
 # Requires sqlalchemy[asyncio] + greenlet + expire_on_commit=False.
 # Forgetting .unique() on joined eager loads crashes at runtime;
@@ -98,17 +123,21 @@ async def get_by_oauth_account(self, oauth: str, account_id: str) -> UP | None:
     results = await self.session.execute(statement)
     return results.unique().scalar_one_or_none()
 ```
+<!-- /dorm:foreign -->
 
 ### After (`pgdorm` — 4-Line Typed `JOIN`, 1 RTT)
 
-```python
+<!-- dorm:test-code tests/cases/fastapi_users/db.py#PgdormUserDatabase.get_by_oauth_account -->
+```python title="tests/cases/fastapi_users/db.py · PgdormUserDatabase.get_by_oauth_account"
 async def get_by_oauth_account(self, oauth: str, account_id: str) -> AuthUser | None:
+    self.calls.append("get_by_oauth_account")
     return await self._pool.one_or_none(
         pg.select(AuthUser)
         .join(OAuthAccount)
         .where((OAuthAccount.oauth_name == oauth) & (OAuthAccount.account_id == account_id))
     )
 ```
+<!-- /dorm:test-code -->
 
 No `AsyncSession`, no `greenlet`, no `.unique()`, and no `MissingGreenlet` — just a single prepared `JOIN` backed by `auto_index_fk = True` on `oauth_account(user_id)`.
 

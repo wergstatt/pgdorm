@@ -11,6 +11,7 @@ Python `eventsourcing`'s `ApplicationRecorder` persists domain aggregate event s
 | Optimistic concurrency | Raw `psycopg` `UniqueViolation` string | Typed `pg.UniqueViolationError` -> `IntegrityError` |
 | Schema migration | `BIGSERIAL` raw DDL | Assimilated `BIGINT GENERATED ALWAYS AS IDENTITY` |
 
+<!-- dorm:test-code tests/cases/eventsourcing/recorder.py#unnest_append title="tests/cases/eventsourcing/recorder.py — 1-RTT UNNEST multi-event append" -->
 ```python title="tests/cases/eventsourcing/recorder.py — 1-RTT UNNEST multi-event append"
 try:
     inserted = await self._pool.all(
@@ -20,6 +21,7 @@ except pg.UniqueViolationError as exc:
     raise IntegrityError(str(exc)) from exc
 return [int(r[0]) for r in inserted]
 ```
+<!-- /dorm:test-code -->
 
 ## Adoption Ladder (Live PG 18)
 

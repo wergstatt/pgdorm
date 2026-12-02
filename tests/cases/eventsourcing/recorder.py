@@ -69,6 +69,7 @@ class PgdormApplicationRecorder(ApplicationRecorder):
             )
             for ev in stored_events
         ]
+        # --- doc:unnest_append ---
         try:
             inserted = await self._pool.all(
                 pg.insert_many(StoredEventRow, rows).returning(StoredEventRow.stored_event_row_id)
@@ -76,6 +77,7 @@ class PgdormApplicationRecorder(ApplicationRecorder):
         except pg.UniqueViolationError as exc:
             raise IntegrityError(str(exc)) from exc
         return [int(r[0]) for r in inserted]
+        # --- /doc:unnest_append ---
 
     async def aselect_events(
         self,

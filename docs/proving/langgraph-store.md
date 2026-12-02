@@ -10,6 +10,7 @@ LangGraph's `BaseStore` persists long-term agent memories across threads (`PutOp
 | Bulk `PutOp` upsert | Hand-built `VALUES` / per-row SQL | Constant-shape `UNNEST ... ON CONFLICT (prefix, key) DO UPDATE` |
 | Schema & typing | Raw DDL strings + `psycopg` dicts | Slot-backed `StoreEntry(pg.Table)` with typed `Jsonb` |
 
+<!-- dorm:test-code tests/cases/langgraph_store/store.py#abatch_pipeline title="tests/cases/langgraph_store/store.py — 1-RTT fused abatch" -->
 ```python title="tests/cases/langgraph_store/store.py — 1-RTT fused abatch"
 async with self._pool.pipeline() as pipe:
     if upsert_rows:
@@ -23,14 +24,35 @@ async with self._pool.pipeline() as pipe:
                 ttl_minutes=pg.excluded(StoreEntry.ttl_minutes),
             )
         )
+    for prefix, key in delete_keys:
+        pipe.add(
+            pg.delete(StoreEntry).where(
+                (StoreEntry.prefix == prefix) & (StoreEntry.key == key)
+            )
+        )
     for idx, op in enumerate(op_list):
         if isinstance(op, GetOp):
-            handles[idx] = ("get", pipe.add(pg.select(StoreEntry).where(...)))
+            prefix = _ns_to_prefix(op.namespace)
+            h = pipe.add(
+                pg.select(StoreEntry).where(
+                    (StoreEntry.prefix == prefix) & (StoreEntry.key == op.key)
+                )
+            )
+            handles[idx] = ("get", h)
         elif isinstance(op, SearchOp):
-            handles[idx] = ("search", pipe.add(pg.select(StoreEntry).where(...)))
+            prefix = _ns_to_prefix(op.namespace_prefix)
+            stmt = pg.select(StoreEntry)
+            if prefix:
+                stmt = stmt.where(
+                    (StoreEntry.prefix == prefix) | StoreEntry.prefix.like(f"{prefix}.%")
+                )
+            stmt = stmt.order_by(StoreEntry.prefix.asc(), StoreEntry.key.asc())
+            handles[idx] = ("search", pipe.add(stmt))
         elif isinstance(op, ListNamespacesOp):
-            handles[idx] = ("list_ns", pipe.add(pg.select(StoreEntry).columns(StoreEntry.prefix).distinct()))
+            h = pipe.add(pg.select(StoreEntry).order_by(StoreEntry.prefix.asc()))
+            handles[idx] = ("list_ns", h)
 ```
+<!-- /dorm:test-code -->
 
 ## Adoption Ladder (Live PG 18)
 

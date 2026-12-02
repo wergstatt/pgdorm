@@ -892,38 +892,47 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_tag_tag_id" ON "public"."orde
 
 Because no unmanaged views or routines block the renames, wrap `ap.plan.ops` in a `Migration` and apply it online (table/column renames are `BREAKING` hazards, so `allow_breaking=True` opts in explicitly):
 
-```python
-import pgdorm as pg
-import pgdorm.migrate as pgm
-from app.models import ADOPTION_MAP, APP
-
-
-async def assimilate_sqlalchemy(dsn: str, schema: str = "public") -> None:
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#assimilate_sqlalchemy -->
+```python title="tests/unit/docs/test_doc_guide_snippets.py · assimilate_sqlalchemy"
+async def assimilate_sqlalchemy(
+    dsn: str,
+    app: pgm.MigrationApp,
+    adoption_map: pgm.AdoptionMap,
+    schema: str = "public",
+) -> None:
     async with await pg.Pool.connect(dsn, search_path=schema) as pool:
         ap = await pgm.plan_adoption(
             pool,
-            APP.tables,
-            adoption=ADOPTION_MAP,
+            app.tables,
+            adoption=adoption_map,
             schema=schema,
             version="0001_assimilate",
             name="sqlalchemy_billing",
         )
-        mig = pgm.Migration(version="0001_assimilate", name="sqlalchemy_billing", ops=ap.plan.ops)
+        mig = pgm.Migration(
+            version="0001_assimilate",
+            name="sqlalchemy_billing",
+            ops=ap.plan.ops,
+        )
         await pgm.upgrade_schema(
             pool,
             (mig,),
             schema=schema,
-            tables=APP.tables,
+            tables=app.tables,
             online=True,
             allow_breaking=True,
             allow_destructive=True,
-            ignore_tables=APP.ignore_tables,
+            ignore_tables=app.ignore_tables,
         )
         drift = await pgm.check_drift(
-            pool, schema=schema, tables=APP.tables, ignore_tables=APP.ignore_tables
+            pool,
+            schema=schema,
+            tables=app.tables,
+            ignore_tables=app.ignore_tables,
         )
         assert drift.in_sync
 ```
+<!-- /dorm:test-code -->
 
 <!-- dorm:nav -->
 ---

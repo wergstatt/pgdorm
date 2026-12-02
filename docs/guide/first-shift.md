@@ -17,35 +17,29 @@ docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
 ```
 
-### 2. Paste `app.py` and run it
+### 2. Define a `pg.Table` model and run your first query
 
-```python title="app.py"
-import asyncio
-import os
-import pgdorm as pg
-
-
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#quickstart_model title="app.py · model" -->
+```python title="app.py · model"
 class Guest(pg.Table):
-    guest_id: pg.Col[int] = pg.col(pk=True)
+    guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
-    full_name: pg.Col[str]
-
-
-async def main() -> None:
-    async with await pg.Pool.connect(os.environ["DATABASE_URL"]) as pool:
-        await pool.create_all([Guest])
-
-        jumbo = await pool.one(
-            pg.insert(Guest)
-            .values(email="jumbo@dorm.example", full_name="Jumbo Kalahari")
-            .returning(Guest)
-        )
-        found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
-        print(f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>")
-
-
-asyncio.run(main())
+    full_name: pg.Col[str] = pg.col()
 ```
+<!-- /dorm:test-code -->
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#quickstart_run title="app.py · create_all + insert + select" -->
+```python title="app.py · create_all + insert + select"
+await pool.create_all(Guest)
+
+jumbo = await pool.one(
+    pg.insert(Guest)
+    .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
+    .returning(Guest)
+)
+found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+```
+<!-- /dorm:test-code -->
 
 ```bash
 uv run python app.py
