@@ -21,5 +21,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act I · Blueprints & Guardrails](../act1/index.md) | [Act III · The Whole Estate →](../act3/index.md) |
+| [← Chapter 1 · Opening the Blueprints](../01_blueprints_and_sync.md) | [Act III · The Whole Estate →](../act3/index.md) |
 <!-- /dorm:nav -->

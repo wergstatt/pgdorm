@@ -300,6 +300,14 @@
 /migrations/act1/
 /migrations/act1/#act-i-blueprints-guardrails
 /migrations/act1/#act-i-renovations
+/migrations/01_blueprints_and_sync/
+/migrations/01_blueprints_and_sync/#chapter-1-opening-the-blueprints
+/migrations/01_blueprints_and_sync/#the-mission
+/migrations/01_blueprints_and_sync/#1-the-v1-and-v2-blueprints
+/migrations/01_blueprints_and_sync/#2-reading-pg_catalog-and-baselining-an-existing-schema
+/migrations/01_blueprints_and_sync/#3-declarative-sync-mode-a-and-the-_pgdorm-ledger
+/migrations/01_blueprints_and_sync/#4-three-way-drift-detection-drifterror-ignore_tables-allow_drift
+/migrations/01_blueprints_and_sync/#what-postgresql-actually-received
 /migrations/act2/
 /migrations/act2/#act-ii-planned-renovations
 /migrations/act2/#act-ii-renovations
