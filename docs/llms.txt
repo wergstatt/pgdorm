@@ -72,6 +72,7 @@
 ## Renovations
 
 - [Renovations Map](https://wergstatt.gitlab.io/pgdorm/migrations/)
+- [Ch. 1 -- Opening the Blueprints](https://wergstatt.gitlab.io/pgdorm/migrations/01_blueprints_and_sync/): Catalog Diff, Sync & Drift
 
 ## Reference
 

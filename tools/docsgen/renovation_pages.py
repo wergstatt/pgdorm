@@ -99,6 +99,29 @@ RENOVATION_PAGES: tuple[Page, ...] = (
         section="Renovations",
     ),
     _mact(1),
+    _mch(
+        1,
+        "01_blueprints_and_sync.md",
+        "Opening the Blueprints",
+        act=1,
+        clock="Year 2 · Spring · 08:30",
+        example="mig_blueprints_and_sync",
+        difficulty=2,
+        features=(
+            "baseline_schema()",
+            "plan_migration()",
+            "sync_schema()",
+            "check_drift()",
+            "PgClass / _pgdorm",
+        ),
+        pitch=(
+            "Query pg_catalog with typed models, baseline an existing schema, "
+            "sync declaratively, and catch out-of-band drift."
+        ),
+        scene="office",
+        tech_nav="Catalog Diff, Sync & Drift",
+        deep_dives=("tests/integration/migrations/test_sync_lifecycle.py",),
+    ),
     _mact(2),
     _mact(3),
 )

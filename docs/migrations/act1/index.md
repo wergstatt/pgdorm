@@ -14,6 +14,7 @@
 <!-- dorm:chapters migrations 1 -->
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
+| 1 | [Opening the Blueprints](../01_blueprints_and_sync.md) | Query pg_catalog with typed models, baseline an existing schema, sync declaratively, and catch out-of-band drift. | `baseline_schema()` `plan_migration()` `sync_schema()` |
 <!-- /dorm:chapters -->
 
 <!-- dorm:nav -->
@@ -21,5 +22,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Renovations Map](../index.md) | [Act II · Planned Renovations →](../act2/index.md) |
+| [← Renovations Map](../index.md) | [Chapter 1 · Opening the Blueprints →](../01_blueprints_and_sync.md) |
 <!-- /dorm:nav -->
