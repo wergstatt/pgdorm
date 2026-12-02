@@ -218,6 +218,9 @@ ORDER BY "guest_id" ASC
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** Switch between client wire transcoding (`mode="wire"`) and PostgreSQL-side `json_agg` (`pool.json(q, mode="server")` via `JsonMode`), and plug in custom observability with `TelemetryHook` + `set_telemetry` — see the [Runtime & Pool Reference](../reference/runtime-and-pool.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"NOON RUSH! We need to add `rfid_tag` (unique) and `tusk_span_cm` (positive check constraint) to `dorm_badge` RIGHT NOW — while the lobby is full. Do NOT lock out check-ins!"*

@@ -1,47 +1,85 @@
 # Before Your First Shift
 
-Never run PostgreSQL or `pgdorm` on your machine before? Ten minutes from now you'll have a live PostgreSQL container humming on localhost and your first elephant checked in.
+Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now you'll have a live PostgreSQL 18+ container humming on localhost and your first typed query running — no repo clone required.
 
-## What you need
+## 60-Second Single-File Quickstart
 
-- **Python** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
-- **PostgreSQL** (run `pgdorm doctor` to verify server compatibility — easiest via Docker, OrbStack, or Colima, or a local Homebrew/native install)
-- **`uv`** (recommended Python package manager) or `pip`
-- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only if you clone this repository to build from source and run the book's `examples/`
+**Requirements:** **Python 3.15+** (`abi3t` free-threaded wheels) and **PostgreSQL 18+** (Docker, OrbStack, Colima, or local install).
 
-## 1. Start PostgreSQL
-
-Spin up a stock PostgreSQL instance in Docker (or point `DATABASE_URL` at any existing PostgreSQL server — **no extra extensions or custom roles are required** to get started):
+### 1. Install Python 3.15 + `pgdorm` and start PostgreSQL 18+
 
 ```bash
-docker run -d \
-  --name dorm-pg \
-  -e POSTGRES_PASSWORD=dorm \
-  -p 5432:5432 \
-  postgres:18
-```
+uv python install 3.15
+uv init my-pgdorm-app --python 3.15 && cd my-pgdorm-app
+uv add pgdorm
 
-Point `DATABASE_URL` at it:
-
-```bash
+docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
 ```
 
-## 2. Install `pgdorm`
+### 2. Paste `app.py` and run it
 
-### Path A — Use `pgdorm` in your own project
+```python title="app.py"
+import asyncio
+import os
+import pgdorm as pg
 
-```bash
-uv add pgdorm
-# or
-pip install pgdorm
+
+class Guest(pg.Table):
+    guest_id: pg.Col[int] = pg.col(pk=True)
+    email: pg.Col[str] = pg.col(unique=True)
+    full_name: pg.Col[str]
+
+
+async def main() -> None:
+    async with await pg.Pool.connect(os.environ["DATABASE_URL"]) as pool:
+        await pool.create_all([Guest])
+
+        jumbo = await pool.one(
+            pg.insert(Guest)
+            .values(email="jumbo@dorm.example", full_name="Jumbo Kalahari")
+            .returning(Guest)
+        )
+        found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+        print(f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>")
+
+
+asyncio.run(main())
 ```
 
-Optional extras: `pgdorm[arrow]`, `pgdorm[testing]`.
+```bash
+uv run python app.py
+# => Checked in #1: Jumbo Kalahari <jumbo@dorm.example>
+```
 
-### Path B — Clone this repository to run the book's examples
+---
 
-The 20 standalone chapter scripts live in this repository's [`examples/`](../../examples/README.md) folder. Clone the repo and compile the Rust extension once:
+## The 5 House Rules (and Feed `/pgdorm/llms.txt` to Your AI Agent)
+
+`pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time. If you use Cursor, Claude Code, or Antigravity, feed it **[`/pgdorm/llms.txt`](../llms.txt)** (or **[`/pgdorm/llms-full.txt`](../llms-full.txt)**) so it follows these five rules on the first try:
+
+1. **Singular `snake_case` table names**: `class OrderItem(pg.Table)` maps to `"order_item"`. Passing `name="order_items"` is forbidden (`SchemaLintError`).
+2. **Own-PK `<table_name>_id`**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`). Binding a legacy database with `id`? Pass `strict_pk=False` (or use `pgdorm scaffold --mode bind`).
+3. **`TypeTable` classes end in `Type`**: Use `class RoomStatusType(pg.TypeTable)` backed by an `IntEnum` — string discriminators and unvalidated `status: Col[str]` enums are forbidden.
+4. **Zero raw SQL execution**: Never call `pool.execute("SELECT ...")` or `pg.raw(...)` — they do not exist. Compose everything with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.func`, `pg.cast`, and `pg.lit`.
+5. **Explicit, indexed joins & `= ANY($1)`**: `JoinLintError` blocks ambiguous or unindexed foreign-key joins (opt out explicitly with `.allow_seq_scan(reason="...")`), and membership filters use `Col.in_any(values)` so PostgreSQL caches one prepared statement forever.
+
+Hit a linter or runtime error? Jump to **[House Rules & Error Fixes](house-rules-and-errors.md)** or look up any signature in the **[API Reference](../reference/index.md)**.
+
+---
+
+## Optional: Clone the Dormitory Repo to Run the 20-Chapter Book
+
+Want to run all 20 standalone tutorial chapters from **The Elephant Dormitory** locally?
+
+### What you need
+
+- **Python 3.15+** (minimum version declared in [`pyproject.toml`](../../pyproject.toml); ships free-threaded `abi3t` wheels)
+- **PostgreSQL 18+** (run `pgdorm doctor` to verify server compatibility)
+- **`uv`** (recommended Python package manager)
+- **Rust toolchain** (`rustup` / `cargo`, minimum edition in [`Cargo.toml`](../../Cargo.toml)) — only needed when building from source inside a repo clone
+
+### Clone and build the Rust extension
 
 ```bash
 git clone https://gitlab.com/wergstatt/pgdorm.git
@@ -50,7 +88,7 @@ uv sync --group dev --group docs
 uv run --no-sync maturin develop
 ```
 
-## 3. Run Chapter 1 live (from your clone)
+### Run Chapter 1 live (from your clone)
 
 Every chapter in **The Elephant Dormitory** is a standalone Python file in [`examples/`](../../examples/README.md). Each script drops and recreates only its own `ex_<slug>` schema, so running it repeatedly is always clean:
 
@@ -62,7 +100,7 @@ uv run --no-sync python examples/097_hello_dorm.py
 
 You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and check out — matching every highlighted `# =>` line in [Chapter 1](../story/01_hello_dorm.md).
 
-## 4. Verify the whole book
+### Verify the whole book
 
 Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? Two advanced chapters in the book demonstrate optional PostgreSQL features (`btree_gist` for `WITHOUT OVERLAPS` temporal keys in [Chapter 6](../story/06_temporal_bookings.md) and a non-superuser role for Row-Level Security in [Chapter 14](../story/14_multitenancy_rls.md)) — neither is required for normal `pgdorm` apps, only to run the full 20-chapter suite:
 
@@ -82,5 +120,5 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 | Previous | Next |
 | :--- | ---: |
-| [← Welcome](../index.md) | [Coming From Another ORM? →](coming-from-other-orms.md) |
+| [← Welcome](../index.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
 <!-- /dorm:nav -->

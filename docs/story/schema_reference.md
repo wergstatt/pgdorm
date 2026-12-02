@@ -298,5 +298,5 @@ class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
 
 | Previous | Next |
 | :--- | ---: |
-| [← 5 · Wire Hydration & JSON Modes](field_notes_wire_and_json.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← 6 · Search, JSONPath & DML](field_notes_search_json_and_dml.md) | [Benchmarks →](../benchmarks/index.md) |
 <!-- /dorm:nav -->

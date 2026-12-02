@@ -7,7 +7,10 @@
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [Set up in 10 minutes](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Assimilation](assimilation/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [60-Second Quickstart](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Hall of Shame](guide/hall-of-shame.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+
+!!! tip "Building with an AI coding agent (Cursor, Claude Code, Antigravity)?"
+    Point your agent at **[`/pgdorm/llms.txt`](llms.txt)** (compact rules + top APIs) or **[`/pgdorm/llms-full.txt`](llms-full.txt)** (full technical reference corpus) before generating models or queries. Evaluating `pgdorm` for production? Jump straight to **[The Zero-SQL Hall of Shame](guide/hall-of-shame.md)** and the **[API Reference](reference/index.md)**.
 <!-- /site:skip -->
 
 ## A 30-second taste
@@ -44,7 +47,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**25** runnable programs · **140** outputs verified on every test run · **1,286** SQL statements captured live from PostgreSQL
+**27** runnable programs · **153** outputs verified on every test run · **1,353** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

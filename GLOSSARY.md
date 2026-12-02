@@ -51,3 +51,11 @@ _Avoid_: Raw JSON SQL, JSONB dump
 **View Dependency Hazard**:
 A pre-flight migration blocker raised when `pg_depend` reveals unmanaged views or materialized views referencing a table or column targeted by `DROP` or type alteration.
 _Avoid_: Cascade drop, automatic view rewrite
+
+**Lateral Subquery**:
+A correlated `JOIN LATERAL (...) ON TRUE` subquery (`Select.join_lateral`) that references columns from preceding `FROM` items for O(W·K) index-backed Top-K per group.
+_Avoid_: Correlated loop, nested subquery
+
+**Data-Modifying CTE**:
+A PostgreSQL writable `WITH` clause (`pg.write_cte` / `WriteCte`) that executes an `INSERT`, `UPDATE`, or `DELETE` with `RETURNING` and feeds its output rows into a downstream query in a single statement.
+_Avoid_: Writable subquery, multi-statement mutation

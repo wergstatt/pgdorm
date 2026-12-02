@@ -1,12 +1,23 @@
 # Coming From Another ORM?
 
-Already comfortable with SQLAlchemy, Django ORM, Tortoise, Piccolo, or Peewee? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
+Already comfortable with SQLAlchemy 2, SQLModel, Django ORM, Prisma, Supabase SDK, or Psycopg 3? Welcome — this page translates your mental model onto **pgdorm** in five minutes so you can jump straight to the chapters you care about.
+
+Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? Read **[The Zero-SQL Hall of Shame](hall-of-shame.md)** for side-by-side Python, compiled SQL, and live PG 18 `EXPLAIN` proofs, or browse exact signatures in the **[API Reference](../reference/index.md)**.
 
 ## The three biggest shifts
 
 1. **No Session, no identity map, no hidden lazy loads.** Models are lightweight `__slots__` objects. A `Guest` never quietly fires a SQL query when you access an attribute. If you want related rows, ask explicitly with `.join(...)` or `pool.split_load(...)` (see [Chapter 5](../story/05_joins_and_folios.md)), or read the full side-by-side comparison against SQLAlchemy 2 `AsyncSession` in [Field Note 1 · Unit of Work & Identity Map](../story/field_notes_uow_and_identity_map.md).
 2. **PostgreSQL only — by design.** Instead of lowest-common-denominator abstractions across five SQL dialects, pgdorm builds directly on modern PostgreSQL primitives (`RETURNING OLD/NEW`, `WITHOUT OVERLAPS`, `uuidv7()`, virtual generated columns, `MERGE … RETURNING`, `COPY BINARY`, `LISTEN/NOTIFY`, `UNNEST WITH ORDINALITY`, and `= ANY($1)`).
-3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
+3. **Zero raw SQL execution.** There is no `text()`, `raw()`, or `execute_raw()`. Every feature — from recursive CTEs with `SEARCH`/`CYCLE` to `LATERAL` top-K, `ROLLUP`/`QUALIFY`, RLS policies, and online migrations — is expressed in typed Python so your editor (`ty` / `mypy`) catches type errors before runtime.
+
+## Quick stack comparison (SQLModel, Prisma, Supabase SDK & classic ORMs)
+
+| Stack | How it works | What changes in `pgdorm` |
+| :--- | :--- | :--- |
+| **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pg.Create[T]` / `pg.Patch[T]` generate API DTOs on demand; Rust wire client replaces Python driver + Session tracking. |
+| **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth — no separate DSL or codegen step, and native PG 18+ primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
+| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode="transaction"`). |
+| **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 
 ## Vocabulary map
 
@@ -16,11 +27,16 @@ Already comfortable with SQLAlchemy, Django ORM, Tortoise, Piccolo, or Peewee? W
 | `session.add(obj); session.commit()` | `await pool.one(pg.insert(T).values(obj).returning(T))` | [Ch. 1](../story/01_hello_dorm.md) |
 | `bulk_insert_mappings` / `bulk_create` | `pg.insert_many(T, rows)` (`UNNEST WITH ORDINALITY`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
 | `.where(Col.in_(values))` | `Col.in_any(values)` (always `= ANY($1)`) | [Ch. 3](../story/03_bulk_insert_and_upsert.md) |
+| `and_(a, b)` / `or_(a, b)` / query composition | `pg.and_(a, b)`, `pg.or_(a, b)`, and `query.pipe(fn)` | [Queries & DML Reference](../reference/queries-and-dml.md) |
 | `selectinload()` / `prefetch_related()` | `pool.split_load(parent_q, relations=(...))` (2 RTTs) | [Ch. 5](../story/05_joins_and_folios.md) |
+| Correlated `LATERAL` subquery / Top-K per group | `Select.join_lateral(subq, ...)` | [Field Note 6](../story/field_notes_search_json_and_dml.md) |
+| `UPDATE ... FROM` / `DELETE ... USING` | `pg.update(T).from_(S)` / `pg.delete(T).using(S)` | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 13](../story/13_staging_and_merge_import.md) |
+| Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pg.write_cte("x", stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `exclude_unset=True` PATCH boilerplate | `pg.UNSET` + `pg.Patch[T]` + `.patch(body)` | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | String `polymorphic_identity` | `pg.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
 | Multiple sequential `await`s | `pool.pipeline()` (reads) or `tx.pipeline(commit=True)` + `pg.currval()` (1 RTT) | [Ch. 10](../story/10_pipelining_prepared_stream.md) |
+| Server-side `json_agg` / fast JSON APIs | `await pool.json(q, mode="server")` (or `mode="wire"`) | [Ch. 18](../story/18_web_api_and_telemetry.md), [Runtime Reference](../reference/runtime-and-pool.md) |
 | Alembic autogenerate | `pgdorm.migrate` (`plan_migration`, `sync_schema`, `check_drift`) | [Ch. 19](../story/19_online_migrations.md) |
 | `inspectdb` / `sqlacodegen` | `pgdorm audit-schema` + `pgdorm scaffold` + `adopt-plan` | [Assimilation](../assimilation/index.md) |
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
@@ -40,5 +56,5 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 | Previous | Next |
 | :--- | ---: |
-| [← Before Your First Shift](first-shift.md) | [Cloud & Managed Postgres →](cloud-postgres.md) |
+| [← House Rules & Error Fixes](house-rules-and-errors.md) | [Zero-SQL Hall of Shame →](hall-of-shame.md) |
 <!-- /dorm:nav -->

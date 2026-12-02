@@ -224,5 +224,5 @@ uv run --no-sync pytest -m cloud_smoke \
 
 | Previous | Next |
 | :--- | ---: |
-| [← Coming From Another ORM?](coming-from-other-orms.md) | [Story Map →](../story/index.md) |
+| [← Building Libraries on pgdorm](library-authors.md) | [Story Map →](../story/index.md) |
 <!-- /dorm:nav -->

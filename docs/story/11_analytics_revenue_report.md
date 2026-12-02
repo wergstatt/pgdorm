@@ -328,6 +328,9 @@ ORDER BY "city" ASC;
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** Combine inline `Select.qualify(...)` with `pg.cube(...)`, `pg.grouping_sets(...)`, and ordered-set aggregates like `percentile_cont` (`WITHIN GROUP`) — see the [Queries & DML Reference](../reference/queries-and-dml.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"Madrid opens next quarter! Organize all dormitories into a European region tree (Europe → Iberia → Portugal → Lisbon Coast, etc.) and show me which regions don't have a hostel yet."*

@@ -332,6 +332,9 @@ ORDER BY "number" ASC;
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** Declare `ForeignKey(deferrable=True, initially_deferred=True)` for cyclic/deferred constraints and typed `TsVector` / `JsonPath` columns for full-text and JSONB search — see the [Models & Types Reference](../reference/models-and-types.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"Good night's work. Next week: GROUP bookings. Some families travel with eleven calves."*

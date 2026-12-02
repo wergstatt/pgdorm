@@ -219,6 +219,9 @@ ORDER BY "last_name" ASC, "guest_id" ASC
 <!-- /dorm:dives -->
 
 > [!NOTE]
+> **Also in `pgdorm`:** Reuse `pgdorm.testing` (`postgres_container`, `TestDB`, `assert_compiles`) in your own pytest `conftest.py` — see the [Library Authors Guide](../guide/library-authors.md) and [Typing & Testing Reference](../reference/typing-and-testing.md).
+
+> [!NOTE]
 > **📝 Sticky note from Management**
 >
 > *"You made it to sunrise. Every room is booked, zero double bookings, 1-RTT pipelines, and CI is green. Go get a pastel de nata — you earned it."*
