@@ -172,5 +172,31 @@ RENOVATION_PAGES: tuple[Page, ...] = (
         tech_nav="Versioned Apps & Checksums",
         deep_dives=("tests/integration/migrations/test_versioned_and_evolution.py",),
     ),
+    _mch(
+        4,
+        "04_backfills_expand_contract.md",
+        "Moving Elephants Mid-Renovation",
+        act=2,
+        clock="Year 2 · Summer · 11:30",
+        example="mig_backfills_expand_contract",
+        difficulty=3,
+        features=(
+            "RunPython",
+            "add_column() / set_not_null()",
+            "Expand-Contract",
+            "apply_ddl()",
+            "apply_ops()",
+        ),
+        pitch=(
+            "Split columns zero-downtime via Expand -> RunPython Backfill -> Enforce -> Contract "
+            "and replay ops in memory."
+        ),
+        scene="closet",
+        tech_nav="RunPython & Expand-Contract",
+        deep_dives=(
+            "tests/integration/migrations/test_data_preservation.py",
+            "tests/integration/migrations/test_versioned_and_evolution.py",
+        ),
+    ),
     _mact(3),
 )

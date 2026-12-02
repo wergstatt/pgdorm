@@ -535,5 +535,5 @@ RETURNING "migration_id", "target_schema", "version", "parent_version", "name", 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act II · Planned Renovations](act2/index.md) | [Act III · The Whole Estate →](act3/index.md) |
+| [← Act II · Planned Renovations](act2/index.md) | [Chapter 4 · Moving Elephants Mid-Renovation →](04_backfills_expand_contract.md) |
 <!-- /dorm:nav -->

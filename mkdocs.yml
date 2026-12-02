@@ -164,6 +164,7 @@ nav:
       - "Act II · Planned Renovations":
           - migrations/act2/index.md
           - "3 · Signed Work Orders": migrations/03_versioned_migrations.md
+          - "4 · Moving Elephants Mid-Renovation": migrations/04_backfills_expand_contract.md
       - "Act III · The Whole Estate":
           - migrations/act3/index.md
   - "Assimilation":
