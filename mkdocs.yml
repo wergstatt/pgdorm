@@ -160,6 +160,7 @@ nav:
       - "Act I · Blueprints & Guardrails":
           - migrations/act1/index.md
           - "1 · Opening the Blueprints": migrations/01_blueprints_and_sync.md
+          - "2 · Knocking Down Walls Safely": migrations/02_online_ddl_and_hazards.md
       - "Act II · Planned Renovations":
           - migrations/act2/index.md
       - "Act III · The Whole Estate":

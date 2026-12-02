@@ -308,6 +308,14 @@
 /migrations/01_blueprints_and_sync/#3-declarative-sync-mode-a-and-the-_pgdorm-ledger
 /migrations/01_blueprints_and_sync/#4-three-way-drift-detection-drifterror-ignore_tables-allow_drift
 /migrations/01_blueprints_and_sync/#what-postgresql-actually-received
+/migrations/02_online_ddl_and_hazards/
+/migrations/02_online_ddl_and_hazards/#chapter-2-knocking-down-walls-safely
+/migrations/02_online_ddl_and_hazards/#the-mission
+/migrations/02_online_ddl_and_hazards/#1-lock-modes-hazard-levels-at-a-glance
+/migrations/02_online_ddl_and_hazards/#2-online-choreography-metadata-only-widenings
+/migrations/02_online_ddl_and_hazards/#3-hazard-guardrails-unsafemigrationerror-explicit-opt-in
+/migrations/02_online_ddl_and_hazards/#4-preflight-view-materialized-view-dependency-guards
+/migrations/02_online_ddl_and_hazards/#what-postgresql-actually-received
 /migrations/act2/
 /migrations/act2/#act-ii-planned-renovations
 /migrations/act2/#act-ii-renovations

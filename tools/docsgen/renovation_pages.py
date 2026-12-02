@@ -122,6 +122,32 @@ RENOVATION_PAGES: tuple[Page, ...] = (
         tech_nav="Catalog Diff, Sync & Drift",
         deep_dives=("tests/integration/migrations/test_sync_lifecycle.py",),
     ),
+    _mch(
+        2,
+        "02_online_ddl_and_hazards.md",
+        "Knocking Down Walls Safely",
+        act=1,
+        clock="Year 2 · Spring · 14:10",
+        example="mig_online_ddl_and_hazards",
+        difficulty=3,
+        features=(
+            "LockMode",
+            "HazardLevel",
+            "UnsafeMigrationError",
+            "NOT NULL NOT VALID",
+            "view_dependency",
+        ),
+        pitch=(
+            "Expand DDL into CONCURRENTLY and PG 18+ NOT VALID steps, "
+            "block table rewrites and drops, and guard dependent views."
+        ),
+        scene="lobby",
+        tech_nav="Online DDL, Locks & Hazards",
+        deep_dives=(
+            "tests/integration/migrations/test_online_ddl_and_hazards.py",
+            "tests/integration/migrations/test_view_dependency_hazards.py",
+        ),
+    ),
     _mact(2),
     _mact(3),
 )

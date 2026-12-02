@@ -21,5 +21,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 1 · Opening the Blueprints](../01_blueprints_and_sync.md) | [Act III · The Whole Estate →](../act3/index.md) |
+| [← Chapter 2 · Knocking Down Walls Safely](../02_online_ddl_and_hazards.md) | [Act III · The Whole Estate →](../act3/index.md) |
 <!-- /dorm:nav -->

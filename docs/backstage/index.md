@@ -3,7 +3,7 @@
 Most technical tutorials rot within three months: an API gets renamed, a SQL output changes, or an example stops compiling, and nobody notices until a reader files an issue. **The Elephant Dormitory** is built so that drift is a build error.
 
 <!-- dorm:stats -->
-**28** runnable programs · **163** outputs verified on every test run · **1,605** SQL statements captured live from PostgreSQL
+**29** runnable programs · **170** outputs verified on every test run · **1,886** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 ## Single source of truth

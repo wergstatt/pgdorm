@@ -603,5 +603,5 @@ ORDER BY "pg_class"."relname" ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act I · Blueprints & Guardrails](act1/index.md) | [Act II · Planned Renovations →](act2/index.md) |
+| [← Act I · Blueprints & Guardrails](act1/index.md) | [Chapter 2 · Knocking Down Walls Safely →](02_online_ddl_and_hazards.md) |
 <!-- /dorm:nav -->
