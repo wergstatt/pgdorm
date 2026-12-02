@@ -149,5 +149,28 @@ RENOVATION_PAGES: tuple[Page, ...] = (
         ),
     ),
     _mact(2),
+    _mch(
+        3,
+        "03_versioned_migrations.md",
+        "Signed Work Orders",
+        act=2,
+        clock="Year 2 · Summer · 09:00",
+        example="mig_versioned_migrations",
+        difficulty=3,
+        features=(
+            "Migration",
+            "MigrationApp",
+            "upgrade_schema()",
+            "render_python_migration()",
+            "ChecksumMismatchError",
+        ),
+        pitch=(
+            "Ship code-reviewed Python migrations with explicit renames, "
+            "SHA-256 checksums, and history-divergence guards."
+        ),
+        scene="desk",
+        tech_nav="Versioned Apps & Checksums",
+        deep_dives=("tests/integration/migrations/test_versioned_and_evolution.py",),
+    ),
     _mact(3),
 )

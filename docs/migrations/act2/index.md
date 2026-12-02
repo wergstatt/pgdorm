@@ -14,6 +14,7 @@
 <!-- dorm:chapters migrations 2 -->
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
+| 3 | [Signed Work Orders](../03_versioned_migrations.md) | Ship code-reviewed Python migrations with explicit renames, SHA-256 checksums, and history-divergence guards. | `Migration` `MigrationApp` `upgrade_schema()` |
 <!-- /dorm:chapters -->
 
 <!-- dorm:nav -->
@@ -21,5 +22,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 2 · Knocking Down Walls Safely](../02_online_ddl_and_hazards.md) | [Act III · The Whole Estate →](../act3/index.md) |
+| [← Chapter 2 · Knocking Down Walls Safely](../02_online_ddl_and_hazards.md) | [Chapter 3 · Signed Work Orders →](../03_versioned_migrations.md) |
 <!-- /dorm:nav -->
