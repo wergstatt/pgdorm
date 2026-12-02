@@ -5,6 +5,14 @@ pub(crate) mod specs;
 pub(crate) use compose::flush_event_to_py;
 pub use compose::PyTraceRecorder;
 
+use crate::convert::{extract_pg_type, py_to_value};
+use crate::expr::PyExpr;
+use crate::schema::{parse_table_def, PyTableIrSpec};
+use compose::{
+    build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
+    build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict, parse_returning_items,
+    parse_update_sets,
+};
 use pgdorm_compiler::{
     compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
     compile_select, compile_type_table_seed, compile_update, CompiledQuery, DdlStmt, DeleteStmt,
@@ -14,16 +22,6 @@ use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
-
-use crate::convert::{extract_pg_type, py_to_value};
-use crate::expr::PyExpr;
-use crate::schema::{parse_table_def, PyTableIrSpec};
-
-use compose::{
-    build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
-    build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict, parse_returning_items,
-    parse_update_sets,
-};
 use specs::{
     parse_group_by, parse_join_clauses, parse_row_lock, PyCteDefSpec, PyCtiInsertSpec,
     PyInsertManySpec, PyInsertSpec, PyInsertSubtypeSpec, PyLateralJsonbSpec, PyMergeSpec,
@@ -81,20 +79,22 @@ impl PyCompiledQuery {
 
     #[staticmethod]
     fn compile_select(spec: PySelectSpec) -> PyResult<Self> {
-        let items: Vec<SelectItem> = match spec.select_exprs {
-            Some(exprs) => exprs
-                .into_iter()
-                .map(|(e, alias)| SelectItem::Expr {
-                    expr: e.inner,
-                    alias,
-                })
-                .collect(),
-            None => spec
-                .columns
-                .into_iter()
-                .map(|(table, name)| SelectItem::Column(SelectColumn { table, name }))
-                .collect(),
-        };
+        let mut items: Vec<SelectItem> = spec
+            .distinct
+            .into_iter()
+            .map(|on| SelectItem::Distinct(on.into_iter().map(|e| e.inner).collect()))
+            .collect();
+        match spec.select_exprs {
+            Some(exprs) => items.extend(exprs.into_iter().map(|(e, alias)| SelectItem::Expr {
+                expr: e.inner,
+                alias,
+            })),
+            None => items.extend(
+                spec.columns
+                    .into_iter()
+                    .map(|(table, name)| SelectItem::Column(SelectColumn { table, name })),
+            ),
+        }
         let stmt = SelectStmt {
             schema: spec.schema,
             table: spec.table,

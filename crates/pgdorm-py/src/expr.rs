@@ -1,19 +1,14 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
-use pgdorm_compiler::{
-    validate_func_name, BinOp, Expr, FrameBound, FrameUnits, OrderBy, SelectStmt, WindowFrame,
-    WindowSpec,
-};
+use pgdorm_compiler::{validate_func_name, BinOp, Expr, OrderBy, SelectStmt, WindowSpec};
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 
 use crate::convert::{extract_pg_type, py_to_value};
+use crate::expr_window::{parse_window_frame, validate_extract_field, PyFrameSpec};
 use crate::query::PyCompiledQuery;
-
-type PyFrameBound = (String, Option<u64>);
-type PyFrameSpec = (String, PyFrameBound, Option<PyFrameBound>);
 
 fn extract_opt<T>(d: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<T>>
 where
@@ -43,35 +38,6 @@ fn require_select_subquery(subquery: &PyCompiledQuery, msg: &str) -> PyResult<Bo
         Some(pgdorm_compiler::QueryAst::Select(sel)) => Ok(sel.clone()),
         _ => Err(PyValueError::new_err(msg.to_string())),
     }
-}
-
-fn parse_frame_bound((kind, offset): PyFrameBound) -> PyResult<FrameBound> {
-    match (kind.as_str(), offset) {
-        ("unbounded_preceding", None) => Ok(FrameBound::UnboundedPreceding),
-        ("preceding", Some(n)) => Ok(FrameBound::Preceding(n)),
-        ("current_row", None) => Ok(FrameBound::CurrentRow),
-        ("following", Some(n)) => Ok(FrameBound::Following(n)),
-        ("unbounded_following", None) => Ok(FrameBound::UnboundedFollowing),
-        _ => Err(PyValueError::new_err(format!(
-            "invalid window frame bound: ({kind:?}, {offset:?})"
-        ))),
-    }
-}
-
-fn parse_window_frame((units_s, start_raw, end_raw): PyFrameSpec) -> PyResult<WindowFrame> {
-    let units = match units_s.as_str() {
-        "rows" => FrameUnits::Rows,
-        "range" => FrameUnits::Range,
-        "groups" => FrameUnits::Groups,
-        other => {
-            return Err(PyValueError::new_err(format!(
-                "unknown window frame units {other:?}: expected 'rows', 'range', or 'groups'"
-            )))
-        }
-    };
-    let start = parse_frame_bound(start_raw)?;
-    let end = end_raw.map(parse_frame_bound).transpose()?;
-    Ok(WindowFrame { units, start, end })
 }
 
 #[pyclass(name = "RustExpr", frozen, from_py_object)]
@@ -313,6 +279,14 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn extract(field: &str, source: &PyExpr) -> PyResult<Self> {
+        Ok(Self::wrap(Expr::Extract {
+            field: validate_extract_field(field)?,
+            source: Box::new(source.inner.clone()),
+        }))
+    }
+
+    #[staticmethod]
     #[pyo3(signature = (name, args, distinct=false, filter=None, **window))]
     fn func(
         name: String,
@@ -331,31 +305,28 @@ impl PyExpr {
             None => (None, None, None),
         };
         let parsed_frame = frame.map(parse_window_frame).transpose()?;
-        let over = if partition_by.is_some() || order_by.is_some() || parsed_frame.is_some() {
-            Some(WindowSpec {
-                partition_by: partition_by
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|e| e.inner)
-                    .collect(),
-                order_by: order_by
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(OrderBy::from)
-                    .collect(),
-                frame: parsed_frame,
-            })
-        } else {
-            None
-        };
-        Ok(Self {
-            inner: Expr::Func {
-                name,
-                args: args.into_iter().map(|e| e.inner).collect(),
-                distinct,
-                filter: filter.map(|f| Box::new(f.inner)),
-                over,
-            },
-        })
+        let over =
+            (partition_by.is_some() || order_by.is_some() || parsed_frame.is_some()).then(|| {
+                WindowSpec {
+                    partition_by: partition_by
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|e| e.inner)
+                        .collect(),
+                    order_by: order_by
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(OrderBy::from)
+                        .collect(),
+                    frame: parsed_frame,
+                }
+            });
+        Ok(Self::wrap(Expr::Func {
+            name,
+            args: args.into_iter().map(|e| e.inner).collect(),
+            distinct,
+            filter: filter.map(|f| Box::new(f.inner)),
+            over,
+        }))
     }
 }

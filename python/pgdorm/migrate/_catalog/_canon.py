@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -6,9 +7,32 @@ from pgdorm.migrate._catalog._models import SchemaSnapshot, TableSnapshot, norma
 from pgdorm.migrate._catalog._pg_catalog import PgAttrdef, PgAttribute, PgClass, PgConstraint
 from pgdorm.migrate._catalog._pooler import pooler_search_path
 from pgdorm.query import func, select
-from pgdorm.runtime import Pool
+from pgdorm.runtime import Pool, Transaction
 
 _FALSE = False
+_CANON_NEXTVAL_RE = re.compile(
+    r"^\s*nextval\(\s*'((?:[^']|'')+)'(?:::regclass)?\s*\)\s*$", re.IGNORECASE
+)
+_CANON_IDENT_RE = re.compile(r'"((?:[^"]|"")+)"|([^".\s]+)')
+
+
+async def _ensure_canon_sequences(tx: Transaction, tbl: TableSnapshot, default_schema: str) -> None:
+    for col in tbl.columns:
+        if col.default_sql is None:
+            continue
+        m = _CANON_NEXTVAL_RE.match(col.default_sql)
+        if m is None:
+            continue
+        raw = m.group(1).replace("''", "'").strip()
+        parts = [q.replace('""', '"') if q else u for q, u in _CANON_IDENT_RE.findall(raw)]
+        seq_schema, seq_name = (
+            (parts[0], parts[1]) if len(parts) == 2 else (tbl.schema or default_schema, parts[0])
+        )
+        await tx._execute_ddl(
+            RustCompiledDdl.create_sequence(
+                seq_schema, seq_name, data_type="bigint", if_not_exists=True
+            )
+        )
 
 
 class _RollbackScratch(Exception):
@@ -32,6 +56,7 @@ async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> 
     try:
         async with pool.transaction(local_settings=pooler_search_path(pool)) as tx:
             for idx, tbl in enumerate(targets):
+                await _ensure_canon_sequences(tx, tbl, desired.schema)
                 scratch_name = f"_pgdorm_canon_{idx}"
                 scratch_to_orig[scratch_name] = tbl.name
                 col_specs = [

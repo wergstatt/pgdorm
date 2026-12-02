@@ -11,8 +11,10 @@
 mod arrow;
 mod convert;
 mod ddl;
+mod ddl_helpers;
 mod errors;
 mod expr;
+mod expr_window;
 mod hydrate;
 mod listen;
 mod pool;

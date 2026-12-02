@@ -104,9 +104,13 @@ pub fn wire_err_to_py(err: WireError) -> PyErr {
                 let _ = val.setattr("detail", pg.detail.as_deref());
                 let _ = val.setattr("hint", pg.hint.as_deref());
                 let _ = val.setattr("schema", pg.schema.as_deref());
+                let _ = val.setattr("schema_name", pg.schema.as_deref());
                 let _ = val.setattr("table", pg.table.as_deref());
+                let _ = val.setattr("table_name", pg.table.as_deref());
                 let _ = val.setattr("column", pg.column.as_deref());
+                let _ = val.setattr("column_name", pg.column.as_deref());
                 let _ = val.setattr("constraint", pg.constraint.as_deref());
+                let _ = val.setattr("constraint_name", pg.constraint.as_deref());
                 let _ = val.setattr("position", pg.position);
                 let _ = val.setattr("context", pg.context.as_deref());
                 let _ = val.setattr("stmt_index", pg.stmt_index);

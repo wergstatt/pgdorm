@@ -8,10 +8,7 @@ use std::time::Duration;
 
 use crate::error::WireError;
 
-/// Default connection-pool acquire timeout (prevents silent deadlocks on nested checkout).
 pub const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Default per-host TCP + TLS connect timeout (prevents 60–120s blackhole stalls on cloud failover).
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Dynamic async password/token factory invoked on each new connection (e.g. cloud IAM tokens).
@@ -101,6 +98,7 @@ pub struct PgConfig {
     pub password_provider: Option<PasswordProvider>,
     pub database: String,
     pub search_path: Option<String>,
+    pub search_path_schemas: Vec<String>,
     pub options: Option<String>,
     pub application_name: Option<String>,
     pub sslmode: SslMode,
@@ -473,6 +471,7 @@ impl PgConfig {
             password_provider: None,
             database,
             search_path,
+            search_path_schemas: Vec::new(),
             options: qp.options,
             application_name: qp.application_name,
             sslmode: qp.sslmode,

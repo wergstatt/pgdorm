@@ -296,13 +296,16 @@ impl PgConn {
             params.push(("application_name", app_name.clone()));
         }
         // PgBouncer rejects `-c search_path=...` startup options (08P01); keep explicit DSN `?options=...`.
-        let merged_options = match (self.pool_mode, &config.options, &config.search_path) {
-            (PoolMode::Direct, Some(opts), Some(sp)) => {
-                Some(format!("{opts} {}", format_search_path_option(sp)))
-            }
-            (PoolMode::Direct, None, Some(sp)) => Some(format_search_path_option(sp)),
-            (_, Some(opts), _) => Some(opts.clone()),
-            (PoolMode::Direct, None, None) | (PoolMode::Transaction, None, _) => None,
+        let sp_opt = if self.pool_mode == PoolMode::Direct {
+            format_config_search_path_option(config)
+        } else {
+            None
+        };
+        let merged_options = match (&config.options, sp_opt) {
+            (Some(opts), Some(sp)) => Some(format!("{opts} {sp}")),
+            (None, Some(sp)) => Some(sp),
+            (Some(opts), None) => Some(opts.clone()),
+            (None, None) => None,
         };
         if let Some(opts) = merged_options {
             params.push(("options", opts));
@@ -613,11 +616,6 @@ pub(crate) fn spawn_cancel_request(host: PgHost, process_id: i32, secret_key: i3
     }
 }
 
-fn format_search_path_option(search_path: &str) -> String {
-    let escaped = search_path.replace('\\', "\\\\").replace('"', "\"\"");
-    format!("-c search_path=\"{escaped}\",public")
-}
-
 /// Parse PostgreSQL `ParameterStatus("server_version")` (e.g. `"18.3"`, `"19.0 (Alpine)"`,
 /// `"19devel"`, `"19beta1"`, `"18rc1"`) into PostgreSQL's `server_version_num` integer.
 fn parse_server_version_num(raw: &str) -> Option<u32> {
@@ -644,7 +642,7 @@ fn parse_server_version_num(raw: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_search_path_option, parse_server_version_num};
+    use super::{parse_server_version_num, search_path::format_search_path_option};
 
     #[test]
     fn parses_release_versions() {
@@ -669,3 +667,5 @@ mod tests {
 }
 
 pub(crate) mod pipeline;
+mod search_path;
+pub(crate) use search_path::{apply_pooler_search_path, format_config_search_path_option};

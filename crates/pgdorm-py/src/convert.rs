@@ -173,13 +173,13 @@ pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
         return Ok(PgType::Custom(custom_name.to_string()));
     }
     match spec {
-        "bool" => Ok(PgType::Bool),
-        "int2" => Ok(PgType::Int2),
-        "int4" => Ok(PgType::Int4),
-        "int8" => Ok(PgType::Int8),
-        "float4" => Ok(PgType::Float4),
-        "float8" => Ok(PgType::Float8),
-        "text" => Ok(PgType::Text),
+        "bool" | "boolean" => Ok(PgType::Bool),
+        "int2" | "smallint" => Ok(PgType::Int2),
+        "int4" | "int" | "integer" => Ok(PgType::Int4),
+        "int8" | "bigint" => Ok(PgType::Int8),
+        "float4" | "real" => Ok(PgType::Float4),
+        "float8" | "double precision" => Ok(PgType::Float8),
+        "text" | "character varying" => Ok(PgType::Text),
         "bytea" => Ok(PgType::Bytea),
         "uuid" => Ok(PgType::Uuid),
         "date" => Ok(PgType::Date),

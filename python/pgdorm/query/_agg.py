@@ -56,6 +56,16 @@ def func[R: PgValue](
     return make_func_expr(name, args, pg_type=pg_type)
 
 
+def extract(field: str, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
+    """Emit a typed PostgreSQL `EXTRACT(<FIELD> FROM <source>)` expression."""
+    src_rust = (
+        source._rust_col()
+        if isinstance(source, ColBase)
+        else (source._rust if isinstance(source, ExprBase) else make_lit_expr(source)._rust)
+    )
+    return Expr(RustExpr.extract(field, src_rust), pg_type="numeric")
+
+
 def lit[T: PgValue](value: T, pg_type: str | None = None) -> Expr[T]:
     """Bind a typed scalar literal parameter into an expression or `select_expr(...)`."""
     return make_lit_expr(value, pg_type=pg_type)

@@ -34,6 +34,7 @@ fn write_select_item<'a>(
                 w.push_str(&quote_ident(a));
             }
         }
+        SelectItem::Distinct(_) => unreachable!("SelectItem::Distinct handled in projection head"),
     }
 }
 
@@ -49,9 +50,22 @@ pub(super) fn write_select_projection<'a>(
         w.push_str("SELECT 1");
         return cache;
     }
-    let multiline = items.len() > 3;
-    w.push_str(if multiline { "SELECT\n" } else { "SELECT " });
-    for (i, item) in items.iter().enumerate() {
+    let (distinct_on, proj_items) = match items.split_first() {
+        Some((SelectItem::Distinct(on), rest)) => (Some(on.as_slice()), rest),
+        _ => (None, items),
+    };
+    let multiline = proj_items.len() > 3;
+    w.push_str("SELECT");
+    if let Some(on) = distinct_on {
+        w.push_str(" DISTINCT");
+        if !on.is_empty() {
+            w.push_str(" ON (");
+            w.write_sep(on, ", ", |w, e| w.write_expr(e, 0, qualify));
+            w.push_str(")");
+        }
+    }
+    w.push_str(if multiline { "\n" } else { " " });
+    for (i, item) in proj_items.iter().enumerate() {
         if i > 0 {
             w.push_str(if multiline { ",\n" } else { ", " });
         }

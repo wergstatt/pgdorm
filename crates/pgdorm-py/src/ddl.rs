@@ -1,9 +1,9 @@
 //! Sealed PyO3 DDL handle (`RustCompiledDdl`) — Python cannot pass raw SQL strings to `execute_ddl`.
 
-use pgdorm_compiler::{compile_create_table, compile_ddl, DdlStmt, GrantScope};
-use pyo3::exceptions::PyValueError;
+use pgdorm_compiler::{compile_create_table, compile_ddl, DdlStmt};
 use pyo3::prelude::*;
 
+use crate::ddl_helpers::{build_create_partition, build_create_table, parse_grant_scope};
 use crate::schema::{parse_table_def, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec};
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
@@ -126,17 +126,7 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn create_table(spec: PyCreateTableSpec) -> Self {
-        Self::from_stmt(&DdlStmt::CreateTable {
-            schema: spec.schema,
-            name: spec.name,
-            columns: spec.columns.into_iter().map(Into::into).collect(),
-            pk_columns: spec.pk_columns,
-            uniques: spec.uniques,
-            temporals: spec.temporals,
-            fks: spec.fks.into_iter().map(Into::into).collect(),
-            checks: spec.checks,
-            partition_by: spec.partition_by,
-        })
+        Self::from_stmt(&build_create_table(spec))
     }
 
     #[staticmethod]
@@ -148,18 +138,9 @@ impl PyCompiledDdl {
         for_values: Option<String>,
         is_default: bool,
     ) -> PyResult<Self> {
-        if !is_default && for_values.is_none() {
-            return Err(PyValueError::new_err(
-                "create_partition requires either `for_values=...` or `default=True`",
-            ));
-        }
-        Ok(Self::from_stmt(&DdlStmt::CreatePartition {
-            schema,
-            parent,
-            name,
-            for_values,
-            is_default,
-        }))
+        Ok(Self::from_stmt(&build_create_partition(
+            schema, parent, name, for_values, is_default,
+        )?))
     }
 
     #[staticmethod]
@@ -443,21 +424,39 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn grant_schema(schema: String, role: String, scope: &str) -> PyResult<Self> {
-        let parsed = match scope {
-            "schema_usage" => GrantScope::SchemaUsage,
-            "all_tables" => GrantScope::AllTables,
-            "all_sequences" => GrantScope::AllSequences,
-            other => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown grant scope: {other}"
-                )));
-            }
-        };
         Ok(Self::from_stmt(&DdlStmt::GrantSchema {
             schema,
             role,
-            scope: parsed,
+            scope: parse_grant_scope(scope)?,
         }))
+    }
+
+    #[staticmethod]
+    #[pyo3(signature = (schema, name, data_type="bigint", if_not_exists=true))]
+    fn create_sequence(schema: String, name: String, data_type: &str, if_not_exists: bool) -> Self {
+        Self::from_stmt(&DdlStmt::CreateSequence {
+            schema,
+            name,
+            data_type: data_type.to_owned(),
+            if_not_exists,
+        })
+    }
+
+    #[staticmethod]
+    fn alter_sequence_owned_by(
+        schema: String,
+        name: String,
+        table_schema: String,
+        table: String,
+        column: String,
+    ) -> Self {
+        Self::from_stmt(&DdlStmt::AlterSequenceOwnedBy {
+            schema,
+            name,
+            table_schema,
+            table,
+            column,
+        })
     }
 
     #[staticmethod]

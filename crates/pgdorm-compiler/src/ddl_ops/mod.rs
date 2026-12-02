@@ -1,6 +1,7 @@
 //! Pure algebraic PostgreSQL 18+ DDL statement AST and deterministic SQL emitter.
 
 mod alter;
+mod sequence;
 mod table;
 
 use std::fmt::Arguments;
@@ -239,6 +240,19 @@ pub enum DdlStmt {
         role: String,
         scope: GrantScope,
     },
+    CreateSequence {
+        schema: String,
+        name: String,
+        data_type: String,
+        if_not_exists: bool,
+    },
+    AlterSequenceOwnedBy {
+        schema: String,
+        name: String,
+        table_schema: String,
+        table: String,
+        column: String,
+    },
     DeallocateAll,
 }
 
@@ -319,6 +333,9 @@ pub fn compile_ddl(stmt: &DdlStmt) -> String {
         | DdlStmt::AddUnique { .. }
         | DdlStmt::AddUniqueUsingIndex { .. }
         | DdlStmt::AddPrimaryKey { .. } => alter::compile_constraint_ddl(stmt),
+        DdlStmt::CreateSequence { .. } | DdlStmt::AlterSequenceOwnedBy { .. } => {
+            sequence::compile_sequence_ddl(stmt)
+        }
         DdlStmt::DropConstraint { .. }
         | DdlStmt::ValidateConstraint { .. }
         | DdlStmt::CreateIndex { .. }

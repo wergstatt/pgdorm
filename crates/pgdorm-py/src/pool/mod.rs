@@ -2,14 +2,12 @@
 
 mod exec;
 mod tx;
-use exec::ExecTarget;
-pub use tx::{PyRowStream, PyTx};
-
+use exec::{split_search_path, ExecTarget, PySearchPath};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
-
+pub use tx::{PyRowStream, PyTx};
 type PyAnyFut = Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send>>;
 
 use pgdorm_wire::{
@@ -35,7 +33,7 @@ struct PyConnectSpec {
     #[pyo3(default = 8)]
     max_size: usize,
     #[pyo3(default)]
-    search_path: Option<String>,
+    search_path: Option<PySearchPath>,
     #[pyo3(default = "direct".to_string())]
     pool_mode: String,
     #[pyo3(default = true)]
@@ -215,9 +213,11 @@ impl PyPool {
         let (password_override, password_provider) = parse_password_option(py, opts.password)?;
         let hook = wrap_after_connect(py, opts.after_connect)?;
 
+        let (sp_single, sp_multi) = split_search_path(opts.search_path);
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
-            let mut cfg = PgConfig::from_dsn(&dsn, opts.search_path)
-                .map_err(wire_err_to_py)?
+            let mut cfg = PgConfig::from_dsn(&dsn, sp_single).map_err(wire_err_to_py)?;
+            cfg.search_path_schemas = sp_multi;
+            let mut cfg = cfg
                 .with_pool_mode(mode)
                 .with_prepared_statements(opts.prepared_statements)
                 .with_prepare_threshold(opts.prepare_threshold)

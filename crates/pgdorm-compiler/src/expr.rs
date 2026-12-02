@@ -1,20 +1,17 @@
 //! Expression, window-function, and window-frame SQL emission for `SqlWriter`.
 
-use pgdorm_ir::Value;
-
 use crate::ast::{validate_func_name, BinOp, Expr, FrameBound, WindowFrame, WindowSpec};
 use crate::ddl::quote_ident;
 use crate::writer::{OrderQualify, SqlWriter};
+use pgdorm_ir::Value;
 
 impl SqlWriter {
     pub(crate) fn write_expr(&mut self, expr: &Expr, parent_prec: u8, qualify_tables: bool) {
         match expr {
             Expr::Column { table, name } => {
-                if qualify_tables {
-                    if let Some(t) = table {
-                        self.sql.push_str(&quote_ident(t));
-                        self.sql.push('.');
-                    }
+                if let (true, Some(t)) = (qualify_tables, table) {
+                    self.sql.push_str(&quote_ident(t));
+                    self.sql.push('.');
                 }
                 self.sql.push_str(&quote_ident(name));
             }
@@ -96,7 +93,8 @@ impl SqlWriter {
             | Expr::IsNull(_)
             | Expr::IsNotNull(_)
             | Expr::Not(_)
-            | Expr::Cast { .. } => self.write_predicate_expr(expr, parent_prec, qualify_tables),
+            | Expr::Cast { .. }
+            | Expr::Extract { .. } => self.write_predicate_expr(expr, parent_prec, qualify_tables),
         }
     }
 
@@ -179,6 +177,13 @@ impl SqlWriter {
                 self.write_expr(expr, 0, qualify_tables);
                 self.sql.push_str(" AS ");
                 self.sql.push_str(&pg_type.sql_name());
+                self.sql.push(')');
+            }
+            Expr::Extract { field, source } => {
+                self.sql.push_str("EXTRACT(");
+                self.sql.push_str(field);
+                self.sql.push_str(" FROM ");
+                self.write_expr(source, 0, qualify_tables);
                 self.sql.push(')');
             }
             _ => unreachable!("non-predicate Expr routed to write_predicate_expr"),

@@ -346,6 +346,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     _for_lock: RowLockSpec | None = None
     _allow_seq_scan_reason: str | None = None
     _into: type[object] | None = None
+    _distinct: tuple[RustExpr, ...] | None = None
 
     def join(
         self,
@@ -459,12 +460,11 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
             return self._retype(projection=SelectedCols(cols=projected, pg_types=pg_types))
         return self._retype(projection=_build_selected_exprs(items))
 
-    def into[M](self, model: type[M]) -> Select[M]:
-        """Hydrate rows by column name into a `@dataclass`, `NamedTuple`, or `BaseModel` (ER4).
+    def distinct(self, *on: ColBase | ExprBase) -> Self:
+        exprs = tuple(it._rust_col() if isinstance(it, ColBase) else it._rust for it in on)
+        return replace(self, _distinct=exprs)
 
-        When called on a single-table `Select` without `.columns(...)`, auto-projects only the
-        fields declared on `model` and validates each field exists on the table.
-        """
+    def into[M](self, model: type[M]) -> Select[M]:
         fields = row_model_fields(model)
         if isinstance(self._projection, AllTableCols) and isinstance(self._source, TableSource):
             tbl = self._source.table

@@ -226,9 +226,13 @@ class PostgresError(RuntimeError):
     detail: str | None
     hint: str | None
     schema: str | None
+    schema_name: str | None
     table: str | None
+    table_name: str | None
     column: str | None
+    column_name: str | None
     constraint: str | None
+    constraint_name: str | None
     position: int | None
     context: str | None
     stmt_index: int | None
@@ -314,6 +318,8 @@ class RustExpr:
     def tuple_(items: list[RustExpr]) -> RustExpr: ...
     @staticmethod
     def cast(inner: RustExpr, pg_type: RustPgType | str) -> RustExpr: ...
+    @staticmethod
+    def extract(field: str, source: RustExpr) -> RustExpr: ...
     @staticmethod
     def func(
         name: str,
@@ -478,6 +484,14 @@ class RustCompiledDdl:
     @staticmethod
     def grant_schema(schema: str, role: str, scope: str) -> RustCompiledDdl: ...
     @staticmethod
+    def create_sequence(
+        schema: str, name: str, data_type: str = "bigint", if_not_exists: bool = True
+    ) -> RustCompiledDdl: ...
+    @staticmethod
+    def alter_sequence_owned_by(
+        schema: str, name: str, table_schema: str, table: str, column: str
+    ) -> RustCompiledDdl: ...
+    @staticmethod
     def deallocate_all() -> RustCompiledDdl: ...
 
 class _OrderBySpecProto(Protocol):
@@ -540,6 +554,7 @@ class _SelectCompileSpec(TypedDict, total=False):
     qualify: RustExpr | None
     for_lock: _RowLockSpecProto | None
     is_cte_ref: bool
+    distinct: Sequence[RustExpr] | None
 
 class _InsertCompileSpec(TypedDict, total=False):
     schema: str | None
@@ -762,7 +777,7 @@ class RustSession:
 class _ConnectSpec(TypedDict, total=False):
     dsn: str
     max_size: int
-    search_path: str | None
+    search_path: str | Sequence[str] | None
     pool_mode: str
     prepared_statements: bool
     prepare_threshold: int

@@ -148,7 +148,7 @@ class ReadPool(_ReadExecutor):
         dsn: str,
         *,
         max_size: int = 8,
-        search_path: str | None = None,
+        search_path: str | Sequence[str] | None = None,
         pool_mode: PoolMode = "direct",
         prepared_statements: bool = True,
         prepare_threshold: int = 1,
@@ -163,19 +163,19 @@ class ReadPool(_ReadExecutor):
         telemetry: TelemetryHook | None = None,
         password: str | Callable[[], str | Awaitable[str]] | None = None,
     ) -> Self:
-        """Open a pooled PostgreSQL 18+ connection.
-
-        `password` optionally overrides the DSN password with either a static string or a
-        zero-argument sync/async callable invoked for every new physical connection (ideal for
-        short-lived cloud IAM/OAuth tokens such as AWS RDS IAM, GCP Cloud SQL IAM, Azure Entra ID,
-        or Databricks Lakebase OAuth paired with `max_lifetime`).
-        """
+        if isinstance(search_path, str):
+            default_schema: str | None = search_path
+            wire_search_path: str | list[str] | None = search_path
+        else:
+            schemas = list(search_path) if search_path is not None else []
+            default_schema = schemas[0] if len(schemas) == 1 else None
+            wire_search_path = schemas or None
         wrapped_hook: Callable[[RustSession], Awaitable[None]] | None = None
         if after_connect is not None:
             user_cb = after_connect
 
             async def _run_after_connect(rust_sess: RustSession) -> None:
-                await user_cb(Connection(rust_sess, search_path=search_path))
+                await user_cb(Connection(rust_sess, search_path=default_schema))
 
             wrapped_hook = _run_after_connect
 
@@ -183,7 +183,7 @@ class ReadPool(_ReadExecutor):
             {
                 "dsn": dsn,
                 "max_size": max_size,
-                "search_path": search_path,
+                "search_path": wire_search_path,
                 "pool_mode": pool_mode,
                 "prepared_statements": prepared_statements,
                 "prepare_threshold": prepare_threshold,
@@ -198,7 +198,7 @@ class ReadPool(_ReadExecutor):
                 "password": password,
             }
         )
-        pool = cls(rust_pool, search_path=search_path, pool_mode=pool_mode, owns_pool=True)
+        pool = cls(rust_pool, search_path=default_schema, pool_mode=pool_mode, owns_pool=True)
         if telemetry is not None:
             pool.set_telemetry(telemetry)
         return pool

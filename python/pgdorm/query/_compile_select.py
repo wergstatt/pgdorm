@@ -230,6 +230,10 @@ def _compile_join_spec(
     return (j.kind, j_schema, j_name, j_alias, using_cols, on_pairs, extra_filter)
 
 
+def _distinct_spec(distinct: tuple[RustExpr, ...] | None) -> list[RustExpr] | None:
+    return list(distinct) if distinct is not None else None
+
+
 def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> RustCompiledQuery:
     if stmt._allow_seq_scan_reason is None:
         for j in stmt._joins:
@@ -306,6 +310,7 @@ def compile_select[RetT](stmt: Select[RetT], *, search_path: str | None) -> Rust
             "qualify": stmt._qualify._rust if stmt._qualify is not None else None,
             "for_lock": stmt._for_lock,
             "is_cte_ref": isinstance(stmt._source, CteSource),
+            "distinct": _distinct_spec(stmt._distinct),
         }
     )
 
