@@ -174,5 +174,5 @@ Instead of maintaining a hardcoded `MIGRATIONS: list[str]` array and a manual `c
 
 | Previous | Next |
 | :--- | ---: |
-| [← Proving Grounds](index.md) | [FastAPI-Users →](fastapi-users.md) |
+| [← Proving Grounds](index.md) | [LangGraph Store →](langgraph-store.md) |
 <!-- /dorm:nav -->

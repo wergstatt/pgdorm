@@ -54,7 +54,7 @@ def _make_local_upstream(tmp_path: Path) -> tuple[Path, str, str]:
 def test_real_lockfile_is_valid() -> None:
     specs = load_lockfile(DEFAULT_LOCKFILE)
     names = {s.name for s in specs}
-    assert names == {"fastapi_users", "langgraph"}
+    assert names == {"fastapi_users", "langgraph", "apscheduler", "eventsourcing"}
     for spec in specs:
         assert validate_spec(spec) == []
 

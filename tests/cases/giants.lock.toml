@@ -20,4 +20,29 @@ licence = "MIT"
 sparse_paths = [
     "libs/checkpoint-postgres/tests",
 ]
-pytest_targets = ["tests/cases/langgraph/test_their_code.py"]
+pytest_targets = [
+    "tests/cases/langgraph/test_their_code.py",
+    "tests/cases/langgraph_store/test_their_code.py",
+]
+
+[giants.apscheduler]
+repo = "https://github.com/agronholm/apscheduler.git"
+ref = "HEAD"
+commit = "a37e6c970419a29588818dd91bd2052776849b2b"
+licence = "MIT"
+sparse_paths = [
+    "tests/test_datastores.py",
+    "tests/test_eventbrokers.py",
+]
+pytest_targets = ["tests/cases/apscheduler/test_their_code.py"]
+
+[giants.eventsourcing]
+repo = "https://github.com/pyeventsourcing/eventsourcing.git"
+ref = "HEAD"
+commit = "04e0e1d6f66e559a463d79dd7c0e779f6b2c29d7"
+licence = "BSD-3-Clause"
+sparse_paths = [
+    "tests/persistence_tests/test_postgres.py",
+    "tests/application_tests/test_application_with_postgres.py",
+]
+pytest_targets = ["tests/cases/eventsourcing/test_their_code.py"]
