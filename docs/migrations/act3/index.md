@@ -21,5 +21,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 3 · Signed Work Orders](../03_versioned_migrations.md) | [Assimilation →](../../assimilation/index.md) |
+| [← Chapter 4 · Moving Elephants Mid-Renovation](../04_backfills_expand_contract.md) | [Assimilation →](../../assimilation/index.md) |
 <!-- /dorm:nav -->

@@ -327,6 +327,13 @@
 /migrations/03_versioned_migrations/#3-detecting-renames-bundling-a-migrationapp
 /migrations/03_versioned_migrations/#4-checksum-history-divergence-guards
 /migrations/03_versioned_migrations/#what-postgresql-actually-received
+/migrations/04_backfills_expand_contract/
+/migrations/04_backfills_expand_contract/#chapter-4-moving-elephants-mid-renovation
+/migrations/04_backfills_expand_contract/#the-mission
+/migrations/04_backfills_expand_contract/#1-three-schema-milestones-v1-v2expanded-v3final
+/migrations/04_backfills_expand_contract/#2-zero-raw-sql-data-backfills-with-runpython
+/migrations/04_backfills_expand_contract/#3-running-all-four-stages-apply_ddl-and-apply_ops
+/migrations/04_backfills_expand_contract/#what-postgresql-actually-received
 /migrations/act3/
 /migrations/act3/#act-iii-the-whole-estate
 /migrations/act3/#act-iii-renovations
