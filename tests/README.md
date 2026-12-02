@@ -9,9 +9,11 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | [`tests/unit/`](./unit/) | `unit` | 4 | 19 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
 | [`tests/integration/`](./integration/) | `integration` | 26 | 75 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
 | [`tests/docs/`](./docs/) | `docs` | 1 | 2 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
+| [`tests/proving/`](./proving/) | `docs` | 1 | 1 | Proving Grounds: famous upstream exercises (pgexercises.com) vs typed `pgdorm` solutions, pinned upstream references |
+| [`tests/compat/`](./compat/) | `unit` | 1 | 1 | Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/` |
 | [`tests/typing/`](./typing/) | `typing` | 1 | 2 | Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`) |
 | [`tests/architecture/`](./architecture/) | `architecture` | 1 | 7 | import-linter contracts, size & complexity ratchet, fresh architecture maps, and AST invariants |
-| [`tests/test_support/`](./test_support/) | `—` | 2 | 6 | Root `conftest.py`, shared Elephant Dormitory re-exports, seed factories & 3-tier DB fixtures |
+| [`tests/test_support/`](./test_support/) | `—` | 2 | 7 | Root `conftest.py`, shared Elephant Dormitory re-exports, seed factories & 3-tier DB fixtures |
 
 ## Enforced Invariants
 
@@ -84,6 +86,24 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
+<summary><strong><code>tests/proving/</code></strong> — 1 scope · 1 module</summary>
+
+| Scope | Modules | Shared helpers |
+| :--- | :--- | :--- |
+| [`tests/proving/`](./proving/) | `test_pgexercises` | `test_support.onboarding`, `test_support.proving` |
+
+</details>
+
+<details>
+<summary><strong><code>tests/compat/</code></strong> — 1 scope · 1 module</summary>
+
+| Scope | Modules | Shared helpers |
+| :--- | :--- | :--- |
+| [`tests/compat/`](./compat/) | `test_snapshot_replay` | `test_support.dorm` |
+
+</details>
+
+<details>
 <summary><strong><code>tests/typing/</code></strong> — 1 scope · 2 modules</summary>
 
 | Scope | Modules | Shared helpers |
@@ -102,13 +122,13 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 </details>
 
 <details>
-<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 6 modules</summary>
+<summary><strong><code>tests/test_support/</code></strong> — 2 scopes · 7 modules</summary>
 
 | Scope | Modules | Shared helpers |
 | :--- | :--- | :--- |
 | [`tests/` (root)](./) | `conftest` | — |
-| [`tests/test_support/`](./test_support/) | `__init__`, `dorm`, `factories`, `fixtures`, `onboarding` | — |
+| [`tests/test_support/`](./test_support/) | `__init__`, `dorm`, `factories`, `fixtures`, `onboarding`, `proving` | — |
 
 </details>
 
-> Verified automatically by `pytest --check-readmes` (111 test modules across 35 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.
+> Verified automatically by `pytest --check-readmes` (114 test modules across 37 scopes checked; 0 cross-branch edges). Regenerate with `uv run --no-sync pytest --update-readmes`.

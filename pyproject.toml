@@ -59,6 +59,7 @@ dev = [
     "duckdb>=1.2",
     "fastapi>=0.115",
     "filelock>=3.16",
+    "griffe>=2.0",
     "httpx>=0.28",
     "hypothesis>=6.120",
     "import-linter>=2.17",

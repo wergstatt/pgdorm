@@ -2,6 +2,7 @@ import contextlib
 import difflib
 import importlib.util
 import io
+import os
 import re
 import sys
 from pathlib import Path
@@ -15,7 +16,13 @@ from docsgen import wire
 from pgdorm.testing import PgContainerInfo, TestDB, normalize_sql_for_docs
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES_DIR = REPO_ROOT / "examples"
+# `tools/compat.py old-examples` points this at a released tag's examples: behaviour must hold.
+COMPAT_EXAMPLES = os.environ.get("PGDORM_COMPAT_EXAMPLES_DIR")
+EXAMPLES_DIR = Path(COMPAT_EXAMPLES) if COMPAT_EXAMPLES else REPO_ROOT / "examples"
+if COMPAT_EXAMPLES:
+    sys.path.insert(0, COMPAT_EXAMPLES)
+    for _shared in ("schema", "_seed", "_tools"):
+        sys.modules.pop(_shared, None)
 
 _EXAMPLE_FILE_RE = re.compile(r"^(\d{3})_([a-z][a-z0-9_]*)\.py$")
 _EXPECT_LINE_RE = re.compile(r"^(\s*)# => (.*)$")
@@ -141,7 +148,8 @@ async def test_example_sqllogictest(
     # gates and PgBouncer's unnamed statements legitimately change the SQL that goes out.
     transcript = wire.format_transcript(slug_name, recorder.flushes)
     snapshot = wire.wire_path(slug_name)
-    canonical_wire = pg_info.major_version == 18 and not pg_info.pgbouncer
+    # Released examples prove behaviour (`# =>` output); their SQL may legitimately improve.
+    canonical_wire = pg_info.major_version == 18 and not pg_info.pgbouncer and not COMPAT_EXAMPLES
 
     if bool(request.config.getoption("--update-examples")):
         _rewrite_expected_lines(example_path, actual)
@@ -183,6 +191,7 @@ async def test_example_sqllogictest(
         )
 
 
+@pytest.mark.skipif(bool(COMPAT_EXAMPLES), reason="hygiene applies to the working tree only")
 def test_examples_loc_prefixes_imports_and_docs_directives() -> None:
     tools = _load_module(EXAMPLES_DIR / "_tools.py", "_pgdorm_examples_tools")
     errors: list[str] = tools.check_all()
