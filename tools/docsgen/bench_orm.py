@@ -241,7 +241,6 @@ def render_featured_tile(src: Path, data: dict[str, Any] | None = None) -> str:
         ("Higher rows/s is better", "primary"),
         (f"pgdorm: {_fmt_rate(pg_std)} / {_fmt_rate(pg_prep)} (pipe)", "ok"),
         (f"Best peer ({best_peer_lbl}): {_fmt_rate(best_peer_gm)}", "muted"),
-        ("Upstream peer code verbatim", "warn"),
     ]
     pill_html = "".join(
         f'<span class="dorm-pill dorm-pill--{tone}">{escape(txt)}</span>' for txt, tone in pills
@@ -249,30 +248,26 @@ def render_featured_tile(src: Path, data: dict[str, Any] | None = None) -> str:
 
     return "\n".join(
         [
-            '<article class="dorm-tile dorm-tile--featured" markdown="1">',
-            '<div class="dorm-tile__featured-body" markdown="1">',
-            '<div class="dorm-tile__kicker">'
-            "Featured · Third-Party Suite (tortoise/orm-benchmarks)</div>",
+            '<article class="dorm-tile" markdown="1">',
+            '<div class="dorm-tile__kicker">External Suite · 33 Workloads</div>',
             "",
             f"### [External ORM Benchmarks (11 Ops \u00d7 3 Models)]({detail_href})"
             "{ .dorm-tile__link }",
             "",
             f'<div class="dorm-tile__pills">{pill_html}</div>',
             "",
+            '<div class="dorm-tile__chart" markdown="1">',
+            f"![tortoise/orm-benchmarks overall geometric mean rows/sec chart]({chart_href})",
+            "</div>",
+            "",
             '<p class="dorm-tile__blurb" markdown="span">'
-            "Runs the **verbatim upstream peer suites** from `tortoise/orm-benchmarks` "
-            "(Tortoise, Piccolo, SQLAlchemy 2, SQLModel, Peewee, Django) alongside `pgdorm` on "
-            "PostgreSQL at 10 concurrent coroutines — measuring **throughput in rows/sec "
-            "(higher is better)** across 33 CRUD workloads, from single inserts to wide 35-column "
-            "JSONB scans."
+            "Runs the verbatim upstream `tortoise/orm-benchmarks` suite alongside `pgdorm` "
+            "on PostgreSQL — measuring throughput in rows/sec (higher is better) across 33 "
+            "CRUD workloads."
             "</p>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'
-            "Explore all 4 breakdown charts &amp; honest trade-offs →"
-            "</div>",
-            "</div>",
-            '<div class="dorm-tile__featured-chart" markdown="1">',
-            f"![tortoise/orm-benchmarks overall geometric mean rows/sec chart]({chart_href})",
+            "Open 4 breakdown charts &amp; raw tables →"
             "</div>",
             "</article>",
         ]

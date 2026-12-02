@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from docsgen import bench
+from docsgen import bench, bench_orm
 from docsgen.bench_stay import DEEP_JOIN_META_KWARGS, adapter_path_for, deep_join_pills
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
 
@@ -342,12 +342,14 @@ def _tile_pills(key: str, loaded: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
-    """Render the clickable 10-tile benchmark mosaic from `bench/results.json`."""
+    """Render the clickable benchmark mosaic from `bench/results.json`."""
     loaded = bench.load_results() if data is None else data
     if loaded is None:
         return "> *No benchmark snapshot found (`bench/results.json`).*"
 
     lines: list[str] = ['<div class="dorm-mosaic" markdown="1">', ""]
+    if (ext_tile := bench_orm.render_featured_tile(src)) and "<article" in ext_tile:
+        lines.extend([ext_tile, ""])
     for meta in BENCH_SCENARIOS:
         if meta.key not in loaded["adapters"]["pgdorm"]["scenarios"]:
             continue
@@ -360,23 +362,15 @@ def render_mosaic(src: Path, data: dict[str, Any] | None = None) -> str:
         lines.extend(
             [
                 '<article class="dorm-tile" markdown="1">',
-                f'<div class="dorm-tile__kicker">Workload {meta.number:02d}</div>',
-                "",
-                f"### [{meta.title}]({detail_href}){{ .dorm-tile__link }}",
-                "",
-                f'<div class="dorm-tile__pills">{pill_html}</div>',
-                "",
+                f'<div class="dorm-tile__kicker">Workload {meta.number:02d}</div>\n',
+                f"### [{meta.title}]({detail_href}){{ .dorm-tile__link }}\n",
+                f'<div class="dorm-tile__pills">{pill_html}</div>\n',
                 '<div class="dorm-tile__chart" markdown="1">',
-                f"![{meta.title} benchmark chart]({chart_href})",
-                "</div>",
-                "",
-                f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>',
-                "",
+                f"![{meta.title} benchmark chart]({chart_href})\n</div>\n",
+                f'<p class="dorm-tile__blurb" markdown="span">{meta.blurb}</p>\n',
                 '<div class="dorm-tile__cta" aria-hidden="true">'
-                "Open breakdown &amp; 7 contender implementations →"
-                "</div>",
-                "</article>",
-                "",
+                "Open breakdown &amp; 7 contender implementations →</div>",
+                "</article>\n",
             ]
         )
     lines.append("</div>")

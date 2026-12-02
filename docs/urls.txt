@@ -494,9 +494,8 @@
 /assimilation/corpora/chinook/#3-zero-ddl-bind-models-pgdorm-scaffold-mode-bind
 /benchmarks/
 /benchmarks/#benchmarks-what-specialization-buys
-/benchmarks/#external-benchmark-tortoiseorm-benchmarks-11-ops-3-models
+/benchmarks/#explore-the-workloads
 /benchmarks/#external-orm-benchmarks-11-ops-3-models-dorm-tile__link
-/benchmarks/#explore-the-10-postgresql-specialized-workloads
 /benchmarks/#multi-statement-transaction-dorm-tile__link
 /benchmarks/#bulk-insert-plan-hygiene-dorm-tile__link
 /benchmarks/#bulk-oltp-read-slotted-memory-dorm-tile__link

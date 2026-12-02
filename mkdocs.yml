@@ -195,7 +195,7 @@ nav:
           - "Chinook (Media Store)": assimilation/corpora/chinook.md
   - "Benchmarks":
       - benchmarks/index.md
-      - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md
+      - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
       - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
       - "2 · Bulk Insert": benchmarks/bulk-insert.md
       - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
