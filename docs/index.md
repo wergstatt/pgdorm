@@ -49,7 +49,7 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
 ## A tutorial that can't lie to you
 
 <!-- dorm:stats -->
-**28** runnable programs · **163** outputs verified on every test run · **1,605** SQL statements captured live from PostgreSQL
+**29** runnable programs · **170** outputs verified on every test run · **1,886** SQL statements captured live from PostgreSQL
 <!-- /dorm:stats -->
 
 Every code block is pulled verbatim from a runnable script in [`examples/`](../examples/README.md). The test suite runs every script against a live PostgreSQL instance, diffs each `# =>` comment against the real output, and snapshots every SQL statement that crossed the wire. If the book and the code ever disagree, the build fails. [Backstage](backstage/index.md) shows how.

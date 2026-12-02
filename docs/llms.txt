@@ -73,6 +73,7 @@
 
 - [Renovations Map](https://wergstatt.gitlab.io/pgdorm/migrations/)
 - [Ch. 1 -- Opening the Blueprints](https://wergstatt.gitlab.io/pgdorm/migrations/01_blueprints_and_sync/): Catalog Diff, Sync & Drift
+- [Ch. 2 -- Knocking Down Walls Safely](https://wergstatt.gitlab.io/pgdorm/migrations/02_online_ddl_and_hazards/): Online DDL, Locks & Hazards
 
 ## Reference
 
