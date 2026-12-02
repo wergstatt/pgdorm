@@ -14,6 +14,7 @@
 <!-- dorm:chapters migrations 3 -->
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
+| 6 | [Wings, Policies & Living Lookups](../06_advanced_pg_evolution.md) | Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, and introspect partitioned tables. | `SyncTypeTable` `DEFERRABLE FKs` `enable_rls() / create_policy()` |
 <!-- /dorm:chapters -->
 
 <!-- dorm:nav -->
@@ -21,5 +22,5 @@
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chapter 5 · Hard Hats, Locks & Power Cuts](../05_locks_pgbouncer_recovery.md) | [Assimilation →](../../assimilation/index.md) |
+| [← Chapter 5 · Hard Hats, Locks & Power Cuts](../05_locks_pgbouncer_recovery.md) | [Chapter 6 · Wings, Policies & Living Lookups →](../06_advanced_pg_evolution.md) |
 <!-- /dorm:nav -->

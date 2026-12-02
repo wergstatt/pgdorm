@@ -77,6 +77,7 @@
 - [Ch. 3 -- Signed Work Orders](https://wergstatt.gitlab.io/pgdorm/migrations/03_versioned_migrations/): Versioned Apps & Checksums
 - [Ch. 4 -- Moving Elephants Mid-Renovation](https://wergstatt.gitlab.io/pgdorm/migrations/04_backfills_expand_contract/): RunPython & Expand-Contract
 - [Ch. 5 -- Hard Hats, Locks & Power Cuts](https://wergstatt.gitlab.io/pgdorm/migrations/05_locks_pgbouncer_recovery/): Lock Retries, Leases & Recovery
+- [Ch. 6 -- Wings, Policies & Living Lookups](https://wergstatt.gitlab.io/pgdorm/migrations/06_advanced_pg_evolution/): TypeTables, RLS & Partitions
 
 ## Reference
 

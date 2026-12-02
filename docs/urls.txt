@@ -344,6 +344,13 @@
 /migrations/act3/
 /migrations/act3/#act-iii-the-whole-estate
 /migrations/act3/#act-iii-renovations
+/migrations/06_advanced_pg_evolution/
+/migrations/06_advanced_pg_evolution/#chapter-6-wings-policies-living-lookups
+/migrations/06_advanced_pg_evolution/#the-mission
+/migrations/06_advanced_pg_evolution/#1-living-lookups-typetable-deferrable-fks-and-partitioned-tables
+/migrations/06_advanced_pg_evolution/#2-evolving-typetable-lookups-at-lockmodenone
+/migrations/06_advanced_pg_evolution/#3-deferrable-foreign-keys-rls-policies-and-partitioned-catalog-parity
+/migrations/06_advanced_pg_evolution/#what-postgresql-actually-received
 /assimilation/
 /assimilation/#assimilation-switching-stacks-onboarding-existing-databases
 /assimilation/#pathway-a-start-from-your-framework
