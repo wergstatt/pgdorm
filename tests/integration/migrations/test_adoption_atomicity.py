@@ -152,13 +152,13 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
 
 
 @pytest.mark.integration
-async def test_p1_schema_override_partitioned_unique_and_pk_drift(
+async def test_schema_override_partitioned_unique_and_pk_drift(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
 ) -> None:
-    """V8, V12, V13: explicit schema=, partitioned AddUnique, and out-of-band PK drift."""
+    """Verify explicit `schema=`, partitioned `AddUnique`, and out-of-band PK drift detection."""
 
-    # V8: explicit schema="sales" is honored when compiling CreateTable.
+    # Explicit schema="sales" is honored when compiling CreateTable.
     class Ledger(pg.Table, schema="sales"):
         ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
         amount: pg.Col[int] = pg.col()
@@ -166,7 +166,7 @@ async def test_p1_schema_override_partitioned_unique_and_pk_drift(
     plan_sales = await pgm.plan_migration(pg_db, (Ledger,), schema=pg_db.schema)
     assert any(s.sql and '"sales"."ledger"' in s.sql for s in plan_sales.steps)
 
-    # V12: adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
+    # Adding pg.Unique to an existing partitioned table succeeds (no CONCURRENTLY 0A000).
     def _reading_v1() -> type[pg.Table]:
         class Reading(pg.Table, partition_by=pg.PartitionBy.range("day")):
             reading_id: pg.Col[int] = pg.col(default=pg.identity())
@@ -193,7 +193,7 @@ async def test_p1_schema_override_partitioned_unique_and_pk_drift(
     rec_uq = await pgm.sync_schema(pg_db, (reading_v2,), schema=pg_db.schema)
     assert rec_uq is not None
 
-    # V13: out-of-band PK change is detected by both plan_migration and check_drift.
+    # Out-of-band PK change is detected by both plan_migration and check_drift.
     class Widget(pg.Table):
         widget_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)

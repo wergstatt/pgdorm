@@ -35,7 +35,6 @@ def _load_app(code: str) -> pgm.MigrationApp:
     return app
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize("pool_mode", ["direct", "transaction"])
 async def test_migration_apis_match_across_pool_modes(
     pg_db: TestDB,

@@ -197,7 +197,6 @@ def _reference_group_rank(
     return result
 
 
-@pytest.mark.asyncio
 @settings(
     max_examples=25,
     deadline=None,

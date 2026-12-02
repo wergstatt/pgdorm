@@ -95,7 +95,6 @@ def _exec_migration_app(code: str, tag: str) -> pgm.MigrationApp:
     return app
 
 
-@pytest.mark.asyncio
 @settings(
     max_examples=20,
     deadline=None,

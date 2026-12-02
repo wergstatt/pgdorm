@@ -197,3 +197,23 @@ async def test_simulate_scale_and_oid_drift_and_n_plus_1(pg_db: TestDB) -> None:
     )
     with pytest.raises(ValueError, match='Schema drift hydrating column "balance"'):
         await pg_db.all(pg.select(Account))
+
+
+@pytest.mark.integration
+async def test_postgres_error_structured_diagnostics(pg_db: TestDB) -> None:
+    await pg_db.create_all(Account)
+    await pg_db.one(pg.insert(Account).values(Account(code="dup")).returning(Account.account_id))
+    with pytest.raises(pg.UniqueViolationError) as exc_info:
+        await pg_db.one(
+            pg.insert(Account).values(Account(code="dup")).returning(Account.account_id)
+        )
+    err = exc_info.value
+    assert err.sqlstate == "23505"
+    assert err.detail is not None
+    assert "dup" in err.detail
+    assert err.schema_name == pg_db.schema
+    assert err.table_name == "account"
+    assert err.constraint_name is not None
+    assert "code" in err.constraint_name
+    assert err.hint is None
+    assert err.column_name is None

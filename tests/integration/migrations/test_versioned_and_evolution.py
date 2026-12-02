@@ -162,7 +162,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
 
 
 # ---------------------------------------------------------------------------
-# Wave 1 User Flows: Cross-schema FKs, full op lifecycle, render round-trip, ledger
+# Cross-schema FKs, full op lifecycle, render round-trip, and schema evolution
 # ---------------------------------------------------------------------------
 
 
@@ -201,7 +201,7 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 
         await pg_db.create_all(RefTenant, TeamMember, FallbackOwner, Ticket)
 
-        # Triggers Wave 3 cross-schema FK resolution + SET NULL (col) decoding
+        # Exercise cross-schema FK catalog resolution + SET NULL (col) decoding
         live = await pgm.introspect_schema(pg_db, pg_db.schema)
         desired = pgm.snapshot_from_tables(TeamMember, FallbackOwner, Ticket, schema=pg_db.schema)
         assert pgm.diff_snapshots(live, desired) == ()

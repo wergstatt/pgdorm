@@ -2,7 +2,6 @@ import uuid
 
 import pytest
 
-import pgdorm as pg
 from pgdorm.migrate import (
     ColumnSnapshot,
     CreateSchema,
@@ -11,20 +10,18 @@ from pgdorm.migrate import (
     TableSnapshot,
     apply_ddl,
     introspect_schema,
-    plan_migration,
-    scaffold_from_db,
     sync_schema,
 )
 from pgdorm.testing import PgContainerInfo, TestDB
+from tests.test_support.ladder import bind_models, residual, schema_pool
 
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+pytestmark = pytest.mark.integration
 
 
 async def test_bigserial_scaffold_and_sync_to_fresh_schema(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
     orig_schema = pg_db.schema
-    pg_dsn = pg_info.dsn
     seq_col = ColumnSnapshot(
         name="legacy_item_id",
         pg_type="bigint",
@@ -43,32 +40,19 @@ async def test_bigserial_scaffold_and_sync_to_fresh_schema(
     await apply_ddl(pg_db, CreateTable(table=tbl_snap), schema=orig_schema)
 
     # 1. scaffold_from_db(mode="bind") plans 0 residual ops on the original schema.
-    scaffold = await scaffold_from_db(pg_db, schema=orig_schema, mode="bind")
-    ns: dict[str, object] = {}
-    exec(compile(scaffold.code, "<scaffold>", "exec"), ns)
-    scaffolded_tables = [
-        v
-        for v in ns.values()
-        if isinstance(v, type) and issubclass(v, pg.Table) and v is not pg.Table
-    ]
-    assert len(scaffolded_tables) == 1
-
-    orig_plan = await plan_migration(pg_db, scaffolded_tables, schema=orig_schema)
-    assert orig_plan.ops == ()
+    _code, app = await bind_models(pg_db, orig_schema)
+    assert len(app.tables) == 1
+    assert await residual(pg_db, orig_schema, app) == 0
 
     # 2. sync_schema onto an empty fresh schema succeeds with 0 residual ops on a second plan.
     fresh_schema = f"t_{uuid.uuid4().hex[:12]}_fresh"
     await apply_ddl(pg_db, CreateSchema(schema=fresh_schema), schema=fresh_schema)
     try:
-        fresh_pool = await pg.Pool.connect(pg_dsn, search_path=fresh_schema)
-        try:
-            await sync_schema(fresh_pool, scaffolded_tables, schema=fresh_schema)
-            second_plan = await plan_migration(fresh_pool, scaffolded_tables, schema=fresh_schema)
-            assert second_plan.ops == ()
+        async with schema_pool(pg_info, fresh_schema) as fresh_pool:
+            await sync_schema(fresh_pool, app.tables, schema=fresh_schema)
+            assert await residual(fresh_pool, fresh_schema, app) == 0
             snap = await introspect_schema(fresh_pool, schema=fresh_schema)
             assert "legacy_item" in snap.tables
-        finally:
-            await fresh_pool.close()
     finally:
         await apply_ddl(
             pg_db,
