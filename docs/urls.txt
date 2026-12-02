@@ -319,6 +319,14 @@
 /migrations/act2/
 /migrations/act2/#act-ii-planned-renovations
 /migrations/act2/#act-ii-renovations
+/migrations/03_versioned_migrations/
+/migrations/03_versioned_migrations/#chapter-3-signed-work-orders
+/migrations/03_versioned_migrations/#the-mission
+/migrations/03_versioned_migrations/#1-v1-and-v2-models-a-column-rename
+/migrations/03_versioned_migrations/#2-rendering-applying-a-code-defined-migration
+/migrations/03_versioned_migrations/#3-detecting-renames-bundling-a-migrationapp
+/migrations/03_versioned_migrations/#4-checksum-history-divergence-guards
+/migrations/03_versioned_migrations/#what-postgresql-actually-received
 /migrations/act3/
 /migrations/act3/#act-iii-the-whole-estate
 /migrations/act3/#act-iii-renovations
