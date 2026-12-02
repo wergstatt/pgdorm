@@ -23,7 +23,7 @@ from pgdorm.query._compile_select import (
     compile_select,
     resolve_schema,
 )
-from pgdorm.query._compose import LateralJsonb, SetOp, SetOpBase, WithQuery
+from pgdorm.query._compose import LateralJsonb, SetOp, SetOpBase, WithQuery, WriteWithQuery
 from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
@@ -178,9 +178,9 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
             left_h = hydration_target(target._left)
             right_h = hydration_target(target._right)
             return left_h if left_h is not None and left_h == right_h else None
-        case WithQuery() if target._into is not None:
+        case WithQuery() | WriteWithQuery() if target._into is not None:
             return target._into
-        case WithQuery():
+        case WithQuery() | WriteWithQuery():
             return hydration_target(target._main)
         case Select() | LateralJsonb():
             return None
@@ -255,8 +255,16 @@ def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -
             return compile_select(inner, search_path=sp)
         case SetOp():
             return compile_set_op(inner, search_path=sp)
-        case WithQuery():
-            return compile_with_query(inner, search_path=sp)
+        case WithQuery() | WriteWithQuery():
+            return compile_with_query(
+                inner,
+                search_path=sp,
+                compile_body=lambda q: (
+                    compile_set_op(q, search_path=sp)
+                    if isinstance(q, SetOpBase)
+                    else compile_statement(q, search_path=sp)
+                ),
+            )
         case LateralJsonb():
             return compile_lateral_jsonb(inner, search_path=sp)
         case Insert():

@@ -1,6 +1,6 @@
 import dataclasses
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Literal, Self, cast, overload
@@ -47,6 +47,9 @@ class Executable[RetT]:
 
     def _row_type(self) -> RetT:
         raise NotImplementedError  # pragma: no cover
+
+    def pipe[R](self, fn: Callable[[Self], R]) -> R:
+        return fn(self)
 
 
 class ReadQuery[RetT](Executable[RetT]):
@@ -102,7 +105,9 @@ class _WhereOrderLimitMixin(_OrderLimitMixin):
     _filter: Expr[bool] | None = None
     _unfiltered_reason: str | None = None
 
-    def where(self, predicate: Expr[bool]) -> Self:
+    def where(self, predicate: Expr[bool] | None) -> Self:
+        if predicate is None:
+            return self
         combined = predicate if self._filter is None else (self._filter & predicate)
         return replace(self, _filter=combined)
 

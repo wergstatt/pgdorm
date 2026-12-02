@@ -74,7 +74,9 @@ from pgdorm.query import (
     InsertMany,
     InsertSubtype,
     JoinKind,
+    LateralJoinKind,
     LateralJsonb,
+    LateralSubquery,
     Merge,
     PoolMode,
     PreparedQuery,
@@ -91,6 +93,8 @@ from pgdorm.query import (
     Statement,
     Update,
     WithQuery,
+    WriteCte,
+    WriteWithQuery,
 )
 from pgdorm.query import LockMode as RowLockMode
 from pgdorm.runtime import (
@@ -166,7 +170,9 @@ __all__ = [
     "JsonScalar",
     "JsonValue",
     "Jsonb",
+    "LateralJoinKind",
     "LateralJsonb",
+    "LateralSubquery",
     "Listener",
     "MaxLen",
     "Merge",
@@ -228,4 +234,6 @@ __all__ = [
     "WindowFrame",
     "WireFlushInfo",
     "WithQuery",
+    "WriteCte",
+    "WriteWithQuery",
 ]

@@ -22,6 +22,7 @@ from pgdorm.query._dml import (
     OnConflictSpec,
     Update,
 )
+from pgdorm.query._lateral import encode_from_tables
 from pgdorm.query._merge import (
     Merge,
     MergeClause,
@@ -263,6 +264,9 @@ def compile_update[T: Table](stmt: Update[T], *, search_path: str | None) -> Rus
             "set_columns": set_cols,
             "set_values": set_vals,
             "set_types": set_types,
+            "from_tables": encode_from_tables(
+                stmt._from_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
+            ),
             "filter": eff_filter._rust if eff_filter is not None else None,
             "returning": stmt._returning or None,
             "tag": stmt._tag,
@@ -287,6 +291,9 @@ def compile_delete[T: Table](stmt: Delete[T], *, search_path: str | None) -> Rus
         eff_filter._rust if eff_filter is not None else None,
         stmt._returning or None,
         stmt._tag,
+        using_tables=encode_from_tables(
+            stmt._using_tables, resolve_schema_fn=lambda s: resolve_schema(s, search_path)
+        ),
     )
 
 

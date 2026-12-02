@@ -12,6 +12,7 @@ from pgdorm._pgdorm import RustExpr
 from pgdorm.model._expr import Expr, ExprArg, ExprBase
 from pgdorm.model._expr_ops import (
     _FUNC_NAME_RE,
+    OrderSpec,
     TypedOperand,
     _check_session_safe_func,
     _FuncCallSpec,
@@ -33,14 +34,28 @@ _MAX_JSON_OBJECT_FIELDS = 50
 
 
 def make_func_expr[R = PgValue](
-    name: str, args: Sequence[ExprArg], *, pg_type: str | None = None, distinct: bool = False
+    name: str,
+    args: Sequence[ExprArg],
+    *,
+    pg_type: str | None = None,
+    distinct: bool = False,
+    filter_expr: Expr[bool] | None = None,
+    agg_order_by: Sequence[OrderSpec] = (),
+    within_group: Sequence[OrderSpec] = (),
 ) -> Expr[R]:
     if not _FUNC_NAME_RE.match(name):
         raise ValueError(
             f"Invalid SQL function name {name!r}: must be a simple or schema-qualified identifier"
         )
     _check_session_safe_func(name, args)
-    spec = _FuncCallSpec(name=name, args=tuple(_to_rust_arg(a) for a in args), distinct=distinct)
+    spec = _FuncCallSpec(
+        name=name,
+        args=tuple(_to_rust_arg(a) for a in args),
+        distinct=distinct,
+        filter_expr=filter_expr._rust if filter_expr is not None else None,
+        agg_order_by=tuple(agg_order_by) if agg_order_by else None,
+        within_group=tuple(within_group) if within_group else None,
+    )
     return Expr(spec.to_rust(), pg_type=pg_type, func=spec)
 
 

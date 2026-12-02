@@ -50,3 +50,6 @@ async def check_compile_fail_guardrails(
 
     # 12. Union ParamRef[int | None] preserves exact type (cannot bind to ParamRef[str])
     _bad_opt_param: pg.ParamRef[str] = pg.param("maybe_id", int | None)  # type: ignore[arg-type]  # ty: ignore[invalid-assignment]
+    # Writable CTEs cannot be passed to ReadQuery / ReadPool
+    w_cte = pg.cte("del_g", pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))
+    _bad_read_with: pg.ReadQuery[Guest] = pg.with_(w_cte, query=pg.select(Guest))  # type: ignore[assignment]  # ty: ignore[invalid-assignment]

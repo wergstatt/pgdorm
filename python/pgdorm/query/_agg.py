@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal, assert_never, overload
@@ -9,6 +10,7 @@ from pgdorm.model import (
     Expr,
     ExprArg,
     ExprBase,
+    OrderSpec,
     PgValue,
     TypedOperand,
     ValueExpr,
@@ -16,7 +18,7 @@ from pgdorm.model import (
     make_lit_expr,
 )
 
-type GroupByKind = Literal["expr", "rollup"]
+type GroupByKind = Literal["expr", "rollup", "cube", "grouping_sets"]
 type RowLockWait = Literal["wait", "nowait", "skip_locked"]
 
 
@@ -38,22 +40,34 @@ def _col_or_expr_to_rust(item: ColBase | ExprBase) -> RustExpr:
 
 @overload
 def func[R: PgValue](
-    name: str, *args: ExprArg, pg_type: str | None = None, returns: type[R]
+    name: str,
+    *args: ExprArg,
+    pg_type: str | None = None,
+    order_by: Sequence[OrderSpec] = (),
+    returns: type[R],
 ) -> Expr[R]: ...
 
 
 @overload
 def func(
-    name: str, *args: ExprArg, pg_type: str | None = None, returns: None = None
+    name: str,
+    *args: ExprArg,
+    pg_type: str | None = None,
+    order_by: Sequence[OrderSpec] = (),
+    returns: None = None,
 ) -> Expr[PgValue]: ...
 
 
 def func[R: PgValue](
-    name: str, *args: ExprArg, pg_type: str | None = None, returns: type[R] | None = None
+    name: str,
+    *args: ExprArg,
+    pg_type: str | None = None,
+    order_by: Sequence[OrderSpec] = (),
+    returns: type[R] | None = None,
 ) -> Expr[R] | Expr[PgValue]:
     """Call any PostgreSQL function with typed `Col`/`Expr`/parameter arguments."""
     _ = returns
-    return make_func_expr(name, args, pg_type=pg_type)
+    return make_func_expr(name, args, pg_type=pg_type, agg_order_by=order_by)
 
 
 def extract(field: str, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
@@ -102,32 +116,43 @@ def cast[R: PgValue](
 
 
 @overload
-def tuple_[T1: PgValue, T2: PgValue](c1: Col[T1], c2: Col[T2], /) -> Expr[tuple[T1, T2]]: ...
+def tuple_[T1: PgValue, T2: PgValue](
+    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], /
+) -> Expr[tuple[T1, T2]]: ...
 
 
 @overload
 def tuple_[T1: PgValue, T2: PgValue, T3: PgValue](
-    c1: Col[T1], c2: Col[T2], c3: Col[T3], /
+    c1: Col[T1] | Expr[T1], c2: Col[T2] | Expr[T2], c3: Col[T3] | Expr[T3], /
 ) -> Expr[tuple[T1, T2, T3]]: ...
 
 
 @overload
 def tuple_[T1: PgValue, T2: PgValue, T3: PgValue, T4: PgValue](
-    c1: Col[T1], c2: Col[T2], c3: Col[T3], c4: Col[T4], /
+    c1: Col[T1] | Expr[T1],
+    c2: Col[T2] | Expr[T2],
+    c3: Col[T3] | Expr[T3],
+    c4: Col[T4] | Expr[T4],
+    /,
 ) -> Expr[tuple[T1, T2, T3, T4]]: ...
 
 
 @overload
-def tuple_(first: ColBase, second: ColBase, *rest: ColBase) -> Expr[tuple[PgValue, ...]]: ...
+def tuple_(
+    first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
+) -> Expr[tuple[PgValue, ...]]: ...
 
 
-def tuple_(first: ColBase, second: ColBase, *rest: ColBase) -> ExprBase:
+def tuple_(
+    first: ColBase | ExprBase, second: ColBase | ExprBase, *rest: ColBase | ExprBase
+) -> ExprBase:
     """Build a PostgreSQL row-value tuple `(c1, c2)` for index-backed keyset pagination."""
-    cols = (first, second, *rest)
-    return Expr(
-        RustExpr.tuple_([c._rust_col() for c in cols]),
-        tuple_types=tuple(c.pg_type for c in cols),
+    items = (first, second, *rest)
+    rust_items = [_col_or_expr_to_rust(c) for c in items]
+    item_types = tuple(
+        (c.pg_type if isinstance(c, ColBase) else (c._pg_type or "text")) for c in items
     )
+    return Expr(RustExpr.tuple_(rust_items), tuple_types=item_types)
 
 
 @overload

@@ -10,6 +10,7 @@ from pgdorm.model._columns import (
     pk,
     xmin,
 )
+from pgdorm.model._combinators import and_, or_
 from pgdorm.model._constraints import (
     Check,
     CtiDisjointSpec,
@@ -182,6 +183,7 @@ __all__ = [
     "UntypedParamRef",
     "ValueExpr",
     "WindowFrame",
+    "and_",
     "case",
     "col",
     "default_expr",
@@ -200,6 +202,7 @@ __all__ = [
     "make_func_expr",
     "make_lit_expr",
     "now",
+    "or_",
     "param",
     "phraseto_tsquery",
     "pk",

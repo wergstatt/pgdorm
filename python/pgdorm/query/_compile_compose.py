@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledQuery
@@ -7,9 +8,9 @@ from pgdorm.query._compile_select import (
     relation_filter,
     resolve_schema,
 )
-from pgdorm.query._compose import LateralJsonb, SetOpBase, WithQuery
+from pgdorm.query._compose import Cte, LateralJsonb, SetOpBase, WithQuery, WriteCte, WriteWithQuery
 from pgdorm.query._insert_select import InsertSourceQuery
-from pgdorm.query._select import Select
+from pgdorm.query._select import Executable, Select
 
 type _CteWireSpec = tuple[
     str,
@@ -48,27 +49,54 @@ def compile_subquery(
             assert_never(q)
 
 
-def compile_with_query[RetT](
-    stmt: WithQuery[RetT], *, search_path: str | None
-) -> RustCompiledQuery:
-    cte_specs: list[_CteWireSpec] = [
-        (
+def _compile_cte_spec(
+    c: Cte | WriteCte,
+    *,
+    search_path: str | None,
+    compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery],
+) -> _CteWireSpec:
+    if isinstance(c, WriteCte):
+        return (
             c.name,
             list(c.columns),
-            c.recursive,
+            False,
             c.materialized,
-            compile_subquery(c.base, search_path=search_path),
-            (c.recursive_step[0], compile_subquery(c.recursive_step[1], search_path=search_path))
-            if c.recursive_step is not None
-            else None,
-            (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None,
-            (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None,
+            compile_body(c.base),
+            None,
+            None,
+            None,
         )
-        for c in stmt._ctes
-    ]
-    return RustCompiledQuery.compile_with_ctes(
-        cte_specs, compile_subquery(stmt._main, search_path=search_path), tag=stmt._tag
+    return (
+        c.name,
+        list(c.columns),
+        c.recursive,
+        c.materialized,
+        compile_subquery(c.base, search_path=search_path),
+        (c.recursive_step[0], compile_subquery(c.recursive_step[1], search_path=search_path))
+        if c.recursive_step is not None
+        else None,
+        (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None,
+        (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None,
     )
+
+
+def compile_with_query[RetT](
+    stmt: WithQuery[RetT] | WriteWithQuery[RetT],
+    *,
+    search_path: str | None,
+    compile_body: Callable[[Executable[object] | SetOpBase], RustCompiledQuery] | None = None,
+) -> RustCompiledQuery:
+    body_fn = compile_body or (
+        lambda q: (
+            compile_subquery(q, search_path=search_path)
+            if isinstance(q, (Select, SetOpBase))
+            else (_ for _ in ()).throw(TypeError(f"Unsupported CTE body: {type(q).__name__}"))
+        )
+    )
+    cte_specs: list[_CteWireSpec] = [
+        _compile_cte_spec(c, search_path=search_path, compile_body=body_fn) for c in stmt._ctes
+    ]
+    return RustCompiledQuery.compile_with_ctes(cte_specs, body_fn(stmt._main), tag=stmt._tag)
 
 
 def compile_insert_source(q: InsertSourceQuery, *, search_path: str | None) -> RustCompiledQuery:
