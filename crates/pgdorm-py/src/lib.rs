@@ -18,6 +18,7 @@ mod expr;
 mod expr_window;
 mod hydrate;
 mod listen;
+mod pg_type;
 mod pool;
 mod query;
 mod schema;

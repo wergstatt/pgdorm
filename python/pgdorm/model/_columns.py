@@ -6,17 +6,14 @@ from typing import Any, Literal, TypeForm, cast, disjoint_base, overload
 from pgdorm._pgdorm import RustExpr, RustPgType
 from pgdorm.model._constraints import DiscriminatorSpec, ForeignKeySpec, GeneratedSpec, _FieldSpec
 from pgdorm.model._defaults import ServerDefault, ServerDefaultExprBase
-from pgdorm.model._expr import (
-    Expr,
-    ExprArg,
-    ExprBase,
+from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
+from pgdorm.model._expr_ops import (
     OrderSpec,
     ParamRef,
     ParamRefBase,
     TypedOperand,
     UntypedParamRef,
     ValueExpr,
-    _ExprOpsMixin,
     _ToRustValue,
 )
 from pgdorm.model._types import (

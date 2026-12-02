@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import assert_type
 
 import pgdorm as pg
@@ -96,6 +98,69 @@ def check_positive_type_reveals(
 
     q_nested = pg.select(Payment).join(Guest).into(_NestedPaymentCard)
     assert_type(q_nested, pg.Select[_NestedPaymentCard])
+
+    # 8-column typed Select.columns(...)
+    q_five = pg.select(Guest).columns(
+        Guest.guest_id, Guest.first_name, Guest.last_name, Guest.email, Guest.peanut_points
+    )
+    assert_type(q_five, pg.Select[tuple[int, str, str, str, int]])
+
+    q_eight = pg.select(Guest).columns(
+        Guest.guest_id,
+        Guest.first_name,
+        Guest.last_name,
+        Guest.email,
+        Guest.peanut_points,
+        Guest.guest_id,
+        Guest.first_name,
+        Guest.last_name,
+    )
+    assert_type(q_eight, pg.Select[tuple[int, str, str, str, int, int, str, str]])
+
+    # Mixed-type & nullable arithmetic / temporal arithmetic / comparisons
+    total_pts = pg.sum(Guest.peanut_points)
+    assert_type(total_pts, pg.Expr[int | Decimal | None])
+    assert_type(Guest.peanut_points + total_pts, pg.Expr[int | Decimal | None])
+    assert_type(total_pts + 5, pg.Expr[int | Decimal | None])
+
+    dec_col: pg.Expr[Decimal] = pg.lit(Decimal("10.00"))
+    dec_opt: pg.Expr[Decimal | None] = pg.sum(dec_col)
+    assert_type(dec_col > 0, pg.Expr[bool])
+    assert_type(Guest.peanut_points * dec_col, pg.Expr[Decimal])
+    assert_type(dec_col / (dec_opt / Decimal(3) - dec_col), pg.Expr[Decimal | None])
+
+    dt_col: pg.Expr[datetime] = pg.lit(datetime(2026, 1, 1))
+    assert_type(dt_col + Guest.peanut_points * pg.lit(timedelta(minutes=30)), pg.Expr[datetime])
+    assert_type(dt_col - dt_col, pg.Expr[timedelta])
+    d_col: pg.Expr[date] = pg.lit(date(2026, 1, 1))
+    assert_type(d_col + 5, pg.Expr[date])
+    assert_type(d_col - d_col, pg.Expr[int])
+    td_col: pg.Expr[timedelta] = pg.lit(timedelta(hours=1))
+    assert_type(td_col * 2, pg.Expr[timedelta])
+    assert_type(2 * td_col, pg.Expr[timedelta])
+
+    # INSERT ... SELECT & multi-column join_cte
+    ins_sel = pg.insert(Guest).from_select(
+        pg.select(Guest).columns(Guest.first_name, Guest.last_name, Guest.email),
+        columns=[Guest.first_name, Guest.last_name, Guest.email],
+    )
+    assert_type(ins_sel, pg.InsertFromSelect[Guest])
+    assert_type(ins_sel.returning(Guest), pg.Returning[Guest])
+
+    c_pair = pg.cte("g_pair", pg.select(Guest).columns(Guest.guest_id, Guest.email))
+    q_cte_multi = pg.select(Guest).join_cte(
+        c_pair, on=[(Guest.guest_id, c_pair.col("guest_id")), (Guest.email, "email")]
+    )
+    assert_type(q_cte_multi, pg.Select[Guest])
+
+    # FTS, SQL/JSON path, whole-row, json_object
+    vec = pg.to_tsvector(Guest.first_name, config="english")
+    q_ts = pg.websearch_to_tsquery("kofi", config="english")
+    assert_type(vec.ts_match(q_ts), pg.Expr[bool])
+    assert_type(pg.ts_rank(vec, q_ts), pg.Expr[float])
+    assert_type(pg.jsonb_path_exists(pg.to_jsonb(Guest), "$.email"), pg.Expr[bool])
+    assert_type(pg.row_to_json(Guest), pg.Expr[pg.JsonObject])
+    assert_type(pg.json_object(id=Guest.guest_id, name=Guest.first_name), pg.Expr[pg.JsonObject])
 
 
 def test_typing_reveal_matrix_compiles_cleanly() -> None:

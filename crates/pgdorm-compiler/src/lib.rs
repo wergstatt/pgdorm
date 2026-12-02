@@ -9,6 +9,7 @@
 )]
 
 pub mod ast;
+mod ast_dml;
 pub mod compose;
 pub mod ddl;
 pub mod ddl_ops;
@@ -18,10 +19,10 @@ pub mod writer;
 
 pub use ast::{
     validate_func_name, BinOp, DeleteStmt, Expr, FrameBound, FrameUnits, GroupByItem,
-    InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition, JoinKind, LockMode,
-    MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt, OnConflict,
-    OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn, SelectItem,
-    SelectStmt, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
+    InsertFromSelectStmt, InsertManyStmt, InsertStmt, InsertValue, JoinClause, JoinCondition,
+    JoinKind, LockMode, MergeAction, MergeClause, MergeReturningItem, MergeSource, MergeStmt,
+    OnConflict, OnConflictAction, OrderBy, ReturningItem, RowLock, RowLockWait, SelectColumn,
+    SelectItem, SelectStmt, UpdateStmt, UpdateValue, WindowFrame, WindowSpec,
 };
 pub use compose::{
     compile_cti_insert, compile_insert_subtype, compile_lateral_jsonb, compile_set_op,
@@ -32,7 +33,8 @@ pub use compose::{
 pub use ddl::compile_create_table;
 pub use ddl_ops::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 pub use emit::{
-    compile_delete, compile_explain, compile_insert, compile_insert_many, compile_merge,
-    compile_raw, compile_select, compile_type_table_seed, compile_update,
+    compile_delete, compile_explain, compile_insert, compile_insert_from_select,
+    compile_insert_many, compile_merge, compile_raw, compile_select, compile_type_table_seed,
+    compile_update, wrap_server_json,
 };
 pub use writer::CompiledQuery;

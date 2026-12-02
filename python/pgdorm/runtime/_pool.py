@@ -33,6 +33,7 @@ from pgdorm.query import (
 from pgdorm.query import (
     cast as sql_cast,
 )
+from pgdorm.runtime._exec_helpers import validate_retry_args
 from pgdorm.runtime._executors import (
     Connection,
     IsolationLevel,
@@ -222,11 +223,13 @@ class ReadPool(_ReadExecutor):
         rows, _ = results[0]
         return rows
 
-    async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
+    async def _run_read_json(
+        self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
+    ) -> bytes:
         if not self._read_only_wrap:
-            return await _ReadExecutor._run_read_json(self, compiled, single_object=single_object)
+            return await self._rust.execute_json(compiled, single_object, server_mode)
         async with self.read_transaction() as tx:
-            return await tx._rust.execute_json(compiled, single_object=single_object)
+            return await tx._rust.execute_json(compiled, single_object, server_mode)
 
     async def _run_read_arrow(self, compiled: RustCompiledQuery) -> ArrowStream:
         if not self._read_only_wrap:
@@ -639,10 +642,7 @@ class Pool(_WriteExecutor, ReadPool):
         local_settings: Mapping[str, str] | None = None,
         max_savepoints: int = 64,
     ) -> R:
-        if max_attempts < 1:
-            raise ValueError("max_attempts must be >= 1")
-        if base_delay < 0 or max_delay < 0:
-            raise ValueError("base_delay and max_delay must be >= 0")
+        validate_retry_args(max_attempts, base_delay, max_delay)
         for attempt in range(1, max_attempts + 1):
             try:
                 async with self._transaction_cm(

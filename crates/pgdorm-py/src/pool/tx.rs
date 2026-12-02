@@ -36,14 +36,16 @@ impl PyTx {
         self.target().execute_compiled(py, query, hydrate_cls)
     }
 
-    #[pyo3(signature = (query, single_object=false))]
+    #[pyo3(signature = (query, single_object=false, server_mode=false))]
     fn execute_json<'py>(
         &self,
         py: Python<'py>,
         query: PyCompiledQuery,
         single_object: bool,
+        server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_json(py, query, single_object)
+        self.target()
+            .execute_json(py, query, single_object, server_mode)
     }
 
     fn execute_arrow<'py>(

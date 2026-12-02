@@ -25,7 +25,7 @@ from pgdorm.model._constraints import (
     _IndexOrder,
     canonical_index_order,
 )
-from pgdorm.model._expr import OrderSpec
+from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._types import SchemaLintError, TableRef
 
 

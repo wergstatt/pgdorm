@@ -24,7 +24,11 @@ pub mod oid {
     pub const RECORD: u32 = 2249;
     pub const RECORD_ARRAY: u32 = 2287;
     pub const UUID: u32 = 2950;
+    pub const TSVECTOR: u32 = 3614;
+    pub const TSQUERY: u32 = 3615;
+    pub const REGCONFIG: u32 = 3734;
     pub const JSONB: u32 = 3802;
+    pub const JSONPATH: u32 = 4072;
 
     // Built-in range OIDs
     pub const INT4RANGE: u32 = 3904;
@@ -50,7 +54,11 @@ pub mod oid {
     pub const INTERVAL_ARRAY: u32 = 1187;
     pub const NUMERIC_ARRAY: u32 = 1231;
     pub const UUID_ARRAY: u32 = 2951;
+    pub const TSVECTOR_ARRAY: u32 = 3643;
+    pub const TSQUERY_ARRAY: u32 = 3645;
+    pub const REGCONFIG_ARRAY: u32 = 3735;
     pub const JSONB_ARRAY: u32 = 3807;
+    pub const JSONPATH_ARRAY: u32 = 4073;
     pub const INT4RANGE_ARRAY: u32 = 3905;
     pub const TSTZRANGE_ARRAY: u32 = 3911;
     pub const DATERANGE_ARRAY: u32 = 3913;
@@ -128,6 +136,10 @@ pub enum PgType {
     },
     Json,
     Jsonb,
+    Jsonpath,
+    Tsvector,
+    Tsquery,
+    Regconfig,
     Inet,
     Xid,
     Record,
@@ -155,6 +167,10 @@ macro_rules! for_simple_pg_types {
             (Interval, "INTERVAL", INTERVAL, INTERVAL_ARRAY),
             (Json, "JSON", JSON, JSON_ARRAY),
             (Jsonb, "JSONB", JSONB, JSONB_ARRAY),
+            (Jsonpath, "JSONPATH", JSONPATH, JSONPATH_ARRAY),
+            (Tsvector, "TSVECTOR", TSVECTOR, TSVECTOR_ARRAY),
+            (Tsquery, "TSQUERY", TSQUERY, TSQUERY_ARRAY),
+            (Regconfig, "REGCONFIG", REGCONFIG, REGCONFIG_ARRAY),
             (Inet, "INET", INET, INET_ARRAY),
             (Record, "RECORD", RECORD, RECORD_ARRAY),
         }
@@ -162,6 +178,18 @@ macro_rules! for_simple_pg_types {
 }
 
 impl PgType {
+    /// Whether parameters of this type are sent in PostgreSQL text wire format (`0`) instead of binary (`1`).
+    pub const fn uses_text_param_format(&self) -> bool {
+        matches!(
+            self,
+            PgType::Custom(_)
+                | PgType::Jsonpath
+                | PgType::Tsvector
+                | PgType::Tsquery
+                | PgType::Regconfig
+        )
+    }
+
     /// Canonical PostgreSQL SQL type name for DDL and explicit casts.
     pub fn sql_name(&self) -> String {
         macro_rules! match_sql {

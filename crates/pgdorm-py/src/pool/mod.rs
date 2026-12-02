@@ -2,11 +2,10 @@
 
 mod exec;
 mod tx;
-use exec::{split_search_path, ExecTarget, PySearchPath};
+use exec::{parse_opt_duration, split_search_path, ExecTarget, PySearchPath};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 pub use tx::{PyRowStream, PyTx};
 type PyAnyFut = Pin<Box<dyn Future<Output = PyResult<Py<PyAny>>> + Send>>;
 
@@ -58,16 +57,6 @@ struct PyConnectSpec {
     after_connect: Option<Py<PyAny>>,
     #[pyo3(default)]
     password: Option<Py<PyAny>>,
-}
-
-fn parse_opt_duration(name: &str, secs: Option<f64>) -> PyResult<Option<Duration>> {
-    match secs {
-        None => Ok(None),
-        Some(s) if s.is_finite() && s > 0.0 => Ok(Some(Duration::from_secs_f64(s))),
-        Some(bad) => Err(PyValueError::new_err(format!(
-            "{name} must be a positive finite number or None, got {bad}"
-        ))),
-    }
 }
 
 /// Single physical connection handle exposed transiently to `after_connect` callbacks.
@@ -360,14 +349,16 @@ impl PyPool {
             .open_stream(py, query, batch_size, hydrate_cls)
     }
 
-    #[pyo3(signature = (query, single_object=false))]
+    #[pyo3(signature = (query, single_object=false, server_mode=false))]
     fn execute_json<'py>(
         &self,
         py: Python<'py>,
         query: PyCompiledQuery,
         single_object: bool,
+        server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        self.target().execute_json(py, query, single_object)
+        self.target()
+            .execute_json(py, query, single_object, server_mode)
     }
 
     fn execute_arrow<'py>(

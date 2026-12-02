@@ -1,22 +1,27 @@
 //! PyO3 compiled query handles (`RustCompiledQuery`) and wire trace recorder (`RustTraceRecorder`).
 
 mod compose;
+mod insert_select;
 pub(crate) mod specs;
 pub(crate) use compose::flush_event_to_py;
 pub use compose::PyTraceRecorder;
 
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;
-use crate::schema::{parse_table_def, PyTableIrSpec};
+use crate::schema::PyTableIrSpec;
 use compose::{
     build_cti_insert, build_insert_subtype, build_lateral_jsonb, build_merge, build_set_op,
     build_with_ctes, map_order_by, parse_insert_values, parse_on_conflict, parse_returning_items,
     parse_update_sets,
 };
+use insert_select::{
+    build_insert_from_select, build_temp_analyze, build_temp_ddl, build_temp_index,
+    wrap_query_server_json, PyInsertFromSelectSpec,
+};
 use pgdorm_compiler::{
-    compile_create_table, compile_ddl, compile_delete, compile_insert, compile_insert_many,
-    compile_select, compile_type_table_seed, compile_update, CompiledQuery, DdlStmt, DeleteStmt,
-    InsertManyStmt, InsertStmt, QueryAst, SelectColumn, SelectItem, SelectStmt, UpdateStmt,
+    compile_delete, compile_insert, compile_insert_many, compile_select, compile_type_table_seed,
+    compile_update, CompiledQuery, DeleteStmt, InsertManyStmt, InsertStmt, QueryAst, SelectColumn,
+    SelectItem, SelectStmt, UpdateStmt,
 };
 use pgdorm_ir::Value;
 use pyo3::exceptions::PyValueError;
@@ -229,25 +234,12 @@ impl PyCompiledQuery {
         columns: Vec<String>,
         temp_init_key: Option<String>,
     ) -> Self {
-        let sql = compile_ddl(&DdlStmt::CreateIndex {
-            schema: "pg_temp".to_string(),
-            table,
-            name,
-            columns,
-            unique: false,
-            concurrently: false,
-            where_sql: None,
-        });
-        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key))
+        build_temp_index(table, name, columns, temp_init_key)
     }
 
     #[staticmethod]
     fn compile_temp_analyze(table: String) -> Self {
-        let sql = compile_ddl(&DdlStmt::AnalyzeTable {
-            schema: "pg_temp".to_string(),
-            table,
-        });
-        Self::from_compiled(CompiledQuery::from_ddl_sql(sql, None))
+        build_temp_analyze(table)
     }
 
     #[staticmethod]
@@ -256,12 +248,16 @@ impl PyCompiledQuery {
         table_spec: PyTableIrSpec,
         temp_init_key: Option<String>,
     ) -> PyResult<Vec<Self>> {
-        let table = parse_table_def(table_spec)?;
-        let stmts = compile_create_table(&table, None);
-        Ok(stmts
-            .into_iter()
-            .map(|sql| Self::from_compiled(CompiledQuery::from_ddl_sql(sql, temp_init_key.clone())))
-            .collect())
+        build_temp_ddl(table_spec, temp_init_key)
+    }
+
+    #[staticmethod]
+    fn compile_insert_from_select<'py>(spec: PyInsertFromSelectSpec<'py>) -> PyResult<Self> {
+        build_insert_from_select(spec)
+    }
+
+    fn wrap_server_json(&self, single_object: bool) -> PyResult<Self> {
+        wrap_query_server_json(self, single_object)
     }
 
     #[staticmethod]

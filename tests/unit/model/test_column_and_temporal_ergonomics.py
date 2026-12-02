@@ -65,7 +65,7 @@ def test_temporal_arithmetic_type_promotion() -> None:
     assert (Booking.run_after - datetime(2026, 1, 1, tzinfo=UTC))._pg_type == "interval"
     assert (pg.func("coalesce", Booking.start_date, Booking.end_date) + 1)._pg_type is None
     assert (Booking.start_date + pg.lit("x"))._pg_type == "date"  # type: ignore[arg-type]  # ty: ignore[unsupported-operator]
-    assert (Booking.run_after + pg.lit(2))._pg_type == "timestamptz"  # type: ignore[arg-type]  # ty: ignore[unsupported-operator]
+    assert (Booking.run_after + pg.lit("x"))._pg_type == "timestamptz"  # type: ignore[arg-type]  # ty: ignore[unsupported-operator]
     later = Booking.run_after + timedelta(hours=1)
     assert later._pg_type == "timestamptz"
     earlier = Booking.run_after - timedelta(minutes=5)

@@ -94,7 +94,7 @@ def test_typed_expr_rejects_mismatches_in_mypy_and_ty(tmp_path: Path) -> None:
                 "    _ = BadItem.bad_item_id.in_any(['bad'])",
                 "    _ = pg.select(BadItem).where(BadItem.name == pg.param('id', int))",
                 "    _ = pg.select(BadItem).where(pg.lit(42))",
-                "    _ = BadItem.price + 1",
+                "    _ = BadItem.price + 'abc'",
                 "    _ = pg.tuple_(BadItem.name, BadItem.price) > (123, 'bad')",
                 "    _ = pg.lit(1) & pg.lit(2)",
                 "    _ = BadItem.name.to(123)",

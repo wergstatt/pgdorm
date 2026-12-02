@@ -16,8 +16,6 @@ from pgdorm.model import (
 )
 from pgdorm.query._by_name import (
     InsertOverrideValue,
-    apply_explicit_conflict_sets,
-    auto_conflict_sets,
     merge_assignments,
     table_present_cols,
 )
@@ -28,133 +26,34 @@ from pgdorm.query._by_name_plan import (
     resolve_typed_insert,
     resolve_typed_insert_many,
 )
+from pgdorm.query._insert_select import (
+    InsertFromSelect as InsertFromSelect,
+)
+from pgdorm.query._insert_select import (
+    InsertSourceQuery,
+    _OnConflictMixin,
+    _refine_on_conflict,
+    resolve_insert_select_columns,
+)
+from pgdorm.query._insert_select import (
+    OnConflictDoNothing as OnConflictDoNothing,
+)
+from pgdorm.query._insert_select import (
+    OnConflictDoSelect as OnConflictDoSelect,
+)
+from pgdorm.query._insert_select import (
+    OnConflictDoUpdate as OnConflictDoUpdate,
+)
+from pgdorm.query._insert_select import (
+    OnConflictSpec as OnConflictSpec,
+)
 from pgdorm.query._select import (
     Executable,
-    LockMode,
     UpdateValue,
     _FilterableReturningMixin,
     _ReturningMixin,
     ensure_writable,
 )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnConflictDoNothing:
-    target: tuple[str, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnConflictDoUpdate:
-    target: tuple[str, ...]
-    sets: tuple[tuple[str, UpdateValue], ...]
-    where: Expr[bool] | None = None
-    auto_cols: frozenset[str] = frozenset()
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class OnConflictDoSelect:
-    target: tuple[str, ...]
-    lock: LockMode | None = None
-
-
-type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSelect
-
-
-def _build_on_conflict_do_update(
-    table: type[Table],
-    target: tuple[ColBase, ...],
-    *,
-    by_name: bool,
-    exclude: Sequence[ColBase | str],
-    present_cols: frozenset[str] | None,
-    update_cols: Sequence[ColBase] | None,
-    preserve: Sequence[ColBase] | None,
-    assignments: Sequence[Assign],
-    where: Expr[bool] | None,
-    sets: dict[str, UpdateValue | UnsetType],
-) -> OnConflictDoUpdate:
-    if not target:
-        raise QueryBuildError("on_conflict_do_update requires at least one conflict target column")
-    for c in target:
-        if table.__pg_columns__.get(c.name) is not c:
-            raise QueryBuildError(
-                f"Conflict target {c.owner.__name__}.{c.name} does not belong to {table.__name__}"
-            )
-    if not by_name and exclude:
-        raise QueryBuildError("on_conflict_do_update(exclude=...) requires by_name=True")
-    target_names = tuple(c.name for c in target)
-    merged = auto_conflict_sets(table, target_names, exclude, present_cols) if by_name else {}
-    auto_cols = set(merged) - apply_explicit_conflict_sets(
-        table,
-        merged,
-        update_cols=update_cols,
-        preserve=preserve,
-        assignments=assignments,
-        sets=sets,
-    )
-    if gen := [n for n in merged if table.__pg_columns__[n].generated is not None]:
-        raise QueryBuildError(f"Cannot UPDATE generated column {gen[0]!r} in on_conflict_do_update")
-    if not merged:
-        raise QueryBuildError(
-            "on_conflict_do_update requires update_cols=... or at least one column assignment"
-        )
-    ordered = tuple((name, merged[name]) for name in table.__pg_column_order__ if name in merged)
-    return OnConflictDoUpdate(
-        target=target_names, sets=ordered, where=where, auto_cols=frozenset(auto_cols)
-    )
-
-
-def _refine_on_conflict(
-    table: type[Table], spec: OnConflictSpec | None, present_cols: frozenset[str]
-) -> OnConflictSpec | None:
-    if not isinstance(spec, OnConflictDoUpdate) or not spec.auto_cols:
-        return spec
-    kept = tuple((k, v) for k, v in spec.sets if k not in spec.auto_cols or k in present_cols)
-    if not kept:
-        raise QueryBuildError(
-            f"on_conflict_do_update(by_name=True) on {table.__name__} matched 0 columns"
-        )
-    return replace(spec, sets=kept, auto_cols=spec.auto_cols & present_cols)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _OnConflictMixin[T: Table](_ReturningMixin[T]):
-    _on_conflict: OnConflictSpec | None = None
-
-    def _insert_present_cols(self) -> frozenset[str] | None:
-        return None  # pragma: no cover
-
-    def on_conflict_do_nothing(self, *target: ColBase) -> Self:
-        return replace(self, _on_conflict=OnConflictDoNothing(target=tuple(c.name for c in target)))
-
-    def on_conflict_do_update(
-        self,
-        *target: ColBase,
-        by_name: bool = False,
-        exclude: Sequence[ColBase | str] = (),
-        update_cols: Sequence[ColBase] | None = None,
-        preserve: Sequence[ColBase] | None = None,
-        assignments: Sequence[Assign] = (),
-        where: Expr[bool] | None = None,
-        **sets: UpdateValue | UnsetType,
-    ) -> Self:
-        spec = _build_on_conflict_do_update(
-            self._table,
-            target,
-            by_name=by_name,
-            exclude=exclude,
-            present_cols=self._insert_present_cols(),
-            update_cols=update_cols,
-            preserve=preserve,
-            assignments=assignments,
-            where=where,
-            sets=sets,
-        )
-        return replace(self, _on_conflict=spec)
-
-    def on_conflict_do_select(self, *target: ColBase, for_lock: LockMode | None = None) -> Self:
-        spec = OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock)
-        return replace(self, _on_conflict=spec)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -204,6 +103,26 @@ class Insert[T: Table](_OnConflictMixin[T], Executable[T]):
         present = supplied if supplied is not None else table_present_cols(self._table, (resolved,))
         refined = _refine_on_conflict(self._table, self._on_conflict, present)
         return replace(self, _instance=resolved, _supplied_cols=supplied, _on_conflict=refined)
+
+    def from_select(
+        self,
+        query: InsertSourceQuery,
+        columns: Sequence[ColBase] | None = None,
+    ) -> InsertFromSelect[T]:
+        if self._instance is not None:
+            raise QueryBuildError("Cannot combine Insert.values(...) with Insert.from_select(...)")
+        cols = resolve_insert_select_columns(self._table, columns)
+        refined = _refine_on_conflict(self._table, self._on_conflict, frozenset(cols))
+        return InsertFromSelect(
+            _table=self._table,
+            _source=query,
+            _columns=cols,
+            _on_conflict=refined,
+            _returning=self._returning,
+            _hydrate_table=self._hydrate_table,
+            _tag=self._tag,
+            _timeout_ms=self._timeout_ms,
+        )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

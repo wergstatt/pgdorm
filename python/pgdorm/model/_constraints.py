@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Protocol
 
-from pgdorm.model._expr import OrderSpec
+from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._types import UNSET, PgValue, ReferentialAction, TableRef, UnsetType
 
 

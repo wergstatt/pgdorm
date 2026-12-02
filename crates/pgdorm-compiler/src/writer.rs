@@ -165,14 +165,19 @@ impl SqlWriter {
         elem_type: &PgType,
         slot: Option<String>,
     ) {
-        let arr_ty = PgType::Array(Box::new(elem_type.clone()));
-        if let PgType::Custom(name) = elem_type {
+        if elem_type.uses_text_param_format() {
+            let bind_ty = PgType::Array(Box::new(PgType::Text));
+            let bound_val = match value {
+                Value::Array(_, items) => Value::Array(PgType::Text, items),
+                other => other,
+            };
             self.sql.push_str("CAST(");
-            self.push_bind(value, arr_ty, slot);
+            self.push_bind(bound_val, bind_ty, slot);
             self.sql.push_str(" AS ");
-            self.sql.push_str(name);
+            self.sql.push_str(&elem_type.sql_name());
             self.sql.push_str("[])");
         } else {
+            let arr_ty = PgType::Array(Box::new(elem_type.clone()));
             self.push_bind(value, arr_ty, slot);
         }
     }
@@ -305,5 +310,19 @@ mod tests {
             ),
             0xf85e_89a5_8da1_c52f,
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid func name")]
+    fn write_expr_rejects_invalid_func_name_at_runtime() {
+        let mut w = SqlWriter::new(None);
+        let bad = crate::ast::Expr::Func {
+            name: "bad; DROP TABLE users".into(),
+            args: vec![],
+            distinct: false,
+            filter: None,
+            over: None,
+        };
+        w.write_expr(&bad, 0, false);
     }
 }

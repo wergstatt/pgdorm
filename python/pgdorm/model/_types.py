@@ -1,6 +1,5 @@
-import json
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, is_dataclass, replace
+from dataclasses import dataclass, is_dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -78,34 +77,6 @@ type PgScalar = (
 type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
 
 
-# typing-boundary: json.dumps default hook accepts arbitrary Pydantic/dataclass/scalar values
-def _json_default(obj: object) -> JsonValue:
-    if isinstance(obj, (datetime, date, time)):
-        return obj.isoformat()
-    if isinstance(obj, (UUID, Decimal, IPv4Address, IPv6Address, IPv4Interface, IPv6Interface)):
-        return str(obj)
-    if isinstance(obj, Enum):
-        val: object = obj.value
-        if val is None or isinstance(val, (bool, int, float, str)):
-            return val
-        return _json_default(val)
-    if isinstance(obj, _ModelDumpable):
-        return obj.model_dump(mode="json")
-    if is_dataclass(obj) and not isinstance(obj, type):
-        return asdict(obj)
-    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
-
-
-# typing-boundary: accepts arbitrary Pydantic models, dataclasses, or JSON-serializable values
-def dump_json(obj: object) -> str:
-    """Serialize Python values to strict RFC 8259 JSON (rejecting NaN/Infinity, O8)."""
-    if isinstance(obj, _ModelDumpable):
-        obj = obj.model_dump(mode="json")
-    elif is_dataclass(obj) and not isinstance(obj, type):
-        obj = asdict(obj)
-    return json.dumps(obj, default=_json_default, allow_nan=False)
-
-
 class UnsetType:
     """Sentinel type distinguishing an omitted field (`UNSET`) from SQL `NULL` (`None`)."""
 
@@ -121,6 +92,7 @@ class UnsetType:
 UNSET = UnsetType()
 
 type ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null", "set_default"]
+type JsonMode = Literal["client", "server"]
 
 
 class TableRef(Protocol):
@@ -184,6 +156,9 @@ type Int4 = Annotated[int, _PgTypeHint(pg_type="int4", explicit_int_width=True)]
 type BigInt = Annotated[int, _PgTypeHint(pg_type="int8", explicit_int_width=True)]
 type Float4 = Annotated[float, _PgTypeHint(pg_type="float4")]
 type Timestamp = Annotated[datetime, _PgTypeHint(pg_type="timestamp")]
+type TsVector = Annotated[str, _PgTypeHint(pg_type="tsvector")]
+type TsQuery = Annotated[str, _PgTypeHint(pg_type="tsquery")]
+type JsonPath = Annotated[str, _PgTypeHint(pg_type="jsonpath")]
 
 type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
 type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]

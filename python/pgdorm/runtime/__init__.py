@@ -1,3 +1,4 @@
+from pgdorm.model import JsonMode
 from pgdorm.runtime._executors import (
     ArrowStreamExportable,
     Connection,
@@ -23,6 +24,7 @@ __all__ = [
     "ExecutedStmtInfo",
     "ExplainPlan",
     "IsolationLevel",
+    "JsonMode",
     "Listener",
     "Notification",
     "PipeHandle",
