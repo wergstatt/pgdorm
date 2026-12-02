@@ -102,5 +102,5 @@ Every backend above starts from **upstream's unmodified SQL schema** and walks t
 
 | Previous | Next |
 | :--- | ---: |
-| [← 11 · Deep Stay Graph](../benchmarks/deep-join-graph.md) | [LangGraph Checkpointer →](langgraph.md) |
+| [← Honest Trade-Offs](../benchmarks/trade-offs.md) | [LangGraph Checkpointer →](langgraph.md) |
 <!-- /dorm:nav -->

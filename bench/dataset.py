@@ -29,6 +29,8 @@ class ScaleConfig:
     stay_bookings: int
     stay_charges_per_booking: int
     stay_payments_per_booking: int
+    point_lookup_count: int
+    identity_map_ids: int
     batch_sizes: tuple[int, ...]
     in_list_sizes: tuple[int, ...]
     warmup: int
@@ -57,6 +59,8 @@ SCALES: dict[str, ScaleConfig] = {
         stay_bookings=80,
         stay_charges_per_booking=5,
         stay_payments_per_booking=1,
+        point_lookup_count=20,
+        identity_map_ids=15,
         batch_sizes=(10, 23, 50, 80, 120),
         in_list_sizes=(3, 11, 25, 60, 100),
         warmup=1,
@@ -64,17 +68,17 @@ SCALES: dict[str, ScaleConfig] = {
     ),
     "full": ScaleConfig(
         name="full",
-        oltp_rows=10_000,
+        oltp_rows=5_000,
         json_rows=2_000,
         split_parents=200,
         split_children_per_parent=10,
-        arrow_rows=50_000,
+        arrow_rows=20_000,
         merge_initial=2_000,
         merge_updates=1_000,
         merge_inserts=1_000,
         rls_tenants=20,
         rls_rows_per_tenant=25,
-        reverse_etl_events=20_000,
+        reverse_etl_events=10_000,
         reverse_etl_buckets_per_cat=25,
         stay_regions=4,
         stay_dorms=20,
@@ -83,10 +87,12 @@ SCALES: dict[str, ScaleConfig] = {
         stay_bookings=400,
         stay_charges_per_booking=5,
         stay_payments_per_booking=1,
+        point_lookup_count=50,
+        identity_map_ids=30,
         batch_sizes=(10, 37, 100, 250, 500),
         in_list_sizes=(3, 17, 50, 120, 300),
-        warmup=3,
-        repeats=11,
+        warmup=2,
+        repeats=7,
     ),
 }
 

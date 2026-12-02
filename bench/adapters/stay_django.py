@@ -211,3 +211,24 @@ class DjangoStayMixin:
             )
             .order_by("stay_booking_id")
         )
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
+        return list(
+            guest_m.objects.order_by("stay_guest_id").values_list("stay_guest_id", flat=True)[
+                :limit
+            ]
+        )
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
+        return [guest_m.objects.get(pk=gid).name for gid in ids]
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        _, _, _, _, guest_m, _, _, _ = build_django_stay_models()
+        out: list[str] = []
+        with transaction.atomic():
+            for _layer in range(3):
+                for gid in ids:
+                    out.append(guest_m.objects.get(pk=gid).name)
+        return out

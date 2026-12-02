@@ -145,6 +145,19 @@ class OrmAdapter(ABC):
     @abstractmethod
     async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]: ...
 
+    # Scenarios 12 & 13 (honest trade-offs): ad-hoc point lookups & repeated-PK service reads
+    @abstractmethod
+    async def list_stay_guest_ids(self, limit: int) -> list[int]: ...
+
+    @abstractmethod
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]: ...
+
+    async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
+        raise NotImplementedError
+
+    @abstractmethod
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]: ...
+
 
 def verify_nested_json_payload(
     payload: bytes, expected_parents: int, expected_children: int

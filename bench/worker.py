@@ -6,7 +6,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import urlparse
 
 from bench.adapters import load_adapter
 from bench.base import (
@@ -32,6 +32,11 @@ from bench.metrics import WorkStats, ensure_release_pgdorm, measure_memory, meas
 from bench.proxy import PgWireProxy, WireStats
 from bench.server_counters import ServerInstructionReader, ServerProbes, ServerTimeReader
 from bench.worker_stay import run_deep_join_graph
+from bench.worker_tradeoffs import (
+    TRADEOFF_RUNNERS,
+    TRADEOFF_SCENARIO_NAMES,
+    rewrite_dsn_for_proxy,
+)
 
 ALL_SCENARIOS: tuple[str, ...] = (
     "pipeline_tx",
@@ -45,18 +50,10 @@ ALL_SCENARIOS: tuple[str, ...] = (
     "nested_json_api",
     "reverse_etl_duckdb",
     "deep_join_graph",
+    *TRADEOFF_SCENARIO_NAMES,
 )
 
-
-def _rewrite_dsn_for_proxy(dsn: str, proxy_port: int) -> str:
-    parsed = urlparse(dsn)
-    auth = ""
-    if parsed.username:
-        auth = parsed.username
-        if parsed.password is not None:
-            auth += f":{parsed.password}"
-        auth += "@"
-    return urlunparse(parsed._replace(netloc=f"{auth}127.0.0.1:{proxy_port}"))
+_rewrite_dsn_for_proxy = rewrite_dsn_for_proxy
 
 
 def _normalize_sql_shape(sql: str) -> str:
@@ -610,6 +607,7 @@ SCENARIO_RUNNERS = {
     "nested_json_api": _run_nested_json_api,
     "reverse_etl_duckdb": _run_reverse_etl_duckdb,
     "deep_join_graph": run_deep_join_graph,
+    **TRADEOFF_RUNNERS,
 }
 
 

@@ -207,6 +207,9 @@ nav:
       - "9 · Nested JSON API": benchmarks/nested-json-api.md
       - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
       - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
+      - "12 · Point Lookups": benchmarks/point-lookup.md
+      - "13 · Identity Map Reads": benchmarks/identity-map-read.md
+      - "Honest Trade-Offs": benchmarks/trade-offs.md
   - "Proving Grounds":
       - proving/index.md
       - "Case Studies":

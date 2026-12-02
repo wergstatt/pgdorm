@@ -203,7 +203,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | :--- | ---: |
 | `tools/docsgen/bench.py` | 993 |
 | `crates/pgdorm-wire/src/config.rs` | 710 |
-| `bench/worker.py` | 677 |
+| `bench/worker.py` | 675 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
@@ -225,7 +225,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/query/_select.py` | 478 |
 | `bench/adapters/django_adapter.py` | 473 |
 | `crates/pgdorm-py/src/pool/mod.rs` | 470 |
-| `tools/docsgen/bench_code.py` | 465 |
+| `tools/docsgen/bench_code.py` | 464 |
 | `crates/pgdorm-py/src/ddl.rs` | 463 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 448 |
@@ -242,9 +242,9 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_types.py` | 384 |
 | `bench/orm_benchmarks/run.py` | 381 |
 | `crates/pgdorm-ir/src/schema.rs` | 379 |
-| `tools/docsgen/bench_orm.py` | 379 |
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |
+| `tools/docsgen/bench_orm.py` | 374 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 371 |
 | `crates/pgdorm-py/src/convert.rs` | 367 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |

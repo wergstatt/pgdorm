@@ -242,3 +242,22 @@ class PeeweeStayMixin:
             .order_by(bk_m.stay_booking_id)
         )
         return list(pw.prefetch(query, ch_m, pm_m))
+
+    async def list_stay_guest_ids(self, limit: int) -> list[int]:
+        _, _, _, _, guest_m, _, _, _ = self._stay_models
+        rows = guest_m.select(guest_m.stay_guest_id).order_by(guest_m.stay_guest_id).limit(limit)
+        return [int(r.stay_guest_id) for r in rows]
+
+    async def point_lookup_guests(self, ids: list[int]) -> list[str]:
+        _, _, _, _, guest_m, _, _, _ = self._stay_models
+        return [str(guest_m.get_by_id(gid).name) for gid in ids]
+
+    async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
+        assert self._db is not None
+        _, _, _, _, guest_m, _, _, _ = self._stay_models
+        out: list[str] = []
+        with self._db.atomic():
+            for _layer in range(3):
+                for gid in ids:
+                    out.append(str(guest_m.get_by_id(gid).name))
+        return out

@@ -14,23 +14,34 @@ from docsgen.bench import (
     ratio,
     render_single_chart,
 )
+from docsgen.bench_tradeoffs import (
+    TRADEOFF_META_KWARGS,
+    maybe_add_tradeoff_charts,
+    render_tradeoff_table,
+    render_tradeoffs_tile,
+    tradeoff_pills,
+)
 from docsgen.paths import BENCH_DIR, DIAGRAMS_DIR
 
-DEEP_JOIN_META_KWARGS: dict[str, Any] = {
-    "key": "deep_join_graph",
-    "slug": "deep-join-graph",
-    "number": 11,
-    "title": "Deep Multi-Join Stay Graph",
-    "short_title": "Deep Stay Graph",
-    "chart": "bench-deep-join-graph.svg",
-    "blurb": (
-        "Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): "
-        "nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders."
-    ),
-    "methods": ("load_deep_stay_graph",),
-    "story_path": "story/field_notes_nested_hydration.md",
-    "story_label": "Field Note 3 · Nested Hydration & Graphs",
-}
+EXTRA_META_KWARGS: tuple[dict[str, Any], ...] = (
+    {
+        "key": "deep_join_graph",
+        "slug": "deep-join-graph",
+        "number": 11,
+        "title": "Deep Multi-Join Stay Graph",
+        "short_title": "Deep Stay Graph",
+        "chart": "bench-deep-join-graph.svg",
+        "blurb": (
+            "Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): "
+            "nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders."
+        ),
+        "methods": ("load_deep_stay_graph",),
+        "story_path": "story/field_notes_nested_hydration.md",
+        "story_label": "Field Note 3 · Nested Hydration & Graphs",
+    },
+    *TRADEOFF_META_KWARGS,
+)
+DEEP_JOIN_META_KWARGS = EXTRA_META_KWARGS[0]
 
 
 def maybe_add_deep_join_chart(
@@ -40,16 +51,21 @@ def maybe_add_deep_join_chart(
 ) -> None:
     if any("deep_join_graph" in info["scenarios"] for _, info in adapters):
         out[DIAGRAMS_DIR / "bench-deep-join-graph.svg"] = render_deep_join_chart(adapters, scale)
+    maybe_add_tradeoff_charts(out, adapters, scale)
 
 
 def adapter_path_for(scenario_key: str, name: str) -> Path:
-    if scenario_key == "deep_join_graph":
+    if scenario_key in {"deep_join_graph", "point_lookup", "identity_map_read"}:
         mod = "stay_sa" if name == "sqlalchemy" else f"stay_{name}"
         return BENCH_DIR / "adapters" / f"{mod}.py"
     return BENCH_DIR / "adapters" / f"{name}_adapter.py"
 
 
-def deep_join_pills(pg_sc: dict[str, Any], peers: list[dict[str, Any]]) -> list[tuple[str, str]]:
+def deep_join_pills(
+    pg_sc: dict[str, Any], peers: list[dict[str, Any]], key: str = "deep_join_graph"
+) -> list[tuple[str, str]]:
+    if key in {"point_lookup", "identity_map_read"}:
+        return tradeoff_pills(key, pg_sc, peers)
     best_cpu = min(instr_key(p) for p in peers)
     pg_cpu = instr_key(pg_sc)
     return [
@@ -103,7 +119,22 @@ def render_deep_join_chart(
 def render_extra_scenario_table(section: str, adapters: list[tuple[str, dict[str, Any]]]) -> str:
     if section == "deep_join_graph":
         return render_deep_join_table(adapters)
+    if section in {"point_lookup", "identity_map_read"}:
+        return render_tradeoff_table(section, adapters)
     raise KeyError(f"Unknown bench region section: {section!r}")
+
+
+__all__ = (
+    "DEEP_JOIN_META_KWARGS",
+    "EXTRA_META_KWARGS",
+    "adapter_path_for",
+    "deep_join_pills",
+    "maybe_add_deep_join_chart",
+    "render_deep_join_chart",
+    "render_deep_join_table",
+    "render_extra_scenario_table",
+    "render_tradeoffs_tile",
+)
 
 
 def render_deep_join_table(adapters: list[tuple[str, dict[str, Any]]]) -> str:
