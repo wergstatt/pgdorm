@@ -8,7 +8,6 @@ use std::fmt::Arguments;
 
 use crate::ddl::{format_column_def, qualify_table, quote_ident, ColumnDdlSpec};
 
-/// Column definition for `CREATE TABLE` / `ALTER TABLE ADD COLUMN`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlColumn {
     pub name: String,
@@ -20,7 +19,6 @@ pub struct DdlColumn {
     pub generated_stored: bool,
 }
 
-/// Foreign key specification for `CREATE TABLE` / `ALTER TABLE ADD CONSTRAINT`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DdlFk {
     pub name: String,
@@ -29,9 +27,10 @@ pub struct DdlFk {
     pub ref_table: String,
     pub ref_columns: Vec<String>,
     pub on_delete: Option<String>,
+    pub deferrable: bool,
+    pub initially_deferred: bool,
 }
 
-/// Privilege scope for `GRANT ... ON ... IN SCHEMA ... TO <role>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrantScope {
     SchemaUsage,
@@ -39,7 +38,6 @@ pub enum GrantScope {
     AllSequences,
 }
 
-/// Closed algebraic enum of every PostgreSQL DDL statement `pgdorm` can emit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DdlStmt {
     CreateSchema {

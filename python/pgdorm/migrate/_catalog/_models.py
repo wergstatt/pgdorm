@@ -80,39 +80,35 @@ class LockMode(IntEnum):
 
 
 class MigrationError(PgdormError, RuntimeError):
-    """Base error for all `pgdorm.migrate` failures."""
+    pass
 
 
 class UnsafeMigrationError(MigrationError):
-    """Raised when a plan contains destructive or breaking hazards without explicit opt-in."""
-
     def __init__(self, message: str, *, hazards: tuple[MigrationHazard, ...]) -> None:
         super().__init__(message)
         self.hazards = hazards
 
 
 class MigrationLockError(MigrationError):
-    """Raised when a migration lease is held by another runner or `lock_timeout` expires."""
+    pass
 
 
 class DriftError(MigrationError):
-    """Raised when live `pg_catalog` state diverges from the last recorded schema snapshot."""
-
     def __init__(self, message: str, *, report: DriftReport) -> None:
         super().__init__(message)
         self.report = report
 
 
 class ChecksumMismatchError(MigrationError):
-    """Raised when an already-applied versioned `Migration` was modified after deployment."""
+    pass
 
 
 class HistoryDivergenceError(MigrationError):
-    """Raised when local versioned migrations disagree with applied DB migration history."""
+    pass
 
 
 class AdoptionTargetError(MigrationError):
-    """Raised when an `AdoptionMap` fails exact-target validation against live `pg_catalog`."""
+    pass
 
 
 _TYPE_ALIASES: frozendict[str, str] = frozendict(
@@ -280,6 +276,8 @@ class FkSnapshot:
     ref_columns: tuple[str, ...]
     on_delete: str | None = None
     validated: bool = True
+    deferrable: bool = False
+    initially_deferred: bool = False
 
     def to_dict(self) -> JsonObject:
         return dataclass_to_json_dict(self)
@@ -294,6 +292,8 @@ class FkSnapshot:
             ref_columns=_str_tuple(data["ref_columns"]),
             on_delete=_opt_str(data.get("on_delete")),
             validated=bool(data.get("validated", True)),
+            deferrable=bool(data.get("deferrable", False)),
+            initially_deferred=bool(data.get("initially_deferred", False)),
         )
 
 

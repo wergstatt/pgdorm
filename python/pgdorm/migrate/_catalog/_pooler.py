@@ -1,7 +1,10 @@
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 
+from pgdorm.migrate._catalog._models import quote_ident
 from pgdorm.runtime import Pipeline, Pool, Transaction
+
+_FK_ACTIONS = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
 
 
 def pooler_search_path(pool: Pool) -> dict[str, str]:
@@ -47,3 +50,16 @@ def unmanaged_index_reason(
     if any(n == 0 for n in key_attnums):
         return "expression_index"
     return "include_columns" if natts > nkey else None
+
+
+def decode_confdeltype(
+    code: str, setnull_attnums: Sequence[int] | None, col_by_attnum: dict[int, str]
+) -> str | None:
+    if code == "n":
+        if not setnull_attnums:
+            return "SET NULL"
+        names = ", ".join(
+            quote_ident(col_by_attnum[n]) for n in setnull_attnums if n in col_by_attnum
+        )
+        return f"SET NULL ({names})"
+    return _FK_ACTIONS.get(code)

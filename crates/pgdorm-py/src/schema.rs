@@ -39,6 +39,8 @@ struct PyForeignKeyIrSpec {
     on_delete: Option<String>,
     on_delete_columns: Vec<String>,
     auto_index: bool,
+    deferrable: bool,
+    initially_deferred: bool,
 }
 
 #[derive(FromPyObject)]
@@ -122,6 +124,8 @@ fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {
         ref_columns: fk.ref_columns,
         on_delete,
         auto_index: fk.auto_index,
+        deferrable: fk.deferrable,
+        initially_deferred: fk.initially_deferred,
     })
 }
 
@@ -250,6 +254,8 @@ pub(crate) struct PyDdlFkSpec(
     String,
     Vec<String>,
     Option<String>,
+    bool,
+    bool,
 );
 
 impl From<PyDdlColSpec> for DdlColumn {
@@ -275,6 +281,8 @@ impl From<PyDdlFkSpec> for DdlFk {
             ref_table: s.3,
             ref_columns: s.4,
             on_delete: s.5,
+            deferrable: s.6,
+            initially_deferred: s.7,
         }
     }
 }

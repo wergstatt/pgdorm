@@ -83,6 +83,8 @@ pub struct ForeignKeyDef {
     /// Defaults to `true`: automatically creates a B-tree index unless already covered
     /// by a leftmost prefix of the table's PK, UNIQUE constraint, or an explicit index.
     pub auto_index: bool,
+    pub deferrable: bool,
+    pub initially_deferred: bool,
 }
 
 /// Index definition (explicit or auto-generated for an FK).
@@ -246,6 +248,39 @@ fn is_leftmost_prefix(needle: &[&str], haystack: &[&str]) -> bool {
 mod tests {
     use super::*;
 
+    fn test_col(name: &str, pg_type: PgType, primary_key: bool, identity: bool) -> ColumnDef {
+        ColumnDef {
+            name: name.into(),
+            pg_type,
+            nullable: false,
+            primary_key,
+            unique: false,
+            identity,
+            is_discriminator: false,
+            default_sql: None,
+            generated: None,
+        }
+    }
+
+    fn test_fk(
+        cols: &[&str],
+        ref_table: &str,
+        ref_cols: &[&str],
+        on_delete: ReferentialAction,
+    ) -> ForeignKeyDef {
+        ForeignKeyDef {
+            name: None,
+            columns: cols.iter().map(|s| (*s).into()).collect(),
+            ref_schema: None,
+            ref_table: ref_table.into(),
+            ref_columns: ref_cols.iter().map(|s| (*s).into()).collect(),
+            on_delete: Some(on_delete),
+            auto_index: true,
+            deferrable: false,
+            initially_deferred: false,
+        }
+    }
+
     #[test]
     fn auto_index_fk_skips_pk_leftmost_prefix_and_indexes_others() {
         // Ternary link table: PK (tenant_id, user_id, project_id, role_id)
@@ -253,80 +288,31 @@ mod tests {
             schema: None,
             name: "project_membership".to_string(),
             columns: vec![
-                ColumnDef {
-                    name: "tenant_id".into(),
-                    pg_type: PgType::Uuid,
-                    nullable: false,
-                    primary_key: true,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "user_id".into(),
-                    pg_type: PgType::Uuid,
-                    nullable: false,
-                    primary_key: true,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "project_id".into(),
-                    pg_type: PgType::Uuid,
-                    nullable: false,
-                    primary_key: true,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "role_id".into(),
-                    pg_type: PgType::Uuid,
-                    nullable: false,
-                    primary_key: true,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
+                test_col("tenant_id", PgType::Uuid, true, false),
+                test_col("user_id", PgType::Uuid, true, false),
+                test_col("project_id", PgType::Uuid, true, false),
+                test_col("role_id", PgType::Uuid, true, false),
             ],
             pk_order: vec![],
             foreign_keys: vec![
-                ForeignKeyDef {
-                    name: None,
-                    columns: vec!["tenant_id".into(), "user_id".into()],
-                    ref_schema: None,
-                    ref_table: "users".into(),
-                    ref_columns: vec!["tenant_id".into(), "id".into()],
-                    on_delete: Some(ReferentialAction::Cascade),
-                    auto_index: true,
-                },
-                ForeignKeyDef {
-                    name: None,
-                    columns: vec!["tenant_id".into(), "project_id".into()],
-                    ref_schema: None,
-                    ref_table: "projects".into(),
-                    ref_columns: vec!["tenant_id".into(), "id".into()],
-                    on_delete: Some(ReferentialAction::Cascade),
-                    auto_index: true,
-                },
-                ForeignKeyDef {
-                    name: None,
-                    columns: vec!["tenant_id".into(), "role_id".into()],
-                    ref_schema: None,
-                    ref_table: "roles".into(),
-                    ref_columns: vec!["tenant_id".into(), "id".into()],
-                    on_delete: Some(ReferentialAction::Restrict),
-                    auto_index: true,
-                },
+                test_fk(
+                    &["tenant_id", "user_id"],
+                    "users",
+                    &["tenant_id", "id"],
+                    ReferentialAction::Cascade,
+                ),
+                test_fk(
+                    &["tenant_id", "project_id"],
+                    "projects",
+                    &["tenant_id", "id"],
+                    ReferentialAction::Cascade,
+                ),
+                test_fk(
+                    &["tenant_id", "role_id"],
+                    "roles",
+                    &["tenant_id", "id"],
+                    ReferentialAction::Restrict,
+                ),
             ],
             unique_constraints: vec![],
             indexes: vec![],
@@ -352,70 +338,24 @@ mod tests {
             schema: None,
             name: "project_membership".to_string(),
             columns: vec![
-                ColumnDef {
-                    name: "project_membership_id".into(),
-                    pg_type: PgType::Int8,
-                    nullable: false,
-                    primary_key: true,
-                    unique: false,
-                    identity: true,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "tenant_id".into(),
-                    pg_type: PgType::Int8,
-                    nullable: false,
-                    primary_key: false,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "member_id".into(),
-                    pg_type: PgType::Int8,
-                    nullable: false,
-                    primary_key: false,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "project_id".into(),
-                    pg_type: PgType::Int8,
-                    nullable: false,
-                    primary_key: false,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
+                test_col("project_membership_id", PgType::Int8, true, true),
+                test_col("tenant_id", PgType::Int8, false, false),
+                test_col("member_id", PgType::Int8, false, false),
+                test_col("project_id", PgType::Int8, false, false),
             ],
             foreign_keys: vec![
-                ForeignKeyDef {
-                    name: None,
-                    columns: vec!["tenant_id".into(), "member_id".into()],
-                    ref_schema: None,
-                    ref_table: "member".into(),
-                    ref_columns: vec!["tenant_id".into(), "member_id".into()],
-                    on_delete: Some(ReferentialAction::Cascade),
-                    auto_index: true,
-                },
-                ForeignKeyDef {
-                    name: None,
-                    columns: vec!["tenant_id".into(), "project_id".into()],
-                    ref_schema: None,
-                    ref_table: "project".into(),
-                    ref_columns: vec!["tenant_id".into(), "project_id".into()],
-                    on_delete: Some(ReferentialAction::Cascade),
-                    auto_index: true,
-                },
+                test_fk(
+                    &["tenant_id", "member_id"],
+                    "member",
+                    &["tenant_id", "member_id"],
+                    ReferentialAction::Cascade,
+                ),
+                test_fk(
+                    &["tenant_id", "project_id"],
+                    "project",
+                    &["tenant_id", "project_id"],
+                    ReferentialAction::Cascade,
+                ),
             ],
             unique_constraints: vec![UniqueConstraint {
                 name: None,

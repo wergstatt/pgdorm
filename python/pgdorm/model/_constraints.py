@@ -4,7 +4,14 @@ from enum import Enum
 from typing import Literal, Protocol
 
 from pgdorm.model._expr_ops import OrderSpec
-from pgdorm.model._types import UNSET, PgValue, ReferentialAction, TableRef, UnsetType
+from pgdorm.model._types import (
+    UNSET,
+    PgValue,
+    ReferentialAction,
+    SchemaLintError,
+    TableRef,
+    UnsetType,
+)
 
 
 class _NamedCol(Protocol):
@@ -53,6 +60,14 @@ class ForeignKeySpec:
     ref_schema: str | None = None
     on_delete: ReferentialAction | None = None
     auto_index: bool = True
+    deferrable: bool = False
+    initially_deferred: bool = False
+
+    def __post_init__(self) -> None:
+        if self.initially_deferred and not self.deferrable:
+            raise SchemaLintError(
+                "ForeignKey with initially_deferred=True must also set deferrable=True."
+            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -115,6 +130,14 @@ class ForeignKey:
     on_delete: ReferentialAction | SetNull | None = None
     auto_index: bool = True
     name: str | None = None
+    deferrable: bool = False
+    initially_deferred: bool = False
+
+    def __post_init__(self) -> None:
+        if self.initially_deferred and not self.deferrable:
+            raise SchemaLintError(
+                "ForeignKey with initially_deferred=True must also set deferrable=True."
+            )
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -251,6 +274,8 @@ class ResolvedForeignKey:
     on_delete: str | None = None
     on_delete_columns: tuple[str, ...] = ()
     auto_index: bool = True
+    deferrable: bool = False
+    initially_deferred: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

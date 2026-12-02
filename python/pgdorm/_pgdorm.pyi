@@ -116,6 +116,10 @@ class _ForeignKeyIrSpecProto(Protocol):
     def on_delete_columns(self) -> Sequence[str]: ...
     @property
     def auto_index(self) -> bool: ...
+    @property
+    def deferrable(self) -> bool: ...
+    @property
+    def initially_deferred(self) -> bool: ...
 
 class _UniqueIrSpecProto(Protocol):
     @property
@@ -343,7 +347,7 @@ class _CreateTableDdlSpec(TypedDict):
     pk_columns: list[str]
     uniques: list[tuple[str, list[str]]]
     temporals: list[tuple[str, list[str], str, bool]]
-    fks: list[tuple[str, list[str], str | None, str, list[str], str | None]]
+    fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]
     checks: list[tuple[str, str]]
     partition_by: tuple[str, list[str]] | None
 
@@ -433,7 +437,7 @@ class RustCompiledDdl:
     def add_foreign_key(
         schema: str,
         table: str,
-        fk: tuple[str, list[str], str | None, str, list[str], str | None],
+        fk: tuple[str, list[str], str | None, str, list[str], str | None, bool, bool],
         not_valid: bool = False,
     ) -> RustCompiledDdl: ...
     @staticmethod

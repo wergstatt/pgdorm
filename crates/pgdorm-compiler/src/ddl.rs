@@ -84,24 +84,35 @@ pub(crate) fn format_temporal_clause(
     format!("{}{kind} ({})", constraint_prefix(name), parts.join(", "))
 }
 
-pub(crate) fn format_fk_clause(
-    name: Option<&str>,
-    cols: &[String],
-    ref_schema: Option<&str>,
-    ref_table: &str,
-    ref_cols: &[String],
-    on_delete: Option<&str>,
-) -> String {
-    let ref_q = qualify_table(ref_schema, ref_table);
+pub(crate) struct FkClauseSpec<'a> {
+    pub name: Option<&'a str>,
+    pub cols: &'a [String],
+    pub ref_schema: Option<&'a str>,
+    pub ref_table: &'a str,
+    pub ref_cols: &'a [String],
+    pub on_delete: Option<&'a str>,
+    pub deferrable: bool,
+    pub initially_deferred: bool,
+}
+
+pub(crate) fn format_fk_clause(spec: &FkClauseSpec<'_>) -> String {
+    let ref_q = qualify_table(spec.ref_schema, spec.ref_table);
     let mut clause = format!(
         "{}FOREIGN KEY ({}) REFERENCES {ref_q} ({})",
-        constraint_prefix(name),
-        format_ident_list(cols),
-        format_ident_list(ref_cols)
+        constraint_prefix(spec.name),
+        format_ident_list(spec.cols),
+        format_ident_list(spec.ref_cols)
     );
-    if let Some(action) = on_delete {
+    if let Some(action) = spec.on_delete {
         clause.push_str(" ON DELETE ");
         clause.push_str(action);
+    }
+    if spec.deferrable {
+        if spec.initially_deferred {
+            clause.push_str(" DEFERRABLE INITIALLY DEFERRED");
+        } else {
+            clause.push_str(" DEFERRABLE INITIALLY IMMEDIATE");
+        }
     }
     clause
 }
@@ -190,14 +201,16 @@ fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<Str
     }
     for fk in &table.foreign_keys {
         let on_del = fk.on_delete.as_ref().map(|a| a.to_sql());
-        defs.push(format_fk_clause(
-            fk.name.as_deref(),
-            &fk.columns,
-            fk.ref_schema.as_deref().or(default_schema),
-            &fk.ref_table,
-            &fk.ref_columns,
-            on_del.as_deref(),
-        ));
+        defs.push(format_fk_clause(&FkClauseSpec {
+            name: fk.name.as_deref(),
+            cols: &fk.columns,
+            ref_schema: fk.ref_schema.as_deref().or(default_schema),
+            ref_table: &fk.ref_table,
+            ref_cols: &fk.ref_columns,
+            on_delete: on_del.as_deref(),
+            deferrable: fk.deferrable,
+            initially_deferred: fk.initially_deferred,
+        }));
     }
     for chk in &table.checks {
         defs.push(format_check_clause(chk.name.as_deref(), &chk.expr_sql));
@@ -274,45 +287,29 @@ mod tests {
     use super::*;
     use pgdorm_ir::{ColumnDef, ForeignKeyDef, PgType, ReferentialAction};
 
+    fn test_col(name: &str, pg_type: PgType, pk: bool, identity: bool) -> ColumnDef {
+        ColumnDef {
+            name: name.into(),
+            pg_type,
+            nullable: false,
+            primary_key: pk,
+            unique: false,
+            identity,
+            is_discriminator: false,
+            default_sql: None,
+            generated: None,
+        }
+    }
+
     #[test]
     fn emits_create_table_and_auto_fk_index() {
         let post = TableDef {
             schema: None,
             name: "posts".into(),
             columns: vec![
-                ColumnDef {
-                    name: "id".into(),
-                    pg_type: PgType::Int8,
-                    nullable: false,
-                    primary_key: true,
-                    unique: false,
-                    identity: true,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "author_id".into(),
-                    pg_type: PgType::Int8,
-                    nullable: false,
-                    primary_key: false,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
-                ColumnDef {
-                    name: "title".into(),
-                    pg_type: PgType::Text,
-                    nullable: false,
-                    primary_key: false,
-                    unique: false,
-                    identity: false,
-                    is_discriminator: false,
-                    default_sql: None,
-                    generated: None,
-                },
+                test_col("id", PgType::Int8, true, true),
+                test_col("author_id", PgType::Int8, false, false),
+                test_col("title", PgType::Text, false, false),
             ],
             foreign_keys: vec![ForeignKeyDef {
                 name: None,
@@ -322,6 +319,8 @@ mod tests {
                 ref_columns: vec!["id".into()],
                 on_delete: Some(ReferentialAction::Cascade),
                 auto_index: true,
+                deferrable: false,
+                initially_deferred: false,
             }],
             unique_constraints: vec![],
             pk_order: vec![],

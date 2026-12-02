@@ -7,11 +7,10 @@ from pgdorm.migrate._assimilate._adoption import (
     TableMapping,
     suggest_adoption_map,
 )
-from pgdorm.migrate._assimilate._audit import _is_fk_covered_in_snapshot
 from pgdorm.migrate._assimilate._codegen_constraints import (
-    ON_DELETE_MAP,
     classify_table_fks,
     format_tuple_literal,
+    render_inline_fk_rhs,
     render_table_constraints,
 )
 from pgdorm.migrate._assimilate._codegen_enums import (
@@ -95,25 +94,6 @@ def _build_class_header(
     return f"class {cls_name}({', '.join([base_cls, *header_kwargs])}):", pk_py_override
 
 
-def _render_inline_fk_rhs(
-    tbl: TableSnapshot,
-    col: ColumnSnapshot,
-    fk: FkSnapshot,
-    cls_by_target: Mapping[str, str],
-    *,
-    bind_mode: bool,
-) -> str:
-    fk_args = [f"{cls_by_target[fk.ref_table]}.{fk.ref_columns[0]}"]
-    on_del = ON_DELETE_MAP.get(fk.on_delete or "")
-    if on_del and on_del != "no_action":
-        fk_args.append(f"on_delete={on_del!r}")
-    if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
-        fk_args.append("auto_index=False")
-    if col.nullable:
-        fk_args.append("default=None")
-    return f"pg.fk({', '.join(fk_args)})"
-
-
 def _render_column_rhs(
     tbl: TableSnapshot,
     col: ColumnSnapshot,
@@ -138,7 +118,7 @@ def _render_column_rhs(
         )
         return f"pg.pk(default={def_arg})" if def_arg else "pg.pk()"
     if inline_fk is not None:
-        return _render_inline_fk_rhs(tbl, col, inline_fk, cls_by_target, bind_mode=bind_mode)
+        return render_inline_fk_rhs(tbl, col, inline_fk, cls_by_target, bind_mode=bind_mode)
     col_args: list[str] = []
     def_arg = render_default_arg(
         col,

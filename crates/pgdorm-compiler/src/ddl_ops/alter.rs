@@ -2,7 +2,7 @@
 
 use crate::ddl::{
     format_check_clause, format_fk_clause, format_ident_list, format_temporal_clause,
-    format_unique_clause, quote_ident,
+    format_unique_clause, quote_ident, FkClauseSpec,
 };
 
 use super::{alter_col, alter_table, format_column_ddl, format_pg_type_sql, DdlStmt};
@@ -172,14 +172,16 @@ pub(super) fn compile_constraint_ddl(stmt: &DdlStmt) -> String {
             fk,
             not_valid,
         } => {
-            let clause = format_fk_clause(
-                Some(&fk.name),
-                &fk.columns,
-                Some(fk.ref_schema.as_deref().unwrap_or(schema)),
-                &fk.ref_table,
-                &fk.ref_columns,
-                fk.on_delete.as_deref(),
-            );
+            let clause = format_fk_clause(&FkClauseSpec {
+                name: Some(&fk.name),
+                cols: &fk.columns,
+                ref_schema: Some(fk.ref_schema.as_deref().unwrap_or(schema)),
+                ref_table: &fk.ref_table,
+                ref_cols: &fk.ref_columns,
+                on_delete: fk.on_delete.as_deref(),
+                deferrable: fk.deferrable,
+                initially_deferred: fk.initially_deferred,
+            });
             let nv = if *not_valid { " NOT VALID" } else { "" };
             alter_table(schema, table, format_args!("ADD {clause}{nv}"))
         }

@@ -305,6 +305,8 @@ fn ddl_compiler_produces_balanced_sql_250_cases() {
                     ref_table: "parent".into(),
                     ref_columns: vec!["parent_id".into()],
                     on_delete: Some("CASCADE".into()),
+                    deferrable: false,
+                    initially_deferred: false,
                 }],
                 checks: vec![(format!("chk_{idx}"), "\"id\" > 0".into())],
                 partition_by: None,

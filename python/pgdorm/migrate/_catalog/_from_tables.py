@@ -112,6 +112,8 @@ def _build_fks_and_indexes(
                 ref_columns=fk_spec.ref_columns,
                 on_delete=_canonical_on_delete(fk_spec.on_delete, fk_spec.on_delete_columns),
                 validated=True,
+                deferrable=fk_spec.deferrable,
+                initially_deferred=fk_spec.initially_deferred,
             )
         )
         if fk_spec.auto_index and fk_spec.columns:

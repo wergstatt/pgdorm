@@ -126,6 +126,8 @@ def _resolve_foreign_key_constraint(
         on_delete=on_del,
         on_delete_columns=on_del_cols,
         auto_index=constraint.auto_index,
+        deferrable=constraint.deferrable,
+        initially_deferred=constraint.initially_deferred,
     )
 
 
@@ -190,6 +192,8 @@ def _collect_inline_fks(columns: dict[str, ColBase], order: list[str]) -> list[R
             ref_columns=(c.fk.ref_column,),
             on_delete=c.fk.on_delete,
             auto_index=c.fk.auto_index,
+            deferrable=c.fk.deferrable,
+            initially_deferred=c.fk.initially_deferred,
         )
         for col_name in order
         if (c := columns[col_name]).fk is not None

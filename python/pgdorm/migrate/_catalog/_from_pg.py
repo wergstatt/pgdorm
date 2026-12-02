@@ -16,7 +16,6 @@ from pgdorm.migrate._catalog._models import (
     UnmanagedIndexSnapshot,
     normalize_pg_type,
     normalize_sql_expr,
-    quote_ident,
 )
 from pgdorm.migrate._catalog._pg_catalog import (
     PgAm,
@@ -30,6 +29,7 @@ from pgdorm.migrate._catalog._pg_catalog import (
 )
 from pgdorm.migrate._catalog._pooler import (
     catalog_pipeline,
+    decode_confdeltype,
     decode_indoptions,
     unmanaged_index_reason,
 )
@@ -42,7 +42,6 @@ _CHECK_WRAP_RE = re.compile(r"^CHECK\s*\((.*)\)(?:\s+NOT\s+VALID)?$", re.IGNOREC
 _WITHOUT_OVERLAPS_RE = re.compile(r"WITHOUT\s+OVERLAPS", re.IGNORECASE)
 _FALSE = False
 _PART_STRATEGIES = frozendict({"r": "RANGE", "l": "LIST", "h": "HASH"})
-_FK_ACTIONS = frozendict({"r": "RESTRICT", "c": "CASCADE", "d": "SET DEFAULT"})
 
 
 def strip_check_wrapper(condef: str) -> str:
@@ -62,19 +61,6 @@ def _as_int_list(v: PgValue) -> list[int]:
     if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
         return [as_int(n) for n in raw]
     raise TypeError(f"Expected integer sequence catalog value, got {v!r}")  # pragma: no cover
-
-
-def _decode_confdeltype(
-    code: str, setnull_attnums: Sequence[int] | None, col_by_attnum: dict[int, str]
-) -> str | None:
-    if code == "n":
-        if not setnull_attnums:
-            return "SET NULL"
-        names = ", ".join(
-            quote_ident(col_by_attnum[n]) for n in setnull_attnums if n in col_by_attnum
-        )
-        return f"SET NULL ({names})"
-    return _FK_ACTIONS.get(code)  # `a` (NO ACTION) is PostgreSQL's default: no clause
 
 
 async def _resolve_external_fk_targets(
@@ -223,8 +209,10 @@ def _build_table_constraints(
                     ref_schema=ref_schema,
                     ref_table=ref_table,
                     ref_columns=ref_cols,
-                    on_delete=_decode_confdeltype(str(row[7]), setnull_cols, col_map),
+                    on_delete=decode_confdeltype(str(row[7]), setnull_cols, col_map),
                     validated=convalidated,
+                    deferrable=bool(row[11]),
+                    initially_deferred=bool(row[12]),
                 )
             )
         elif contype in ("u", "p"):
@@ -357,6 +345,8 @@ async def introspect_schema(
                 PgConstraint.confdelsetcols,
                 PgConstraint.conindid,
                 func("pg_catalog.pg_get_constraintdef", PgConstraint.oid),
+                PgConstraint.condeferrable,
+                PgConstraint.condeferred,
             )
             .where(
                 PgConstraint.conrelid.in_any(table_oids)
