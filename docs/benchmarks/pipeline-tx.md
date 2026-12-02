@@ -368,5 +368,5 @@ async def tx_checkout(
 
 | Previous | Next |
 | :--- | ---: |
-| [← ★ ORM Benchmarks (A–K)](orm-benchmarks.md) | [2 · Bulk Insert →](bulk-insert.md) |
+| [← External ORM Suite (A–K)](orm-benchmarks.md) | [2 · Bulk Insert →](bulk-insert.md) |
 <!-- /dorm:nav -->

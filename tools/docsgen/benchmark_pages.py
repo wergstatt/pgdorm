@@ -11,7 +11,7 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
     Page(
         path="benchmarks/orm-benchmarks.md",
         title="External ORM Benchmarks (tortoise/orm-benchmarks)",
-        nav="★ ORM Benchmarks (A\u2013K)",
+        nav="External ORM Suite (A\u2013K)",
         kind="ref",
         section="Benchmarks",
     ),

@@ -3,37 +3,30 @@
 > [!NOTE]
 > **An openly opinionated benchmark.** These workloads measure what committing 100% to **PostgreSQL + Python + Rust** buys: fewer network round trips, lower client CPU and memory overhead, stable query plans, and direct access to PostgreSQL's native capabilities as they evolve.
 >
-> **This is not a critique of SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, or Peewee.** General-purpose ORMs make battle-tested trade-offs to support multiple databases and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Wherever `pgdorm` does *not* win, we report that openly below.
+> **This is not a critique of general-purpose ORMs.** Multi-database frameworks make battle-tested trade-offs to support many backends and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Missing a must-have everyday workload? Please sponsor or contribute your own benchmark in [`bench/`](../../bench/README.md) so we can measure and publish it here.
 
-## External benchmark · `tortoise/orm-benchmarks` (11 Ops × 3 Models)
-
-Before our 10 PostgreSQL-specialized workloads below (which measure CPU instructions & wire RTTs, **lower is better**), here is how `pgdorm` performs on the third-party [`tortoise/orm-benchmarks`](https://github.com/tortoise/orm-benchmarks) suite — executing the **verbatim upstream peer ORM scripts** on PostgreSQL and measuring **throughput in rows/sec (higher is better)**.
-
-<!-- dorm:bench-orm-tile -->
-<article class="dorm-tile dorm-tile--featured" markdown="1">
-<div class="dorm-tile__featured-body" markdown="1">
-<div class="dorm-tile__kicker">Featured · Third-Party Suite (tortoise/orm-benchmarks)</div>
-
-### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 45.0k / 121k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 28.9k</span><span class="dorm-pill dorm-pill--warn">Upstream peer code verbatim</span></div>
-
-<p class="dorm-tile__blurb" markdown="span">Runs the **verbatim upstream peer suites** from `tortoise/orm-benchmarks` (Tortoise, Piccolo, SQLAlchemy 2, SQLModel, Peewee, Django) alongside `pgdorm` on PostgreSQL at 10 concurrent coroutines — measuring **throughput in rows/sec (higher is better)** across 33 CRUD workloads, from single inserts to wide 35-column JSONB scans.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Explore all 4 breakdown charts &amp; honest trade-offs →</div>
-</div>
-<div class="dorm-tile__featured-chart" markdown="1">
-![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
-</div>
-</article>
-<!-- /dorm:bench-orm-tile -->
-
-## Explore the 10 PostgreSQL-specialized workloads
+## Explore the workloads
 
 Click any tile to dive into the workload's full metric table, PostgreSQL wire mechanics, and side-by-side contender code tabs extracted straight from [`bench/adapters/`](../../bench/adapters/__init__.py).
 
 <!-- dorm:bench-mosaic -->
 <div class="dorm-mosaic" markdown="1">
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">External Suite · 33 Workloads</div>
+
+### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 45.0k / 121k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 28.9k</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Runs the verbatim upstream `tortoise/orm-benchmarks` suite alongside `pgdorm` on PostgreSQL — measuring throughput in rows/sec (higher is better) across 33 CRUD workloads.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open 4 breakdown charts &amp; raw tables →</div>
+</article>
 
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 01</div>
@@ -300,5 +293,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
+| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [External ORM Suite (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->
