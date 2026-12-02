@@ -48,17 +48,17 @@ repos:
 
       - id: release-tool-tests
         name: pytest tools/ (release, repo hygiene & upstream-reference pin tests)
-        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py
+        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py
         language: system
         pass_filenames: false
-        files: ^(tools/|tests/cases/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
+        files: ^(tools/|examples/_tools\.py|python/pgdorm/|tests/cases/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
 
       - id: examples-check
         name: examples LOC prefix & docsgen check
         entry: uv run --no-sync python examples/_tools.py check
         language: system
         pass_filenames: false
-        files: ^(examples/|docs/|tools/docsgen/|mkdocs\.yml|bench/README\.md|bench/results\.json|bench/orm_benchmarks_results\.json)
+        files: ^(examples/|docs/|tools/docsgen/|python/pgdorm/|tests/|mkdocs\.yml|bench/README\.md|bench/results\.json|bench/orm_benchmarks_results\.json)
 
       - id: mkdocs-build
         name: mkdocs build --strict

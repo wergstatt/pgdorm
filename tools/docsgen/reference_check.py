@@ -1,12 +1,12 @@
 """Bidirectional Reference coverage checker for `__all__`, CLI, signatures, and backlinks."""
 
 import ast
-import importlib
 import re
 from pathlib import Path
 
 from docsgen.paths import DOCS_DIR, REPO_ROOT
 
+PYTHON_ROOT = REPO_ROOT / "python"
 REFERENCE_DIR = DOCS_DIR / "reference"
 EXPORT_MODULES: tuple[str, ...] = (
     "pgdorm",
@@ -31,14 +31,47 @@ _SIG_REGION_RE = re.compile(
 )
 
 
+def _module_source_path(mod_name: str) -> Path:
+    rel = Path(*mod_name.split("."))
+    pkg_init = PYTHON_ROOT / rel / "__init__.py"
+    if pkg_init.is_file():
+        return pkg_init
+    mod_py = (PYTHON_ROOT / rel).with_suffix(".py")
+    if mod_py.is_file():
+        return mod_py
+    raise FileNotFoundError(f"Module source file not found for {mod_name!r}")
+
+
+def _dunder_all_value(stmt: ast.stmt) -> ast.expr | None:
+    if isinstance(stmt, ast.Assign):
+        if any(isinstance(t, ast.Name) and t.id == "__all__" for t in stmt.targets):
+            return stmt.value
+    elif (
+        isinstance(stmt, ast.AnnAssign)
+        and isinstance(stmt.target, ast.Name)
+        and stmt.target.id == "__all__"
+    ):
+        return stmt.value
+    return None
+
+
+def _parse_dunder_all(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for stmt in tree.body:
+        val = _dunder_all_value(stmt)
+        if isinstance(val, ast.List | ast.Tuple):
+            return {
+                elt.value
+                for elt in val.elts
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            }
+    return set()
+
+
 def collect_public_exports(
     modules: tuple[str, ...] = EXPORT_MODULES,
 ) -> dict[str, set[str]]:
-    exports: dict[str, set[str]] = {}
-    for mod_name in modules:
-        mod = importlib.import_module(mod_name)
-        exports[mod_name] = set(getattr(mod, "__all__", ()))
-    return exports
+    return {mod_name: _parse_dunder_all(_module_source_path(mod_name)) for mod_name in modules}
 
 
 def _collect_call_cli_items(node: ast.Call, subcommands: set[str], flags: set[str]) -> None:

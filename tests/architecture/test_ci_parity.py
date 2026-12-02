@@ -224,3 +224,11 @@ def test_ci_and_pre_commit_tool_tests_cover_all_tool_suites() -> None:
     missing_ci = [t for t in tool_tests if t not in ci_lint_body]
     assert not missing_pc, f".pre-commit-config.yaml release-tool-tests missing: {missing_pc}"
     assert not missing_ci, f".gitlab-ci.yml python-lint missing: {missing_ci}"
+
+
+def test_ci_docs_check_watches_synced_python_and_test_sources() -> None:
+    """`docs-check` watches `python/pgdorm/**/*` and `tests/**/*` for synced doc regions."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    job_body = ci_text.split("\ndocs-check:\n", 1)[1].split("\n\n", 1)[0]
+    assert "- python/pgdorm/**/*" in job_body
+    assert "- tests/**/*" in job_body
