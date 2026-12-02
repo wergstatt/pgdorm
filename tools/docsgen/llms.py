@@ -99,7 +99,10 @@ def render_llms_txt() -> str:
         "Proving Grounds",
     )
     for section in sections_order:
-        sec_pages = [p for p in PAGES if p.section == section and p.kind != "act"]
+        if section in {"Assimilation", "Benchmarks", "Proving Grounds"}:
+            sec_pages = [p for p in PAGES if p.section == section and p.path.endswith("/index.md")]
+        else:
+            sec_pages = [p for p in PAGES if p.section == section and p.kind != "act"]
         if not sec_pages:
             continue
         lines.append(f"## {section}")

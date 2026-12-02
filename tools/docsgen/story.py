@@ -1,7 +1,9 @@
 from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
 from docsgen.field_note_pages import FIELD_NOTE_PAGES
+from docsgen.guide_pages import GUIDE_PAGES
 from docsgen.proving_pages import PROVING_PAGES
+from docsgen.reference_pages import REFERENCE_PAGES
 from docsgen.story_types import ROMAN, Act, Kind, Page, Section
 
 __all__ = ("ROMAN", "Act", "Kind", "Page", "Section")
@@ -121,27 +123,7 @@ PAGES: tuple[Page, ...] = (
     Page(
         path="index.md", title="The Elephant Dormitory", nav="Welcome", kind="home", section="Home"
     ),
-    Page(
-        path="guide/first-shift.md",
-        title="Before Your First Shift",
-        nav="Before Your First Shift",
-        kind="guide",
-        section="Get Started",
-    ),
-    Page(
-        path="guide/coming-from-other-orms.md",
-        title="Coming From Another ORM?",
-        nav="Coming From Another ORM?",
-        kind="guide",
-        section="Get Started",
-    ),
-    Page(
-        path="guide/cloud-postgres.md",
-        title="Cloud & Managed Postgres",
-        nav="Cloud & Managed Postgres",
-        kind="guide",
-        section="Get Started",
-    ),
+    *GUIDE_PAGES,
     Page(
         path="story/index.md",
         title="Story Map",
@@ -596,9 +578,7 @@ PAGES: tuple[Page, ...] = (
     *BENCHMARK_PAGES,
     *PROVING_PAGES,
     *ASSIMILATION_PAGES,
-    Page(
-        path="guide/glossary.md", title="Glossary", nav="Glossary", kind="ref", section="Reference"
-    ),
+    *REFERENCE_PAGES,
     Page(
         path="backstage/index.md",
         title="Backstage — How This Book Is Built",

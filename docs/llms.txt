@@ -28,9 +28,12 @@
 
 ## Get Started
 
-- [Before Your First Shift](https://wergstatt.gitlab.io/pgdorm/guide/first-shift/)
-- [Coming From Another ORM?](https://wergstatt.gitlab.io/pgdorm/guide/coming-from-other-orms/)
-- [Cloud & Managed Postgres](https://wergstatt.gitlab.io/pgdorm/guide/cloud-postgres/)
+- [Before Your First Shift](https://wergstatt.gitlab.io/pgdorm/guide/first-shift/): 60-Second Quickstart & 5 House Rules
+- [House Rules & Error Fixes](https://wergstatt.gitlab.io/pgdorm/guide/house-rules-and-errors/): Symptom-to-Fix Hub for Lint & Runtime Errors
+- [Coming From Another ORM?](https://wergstatt.gitlab.io/pgdorm/guide/coming-from-other-orms/): SQLAlchemy, Django, Prisma & SQLModel Map
+- [Zero-SQL Hall of Shame](https://wergstatt.gitlab.io/pgdorm/guide/hall-of-shame/): 6 Gnarly PostgreSQL Queries in 100% Typed Python
+- [Building Libraries on pgdorm](https://wergstatt.gitlab.io/pgdorm/guide/library-authors/): Registries, Protocols, Migrations & Testing
+- [Cloud & Managed Postgres](https://wergstatt.gitlab.io/pgdorm/guide/cloud-postgres/): PgBouncer, Transaction Pooling & Cloud Setup
 
 ## The Story
 
@@ -63,54 +66,30 @@
 - [3 · Nested Hydration & Graphs](https://wergstatt.gitlab.io/pgdorm/story/field_notes_nested_hydration/)
 - [4 · Legacy Assimilation](https://wergstatt.gitlab.io/pgdorm/story/field_notes_legacy_assimilation/)
 - [5 · Wire Hydration & JSON Modes](https://wergstatt.gitlab.io/pgdorm/story/field_notes_wire_and_json/)
+- [6 · Search, JSONPath & DML](https://wergstatt.gitlab.io/pgdorm/story/field_notes_search_json_and_dml/)
 - [Dormitory Schema](https://wergstatt.gitlab.io/pgdorm/story/schema_reference/)
 
 ## Reference
 
-- [Glossary](https://wergstatt.gitlab.io/pgdorm/guide/glossary/)
+- [API Overview](https://wergstatt.gitlab.io/pgdorm/reference/): Complete pgdorm Public Surface Index
+- [Models, Columns & Types](https://wergstatt.gitlab.io/pgdorm/reference/models-and-types/): Table, TypeTable, Col, Constraints, Indexes & PG Types
+- [Queries, Joins & DML](https://wergstatt.gitlab.io/pgdorm/reference/queries-and-dml/): SELECT, Joins, CTEs, INSERT, UPDATE, DELETE & MERGE
+- [Expressions & Functions](https://wergstatt.gitlab.io/pgdorm/reference/expressions-and-functions/): pg.func, Windows, Aggregates, JSONB, FTS & Ranges
+- [Runtime, Pool & Wire](https://wergstatt.gitlab.io/pgdorm/reference/runtime-and-pool/): Pool, Transactions, Pipelines, COPY, Arrow & Telemetry
+- [Errors & Linters](https://wergstatt.gitlab.io/pgdorm/reference/errors-and-linters/): Structured PostgresError & Static Lint Exceptions
+- [Migrations & Assimilation](https://wergstatt.gitlab.io/pgdorm/reference/migrations-and-assimilation/): pgdorm.migrate Diff, Sync, Online DDL & Legacy Assimilation
+- [CLI Reference](https://wergstatt.gitlab.io/pgdorm/reference/cli/): All 12 pgdorm CLI Subcommands, Flags & Exit Codes
+- [Typing & Testing](https://wergstatt.gitlab.io/pgdorm/reference/typing-and-testing/): pgdorm.typing Protocols & pgdorm.testing Helpers
+- [Glossary](https://wergstatt.gitlab.io/pgdorm/guide/glossary/): Domain Terms & PostgreSQL Wire/ORM Vocabulary
 
 ## Assimilation
 
 - [Assimilation](https://wergstatt.gitlab.io/pgdorm/assimilation/)
-- [Pure SQL](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/pure-sql/)
-- [SQLAlchemy 2](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/sqlalchemy/)
-- [SQLModel](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/sqlmodel/)
-- [Django ORM](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/django/)
-- [Tortoise ORM](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/tortoise/)
-- [Piccolo ORM](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/piccolo/)
-- [Peewee](https://wergstatt.gitlab.io/pgdorm/assimilation/frameworks/peewee/)
-- [Serials, Plurals & PKs](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/serial-to-identity/)
-- [TypeTables & _type Clashes](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/type-tables/)
-- [Views, Triggers & GIN Indexes](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/unmanaged-objects/)
-- [Enums, Timestamps & Defaults](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/types-and-defaults/)
-- [Composite & Natural PKs](https://wergstatt.gitlab.io/pgdorm/assimilation/patterns/composite-and-natural-pks/)
-- [Deal Breakers & Matrix](https://wergstatt.gitlab.io/pgdorm/assimilation/deal-breakers/)
-- [pgbench (TPC-B-Like)](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/pgbench/)
-- [Derived from TPC-C](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/tpcc-derived/)
-- [Pagila (DVD Rental)](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/pagila/)
-- [Chinook (Media Store)](https://wergstatt.gitlab.io/pgdorm/assimilation/corpora/chinook/)
 
 ## Benchmarks
 
 - [Benchmarks](https://wergstatt.gitlab.io/pgdorm/benchmarks/)
-- [★ ORM Benchmarks (A–K)](https://wergstatt.gitlab.io/pgdorm/benchmarks/orm-benchmarks/)
-- [1 · Multi-Stmt Tx](https://wergstatt.gitlab.io/pgdorm/benchmarks/pipeline-tx/)
-- [2 · Bulk Insert](https://wergstatt.gitlab.io/pgdorm/benchmarks/bulk-insert/)
-- [3 · OLTP Read](https://wergstatt.gitlab.io/pgdorm/benchmarks/bulk-read-oltp/)
-- [4 · API JSON](https://wergstatt.gitlab.io/pgdorm/benchmarks/api-json/)
-- [5 · Split Load](https://wergstatt.gitlab.io/pgdorm/benchmarks/split-load/)
-- [6 · PG ↔ Polars](https://wergstatt.gitlab.io/pgdorm/benchmarks/arrow-polars/)
-- [7 · Nightly Merge](https://wergstatt.gitlab.io/pgdorm/benchmarks/staging-merge/)
-- [8 · Multi-Tenant RLS](https://wergstatt.gitlab.io/pgdorm/benchmarks/rls-tenant-query/)
-- [9 · Nested JSON API](https://wergstatt.gitlab.io/pgdorm/benchmarks/nested-json-api/)
-- [10 · Reverse ETL DuckDB](https://wergstatt.gitlab.io/pgdorm/benchmarks/reverse-etl-duckdb/)
-- [11 · Deep Stay Graph](https://wergstatt.gitlab.io/pgdorm/benchmarks/deep-join-graph/)
 
 ## Proving Grounds
 
 - [Proving Grounds](https://wergstatt.gitlab.io/pgdorm/proving/)
-- [LangGraph Checkpointer](https://wergstatt.gitlab.io/pgdorm/proving/langgraph/)
-- [LangGraph Store](https://wergstatt.gitlab.io/pgdorm/proving/langgraph-store/)
-- [FastAPI-Users](https://wergstatt.gitlab.io/pgdorm/proving/fastapi-users/)
-- [APScheduler 4](https://wergstatt.gitlab.io/pgdorm/proving/apscheduler/)
-- [Python eventsourcing](https://wergstatt.gitlab.io/pgdorm/proving/eventsourcing/)

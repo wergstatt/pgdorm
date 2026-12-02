@@ -171,6 +171,11 @@ def render_examples_readme() -> str:
     return "\n".join(lines)
 
 
+def _append_if_changed(changes: list[Change], path: Path, expected: str) -> None:
+    if not path.is_file() or path.read_text(encoding="utf-8") != expected:
+        changes.append(Change(path=path, expected=expected))
+
+
 def planned_changes() -> list[Change]:
     changes: list[Change] = []
     for src in markdown_sources():
@@ -179,20 +184,13 @@ def planned_changes() -> list[Change]:
         if expected != text:
             changes.append(Change(path=src, expected=expected))
     yml = MKDOCS_YML.read_text(encoding="utf-8")
-    if (expected_yml := render_mkdocs_yml(yml)) != yml:
-        changes.append(Change(path=MKDOCS_YML, expected=expected_yml))
+    _append_if_changed(changes, MKDOCS_YML, render_mkdocs_yml(yml))
     for path, svg in (*avatar_files().items(), *chart_files().items(), *orm_chart_files().items()):
-        if not path.is_file() or path.read_text(encoding="utf-8") != svg:
-            changes.append(Change(path=path, expected=svg))
-    readme = EXAMPLES_README.read_text(encoding="utf-8") if EXAMPLES_README.exists() else ""
-    if (expected_readme := render_examples_readme()) != readme:
-        changes.append(Change(path=EXAMPLES_README, expected=expected_readme))
+        _append_if_changed(changes, path, svg)
+    _append_if_changed(changes, EXAMPLES_README, render_examples_readme())
     for path, content in llms_files().items():
-        if not path.is_file() or path.read_text(encoding="utf-8") != content:
-            changes.append(Change(path=path, expected=content))
-    expected_urls = render_urls_manifest()
-    if not URLS_TXT_PATH.is_file() or URLS_TXT_PATH.read_text(encoding="utf-8") != expected_urls:
-        changes.append(Change(path=URLS_TXT_PATH, expected=expected_urls))
+        _append_if_changed(changes, path, content)
+    _append_if_changed(changes, URLS_TXT_PATH, render_urls_manifest())
     return changes
 
 

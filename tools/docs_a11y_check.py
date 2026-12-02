@@ -56,6 +56,72 @@ def _start_server(site_dir: Path) -> tuple[http.server.ThreadingHTTPServer, int]
     return server, port
 
 
+def _collect_axe_errors(axe: Any, page: Any, mode_name: str, rel: str) -> list[str]:
+    errors: list[str] = []
+    res = axe.run(page)
+    for v in res.response.get("violations", []):
+        rule_id = str(v.get("id", ""))
+        impact = str(v.get("impact", ""))
+        if rule_id in _UPSTREAM_MATERIAL_ALLOWLIST:
+            continue
+        if impact in _FAIL_IMPACTS or rule_id in {"heading-order", "empty-table-header"}:
+            targets = [", ".join(n.get("target", [])) for n in v.get("nodes", [])[:3]]
+            errors.append(
+                f"[{mode_name}] {rel} -> {rule_id} ({impact}, "
+                f"{len(v.get('nodes', []))} node(s)): {'; '.join(targets)}"
+            )
+    return errors
+
+
+def _check_story_night_shift(page: Any) -> list[str]:
+    errors: list[str] = []
+    bg = page.evaluate(
+        "() => getComputedStyle(document.querySelector('.md-typeset pre > code')).backgroundColor"
+    )
+    if bg != "rgb(15, 20, 36)":
+        errors.append(
+            f"[light-1440] /story/01_hello_dorm/: expected dark night-shift "
+            f"code bg rgb(15, 20, 36), got {bg!r}"
+        )
+    nav_link = page.locator("a.md-nav__link:has(.dorm-swap__tech)").first
+    if nav_link.count() == 0:
+        errors.append("[light-1440] /story/01_hello_dorm/: missing .dorm-swap nav link")
+        return errors
+    nav_link.hover()
+    tech_style = nav_link.locator(".dorm-swap__tech").evaluate(
+        "el => ({vis: getComputedStyle(el).visibility, op: getComputedStyle(el).opacity})"
+    )
+    if tech_style.get("vis") != "visible" or tech_style.get("op") != "1":
+        errors.append(
+            "[light-1440] /story/01_hello_dorm/: hovering .md-nav__link "
+            f"did not reveal .dorm-swap__tech ({tech_style!r})"
+        )
+    return errors
+
+
+def _check_layout_errors(page: Any, mode_name: str, rel: str) -> list[str]:
+    errors: list[str] = []
+    if mode_name == "light-390":
+        overflow = page.evaluate(
+            "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+        )
+        if overflow > 1:
+            errors.append(f"[light-390] {rel}: horizontal overflow {overflow}px")
+    if mode_name == "light-1440" and rel.rstrip("/") == "/benchmarks":
+        scrolling = page.evaluate(
+            """() => [...document.querySelectorAll('.md-typeset__scrollwrap')]
+            .filter(el => el.scrollWidth > el.clientWidth + 1).length"""
+        )
+        if scrolling > 0:
+            errors.append(
+                f"[light-1440] /benchmarks/: {scrolling} table(s) still scroll "
+                "horizontally at 1440px"
+            )
+    if mode_name == "light-1440" and rel.rstrip("/") == "/story/01_hello_dorm":
+        errors.extend(_check_story_night_shift(page))
+    return errors
+
+
 def _audit_site(base_url: str, paths: list[str]) -> list[str]:
     pw_mod: Any = importlib.import_module("playwright.sync_api")
     axe_mod: Any = importlib.import_module("axe_playwright_python.sync_playwright")
@@ -78,75 +144,13 @@ def _audit_site(base_url: str, paths: list[str]) -> list[str]:
                 )
                 page = ctx.new_page()
                 for rel in paths:
-                    url = f"{base_url}{rel}"
-                    page.goto(url, wait_until="load")
+                    page.goto(f"{base_url}{rel}", wait_until="load")
                     page.evaluate(
                         "(s) => document.body.setAttribute('data-md-color-scheme', s)",
                         scheme,
                     )
-                    res = axe.run(page)
-                    for v in res.response.get("violations", []):
-                        rule_id = str(v.get("id", ""))
-                        impact = str(v.get("impact", ""))
-                        if rule_id in _UPSTREAM_MATERIAL_ALLOWLIST:
-                            continue
-                        if impact in _FAIL_IMPACTS or rule_id in {
-                            "heading-order",
-                            "empty-table-header",
-                        }:
-                            targets = [
-                                ", ".join(n.get("target", [])) for n in v.get("nodes", [])[:3]
-                            ]
-                            errors.append(
-                                f"[{mode_name}] {rel} -> {rule_id} ({impact}, "
-                                f"{len(v.get('nodes', []))} node(s)): {'; '.join(targets)}"
-                            )
-
-                    if mode_name == "light-390":
-                        overflow = page.evaluate(
-                            "() => document.documentElement.scrollWidth "
-                            "- document.documentElement.clientWidth"
-                        )
-                        if overflow > 1:
-                            errors.append(f"[light-390] {rel}: horizontal overflow {overflow}px")
-
-                    if mode_name == "light-1440" and rel.rstrip("/") == "/benchmarks":
-                        scrolling = page.evaluate(
-                            """() => [...document.querySelectorAll('.md-typeset__scrollwrap')]
-                            .filter(el => el.scrollWidth > el.clientWidth + 1).length"""
-                        )
-                        if scrolling > 0:
-                            errors.append(
-                                f"[light-1440] /benchmarks/: {scrolling} table(s) still scroll "
-                                "horizontally at 1440px"
-                            )
-
-                    if mode_name == "light-1440" and rel.rstrip("/") == "/story/01_hello_dorm":
-                        bg = page.evaluate(
-                            "() => getComputedStyle("
-                            "document.querySelector('.md-typeset pre > code')).backgroundColor"
-                        )
-                        if bg != "rgb(15, 20, 36)":
-                            errors.append(
-                                f"[light-1440] /story/01_hello_dorm/: expected dark night-shift "
-                                f"code bg rgb(15, 20, 36), got {bg!r}"
-                            )
-                        nav_link = page.locator("a.md-nav__link:has(.dorm-swap__tech)").first
-                        if nav_link.count() == 0:
-                            errors.append(
-                                "[light-1440] /story/01_hello_dorm/: missing .dorm-swap nav link"
-                            )
-                        else:
-                            nav_link.hover()
-                            tech_style = nav_link.locator(".dorm-swap__tech").evaluate(
-                                "el => ({vis: getComputedStyle(el).visibility, "
-                                "op: getComputedStyle(el).opacity})"
-                            )
-                            if tech_style.get("vis") != "visible" or tech_style.get("op") != "1":
-                                errors.append(
-                                    "[light-1440] /story/01_hello_dorm/: hovering .md-nav__link "
-                                    f"did not reveal .dorm-swap__tech ({tech_style!r})"
-                                )
+                    errors.extend(_collect_axe_errors(axe, page, mode_name, rel))
+                    errors.extend(_check_layout_errors(page, mode_name, rel))
                 ctx.close()
         finally:
             browser.close()

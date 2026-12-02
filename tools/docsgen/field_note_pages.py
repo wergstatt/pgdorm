@@ -111,4 +111,28 @@ FIELD_NOTE_PAGES: tuple[Page, ...] = (
         scene="basement",
         deep_dives=("tests/integration/docs/test_field_notes_wire_json.py",),
     ),
+    Page(
+        path="story/field_notes_search_json_and_dml.md",
+        title="Field Note 6 — Search, JSONPath, LATERAL & Multi-Table DML",
+        nav="6 · Search, JSONPath & DML",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 17:45",
+        example="fts_jsonpath_and_dml",
+        difficulty=4,
+        features=(
+            "ts_match() & ts_rank()",
+            "jsonb_path_exists()",
+            "LATERAL & QUALIFY",
+            "WITHIN GROUP percentiles",
+            "Data-modifying CTEs",
+            "DEFERRABLE FKs",
+        ),
+        pitch=(
+            "Full-text search, SQL/JSON path queries, LATERAL subqueries, QUALIFY, "
+            "ordered-set percentiles, multi-table DML, and DEFERRABLE constraints."
+        ),
+        scene="basement",
+    ),
 )
