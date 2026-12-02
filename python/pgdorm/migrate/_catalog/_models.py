@@ -4,13 +4,8 @@ from dataclasses import Field, dataclass, fields, is_dataclass
 from enum import IntEnum
 from typing import ClassVar, Protocol, assert_never
 
-from pgdorm._pgdorm import (
-    RustCompiledDdl,
-    RustCompiledQuery,
-)
-from pgdorm._pgdorm import (
-    clamp_pg_ident as _rust_clamp_pg_ident,
-)
+from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm._pgdorm import clamp_pg_ident as _rust_clamp_pg_ident
 from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
 from pgdorm.model import JsonObject, JsonValue, PgdormError
 from pgdorm.runtime import Transaction
@@ -18,9 +13,12 @@ from pgdorm.runtime import Transaction
 
 # typing-boundary: stdlib dataclasses.is_dataclass/fields accepts arbitrary dataclass instances
 def to_json_data(obj: object) -> JsonValue:
-    """Recursively convert frozen dataclasses, tuples, and mappings into JSON-ready values."""
     if is_dataclass(obj) and not isinstance(obj, type):
-        return {f.name: to_json_data(getattr(obj, f.name)) for f in fields(obj)}
+        return {
+            f.name: to_json_data(getattr(obj, f.name))
+            for f in fields(obj)
+            if not (f.name == "column_orders" and not getattr(obj, f.name))
+        }
     if isinstance(obj, Mapping):
         return {str(k): to_json_data(v) for k, v in sorted(obj.items())}
     if isinstance(obj, (tuple, list)):
@@ -394,6 +392,7 @@ class TemporalSnapshot:
 class IndexSnapshot:
     name: str
     columns: tuple[str, ...]
+    column_orders: tuple[str, ...] = ()
     unique: bool = False
     where_sql: str | None = None
     valid: bool = True
@@ -406,6 +405,7 @@ class IndexSnapshot:
         return cls(
             name=str(data["name"]),
             columns=_str_tuple(data["columns"]),
+            column_orders=_str_tuple(data["column_orders"]) if "column_orders" in data else (),
             unique=bool(data.get("unique", False)),
             where_sql=_opt_str(data.get("where_sql")),
             valid=bool(data.get("valid", True)),

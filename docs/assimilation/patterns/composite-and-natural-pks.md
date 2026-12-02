@@ -408,7 +408,7 @@ INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, '
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "categories"
     },
     {
@@ -420,7 +420,7 @@ INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, '
       "object_kind": "primary_key",
       "object_name": "iso_code",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "countries"
     },
     {
@@ -432,7 +432,7 @@ INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, '
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "roles"
     },
     {
@@ -456,7 +456,7 @@ INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, '
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "users"
     },
     {

@@ -749,7 +749,7 @@ GROUP BY a.actor_id, a.first_name, a.last_name;
       "table": "film"
     },
     {
-      "auto_fixable": false,
+      "auto_fixable": true,
       "category": "types",
       "code": "PG_NATIVE_ENUM",
       "doc_anchor": "column-types",
@@ -757,7 +757,7 @@ GROUP BY a.actor_id, a.first_name, a.last_name;
       "object_kind": "column",
       "object_name": "rating",
       "severity": "info",
-      "suggestion": "Use `pg.CustomType` directly, or migrate to an `IntEnum` `pg.TypeTable` later.",
+      "suggestion": "Use `mode='assimilate'` to migrate PG enums into seeded `IntEnum` `pg.TypeTable`s.",
       "table": "film"
     },
     {

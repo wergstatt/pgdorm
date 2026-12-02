@@ -494,7 +494,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "account"
     },
     {
@@ -506,7 +506,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order"
     },
     {
@@ -518,7 +518,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "orderstatus"
     },
     {
@@ -542,7 +542,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "tag"
     },
     {

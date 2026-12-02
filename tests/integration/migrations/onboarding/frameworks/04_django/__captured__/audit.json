@@ -27,7 +27,7 @@
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_account"
     },
     {
@@ -39,7 +39,7 @@
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_order"
     },
     {
@@ -51,7 +51,7 @@
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_order_tags"
     },
     {
@@ -63,7 +63,7 @@
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_orderstatus"
     },
     {
@@ -75,7 +75,7 @@
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "billing_tag"
     },
     {

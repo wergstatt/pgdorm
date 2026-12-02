@@ -90,6 +90,7 @@ def _build_fks_and_indexes(
             IndexSnapshot(
                 name=clamp_pg_ident(idx_spec.name),
                 columns=idx_spec.columns,
+                column_orders=idx_spec.column_orders,
                 unique=idx_spec.unique,
                 where_sql=norm_where,
                 valid=True,

@@ -476,7 +476,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "account"
     },
     {
@@ -488,7 +488,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order"
     },
     {
@@ -500,7 +500,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order_status"
     },
     {
@@ -512,7 +512,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order_tag"
     },
     {
@@ -524,7 +524,7 @@ Notice zero `TABLE_NAME_PLURAL` findings — only PK renames, `SERIAL` metadata,
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "tag"
     },
     {

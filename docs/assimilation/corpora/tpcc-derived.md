@@ -326,7 +326,7 @@ CREATE TABLE order_line (
       "object_kind": "primary_key",
       "object_name": "i_id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "item"
     },
     {
@@ -386,7 +386,7 @@ CREATE TABLE order_line (
       "object_kind": "primary_key",
       "object_name": "w_id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "warehouse"
     },
     {

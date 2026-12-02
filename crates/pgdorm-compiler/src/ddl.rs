@@ -110,12 +110,27 @@ pub(crate) fn format_check_clause(name: Option<&str>, expr_sql: &str) -> String 
     format!("{}CHECK ({expr_sql})", constraint_prefix(name))
 }
 
-pub(crate) fn format_create_index_sql(
+pub(crate) fn format_index_col_list(cols: &[String], orders: &[String]) -> String {
+    cols.iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let q = quote_ident(c);
+            match orders.get(i).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                Some(ord) => format!("{q} {ord}"),
+                None => q,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn format_create_index_sql(
     unique: bool,
     concurrently: bool,
     name: &str,
     target_table: &str,
     cols: &[String],
+    column_orders: &[String],
     where_sql: Option<&str>,
 ) -> String {
     let uniq = if unique { "UNIQUE " } else { "" };
@@ -123,7 +138,7 @@ pub(crate) fn format_create_index_sql(
     let mut sql = format!(
         "CREATE {uniq}INDEX {conc}IF NOT EXISTS {} ON {target_table} ({})",
         quote_ident(name),
-        format_ident_list(cols)
+        format_index_col_list(cols, column_orders)
     );
     if let Some(w) = where_sql {
         sql.push_str(" WHERE ");
@@ -132,25 +147,8 @@ pub(crate) fn format_create_index_sql(
     sql
 }
 
-/// Compile `CREATE [TEMP] TABLE IF NOT EXISTS ...` plus all explicit and auto-generated FK indexes.
-///
-/// `default_schema` is the pool's `search_path` fallback for unqualified tables and FK targets;
-/// an explicit `table.schema` or `fk.ref_schema` always takes precedence over `default_schema`.
-pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> Vec<String> {
-    let is_temp = table.temp_mode.is_some();
-    let schema = if is_temp {
-        None
-    } else {
-        table.schema.as_deref().or(default_schema)
-    };
-    let qualified_table = qualify_table(schema, &table.name);
-    let idx_target = if is_temp {
-        qualify_table(Some("pg_temp"), &table.name)
-    } else {
-        qualified_table.clone()
-    };
+fn collect_table_defs(table: &TableDef, default_schema: Option<&str>) -> Vec<String> {
     let pk_cols = table.primary_key_columns();
-
     let mut defs: Vec<String> = table
         .columns
         .iter()
@@ -204,6 +202,27 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
     for chk in &table.checks {
         defs.push(format_check_clause(chk.name.as_deref(), &chk.expr_sql));
     }
+    defs
+}
+
+/// Compile `CREATE [TEMP] TABLE IF NOT EXISTS ...` plus all explicit and auto-generated FK indexes.
+///
+/// `default_schema` is the pool's `search_path` fallback for unqualified tables and FK targets;
+/// an explicit `table.schema` or `fk.ref_schema` always takes precedence over `default_schema`.
+pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> Vec<String> {
+    let is_temp = table.temp_mode.is_some();
+    let schema = if is_temp {
+        None
+    } else {
+        table.schema.as_deref().or(default_schema)
+    };
+    let qualified_table = qualify_table(schema, &table.name);
+    let idx_target = if is_temp {
+        qualify_table(Some("pg_temp"), &table.name)
+    } else {
+        qualified_table.clone()
+    };
+    let defs = collect_table_defs(table, default_schema);
 
     let partition_clause = match &table.partition_by {
         Some(p) => format!(
@@ -228,7 +247,14 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             defs.join(", ")
         ),
     };
-    let mut stmts = vec![create_sql];
+    let (seq_before, seq_after) = if is_temp {
+        (Vec::new(), Vec::new())
+    } else {
+        crate::ddl_ops::sequence::owned_sequence_ddls(table, schema)
+    };
+    let mut stmts = seq_before;
+    stmts.push(create_sql);
+    stmts.extend(seq_after);
     for idx in table.resolved_indexes() {
         stmts.push(format_create_index_sql(
             idx.unique,
@@ -236,6 +262,7 @@ pub fn compile_create_table(table: &TableDef, default_schema: Option<&str>) -> V
             &idx.name,
             &idx_target,
             &idx.columns,
+            &idx.column_orders,
             idx.where_sql.as_deref(),
         ));
     }

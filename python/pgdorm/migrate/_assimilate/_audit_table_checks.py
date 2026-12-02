@@ -1,3 +1,4 @@
+import builtins
 import keyword
 from collections import defaultdict
 from typing import Literal
@@ -43,12 +44,20 @@ def make_finding(
     )
 
 
+_BUILTIN_NAMES: frozenset[str] = frozenset(dir(builtins))
+
+
 def check_table_naming(tname: str, findings: list[OnboardingFinding]) -> None:
+    pascal = "".join(p.capitalize() for p in tname.split("_") if p)
     if not SNAKE_RE.match(tname):
-        code, msg = "TABLE_NAME_NON_SNAKE", f"Table {tname!r} is not lowercase snake_case."
+        code = "TABLE_NAME_NON_SNAKE"
+        msg = f"Table {tname!r} is not snake_case (`mode='bind'` blocked; use `mode='assimilate'`)."
     elif keyword.iskeyword(tname) or tname == "type":
         code = "TABLE_NAME_RESERVED"
         msg = f"Table {tname!r} collides with a Python keyword or reserved name."
+    elif pascal in _BUILTIN_NAMES:
+        code = "TABLE_NAME_BUILTIN_COLLISION"
+        msg = f"Table {tname!r} shadows builtin {pascal!r} (`mode='bind'` blocked)."
     elif tname.endswith("_type"):
         code = "NON_TYPE_TABLE_ENDS_WITH_TYPE"
         msg = f"Table {tname!r} ends with `_type` (reserved for pg.TypeTable)."

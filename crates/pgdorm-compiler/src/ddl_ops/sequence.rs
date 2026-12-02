@@ -1,7 +1,142 @@
 //! Sequence DDL emission (`CREATE SEQUENCE`, `ALTER SEQUENCE ... OWNED BY`).
 
+use pgdorm_ir::{PgType, TableDef};
+
 use crate::ddl::{qualify_table, quote_ident};
 use crate::ddl_ops::{format_pg_type_sql, DdlStmt};
+
+/// Parse `nextval('...'[::regclass])` into `(optional_schema, sequence_name)`.
+pub(crate) fn parse_nextval_sequence(default_sql: &str) -> Option<(Option<String>, String)> {
+    let trimmed = default_sql.trim();
+    let prefix = trimmed.get(..8)?;
+    if !prefix.eq_ignore_ascii_case("nextval(") || !trimmed.ends_with(')') {
+        return None;
+    }
+    let inside = trimmed[8..trimmed.len() - 1].trim();
+    let after_quote = inside.strip_prefix('\'')?;
+    let mut unescaped = String::new();
+    let mut chars = after_quote.chars().peekable();
+    let mut closed = false;
+    while let Some(ch) = chars.next() {
+        if ch == '\'' {
+            if chars.peek() == Some(&'\'') {
+                chars.next();
+                unescaped.push('\'');
+            } else {
+                closed = true;
+                break;
+            }
+        } else {
+            unescaped.push(ch);
+        }
+    }
+    if !closed {
+        return None;
+    }
+    let rest: String = chars.collect();
+    let rest = rest.trim();
+    if !rest.is_empty() && !rest.eq_ignore_ascii_case("::regclass") {
+        return None;
+    }
+    split_regclass_ident(unescaped.trim())
+}
+
+fn split_regclass_ident(raw: &str) -> Option<(Option<String>, String)> {
+    if raw.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let mut chars = raw.chars().peekable();
+    while chars.peek().is_some() {
+        let mut part = String::new();
+        if chars.peek() == Some(&'"') {
+            chars.next();
+            let mut closed = false;
+            while let Some(ch) = chars.next() {
+                if ch == '"' {
+                    if chars.peek() == Some(&'"') {
+                        chars.next();
+                        part.push('"');
+                    } else {
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    part.push(ch);
+                }
+            }
+            if !closed || part.is_empty() {
+                return None;
+            }
+        } else {
+            while let Some(&ch) = chars.peek() {
+                if ch == '.' || ch.is_whitespace() || ch == '"' {
+                    break;
+                }
+                part.push(ch);
+                chars.next();
+            }
+            if part.is_empty() {
+                return None;
+            }
+        }
+        parts.push(part);
+        if let Some(&next) = chars.peek() {
+            if next != '.' {
+                return None;
+            }
+            chars.next();
+            chars.peek()?;
+        }
+    }
+    match parts.len() {
+        1 => Some((None, parts.remove(0))),
+        2 => {
+            let seq = parts.pop()?;
+            let schema = parts.pop()?;
+            Some((Some(schema), seq))
+        }
+        _ => None,
+    }
+}
+
+fn sequence_data_type(pg_type: &PgType) -> &'static str {
+    match pg_type {
+        PgType::Int2 => "SMALLINT",
+        PgType::Int4 => "INTEGER",
+        _ => "BIGINT",
+    }
+}
+
+/// Emit `(before_create_table, after_create_table)` sequence DDLs for any column using `nextval(...)`.
+pub(crate) fn owned_sequence_ddls(
+    table: &TableDef,
+    table_schema: Option<&str>,
+) -> (Vec<String>, Vec<String>) {
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    let tbl_q = qualify_table(table_schema, &table.name);
+    for col in &table.columns {
+        if col.identity || col.generated.is_some() {
+            continue;
+        }
+        let Some(def_sql) = col.default_sql.as_deref() else {
+            continue;
+        };
+        let Some((parsed_schema, seq_name)) = parse_nextval_sequence(def_sql) else {
+            continue;
+        };
+        let seq_schema = parsed_schema.as_deref().or(table_schema);
+        let seq_q = qualify_table(seq_schema, &seq_name);
+        let ty = sequence_data_type(&col.pg_type);
+        before.push(format!("CREATE SEQUENCE IF NOT EXISTS {seq_q} AS {ty}"));
+        after.push(format!(
+            "ALTER SEQUENCE {seq_q} OWNED BY {tbl_q}.{}",
+            quote_ident(&col.name)
+        ));
+    }
+    (before, after)
+}
 
 pub(super) fn compile_sequence_ddl(stmt: &DdlStmt) -> String {
     match stmt {

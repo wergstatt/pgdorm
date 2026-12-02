@@ -12,6 +12,7 @@ from pgdorm.migrate._catalog import ColumnSnapshot, TableSnapshot, normalize_pg_
 _VARCHAR_RE = re.compile(r"^character varying\((\d+)\)$")
 _CHAR_RE = re.compile(r"^character\((\d+)\)$")
 _NUMERIC_RE = re.compile(r"^numeric\((\d+)(?:,(\d+))?\)$")
+_INTERVAL_RE = re.compile(r"^interval(?:\s+[a-z]+(?:\s+to\s+[a-z]+)?)?(?:\s*\(\d+\))?$")
 _STR_LIT_RE = re.compile(r"^'((?:[^']|'')*)'(?:::[a-zA-Z0-9_.\"\s\[\]()]+)?$")
 _INT_LIT_RE = re.compile(r"^\(?(-?\d+)\)?(?:::[a-zA-Z0-9_.\s]+)?$")
 _FLOAT_LIT_RE = re.compile(r"^\(?(-?\d+\.\d+)\)?(?:::[a-zA-Z0-9_.\s]+)?$")
@@ -89,6 +90,9 @@ def map_pg_type(
         py_ty, req_imports = _SCALAR_TYPE_MAP[norm]
         imports.update(req_imports)
         return py_ty
+    if _INTERVAL_RE.match(norm):
+        imports.add("from datetime import timedelta")
+        return "timedelta"
     return _map_parametric_or_custom_type(norm, pg_type, imports, warnings, col_label)
 
 
@@ -243,6 +247,11 @@ def render_adoption_map(adoption: AdoptionMap) -> str:
     if adoption.ignore_tables:
         ign = ", ".join(repr(t) for t in sorted(adoption.ignore_tables))
         lines.append(f"    ignore_tables=frozenset({{{ign}}}),")
+    if adoption.enum_types:
+        lines.append("    enum_types={")
+        for ename, labels in sorted(adoption.enum_types.items()):
+            lines.append(f"        {ename!r}: {tuple(labels)!r},")
+        lines.append("    },")
     lines.append(")")
     return "\n".join(lines)
 

@@ -41,30 +41,26 @@ class OnboardingRule:
     doc_anchor: str
 
 
-LEGACY_MIGRATION_TABLES: frozenset[str] = frozenset(
-    {
-        "alembic_version",
-        "ar_internal_metadata",
-        "django_migrations",
-        "flyway_schema_history",
-        "knex_migrations",
-        "knex_migrations_lock",
-        "_prisma_migrations",
-        "schema_migrations",
-        "spatial_ref_sys",
-    }
-)
-
-
 ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     OnboardingRule(
         code="TABLE_NAME_NON_SNAKE",
         category="naming",
-        severity=AuditSeverity.MIGRATION_REQUIRED,
+        severity=AuditSeverity.BLOCKER,
         support_status="migratable",
-        title="Non-snake_case or special-character table name",
-        summary="Table name uses uppercase letters, hyphens, spaces, or leading digits.",
-        action="Rename table to lowercase singular snake_case via AdoptionMap.",
+        title="Non-snake_case or mixed-case table name",
+        summary="Table name is not snake_case (`mode='bind'` requires singular snake_case).",
+        action="Use `mode='assimilate'` so AdoptionMap renames it, or exclude via `ignore_tables`.",
+        auto_fixable=True,
+        doc_anchor="table-naming",
+    ),
+    OnboardingRule(
+        code="TABLE_NAME_BUILTIN_COLLISION",
+        category="naming",
+        severity=AuditSeverity.BLOCKER,
+        support_status="migratable",
+        title="Table class name collides with a Python builtin",
+        summary="PascalCase model name shadows a Python builtin (e.g. `ImportError`).",
+        action="Use `mode='assimilate'` to map to `<name>_record`, or exclude via `ignore_tables`.",
         auto_fixable=True,
         doc_anchor="table-naming",
     ),
@@ -108,9 +104,7 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         support_status="migratable",
         title="Primary key not named `<table_name>_id`",
         summary="Permanent tables declare `<table_name>_id` so joins auto-emit `JOIN ... USING`.",
-        action=(
-            "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys."
-        ),
+        action="Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
         auto_fixable=True,
         doc_anchor="primary-keys-and-serials",
     ),
@@ -165,11 +159,11 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
         code="PG_NATIVE_ENUM",
         category="types",
         severity=AuditSeverity.INFO,
-        support_status="supported",
+        support_status="migratable",
         title="PostgreSQL native `CREATE TYPE ... AS ENUM`",
-        summary="Native PG enums work via `Annotated[str, pg.CustomType(pg_type=...)]`.",
-        action="Use `pg.CustomType` directly, or migrate to an `IntEnum` `pg.TypeTable` later.",
-        auto_fixable=False,
+        summary="Zero-DDL Bind binds PG enums via `CustomType` (no `CREATE TYPE` DDL).",
+        action="Use `mode='assimilate'` to migrate PG enums into seeded `IntEnum` `pg.TypeTable`s.",
+        auto_fixable=True,
         doc_anchor="column-types",
     ),
     OnboardingRule(

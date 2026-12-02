@@ -14,6 +14,12 @@ from pgdorm.migrate._assimilate._codegen_constraints import (
     format_tuple_literal,
     render_table_constraints,
 )
+from pgdorm.migrate._assimilate._codegen_enums import (
+    AssimilatedEnumInfo,
+    collect_referenced_enums,
+    render_assimilated_enums,
+    validate_bind_table_names,
+)
 from pgdorm.migrate._assimilate._codegen_project import (
     ScaffoldProjection,
     build_scaffold_projection,
@@ -26,7 +32,13 @@ from pgdorm.migrate._assimilate._codegen_types import (
     render_default_arg,
     render_type_table_enum,
 )
-from pgdorm.migrate._catalog import ColumnSnapshot, FkSnapshot, SchemaSnapshot, TableSnapshot
+from pgdorm.migrate._catalog import (
+    ColumnSnapshot,
+    FkSnapshot,
+    SchemaSnapshot,
+    TableSnapshot,
+    normalize_pg_type,
+)
 
 __all__ = ["ScaffoldResult", "scaffold_models", "snake_to_pascal"]
 
@@ -140,6 +152,14 @@ def _render_column_rhs(
     return f"pg.col({', '.join(col_args)})"
 
 
+def _render_enum_col_line(col: ColumnSnapshot, enum_info: AssimilatedEnumInfo) -> str:
+    ann_ty = f"{enum_info.enum_cls_name} | None" if col.nullable else enum_info.enum_cls_name
+    fk_args = [f"{enum_info.cls_name}.{enum_info.pk_col_name}"]
+    if col.nullable:
+        fk_args.append("default=None")
+    return f"    {col.name}: pg.Col[{ann_ty}] = pg.fk({', '.join(fk_args)})"
+
+
 def _render_table_block(
     target: str,
     proj: ScaffoldProjection,
@@ -151,6 +171,7 @@ def _render_table_block(
     imports: set[str],
     warnings: list[str],
     blocks: list[str],
+    enum_info_by_type: Mapping[str, AssimilatedEnumInfo] = frozendict(),
 ) -> None:
     tbl = proj.projected[target]
     mapping = proj.mapping_by_target[target]
@@ -188,6 +209,9 @@ def _render_table_block(
     for col in tbl.columns:
         # TypeTable inherits `code: Col[str] = col(unique=True)` (`TEXT`).
         if is_tt and col.name == "code":
+            continue
+        if (enum_info := enum_info_by_type.get(normalize_pg_type(col.pg_type))) is not None:
+            cls_lines.append(_render_enum_col_line(col, enum_info))
             continue
         py_ty = (
             pk_py_override
@@ -235,6 +259,7 @@ def _assemble_scaffold_code(
     proj: ScaffoldProjection,
     *,
     emit_app: bool,
+    enum_cls_names: tuple[str, ...] = (),
 ) -> str:
     header_lines: list[str] = []
     if imports:
@@ -247,7 +272,8 @@ def _assemble_scaffold_code(
     sections = ["\n".join(header_lines), *blocks]
     if emit_app:
         sections.append(render_adoption_map(eff_adoption))
-        tbl_tuple = format_tuple_literal([proj.cls_by_target[t] for t in proj.ordered_targets])
+        all_cls = [*enum_cls_names, *(proj.cls_by_target[t] for t in proj.ordered_targets)]
+        tbl_tuple = format_tuple_literal(all_cls)
         app_parts = [f"tables={tbl_tuple}"]
         if eff_adoption.ignore_tables:
             ign = ", ".join(repr(t) for t in sorted(eff_adoption.ignore_tables))
@@ -261,18 +287,39 @@ def scaffold_models(
     *,
     adoption: AdoptionMap | None = None,
     type_table_rows: Mapping[str, Sequence[tuple[str, str]]] = {},
+    enum_types: Mapping[str, Sequence[str]] = frozendict(),
     mode: ScaffoldMode = "assimilate",
     emit_app: bool = True,
 ) -> ScaffoldResult:
     """Generate Python 3.15+ `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
-    eff_adoption = adoption if adoption is not None else suggest_adoption_map(snapshot, mode=mode)
     bind_mode = mode == "bind"
+    eff_adoption = (
+        adoption
+        if adoption is not None
+        else suggest_adoption_map(
+            snapshot,
+            mode=mode,
+            enum_types=frozendict() if bind_mode else enum_types,
+        )
+    )
+    if bind_mode:
+        validate_bind_table_names(snapshot, eff_adoption.ignore_tables)
     proj = build_scaffold_projection(snapshot, eff_adoption, bind_mode=bind_mode)
 
     emitted_so_far: set[str] = set()
     imports: set[str] = set()
     warnings: list[str] = []
     blocks: list[str] = []
+
+    raw_enums = eff_adoption.enum_types or enum_types
+    ref_enums = (
+        frozendict()
+        if bind_mode
+        else collect_referenced_enums(snapshot, eff_adoption.ignore_tables, raw_enums)
+    )
+    enum_info_by_type, enum_cls_names = render_assimilated_enums(
+        ref_enums, set(proj.ordered_targets), imports, warnings, blocks
+    )
 
     for target in proj.ordered_targets:
         _render_table_block(
@@ -285,13 +332,17 @@ def scaffold_models(
             imports=imports,
             warnings=warnings,
             blocks=blocks,
+            enum_info_by_type=enum_info_by_type,
         )
         emitted_so_far.add(target)
 
-    code = _assemble_scaffold_code(imports, blocks, eff_adoption, proj, emit_app=emit_app)
+    code = _assemble_scaffold_code(
+        imports, blocks, eff_adoption, proj, emit_app=emit_app, enum_cls_names=enum_cls_names
+    )
+    enum_table_names = tuple(info.table_name for info in enum_info_by_type.values())
     return ScaffoldResult(
         code=code,
         adoption_map=eff_adoption,
-        table_names=proj.ordered_targets,
+        table_names=(*enum_table_names, *proj.ordered_targets),
         warnings=tuple(warnings),
     )

@@ -3,7 +3,9 @@
 use pgdorm_compiler::{compile_create_table, compile_ddl, DdlStmt};
 use pyo3::prelude::*;
 
-use crate::ddl_helpers::{build_create_partition, build_create_table, parse_grant_scope};
+use crate::ddl_helpers::{
+    build_create_partition, build_create_table, compile_create_index_sql, parse_grant_scope,
+};
 use crate::schema::{parse_table_def, PyCreateTableSpec, PyDdlColSpec, PyDdlFkSpec, PyTableIrSpec};
 
 #[pyclass(name = "RustCompiledDdl", frozen, from_py_object)]
@@ -46,11 +48,9 @@ impl PyCompiledDdl {
         columns: Vec<PyDdlColSpec>,
         checks: Vec<(String, String)>,
     ) -> Self {
-        Self::from_stmt(&DdlStmt::CreateTempScratch {
-            name,
-            columns: columns.into_iter().map(Into::into).collect(),
-            checks,
-        })
+        Self::from_stmt(&crate::ddl_helpers::build_temp_scratch(
+            name, columns, checks,
+        ))
     }
 
     #[staticmethod]
@@ -70,20 +70,16 @@ impl PyCompiledDdl {
 
     #[staticmethod]
     fn add_column_identity(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::AddColumnIdentity {
-            schema,
-            table,
-            column,
-        })
+        Self::from_stmt(&crate::ddl_helpers::build_col_identity(
+            schema, table, column, true,
+        ))
     }
 
     #[staticmethod]
     fn drop_column_identity(schema: String, table: String, column: String) -> Self {
-        Self::from_stmt(&DdlStmt::DropColumnIdentity {
-            schema,
-            table,
-            column,
-        })
+        Self::from_stmt(&crate::ddl_helpers::build_col_identity(
+            schema, table, column, false,
+        ))
     }
 
     #[staticmethod]
@@ -95,14 +91,14 @@ impl PyCompiledDdl {
         range_column: String,
         is_primary_key: bool,
     ) -> Self {
-        Self::from_stmt(&DdlStmt::AddTemporalConstraint {
+        Self::from_stmt(&crate::ddl_helpers::build_temporal_constraint(
             schema,
             table,
             name,
             columns,
             range_column,
             is_primary_key,
-        })
+        ))
     }
 
     #[staticmethod]
@@ -199,13 +195,9 @@ impl PyCompiledDdl {
         new_type: String,
         using_sql: Option<String>,
     ) -> Self {
-        Self::from_stmt(&DdlStmt::AlterColumnType {
-            schema,
-            table,
-            column,
-            new_type,
-            using_sql,
-        })
+        Self::from_stmt(&crate::ddl_helpers::build_alter_column_type(
+            schema, table, column, new_type, using_sql,
+        ))
     }
 
     #[staticmethod]
@@ -358,7 +350,8 @@ impl PyCompiledDdl {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (schema, table, name, columns, unique=false, concurrently=false, where_sql=None))]
+    #[pyo3(signature = (schema, table, name, columns, unique=false, concurrently=false, where_sql=None, column_orders=None))]
+    #[allow(clippy::too_many_arguments)]
     fn create_index(
         schema: String,
         table: String,
@@ -367,16 +360,20 @@ impl PyCompiledDdl {
         unique: bool,
         concurrently: bool,
         where_sql: Option<String>,
+        column_orders: Option<Vec<String>>,
     ) -> Self {
-        Self::from_stmt(&DdlStmt::CreateIndex {
-            schema,
-            table,
-            name,
-            columns,
-            unique,
-            concurrently,
-            where_sql,
-        })
+        Self {
+            sql: compile_create_index_sql(
+                schema,
+                table,
+                name,
+                columns,
+                unique,
+                concurrently,
+                where_sql,
+                column_orders,
+            ),
+        }
     }
 
     #[staticmethod]

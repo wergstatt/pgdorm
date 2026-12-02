@@ -572,7 +572,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "accounts"
     },
     {
@@ -584,7 +584,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "order_statuses"
     },
     {
@@ -608,7 +608,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "orders"
     },
     {
@@ -620,7 +620,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK for natural keys.",
+      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
       "table": "tags"
     },
     {

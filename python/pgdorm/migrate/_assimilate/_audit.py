@@ -20,7 +20,7 @@ from pgdorm.migrate._assimilate._audit_table_checks import (
     detect_type_table_candidates,
     make_finding,
 )
-from pgdorm.migrate._assimilate._rules import LEGACY_MIGRATION_TABLES, AuditSeverity
+from pgdorm.migrate._assimilate._rules import AuditSeverity
 from pgdorm.migrate._catalog import PGDORM_SCHEMA, SchemaSnapshot
 
 __all__ = [
@@ -109,8 +109,22 @@ def _build_workflow_steps(
     return tuple(steps)
 
 
+LEGACY_MIGRATION_TABLES: frozenset[str] = frozenset(
+    {
+        "alembic_version",
+        "ar_internal_metadata",
+        "django_migrations",
+        "flyway_schema_history",
+        "knex_migrations",
+        "knex_migrations_lock",
+        "_prisma_migrations",
+        "schema_migrations",
+        "spatial_ref_sys",
+    }
+)
+
+
 def is_legacy_migration_table(table_name: str) -> bool:
-    """Return True for known external migration/tool ledger tables (incl. `alembic_version_*`)."""
     return table_name in LEGACY_MIGRATION_TABLES or table_name.startswith("alembic_version_")
 
 

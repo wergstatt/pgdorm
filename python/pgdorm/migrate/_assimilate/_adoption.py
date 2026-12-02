@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from pgdorm.migrate._assimilate._adoption_impacts import detect_rename_impacts
 from pgdorm.migrate._assimilate._adoption_models import (
@@ -130,6 +130,7 @@ def suggest_adoption_map(
     candidates: Sequence[TypeTableCandidate] = (),
     type_tables: frozenset[str] = frozenset(),
     ignore_tables: frozenset[str] = frozenset(),
+    enum_types: Mapping[str, Sequence[str]] = frozendict(),
     modernize: bool = False,
     surrogate_pk: SurrogatePkType = "bigint",
     mode: ScaffoldMode = "assimilate",
@@ -186,4 +187,8 @@ def suggest_adoption_map(
         if tm is not None:
             mappings[src] = tm
 
-    return AdoptionMap(tables=mappings, ignore_tables=frozenset(auto_ignore))
+    return AdoptionMap(
+        tables=mappings,
+        ignore_tables=frozenset(auto_ignore),
+        enum_types=frozendict({k: tuple(v) for k, v in sorted(enum_types.items())}),
+    )

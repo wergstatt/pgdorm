@@ -29,3 +29,21 @@ async def catalog_pipeline(conn: Pool | Transaction) -> AsyncGenerator[Pipeline]
     else:
         async with conn.pipeline() as pipe:
             yield pipe
+
+
+def decode_indoptions(raw_opts: list[int], nkey: int) -> tuple[str, ...]:
+    orders = tuple(
+        ("DESC" if o & 2 else "DESC NULLS LAST") if o & 1 else ("ASC NULLS FIRST" if o & 2 else "")
+        for o in raw_opts[:nkey]
+    )
+    return orders if any(orders) else ()
+
+
+def unmanaged_index_reason(
+    am_str: str, key_attnums: list[int], natts: int, nkey: int
+) -> str | None:
+    if am_str != "btree":
+        return f"non_btree:{am_str}"
+    if any(n == 0 for n in key_attnums):
+        return "expression_index"
+    return "include_columns" if natts > nkey else None

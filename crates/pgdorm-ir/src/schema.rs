@@ -90,6 +90,7 @@ pub struct ForeignKeyDef {
 pub struct IndexDef {
     pub name: String,
     pub columns: Vec<String>,
+    pub column_orders: Vec<String>,
     pub unique: bool,
     pub where_sql: Option<String>,
 }
@@ -97,9 +98,7 @@ pub struct IndexDef {
 /// PostgreSQL `pg_temp` table lifecycle (`ON COMMIT DELETE ROWS` vs `ON COMMIT DROP`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TempMode {
-    /// Zero catalog churn across transactions: table & indexes persist per connection, rows cleared on commit.
     DeleteRows,
-    /// Table dropped automatically at transaction commit.
     Drop,
 }
 
@@ -228,6 +227,7 @@ impl TableDef {
             out.push(IndexDef {
                 name: idx_name,
                 columns: fk.columns.clone(),
+                column_orders: Vec::new(),
                 unique: false,
                 where_sql,
             });

@@ -103,9 +103,9 @@ def _temporal_sig(tc: TemporalSnapshot) -> tuple[tuple[str, ...], str, bool]:
     return (tc.columns, tc.range_column, tc.is_primary_key)
 
 
-def _index_sig(idx: IndexSnapshot) -> tuple[tuple[str, ...], bool, str | None]:
-    where_norm = normalize_sql_expr(idx.where_sql)
-    return (idx.columns, idx.unique, where_norm.lower() if where_norm else None)
+def _index_sig(idx: IndexSnapshot) -> tuple[tuple[str, ...], tuple[str, ...], bool, str | None]:
+    w = normalize_sql_expr(idx.where_sql)
+    return (idx.columns, idx.column_orders, idx.unique, w.lower() if w else None)
 
 
 def _pk_col_for_type_table(tbl: TableSnapshot) -> tuple[str, str] | None:
