@@ -1,12 +1,13 @@
 from docsgen.assimilation_pages import ASSIMILATION_PAGES
 from docsgen.benchmark_pages import BENCHMARK_PAGES
-from docsgen.field_note_pages import FIELD_NOTE_PAGES, STORY_CLOSER_PAGES
+from docsgen.field_note_pages import BACKSTAGE_PAGES, FIELD_NOTE_PAGES, STORY_CLOSER_PAGES
 from docsgen.guide_pages import GUIDE_PAGES
 from docsgen.proving_pages import PROVING_PAGES
 from docsgen.reference_pages import REFERENCE_PAGES
+from docsgen.renovation_pages import RENOVATION_ACTS, RENOVATION_PAGES
 from docsgen.story_types import ROMAN, Act, Kind, Page, Section
 
-__all__ = ("ROMAN", "Act", "Kind", "Page", "Section")
+__all__ = ("ROMAN", "Act", "Kind", "Page", "Section", "acts_for_section")
 
 
 ACTS: tuple[Act, ...] = (
@@ -573,36 +574,33 @@ PAGES: tuple[Page, ...] = (
     ),
     *FIELD_NOTE_PAGES,
     *STORY_CLOSER_PAGES,
+    *RENOVATION_PAGES,
+    *ASSIMILATION_PAGES,
     *BENCHMARK_PAGES,
     *PROVING_PAGES,
-    *ASSIMILATION_PAGES,
     *REFERENCE_PAGES,
-    Page(
-        path="backstage/index.md",
-        title="Backstage — How This Book Is Built",
-        nav="How This Book Is Built",
-        kind="ref",
-        section="Backstage",
-    ),
-    Page(
-        path="backstage/architecture.md",
-        title="Backstage — Architecture Map & Code Health",
-        nav="Architecture & Code Health",
-        kind="ref",
-        section="Backstage",
-    ),
+    *BACKSTAGE_PAGES,
 )
 
 SECTIONS: tuple[Section, ...] = (
     "Home",
     "Get Started",
     "The Story",
+    "Renovations",
+    "Assimilation",
     "Benchmarks",
     "Proving Grounds",
-    "Assimilation",
     "Reference",
     "Backstage",
 )
+
+_ACTS_BY_SECTION: frozendict[Section, tuple[Act, ...]] = frozendict(
+    {"The Story": ACTS, "Renovations": RENOVATION_ACTS}
+)
+
+
+def acts_for_section(section: Section) -> tuple[Act, ...]:
+    return _ACTS_BY_SECTION.get(section, ACTS)
 
 
 def page_by_path(path: str) -> Page | None:
@@ -611,13 +609,15 @@ def page_by_path(path: str) -> Page | None:
 
 def neighbours(page: Page) -> tuple[Page | None, Page | None]:
     idx = PAGES.index(page)
-    prev = PAGES[idx - 1] if idx > 0 else None
-    nxt = PAGES[idx + 1] if idx + 1 < len(PAGES) else None
-    return prev, nxt
+    return (PAGES[idx - 1] if idx > 0 else None, PAGES[idx + 1] if idx + 1 < len(PAGES) else None)
 
 
-def chapters(act: int | None = None) -> list[Page]:
-    return [p for p in PAGES if p.kind == "chapter" and (act is None or p.act == act)]
+def chapters(act: int | None = None, *, section: Section = "The Story") -> list[Page]:
+    return [
+        p
+        for p in PAGES
+        if p.kind == "chapter" and p.section == section and (act is None or p.act == act)
+    ]
 
 
 def chapter_for_example(slug: str) -> Page | None:

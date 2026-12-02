@@ -339,5 +339,5 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Python eventsourcing](../proving/eventsourcing.md) | [Pure SQL →](frameworks/pure-sql.md) |
+| [← Act III · The Whole Estate](../migrations/act3/index.md) | [Pure SQL →](frameworks/pure-sql.md) |
 <!-- /dorm:nav -->

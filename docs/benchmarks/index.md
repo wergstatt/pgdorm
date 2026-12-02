@@ -300,5 +300,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← Zero-SQL Hall of Shame](../story/hall_of_shame.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
+| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [★ ORM Benchmarks (A–K) →](orm-benchmarks.md) |
 <!-- /dorm:nav -->

@@ -50,5 +50,5 @@ return [int(r[0]) for r in inserted]
 
 | Previous | Next |
 | :--- | ---: |
-| [← APScheduler 4](apscheduler.md) | [Assimilation →](../assimilation/index.md) |
+| [← APScheduler 4](apscheduler.md) | [API Overview →](../reference/index.md) |
 <!-- /dorm:nav -->

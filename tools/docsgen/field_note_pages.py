@@ -172,3 +172,20 @@ STORY_CLOSER_PAGES: tuple[Page, ...] = (
     ),
     HALL_OF_SHAME_PAGE,
 )
+
+BACKSTAGE_PAGES: tuple[Page, ...] = (
+    Page(
+        path="backstage/index.md",
+        title="Backstage — How This Book Is Built",
+        nav="How This Book Is Built",
+        kind="ref",
+        section="Backstage",
+    ),
+    Page(
+        path="backstage/architecture.md",
+        title="Backstage — Architecture Map & Code Health",
+        nav="Architecture & Code Health",
+        kind="ref",
+        section="Backstage",
+    ),
+)

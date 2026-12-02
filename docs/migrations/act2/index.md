@@ -1,0 +1,25 @@
+# Act II — Planned Renovations
+
+<!-- dorm:comic scene=basement -->
+> *Year 2 · Summer. Lisbon and Porto now run separate environments, Rocco is pooling connections at the door, and a slow report is holding a table lock at 2 AM.*
+>
+> **📝 Management:** "CODE-REVIEWED RELEASES ONLY! BACKFILL EVERY GUEST NAME! SURVIVE A POWER CUT!"
+>
+> **🦏 Rocco (neutral):** Remember — the second a transaction finishes, I hand that connection to someone else. No session locks on my watch.
+
+**Summer, Year 2.** Three chapters covering production-grade release engineering: immutable code-defined `MigrationApp` releases with checksums and explicit renames, `RunPython` zero-raw-SQL backfills with Expand → Backfill → Enforce → Contract, and surviving real-world lock contention, PgBouncer transaction pooling leases, and interrupted `CONCURRENTLY` index builds.
+
+## Act II renovations
+
+<!-- dorm:chapters migrations 2 -->
+| Ch. | Renovation | What you'll get | Superpowers |
+| :---: | :--- | :--- | :--- |
+<!-- /dorm:chapters -->
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Act I · Blueprints & Guardrails](../act1/index.md) | [Act III · The Whole Estate →](../act3/index.md) |
+<!-- /dorm:nav -->

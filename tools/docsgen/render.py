@@ -1,7 +1,6 @@
 import importlib.util
-import math
-import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -10,6 +9,14 @@ from typing import Protocol
 from archmap import page as archmap_page
 from docsgen import assimilation, bench, bench_code, bench_orm, wire
 from docsgen.cast import CAST
+from docsgen.chapters_render import (
+    peanuts,
+    reading_minutes,
+    render_chapters,
+    render_features,
+    render_hero,
+    render_nav,
+)
 from docsgen.examples import (
     EXPECT_RE,
     discover_examples,
@@ -18,12 +25,10 @@ from docsgen.examples import (
     find_example_by_slug,
 )
 from docsgen.paths import ASSETS_DIR, DOCS_DIR, REPO_ROOT, SCHEMA_PATH, rel_link
-from docsgen.regions import Region, strip_regions
-from docsgen.story import ACTS, PAGES, Page, chapters, neighbours
+from docsgen.regions import Region
+from docsgen.story import Page
 
-_FENCE_RE = re.compile(r"^```.*?^```", re.DOTALL | re.MULTILINE)
-_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-_WORD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9'\u2019-]*")
+__all__ = ("RENDERERS", "Ctx", "peanuts", "reading_minutes", "stats")
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -77,53 +82,6 @@ def render_erd(ctx: Ctx, region: Region) -> str:
     return f"[![{alt}]({erd_url})]({erd_url})"
 
 
-def reading_minutes(text: str) -> int:
-    prose = strip_regions(text, frozenset({"hero", "nav", "wire", "chapters", "cast"}))
-    code_lines = sum(block.count("\n") for block in _FENCE_RE.findall(prose))
-    prose = _COMMENT_RE.sub("", _FENCE_RE.sub("", prose))
-    words = len(_WORD_RE.findall(prose))
-    return int(max(1, math.ceil(words / 220 + code_lines / 30)))
-
-
-def peanuts(level: int) -> str:
-    return "🥜" * level + "◌" * (5 - level)
-
-
-def render_hero(ctx: Ctx, region: Region) -> str:
-    page = ctx.page
-    assert page is not None and ((page.kind == "chapter" and page.act is not None) or page.group)
-    prefix = (
-        f"{ACTS[page.act - 1].label} · Chapter {page.chapter}"
-        if page.kind == "chapter" and page.act is not None
-        else str(page.group)
-    )
-    head = (
-        f"**{prefix}** · 🕛 {page.clock} · "
-        f"⏱ {reading_minutes(ctx.text)} min read · {peanuts(page.difficulty)}"
-    )
-    chips = " · ".join(f"`{f}`" for f in page.features)
-    lines = [head, "", chips]
-    if page.example:
-        path = find_example_by_slug(page.example)
-        href = ctx.link_repo(path.relative_to(REPO_ROOT))
-        lines += ["", f"▶ Run it yourself: [`examples/{path.name}`]({href})"]
-    return "\n".join(lines)
-
-
-def _pager_label(page: Page) -> str:
-    if page.kind == "chapter":
-        return f"Chapter {page.chapter} · {page.nav}"
-    return page.nav
-
-
-def render_nav(ctx: Ctx, region: Region) -> str:
-    assert ctx.page is not None
-    prev, nxt = neighbours(ctx.page)
-    left = f"[← {_pager_label(prev)}]({ctx.link_page(prev)})" if prev else ""
-    right = f"[{_pager_label(nxt)} →]({ctx.link_page(nxt)})" if nxt else ""
-    return "\n".join(("---", "", "| Previous | Next |", "| :--- | ---: |", f"| {left} | {right} |"))
-
-
 def render_wire(ctx: Ctx, region: Region) -> str:
     slug = region.positional[0]
     flushes = wire.load(slug)
@@ -158,35 +116,6 @@ def render_sql(ctx: Ctx, region: Region) -> str:
     return _fence(
         "sql", f"-- captured live from PostgreSQL · examples/__wire__/{slug}.sql\n{stmt};"
     )
-
-
-def _chapter_table(ctx: Ctx, act: int) -> list[str]:
-    rows = ["| Ch. | Shift | What you'll get | Superpowers |", "| :---: | :--- | :--- | :--- |"]
-    for ch in chapters(act):
-        chips = " ".join(f"`{f}`" for f in ch.features[:3])
-        rows.append(f"| {ch.chapter} | [{ch.nav}]({ctx.link_page(ch)}) | {ch.pitch} | {chips} |")
-    return rows
-
-
-def render_chapters(ctx: Ctx, region: Region) -> str:
-    target = region.positional[0] if region.positional else "all"
-    if target != "all":
-        return "\n".join(_chapter_table(ctx, int(target)))
-    out: list[str] = []
-    for act in ACTS:
-        act_page = next(p for p in PAGES if p.kind == "act" and p.act == act.number)
-        out += [
-            f"## [{act.label} — {act.title}]({ctx.link_page(act_page)})",
-            "",
-            f"*{act.period}.* {act.tagline}",
-            "",
-        ]
-        out += [*_chapter_table(ctx, act.number), ""]
-    return "\n".join(out)
-
-
-def render_features(ctx: Ctx, region: Region) -> str:
-    return "\n".join(f"- **[{ch.nav}]({ctx.link_page(ch)})**: {ch.pitch}" for ch in chapters())
 
 
 def render_cast(ctx: Ctx, region: Region) -> str:
@@ -343,7 +272,7 @@ def render_arch(ctx: Ctx, region: Region) -> str:
     return archmap_page.render_section(region.positional[0])
 
 
-RENDERERS = {
+RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "arch": render_arch,
     "code": render_code,
     "schema": render_schema,

@@ -118,6 +118,7 @@ def render_llms_txt() -> str:
     sections_order = (
         "Get Started",
         "The Story",
+        "Renovations",
         "Reference",
         "Assimilation",
         "Benchmarks",

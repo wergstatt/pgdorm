@@ -8,6 +8,7 @@ from docsgen.examples import EXAMPLE_FILE_RE, discover_examples
 from docsgen.paths import ART_DIR, ASSETS_DIR, DOCS_DIR, MKDOCS_YML, REPO_ROOT
 from docsgen.reference_check import check_reference
 from docsgen.regions import REGION_KINDS, find_regions, strip_regions, unclosed_markers
+from docsgen.renovation_pages import RENOVATION_ACTS
 from docsgen.story import ACTS, PAGES
 from docsgen.sync import markdown_sources, planned_changes
 
@@ -203,7 +204,11 @@ def check_assets(texts: dict[Path, str]) -> list[str]:
     art = sorted(ART_DIR.rglob("*.svg")) if ART_DIR.exists() else []
     for svg in art:
         errors += check_svg(svg)
-    used_scenes = {p.scene for p in PAGES if p.scene} | {a.scene for a in ACTS}
+    used_scenes = (
+        {p.scene for p in PAGES if p.scene}
+        | {a.scene for a in ACTS}
+        | {a.scene for a in RENOVATION_ACTS}
+    )
     used_avatars = {f"{c.key}-{e}.svg" for c in CAST for e in c.expressions}
     corpus = "\n".join(texts.values()) + "\n" + MKDOCS_YML.read_text(encoding="utf-8")
     extra = [REPO_ROOT / "tools/docsgen/overrides", DOCS_DIR / "stylesheets"]

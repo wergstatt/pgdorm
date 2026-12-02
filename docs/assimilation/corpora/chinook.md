@@ -409,5 +409,5 @@ APP = pgm.MigrationApp(tables=(Artist, Album, Employee, Customer, Genre, Invoice
 
 | Previous | Next |
 | :--- | ---: |
-| [← Pagila (DVD Rental)](pagila.md) | [API Overview →](../../reference/index.md) |
+| [← Pagila (DVD Rental)](pagila.md) | [Benchmarks →](../../benchmarks/index.md) |
 <!-- /dorm:nav -->

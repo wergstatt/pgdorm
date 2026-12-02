@@ -126,19 +126,27 @@ async def test_example_sqllogictest(
     slug_match = _EXAMPLE_FILE_RE.match(example_path.name)
     assert slug_match is not None
     slug_name = slug_match.group(2)
-    # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so `online_migrations.sql`
-    # is deterministic regardless of whether `tests/migrations/` ran earlier in the same container.
-    if slug_name in {"online_migrations", "assimilating_legacy_hostel"}:
+    # Pre-initialize the shared `_pgdorm` ledger outside the wire trace so migration wire
+    # transcripts are deterministic regardless of whether `tests/migrations/` ran earlier.
+    if slug_name in {"online_migrations", "assimilating_legacy_hostel"} or slug_name.startswith(
+        "mig_"
+    ):
         await pgm.ensure_pgdorm_schema(pg_db)
 
     recorder = _WireRecorder()
     pg_db.set_telemetry(recorder)
     buf = io.StringIO()
+    prev_dsn = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = pg_info.dsn
     try:
         with contextlib.redirect_stdout(buf):
             await run_fn(pg_db)
     finally:
         pg_db.set_telemetry(None)
+        if prev_dsn is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = prev_dsn
 
     actual = _normalize_output(buf.getvalue())
     expected = _parse_expected_lines(example_path)
