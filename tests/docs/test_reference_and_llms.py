@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 import pgdorm.testing as pg_testing
-from docsgen import bench_charts, components, lint, llms, reference_check, urls
+from docsgen import bench_charts, components, lint, llms, mkdocs_hooks, reference_check, urls
 from docsgen.story import page_by_path
 
 pytestmark = pytest.mark.unit
@@ -63,6 +63,31 @@ def test_bench_charts_svg_has_title_desc_role_and_no_double_escape() -> None:
     assert "<desc>Lower is better &amp; faster</desc>" in svg
     assert 'aria-label="Client &amp; Server Latency"' in svg
     assert "&amp;amp;" not in svg
+
+
+def test_inline_diagrams_does_not_double_escape_entities() -> None:
+    sample = (
+        '<img alt="Bulk Insert &amp; Plan Hygiene benchmark chart" '
+        'src="../assets/art/diagrams/bench-bulk-insert.svg" />'
+    )
+    out = components.inline_diagrams(sample)
+    assert 'aria-label="Bulk Insert &amp; Plan Hygiene benchmark chart"' in out
+    assert "&amp;amp;" not in out
+
+
+def test_on_post_build_writes_llms_twins_and_removes_favicon_in_tmp_site_dir(
+    tmp_path: Path,
+) -> None:
+    favicon = tmp_path / "assets" / "images" / "favicon.png"
+    favicon.parent.mkdir(parents=True)
+    favicon.write_bytes(b"\x89PNG")
+
+    mkdocs_hooks.on_post_build(config={"site_dir": str(tmp_path)})
+
+    assert not favicon.exists()
+    assert (tmp_path / "llms.txt").is_file()
+    assert (tmp_path / "llms-full.txt").is_file()
+    assert (tmp_path / "guide" / "library-authors.md").is_file()
 
 
 def test_check_no_rasters_detects_png_in_docs_and_site(tmp_path: Path) -> None:

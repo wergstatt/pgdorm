@@ -213,7 +213,9 @@ def inline_diagrams(page_html: str) -> str:
         if alt:
             svg = re.sub(r'\saria-label="[^"]*"', "", svg, count=1)
             svg = _SVG_ROOT_RE.sub(
-                f'<svg class="dorm-diagram" aria-label="{html.escape(alt)}"', svg, count=1
+                f'<svg class="dorm-diagram" aria-label="{html.escape(html.unescape(alt))}"',
+                svg,
+                count=1,
             )
         else:
             svg = _SVG_ROOT_RE.sub('<svg class="dorm-diagram"', svg, count=1)
@@ -249,7 +251,7 @@ def make_scrollwraps_focusable(page_html: str) -> str:
         out.append(page_html[last : m.start()])
         out.append(
             f'<div class="md-typeset__scrollwrap" tabindex="0" role="region" '
-            f'aria-label="{html.escape(label)}">'
+            f'aria-label="{html.escape(html.unescape(label))}">'
             f'<div class="md-typeset__table">{m.group(0)}</div></div>'
         )
         last = m.end()
