@@ -4,6 +4,7 @@ from pgdorm.migrate._plan._diff import (
     detect_potential_renames,
     diff_snapshots,
 )
+from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
@@ -140,6 +141,7 @@ __all__ = [
     "rename_table",
     "render_python_migration",
     "restart_identity",
+    "rewrite_table_column_refs",
     "set_not_null",
     "sync_type_table",
 ]

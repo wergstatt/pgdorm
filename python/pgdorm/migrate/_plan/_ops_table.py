@@ -11,6 +11,7 @@ from pgdorm.migrate._catalog import (
     SchemaSnapshot,
     TableSnapshot,
 )
+from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._op_base import (
     CompileContext,
     OperationDependency,
@@ -235,7 +236,42 @@ class RenameTable(_BaseOp):
                 for fk in cur.foreign_keys
             )
             if tname == self.old_name:
-                tables[self.new_name] = replace(tbl, name=self.new_name, foreign_keys=new_fks)
+                t_rename = (self.old_name, self.new_name)
+                rewritten_cols = tuple(
+                    replace(
+                        c,
+                        generated_expr=rewrite_table_column_refs(
+                            c.generated_expr, {}, table_rename=t_rename
+                        ),
+                    )
+                    if c.generated_expr is not None
+                    else c
+                    for c in tbl.columns
+                )
+                rewritten_chks = tuple(
+                    replace(
+                        ck,
+                        expr_sql=rewrite_table_column_refs(ck.expr_sql, {}, table_rename=t_rename),
+                    )
+                    for ck in tbl.checks
+                )
+                rewritten_idxs = tuple(
+                    replace(
+                        i,
+                        where_sql=rewrite_table_column_refs(i.where_sql, {}, table_rename=t_rename),
+                    )
+                    if i.where_sql is not None
+                    else i
+                    for i in tbl.indexes
+                )
+                tables[self.new_name] = replace(
+                    tbl,
+                    name=self.new_name,
+                    columns=rewritten_cols,
+                    checks=rewritten_chks,
+                    indexes=rewritten_idxs,
+                    foreign_keys=new_fks,
+                )
             else:
                 tables[tname] = replace(cur, foreign_keys=new_fks)
         return SchemaSnapshot(schema=snapshot.schema, tables=tables)

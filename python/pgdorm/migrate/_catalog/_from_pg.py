@@ -33,6 +33,7 @@ from pgdorm.migrate._catalog._pooler import (
     decode_indoptions,
     unmanaged_index_reason,
 )
+from pgdorm.migrate._catalog._view_deps import build_view_deps_query, parse_view_deps
 from pgdorm.model import PgValue, Table
 from pgdorm.query import ResultRow, func, select
 from pgdorm.runtime import PipeHandle, Pool, Transaction
@@ -395,6 +396,7 @@ async def introspect_schema(
             )
             .where(PgPartitionedTable.partrelid.in_any(table_oids))
         )
+        h_vdeps = pipe.add(build_view_deps_query(table_oids))
         for tbl in type_tables:
             if tbl.__pg_is_type_table__ and tbl.__pg_table__ in present_names:
                 pk_name = f"{tbl.__pg_table__}_id"
@@ -411,7 +413,6 @@ async def introspect_schema(
         relid = as_int(row[0])
         attname_by_rel[relid][as_int(row[1])] = str(row[2])
         attrs_by_rel[relid].append(row)
-
     await _resolve_external_fk_targets(conn, con_rows, rel_name_by_oid, attname_by_rel)
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(con_rows)
@@ -421,11 +422,9 @@ async def introspect_schema(
             idxs_by_rel[as_int(row[0])].append(row)
     part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
     live_seeds = _extract_live_seeds(seed_handles)
-
     tables: dict[str, TableSnapshot] = {}
     for rel in target_rels:
-        relid = rel.oid
-        col_map = attname_by_rel[relid]
+        relid, col_map = rel.oid, attname_by_rel[rel.oid]
         pk_nums = pk_order.get(relid, ())
         fks, uniques, temporals, checks = _build_table_constraints(
             cons_by_rel[relid], col_map, rel_name_by_oid, attname_by_rel
@@ -455,4 +454,5 @@ async def introspect_schema(
             partition_by=part_spec,
             type_seeds=live_seeds.get(rel.relname, ()),
         )
-    return SchemaSnapshot(schema=schema, tables=tables)
+    vdeps = parse_view_deps(h_vdeps.all(), rel_name_by_oid, attname_by_rel)
+    return SchemaSnapshot(schema=schema, tables=tables, view_dependencies=vdeps)
