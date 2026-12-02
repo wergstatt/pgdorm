@@ -225,4 +225,30 @@ RENOVATION_PAGES: tuple[Page, ...] = (
         ),
     ),
     _mact(3),
+    _mch(
+        6,
+        "06_advanced_pg_evolution.md",
+        "Wings, Policies & Living Lookups",
+        act=3,
+        clock="Year 2 · Autumn · 10:00",
+        example="mig_advanced_pg_evolution",
+        difficulty=4,
+        features=(
+            "SyncTypeTable",
+            "DEFERRABLE FKs",
+            "enable_rls() / create_policy()",
+            "PartitionBy.range()",
+            "order_ops_by_dependencies()",
+        ),
+        pitch=(
+            "Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, "
+            "and introspect partitioned tables."
+        ),
+        scene="arctic",
+        tech_nav="TypeTables, RLS & Partitions",
+        deep_dives=(
+            "tests/integration/migrations/test_deferrable_fks.py",
+            "tests/integration/migrations/test_versioned_and_evolution.py",
+        ),
+    ),
 )

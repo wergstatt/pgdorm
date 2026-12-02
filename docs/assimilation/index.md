@@ -339,5 +339,5 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act III · The Whole Estate](../migrations/act3/index.md) | [Pure SQL →](frameworks/pure-sql.md) |
+| [← Chapter 6 · Wings, Policies & Living Lookups](../migrations/06_advanced_pg_evolution.md) | [Pure SQL →](frameworks/pure-sql.md) |
 <!-- /dorm:nav -->

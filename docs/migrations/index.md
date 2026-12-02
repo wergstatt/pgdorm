@@ -46,6 +46,7 @@
 
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
+| 6 | [Wings, Policies & Living Lookups](06_advanced_pg_evolution.md) | Evolve TypeTables lock-free, manage RLS policies and deferrable FK graphs, and introspect partitioned tables. | `SyncTypeTable` `DEFERRABLE FKs` `enable_rls() / create_policy()` |
 <!-- /dorm:chapters -->
 
 Ready for brownfield onboarding after the Renovations? Continue straight into **[Assimilation](../assimilation/index.md)** for side-by-side migrations from Pure SQL, SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, and Peewee — or look up any export signature in the **[Migrations & Assimilation Reference](../reference/migrations-and-assimilation.md)** and **[CLI Reference](../reference/cli.md)**.

@@ -168,6 +168,7 @@ nav:
           - "5 · Hard Hats, Locks & Power Cuts": migrations/05_locks_pgbouncer_recovery.md
       - "Act III · The Whole Estate":
           - migrations/act3/index.md
+          - "6 · Wings, Policies & Living Lookups": migrations/06_advanced_pg_evolution.md
   - "Assimilation":
       - assimilation/index.md
       - "By Source Framework":
