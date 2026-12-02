@@ -198,5 +198,31 @@ RENOVATION_PAGES: tuple[Page, ...] = (
             "tests/integration/migrations/test_versioned_and_evolution.py",
         ),
     ),
+    _mch(
+        5,
+        "05_locks_pgbouncer_recovery.md",
+        "Hard Hats, Locks & Power Cuts",
+        act=2,
+        clock="Year 2 · Summer · 02:15",
+        example="mig_locks_pgbouncer_recovery",
+        difficulty=4,
+        features=(
+            "lock_timeout / lock_retries",
+            "MigrationLockError",
+            "PgBouncer leases",
+            "invalid_indexes",
+            "unvalidated_constraints",
+        ),
+        pitch=(
+            "Survive lock queues, PgBouncer transaction pooling, and interrupted CONCURRENTLY "
+            "indexes with self-healing recovery."
+        ),
+        scene="basement",
+        tech_nav="Lock Retries, Leases & Recovery",
+        deep_dives=(
+            "tests/integration/migrations/test_locks_and_recovery.py",
+            "tests/integration/migrations/test_pool_mode_roundtrip.py",
+        ),
+    ),
     _mact(3),
 )

@@ -334,6 +334,13 @@
 /migrations/04_backfills_expand_contract/#2-zero-raw-sql-data-backfills-with-runpython
 /migrations/04_backfills_expand_contract/#3-running-all-four-stages-apply_ddl-and-apply_ops
 /migrations/04_backfills_expand_contract/#what-postgresql-actually-received
+/migrations/05_locks_pgbouncer_recovery/
+/migrations/05_locks_pgbouncer_recovery/#chapter-5-hard-hats-locks-power-cuts
+/migrations/05_locks_pgbouncer_recovery/#the-mission
+/migrations/05_locks_pgbouncer_recovery/#1-self-healing-invalid-indexes-and-unvalidated-constraints
+/migrations/05_locks_pgbouncer_recovery/#2-pgbouncer-safe-lease-locks-expired-lease-reclaim
+/migrations/05_locks_pgbouncer_recovery/#3-lock-timeout-fast-fail-retries-per-step-failure-audit
+/migrations/05_locks_pgbouncer_recovery/#what-postgresql-actually-received
 /migrations/act3/
 /migrations/act3/#act-iii-the-whole-estate
 /migrations/act3/#act-iii-renovations
