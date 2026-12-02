@@ -94,6 +94,13 @@ bench = [
     "tortoise-orm>=0.25",
 ]
 
+[tool.uv]
+# Python 3.15 ships PEP 784 stdlib `compression.zstd`; `zstandard==0.25.0` has zero cp315
+# wheels on PyPI and `langsmith` guards `from zstandard import ZstdCompressor` with ImportError.
+override-dependencies = [
+    "zstandard ; sys_platform == 'never'",
+]
+
 [tool.maturin]
 python-source = "python"
 module-name = "pgdorm._pgdorm"

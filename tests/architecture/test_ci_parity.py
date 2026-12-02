@@ -137,7 +137,7 @@ def test_no_manual_changelog_and_gitlab_releases_url() -> None:
 
 
 def test_ci_uses_locked_uv_sync_and_cargo() -> None:
-    """CI must pass `--locked` to every `uv sync`, `cargo clippy/llvm-cov`, and `maturin build`."""
+    """CI must pass `--locked` (and `--no-build` for `uv sync`) to lockfile commands."""
     ci_lines = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
     for lineno, raw in enumerate(ci_lines, 1):
         line = raw.strip()
@@ -145,7 +145,69 @@ def test_ci_uses_locked_uv_sync_and_cargo() -> None:
             continue
         if "uv sync " in line:
             assert "--locked" in line, f".gitlab-ci.yml:{lineno} `uv sync` missing `--locked`"
+            assert "--no-build" in line, f".gitlab-ci.yml:{lineno} `uv sync` missing `--no-build`"
         if "cargo clippy " in line or "cargo llvm-cov " in line:
             assert "--locked" in line, f".gitlab-ci.yml:{lineno} cargo command missing `--locked`"
         if "maturin build " in line:
             assert "--locked" in line, f".gitlab-ci.yml:{lineno} `maturin build` missing `--locked`"
+
+
+def _is_ci_linux_cp315_wheel(url: str) -> bool:
+    filename = url.rsplit("/", 1)[-1]
+    if "none-any" in filename:
+        return True
+    is_linux = "manylinux" in filename or "linux_x86_64" in filename
+    is_py315 = "cp315-" in filename or "abi3" in filename or "py3-" in filename
+    return is_linux and "x86_64" in filename and is_py315
+
+
+def test_uv_lock_has_prebuilt_cp315_wheels_for_ci_linux() -> None:
+    """Every active locked package (except `pgdorm` and `pywin32`) ships a CI Linux wheel."""
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    excluded = {
+        ov["name"]
+        for ov in lock.get("manifest", {}).get("overrides", [])
+        if ov.get("marker") == "sys_platform == 'never'"
+    }
+    missing: list[str] = []
+    for pkg in lock.get("package", []):
+        name: str = pkg["name"]
+        if name in {"pgdorm", "pywin32"} or name in excluded:
+            continue
+        wheels = [w["url"] for w in pkg.get("wheels", [])]
+        if not any(_is_ci_linux_cp315_wheel(url) for url in wheels):
+            missing.append(f"{name}=={pkg.get('version', '?')}")
+    assert not missing, (
+        "uv.lock packages missing prebuilt cp315/abi3/pure-Python x86_64 Linux wheels:\n  "
+        + "\n  ".join(missing)
+    )
+
+
+def _extract_ci_job_scripts(ci_lines: list[str], job_name: str) -> list[str]:
+    in_job = False
+    scripts: list[str] = []
+    for line in ci_lines:
+        if line and not line[0].isspace() and not line.startswith("#"):
+            in_job = line.startswith(f"{job_name}:")
+        elif in_job and line.lstrip().startswith("- "):
+            scripts.append(line.lstrip().removeprefix("- ").strip())
+    return scripts
+
+
+def test_ci_and_pre_commit_tool_tests_cover_all_tool_suites() -> None:
+    """Every `tools/test_*.py` runs in pre-commit `release-tool-tests` and CI `python-lint`."""
+    tool_tests = sorted(
+        str(p.relative_to(REPO_ROOT)) for p in (REPO_ROOT / "tools").glob("test_*.py")
+    )
+    assert tool_tests, "No tools/test_*.py files found"
+
+    pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
+    pc_entry = _find_hook_entry(pc_lines, "release-tool-tests")
+
+    ci_lines = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8").splitlines()
+    ci_lint_body = "\n".join(_extract_ci_job_scripts(ci_lines, "python-lint"))
+
+    missing_pc = [t for t in tool_tests if t not in pc_entry]
+    missing_ci = [t for t in tool_tests if t not in ci_lint_body]
+    assert not missing_pc, f".pre-commit-config.yaml release-tool-tests missing: {missing_pc}"
+    assert not missing_ci, f".gitlab-ci.yml python-lint missing: {missing_ci}"

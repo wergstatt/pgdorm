@@ -106,7 +106,7 @@ variables:
   image: "${UV_IMAGE}"
   extends: .uv-cache
   before_script:
-    - uv sync --locked --no-install-project --group dev
+    - uv sync --locked --no-install-project --no-build --group dev
 
 .integration-base:
   image: "${UV_IMAGE}"
@@ -126,7 +126,7 @@ variables:
       policy: pull
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl
-    - uv sync --locked --no-install-project --group dev
+    - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   rules:
     - *is-mr
@@ -151,13 +151,14 @@ python-lint:
       policy: pull-push
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
-    - uv sync --locked --no-install-project --group dev
+    - uv sync --locked --no-install-project --no-build --group dev
   script:
     - uv run --no-sync ruff check python tests examples tools bench
     - uv run --no-sync ruff format --check python tests examples tools bench
     - uv run --no-sync python examples/_tools.py check
     - uv run --no-sync python tools/repo_hygiene.py
-    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py -q
+    - uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py -q
+    - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py api
     - |
       if [ "$CI_PIPELINE_SOURCE" = "merge_request_event" ]; then
@@ -188,7 +189,7 @@ docs-check:
   stage: lint
   extends: .uv-cache
   script:
-    - uv sync --locked --no-install-project --only-group docs
+    - uv sync --locked --no-install-project --no-build --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check
     - uv run --no-sync --only-group docs mkdocs build --strict -d site-check
   rules:
@@ -456,7 +457,7 @@ unit-and-architecture:
         - .uv-cache
       policy: pull
   script:
-    - uv sync --locked --no-install-project --group dev
+    - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
     - uv run --no-sync pytest -m "unit or typing or architecture" --check-readmes --cov --cov-config=.coveragerc.unit --cov-branch --cov-fail-under=100 --junitxml=junit-unit.xml
   artifacts:
@@ -562,11 +563,12 @@ docs-examples:
     GIT_DEPTH: 0
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends git
-    - uv sync --locked --no-install-project --group dev --group docs
+    - uv sync --locked --no-install-project --no-build --group dev --group docs
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   script:
     - uv run --no-sync pytest --pg=18 -m docs --cov=pgdorm --cov-branch --cov-fail-under=0 --cov-report=term-missing --junitxml=junit-docs.xml -v
     # The latest release's examples must still produce their documented output on HEAD.
+    - git fetch origin --tags --quiet || true
     - uv run --no-sync python tools/compat.py old-examples --pg=18 -q
   artifacts:
     when: always
@@ -597,7 +599,7 @@ integration-pgbouncer:
 bench-regression:
   extends: .integration-base
   before_script:
-    - uv sync --locked --no-install-project --group dev
+    - uv sync --locked --no-install-project --no-build --group dev
     - uv pip install --python .venv/bin/python --no-deps dist/pgdorm-*.whl
   script:
     - uv run --no-sync python -m bench.check
@@ -661,7 +663,7 @@ pages:
     - job: release-smoke-test
       artifacts: false
   script:
-    - uv sync --locked --no-install-project --only-group docs
+    - uv sync --locked --no-install-project --no-build --only-group docs
     - uv run --no-sync --only-group docs python tools/docsgen check
     - uv run --no-sync --only-group docs mkdocs build --strict -d public
   artifacts:
