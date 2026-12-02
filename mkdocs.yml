@@ -155,28 +155,14 @@ nav:
           - "6 · Search, JSONPath & DML": story/field_notes_search_json_and_dml.md
       - "Dormitory Schema": story/schema_reference.md
       - "Zero-SQL Hall of Shame": story/hall_of_shame.md
-  - "Benchmarks":
-      - benchmarks/index.md
-      - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md
-      - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
-      - "2 · Bulk Insert": benchmarks/bulk-insert.md
-      - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
-      - "4 · API JSON": benchmarks/api-json.md
-      - "5 · Split Load": benchmarks/split-load.md
-      - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
-      - "7 · Nightly Merge": benchmarks/staging-merge.md
-      - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
-      - "9 · Nested JSON API": benchmarks/nested-json-api.md
-      - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
-      - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
-  - "Proving Grounds":
-      - proving/index.md
-      - "Case Studies":
-          - "LangGraph Checkpointer": proving/langgraph.md
-          - "LangGraph Store": proving/langgraph-store.md
-          - "FastAPI-Users": proving/fastapi-users.md
-          - "APScheduler 4": proving/apscheduler.md
-          - "Python eventsourcing": proving/eventsourcing.md
+  - "Renovations":
+      - migrations/index.md
+      - "Act I · Blueprints & Guardrails":
+          - migrations/act1/index.md
+      - "Act II · Planned Renovations":
+          - migrations/act2/index.md
+      - "Act III · The Whole Estate":
+          - migrations/act3/index.md
   - "Assimilation":
       - assimilation/index.md
       - "By Source Framework":
@@ -199,6 +185,28 @@ nav:
           - "Derived from TPC-C": assimilation/corpora/tpcc-derived.md
           - "Pagila (DVD Rental)": assimilation/corpora/pagila.md
           - "Chinook (Media Store)": assimilation/corpora/chinook.md
+  - "Benchmarks":
+      - benchmarks/index.md
+      - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md
+      - "1 · Multi-Stmt Tx": benchmarks/pipeline-tx.md
+      - "2 · Bulk Insert": benchmarks/bulk-insert.md
+      - "3 · OLTP Read": benchmarks/bulk-read-oltp.md
+      - "4 · API JSON": benchmarks/api-json.md
+      - "5 · Split Load": benchmarks/split-load.md
+      - "6 · PG ↔ Polars": benchmarks/arrow-polars.md
+      - "7 · Nightly Merge": benchmarks/staging-merge.md
+      - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
+      - "9 · Nested JSON API": benchmarks/nested-json-api.md
+      - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
+      - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
+  - "Proving Grounds":
+      - proving/index.md
+      - "Case Studies":
+          - "LangGraph Checkpointer": proving/langgraph.md
+          - "LangGraph Store": proving/langgraph-store.md
+          - "FastAPI-Users": proving/fastapi-users.md
+          - "APScheduler 4": proving/apscheduler.md
+          - "Python eventsourcing": proving/eventsourcing.md
   - "Reference":
       - reference/index.md
       - "Models, Columns & Types": reference/models-and-types.md

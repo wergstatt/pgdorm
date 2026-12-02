@@ -1,0 +1,104 @@
+"""Act & chapter registry for the `Renovations` (online migrations) story track."""
+
+from docsgen.story_types import Act, Page
+
+RENOVATION_ACTS: tuple[Act, ...] = (
+    Act(
+        number=1,
+        title="Blueprints & Guardrails",
+        period="Year 2 · Spring",
+        tagline=(
+            "Read PostgreSQL's own catalog, sync declaratively, catch drift, "
+            "and evolve live tables without blocking the lobby."
+        ),
+        scene="office",
+        tech_nav="Catalog Diff, Sync & Online DDL",
+    ),
+    Act(
+        number=2,
+        title="Planned Renovations",
+        period="Year 2 · Summer",
+        tagline=(
+            "Code-reviewed versioned work orders, zero-raw-SQL data backfills, "
+            "lock-timeout retries, PgBouncer leases, and crash recovery."
+        ),
+        scene="basement",
+        tech_nav="Versioned Apps, Backfills & Locks",
+    ),
+    Act(
+        number=3,
+        title="The Whole Estate",
+        period="Year 2 · Autumn",
+        tagline=(
+            "TypeTables, RLS policies, deferrable FK cycles, the pgdorm CLI in CI, "
+            "and adopting the legacy hostel next door."
+        ),
+        scene="lab",
+        tech_nav="RLS, CLI Gates & Legacy Adoption",
+    ),
+)
+
+
+def _mact(n: int) -> Page:
+    a = RENOVATION_ACTS[n - 1]
+    return Page(
+        path=f"migrations/act{n}/index.md",
+        title=f"{a.label} — {a.title}",
+        nav=f"{a.label} · {a.title}",
+        kind="act",
+        section="Renovations",
+        act=n,
+        clock=a.period,
+        scene=a.scene,
+        tech_nav=a.tech_nav,
+    )
+
+
+def _mch(
+    n: int,
+    path: str,
+    nav: str,
+    *,
+    act: int,
+    clock: str,
+    example: str,
+    difficulty: int,
+    features: tuple[str, ...],
+    pitch: str,
+    scene: str,
+    tech_nav: str,
+    deep_dives: tuple[str, ...] = (),
+    wire: bool = True,
+) -> Page:
+    return Page(
+        path=f"migrations/{path}",
+        title=f"Chapter {n} — {nav}",
+        nav=nav,
+        kind="chapter",
+        section="Renovations",
+        act=act,
+        chapter=n,
+        clock=clock,
+        example=example,
+        difficulty=difficulty,
+        features=features,
+        pitch=pitch,
+        scene=scene,
+        deep_dives=deep_dives,
+        wire=wire,
+        tech_nav=tech_nav,
+    )
+
+
+RENOVATION_PAGES: tuple[Page, ...] = (
+    Page(
+        path="migrations/index.md",
+        title="The Renovations — Migrations Story",
+        nav="Renovations Map",
+        kind="story-map",
+        section="Renovations",
+    ),
+    _mact(1),
+    _mact(2),
+    _mact(3),
+)

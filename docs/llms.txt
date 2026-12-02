@@ -69,6 +69,10 @@
 - [Dormitory Schema](https://wergstatt.gitlab.io/pgdorm/story/schema_reference/)
 - [Zero-SQL Hall of Shame](https://wergstatt.gitlab.io/pgdorm/story/hall_of_shame/): 6 Gnarly 1-RTT PG Queries
 
+## Renovations
+
+- [Renovations Map](https://wergstatt.gitlab.io/pgdorm/migrations/)
+
 ## Reference
 
 - [API Overview](https://wergstatt.gitlab.io/pgdorm/reference/): Complete pgdorm Public Surface Index

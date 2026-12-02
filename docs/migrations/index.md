@@ -1,0 +1,54 @@
+# The Renovations — Online Migrations Story
+
+<!-- dorm:comic scene=office -->
+> *Year 2 at the Elephant Dormitory. The hostel is packed every night, Porto is booming, and Management has a stack of blueprints for new wings, RFID badges, and strict rules — all while guests are asleep in the bunks.*
+>
+> **📝 Management:** "RENOVATE EVERYTHING! ZERO DOWNTIME! NO BLOCKED CHECK-INS! ALSO, WE BOUGHT THE HOSTEL NEXT DOOR!"
+>
+> **🐼 Panda (smug):** Easy! I'll just open `psql`, paste some `ALTER TABLE` scripts in production, and hope nobody notices!
+>
+> **🦀 Ferris (worried):** Put the crowbar down, Panda. `pgdorm.migrate` reads PostgreSQL's own `pg_catalog`, plans lock-safe online steps, guards against hazards, and records every single change in `_pgdorm`.
+
+**The Renovations** is the companion narrative to [The Story](../story/index.md), guiding you through every corner of `pgdorm.migrate` and the `pgdorm` CLI in learning-graph order. Every chapter is backed by a standalone runnable script in [`examples/`](../../examples/README.md) executed against live PostgreSQL 18+ with verified `# =>` outputs and captured wire SQL.
+
+<div class="dorm-progress" data-track="renovations" data-chapters="8"></div>
+
+## Two migration modes, one typed engine
+
+`pgdorm.migrate` lets you pick the workflow that matches your project stage without switching tools:
+
+- **Mode A — Zero-file declarative sync (`pgm.sync_schema()` / `pgdorm sync`):** Diff your Python `pg.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdorm`.
+- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm upgrade`):** Commit explicit, code-reviewed, SHA-256-checksummed Python `Migration` values (generated with `pgm.render_python_migration()` / `pgdorm render`) for deterministic staging → production rollouts, explicit renames, and `RunPython` zero-raw-SQL data backfills.
+
+<!-- dorm:chapters migrations -->
+## [Act I — Blueprints & Guardrails](act1/index.md)
+
+*Year 2 · Spring.* Read PostgreSQL's own catalog, sync declaratively, catch drift, and evolve live tables without blocking the lobby.
+
+| Ch. | Renovation | What you'll get | Superpowers |
+| :---: | :--- | :--- | :--- |
+
+## [Act II — Planned Renovations](act2/index.md)
+
+*Year 2 · Summer.* Code-reviewed versioned work orders, zero-raw-SQL data backfills, lock-timeout retries, PgBouncer leases, and crash recovery.
+
+| Ch. | Renovation | What you'll get | Superpowers |
+| :---: | :--- | :--- | :--- |
+
+## [Act III — The Whole Estate](act3/index.md)
+
+*Year 2 · Autumn.* TypeTables, RLS policies, deferrable FK cycles, the pgdorm CLI in CI, and adopting the legacy hostel next door.
+
+| Ch. | Renovation | What you'll get | Superpowers |
+| :---: | :--- | :--- | :--- |
+<!-- /dorm:chapters -->
+
+Ready for brownfield onboarding after the Renovations? Continue straight into **[Assimilation](../assimilation/index.md)** for side-by-side migrations from Pure SQL, SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, and Peewee — or look up any export signature in the **[Migrations & Assimilation Reference](../reference/migrations-and-assimilation.md)** and **[CLI Reference](../reference/cli.md)**.
+
+<!-- dorm:nav -->
+---
+
+| Previous | Next |
+| :--- | ---: |
+| [← Zero-SQL Hall of Shame](../story/hall_of_shame.md) | [Act I · Blueprints & Guardrails →](act1/index.md) |
+<!-- /dorm:nav -->

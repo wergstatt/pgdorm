@@ -624,5 +624,5 @@ When your database owns views, triggers, or PL/pgSQL functions alongside `pgdorm
 
 | Previous | Next |
 | :--- | ---: |
-| [← Dormitory Schema](schema_reference.md) | [Benchmarks →](../benchmarks/index.md) |
+| [← Dormitory Schema](schema_reference.md) | [Renovations Map →](../migrations/index.md) |
 <!-- /dorm:nav -->
