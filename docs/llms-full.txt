@@ -4977,7 +4977,7 @@ Raised when a transaction exceeds `max_savepoints` (default `64`), protecting Po
 
 Complete API reference for all 172 public exports of `pgdorm.migrate` -- online PostgreSQL 18+ schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
 
-For conceptual walkthroughs and operational playbooks, see [Online Migrations](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
+For conceptual walkthroughs and operational playbooks, see **[The Renovations -- Migrations Story](../migrations/index.md)** (8 live-verified chapters), [Online Migrations (Launch Day)](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
 
 ## Execution & Lifecycle
 
@@ -7821,7 +7821,7 @@ Base exception for all Python-side pgdorm errors.
 
 Command-line interface for `pgdorm` migrations, drift detection, schema assimilation, and live PostgreSQL 18+ compatibility checks (`python -m pgdorm` or `pgdorm`).
 
-For guided workflows, see [First Shift](../guide/first-shift.md) and [Schema Assimilation](../assimilation/index.md).
+For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_cli_and_ci_gates.md)**, [First Shift](../guide/first-shift.md), and [Schema Assimilation](../assimilation/index.md).
 
 ## Global Options & Configuration
 

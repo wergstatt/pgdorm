@@ -2,7 +2,7 @@
 
 Command-line interface for `pgdorm` migrations, drift detection, schema assimilation, and live PostgreSQL 18+ compatibility checks (`python -m pgdorm` or `pgdorm`).
 
-For guided workflows, see [First Shift](../guide/first-shift.md) and [Schema Assimilation](../assimilation/index.md).
+For guided workflows, see **[The Foreman's Toolkit (CLI & CI)](../migrations/07_cli_and_ci_gates.md)**, [First Shift](../guide/first-shift.md), and [Schema Assimilation](../assimilation/index.md).
 
 ## Global Options & Configuration
 

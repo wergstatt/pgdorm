@@ -152,7 +152,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 33 Python modules and 19 Rust files are over the 350-line budget.
+- **File size:** 32 Python modules and 19 Rust files are over the 350-line budget.
 - **Cognitive complexity:** 33 Python functions score over 15.
 
 <details markdown="1">
@@ -207,7 +207,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 665 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
-| `tools/docsgen/story.py` | 626 |
+| `tools/docsgen/story.py` | 624 |
 | `crates/pgdorm-wire/src/transport.rs` | 618 |
 | `tools/release.py` | 606 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 591 |
@@ -246,7 +246,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 371 |
-| `tools/docsgen/render.py` | 370 |
 | `crates/pgdorm-py/src/convert.rs` | 367 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `python/pgdorm/migrate/_exec/_ledger.py` | 359 |

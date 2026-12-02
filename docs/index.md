@@ -7,7 +7,7 @@
 
 This book teaches it over one very long night shift at a hostel for elephants.
 
-**[Start your first shift →](story/00_prologue.md)** · [60-Second Quickstart](guide/first-shift.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Hall of Shame](story/hall_of_shame.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
+**[Start your first shift →](story/00_prologue.md)** · [60-Second Quickstart](guide/first-shift.md) · [Renovations (Migrations)](migrations/index.md) · [Coming from another ORM?](guide/coming-from-other-orms.md) · [Hall of Shame](story/hall_of_shame.md) · [API Reference](reference/index.md) · [Benchmarks](benchmarks/index.md) · [Story map](story/index.md)
 
 !!! tip "Building with an AI coding agent (Cursor, Claude Code, Antigravity)?"
     Point your agent at **[`/pgdorm/llms.txt`](llms.txt)** (compact rules + top APIs) or **[`/pgdorm/llms-full.txt`](llms-full.txt)** (full technical reference corpus) before generating models or queries. Evaluating `pgdorm` for production? Jump straight to **[The Zero-SQL Hall of Shame](story/hall_of_shame.md)** and the **[API Reference](reference/index.md)**.
