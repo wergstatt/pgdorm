@@ -55,7 +55,7 @@ async def create_monthly_partitions(pool: pg.Pool) -> None:
 `pool.copy_from_arrow(DoorEvent, scans_df)` consumes any Arrow-compatible producer (`polars.DataFrame`, `pyarrow.Table`, DuckDB relation) over the Arrow C Data Interface and streams PostgreSQL binary `COPY` directly from Rust:
 
 <!-- dorm:code arrow_polars_analytics#ingest_door_scans -->
-```python title="examples/156_arrow_polars_analytics.py · ingest_door_scans" hl_lines="42"
+```python title="examples/156_arrow_polars_analytics.py · ingest_door_scans" hl_lines="42 61"
 async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
     # Columnar ingest directly from Polars via PostgreSQL COPY FROM STDIN (FORMAT binary).
     scans_df = pl.DataFrame(
@@ -116,6 +116,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
     )
     loaded = await pool.copy_from_arrow(DoorEvent, noisy_feed, on_error="ignore")
     print(f"noisy sensor feed kept {loaded}/2 valid rows")
+    # => noisy sensor feed kept 1/2 valid rows
 ```
 <!-- /dorm:code -->
 
@@ -129,7 +130,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
 Reading back into Polars works two ways: `pool.arrow(query)` for parameterized queries (1 RTT over the extended query protocol), and `pool.copy_to_arrow(query, batch_size=...)` for bulk exports over `COPY TO STDOUT (FORMAT binary)` (decoded in Rust into fixed-size Arrow batches with zero Python row objects):
 
 <!-- dorm:code arrow_polars_analytics#analyze_with_polars -->
-```python title="examples/156_arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 25 26 27 38"
+```python title="examples/156_arrow_polars_analytics.py · analyze_with_polars" hl_lines="22 25 26 27 38 42"
 async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     # Parameterized Extended Query -> zero-copy Arrow C Stream (__arrow_c_stream__) -> Polars.
     june_granted = (
@@ -171,6 +172,7 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     full_df = pl.DataFrame(export_stream)
     denied = full_df.filter(~pl.col("granted"))["badge_code"].to_list()
     print(f"denied badges: {denied}")
+    # => denied badges: ['TRUNK-03']
 ```
 <!-- /dorm:code -->
 

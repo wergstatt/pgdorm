@@ -34,7 +34,7 @@ Concurrency is where toy apps break. Before sunrise, Maya has to make two workfl
 Sometimes a business operation touches several statements, one optional sub-step might fail, and you still want the rest of the transaction to commit cleanly:
 
 <!-- dorm:code transactions_locks_queue#savepoints_and_advisory_lock -->
-```python title="examples/144_transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24"
+```python title="examples/144_transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24 38"
 async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
     # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
     # and recover from a nested error using a PostgreSQL SAVEPOINT.
@@ -72,6 +72,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
 
     total_pts = await pool.retry_transaction(award_bonus, isolation="serializable")
     print(f"after serializable retry_transaction: {total_pts} pts")
+    # => after serializable retry_transaction: 250 pts
 ```
 <!-- /dorm:code -->
 
@@ -109,7 +110,7 @@ async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
 Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
-```python title="examples/144_transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53"
+```python title="examples/144_transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53 55"
 async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
     channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
 
@@ -164,6 +165,7 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         print(f"oskar skipped locked row and claimed: {claimed_b.summary}")
         # => oskar skipped locked row and claimed: Refill mud tub in 104
         print(f"sofia saw remaining unclaimed task: {claimed_c}")
+        # => sofia saw remaining unclaimed task: None
 ```
 <!-- /dorm:code -->
 

@@ -61,6 +61,22 @@ def find_example_by_slug(slug: str, examples_dir: Path = EXAMPLES_DIR) -> Path:
     return matches[0]
 
 
+def _symbol_bounds(
+    node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
+    lines: list[str],
+) -> tuple[int, int]:
+    start = node.lineno - 1
+    if node.decorator_list:
+        start = min(start, *(d.lineno - 1 for d in node.decorator_list))
+    # Pull immediately adjacent leading `#` comments (stops on blank line or code).
+    while start > 0 and lines[start - 1].lstrip().startswith("#"):
+        start -= 1
+    end = node.end_lineno or node.lineno
+    while end < len(lines) and lines[end].lstrip().startswith("# =>"):
+        end += 1
+    return start, end
+
+
 def extract_symbol_source(path: Path, symbol: str) -> str:
     """Extract a top-level def/async def/class (including its leading comment block) via AST."""
     source = path.read_text(encoding="utf-8")
@@ -71,13 +87,7 @@ def extract_symbol_source(path: Path, symbol: str) -> str:
             isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
             and node.name == symbol
         ):
-            start = node.lineno - 1
-            if node.decorator_list:
-                start = min(start, *(d.lineno - 1 for d in node.decorator_list))
-            # Pull immediately adjacent leading `#` comments (stops on blank line or code).
-            while start > 0 and lines[start - 1].lstrip().startswith("#"):
-                start -= 1
-            end = node.end_lineno or node.lineno
+            start, end = _symbol_bounds(node, lines)
             return "\n".join(lines[start:end])
     raise KeyError(f"Symbol {symbol!r} not found in {path.name}")
 

@@ -94,7 +94,7 @@ async def run(pool: pg.Pool) -> None:
 Loyalty points are where lost updates hide. Instead of reading the balance into Python, Maya lets PostgreSQL do the addition, and asks for the value **before and after** in the same statement:
 
 <!-- dorm:code patch_and_returning#credit_points -->
-```python title="examples/154_patch_and_returning.py · credit_points"
+```python title="examples/154_patch_and_returning.py · credit_points" hl_lines="11"
 async def credit_points(pool: pg.Pool, guest_id: int) -> None:
     # Server-side arithmetic prevents lost updates; PG 18 RETURNING OLD/NEW reports both in 1 RTT.
     async with pool.trace() as tr:
@@ -105,6 +105,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
             .returning(pg.old(Guest.peanut_points), pg.new(Guest.peanut_points))
         )
     print(f"peanut points: {before} -> {after} ({tr.rtts} RTT)")
+    # => opted in: phone=+60 88 555 019, country=MY, opt_in=True
 ```
 <!-- /dorm:code -->
 
@@ -118,7 +119,7 @@ async def credit_points(pool: pg.Pool, guest_id: int) -> None:
 Constraints are the database's way of saying no. pgdorm turns each "no" into a specific Python exception that carries the constraint's name, so you never parse error strings:
 
 <!-- dorm:code patch_and_returning#reject_bad_writes -->
-```python title="examples/154_patch_and_returning.py · reject_bad_writes" hl_lines="16 32 44"
+```python title="examples/154_patch_and_returning.py · reject_bad_writes" hl_lines="16 32 44 51"
 async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
     room_101 = Room(
         dormitory_id=dorm.dormitory_id,
@@ -169,6 +170,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         pg.compile(pg.delete(Room))
     except pg.UnsafeDmlError:
         print("full-table delete refused by UnsafeDmlError")
+        # => overcrowded room blocked: room_max_guests
 ```
 <!-- /dorm:code -->
 

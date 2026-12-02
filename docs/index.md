@@ -18,7 +18,7 @@ This book teaches it over one very long night shift at a hostel for elephants.
 [Chapter 13](story/13_staging_and_merge_import.md), verbatim: stage a nightly partner feed in `pg_temp`, reconcile inserts and updates with `MERGE … RETURNING OLD/NEW`, and commit — **7 statements in 1 single round trip** ([Benchmark #7](benchmarks/staging-merge.md): `1 RTT` vs. `5–7 RTTs`). Highlighted lines are outputs verified live against PostgreSQL.
 
 <!-- dorm:code staging_and_merge_import#sync_ota_feed -->
-```python title="examples/092_staging_and_merge_import.py · sync_ota_feed" hl_lines="19"
+```python title="examples/092_staging_and_merge_import.py · sync_ota_feed" hl_lines="19 22 23"
 async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     merge_stmt = (
         pg.merge(Guest)
@@ -40,6 +40,8 @@ async def sync_ota_feed(pool: pg.Pool, feed_rows: list[StageGuestFeed]) -> None:
     # => merged 2 feed rows in 1 RTT (7 stmts):
     for action, email, old_last, new_last in deltas:
         print(f"  {action} {email}: {old_last} -> {new_last}")
+        # =>   UPDATE jumbo@savanna.org: Kalahari -> Kalahari-Okavango
+        # =>   INSERT zuri@serengeti.org: None -> Serengeti
 ```
 <!-- /dorm:code -->
 

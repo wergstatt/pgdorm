@@ -35,7 +35,7 @@ PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, un
 When Management adds `ICE_GROTTO` and renames `VIP_POOL -> THERMAL_SUITE`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `ICE_GROTTO` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `hostel_suite` keeps its compact `INT4` foreign key (`2`) untouched:
 
 <!-- dorm:code type_table_evolution#add_and_rename_lock_free -->
-```python title="examples/169_type_table_evolution.py · add_and_rename_lock_free" hl_lines="25 50"
+```python title="examples/169_type_table_evolution.py · add_and_rename_lock_free" hl_lines="25 50 61"
 async def add_and_rename_lock_free(pool: pg.Pool) -> None:
     # 1. Seed V1 categories and three active suites, plus per-category nightly rates.
     await pool.create_all(V1.SuiteTierType, V1Tables.HostelSuite)
@@ -96,6 +96,7 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
     )
     board = ", ".join(f"{num}:{code}({rate or '-'})" for num, code, rate in rows)
     print(f"board: {board}")
+    # => board: 101:bunk(-), 201:thermal_suite(260.00), 301:hammock_loft(-), 401:ice_grotto(340.00)
 ```
 <!-- /dorm:code -->
 
@@ -124,7 +125,7 @@ ALTER TYPE suite_tier_new RENAME TO suite_tier;
 With a `pg.TypeTable`, PostgreSQL's own Foreign Key protects you from leaving orphaned rows (`SQLSTATE 23503`), and retiring `HAMMOCK_LOFT` is a 1-RTT pipelined `UPDATE` + `DELETE`:
 
 <!-- dorm:code type_table_evolution#retire_category_safely -->
-```python title="examples/169_type_table_evolution.py · retire_category_safely" hl_lines="11"
+```python title="examples/169_type_table_evolution.py · retire_category_safely" hl_lines="11 34"
 async def retire_category_safely(pool: pg.Pool) -> None:
     # 1. PostgreSQL's Foreign Key blocks retiring HAMMOCK_LOFT while suite 301 still references it.
     try:
@@ -158,6 +159,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
         )
     ]
     print(f"retired HAMMOCK_LOFT in {tr.rtts} RTT; active={remaining}")
+    # => retired HAMMOCK_LOFT in 1 RTT; active=['bunk', 'thermal_suite', 'ice_grotto']
 ```
 <!-- /dorm:code -->
 

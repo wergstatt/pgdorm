@@ -55,7 +55,7 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
 Now create the monthly partitions, add a catch-all default partition, and insert events spanning May, June, and August:
 
 <!-- dorm:code partitioning_door_events#setup_partitions_and_events -->
-```python title="examples/114_partitioning_door_events.py · setup_partitions_and_events"
+```python title="examples/114_partitioning_door_events.py · setup_partitions_and_events" hl_lines="58"
 async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
     await pool.create_partition(
         DoorEvent,
@@ -113,6 +113,7 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
     )
     (total,) = await pool.one(pg.select(DoorEvent).columns(pg.count()))
     print(f"routed {total} scans across May, June, and default partitions")
+    # => routed 3 scans across May, June, and default partitions
 ```
 <!-- /dorm:code -->
 
@@ -127,7 +128,7 @@ async def setup_partitions_and_events(pool: pg.Pool, dormitory_id: int) -> None:
 Let's query June scans and inspect the live PostgreSQL plan to confirm May is never even touched:
 
 <!-- dorm:code partitioning_door_events#verify_partition_pruning -->
-```python title="examples/114_partitioning_door_events.py · verify_partition_pruning" hl_lines="13"
+```python title="examples/114_partitioning_door_events.py · verify_partition_pruning" hl_lines="13 20"
 async def verify_partition_pruning(pool: pg.Pool) -> None:
     june_q = (
         pg.select(DoorEvent)
@@ -147,6 +148,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
     pruned_may = "door_event_2026_05" not in plan_text
     hit_june = "door_event_2026_06" in plan_text
     print(f"EXPLAIN pruned May={pruned_may}, scanned June={hit_june}")
+    # => EXPLAIN pruned May=True, scanned June=True
 ```
 <!-- /dorm:code -->
 

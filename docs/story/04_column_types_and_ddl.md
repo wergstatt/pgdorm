@@ -67,7 +67,7 @@ class StayPreferences:
 ## 2. Check Bram in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
-```python title="examples/156_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36"
+```python title="examples/156_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36 41"
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
     species_rows = await pool.all(
@@ -108,6 +108,7 @@ async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # Lookup works with any casing because LowerEmail transforms filter parameters too.
     looked_up = await pool.one(pg.select(Guest).where(Guest.email == "BRAM.TUNDRA@PLEISTOCENE.ORG"))
     print(f"case-insensitive email hit: {looked_up.guest_id == bram.guest_id}")
+    # => case-insensitive email hit: True
 ```
 <!-- /dorm:code -->
 
@@ -152,7 +153,7 @@ class Room(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
-```python title="examples/156_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66"
+```python title="examples/156_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 71"
 async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     dorm = await pool.one(
         pg.insert(Dormitory)
@@ -223,6 +224,7 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     plan = await pool.explain(open_penthouses, disable_seqscan=True)
     plan.assert_uses_index("idx_room_available_by_category")
     print(f"planner used partial index: {'idx_room_available_by_category' in plan.summary()}")
+    # => planner used partial index: True
 ```
 <!-- /dorm:code -->
 

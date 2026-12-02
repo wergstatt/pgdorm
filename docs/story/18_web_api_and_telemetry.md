@@ -92,7 +92,7 @@ def build_app(pool: pg.Pool) -> FastAPI:
 Using `httpx.ASGITransport`, Maya exercises all three routes in-process and checks live pool telemetry:
 
 <!-- dorm:code web_api_and_telemetry#exercise_desk_api -->
-```python title="examples/117_web_api_and_telemetry.py · exercise_desk_api" hl_lines="23 32 38"
+```python title="examples/117_web_api_and_telemetry.py · exercise_desk_api" hl_lines="23 32 38 43"
 async def exercise_desk_api(pool: pg.Pool) -> None:
     app = build_app(pool)
     transport = httpx.ASGITransport(app=app)
@@ -135,6 +135,7 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
     after = pool.stats()
     delta_q = after.queries_executed - before.queries_executed
     print(f"pool telemetry: +{delta_q} queries executed, open_conns={after.connections_open}")
+    # => pool telemetry: +3 queries executed, open_conns=1
 ```
 <!-- /dorm:code -->
 

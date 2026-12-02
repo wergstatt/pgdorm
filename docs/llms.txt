@@ -40,33 +40,33 @@
 - [Story Map](https://wergstatt.gitlab.io/pgdorm/story/)
 - [Cast](https://wergstatt.gitlab.io/pgdorm/story/cast/)
 - [Prologue](https://wergstatt.gitlab.io/pgdorm/story/00_prologue/)
-- [Ch. 1 — First Check-In](https://wergstatt.gitlab.io/pgdorm/story/01_hello_dorm/): INSERT RETURNING & Typed CRUD
-- [Ch. 2 — Partial Updates & Guardrails](https://wergstatt.gitlab.io/pgdorm/story/02_patch_and_returning/): Partial PATCH, UNSET & Guardrails
-- [Ch. 3 — The 01:00 Herd](https://wergstatt.gitlab.io/pgdorm/story/03_bulk_insert_and_upsert/): UNNEST Bulk Insert & Upsert
-- [Ch. 4 — A Mammoth at the Kiosk](https://wergstatt.gitlab.io/pgdorm/story/04_column_types_and_ddl/): TypeTable, JSONB, UUIDv7 & DDL
-- [Ch. 5 — Group Bookings & Folios](https://wergstatt.gitlab.io/pgdorm/story/05_joins_and_folios/): FK Joins, USING & split_load()
-- [Ch. 6 — No Double Bookings](https://wergstatt.gitlab.io/pgdorm/story/06_temporal_bookings/): WITHOUT OVERLAPS Temporal Keys
-- [Ch. 7 — Payments & Chores](https://wergstatt.gitlab.io/pgdorm/story/07_inheritance_payments_tasks/): Single- & Class-Table Inheritance
-- [Ch. 8 — The 3 AM Task Board](https://wergstatt.gitlab.io/pgdorm/story/08_transactions_locks_queue/): Locks, SKIP LOCKED & LISTEN/NOTIFY
-- [Ch. 9 — The Endless Guest List](https://wergstatt.gitlab.io/pgdorm/story/09_keyset_pagination_plans/): Keyset Pagination & EXPLAIN Plans
-- [Ch. 10 — Harbour Wi-Fi](https://wergstatt.gitlab.io/pgdorm/story/10_pipelining_prepared_stream/): 1-RTT Pipelining & Cursor Streaming
-- [Ch. 11 — The Morning Revenue Digest](https://wergstatt.gitlab.io/pgdorm/story/11_analytics_revenue_report/): ROLLUP, Window Frames & QUALIFY
-- [Ch. 12 — Mapping the Empire](https://wergstatt.gitlab.io/pgdorm/story/12_hierarchy_regions_cte/): Recursive CTEs, CYCLE & Set Ops
-- [Ch. 13 — The Nightly Feed](https://wergstatt.gitlab.io/pgdorm/story/13_staging_and_merge_import/): pg_temp Staging & MERGE RETURNING
-- [Ch. 14 — Lisbon Can't See Porto](https://wergstatt.gitlab.io/pgdorm/story/14_multitenancy_rls/): Row-Level Security & PgBouncer
-- [Ch. 15 — A Million Door Scans](https://wergstatt.gitlab.io/pgdorm/story/15_partitioning_door_events/): Declarative Range Partitioning
-- [Ch. 16 — The Polar Bears Arrive](https://wergstatt.gitlab.io/pgdorm/story/16_arrow_polars_analytics/): Zero-Copy Arrow COPY & Polars
-- [Ch. 17 — ETL, Lakehouse & Reverse ETL](https://wergstatt.gitlab.io/pgdorm/story/17_arrow_duckdb_lakehouse/): Arrow C Stream, DuckDB & Parquet
-- [Ch. 18 — The Booking Desk API](https://wergstatt.gitlab.io/pgdorm/story/18_web_api_and_telemetry/): FastAPI DTOs, Wire JSON & Telemetry
-- [Ch. 19 — Renovating While Open](https://wergstatt.gitlab.io/pgdorm/story/19_online_migrations/): Lock-Safe Online Migrations
-- [Ch. 20 — Moby's Test Lab](https://wergstatt.gitlab.io/pgdorm/story/20_testing_your_app/): 1-RTT Budgets & Schema Test Isolation
+- [Ch. 1 -- First Check-In](https://wergstatt.gitlab.io/pgdorm/story/01_hello_dorm/): INSERT RETURNING & CRUD
+- [Ch. 2 -- Partial Updates & Guardrails](https://wergstatt.gitlab.io/pgdorm/story/02_patch_and_returning/): Partial PATCH & Guardrails
+- [Ch. 3 -- The 01:00 Herd](https://wergstatt.gitlab.io/pgdorm/story/03_bulk_insert_and_upsert/): UNNEST Bulk Insert & Upsert
+- [Ch. 4 -- A Mammoth at the Kiosk](https://wergstatt.gitlab.io/pgdorm/story/04_column_types_and_ddl/): TypeTable, JSONB & UUIDv7
+- [Ch. 5 -- Group Bookings & Folios](https://wergstatt.gitlab.io/pgdorm/story/05_joins_and_folios/): FK Joins, USING & split_load
+- [Ch. 6 -- No Double Bookings](https://wergstatt.gitlab.io/pgdorm/story/06_temporal_bookings/): WITHOUT OVERLAPS Ranges
+- [Ch. 7 -- Payments & Chores](https://wergstatt.gitlab.io/pgdorm/story/07_inheritance_payments_tasks/): STI & CTI Polymorphism
+- [Ch. 8 -- The 3 AM Task Board](https://wergstatt.gitlab.io/pgdorm/story/08_transactions_locks_queue/): Locks, SKIP LOCKED & NOTIFY
+- [Ch. 9 -- The Endless Guest List](https://wergstatt.gitlab.io/pgdorm/story/09_keyset_pagination_plans/): Keyset & EXPLAIN Plans
+- [Ch. 10 -- Harbour Wi-Fi](https://wergstatt.gitlab.io/pgdorm/story/10_pipelining_prepared_stream/): 1-RTT Pipelining & Streams
+- [Ch. 11 -- The Morning Revenue Digest](https://wergstatt.gitlab.io/pgdorm/story/11_analytics_revenue_report/): ROLLUP, Windows & QUALIFY
+- [Ch. 12 -- Mapping the Empire](https://wergstatt.gitlab.io/pgdorm/story/12_hierarchy_regions_cte/): Recursive CTEs & Set Ops
+- [Ch. 13 -- The Nightly Feed](https://wergstatt.gitlab.io/pgdorm/story/13_staging_and_merge_import/): Staging & MERGE RETURNING
+- [Ch. 14 -- Lisbon Can't See Porto](https://wergstatt.gitlab.io/pgdorm/story/14_multitenancy_rls/): RLS Policies & PgBouncer
+- [Ch. 15 -- A Million Door Scans](https://wergstatt.gitlab.io/pgdorm/story/15_partitioning_door_events/): Range Partitioning
+- [Ch. 16 -- The Polar Bears Arrive](https://wergstatt.gitlab.io/pgdorm/story/16_arrow_polars_analytics/): Zero-Copy Arrow & Polars
+- [Ch. 17 -- ETL, Lakehouse & Reverse ETL](https://wergstatt.gitlab.io/pgdorm/story/17_arrow_duckdb_lakehouse/): Arrow C Stream & DuckDB
+- [Ch. 18 -- The Booking Desk API](https://wergstatt.gitlab.io/pgdorm/story/18_web_api_and_telemetry/): FastAPI, Wire JSON & Stats
+- [Ch. 19 -- Renovating While Open](https://wergstatt.gitlab.io/pgdorm/story/19_online_migrations/): Lock-Safe Online Migrations
+- [Ch. 20 -- Moby's Test Lab](https://wergstatt.gitlab.io/pgdorm/story/20_testing_your_app/): 1-RTT & Schema Test Lab
 - [Epilogue](https://wergstatt.gitlab.io/pgdorm/story/epilogue/)
-- [1 · Unit of Work & Identity Map](https://wergstatt.gitlab.io/pgdorm/story/field_notes_uow_and_identity_map/)
-- [2 · TypeTable vs. ENUM Evolution](https://wergstatt.gitlab.io/pgdorm/story/field_notes_type_tables_and_enums/)
-- [3 · Nested Hydration & Graphs](https://wergstatt.gitlab.io/pgdorm/story/field_notes_nested_hydration/)
-- [4 · Legacy Assimilation](https://wergstatt.gitlab.io/pgdorm/story/field_notes_legacy_assimilation/)
-- [5 · Wire Hydration & JSON Modes](https://wergstatt.gitlab.io/pgdorm/story/field_notes_wire_and_json/)
-- [6 · Search, JSONPath & DML](https://wergstatt.gitlab.io/pgdorm/story/field_notes_search_json_and_dml/)
+- [1 | Unit of Work & Identity Map](https://wergstatt.gitlab.io/pgdorm/story/field_notes_uow_and_identity_map/)
+- [2 | TypeTable vs. ENUM Evolution](https://wergstatt.gitlab.io/pgdorm/story/field_notes_type_tables_and_enums/)
+- [3 | Nested Hydration & Graphs](https://wergstatt.gitlab.io/pgdorm/story/field_notes_nested_hydration/)
+- [4 | Legacy Assimilation](https://wergstatt.gitlab.io/pgdorm/story/field_notes_legacy_assimilation/)
+- [5 | Wire Hydration & JSON Modes](https://wergstatt.gitlab.io/pgdorm/story/field_notes_wire_and_json/)
+- [6 | Search, JSONPath & DML](https://wergstatt.gitlab.io/pgdorm/story/field_notes_search_json_and_dml/)
 - [Dormitory Schema](https://wergstatt.gitlab.io/pgdorm/story/schema_reference/)
 
 ## Reference

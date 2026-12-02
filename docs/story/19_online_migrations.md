@@ -70,7 +70,7 @@ class V2:
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/111_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46"
+```python title="examples/111_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46 59"
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates `dorm_badge` and records the migration in `_pgdorm`.
     rec1 = await pgm.sync_schema(pool, (V1.DormBadge,), name="init_badges", version="0001_init")
@@ -129,6 +129,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
         f"live row preserved: {upgraded.holder_name} "
         f"({upgraded.rfid_tag}, {upgraded.tusk_span_cm}cm)"
     )
+    # => live row preserved: Jumbo Kalahari (RFID-JUMBO, 185cm)
 ```
 <!-- /dorm:code -->
 

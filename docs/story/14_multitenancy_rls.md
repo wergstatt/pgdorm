@@ -89,7 +89,7 @@ async def configure_rls(pool: pg.Pool) -> None:
 Now Lisbon and Porto run the **exact same unfiltered `pg.select(DeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
-```python title="examples/114_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 31 39"
+```python title="examples/114_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 31 39 53"
 async def exercise_tenant_isolation(pool: pg.Pool) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).
@@ -142,6 +142,7 @@ async def exercise_tenant_isolation(pool: pg.Pool) -> None:
             )
     except pg.PostgresError as err:
         print(f"cross-tenant insert blocked by RLS: sqlstate={err.sqlstate}")
+        # => cross-tenant insert blocked by RLS: sqlstate=42501
 ```
 <!-- /dorm:code -->
 

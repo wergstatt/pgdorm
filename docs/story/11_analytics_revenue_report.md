@@ -1,7 +1,7 @@
 # Chapter 11 — The Morning Revenue Digest
 
 <!-- dorm:hero -->
-**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 8 min read · 🥜🥜🥜◌◌
+**Act III · Chapter 11** · 🕛 Month 2 · 06:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
 
 `FILTER (WHERE …)` · `ROLLUP` · `GROUPING()` · `window frames` · `qualify()`
 
@@ -112,7 +112,7 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/169_analytics_revenue_report.py · run_revenue_reports" hl_lines="20 24 25 26 60"
+```python title="examples/169_analytics_revenue_report.py · run_revenue_reports" hl_lines="20 24 25 26 60 63 64"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     peanut_rev = (
@@ -175,6 +175,8 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
     # => Top charge per city (QUALIFY rn = 1):
     for top_city, desc, amount, tier, _, run_tot in await pool.all(top_q):
         print(f"  {top_city}: {desc} = EUR {amount} [{tier}] (running={run_tot})")
+        # =>   Lisbon: Savanna suite = EUR 360.00 [mammoth_ticket] (running=360.00)
+        # =>   Porto: Mammoth loft = EUR 440.00 [mammoth_ticket] (running=440.00)
 ```
 <!-- /dorm:code -->
 
