@@ -1,3 +1,5 @@
+from docsgen.benchmark_pages import BENCHMARK_PAGES
+from docsgen.field_note_pages import FIELD_NOTE_PAGES
 from docsgen.proving_pages import PROVING_PAGES
 from docsgen.story_types import ROMAN, Act, Kind, Page, Section
 
@@ -554,108 +556,8 @@ PAGES: tuple[Page, ...] = (
         clock="The next morning · 06:12",
         scene="lobby",
     ),
-    Page(
-        path="story/field_notes_uow_and_identity_map.md",
-        title="Field Note 1 — The Phantom Guestbook (Unit of Work & Identity Map)",
-        nav="1 · Unit of Work & Identity Map",
-        kind="guide",
-        section="The Story",
-        group="Field Notes · ORM Design",
-        clock="Post-Launch · 14:30",
-        example="uow_and_identity_map",
-        difficulty=4,
-        features=("Patch[T]", "RETURNING OLD/NEW", "currval() 1-RTT", "by_name=True", "__slots__"),
-        pitch=(
-            "Why pgdorm skips Identity Maps and Unit of Work — compared live against "
-            "SQLAlchemy 2 AsyncSession across four Elephant Dormitory shifts."
-        ),
-        scene="basement",
-        deep_dives=("tests/integration/docs/test_field_notes_uow.py",),
-    ),
-    Page(
-        path="benchmarks/index.md",
-        title="Benchmarks — Specialization Measured",
-        nav="Benchmarks",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/orm-benchmarks.md",
-        title="External ORM Benchmarks (tortoise/orm-benchmarks)",
-        nav="★ ORM Benchmarks (A\u2013K)",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/pipeline-tx.md",
-        title="1 · Multi-Statement Transaction",
-        nav="1 · Multi-Stmt Tx",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/bulk-insert.md",
-        title="2 · Bulk Insert & Plan Hygiene",
-        nav="2 · Bulk Insert",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/bulk-read-oltp.md",
-        title="3 · Bulk OLTP Read & Slotted Memory",
-        nav="3 · OLTP Read",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/api-json.md",
-        title="4 · API JSON Endpoint",
-        nav="4 · API JSON",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/split-load.md",
-        title="5 · Parent + Children Graph Load",
-        nav="5 · Split Load",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/arrow-polars.md",
-        title="6 · PostgreSQL ↔ Polars Bridge",
-        nav="6 · PG ↔ Polars",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/staging-merge.md",
-        title="7 · Nightly Feed Merge",
-        nav="7 · Nightly Merge",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/rls-tenant-query.md",
-        title="8 · Multi-Tenant RLS Request",
-        nav="8 · Multi-Tenant RLS",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/nested-json-api.md",
-        title="9 · Nested Parent + Children JSON API",
-        nav="9 · Nested JSON API",
-        kind="ref",
-        section="Benchmarks",
-    ),
-    Page(
-        path="benchmarks/reverse-etl-duckdb.md",
-        title="10 · Reverse ETL via DuckDB",
-        nav="10 · Reverse ETL DuckDB",
-        kind="ref",
-        section="Benchmarks",
-    ),
+    *FIELD_NOTE_PAGES,
+    *BENCHMARK_PAGES,
     *PROVING_PAGES,
     Page(
         path="assimilation/index.md",

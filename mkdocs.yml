@@ -142,6 +142,9 @@ nav:
       - "Epilogue": story/epilogue.md
       - "Field Notes · ORM Design":
           - "1 · Unit of Work & Identity Map": story/field_notes_uow_and_identity_map.md
+          - "2 · TypeTable vs. ENUM Evolution": story/field_notes_type_tables_and_enums.md
+          - "3 · Nested Hydration & Graphs": story/field_notes_nested_hydration.md
+          - "4 · Legacy Assimilation": story/field_notes_legacy_assimilation.md
   - "Benchmarks":
       - benchmarks/index.md
       - "★ ORM Benchmarks (A–K)": benchmarks/orm-benchmarks.md
@@ -155,11 +158,15 @@ nav:
       - "8 · Multi-Tenant RLS": benchmarks/rls-tenant-query.md
       - "9 · Nested JSON API": benchmarks/nested-json-api.md
       - "10 · Reverse ETL DuckDB": benchmarks/reverse-etl-duckdb.md
+      - "11 · Deep Stay Graph": benchmarks/deep-join-graph.md
   - "Proving Grounds":
       - proving/index.md
       - "Case Studies":
           - "LangGraph Checkpointer": proving/langgraph.md
+          - "LangGraph Store": proving/langgraph-store.md
           - "FastAPI-Users": proving/fastapi-users.md
+          - "APScheduler 4": proving/apscheduler.md
+          - "Python eventsourcing": proving/eventsourcing.md
   - "Assimilation":
       - assimilation/index.md
       - "By Source Framework":

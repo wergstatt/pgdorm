@@ -1,0 +1,234 @@
+# Explicit Nested Select.into(), split_load() anti-Cartesian loading, and 1-RTT pool.json().
+
+import asyncio
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+import pgdorm as pg
+from _seed import seed_lisbon_dorm
+from schema import (
+    ACT2_TABLES,
+    DATABASE_URL,
+    Booking,
+    CardPayment,
+    Charge,
+    ChargeKind,
+    Dormitory,
+    Guest,
+    Payment,
+    Region,
+    Room,
+    RoomAssignment,
+)
+
+SCHEMA = "ex_nested_hydration_and_graphs"
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RegionCard:
+    region_id: int
+    name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DormCard:
+    dormitory_id: int
+    code: str
+    city: str
+    region: RegionCard | None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GuestCard:
+    guest_id: int
+    full_name: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class RoomCard:
+    room_id: int
+    number: str
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ConciergeStayCard:
+    booking_id: int
+    reference_code: str
+    guest: GuestCard
+    dormitory: DormCard
+    room: RoomCard | None
+
+
+async def nested_into_multi_hop_board(pool: pg.Pool) -> None:
+    # Explicit multi-hop JOIN + LEFT JOIN hydrated into nested __slots__ dataclasses in 1 RTT.
+    # Zero implicit auto-joins, zero global state, and NULL-safe SubDto | None handling.
+    async with pool.trace() as tr:
+        cards = await pool.all(
+            pg.select(Booking)
+            .join(Guest, via=Booking.primary_guest_id)
+            .join(Dormitory)
+            .join(Region, kind="left")
+            .join(RoomAssignment, kind="left")
+            .join(Room, via=RoomAssignment.room_id, kind="left")
+            .order_by(Booking.reference_code.asc())
+            .into(ConciergeStayCard)
+        )
+    has_dict = any(hasattr(c, "__dict__") or hasattr(c.guest, "__dict__") for c in cards)
+    summary = ", ".join(
+        f"{c.reference_code}({c.guest.full_name.split()[0]}@{c.dormitory.code}/"
+        f"rm={c.room.number if c.room else 'none'})"
+        for c in cards
+    )
+    print(f"board ({tr.rtts} RTT, __dict__={has_dict}): {summary}")
+    # => board (1 RTT, __dict__=False): FN-NH-001(Jumbo@LIS/rm=304), FN-NH-002(Pip@LIS/rm=none)
+
+
+async def split_load_vs_cartesian_trap(pool: pg.Pool) -> None:
+    # 1. Naive multi-1:N JOIN multiplies M charges x N payments (3 x 2 = 6 rows for 1 booking!).
+    naive_rows = await pool.all(
+        pg.select(Booking)
+        .join(Charge)
+        .join(Payment)
+        .columns(Booking.reference_code, Charge.charge_id, Payment.payment_id)
+        .where(Booking.reference_code == "FN-NH-001")
+    )
+    print(f"naive multi-1:N JOIN rows={len(naive_rows)} (3 charges x 2 payments Cartesian trap)")
+    # => naive multi-1:N JOIN rows=6 (3 charges x 2 payments Cartesian trap)
+
+    # 2. pool.split_load() fetches parents, then pipelines child = ANY($1) queries in 2 RTTs.
+    charges_rel = pg.SplitRelation(
+        name="charges",
+        child_table=Charge,
+        child_fk=Charge.booking_id,
+        parent_key=Booking.booking_id,
+        order_by=(Charge.charge_id.asc(),),
+    )
+    payments_rel = pg.SplitRelation(
+        name="payments",
+        child_table=Payment,
+        child_fk=Payment.booking_id,
+        parent_key=Booking.booking_id,
+        order_by=(Payment.payment_id.asc(),),
+    )
+    async with pool.trace() as tr:
+        bundle = await pool.split_load(
+            pg.select(Booking).order_by(Booking.reference_code.asc()),
+            relations=(charges_rel, payments_rel),
+        )
+    counts = ", ".join(
+        f"{b.reference_code}(c={len(bundle.for_parent(charges_rel, b.booking_id))},"
+        f"p={len(bundle.for_parent(payments_rel, b.booking_id))})"
+        for b in bundle.parents
+    )
+    print(f"split_load ({tr.rtts} RTTs, {tr.statement_count} stmts): {counts}")
+    # => split_load (2 RTTs, 5 stmts): FN-NH-001(c=3,p=2), FN-NH-002(c=1,p=0)
+
+    # 3. For API endpoints returning JSON directly, pool.json() serializes in PostgreSQL (1 RTT).
+    async with pool.trace() as tr_json:
+        payload = await pool.json(
+            pg.select(Booking)
+            .columns(Booking.reference_code)
+            .order_by(Booking.reference_code.asc())
+        )
+    print(f"pool.json ({tr_json.rtts} RTT): {payload.decode()}")
+    # => pool.json (1 RTT): [{"reference_code":"FN-NH-001"},{"reference_code":"FN-NH-002"}]
+
+
+async def run(pool: pg.Pool) -> None:
+    await pool.create_all(*ACT2_TABLES)
+    iberia = await pool.one(
+        pg.insert(Region).values(Region(code="IBE", name="Iberia")).returning(Region)
+    )
+    dorm, rooms, guests = await seed_lisbon_dorm(pool)
+    await pool.execute(
+        pg.update(Dormitory)
+        .set(region_id=iberia.region_id)
+        .where(Dormitory.dormitory_id == dorm.dormitory_id)
+    )
+    jumbo, pip, _ = guests
+    penthouse = next(r for r in rooms if r.number == "304")
+    b1, b2 = await pool.all(
+        pg.insert_many(
+            Booking,
+            [
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=jumbo.guest_id,
+                    stay=pg.Range(lower=date(2026, 11, 1), upper=date(2026, 11, 4)),
+                    reference_code="FN-NH-001",
+                ),
+                Booking(
+                    dormitory_id=dorm.dormitory_id,
+                    primary_guest_id=pip.guest_id,
+                    stay=pg.Range(lower=date(2026, 11, 2), upper=date(2026, 11, 3)),
+                    reference_code="FN-NH-002",
+                ),
+            ],
+        ).returning(Booking)
+    )
+    await pool.execute(
+        pg.insert(RoomAssignment).values(
+            RoomAssignment(room_id=penthouse.room_id, stay=b1.stay, booking_id=b1.booking_id)
+        )
+    )
+    await pool.execute(
+        pg.insert_many(
+            Charge,
+            [
+                Charge(
+                    booking_id=b1.booking_id,
+                    kind=ChargeKind.NIGHTLY_RATE,
+                    description="Penthouse (3 nights)",
+                    quantity=3,
+                    unit_price=Decimal("180.00"),
+                ),
+                Charge(
+                    booking_id=b1.booking_id,
+                    kind=ChargeKind.MUD_SPA,
+                    description="Mud spa",
+                    quantity=1,
+                    unit_price=Decimal("45.00"),
+                ),
+                Charge(
+                    booking_id=b1.booking_id,
+                    kind=ChargeKind.PEANUT_BAR,
+                    description="Roasted peanuts",
+                    quantity=2,
+                    unit_price=Decimal("15.00"),
+                ),
+                Charge(
+                    booking_id=b2.booking_id,
+                    kind=ChargeKind.NIGHTLY_RATE,
+                    description="Pod (1 night)",
+                    quantity=1,
+                    unit_price=Decimal("90.00"),
+                ),
+            ],
+        )
+    )
+    await pool.execute(
+        pg.insert_many(
+            CardPayment,
+            [
+                CardPayment(booking_id=b1.booking_id, amount=Decimal("300.00"), card_last4="4242"),
+                CardPayment(booking_id=b1.booking_id, amount=Decimal("315.00"), card_last4="4242"),
+            ],
+        )
+    )
+    await nested_into_multi_hop_board(pool)
+    await split_load_vs_cartesian_trap(pool)
+
+
+async def main() -> None:
+    pool = await pg.Pool.connect(DATABASE_URL, search_path=SCHEMA)
+    try:
+        await pool.drop_schema(SCHEMA, cascade=True)
+        await pool.create_schema(SCHEMA)
+        await run(pool)
+    finally:
+        await pool.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

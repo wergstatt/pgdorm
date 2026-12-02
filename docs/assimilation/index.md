@@ -339,5 +339,5 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 | Previous | Next |
 | :--- | ---: |
-| [← FastAPI-Users](../proving/fastapi-users.md) | [Pure SQL →](frameworks/pure-sql.md) |
+| [← Python eventsourcing](../proving/eventsourcing.md) | [Pure SQL →](frameworks/pure-sql.md) |
 <!-- /dorm:nav -->

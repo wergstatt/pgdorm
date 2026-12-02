@@ -1,0 +1,88 @@
+from docsgen.story_types import Page
+
+FIELD_NOTE_PAGES: tuple[Page, ...] = (
+    Page(
+        path="story/field_notes_uow_and_identity_map.md",
+        title="Field Note 1 — The Phantom Guestbook (Unit of Work & Identity Map)",
+        nav="1 · Unit of Work & Identity Map",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 14:30",
+        example="uow_and_identity_map",
+        difficulty=4,
+        features=("Patch[T]", "RETURNING OLD/NEW", "currval() 1-RTT", "by_name=True", "__slots__"),
+        pitch=(
+            "Why pgdorm skips Identity Maps and Unit of Work — compared live against "
+            "SQLAlchemy 2 AsyncSession across four Elephant Dormitory shifts."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/docs/test_field_notes_uow.py",),
+    ),
+    Page(
+        path="story/field_notes_type_tables_and_enums.md",
+        title="Field Note 2 — The Retired Room Category (TypeTable vs. ENUM Evolution)",
+        nav="2 · TypeTable vs. ENUM Evolution",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 15:10",
+        example="type_table_evolution",
+        difficulty=3,
+        features=("TypeTable", "SyncTypeTable", "LockMode.NONE", "FK 23503", "assimilate_enums"),
+        pitch=(
+            "Lock-free enum evolution on PostgreSQL 18: adding, renaming, and retiring categories "
+            "via TypeTable DML vs. native CREATE TYPE ... AS ENUM rewrites."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/docs/test_field_notes_enums.py",),
+    ),
+    Page(
+        path="story/field_notes_nested_hydration.md",
+        title="Field Note 3 — One Trip Through Seven Tables (Nested .into() & split_load)",
+        nav="3 · Nested Hydration & Graphs",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 15:40",
+        example="nested_hydration_and_graphs",
+        difficulty=4,
+        features=(
+            "Select.into()",
+            "LEFT JOIN SubDto | None",
+            "split_load()",
+            "pool.json()",
+            "__slots__",
+        ),
+        pitch=(
+            "Explicit multi-hop nested dataclass hydration in 1 RTT, avoiding M\u00d7N Cartesian "
+            "traps with 2-RTT split_load() and 1-RTT pool.json()."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/docs/test_field_notes_hydration.py",),
+    ),
+    Page(
+        path="story/field_notes_legacy_assimilation.md",
+        title="Field Note 4 — Buying the Neighbouring Hostel (Legacy Assimilation)",
+        nav="4 · Legacy Assimilation",
+        kind="guide",
+        section="The Story",
+        group="Field Notes · ORM Design",
+        clock="Post-Launch · 16:15",
+        example="assimilating_legacy_hostel",
+        difficulty=4,
+        features=(
+            "audit_schema()",
+            "scaffold_from_db()",
+            "CONCURRENTLY",
+            "DISTINCT ON",
+            "PostgresError",
+        ),
+        pitch=(
+            "Opinionated legacy adoption: auditing, scaffolding, lock-safe online hardening, "
+            "SELECT DISTINCT ON deduplication, and structured PostgresError fields."
+        ),
+        scene="basement",
+        deep_dives=("tests/integration/docs/test_field_notes_assimilation.py",),
+    ),
+)
