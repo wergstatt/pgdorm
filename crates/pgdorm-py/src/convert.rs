@@ -67,142 +67,7 @@ pub fn new_uuidv7(py: Python<'_>) -> PyResult<Py<PyAny>> {
     crate::decode_py::uuid_bytes_to_py(py, u.as_bytes(), py_types(py)?)
 }
 
-/// Frozen PyO3 PostgreSQL type handle resolved once per `Col` (M8 / O11 / O14).
-#[pyclass(name = "RustPgType", frozen, eq, hash, from_py_object)]
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct PyPgType {
-    pub inner: PgType,
-}
-
-#[pymethods]
-impl PyPgType {
-    #[staticmethod]
-    fn parse(spec: &str) -> PyResult<Self> {
-        Ok(Self {
-            inner: parse_pg_type(spec)?,
-        })
-    }
-
-    #[getter]
-    fn sql(&self) -> String {
-        self.inner.sql_name()
-    }
-
-    #[getter]
-    fn canonical(&self) -> String {
-        self.inner.sql_name().to_lowercase()
-    }
-
-    #[getter]
-    fn oid(&self) -> u32 {
-        self.inner.pg_oid()
-    }
-
-    fn __repr__(&self) -> String {
-        format!("RustPgType({:?})", self.inner.sql_name())
-    }
-}
-
-/// Extract a `PgType` from either a pre-resolved `RustPgType` (zero parse) or a `str` spec.
-pub fn extract_pg_type(obj: &Bound<'_, PyAny>) -> PyResult<PgType> {
-    if let Ok(r) = obj.extract::<PyRef<'_, PyPgType>>() {
-        return Ok(r.inner.clone());
-    }
-    let s: &str = obj.extract()?;
-    parse_pg_type(s)
-}
-
-/// `FromPyObject` wrapper accepting either a pre-resolved `RustPgType` or a canonical `str` spec.
-#[derive(Debug, Clone)]
-pub struct PyPgTypeArg(pub PgType);
-
-impl<'a, 'py> FromPyObject<'a, 'py> for PyPgTypeArg {
-    type Error = PyErr;
-
-    fn extract(obj: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
-        Ok(Self(extract_pg_type(&obj)?))
-    }
-}
-
-/// Parse a canonical type descriptor string passed from Python's table registration.
-pub fn parse_pg_type(spec: &str) -> PyResult<PgType> {
-    if let Some(inner) = spec.strip_suffix("[]") {
-        return Ok(PgType::Array(Box::new(parse_pg_type(inner)?)));
-    }
-    if let Some(rest) = spec
-        .strip_prefix("varchar(")
-        .and_then(|s| s.strip_suffix(')'))
-    {
-        let n = rest
-            .parse::<u32>()
-            .map_err(|_| PyTypeError::new_err(format!("invalid varchar length: {spec}")))?;
-        return Ok(PgType::Varchar(n));
-    }
-    if let Some(rest) = spec
-        .strip_prefix("numeric(")
-        .and_then(|s| s.strip_suffix(')'))
-    {
-        let mut parts = rest.split(',').map(|s| s.trim().parse::<u16>());
-        let p = parts
-            .next()
-            .and_then(Result::ok)
-            .ok_or_else(|| PyTypeError::new_err(spec.to_string()))?;
-        let scale = match (parts.next(), parts.next()) {
-            (None, _) => None,
-            (Some(Ok(s)), None) => Some(s),
-            _ => {
-                return Err(PyTypeError::new_err(format!(
-                    "invalid numeric spec: {spec}"
-                )))
-            }
-        };
-        return Ok(PgType::Numeric {
-            precision: Some(p),
-            scale,
-        });
-    }
-    if let Some(custom_name) = spec.strip_prefix("custom:") {
-        if custom_name.is_empty() {
-            return Err(PyTypeError::new_err("custom PgType name must be non-empty"));
-        }
-        return Ok(PgType::Custom(custom_name.to_string()));
-    }
-    match spec {
-        "bool" | "boolean" => Ok(PgType::Bool),
-        "int2" | "smallint" => Ok(PgType::Int2),
-        "int4" | "int" | "integer" => Ok(PgType::Int4),
-        "int8" | "bigint" => Ok(PgType::Int8),
-        "float4" | "real" => Ok(PgType::Float4),
-        "float8" | "double precision" => Ok(PgType::Float8),
-        "text" | "character varying" => Ok(PgType::Text),
-        "bytea" => Ok(PgType::Bytea),
-        "uuid" => Ok(PgType::Uuid),
-        "date" => Ok(PgType::Date),
-        "time" => Ok(PgType::Time),
-        "timestamp" => Ok(PgType::Timestamp),
-        "timestamptz" => Ok(PgType::Timestamptz),
-        "interval" => Ok(PgType::Interval),
-        "json" => Ok(PgType::Json),
-        "jsonb" => Ok(PgType::Jsonb),
-        "inet" => Ok(PgType::Inet),
-        "int4range" => Ok(PgType::Range(RangeSubType::Int4)),
-        "int8range" => Ok(PgType::Range(RangeSubType::Int8)),
-        "tstzrange" => Ok(PgType::Range(RangeSubType::Timestamptz)),
-        "daterange" => Ok(PgType::Range(RangeSubType::Date)),
-        "xid" => Ok(PgType::Xid),
-        "record" => Ok(PgType::Record),
-        "numeric" => Ok(PgType::Numeric {
-            precision: None,
-            scale: None,
-        }),
-        other if pgdorm_compiler::validate_func_name(other).is_ok() => {
-            Ok(PgType::Custom(other.to_string()))
-        }
-        other => Err(PyTypeError::new_err(format!(
-            "unknown PgType spec: {other}"
-        ))),
-    }
-}
+pub use crate::pg_type::{extract_pg_type, PyPgType, PyPgTypeArg};
 
 fn delta_to_micros(delta: &Bound<'_, PyAny>) -> PyResult<i64> {
     let days: i64 = delta.getattr("days")?.extract()?;
@@ -319,7 +184,12 @@ pub fn py_to_value(obj: &Bound<'_, PyAny>, pg_type: &PgType) -> PyResult<Value> 
         PgType::Int8 => Ok(Value::Int8(obj.extract::<i64>()?)),
         PgType::Float4 => Ok(Value::Float4(obj.extract::<f32>()?)),
         PgType::Float8 => Ok(Value::Float8(obj.extract::<f64>()?)),
-        PgType::Text | PgType::Varchar(_) => Ok(Value::Text(obj.extract::<String>()?)),
+        PgType::Text
+        | PgType::Varchar(_)
+        | PgType::Jsonpath
+        | PgType::Tsvector
+        | PgType::Tsquery
+        | PgType::Regconfig => Ok(Value::Text(obj.extract::<String>()?)),
         PgType::Custom(_) => Ok(Value::Text(obj.str()?.extract::<String>()?)),
         PgType::Bytea => Ok(Value::Bytea(obj.extract::<Vec<u8>>()?)),
         PgType::Uuid => {

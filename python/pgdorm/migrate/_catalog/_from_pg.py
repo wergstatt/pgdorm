@@ -417,9 +417,9 @@ async def introspect_schema(
 
     pk_order, pk_names, nn_by_col, cons_by_rel, con_idx_oids = _index_constraints(con_rows)
     idxs_by_rel: dict[int, list[ResultRow]] = defaultdict(list)
-    for row in h_idxs.all():
-        if as_int(row[1]) not in con_idx_oids:
-            idxs_by_rel[as_int(row[0])].append(row)
+    for idx_row in h_idxs.all():
+        if as_int(idx_row[1]) not in con_idx_oids:
+            idxs_by_rel[as_int(idx_row[0])].append(idx_row)
     part_by_rel = {relid: (strat, list(attrs)) for relid, strat, attrs in h_parts.all()}
     live_seeds = _extract_live_seeds(seed_handles)
     tables: dict[str, TableSnapshot] = {}

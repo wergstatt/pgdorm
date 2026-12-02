@@ -87,7 +87,7 @@ pub enum QueryAst {
     With(Box<WithStmt>),
 }
 
-fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
+pub(crate) fn write_query_ast(w: &mut SqlWriter, ast: &QueryAst) {
     match ast {
         QueryAst::Select(stmt) => write_select(w, stmt),
         QueryAst::SetOp(stmt) => write_set_op(w, stmt),

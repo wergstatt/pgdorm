@@ -1,10 +1,17 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, assert_never, overload, runtime_checkable
+from typing import Literal, Protocol, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
 from pgdorm.model import ColBase, QueryBuildError, Table
+from pgdorm.query._compile_compose import (
+    compile_insert_source,
+    compile_lateral_jsonb,
+    compile_set_op,
+    compile_with_query,
+)
 from pgdorm.query._compile_dml import (
+    _compile_on_conflict,
     compile_delete,
     compile_insert,
     compile_insert_many,
@@ -13,9 +20,7 @@ from pgdorm.query._compile_dml import (
 )
 from pgdorm.query._compile_select import (
     PoolMode,
-    and_filter,
     compile_select,
-    relation_filter,
     resolve_schema,
 )
 from pgdorm.query._compose import LateralJsonb, SetOp, SetOpBase, WithQuery
@@ -23,11 +28,13 @@ from pgdorm.query._cti import compile_insert_subtype
 from pgdorm.query._dml import (
     Delete,
     Insert,
+    InsertFromSelect,
     InsertMany,
     InsertSubtype,
     Update,
     _build_insert_many,
 )
+from pgdorm.query._insert_select import compile_insert_from_select
 from pgdorm.query._joins import TableSource
 from pgdorm.query._merge import Merge
 from pgdorm.query._select import (
@@ -40,16 +47,6 @@ from pgdorm.query._select import (
 )
 
 type HydrationTarget = type[object] | None
-type _CteWireSpec = tuple[
-    str,
-    list[str],
-    bool,
-    bool | None,
-    RustCompiledQuery,
-    tuple[bool, RustCompiledQuery] | None,
-    tuple[str, list[str], str] | None,
-    tuple[list[str], str, str] | None,
-]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -161,84 +158,6 @@ def compile_stage_batch[T: Table](
     return batch
 
 
-def _compile_set_op(stmt: SetOpBase, *, search_path: str | None) -> RustCompiledQuery:
-    left_q = _compile_subquery(stmt._left, search_path=search_path)
-    right_q = _compile_subquery(stmt._right, search_path=search_path)
-    return RustCompiledQuery.compile_set_op(
-        stmt._op,
-        left_q,
-        right_q,
-        order_by=stmt._order_by or None,
-        limit=stmt._limit,
-        tag=stmt._tag,
-    )
-
-
-def _compile_subquery(
-    q: Select[object] | SetOpBase, *, search_path: str | None
-) -> RustCompiledQuery:
-    match q:
-        case Select():
-            return compile_select(q, search_path=search_path)
-        case SetOpBase():
-            return _compile_set_op(q, search_path=search_path)
-        case _:
-            assert_never(q)
-
-
-def _compile_with_query[RetT](
-    stmt: WithQuery[RetT], *, search_path: str | None
-) -> RustCompiledQuery:
-    cte_specs: list[_CteWireSpec] = [
-        (
-            c.name,
-            list(c.columns),
-            c.recursive,
-            c.materialized,
-            _compile_subquery(c.base, search_path=search_path),
-            (c.recursive_step[0], _compile_subquery(c.recursive_step[1], search_path=search_path))
-            if c.recursive_step is not None
-            else None,
-            (c.search[0], list(c.search[1]), c.search[2]) if c.search is not None else None,
-            (list(c.cycle[0]), c.cycle[1], c.cycle[2]) if c.cycle is not None else None,
-        )
-        for c in stmt._ctes
-    ]
-    return RustCompiledQuery.compile_with_ctes(
-        cte_specs, _compile_subquery(stmt._main, search_path=search_path), tag=stmt._tag
-    )
-
-
-def _compile_lateral_jsonb(stmt: LateralJsonb, *, search_path: str | None) -> RustCompiledQuery:
-    use_user_filters = stmt._unfiltered_reason is None
-    eff_parent_filter = and_filter(
-        relation_filter(stmt._parent, include_user_filters=use_user_filters),
-        stmt._filter,
-    )
-    eff_child_filter = relation_filter(
-        stmt._child, qualifier="_c", include_user_filters=use_user_filters
-    )
-    return RustCompiledQuery.compile_lateral_jsonb(
-        {
-            "parent_schema": resolve_schema(stmt._parent, search_path),
-            "parent_table": stmt._parent.__pg_table__,
-            "parent_cols": [c.name for c in stmt._parent_cols],
-            "parent_key": stmt._parent_key.name,
-            "child_schema": resolve_schema(stmt._child, search_path),
-            "child_table": stmt._child.__pg_table__,
-            "child_fk": stmt._child_fk.name,
-            "json_fields": list(stmt._json_fields),
-            "alias": stmt._alias,
-            "child_order_by": stmt._child_order_by or None,
-            "parent_filter": eff_parent_filter._rust if eff_parent_filter is not None else None,
-            "child_filter": eff_child_filter._rust if eff_child_filter is not None else None,
-            "order_by": stmt._order_by or None,
-            "limit": stmt._limit,
-            "tag": stmt._tag,
-        }
-    )
-
-
 def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
     """Pure function returning the hydration target class or `None`."""
     if isinstance(stmt, _BoundQueryProto):
@@ -265,7 +184,15 @@ def hydration_target(stmt: Executable[object] | SetOpBase) -> HydrationTarget:
             return hydration_target(target._main)
         case Select() | LateralJsonb():
             return None
-        case Insert() | InsertMany() | InsertSubtype() | Update() | Delete() | Merge():
+        case (
+            Insert()
+            | InsertFromSelect()
+            | InsertMany()
+            | InsertSubtype()
+            | Update()
+            | Delete()
+            | Merge()
+        ):
             return target._table if target._hydrate_table else None
         case _:
             raise TypeError(f"Unsupported statement type: {type(target).__name__}")
@@ -289,7 +216,7 @@ def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[
                 else tbl.__pg_columns__.get(cname)
                 for t, cname in sel_cols
             ]
-        case Insert() | InsertMany() | InsertSubtype() | Update() | Delete():
+        case Insert() | InsertFromSelect() | InsertMany() | InsertSubtype() | Update() | Delete():
             if stmt._hydrate_table:
                 cols = [stmt._table.__pg_columns__[n] for n in stmt._table.__pg_column_order__]
                 if stmt._table.__pg_optimistic_lock__:
@@ -298,9 +225,18 @@ def _result_formats_for_stmt(stmt: Executable[object] | _TaggableMixin) -> list[
                 cols = [stmt._table.__pg_columns__.get(r.column) for r in stmt._returning]
         case _:
             return None
-    if cols is not None and any(c is not None and c.pg_type.startswith("custom:") for c in cols):
-        return [0 if c is not None and c.pg_type.startswith("custom:") else 1 for c in cols]
+    if cols is not None and any(c is not None and _is_text_result_pg_type(c.pg_type) for c in cols):
+        return [0 if c is not None and _is_text_result_pg_type(c.pg_type) else 1 for c in cols]
     return None
+
+
+def _is_text_result_pg_type(pg_type: str) -> bool:
+    return pg_type.startswith("custom:") or pg_type in {
+        "tsvector",
+        "tsquery",
+        "jsonpath",
+        "regconfig",
+    }
 
 
 def _attach_custom_result_formats(
@@ -318,13 +254,20 @@ def _compile_inner(inner: Executable[object] | _TaggableMixin, sp: str | None) -
         case Select():
             return compile_select(inner, search_path=sp)
         case SetOp():
-            return _compile_set_op(inner, search_path=sp)
+            return compile_set_op(inner, search_path=sp)
         case WithQuery():
-            return _compile_with_query(inner, search_path=sp)
+            return compile_with_query(inner, search_path=sp)
         case LateralJsonb():
-            return _compile_lateral_jsonb(inner, search_path=sp)
+            return compile_lateral_jsonb(inner, search_path=sp)
         case Insert():
             return compile_insert(inner, search_path=sp)
+        case InsertFromSelect():
+            return compile_insert_from_select(
+                inner,
+                schema=resolve_schema(inner._table, sp),
+                compile_source=lambda q: compile_insert_source(q, search_path=sp),
+                compile_on_conflict=_compile_on_conflict,
+            )
         case InsertSubtype():
             return compile_insert_subtype(inner, search_path=sp)
         case InsertMany():

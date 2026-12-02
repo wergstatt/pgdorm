@@ -53,10 +53,15 @@ impl ExecTarget {
         py: Python<'py>,
         query: PyCompiledQuery,
         single_object: bool,
+        server_mode: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         pyo3_async_runtimes::tokio::future_into_py(py, async move {
             let res = self.run_compiled(&query.inner).await?;
-            encode_json_bytes(res, single_object)
+            if server_mode {
+                extract_server_json_bytes(res, single_object)
+            } else {
+                encode_json_bytes(res, single_object)
+            }
         })
     }
 
@@ -234,6 +239,28 @@ pub(super) fn encode_json_bytes(res: QueryResult, single_object: bool) -> PyResu
     Python::attach(|py| Ok(PyBytes::new(py, &bytes).into_any().unbind()))
 }
 
+pub(super) fn extract_server_json_bytes(
+    res: QueryResult,
+    single_object: bool,
+) -> PyResult<Py<PyAny>> {
+    if res.rows.len() != 1 {
+        if single_object {
+            return Err(PyLookupError::new_err(format!(
+                "Expected exactly 1 row, got {}",
+                res.rows.len()
+            )));
+        }
+        return Python::attach(|py| Ok(PyBytes::new(py, b"[]").into_any().unbind()));
+    }
+    let raw = res.rows[0].raw_col_with_format(0).map_err(wire_err_to_py)?;
+    let slice = match raw {
+        Some(col) => col.bytes,
+        None if single_object => b"null",
+        None => b"[]",
+    };
+    Python::attach(|py| Ok(PyBytes::new(py, slice).into_any().unbind()))
+}
+
 #[derive(FromPyObject)]
 pub(super) enum PySearchPath {
     Single(String),
@@ -245,5 +272,18 @@ pub(super) fn split_search_path(sp: Option<PySearchPath>) -> (Option<String>, Ve
         Some(PySearchPath::Single(s)) => (Some(s), Vec::new()),
         Some(PySearchPath::Multi(v)) => (None, v),
         None => (None, Vec::new()),
+    }
+}
+
+pub(super) fn parse_opt_duration(
+    name: &str,
+    secs: Option<f64>,
+) -> PyResult<Option<std::time::Duration>> {
+    match secs {
+        None => Ok(None),
+        Some(s) if s.is_finite() && s > 0.0 => Ok(Some(std::time::Duration::from_secs_f64(s))),
+        Some(bad) => Err(PyValueError::new_err(format!(
+            "{name} must be a positive finite number or None, got {bad}"
+        ))),
     }
 }

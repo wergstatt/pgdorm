@@ -132,7 +132,7 @@ impl PgConn {
         let param_formats = query
             .param_types
             .iter()
-            .map(|ty| i16::from(!matches!(ty, pgdorm_ir::PgType::Custom(_))));
+            .map(|ty| i16::from(!ty.uses_text_param_format()));
         let result_formats: Vec<i16> = if !query.result_formats.is_empty() {
             query.result_formats.clone()
         } else if let Some(cols) = cached_columns.as_deref().filter(|c| !c.is_empty()) {

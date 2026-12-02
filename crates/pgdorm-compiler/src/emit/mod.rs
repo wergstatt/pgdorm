@@ -175,7 +175,7 @@ pub(crate) fn write_insert_value(w: &mut SqlWriter, item: &InsertValue) {
     }
 }
 
-fn write_on_conflict(w: &mut SqlWriter, oc: &crate::ast::OnConflict) {
+pub(crate) fn write_on_conflict(w: &mut SqlWriter, oc: &crate::ast::OnConflict) {
     w.push_str("\nON CONFLICT");
     if !oc.target_columns.is_empty() {
         w.push_str(" (");
@@ -336,30 +336,11 @@ pub fn compile_insert_many(stmt: &InsertManyStmt) -> CompiledQuery {
 }
 
 mod dml;
-pub use dml::{compile_delete, compile_merge, compile_update};
-
-pub fn compile_explain(query: &CompiledQuery, analyze: bool, buffers: bool) -> CompiledQuery {
-    let mut opts = vec!["FORMAT JSON"];
-    if analyze {
-        opts.push("ANALYZE");
-    }
-    if buffers {
-        opts.push("BUFFERS");
-    }
-    CompiledQuery {
-        sql: format!("EXPLAIN ({})\n{}", opts.join(", "), query.sql),
-        shape_hash: 0,
-        param_types: query.param_types.clone(),
-        params: query.params.clone(),
-        param_slots: Vec::new(),
-        is_safe_to_cache_prepared: false,
-        requires_pg19: query.requires_pg19,
-        temp_init_key: None,
-        op_tag: query.op_tag.clone(),
-        result_formats: Vec::new(),
-        statement_timeout_ms: query.statement_timeout_ms,
-    }
-}
+mod insert_select;
+mod json_server;
+pub use dml::{compile_delete, compile_explain, compile_merge, compile_update};
+pub use insert_select::compile_insert_from_select;
+pub use json_server::wrap_server_json;
 
 /// Compile an idempotent `TypeTable` seed upsert (`INSERT ... VALUES ... ON CONFLICT DO UPDATE`).
 pub fn compile_type_table_seed(

@@ -36,19 +36,6 @@ fn pg_type_to_arrow(ty: &PgType, numeric_scale: u8) -> DataType {
         PgType::Int4 => DataType::Int32,
         PgType::Int8 => DataType::Int64,
         PgType::Float4 | PgType::Float8 => DataType::Float64,
-        PgType::Text
-        | PgType::Varchar(_)
-        | PgType::Json
-        | PgType::Jsonb
-        | PgType::Uuid
-        | PgType::Date
-        | PgType::Time
-        | PgType::Timestamp
-        | PgType::Interval
-        | PgType::Inet
-        | PgType::Record
-        | PgType::Range(_)
-        | PgType::Custom(_) => DataType::Utf8View,
         PgType::Xid => DataType::Int64,
         PgType::Bytea => DataType::BinaryView,
         PgType::Timestamptz => DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
@@ -63,6 +50,7 @@ fn pg_type_to_arrow(ty: &PgType, numeric_scale: u8) -> DataType {
             pg_type_to_arrow(inner, 0),
             true,
         ))),
+        _ => DataType::Utf8View,
     }
 }
 
@@ -222,18 +210,6 @@ fn build_column_array(
             Value::Float4(v) => f64::from(*v),
             Value::Float8(v) => *v
         ),
-        PgType::Text
-        | PgType::Varchar(_)
-        | PgType::Json
-        | PgType::Jsonb
-        | PgType::Uuid
-        | PgType::Date
-        | PgType::Time
-        | PgType::Timestamp
-        | PgType::Interval
-        | PgType::Inet
-        | PgType::Range(_)
-        | PgType::Custom(_) => Ok(build_text_col(rows, col_idx)),
         PgType::Bytea => build_scalar_col!(
             rows,
             col_idx,
@@ -264,6 +240,7 @@ fn build_column_array(
             Value::Record(fields) => format!("{fields:?}")
         ),
         PgType::Array(inner) => build_list_array(inner, rows, col_idx),
+        _ => Ok(build_text_col(rows, col_idx)),
     }
 }
 

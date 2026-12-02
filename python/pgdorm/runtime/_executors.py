@@ -3,7 +3,6 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from types import TracebackType
 from typing import Literal, Protocol, Self, cast, overload
-from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import (
     ArrowStream,
@@ -20,12 +19,11 @@ from pgdorm.model import (
     ColBase,
     Create,
     Expr,
+    JsonMode,
     MultipleResultsError,
-    NoResultError,
     OptimisticLockError,
     Patch,
     PgValue,
-    QueryBuildError,
     SchemaLintError,
     Table,
     xmin,
@@ -51,7 +49,12 @@ from pgdorm.query import (
 from pgdorm.query import compile as compile_query
 from pgdorm.query import insert as build_insert
 from pgdorm.query import insert_many as build_insert_many
-from pgdorm.query import select as build_select
+from pgdorm.runtime._exec_helpers import (
+    get_pk_template,
+    pick_one,
+    prepare_json_query,
+    translate_json_lookup_error,
+)
 from pgdorm.runtime._pipeline import Pipeline
 
 
@@ -61,35 +64,6 @@ class ArrowStreamExportable(Protocol):
 
 
 type IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
-
-
-_GET_TEMPLATE_CACHE: WeakKeyDictionary[
-    type[Table], tuple[ColBase, dict[str | None, RustCompiledQuery]]
-] = WeakKeyDictionary()
-
-
-def _get_template_for[T: Table](
-    table: type[T], search_path: str | None
-) -> tuple[ColBase, RustCompiledQuery]:
-    entry = _GET_TEMPLATE_CACHE.get(table)
-    if entry is None:
-        pk_cols = [c for c in table.__pg_columns__.values() if c.primary_key]
-        if len(pk_cols) != 1:
-            raise QueryBuildError(
-                f"{table.__name__} has {len(pk_cols)} primary key columns; "
-                "get() requires a single-column primary key"
-            )
-        entry = (pk_cols[0], {})
-        _GET_TEMPLATE_CACHE[table] = entry
-    pk_col, by_schema = entry
-    tmpl = by_schema.get(search_path)
-    if tmpl is None:
-        pred: Expr[bool] = Expr(
-            RustExpr.binary(pk_col._rust_col(), "=", RustExpr.param_slot("pk", pk_col.rust_pg_type))
-        )
-        tmpl = compile_statement(build_select(table).where(pred), search_path=search_path)
-        by_schema[search_path] = tmpl
-    return pk_col, tmpl
 
 
 class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
@@ -115,14 +89,6 @@ class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
             await self._pipe._finish()
             if self._commit and self._owner_tx is not None:
                 self._owner_tx._committed = True
-
-
-def _pick_one[R](rows: Sequence[R]) -> R:
-    if not rows:
-        raise NoResultError("Expected exactly 1 row, got 0")
-    if len(rows) > 1:
-        raise MultipleResultsError(f"Expected exactly 1 row, got {len(rows)}")
-    return rows[0]
 
 
 class RowStream[RetT](AsyncIterator[list[RetT]]):
@@ -181,8 +147,12 @@ class _ReadExecutor:
         rows, _ = await self._rust.execute_compiled(compiled, hydrate_cls=hydrate_cls)
         return rows
 
-    async def _run_read_json(self, compiled: RustCompiledQuery, *, single_object: bool) -> bytes:
-        return await self._rust.execute_json(compiled, single_object=single_object)
+    async def _run_read_json(
+        self, compiled: RustCompiledQuery, *, single_object: bool, server_mode: bool = False
+    ) -> bytes:
+        return await self._rust.execute_json(
+            compiled, single_object=single_object, server_mode=server_mode
+        )
 
     async def _run_read_arrow(self, compiled: RustCompiledQuery) -> ArrowStream:
         return await self._rust.execute_arrow(compiled)
@@ -209,8 +179,18 @@ class _ReadExecutor:
             raise MultipleResultsError(f"Expected at most 1 row, got {len(rows)}")
         return rows[0] if rows else None
 
-    async def _exec_json(self, stmt: Executable[object], *, single_object: bool) -> bytes:
-        return await self._run_read_json(self._compile(stmt), single_object=single_object)
+    async def _exec_json(
+        self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = "client"
+    ) -> bytes:
+        compiled, server_mode = prepare_json_query(
+            self._compile(stmt), single_object=single_object, mode=mode
+        )
+        try:
+            return await self._run_read_json(
+                compiled, single_object=single_object, server_mode=server_mode
+            )
+        except LookupError as exc:
+            raise translate_json_lookup_error(exc) from exc
 
     async def _exec_arrow(self, stmt: Executable[object]) -> ArrowStream:
         return await self._run_read_arrow(self._compile(stmt))
@@ -219,14 +199,14 @@ class _ReadExecutor:
         return await self._exec_all(stmt)
 
     async def one[RetT](self, stmt: ReadQuery[RetT]) -> RetT:
-        return _pick_one(await self._exec_all(stmt))
+        return pick_one(await self._exec_all(stmt))
 
     async def one_or_none[RetT](self, stmt: ReadQuery[RetT]) -> RetT | None:
         return await self._exec_one_or_none(stmt)
 
     async def get[T: Table](self, table: type[T], pk_value: PgValue) -> T | None:
         """Fetch a single row by its single-column primary key in 1 RTT (ER3)."""
-        pk_col, tmpl = _get_template_for(table, self._search_path)
+        pk_col, tmpl = get_pk_template(table, self._search_path)
         compiled = tmpl.bind_slots({"pk": pk_col._bind_value(pk_value)})
         rows: list[T] = await self._fetch_compiled(compiled, hydrate_cls=table)
         return rows[0] if rows else None
@@ -249,13 +229,13 @@ class _ReadExecutor:
             compiled, batch_size=batch_size, hydrate_cls=hydration_target(stmt)
         )
 
-    async def json(self, stmt: ReadQuery[object]) -> bytes:
-        """Encode query results directly from PG binary wire to UTF-8 JSON bytes in Rust."""
-        return await self._exec_json(stmt, single_object=False)
+    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = "client") -> bytes:
+        """Encode query results to UTF-8 JSON bytes (Rust wire encoder or server-side PG JSON)."""
+        return await self._exec_json(stmt, single_object=False, mode=mode)
 
-    async def json_one(self, stmt: ReadQuery[object]) -> bytes:
-        """Encode a single-row query result directly from PG binary wire to UTF-8 JSON bytes."""
-        return await self._exec_json(stmt, single_object=True)
+    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = "client") -> bytes:
+        """Encode a single-row query result to UTF-8 JSON bytes."""
+        return await self._exec_json(stmt, single_object=True, mode=mode)
 
     async def arrow(self, stmt: ReadQuery[object]) -> ArrowStream:
         return await self._exec_arrow(stmt)
@@ -279,16 +259,16 @@ class _WriteExecutor(_ReadExecutor):
         return await self._exec_all(stmt)
 
     async def one[RetT](self, stmt: Executable[RetT]) -> RetT:
-        return _pick_one(await self._exec_all(stmt))
+        return pick_one(await self._exec_all(stmt))
 
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
         return await self._exec_one_or_none(stmt)
 
-    async def json(self, stmt: Executable[object]) -> bytes:
-        return await self._exec_json(stmt, single_object=False)
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = "client") -> bytes:
+        return await self._exec_json(stmt, single_object=False, mode=mode)
 
-    async def json_one(self, stmt: Executable[object]) -> bytes:
-        return await self._exec_json(stmt, single_object=True)
+    async def json_one(self, stmt: Executable[object], *, mode: JsonMode = "client") -> bytes:
+        return await self._exec_json(stmt, single_object=True, mode=mode)
 
     async def arrow(self, stmt: Executable[object]) -> ArrowStream:
         return await self._exec_arrow(stmt)

@@ -66,6 +66,11 @@ impl PyExpr {
     }
 
     #[staticmethod]
+    fn table_row(qualifier: String) -> Self {
+        Self::wrap(Expr::TableRow(qualifier))
+    }
+
+    #[staticmethod]
     fn param(value: &Bound<'_, PyAny>, pg_type: &Bound<'_, PyAny>) -> PyResult<Self> {
         let ty = extract_pg_type(pg_type)?;
         let val = py_to_value(value, &ty)?;
@@ -116,6 +121,7 @@ impl PyExpr {
             "#>" => BinOp::JsonPath,
             "?" => BinOp::JsonHasKey,
             "@?" => BinOp::JsonPathExists,
+            "@@" => BinOp::TsMatch,
             "+" => BinOp::Add,
             "-" => BinOp::Sub,
             "*" => BinOp::Mul,

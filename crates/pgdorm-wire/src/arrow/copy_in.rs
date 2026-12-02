@@ -53,9 +53,6 @@ pub fn arrow_cell_to_value(
         PgType::Int8 => Ok(Value::Int8(extract_i64(array, row_idx)?)),
         PgType::Float4 => extract_f32_value(array, row_idx),
         PgType::Float8 => extract_f64_value(array, row_idx),
-        PgType::Text | PgType::Varchar(_) | PgType::Custom(_) => {
-            Ok(Value::Text(extract_str(array, row_idx)?))
-        }
         PgType::Json => Ok(Value::Json(extract_str(array, row_idx)?)),
         PgType::Jsonb => Ok(Value::Jsonb(extract_str(array, row_idx)?)),
         PgType::Bytea => Ok(Value::Bytea(extract_bytes(array, row_idx)?)),
@@ -76,6 +73,7 @@ pub fn arrow_cell_to_value(
                 "{pg_type:?} columns are not supported in COPY BINARY from Arrow"
             )))
         }
+        _ => Ok(Value::Text(extract_str(array, row_idx)?)),
     }
 }
 

@@ -63,6 +63,7 @@ from pgdorm.query._compose import (
 from pgdorm.query._dml import (
     Delete,
     Insert,
+    InsertFromSelect,
     InsertMany,
     InsertSubtype,
     Update,
@@ -102,7 +103,13 @@ from pgdorm.query._select import (
 )
 
 type DmlStatement[T: Table = Table, S: Table = Table] = (
-    Insert[T] | InsertMany[T] | InsertSubtype[T] | Update[T] | Delete[T] | Merge[T, S]
+    Insert[T]
+    | InsertFromSelect[T]
+    | InsertMany[T]
+    | InsertSubtype[T]
+    | Update[T]
+    | Delete[T]
+    | Merge[T, S]
 )
 type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | DmlStatement[T, S]
 
@@ -120,6 +127,7 @@ __all__ = [
     "GroupBySpec",
     "HydrationTarget",
     "Insert",
+    "InsertFromSelect",
     "InsertMany",
     "InsertSubtype",
     "JoinKind",

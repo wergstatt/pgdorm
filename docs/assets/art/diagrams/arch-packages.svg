@@ -1,4 +1,4 @@
-<!-- archmap source sha256=4b71f3ec21018dfc32aadc763ba0e20c0547f4a10ed2f8c42ad5a7d612fc3eed -->
+<!-- archmap source sha256=e4f5d1b09ab978dbca6c4f85f3ada84bdf2e439477ff3f42b761414516974f05 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 307.00 690.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:409px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -66,9 +66,9 @@
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.runtime</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M137.66,-203.04C137.66,-203.04 84.34,-203.04 84.34,-203.04 78.89,-203.04 73.42,-197.58 73.42,-192.12 73.42,-192.12 73.42,-181.2 73.42,-181.2 73.42,-175.74 78.88,-170.28 84.34,-170.28 84.34,-170.28 137.66,-170.28 137.66,-170.28 143.11,-170.28 148.57,-175.74 148.57,-181.2 148.57,-181.2 148.57,-192.12 148.57,-192.12 148.57,-197.58 143.11,-203.04 137.66,-203.04"/>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M141.03,-203.04C141.03,-203.04 80.97,-203.04 80.97,-203.04 75.51,-203.04 70.05,-197.58 70.05,-192.12 70.05,-192.12 70.05,-181.2 70.05,-181.2 70.05,-175.74 75.51,-170.28 80.97,-170.28 80.97,-170.28 141.03,-170.28 141.03,-170.28 146.49,-170.28 151.95,-175.74 151.95,-181.2 151.95,-181.2 151.95,-192.12 151.95,-192.12 151.95,-197.58 146.49,-203.04 141.03,-203.04"/>
 <text xml:space="preserve" text-anchor="middle" x="111" y="-189.71" font-family="Courier,monospace" font-size="11.00">runtime</text>
-<text xml:space="preserve" text-anchor="middle" x="111" y="-176.21" font-family="Courier,monospace" font-size="11.00">9 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="111" y="-176.21" font-family="Courier,monospace" font-size="11.00">10 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm&#45;&gt;pgdorm.runtime</title>
@@ -150,7 +150,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M141.03,-89.52C141.03,-89.52 80.97,-89.52 80.97,-89.52 75.51,-89.52 70.05,-84.06 70.05,-78.6 70.05,-78.6 70.05,-67.68 70.05,-67.68 70.05,-62.22 75.51,-56.76 80.97,-56.76 80.97,-56.76 141.03,-56.76 141.03,-56.76 146.49,-56.76 151.95,-62.22 151.95,-67.68 151.95,-67.68 151.95,-78.6 151.95,-78.6 151.95,-84.06 146.49,-89.52 141.03,-89.52"/>
 <text xml:space="preserve" text-anchor="middle" x="111" y="-76.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="111" y="-62.69" font-family="Courier,monospace" font-size="11.00">17 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="111" y="-62.69" font-family="Courier,monospace" font-size="11.00">19 modules</text>
 </g>
 <g class="node k&#45;rust">
 <title>pgdorm._pgdorm</title>
@@ -167,7 +167,7 @@
 <title>pgdorm.query</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M141.03,-146.28C141.03,-146.28 80.97,-146.28 80.97,-146.28 75.51,-146.28 70.05,-140.82 70.05,-135.36 70.05,-135.36 70.05,-124.44 70.05,-124.44 70.05,-118.98 75.51,-113.52 80.97,-113.52 80.97,-113.52 141.03,-113.52 141.03,-113.52 146.49,-113.52 151.95,-118.98 151.95,-124.44 151.95,-124.44 151.95,-135.36 151.95,-135.36 151.95,-140.82 146.49,-146.28 141.03,-146.28"/>
 <text xml:space="preserve" text-anchor="middle" x="111" y="-132.95" font-family="Courier,monospace" font-size="11.00">query</text>
-<text xml:space="preserve" text-anchor="middle" x="111" y="-119.45" font-family="Courier,monospace" font-size="11.00">15 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="111" y="-119.45" font-family="Courier,monospace" font-size="11.00">18 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.query&#45;&gt;pgdorm.model</title>

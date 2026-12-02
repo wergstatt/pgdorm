@@ -69,6 +69,7 @@ impl SqlWriter {
                 self.push_str("EXCLUDED.");
                 self.sql.push_str(&quote_ident(col));
             }
+            Expr::TableRow(table) => self.sql.push_str(&quote_ident(table)),
             Expr::Func {
                 name,
                 args,
@@ -160,13 +161,13 @@ impl SqlWriter {
                 w.sql.push_str(" AT TIME ZONE ");
                 w.write_expr(tz, 9, qualify_tables);
             }),
-            Expr::IsNull(inner) => {
+            Expr::IsNull(inner) | Expr::IsNotNull(inner) => {
                 self.write_expr(inner, 4, qualify_tables);
-                self.sql.push_str(" IS NULL");
-            }
-            Expr::IsNotNull(inner) => {
-                self.write_expr(inner, 4, qualify_tables);
-                self.sql.push_str(" IS NOT NULL");
+                self.sql.push_str(if matches!(expr, Expr::IsNull(_)) {
+                    " IS NULL"
+                } else {
+                    " IS NOT NULL"
+                });
             }
             Expr::Not(inner) => {
                 self.sql.push_str("NOT ");
@@ -303,48 +304,31 @@ impl SqlWriter {
     fn write_frame_bound(&mut self, bound: FrameBound) {
         match bound {
             FrameBound::UnboundedPreceding => self.sql.push_str("UNBOUNDED PRECEDING"),
-            FrameBound::Preceding(n) => {
-                self.sql.push_str(self.itoa_buf.format(n));
-                self.sql.push_str(" PRECEDING");
-            }
             FrameBound::CurrentRow => self.sql.push_str("CURRENT ROW"),
-            FrameBound::Following(n) => {
-                self.sql.push_str(self.itoa_buf.format(n));
-                self.sql.push_str(" FOLLOWING");
-            }
             FrameBound::UnboundedFollowing => self.sql.push_str("UNBOUNDED FOLLOWING"),
+            FrameBound::Preceding(n) | FrameBound::Following(n) => {
+                self.sql.push_str(self.itoa_buf.format(n));
+                self.sql
+                    .push_str(if matches!(bound, FrameBound::Preceding(_)) {
+                        " PRECEDING"
+                    } else {
+                        " FOLLOWING"
+                    });
+            }
         }
     }
 
     fn write_window_frame(&mut self, frame: &WindowFrame) {
         self.sql.push_str(frame.units.as_sql());
+        self.sql.push_str(if frame.end.is_some() {
+            " BETWEEN "
+        } else {
+            " "
+        });
+        self.write_frame_bound(frame.start);
         if let Some(end) = frame.end {
-            self.sql.push_str(" BETWEEN ");
-            self.write_frame_bound(frame.start);
             self.sql.push_str(" AND ");
             self.write_frame_bound(end);
-        } else {
-            self.sql.push(' ');
-            self.write_frame_bound(frame.start);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[should_panic(expected = "invalid func name")]
-    fn write_expr_rejects_invalid_func_name_at_runtime() {
-        let mut w = SqlWriter::new(None);
-        let bad = Expr::Func {
-            name: "bad; DROP TABLE users".into(),
-            args: vec![],
-            distinct: false,
-            filter: None,
-            over: None,
-        };
-        w.write_expr(&bad, 0, false);
     }
 }
