@@ -55,19 +55,22 @@ pgdorm = "pgdorm.migrate:cli_main"
 
 [dependency-groups]
 dev = [
+    "apscheduler==4.0.0a6",
     "complexipy>=9.0",
     "duckdb>=1.2",
+    "eventsourcing==9.5.8",
     "fastapi>=0.115",
+    "fastapi-users==15.0.5",
     "filelock>=3.16",
     "griffe>=2.0",
     "httpx>=0.28",
     "hypothesis>=6.120",
-    "fastapi-users==15.0.5",
     "import-linter>=2.17",
     "langgraph==1.2.24",
     "maturin>=1.14,<2.0",
     "mypy>=1.15",
     "packaging>=24.0",
+    "pgqueuer==2.2.0",
     "polars>=1.25",
     "pre-commit>=4.0",
     "pyarrow>=18.0",
@@ -90,6 +93,7 @@ bench = [
     "piccolo>=1.24",
     "psycopg[binary,pool]>=3.2",
     "sqlalchemy[asyncio]>=2.0",
+    "sqldataclass>=0.4.3",
     "sqlmodel>=0.0.24",
     "tortoise-orm>=0.25",
 ]
