@@ -1,5 +1,5 @@
 -- pgdorm Assimilation Plan: 0001_assimilate (04_types_defaults_and_constraints)
--- Checksum: 0f204a390dc4e0c50fcc182e713f0291f9e98f9f05e9a197edcf0f0bfcb2129c
+-- Checksum: 3e65aedebf5c2eb89fcf8aaef26be395b69d6396c5db057ba3730b1b5f0f187b
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 0
 
@@ -10,10 +10,10 @@ BEGIN;
 
 -- (Optional PRE-DDL hook: DROP blocking views/matviews here)
 
--- [1] (ACCESS EXCLUSIVE) Rename table tickets -> ticket
-ALTER TABLE "public"."tickets" RENAME TO "ticket";
--- [2] (ACCESS EXCLUSIVE) Rename column ticket.id -> ticket_id
-ALTER TABLE "public"."ticket" RENAME COLUMN "id" TO "ticket_id";
+-- [1] (ACCESS EXCLUSIVE) Rename table orders -> order
+ALTER TABLE "public"."orders" RENAME TO "order";
+-- [2] (ACCESS EXCLUSIVE) Rename column order.id -> order_id
+ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
 
 COMMIT;
 
@@ -21,5 +21,5 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on ticket
-ALTER TABLE "public"."ticket" VALIDATE CONSTRAINT "chk_retries";
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on order
+ALTER TABLE "public"."order" VALIDATE CONSTRAINT "chk_retries";

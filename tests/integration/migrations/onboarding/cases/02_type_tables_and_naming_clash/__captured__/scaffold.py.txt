@@ -14,24 +14,31 @@ class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
     order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
 
 
-class ContentKind(pg.Table):
-    content_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Account(pg.Table):
+    account_id: pg.Col[int] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(unique=True)
+
+
+class OrderKind(pg.Table):
+    order_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
     title: pg.Col[str]
 
 
-class Invoice(pg.Table):
-    invoice_id: pg.Col[int] = pg.pk(default=pg.identity())
+class Order(pg.Table):
+    order_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.fk(Account)
     status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
-    content_kind_id: pg.Col[int | None] = pg.fk(ContentKind, default=None)
+    order_kind_id: pg.Col[int | None] = pg.fk(OrderKind, default=None)
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'content_type': pgm.TableMapping(target='content_kind', columns={'id': 'content_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'invoices': pgm.TableMapping(target='invoice', columns={'content_type_id': 'content_kind_id', 'id': 'invoice_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
         'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'order_type': pgm.TableMapping(target='order_kind', columns={'id': 'order_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id', 'order_type_id': 'order_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
 
-APP = pgm.MigrationApp(tables=(OrderStatusType, ContentKind, Invoice))
+APP = pgm.MigrationApp(tables=(OrderStatusType, Account, OrderKind, Order))

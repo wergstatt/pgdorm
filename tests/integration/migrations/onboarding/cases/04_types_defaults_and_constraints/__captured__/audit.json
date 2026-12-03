@@ -11,60 +11,60 @@
       "category": "constraints",
       "code": "UNVALIDATED_CONSTRAINT",
       "doc_anchor": "constraints-and-indexes",
-      "message": "CHECK 'chk_retries' on 'tickets' is NOT VALID.",
+      "message": "CHECK 'chk_retries' on 'orders' is NOT VALID.",
       "object_kind": "constraint",
       "object_name": "chk_retries",
       "severity": "migration_required",
       "suggestion": "Assimilation schedules online `VALIDATE CONSTRAINT` under SHARE UPDATE EXCLUSIVE.",
-      "table": "tickets"
+      "table": "orders"
     },
     {
       "auto_fixable": true,
       "category": "naming",
       "code": "TABLE_NAME_PLURAL",
       "doc_anchor": "table-naming",
-      "message": "Table 'tickets' appears plural; assimilate to singular snake_case.",
+      "message": "Table 'orders' appears plural; assimilate to singular snake_case.",
       "object_kind": "table",
-      "object_name": "tickets",
+      "object_name": "orders",
       "severity": "migration_required",
       "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "tickets"
+      "table": "orders"
     },
     {
       "auto_fixable": true,
       "category": "primary_key",
       "code": "PK_NAME_MISMATCH",
       "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'tickets' PK is 'id' instead of 'tickets_id'.",
+      "message": "Table 'orders' PK is 'id' instead of 'orders_id'.",
       "object_kind": "primary_key",
       "object_name": "id",
       "severity": "migration_required",
       "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "tickets"
+      "table": "orders"
     },
     {
       "auto_fixable": false,
       "category": "types",
       "code": "TIMESTAMP_WITHOUT_TZ",
       "doc_anchor": "column-types",
-      "message": "Column tickets.created_at uses TIMESTAMP WITHOUT TIME ZONE.",
+      "message": "Column orders.created_at uses TIMESTAMP WITHOUT TIME ZONE.",
       "object_kind": "column",
       "object_name": "created_at",
       "severity": "info",
       "suggestion": "Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
-      "table": "tickets"
+      "table": "orders"
     },
     {
       "auto_fixable": true,
       "category": "types",
       "code": "PG_NATIVE_ENUM",
       "doc_anchor": "column-types",
-      "message": "Column tickets.priority uses native PG enum 'ticket_priority' (low, high).",
+      "message": "Column orders.priority uses native PG enum 'order_priority' (standard, rush).",
       "object_kind": "column",
       "object_name": "priority",
       "severity": "info",
       "suggestion": "Use `mode='assimilate'` to migrate PG enums into seeded `IntEnum` `pg.TypeTable`s.",
-      "table": "tickets"
+      "table": "orders"
     }
   ],
   "ignored_tables": [],

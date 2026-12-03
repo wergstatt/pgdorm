@@ -28,13 +28,14 @@ class _RoomStatus(IntEnum):
     OCCUPIED = 2
 
 
-class PaymentKind(IntEnum):
+class PaymentMethod(IntEnum):
     CARD = 1
-    CASH = 2
+    TRANSFER = 2
+    VOUCHER = 3
 
 
-class PaymentType(pg.TypeTable, enum=PaymentKind):
-    payment_type_id: pg.Col[PaymentKind] = pg.pk()
+class PaymentMethodType(pg.TypeTable, enum=PaymentMethod):
+    payment_method_type_id: pg.Col[PaymentMethod] = pg.pk()
 
 
 class Guest(pg.Table):
@@ -42,8 +43,8 @@ class Guest(pg.Table):
     email: pg.Col[str] = pg.col()
 
 
-class Message(pg.Table):
-    message_id: pg.Col[int] = pg.pk()
+class GuestMessage(pg.Table):
+    guest_message_id: pg.Col[int] = pg.pk()
     sender_guest_id: pg.Col[int] = pg.fk(Guest.guest_id)
     recipient_guest_id: pg.Col[int] = pg.fk(Guest.guest_id)
 
@@ -63,8 +64,8 @@ class SessionToken(pg.Table):
     expired_at: pg.Col[datetime] = pg.col()
 
 
-class Task(pg.Table):
-    task_id: pg.Col[int] = pg.pk()
+class CleaningJob(pg.Table):
+    cleaning_job_id: pg.Col[int] = pg.pk()
     room_id: pg.Col[int] = pg.col()
     status: pg.Col[int] = pg.col()
 
@@ -138,14 +139,18 @@ def test_house_rules_discriminator() -> None:
         # --- doc:bad_discriminator ---
         class _Payment(pg.Table):
             payment_id: pg.Col[int] = pg.pk()
-            kind: pg.Col[str] = pg.discriminator(PaymentType.payment_type_id)  # SchemaLintError
+            kind: pg.Col[str] = pg.discriminator(
+                PaymentMethodType.payment_method_type_id
+            )  # SchemaLintError
 
         # --- /doc:bad_discriminator ---
 
     # --- doc:good_discriminator ---
     class Payment(pg.Table):
         payment_id: pg.Col[int] = pg.pk()
-        payment_type_id: pg.Col[PaymentKind] = pg.discriminator(PaymentType.payment_type_id)
+        payment_method_id: pg.Col[PaymentMethod] = pg.discriminator(
+            PaymentMethodType.payment_method_type_id
+        )
 
     # --- /doc:good_discriminator ---
     assert Payment.__pg_table__ == "payment"
@@ -154,12 +159,12 @@ def test_house_rules_discriminator() -> None:
 def test_house_rules_ambiguous_join() -> None:
     with pytest.raises(pg.JoinLintError):
         # --- doc:bad_ambiguous_join ---
-        # Message has both sender_guest_id and recipient_guest_id -> Guest
-        pg.select(Message).join(Guest)  # JoinLintError: ambiguous FK path
+        # GuestMessage has both sender_guest_id and recipient_guest_id -> Guest
+        pg.select(GuestMessage).join(Guest)  # JoinLintError: ambiguous FK path
         # --- /doc:bad_ambiguous_join ---
 
     # --- doc:good_ambiguous_join ---
-    q = pg.select(Message).join(Guest, on=Message.sender_guest_id == Guest.guest_id)
+    q = pg.select(GuestMessage).join(Guest, on=GuestMessage.sender_guest_id == Guest.guest_id)
     # --- /doc:good_ambiguous_join ---
     assert "JOIN" in pg.compile(q).sql
 
@@ -196,13 +201,16 @@ def test_house_rules_write_cte() -> None:
     with pytest.raises(pg.QueryBuildError):
         # --- doc:bad_write_cte ---
         # Missing .returning(...) — outer query cannot reference columns from the CTE
-        pg.cte("claimed", pg.update(Task).set(status=2).where(Task.status == 1))
+        pg.cte("claimed", pg.update(CleaningJob).set(status=2).where(CleaningJob.status == 1))
         # --- /doc:bad_write_cte ---
 
     # --- doc:good_write_cte ---
     claimed = pg.cte(
         "claimed",
-        pg.update(Task).set(status=2).where(Task.status == 1).returning(Task.task_id, Task.room_id),
+        pg.update(CleaningJob)
+        .set(status=2)
+        .where(CleaningJob.status == 1)
+        .returning(CleaningJob.cleaning_job_id, CleaningJob.room_id),
     )
     # --- /doc:good_write_cte ---
     q = pg.with_(claimed, query=pg.select(claimed))
@@ -764,17 +772,17 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GuestWithMessages:
     guest: Guest
-    sent: list[Message]
+    sent: list[GuestMessage]
 
 
 async def load_guests_with_messages(pool: pg.Pool) -> list[GuestWithMessages]:
     # Replaces `guest.messages` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
     sent_rel = pg.SplitRelation(
         name="sent",
-        child_table=Message,
-        child_fk=Message.sender_guest_id,
+        child_table=GuestMessage,
+        child_fk=GuestMessage.sender_guest_id,
         parent_key=Guest.guest_id,
-        order_by=(Message.message_id.asc(),),
+        order_by=(GuestMessage.guest_message_id.asc(),),
     )
     bundle = await pool.split_load(
         pg.select(Guest).order_by(Guest.guest_id.asc()),
