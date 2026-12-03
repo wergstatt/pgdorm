@@ -11,13 +11,13 @@
 <pattern id="bench-bulk-insert-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-bulk-insert-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-bulk-insert-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-bulk-insert-clip-0"><rect x="166" y="72" width="79.1" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-1"><rect x="166" y="102" width="189.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-2"><rect x="166" y="132" width="191.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-3"><rect x="166" y="162" width="284.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-4"><rect x="166" y="192" width="332.2" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-5"><rect x="166" y="222" width="387.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-6"><rect x="166" y="252" width="440.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-0"><rect x="166" y="72" width="79.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-1"><rect x="166" y="102" width="188.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-2"><rect x="166" y="132" width="191.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-3"><rect x="166" y="162" width="283.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-4"><rect x="166" y="192" width="334.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-5"><rect x="166" y="222" width="378.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-6"><rect x="166" y="252" width="437.6" height="18" rx="4"/></clipPath>
 <clipPath id="bench-bulk-insert-clip-7"><rect x="166" y="282" width="566.0" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="364" class="b-bg"/>
@@ -31,103 +31,103 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-bulk-insert-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Network</text>
 <g class="b-row">
-<title>pgdorm: 17.9 ms (Client 8.85 ms + Server 8.03 ms + Network 1.00 ms, 1 RTT)</title>
+<title>pgdorm: 18.0 ms (Client 8.80 ms + Server 8.23 ms + Network 1.00 ms, 1 RTT)</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-0)">
-<rect x="166.0" y="72" width="39.2" height="18" class="b-fast"/>
-<line x1="205.2" y1="72" x2="205.2" y2="90" class="b-div"/>
-<rect x="205.2" y="72" width="35.5" height="18" fill="url(#bench-bulk-insert-hatch-fast)"/>
-<line x1="240.7" y1="72" x2="240.7" y2="90" class="b-div"/>
-<rect x="240.7" y="72" width="4.4" height="18" fill="url(#bench-bulk-insert-dots-fast)"/>
+<rect x="166.0" y="72" width="38.9" height="18" class="b-fast"/>
+<line x1="204.9" y1="72" x2="204.9" y2="90" class="b-div"/>
+<rect x="204.9" y="72" width="36.4" height="18" fill="url(#bench-bulk-insert-hatch-fast)"/>
+<line x1="241.3" y1="72" x2="241.3" y2="90" class="b-div"/>
+<rect x="241.3" y="72" width="4.4" height="18" fill="url(#bench-bulk-insert-dots-fast)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLModel: 42.7 ms (Client 28.0 ms + Server 11.7 ms + Network 3.00 ms, 3 RTT)</title>
+<title>SQLModel: 42.6 ms (Client 27.6 ms + Server 12.0 ms + Network 3.00 ms, 3 RTT)</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-1)">
-<rect x="166.0" y="102" width="124.0" height="18" class="b-peer"/>
-<line x1="290.0" y1="102" x2="290.0" y2="120" class="b-div"/>
-<rect x="290.0" y="102" width="51.8" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="341.8" y1="102" x2="341.8" y2="120" class="b-div"/>
-<rect x="341.8" y="102" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
+<rect x="166.0" y="102" width="121.9" height="18" class="b-peer"/>
+<line x1="287.9" y1="102" x2="287.9" y2="120" class="b-div"/>
+<rect x="287.9" y="102" width="52.9" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="340.8" y1="102" x2="340.8" y2="120" class="b-div"/>
+<rect x="340.8" y="102" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 43.3 ms (Client 28.1 ms + Server 12.2 ms + Network 3.00 ms, 3 RTT)</title>
+<title>SQLAlchemy 2: 43.2 ms (Client 27.7 ms + Server 12.5 ms + Network 3.00 ms, 3 RTT)</title>
 <text x="156" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-2)">
-<rect x="166.0" y="132" width="124.3" height="18" class="b-peer"/>
-<line x1="290.3" y1="132" x2="290.3" y2="150" class="b-div"/>
-<rect x="290.3" y="132" width="54.1" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="344.5" y1="132" x2="344.5" y2="150" class="b-div"/>
-<rect x="344.5" y="132" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
+<rect x="166.0" y="132" width="122.6" height="18" class="b-peer"/>
+<line x1="288.6" y1="132" x2="288.6" y2="150" class="b-div"/>
+<rect x="288.6" y="132" width="55.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="343.9" y1="132" x2="343.9" y2="150" class="b-div"/>
+<rect x="343.9" y="132" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Tortoise ORM: 64.3 ms (Client 47.2 ms + Server 13.0 ms + Network 4.00 ms, 4 RTT)</title>
+<title>Tortoise ORM: 64.1 ms (Client 47.5 ms + Server 12.5 ms + Network 4.00 ms, 4 RTT)</title>
 <text x="156" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-3)">
-<rect x="166.0" y="162" width="209.0" height="18" class="b-peer"/>
-<line x1="375.0" y1="162" x2="375.0" y2="180" class="b-div"/>
-<rect x="375.0" y="162" width="57.7" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="432.7" y1="162" x2="432.7" y2="180" class="b-div"/>
-<rect x="432.7" y="162" width="17.7" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
+<rect x="166.0" y="162" width="210.2" height="18" class="b-peer"/>
+<line x1="376.2" y1="162" x2="376.2" y2="180" class="b-div"/>
+<rect x="376.2" y="162" width="55.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="431.5" y1="162" x2="431.5" y2="180" class="b-div"/>
+<rect x="431.5" y="162" width="17.7" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Django ORM: 75.1 ms (Client 63.6 ms + Server 8.43 ms + Network 3.00 ms, 3 RTT)</title>
+<title>Django ORM: 75.7 ms (Client 62.5 ms + Server 10.2 ms + Network 3.00 ms, 3 RTT)</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-4)">
-<rect x="166.0" y="192" width="281.7" height="18" class="b-peer"/>
-<line x1="447.7" y1="192" x2="447.7" y2="210" class="b-div"/>
-<rect x="447.7" y="192" width="37.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="485.0" y1="192" x2="485.0" y2="210" class="b-div"/>
-<rect x="485.0" y="192" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
+<rect x="166.0" y="192" width="276.2" height="18" class="b-peer"/>
+<line x1="442.2" y1="192" x2="442.2" y2="210" class="b-div"/>
+<rect x="442.2" y="192" width="45.0" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="487.2" y1="192" x2="487.2" y2="210" class="b-div"/>
+<rect x="487.2" y="192" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Peewee: 87.4 ms (Client 76.0 ms + Server 8.42 ms + Network 3.00 ms, 3 RTT)</title>
+<title>Peewee: 85.6 ms (Client 73.8 ms + Server 8.82 ms + Network 3.00 ms, 3 RTT)</title>
 <text x="156" y="235.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-5)">
-<rect x="166.0" y="222" width="336.5" height="18" class="b-peer"/>
-<line x1="502.5" y1="222" x2="502.5" y2="240" class="b-div"/>
-<rect x="502.5" y="222" width="37.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="539.7" y1="222" x2="539.7" y2="240" class="b-div"/>
-<rect x="539.7" y="222" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
+<rect x="166.0" y="222" width="326.3" height="18" class="b-peer"/>
+<line x1="492.3" y1="222" x2="492.3" y2="240" class="b-div"/>
+<rect x="492.3" y="222" width="39.0" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="531.4" y1="222" x2="531.4" y2="240" class="b-div"/>
+<rect x="531.4" y="222" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLDataclass: 99.5 ms (Client 70.6 ms + Server 25.9 ms + Network 3.00 ms, 3 RTT)</title>
+<title>SQLDataclass: 99.0 ms (Client 71.8 ms + Server 24.2 ms + Network 3.00 ms, 3 RTT)</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-6)">
-<rect x="166.0" y="252" width="312.5" height="18" class="b-peer"/>
-<line x1="478.5" y1="252" x2="478.5" y2="270" class="b-div"/>
-<rect x="478.5" y="252" width="114.7" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="593.2" y1="252" x2="593.2" y2="270" class="b-div"/>
-<rect x="593.2" y="252" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
+<rect x="166.0" y="252" width="317.4" height="18" class="b-peer"/>
+<line x1="483.4" y1="252" x2="483.4" y2="270" class="b-div"/>
+<rect x="483.4" y="252" width="106.9" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="590.4" y1="252" x2="590.4" y2="270" class="b-div"/>
+<rect x="590.4" y="252" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Piccolo ORM: 128 ms (Client 115 ms + Server 8.68 ms + Network 4.00 ms, 4 RTT)</title>
+<title>Piccolo ORM: 128 ms (Client 115 ms + Server 9.11 ms + Network 4.00 ms, 4 RTT)</title>
 <text x="156" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-7)">
-<rect x="166.0" y="282" width="509.9" height="18" class="b-peer"/>
-<line x1="675.9" y1="282" x2="675.9" y2="300" class="b-div"/>
-<rect x="675.9" y="282" width="38.4" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<rect x="166.0" y="282" width="508.1" height="18" class="b-peer"/>
+<line x1="674.1" y1="282" x2="674.1" y2="300" class="b-div"/>
+<rect x="674.1" y="282" width="40.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
 <line x1="714.3" y1="282" x2="714.3" y2="300" class="b-div"/>
 <rect x="714.3" y="282" width="17.7" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
 </g>
 <text x="166.0" y="322.0" class="b-axis">0</text>
-<text x="449.0" y="322.0" text-anchor="middle" class="b-axis">63.9 ms</text>
+<text x="449.0" y="322.0" text-anchor="middle" class="b-axis">64.0 ms</text>
 <text x="732.0" y="322.0" text-anchor="end" class="b-axis">128 ms</text>
 <text x="20" y="354" class="b-s">Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). Hover bars for numbers.</text>
 </svg>

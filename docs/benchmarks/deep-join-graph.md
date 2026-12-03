@@ -16,14 +16,14 @@ Hydrate **200 active Elephant Dormitory stays** across **7 linked tables** witho
 <!-- dorm:bench deep_join_graph -->
 | ORM | Instr (Client + PG) | Retained/stay | RTTs | SQL shapes | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **pgdorm** | **52.9M** (33.3M + 19.7M) | 2.6 KiB | 2 | 0 | 1.30 ms | 5.76 ms |
-| Django ORM | **146.2M** (120.9M + 25.2M) | 6.8 KiB | 3 | 6 | 1.13 ms | 13.25 ms |
-| SQLAlchemy 2 | **152.2M** (120.0M + 32.2M) | 17.0 KiB | 5 | 0 | 2.11 ms | 17.57 ms |
-| Peewee | **157.1M** (118.6M + 38.5M) | 9.6 KiB | 3 | 6 | 2.56 ms | 15.14 ms |
-| SQLDataclass | **160.0M** (109.8M + 50.2M) | 2.5 KiB | 8 | 8 | 1.78 ms | 18.43 ms |
-| Tortoise ORM | **166.5M** (138.8M + 27.7M) | 5.8 KiB | 6 | 3 | 1.71 ms | 14.36 ms |
-| SQLModel | **172.1M** (139.7M + 32.4M) | 19.4 KiB | 5 | 0 | 2.16 ms | 21.29 ms |
-| Piccolo ORM | **252.4M** (222.4M + 30.0M) | 4.0 KiB | 8 | 0 | 1.89 ms | 21.83 ms |
+| **pgdorm** | **52.6M** (33.3M + 19.3M) | 2.6 KiB | 2 | 0 | 1.30 ms | 5.82 ms |
+| Django ORM | **145.6M** (120.6M + 25.1M) | 6.8 KiB | 3 | 6 | 1.20 ms | 12.51 ms |
+| SQLAlchemy 2 | **156.7M** (124.8M + 31.9M) | 17.1 KiB | 5 | 0 | 1.80 ms | 17.86 ms |
+| Peewee | **157.7M** (119.4M + 38.3M) | 9.6 KiB | 3 | 6 | 2.40 ms | 14.45 ms |
+| SQLDataclass | **160.3M** (110.0M + 50.3M) | 2.5 KiB | 8 | 8 | 1.82 ms | 16.57 ms |
+| Tortoise ORM | **167.5M** (139.4M + 28.1M) | 5.8 KiB | 6 | 0 | 2.01 ms | 13.35 ms |
+| SQLModel | **171.3M** (138.3M + 33.0M) | 19.5 KiB | 5 | 0 | 1.73 ms | 18.29 ms |
+| Piccolo ORM | **252.5M** (223.1M + 29.4M) | 4.0 KiB | 8 | 0 | 1.46 ms | 21.02 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -41,7 +41,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.13.0` (pgdorm-wire (Rust)) · **2 RTTs** · **33.3M** instr · 5.76 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **2 RTTs** · **33.3M** instr · 5.82 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -100,7 +100,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **120.0M** instr · 17.57 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **5 RTTs** · **124.8M** instr · 17.86 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -135,7 +135,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **139.7M** instr · 21.29 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **5 RTTs** · **138.3M** instr · 18.29 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -170,7 +170,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **8 RTTs** · **109.8M** instr · 18.43 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **8 RTTs** · **110.0M** instr · 16.57 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
 
 ```python title="bench/adapters/stay_sqldataclass.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -220,7 +220,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **120.9M** instr · 13.25 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **3 RTTs** · **120.6M** instr · 12.51 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -263,7 +263,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **6 RTTs** · **138.8M** instr · 14.36 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **6 RTTs** · **139.4M** instr · 13.35 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
 
 ```python title="bench/adapters/stay_tortoise.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -286,7 +286,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **8 RTTs** · **222.4M** instr · 21.83 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **8 RTTs** · **223.1M** instr · 21.02 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
 
 ```python title="bench/adapters/stay_piccolo.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:
@@ -331,7 +331,7 @@ async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **3 RTTs** · **118.6M** instr · 15.14 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
+**Peewee** `4.5.3` (psycopg3) · **3 RTTs** · **119.4M** instr · 14.45 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
 
 ```python title="bench/adapters/stay_peewee.py"
 async def load_deep_stay_graph(self, region_codes: tuple[str, ...]) -> Sequence[Any]:

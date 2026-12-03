@@ -176,7 +176,7 @@ async def verify_partition_pruning(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 8 statements in 7 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 26 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
+-- ⚙ schema setup (create_all): 30 statements omitted · full transcript in examples/__wire__/partitioning_door_events.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
@@ -215,7 +215,7 @@ RETURNING "guest_id", "public_id", "email", "first_name", "last_name", "full_nam
 COMMIT;
 
 -- ── round trip 5 ──
-INSERT INTO "door_event" ("scanned_at", "dormitory_id", "room_number", "badge_code", "species_code", "granted", "weight_kg", "tariff_eur", "tags")
+INSERT INTO "door_event" ("scanned_at", "dormitory_id", "room_id", "badge_code", "species", "granted", "weight_kg", "tariff_eur", "tags")
 VALUES
   ($1, $2, $3, $4, $5, $6, $7, $8, $9),
   ($10, $11, $12, $13, $14, $15, $16, $17, $18),
@@ -232,9 +232,9 @@ SELECT
   "door_event_id",
   "scanned_at",
   "dormitory_id",
-  "room_number",
+  "room_id",
   "badge_code",
-  "species_code",
+  "species",
   "granted",
   "weight_kg",
   "tariff_eur",

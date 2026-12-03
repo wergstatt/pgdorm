@@ -173,7 +173,10 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
                 GuestReview.score >= Decimal("90.00"),
             )
         )
-        .returning(GuestReview.guest_id, GuestReview.title, GuestReview.score),
+        .returning(GuestReview.title, GuestReview.score),
+    )
+    first_guest = await pool.one(
+        pg.select(Guest).columns(Guest.guest_id).order_by(Guest.guest_id.asc()).limit(1)
     )
     async with pool.trace() as tr_wcte:
         archived = await pool.all(
@@ -182,7 +185,7 @@ async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
                 query=pg.insert(GuestReviewArchive)
                 .from_select(
                     pg.select(purged).columns(
-                        purged.col("guest_id"), purged.col("title"), purged.col("score")
+                        pg.lit(first_guest[0]), purged.col("title"), purged.col("score")
                     ),
                     columns=(
                         GuestReviewArchive.guest_id,

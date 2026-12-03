@@ -13,15 +13,15 @@ This is the simplest everyday ORM query — and an **honest trade-off** where li
 <!-- dorm:bench point_lookup -->
 | ORM | Instr (Client + PG) | RTTs | Server ms | ms (med) |
 | :--- | ---: | ---: | ---: | ---: |
-| **pgdorm (`pg.prepare()`)** | **982k** (388k + 594k) | 1 | 0.08 ms | 1.04 ms |
-| **pgdorm (ad-hoc)** | **1.5M** (836k + 697k) | 1 | 0.07 ms | 1.32 ms |
-| Peewee | **1.7M** (927k + 816k) | 1 | 0.02 ms | 0.88 ms |
-| Django ORM | **1.8M** (942k + 812k) | 1 | 0.02 ms | 0.97 ms |
-| Tortoise ORM | **2.5M** (1.2M + 1.3M) | 2 | 0.04 ms | 1.21 ms |
-| SQLDataclass | **2.9M** (917k + 2.0M) | 3 | 0.04 ms | 1.66 ms |
-| Piccolo ORM | **3.3M** (1.1M + 2.1M) | 2 | 0.03 ms | 1.39 ms |
-| SQLAlchemy 2 | **3.3M** (1.6M + 1.7M) | 3 | 0.04 ms | 1.90 ms |
-| SQLModel | **3.6M** (1.6M + 2.0M) | 3 | 0.06 ms | 2.57 ms |
+| **pgdorm (`pg.prepare()`)** | **1.2M** (400k + 804k) | 1 | 0.05 ms | 0.92 ms |
+| **pgdorm (ad-hoc)** | **1.5M** (834k + 649k) | 1 | 0.06 ms | 0.92 ms |
+| Peewee | **1.7M** (925k + 750k) | 1 | 0.02 ms | 0.94 ms |
+| Django ORM | **1.7M** (945k + 769k) | 1 | 0.03 ms | 0.88 ms |
+| Piccolo ORM | **2.5M** (1.1M + 1.4M) | 2 | 0.03 ms | 1.26 ms |
+| Tortoise ORM | **2.5M** (1.2M + 1.3M) | 2 | 0.03 ms | 1.29 ms |
+| SQLDataclass | **2.9M** (915k + 2.0M) | 3 | 0.03 ms | 1.64 ms |
+| SQLModel | **3.0M** (1.5M + 1.5M) | 3 | 0.03 ms | 1.50 ms |
+| SQLAlchemy 2 | **3.2M** (1.5M + 1.7M) | 3 | 0.04 ms | 2.13 ms |
 <!-- /dorm:bench -->
 
 > [!TIP]
@@ -38,7 +38,7 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 <details class="contender" data-label="pgdorm" markdown="1">
 <summary>pgdorm</summary>
 
-**pgdorm** `0.13.0` (pgdorm-wire (Rust)) · **1 RTT** · **836k** instr · 1.32 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
+**pgdorm** `0.14.0` (pgdorm-wire (Rust)) · **1 RTT** · **834k** instr · 0.92 ms · [`pgdorm_adapter.py`](../../bench/adapters/stay_pgdorm.py)
 
 ```python title="bench/adapters/stay_pgdorm.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -64,7 +64,7 @@ async def point_lookup_guests_prepared(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLAlchemy 2" markdown="1">
 <summary>SQLAlchemy 2</summary>
 
-**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **1.6M** instr · 1.90 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
+**SQLAlchemy 2** `2.1.9` (asyncpg) · **3 RTTs** · **1.5M** instr · 2.13 ms · [`sqlalchemy_adapter.py`](../../bench/adapters/stay_sa.py)
 
 ```python title="bench/adapters/stay_sa.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -83,7 +83,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLModel" markdown="1">
 <summary>SQLModel</summary>
 
-**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **1.6M** instr · 2.57 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
+**SQLModel** `0.0.50` (asyncpg) · **3 RTTs** · **1.5M** instr · 1.50 ms · [`sqlmodel_adapter.py`](../../bench/adapters/stay_sqlmodel.py)
 
 ```python title="bench/adapters/stay_sqlmodel.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -102,7 +102,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="SQLDataclass" markdown="1">
 <summary>SQLDataclass</summary>
 
-**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **917k** instr · 1.66 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
+**SQLDataclass** `0.4.3` (psycopg3 (sync)) · **3 RTTs** · **915k** instr · 1.64 ms · [`sqldataclass_adapter.py`](../../bench/adapters/stay_sqldataclass.py)
 
 ```python title="bench/adapters/stay_sqldataclass.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -121,7 +121,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Django ORM" markdown="1">
 <summary>Django ORM</summary>
 
-**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **942k** instr · 0.97 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
+**Django ORM** `6.1.3` (psycopg3) · **1 RTT** · **945k** instr · 0.88 ms · [`django_adapter.py`](../../bench/adapters/stay_django.py)
 
 ```python title="bench/adapters/stay_django.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -138,7 +138,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Tortoise ORM" markdown="1">
 <summary>Tortoise ORM</summary>
 
-**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **1.2M** instr · 1.21 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
+**Tortoise ORM** `1.1.9` (asyncpg) · **2 RTTs** · **1.2M** instr · 1.29 ms · [`tortoise_adapter.py`](../../bench/adapters/stay_tortoise.py)
 
 ```python title="bench/adapters/stay_tortoise.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -154,7 +154,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Piccolo ORM" markdown="1">
 <summary>Piccolo ORM</summary>
 
-**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **1.1M** instr · 1.39 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
+**Piccolo ORM** `1.39.0` (asyncpg) · **2 RTTs** · **1.1M** instr · 1.26 ms · [`piccolo_adapter.py`](../../bench/adapters/stay_piccolo.py)
 
 ```python title="bench/adapters/stay_piccolo.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:
@@ -172,7 +172,7 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 <details class="contender" data-label="Peewee" markdown="1">
 <summary>Peewee</summary>
 
-**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **927k** instr · 0.88 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
+**Peewee** `4.5.3` (psycopg3) · **1 RTT** · **925k** instr · 0.94 ms · [`peewee_adapter.py`](../../bench/adapters/stay_peewee.py)
 
 ```python title="bench/adapters/stay_peewee.py"
 async def point_lookup_guests(self, ids: list[int]) -> list[str]:

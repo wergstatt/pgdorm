@@ -46,7 +46,7 @@ async def grow_step_by_step(pool: pg.Pool) -> None:
     # =>   needs extensions: ['btree_gist']
     # => step 6 money: +4 tables {'create_table': 4, 'sync_type_table': 2}
     # =>   needs extensions: ['btree_gist']
-    # => step 7 operations: +7 tables {'create_table': 7, 'sync_type_table': 1}
+    # => step 7 operations: +8 tables {'create_table': 8, 'sync_type_table': 1}
     # =>   needs extensions: ['btree_gist']
 
 

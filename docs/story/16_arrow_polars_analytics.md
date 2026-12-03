@@ -167,9 +167,9 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
     for row in by_species.iter_rows(named=True):
         name = Species(row["species"]).name.lower()
         print(f"  {name}: {row['scans']} scan(s), avg {row['avg_kg']:.1f} kg")
+        # =>   savanna: 1 scan(s), avg 5410.0 kg
         # =>   forest: 1 scan(s), avg 3200.0 kg
         # =>   pygmy: 1 scan(s), avg 1860.5 kg
-        # =>   savanna: 1 scan(s), avg 5410.0 kg
 
     # Bulk export over COPY TO STDOUT (FORMAT binary) in fixed-size RecordBatches.
     export_stream = await pool.copy_to_arrow(
@@ -205,7 +205,7 @@ async def analyze_with_polars(pool: pg.Pool, dormitory_id: int) -> None:
 <summary>🔭 What PostgreSQL received: 6 statements in 5 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 26 statements omitted · full transcript in examples/__wire__/arrow_polars_analytics.sql
+-- ⚙ schema setup (create_all): 30 statements omitted · full transcript in examples/__wire__/arrow_polars_analytics.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
@@ -248,9 +248,9 @@ SELECT
   "door_event_id",
   "scanned_at",
   "dormitory_id",
-  "room_number",
+  "room_id",
   "badge_code",
-  "species_code",
+  "species",
   "granted",
   "weight_kg",
   "tariff_eur",
