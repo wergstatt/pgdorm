@@ -33,15 +33,41 @@ _CFG_TEST_RE = re.compile(r"#\[cfg\([^)]*\btest\b[^)]*\)\]")
 _FONT_MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _FONT_SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
 
-# Theme-aware palette matching `archmap/svg.py` with light-mode fallbacks for GitHub renders.
-_COLORS: frozendict[str, tuple[str, tuple[str, ...]]] = frozendict(
+# Theme-aware palette matching `archmap/svg.py`. Each category lists its slices in a fixed
+# reading order with one distinct shade apiece, so the ORM / migrations split stays visible.
+_COLORS: frozendict[str, str] = frozendict(
     {
-        "Core": ("#3b4bdb", ("#4f61e8", "#c2410c", "#6d7cf0")),
-        "Tests": ("#0c8f78", ("#10a388", "#18b89b", "#2ac9ac", "#48d6bc", "#0a7562", "#075e4f")),
-        "Docs & Examples": ("#d97706", ("#e68a19", "#f59e0b", "#b45309")),
-        "Tools & Bench": ("#64748b", ("#7b8ba1", "#94a3b8")),
+        "Core": "#3b4bdb",
+        "Tests": "#0c8f78",
+        "Docs & Examples": "#d97706",
+        "Tools & Bench": "#64748b",
     }
 )
+_SLICES: frozendict[str, tuple[tuple[str, str], ...]] = frozendict(
+    {
+        "Core": (
+            ("Rust core (crates)", "#28339e"),
+            ("Python ORM (model · query · runtime)", "#4f61e8"),
+            ("Python migrations (migrate)", "#8b5cf6"),
+        ),
+        "Tests": (
+            ("ORM tests", "#0a7562"),
+            ("migration tests", "#7c3aed"),
+            ("real-app cases", "#18b89b"),
+            ("architecture & support", "#48d6bc"),
+            ("Rust tests", "#075e4f"),
+        ),
+        "Docs & Examples": (
+            ("docs (.md/.css/.js)", "#e68a19"),
+            ("examples (.py/.sql)", "#f59e0b"),
+        ),
+        "Tools & Bench": (
+            ("tools (.py)", "#7b8ba1"),
+            ("bench (.py)", "#94a3b8"),
+        ),
+    }
+)
+_MIGRATION_TEST_DIRS = frozenset({"migrate", "migrations"})
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -136,18 +162,34 @@ _SIMPLE_TOP_BUCKETS: frozendict[str, tuple[str, str]] = frozendict(
         "bench": ("Tools & Bench", "bench (.py)"),
     }
 )
-_KNOWN_TEST_SUBS = frozenset({"integration", "cases", "unit"})
 
 
 def _classify_rust(
     path: Path, rel_parts: tuple[str, ...], buckets: dict[tuple[str, str], int]
 ) -> None:
     if "tests" in rel_parts:
-        _add(buckets, "Tests", "rust tests (.rs)", _count_sloc(path))
+        _add(buckets, "Tests", "Rust tests", _count_sloc(path))
         return
     prod, tst = split_rust_sloc(path.read_text(encoding="utf-8", errors="ignore"))
-    _add(buckets, "Core", "crates prod (.rs)", prod)
-    _add(buckets, "Tests", "rust #[cfg(test)] (.rs)", tst)
+    _add(buckets, "Core", "Rust core (crates)", prod)
+    _add(buckets, "Tests", "Rust tests", tst)
+
+
+def python_label(rel_parts: tuple[str, ...]) -> str:
+    """`python/pgdorm/migrate/...` is the migrations engine; everything else is the ORM."""
+    is_migrate = len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" and rel_parts[2] == "migrate"
+    return "Python migrations (migrate)" if is_migrate else "Python ORM (model · query · runtime)"
+
+
+def tests_label(rel_parts: tuple[str, ...]) -> str:
+    """Bucket a `tests/...` path into ORM, migration, case or support tests."""
+    sub = rel_parts[1] if len(rel_parts) > 2 else ""
+    if sub == "cases":
+        return "real-app cases"
+    if sub in {"unit", "integration"}:
+        area = rel_parts[2] if len(rel_parts) > 3 else ""
+        return "migration tests" if area in _MIGRATION_TEST_DIRS else "ORM tests"
+    return "architecture & support"
 
 
 def _classify_path(
@@ -159,13 +201,9 @@ def _classify_path(
         return
     sloc = _count_sloc(path)
     if top == "python":
-        is_migrate = len(rel_parts) >= 3 and rel_parts[1] == "pgdorm" and rel_parts[2] == "migrate"
-        label = "python/pgdorm/migrate (.py)" if is_migrate else "python/pgdorm ORM (.py/.pyi)"
-        _add(buckets, "Core", label, sloc)
+        _add(buckets, "Core", python_label(rel_parts), sloc)
     elif top == "tests":
-        sub = rel_parts[1] if len(rel_parts) > 2 else "root"
-        label = f"tests/{sub}" if sub in _KNOWN_TEST_SUBS else "tests/arch & support"
-        _add(buckets, "Tests", label, sloc)
+        _add(buckets, "Tests", tests_label(rel_parts), sloc)
     elif top in _SIMPLE_TOP_BUCKETS:
         cat, label = _SIMPLE_TOP_BUCKETS[top]
         _add(buckets, cat, label, sloc)
@@ -181,20 +219,15 @@ def collect_categories(root: Path = REPO_ROOT) -> tuple[Category, ...]:
             continue
         _classify_path(path, rel_parts, buckets)
 
-    order = ("Core", "Tests", "Docs & Examples", "Tools & Bench")
     categories: list[Category] = []
-    for name in order:
-        base_color, shades = _COLORS[name]
-        items = sorted(
-            ((lbl, n) for (cat, lbl), n in buckets.items() if cat == name),
-            key=lambda kv: -kv[1],
-        )
+    for name, slice_specs in _SLICES.items():
         slices = tuple(
-            Slice(label=lbl, sloc=n, color=shades[i % len(shades)])
-            for i, (lbl, n) in enumerate(items)
+            Slice(label=label, sloc=buckets[(name, label)], color=color)
+            for label, color in slice_specs
+            if buckets.get((name, label), 0) > 0
         )
         if slices:
-            categories.append(Category(name=name, color=base_color, slices=slices))
+            categories.append(Category(name=name, color=_COLORS[name], slices=slices))
     return tuple(categories)
 
 
@@ -277,7 +310,7 @@ def _render_legend(categories: tuple[Category, ...], total: int, x0: float) -> l
                 f'<text x="{x0 + 32:.0f}" y="{y:.1f}" class="sub-lbl">{escape(sl.label)}</text>'
             )
             out.append(
-                f'<text x="{x0 + 295:.0f}" y="{y:.1f}" text-anchor="end" class="sub-num">'
+                f'<text x="{x0 + 390:.0f}" y="{y:.1f}" text-anchor="end" class="sub-num">'
                 f"{sl.sloc:,} ({spct:.1f}%)</text>"
             )
             y += 16.5
@@ -301,10 +334,10 @@ def render_svg(categories: tuple[Category, ...]) -> str:
         f".sub-num{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-ink,#10131f)}}"
     )
     parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 430" role="img" '
-        'aria-label="pgdorm codebase SLOC breakdown" style="max-width:760px;margin-inline:auto">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" role="img" '
+        'aria-label="pgdorm codebase SLOC breakdown" style="max-width:860px;margin-inline:auto">',
         f"<style>{css}</style>",
-        '<rect width="760" height="430" rx="12" class="loc-bg"/>',
+        '<rect width="860" height="430" rx="12" class="loc-bg"/>',
         *_render_rings(categories, total, cx, cy),
         f'<text x="{cx:.0f}" y="{cy - 8:.0f}" text-anchor="middle" '
         f'class="kpi-big">{_fmt_k(total)}</text>',

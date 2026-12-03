@@ -1,29 +1,42 @@
 # `pgdorm` Test Suite
 
-A 4-tier test pyramid with zero mocking. User-facing executable tutorials live in [The Elephant Dormitory](../docs/index.md) (`examples/` + `docs/`); the package architecture (import layers, coupling, size & complexity budget, hotspots) is mapped on [Architecture Map & Code Health](../docs/backstage/architecture.md).
+Every claim pgdorm makes is a test: the SQL it emits, the round trips it needs, the migrations it plans and the examples in the docs. Nothing is mocked; anything that talks to a database talks to a real PostgreSQL server.
 
-## Codebase Footprint
+## Running the tests
+
+| Goal | Command |
+| :--- | :--- |
+| Quick check, no database | `uv run --no-sync pytest -m "unit or typing or architecture"` |
+| Everything except docs and cases | `uv run --no-sync pytest -m "not docs and not cases"` |
+| Tutorials and real-app cases | `uv run --no-sync pytest -m "docs or cases"` |
+| Refresh this page | `uv run --no-sync pytest --update-readmes` |
+
+Tests that need PostgreSQL start a throwaway container on their own.
+
+## What each kind of test proves
+
+| Folder | Marker | Needs PostgreSQL | Proves that… | Modules |
+| :--- | :--- | :---: | :--- | :---: |
+| [`tests/unit/`](./unit/) | `unit` | no | Pure logic: SQL compilation, schema rules, migration planning | 36 |
+| [`tests/integration/`](./integration/) | `integration` | yes | Every feature against a real PostgreSQL server, directly and behind PgBouncer | 96 |
+| [`tests/docs/`](./docs/) | `docs` | yes | Every tutorial runs and prints exactly what the docs claim, SQL included | 3 |
+| [`tests/compat/`](./compat/) | `unit` | no | Older release snapshots still load and diff | 1 |
+| [`tests/cases/`](./cases/) | `cases` | yes | Real open-source applications adopted step by step, graded by their own SQL | 21 |
+| [`tests/typing/`](./typing/) | `typing` | no | Correct code type-checks; wrong code is rejected | 2 |
+| [`tests/architecture/`](./architecture/) | `architecture` | no | Layering, size budgets and repository-wide rules hold | 7 |
+| [`tests/test_support/`](./test_support/) | `—` | — | Shared fixtures, seed data and database helpers (no tests) | 7 |
+
+## Where the code lives
 
 ![Codebase SLOC breakdown](../docs/assets/art/diagrams/codebase_loc.svg)
 
-*Non-blank, non-comment SLOC across the repository. Rust crates are split into production code (`crates/*/src/`) vs. tests (`crates/*/tests/` and inline `#[cfg(test)]` blocks). Refresh with `uv run --no-sync python tools/archmap loc-chart`.*
+*Non-blank, non-comment lines. The inner ring groups the repository; the outer ring splits it further. Both the library and its tests are split into the ORM (model, query, runtime) and the migration engine (`migrate`). Rust test code includes inline `#[cfg(test)]` blocks. Refresh with `uv run --no-sync python tools/archmap loc-chart`.*
 
-## Test Pyramid
+## Rules the repository enforces
 
-| Tier | Marker | Scopes | Modules | Purpose |
-| :--- | :--- | :---: | :---: | :--- |
-| [`tests/unit/`](./unit/) | `unit` | 7 | 36 | Fast pure-Python unit tests (0 Docker, 100% pure-layer gate) |
-| [`tests/integration/`](./integration/) | `integration` | 28 | 96 | Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas) |
-| [`tests/docs/`](./docs/) | `docs` | 1 | 3 | Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks |
-| [`tests/compat/`](./compat/) | `unit` | 1 | 1 | Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/` |
-| [`tests/cases/`](./cases/) | `cases` | 6 | 21 | Real upstream applications: adoption ladders, migration replays and ported data paths graded by upstream SQL |
-| [`tests/typing/`](./typing/) | `typing` | 1 | 2 | Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`) |
-| [`tests/architecture/`](./architecture/) | `architecture` | 1 | 7 | import-linter contracts, size & complexity ratchet, fresh architecture maps, and AST invariants |
-| [`tests/test_support/`](./test_support/) | `—` | 2 | 7 | Root `conftest.py`, shared Elephant Dormitory re-exports, seed factories & 3-tier DB fixtures |
+These hold for every commit; the architecture tests fail otherwise.
 
-## Enforced Invariants
-
-| Invariant | Enforced by |
+| Rule | Checked in |
 | :--- | :--- |
 | Import layering, facade-only cross-package imports, no sibling cycles (6 contracts in `pyproject.toml`) | `lint-imports` via [`test_archmap.py`](./architecture/test_archmap.py) |
 | File-size and cognitive-complexity ratchet (`tools/archmap/budget.toml`) | [`test_archmap.py`](./architecture/test_archmap.py) |
@@ -32,9 +45,11 @@ A 4-tier test pyramid with zero mocking. User-facing executable tutorials live i
 | Tests import only public facades and form a strict tree (siblings, ancestors, or `tests.test_support`) | [`test_layers.py`](./architecture/test_layers.py) |
 | Zero mocking, zero raw SQL, frozen/kw-only/slotted dataclasses, FFI arity & executor/CLI boundaries | [`test_invariants.py`](./architecture/test_invariants.py) |
 | Zero-`Any`/dead-stub `.pyi`, typing-boundary comments & facade `__all__` hygiene | [`test_typing_invariants.py`](./architecture/test_typing_invariants.py) |
-| Native PEP 649 (no `from __future__ import annotations`) & CI/hook typecheck parity | [`test_ci_parity.py`](./architecture/test_ci_parity.py) |
+| Native PEP 649 annotations (no `from __future__ import annotations`) & CI/hook parity | [`test_ci_parity.py`](./architecture/test_ci_parity.py) |
 
-## Test Suite Inventory
+## Inventory
+
+Every test module, grouped by folder. *Shared helpers* lists what a folder borrows from elsewhere in `tests/`.
 
 <details>
 <summary><strong><code>tests/unit/</code></strong> — 7 scopes · 36 modules</summary>

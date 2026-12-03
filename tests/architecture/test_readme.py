@@ -15,52 +15,51 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
             "unit",
             "tests/unit/",
             "unit",
-            "Fast pure-Python unit tests (0 Docker, 100% pure-layer gate)",
+            "no",
+            "Pure logic: SQL compilation, schema rules, migration planning",
         ),
         (
             "integration",
             "tests/integration/",
             "integration",
-            "Granular live PostgreSQL 18/19 & PgBouncer suites (shared Dormitory + micro-schemas)",
+            "yes",
+            "Every feature against a real PostgreSQL server, directly and behind PgBouncer",
         ),
         (
             "docs",
             "tests/docs/",
             "docs",
-            "Executable Elephant Dormitory examples (`# =>` + wire SQL) & `docsgen` checks",
+            "yes",
+            "Every tutorial runs and prints exactly what the docs claim, SQL included",
         ),
-        (
-            "compat",
-            "tests/compat/",
-            "unit",
-            "Release snapshots stay loadable & diffable; `tools/compat.py` reuses `tests/docs/`",
-        ),
+        ("compat", "tests/compat/", "unit", "no", "Older release snapshots still load and diff"),
         (
             "cases",
             "tests/cases/",
             "cases",
-            "Real upstream applications: adoption ladders, migration replays and ported data "
-            "paths graded by upstream SQL",
+            "yes",
+            "Real open-source applications adopted step by step, graded by their own SQL",
         ),
         (
             "typing",
             "tests/typing/",
             "typing",
-            "Positive `assert_type` reveals & dual-checker compile-fail tests (`ty` + `mypy`)",
+            "no",
+            "Correct code type-checks; wrong code is rejected",
         ),
         (
             "architecture",
             "tests/architecture/",
             "architecture",
-            "import-linter contracts, size & complexity ratchet, fresh architecture maps, "
-            "and AST invariants",
+            "no",
+            "Layering, size budgets and repository-wide rules hold",
         ),
         (
             "test_support",
             "tests/test_support/",
             "—",
-            "Root `conftest.py`, shared Elephant Dormitory re-exports, "
-            "seed factories & 3-tier DB fixtures",
+            "—",
+            "Shared fixtures, seed data and database helpers (no tests)",
         ),
     )
 
@@ -71,7 +70,7 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
         mod = module_name(p, TESTS_ROOT, "tests")
         by_dir.setdefault(rel_dir, []).append((p.stem, mod))
 
-    tier_scopes: dict[str, list[Path]] = {key: [] for key, _, _, _ in tiers}
+    tier_scopes: dict[str, list[Path]] = {key: [] for key, *_ in tiers}
     for rel_dir in sorted(by_dir):
         if rel_dir == Path(".") or rel_dir.parts[0] == "test_support":
             tier_scopes["test_support"].append(rel_dir)
@@ -81,36 +80,57 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
     lines = [
         "# `pgdorm` Test Suite",
         "",
-        "A 4-tier test pyramid with zero mocking. User-facing executable tutorials live in "
-        "[The Elephant Dormitory](../docs/index.md) (`examples/` + `docs/`); the package "
-        "architecture (import layers, coupling, size & complexity budget, hotspots) is mapped on "
-        "[Architecture Map & Code Health](../docs/backstage/architecture.md).",
+        "Every claim pgdorm makes is a test: the SQL it emits, the round trips it needs, "
+        "the migrations it plans and the examples in the docs. Nothing is mocked; anything "
+        "that talks to a database talks to a real PostgreSQL server.",
         "",
-        "## Codebase Footprint",
+        "## Running the tests",
         "",
-        "![Codebase SLOC breakdown](../docs/assets/art/diagrams/codebase_loc.svg)",
+        "| Goal | Command |",
+        "| :--- | :--- |",
+        "| Quick check, no database | "
+        '`uv run --no-sync pytest -m "unit or typing or architecture"` |',
+        "| Everything except docs and cases | "
+        '`uv run --no-sync pytest -m "not docs and not cases"` |',
+        '| Tutorials and real-app cases | `uv run --no-sync pytest -m "docs or cases"` |',
+        "| Refresh this page | `uv run --no-sync pytest --update-readmes` |",
         "",
-        "*Non-blank, non-comment SLOC across the repository. Rust crates are split into "
-        "production code (`crates/*/src/`) vs. tests (`crates/*/tests/` and inline "
-        "`#[cfg(test)]` blocks). Refresh with `uv run --no-sync python tools/archmap loc-chart`.*",
+        "Tests that need PostgreSQL start a throwaway container on their own.",
         "",
-        "## Test Pyramid",
+        "## What each kind of test proves",
         "",
-        "| Tier | Marker | Scopes | Modules | Purpose |",
-        "| :--- | :--- | :---: | :---: | :--- |",
+        "| Folder | Marker | Needs PostgreSQL | Proves that… | Modules |",
+        "| :--- | :--- | :---: | :--- | :---: |",
     ]
-    for tier_key, path_label, marker, desc in tiers:
+    for tier_key, path_label, marker, needs_pg, desc in tiers:
         scopes = tier_scopes[tier_key]
         mod_count = sum(len(by_dir[s]) for s in scopes)
         link = f"[`{path_label}`](./{tier_key}/)"
-        lines.append(f"| {link} | `{marker}` | {len(scopes)} | {mod_count} | {desc} |")
+        lines.append(f"| {link} | `{marker}` | {needs_pg} | {desc} | {mod_count} |")
 
     lines.extend(
         [
             "",
-            "## Enforced Invariants",
+            "## Where the code lives",
             "",
-            "| Invariant | Enforced by |",
+            "![Codebase SLOC breakdown](../docs/assets/art/diagrams/codebase_loc.svg)",
+            "",
+            "*Non-blank, non-comment lines. The inner ring groups the repository; the outer "
+            "ring splits it further. Both the library and its tests are split into the ORM "
+            "(model, query, runtime) and the migration engine (`migrate`). Rust test code "
+            "includes inline `#[cfg(test)]` blocks. Refresh with "
+            "`uv run --no-sync python tools/archmap loc-chart`.*",
+        ]
+    )
+
+    lines.extend(
+        [
+            "",
+            "## Rules the repository enforces",
+            "",
+            "These hold for every commit; the architecture tests fail otherwise.",
+            "",
+            "| Rule | Checked in |",
             "| :--- | :--- |",
             "| Import layering, facade-only cross-package imports, no sibling cycles "
             f"({n_contracts} contracts in `pyproject.toml`) | `lint-imports` via "
@@ -128,14 +148,17 @@ def _render_tests_readme(tests_internal: dict[str, list[str]]) -> str:
             "executor/CLI boundaries | [`test_invariants.py`](./architecture/test_invariants.py) |",
             "| Zero-`Any`/dead-stub `.pyi`, typing-boundary comments & facade `__all__` hygiene | "
             "[`test_typing_invariants.py`](./architecture/test_typing_invariants.py) |",
-            "| Native PEP 649 (no `from __future__ import annotations`) & CI/hook typecheck "
+            "| Native PEP 649 annotations (no `from __future__ import annotations`) & CI/hook "
             "parity | [`test_ci_parity.py`](./architecture/test_ci_parity.py) |",
             "",
-            "## Test Suite Inventory",
+            "## Inventory",
+            "",
+            "Every test module, grouped by folder. *Shared helpers* lists what a folder "
+            "borrows from elsewhere in `tests/`.",
             "",
         ]
     )
-    for tier_key, path_label, _, _ in tiers:
+    for tier_key, path_label, *_ in tiers:
         scopes = tier_scopes[tier_key]
         mod_count = sum(len(by_dir[s]) for s in scopes)
         scope_word = "scope" if len(scopes) == 1 else "scopes"
