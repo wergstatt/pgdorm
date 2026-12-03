@@ -962,8 +962,6 @@
 /reference/runtime-and-pool/#doctorreport-doctorreport
 /reference/runtime-and-pool/#doctorcheck-doctorcheck
 /reference/runtime-and-pool/#checkstatus-checkstatus
-/reference/runtime-and-pool/#doctorcheckdict-doctorcheckdict
-/reference/runtime-and-pool/#doctorreportdict-doctorreportdict
 /reference/errors-and-linters/
 /reference/errors-and-linters/#errors-linters
 /reference/errors-and-linters/#master-sqlstate-retryability-matrix

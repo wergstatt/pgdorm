@@ -97,7 +97,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (47), `pgdorm._pgdorm` (43), `pgdorm.enums` (40), `pgdorm.migrate._catalog` (40), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (47), `pgdorm._pgdorm` (44), `pgdorm.migrate._catalog` (40), `pgdorm.enums` (39), `pgdorm.migrate.enums` (24).
 
 **Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (13), `pgdorm.query._compile` (13), `pgdorm.query` (12).
 <!-- /dorm:arch -->
@@ -154,7 +154,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 31 Python modules and 18 Rust files are over the 350-line budget.
+- **File size:** 30 Python modules and 18 Rust files are over the 350-line budget.
 - **Cognitive complexity:** 33 Python functions score over 15.
 
 <details markdown="1">
@@ -210,7 +210,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/runtime/_pool.py` | 664 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `tools/docsgen/story.py` | 624 |
-| `crates/pgdorm-wire/src/transport.rs` | 618 |
+| `crates/pgdorm-wire/src/transport.rs` | 615 |
 | `tools/release.py` | 606 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 584 |
@@ -218,17 +218,16 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_expr.py` | 566 |
 | `crates/pgdorm-compiler/src/compose.rs` | 546 |
 | `python/pgdorm/migrate/_plan/_diff.py` | 512 |
-| `tools/docsgen/assimilation.py` | 510 |
 | `python/pgdorm/model/_table.py` | 507 |
-| `crates/pgdorm-py/src/query/compose.rs` | 499 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
 | `python/pgdorm/query/_select.py` | 478 |
 | `bench/adapters/django_adapter.py` | 473 |
-| `crates/pgdorm-py/src/pool/mod.rs` | 470 |
 | `crates/pgdorm-py/src/ddl.rs` | 463 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
+| `crates/pgdorm-py/src/pool/mod.rs` | 456 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 445 |
+| `crates/pgdorm-py/src/query/compose.rs` | 441 |
 | `bench/adapters/pgdorm_adapter.py` | 431 |
 | `crates/pgdorm-wire/src/tx.rs` | 425 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
@@ -250,8 +249,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/migrate/_plan/_ops.py` | 364 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `python/pgdorm/migrate/_exec/_ledger.py` | 359 |
-| `crates/pgdorm-py/src/query/mod.rs` | 354 |
-| `python/pgdorm/runtime/_doctor.py` | 352 |
+| `crates/pgdorm-py/src/query/mod.rs` | 352 |
+| `python/pgdorm/runtime/_doctor.py` | 351 |
 
 </details>
 <!-- /dorm:arch -->

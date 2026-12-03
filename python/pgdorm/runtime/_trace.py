@@ -4,34 +4,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import TypedDict, cast
 
-from pgdorm._pgdorm import RustTraceRecorder
+from pgdorm._pgdorm import RustExecutedStmt, RustTraceRecorder, RustWireFlush
 from pgdorm.model import Table
 
 _EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
 _UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
 )
-
-
-class RawExecutedStmtDict(TypedDict):
-    sql: str
-    op_tag: str | None
-    shape_hash: int
-    prepared_hit: bool
-    rows: int
-    rows_affected: int
-
-
-class RawWireFlushDict(TypedDict):
-    wave_index: int
-    statements: list[RawExecutedStmtDict]
-    sync_count: int
-    bytes_sent: int
-    bytes_recv: int
-    wall_us: int
-    pool_wait_us: int
-    error_sqlstate: str | None
-    error_message: str | None
 
 
 RawPlanNodeDict = TypedDict(
@@ -81,27 +60,28 @@ class WireFlushInfo:
     error_message: str | None = None
 
 
-def wire_flush_from_raw(ev: RawWireFlushDict) -> WireFlushInfo:
+def _executed_stmt_from_raw(s: RustExecutedStmt) -> ExecutedStmtInfo:
+    return ExecutedStmtInfo(
+        sql=s.sql,
+        op_tag=s.op_tag,
+        shape_hash=s.shape_hash,
+        prepared_hit=s.prepared_hit,
+        rows=s.rows,
+        rows_affected=s.rows_affected,
+    )
+
+
+def wire_flush_from_raw(ev: RustWireFlush) -> WireFlushInfo:
     return WireFlushInfo(
-        wave_index=ev["wave_index"],
-        statements=tuple(
-            ExecutedStmtInfo(
-                sql=s["sql"],
-                op_tag=s.get("op_tag"),
-                shape_hash=s["shape_hash"],
-                prepared_hit=s["prepared_hit"],
-                rows=s["rows"],
-                rows_affected=s["rows_affected"],
-            )
-            for s in ev["statements"]
-        ),
-        sync_count=ev["sync_count"],
-        bytes_sent=ev["bytes_sent"],
-        bytes_recv=ev["bytes_recv"],
-        wall_us=ev["wall_us"],
-        pool_wait_us=ev.get("pool_wait_us", 0),
-        error_sqlstate=ev.get("error_sqlstate"),
-        error_message=ev.get("error_message"),
+        wave_index=ev.wave_index,
+        statements=tuple(_executed_stmt_from_raw(s) for s in ev.statements),
+        sync_count=ev.sync_count,
+        bytes_sent=ev.bytes_sent,
+        bytes_recv=ev.bytes_recv,
+        wall_us=ev.wall_us,
+        pool_wait_us=ev.pool_wait_us,
+        error_sqlstate=ev.error_sqlstate,
+        error_message=ev.error_message,
     )
 
 

@@ -130,8 +130,6 @@ from pgdorm.query import (
 from pgdorm.runtime import (
     ArrowStreamExportable,
     Connection,
-    DoctorCheckDict,
-    DoctorReportDict,
     ExecutedStmtInfo,
     ExplainPlan,
     Listener,
@@ -177,8 +175,6 @@ __all__ = [
     "Delete",
     "DependencyState",
     "DmlStatement",
-    "DoctorCheckDict",
-    "DoctorReportDict",
     "DriftReport",
     "Executable",
     "ExecutedStmtInfo",
