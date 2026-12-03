@@ -23,7 +23,10 @@ class ExtRoom(pg.Table):
 class ExtStay(pg.Table, strict_pk=False):
     ext_room_id: pg.Col[int] = pg.fk(ExtRoom.ext_room_id)
     during: pg.Col[pg.Range[date]] = pg.col()
-    __constraints__ = (pg.TemporalPrimaryKey(ext_room_id, during),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.ext_room_id, cls.during),)
 
 
 @pytest.fixture(scope="module")

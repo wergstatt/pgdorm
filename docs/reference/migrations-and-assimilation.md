@@ -1337,7 +1337,9 @@ ValidateConstraint(*, table: str, name: str)
 
 <!-- dorm:sig pgdorm.migrate:add_check -->
 ```python title="signature"
-def add_check(table: type[Table] | str, *, expr_sql: str, name: str | None = None) -> AddCheck: ...
+def add_check(
+    table: type[Table] | str, predicate: Expr[bool], *, name: str | None = None
+) -> AddCheck: ...
 ```
 <!-- /dorm:sig -->
 
@@ -1396,7 +1398,7 @@ def create_index(
     *columns: ColBase | str,
     name: str | None = None,
     unique: bool = False,
-    where_sql: str | None = None,
+    where: Expr[bool] | None = None,
 ) -> CreateIndex: ...
 ```
 <!-- /dorm:sig -->
@@ -1408,7 +1410,11 @@ Public `create_index` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:create_policy -->
 ```python title="signature"
 def create_policy(
-    table: type[Table] | str, *, name: str, using_sql: str, with_check_sql: str | None = None
+    table: type[Table] | str,
+    *,
+    name: str,
+    using: Expr[bool],
+    with_check: Expr[bool] | None = None,
 ) -> CreatePolicy: ...
 ```
 <!-- /dorm:sig -->
@@ -2947,3 +2953,37 @@ class RoutineKind(StrEnum):
 <!-- /dorm:sig -->
 
 PostgreSQL routine kind from `pg_proc.prokind` (`FUNCTION`, `PROCEDURE`, `AGGREGATE`, `WINDOW`).
+
+## Legacy Brownfield Expression Escape Hatches
+
+Emitted by `scaffold_models()` only when an existing database `CHECK`, partial index `WHERE`, or `GENERATED ALWAYS AS (...)` expression cannot be represented as a typed `pg.Expr`.
+
+### `legacy_check` {#legacy_check}
+
+<!-- dorm:sig pgdorm.migrate:legacy_check -->
+```python title="signature"
+def legacy_check(expr_sql: str) -> Check: ...
+```
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL `CHECK` expression inside `@classmethod def __constraints__(cls)`.
+
+### `legacy_where` {#legacy_where}
+
+<!-- dorm:sig pgdorm.migrate:legacy_where -->
+```python title="signature"
+def legacy_where(expr_sql: str) -> LegacyWhere: ...
+```
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `pg.Index(..., where=pgm.legacy_where(...))`.
+
+### `legacy_generated` {#legacy_generated}
+
+<!-- dorm:sig pgdorm.migrate:legacy_generated -->
+```python title="signature"
+def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated: ...
+```
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expression inside `@classmethod def __generated__(cls)`.

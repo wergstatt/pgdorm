@@ -171,7 +171,8 @@ def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
     assert "auto_index=False" in res.code
     assert "class Parent(pg.Table):" in res.code
     assert "class TemporalItem(pg.Table):" in res.code
-    assert "class PartTbl(pg.Table, strict_pk=False," in res.code
+    assert "class PartTbl(pg.Table, strict_pk=False):" in res.code
+    assert "pg.PartitionBy.hash(cls.aid)" in res.code
 
 
 def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
@@ -185,7 +186,10 @@ def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
         media_type_id: pg.Col[int] = pg.fk(
             MediaType.media_type_id, on_delete=pg.enums.OnDelete.SET_DEFAULT, auto_index=False
         )
-        __constraints__ = (pg.PrimaryKey("b_id", "a_id", "b_id"),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.PrimaryKey(cls.b_id, cls.a_id, cls.b_id),)
 
     snap = pgm.snapshot_from_tables(MediaType, TrackItem, schema="public")
     t_snap = snap.tables["track_item"]

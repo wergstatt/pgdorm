@@ -26,8 +26,12 @@ class V2Expanded:
 class V3Final:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        given_name: pg.Col[str] = pg.col(check="length(given_name) > 0")
+        given_name: pg.Col[str]
         family_name: pg.Col[str] = pg.col(index=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(pg.func("length", cls.given_name, returns=int) > 0),)
 
 
 async def backfill_split_names(tx: pg.Transaction) -> None:
@@ -82,8 +86,8 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
             pgm.set_not_null(V2Expanded.GuestCard.family_name),
             pgm.add_check(
                 V2Expanded.GuestCard,
+                pg.func("length", V2Expanded.GuestCard.given_name, returns=int) > 0,
                 name="guest_card_given_nonempty",
-                expr_sql="length(given_name) > 0",
             ),
             pgm.create_index(
                 V2Expanded.GuestCard,

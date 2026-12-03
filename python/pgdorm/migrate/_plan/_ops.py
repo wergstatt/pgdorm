@@ -60,6 +60,8 @@ from pgdorm.migrate._plan._ops_table import (
 from pgdorm.migrate.enums import GrantScope
 from pgdorm.model import (
     ColBase,
+    Expr,
+    ExprBase,
     JsonObject,
     Table,
     auto_ck_ident,
@@ -69,66 +71,22 @@ from pgdorm.model import (
     auto_uq_ident,
 )
 
+# fmt: off
 __all__ = [
-    "AddCheck",
-    "AddColumn",
-    "AddColumnIdentity",
-    "AddForeignKey",
-    "AddPrimaryKey",
-    "AddTemporalConstraint",
-    "AddUnique",
-    "AlterColumnExpression",
-    "AlterColumnType",
-    "AnalyzeTable",
-    "CreateExtension",
-    "CreateIndex",
-    "CreatePolicy",
-    "CreateSchema",
-    "CreateTable",
-    "DropColumn",
-    "DropColumnDefault",
-    "DropColumnIdentity",
-    "DropConstraint",
-    "DropIndex",
-    "DropNotNull",
-    "DropSchema",
-    "DropTable",
-    "EnableRls",
-    "GrantSchema",
-    "Migration",
-    "MigrationApp",
-    "MigrationOp",
-    "MigrationPlan",
-    "RenameColumn",
-    "RenameTable",
-    "RestartIdentity",
-    "RunPython",
-    "SetColumnDefault",
-    "SetNotNull",
-    "SyncTypeTable",
-    "ValidateConstraint",
-    "add_check",
-    "add_column",
-    "add_primary_key",
-    "add_unique",
-    "analyze_table",
-    "compute_checksum",
-    "create_index",
-    "create_policy",
-    "create_schema",
-    "drop_column",
-    "drop_not_null",
-    "drop_schema",
-    "enable_rls",
-    "grant_schema",
-    "op_target_table",
-    "op_to_dict",
-    "rename_column",
-    "rename_table",
-    "restart_identity",
-    "set_not_null",
+    "AddCheck", "AddColumn", "AddColumnIdentity", "AddForeignKey", "AddPrimaryKey",
+    "AddTemporalConstraint", "AddUnique", "AlterColumnExpression", "AlterColumnType",
+    "AnalyzeTable", "CreateExtension", "CreateIndex", "CreatePolicy", "CreateSchema",
+    "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity", "DropConstraint",
+    "DropIndex", "DropNotNull", "DropSchema", "DropTable", "EnableRls", "GrantSchema",
+    "Migration", "MigrationApp", "MigrationOp", "MigrationPlan", "RenameColumn", "RenameTable",
+    "RestartIdentity", "RunPython", "SetColumnDefault", "SetNotNull", "SyncTypeTable",
+    "ValidateConstraint", "add_check", "add_column", "add_primary_key", "add_unique",
+    "analyze_table", "compute_checksum", "create_index", "create_policy", "create_schema",
+    "drop_column", "drop_not_null", "drop_schema", "enable_rls", "grant_schema", "op_target_table",
+    "op_to_dict", "rename_column", "rename_table", "restart_identity", "set_not_null",
     "sync_type_table",
 ]
+# fmt: on
 
 type MigrationOp = (
     CreateExtension
@@ -273,15 +231,22 @@ def drop_not_null(col: ColBase) -> DropNotNull:
     return DropNotNull(table=tname, column=col.name)
 
 
+def _compile_pred(expr: Expr[bool], label: str) -> str:
+    if not isinstance(expr, ExprBase):
+        raise TypeError(f"{label} expects a typed pg.Expr[bool], got {type(expr).__name__}")
+    return expr._rust.to_ddl_sql()
+
+
 def create_index(
     table: type[Table] | str,
     *columns: ColBase | str,
     name: str | None = None,
     unique: bool = False,
-    where_sql: str | None = None,
+    where: Expr[bool] | None = None,
 ) -> CreateIndex:
     tname = _table_name(table)
     col_names = tuple(c if isinstance(c, str) else c.name for c in columns)
+    where_sql = _compile_pred(where, "create_index(..., where=...)") if where is not None else None
     idx_name = name or auto_ix_ident(tname, col_names, unique=unique, where_sql=where_sql)
     partitioned = not isinstance(table, str) and table.__pg_partition_by__ is not None
     return CreateIndex(
@@ -322,8 +287,11 @@ def restart_identity(
     return RestartIdentity(table=_table_name(table), column=cname, start_with=start_with)
 
 
-def add_check(table: type[Table] | str, *, expr_sql: str, name: str | None = None) -> AddCheck:
+def add_check(
+    table: type[Table] | str, predicate: Expr[bool], *, name: str | None = None
+) -> AddCheck:
     tname = _table_name(table)
+    expr_sql = _compile_pred(predicate, "add_check(...)")
     cname = name or auto_ck_ident(tname, expr_sql)
     return AddCheck(table=tname, check=CheckSnapshot(name=cname, expr_sql=expr_sql, validated=True))
 
@@ -341,10 +309,20 @@ def enable_rls(table: type[Table] | str, *, force: bool = True) -> EnableRls:
 
 
 def create_policy(
-    table: type[Table] | str, *, name: str, using_sql: str, with_check_sql: str | None = None
+    table: type[Table] | str,
+    *,
+    name: str,
+    using: Expr[bool],
+    with_check: Expr[bool] | None = None,
 ) -> CreatePolicy:
+    using_sql = _compile_pred(using, "create_policy(..., using=...)")
+    wc_sql = (
+        _compile_pred(with_check, "create_policy(..., with_check=...)")
+        if with_check is not None
+        else None
+    )
     return CreatePolicy(
-        table=_table_name(table), name=name, using_sql=using_sql, with_check_sql=with_check_sql
+        table=_table_name(table), name=name, using_sql=using_sql, with_check_sql=wc_sql
     )
 
 

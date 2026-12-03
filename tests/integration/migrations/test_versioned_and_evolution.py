@@ -181,7 +181,10 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
                 RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.RESTRICT
             )
             member_code: pg.Col[int] = pg.col()
-            __constraints__ = (pg.Unique(ref_tenant_id, member_code),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Unique(cls.ref_tenant_id, cls.member_code),)
 
         class FallbackOwner(pg.Table):
             fallback_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -194,13 +197,16 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
             )
             assignee_code: pg.Col[int | None] = pg.col(default=None)
             fallback_owner_id: pg.Col[int] = pg.col(default=1)
-            __constraints__ = (
-                pg.ForeignKey(
-                    local_refs=(ref_tenant_id, assignee_code),
-                    ref_cols=(TeamMember.ref_tenant_id, TeamMember.member_code),
-                    on_delete=pg.SetNull(assignee_code),
-                ),
-            )
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.ForeignKey(
+                        local_refs=(cls.ref_tenant_id, cls.assignee_code),
+                        ref_cols=(TeamMember.ref_tenant_id, TeamMember.member_code),
+                        on_delete=pg.SetNull(cls.assignee_code),
+                    ),
+                )
 
         await pg_db.create_all(RefTenant, TeamMember, FallbackOwner, Ticket)
 
@@ -259,11 +265,14 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
             )
             legacy_tag: pg.Col[str] = pg.col(default="old")
             created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-            __constraints__ = (
-                pg.Unique(sku),
-                pg.Check(expr_sql="price >= 0"),
-                pg.Index(legacy_tag),
-            )
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.Unique(cls.sku),
+                    pg.Check(cls.price >= Decimal(0)),
+                    pg.Index(cls.legacy_tag),
+                )
 
     ProductV1 = V1.Product
 
@@ -333,7 +342,11 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
             pgm.add_column(ProductHelper.notes),
             pgm.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
             pgm.add_unique(ProductHelper, ProductHelper.notes, name="uq_product_notes"),
-            pgm.add_check(ProductHelper, name="chk_notes_len", expr_sql="length(notes) < 200"),
+            pgm.add_check(
+                ProductHelper,
+                pg.func("length", ProductHelper.notes, returns=int) < 200,
+                name="chk_notes_len",
+            ),
             pgm.drop_not_null(ProductHelper.notes),
             pgm.drop_column(ProductHelper, ProductHelper.notes),
         ),
@@ -449,7 +462,7 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
         ),
         pgm.analyze_table("item"),
         pgm.enable_rls("item", force=True),
-        pgm.create_policy("item", name="p_tenant", using_sql="true", with_check_sql="true"),
+        pgm.create_policy("item", name="p_tenant", using=pg.lit(True), with_check=pg.lit(True)),
         pgm.grant_schema("aux_schema", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
         pgm.RunPython(name="backfill_fn", fn=backfill_fn),
         pgm.DropColumn(table="item", column="title"),
@@ -491,8 +504,15 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
                 EvShapeKindType.ev_shape_kind_type_id
             )
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 2", mode=pg.enums.GeneratedMode.STORED)
-            __constraints__ = (pg.Check(expr_sql="net > 0"),)
+            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.gross, cls.net * 2),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Check(cls.net > 0),)
 
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
             radius: pg.Col[int] = pg.col()
@@ -512,8 +532,15 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
                 EvShapeKindType.ev_shape_kind_type_id
             )
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 3", mode=pg.enums.GeneratedMode.STORED)
-            __constraints__ = (pg.Check(expr_sql="net > 5"),)
+            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.gross, cls.net * 3),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Check(cls.net > 5),)
 
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
             radius: pg.Col[int] = pg.col()

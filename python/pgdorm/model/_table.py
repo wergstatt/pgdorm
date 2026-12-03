@@ -18,6 +18,7 @@ from pgdorm.model._constraints import (
     ColumnIrSpec,
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
+    Generated,
     InheritanceInfo,
     PartitionBy,
     ResolvedCheck,
@@ -31,6 +32,7 @@ from pgdorm.model._constraints import (
     _FieldSpec,
     fixed_variant,
 )
+from pgdorm.model._expr import Expr
 from pgdorm.model._fields import col, discriminator, fk, generated, pk, self_fk
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._meta import TableMeta, extract_class_annotations, iter_own_field_specs
@@ -41,6 +43,7 @@ from pgdorm.model._pydantic import (
 )
 from pgdorm.model._rules import (
     resolve_constraints,
+    resolve_generated,
     validate_primary_key,
     validate_schema_set,
 )
@@ -103,7 +106,18 @@ class Table(metaclass=TableMeta):
     __pg_resolved_temporal__: ClassVar[tuple[ResolvedTemporal, ...]] = ()
     __pg_resolved_checks__: ClassVar[list[ResolvedCheck]] = []
     __pg_partition_by__: ClassVar[PartitionBy | None] = None
-    __constraints__: ClassVar[Sequence[TableConstraint]] = ()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[TableConstraint, ...]:
+        return ()
+
+    @classmethod
+    def __generated__(cls) -> tuple[Generated, ...]:
+        return ()
+
+    @classmethod
+    def __default_filter__(cls) -> Expr[bool] | None:
+        return None
 
     @classmethod
     def _reset_class_state(
@@ -112,31 +126,20 @@ class Table(metaclass=TableMeta):
         abstract: bool,
         read_only: bool,
         optimistic_lock: bool,
-        partition_by: PartitionBy | None,
         preserved_constraints: Sequence[str],
-        default_filter: TableFilter | Sequence[TableFilter] | None,
     ) -> None:
-        cls.__pg_abstract__ = abstract
-        cls.__pg_read_only__ = read_only
-        cls.__pg_frozen__ = False
+        cls.__pg_abstract__, cls.__pg_read_only__, cls.__pg_frozen__ = abstract, read_only, False
         cls.__pg_optimistic_lock__ = optimistic_lock or any(
             getattr(b, "__pg_optimistic_lock__", False) for b in cls.__mro__[1:]
         )
-        cls.__pg_is_type_table__ = False
-        cls.__pg_type_enum__ = None
-        cls.__pg_type_seeds__ = ()
-        cls.__pg_partition_by__ = partition_by
-        cls.__pg_pk_order__ = ()
+        cls.__pg_is_type_table__, cls.__pg_type_enum__, cls.__pg_type_seeds__ = False, None, ()
+        cls.__pg_partition_by__, cls.__pg_pk_order__ = None, ()
         cls.__pg_preserved_constraints__ = tuple(preserved_constraints)
         cls.__pg_inheritance__ = PLAIN_INHERITANCE
-        cls.__pg_variants__ = {}
-        cls.__pg_variant_own_cols__ = {}
-        cls.__pg_variant_required_cols__ = {}
-        cls.__pg_cti_variants__ = {}
+        cls.__pg_variants__, cls.__pg_cti_variants__ = {}, {}
+        cls.__pg_variant_own_cols__, cls.__pg_variant_required_cols__ = {}, {}
         cls.__pg_resolved_checks__ = []
-        cls.__pg_filters__ = collect_default_filters(
-            cls.__name__, cls.__mro__[1:], Table, default_filter
-        )
+        cls.__pg_filters__ = collect_default_filters(cls.__name__, cls.__mro__, Table)
 
     def __init_subclass__[E: Enum](
         cls,
@@ -148,13 +151,11 @@ class Table(metaclass=TableMeta):
         read_only: bool = False,
         variant: Enum | PgValue | None = None,
         joined: bool = False,
-        partition_by: PartitionBy | None = None,
         strict_pk: bool = True,
         preserved_constraints: Sequence[str] = (),
         enum: type[E] | None = None,
         code_fn: Callable[[E], str] | None = None,
         codes: Mapping[E, str] | None = None,
-        default_filter: TableFilter | Sequence[TableFilter] | None = None,
         optimistic_lock: bool = False,
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
@@ -171,9 +172,7 @@ class Table(metaclass=TableMeta):
             abstract=abstract,
             read_only=read_only,
             optimistic_lock=optimistic_lock,
-            partition_by=partition_by,
             preserved_constraints=preserved_constraints,
-            default_filter=default_filter,
         )
 
         all_hints = get_type_hints(cls, include_extras=True)
@@ -271,7 +270,6 @@ class Table(metaclass=TableMeta):
     ) -> None:
         columns: dict[str, ColBase] = {}
         order: list[str] = []
-        spec_id_to_name: dict[int, str] = {}
 
         if sti_root is not None:
             for col_name in sti_root.__pg_column_order__:
@@ -287,7 +285,6 @@ class Table(metaclass=TableMeta):
             all_hints=all_hints,
             columns=columns,
             order=order,
-            spec_id_to_name=spec_id_to_name,
             sti_root=sti_root,
         )
         if is_type_table:
@@ -303,12 +300,13 @@ class Table(metaclass=TableMeta):
             sti_root.__pg_variant_own_cols__[validated_variant] = tuple(own_var_cols)
             sti_root.__pg_variant_required_cols__[validated_variant] = tuple(own_var_req)
 
-        resolve_constraints(cls, columns, order, spec_id_to_name)
+        resolve_generated(cls, columns)
+        resolve_constraints(cls, columns, order)
         if strict_pk and not read_only and sti_root is None and cls.__pg_temp_mode__ is None:
             validate_primary_key(cls, columns, order)
         if is_type_table and enum is not None:
             validate_type_table_columns(cls.__name__, cls.__pg_table__, columns, enum)
-        validate_default_filters(cls, cls.__pg_filters__, cls.__name__)
+        validate_default_filters(cls, cls.__pg_filters__)
 
     @classmethod
     def _apply_abstract_mixins(
@@ -467,8 +465,7 @@ class Table(metaclass=TableMeta):
         """Return a typed table alias handle (`mgr = Employee.alias('mgr')`) for self-joins."""
         if not name or not name.strip():
             raise ValueError("Table alias must be a non-empty string")
-        # typing-boundary: TableAlias proxies Table class attributes with aliased Col qualifiers
-        return cast(type[Self], TableAlias(cls, name))
+        return cast(type[Self], TableAlias(cls, name))  # typing-boundary: TableAlias proxies Table
 
     @classmethod
     def _construct_from_dict(cls, target_cls: type[Table], data: dict[str, PgValue]) -> Table:

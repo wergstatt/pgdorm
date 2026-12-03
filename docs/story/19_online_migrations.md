@@ -5,7 +5,7 @@
 
 `plan_migration()` · `sync_schema()` · `check_drift()` · `CONCURRENTLY` · `NOT VALID`
 
-▶ Run it yourself: [`examples/110_online_migrations.py`](../../examples/110_online_migrations.py)
+▶ Run it yourself: [`examples/108_online_migrations.py`](../../examples/108_online_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -37,7 +37,7 @@ Schema changes under live traffic are where careless DDL causes outages. `pgdorm
 Here is `V1.DormBadge` alongside `V2.DormBadge` (adding `rfid_tag` with a unique index and `tusk_span_cm` with a `CHECK` constraint):
 
 <!-- dorm:code online_migrations#V1 -->
-```python title="examples/110_online_migrations.py · V1"
+```python title="examples/108_online_migrations.py · V1"
 class V1:
     class DormBadge(pg.Table):
         dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -47,7 +47,7 @@ class V1:
 <!-- /dorm:code -->
 
 <!-- dorm:code online_migrations#V2 -->
-```python title="examples/110_online_migrations.py · V2"
+```python title="examples/108_online_migrations.py · V2"
 class V2:
     class DormBadge(pg.Table):
         dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -56,11 +56,9 @@ class V2:
         rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
         tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
 
-        __constraints__ = (
-            pg.Check(
-                expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
-            ),
-        )
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),)
 ```
 <!-- /dorm:code -->
 
@@ -69,7 +67,7 @@ class V2:
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/110_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46 59"
+```python title="examples/108_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46 59"
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates `dorm_badge` and records the migration in `_pgdorm`.
     rec1 = await pgm.sync_schema(pool, (V1.DormBadge,), name="init_badges", version="0001_init")

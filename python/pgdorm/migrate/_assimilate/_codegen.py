@@ -19,6 +19,7 @@ from pgdorm.migrate._assimilate._codegen_enums import (
     render_assimilated_enums,
     validate_bind_table_names,
 )
+from pgdorm.migrate._assimilate._codegen_expr import render_table_generated
 from pgdorm.migrate._assimilate._codegen_project import (
     ScaffoldProjection,
     build_scaffold_projection,
@@ -83,10 +84,6 @@ def _build_class_header(
     if preserved_constraints:
         pc_lit = format_tuple_literal([repr(c) for c in sorted(preserved_constraints)])
         header_kwargs.append(f"preserved_constraints={pc_lit}")
-    if tbl.partition_by is not None:
-        strat = tbl.partition_by.strategy.lower()
-        pcols = ", ".join(repr(c) for c in tbl.partition_by.columns)
-        header_kwargs.append(f"partition_by=pg.PartitionBy.{strat}({pcols})")
 
     return f"class {cls_name}({', '.join([base_cls, *header_kwargs])}):", pk_py_override
 
@@ -102,6 +99,7 @@ def _render_table_block(
     imports: set[str],
     warnings: list[str],
     blocks: list[str],
+    legacy_flag: list[bool],
     enum_info_by_type: Mapping[str, AssimilatedEnumInfo] = frozendict(),
 ) -> None:
     tbl = proj.projected[target]
@@ -166,6 +164,18 @@ def _render_table_block(
             enum_info_by_type=enum_info_by_type,
         )
     )
+    gen_items = render_table_generated(tbl, legacy_flag)
+    if gen_items:
+        cls_lines.extend(
+            [
+                "",
+                "    @classmethod",
+                "    def __generated__(cls) -> tuple[pg.Generated, ...]:",
+                "        return (",
+                *(f"            {g_expr}," for g_expr in gen_items),
+                "        )",
+            ]
+        )
     constraints = render_table_constraints(
         tbl,
         target=target,
@@ -177,11 +187,20 @@ def _render_table_block(
         hints=hints,
         cls_by_target=proj.cls_by_target,
         bind_mode=bind_mode,
+        imports=imports,
+        legacy_flag=legacy_flag,
     )
     if constraints:
-        cls_lines.append("    __constraints__ = (")
-        cls_lines.extend(f"        {c_expr}," for c_expr in constraints)
-        cls_lines.append("    )")
+        cls_lines.extend(
+            [
+                "",
+                "    @classmethod",
+                "    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:",
+                "        return (",
+                *(f"            {c_expr}," for c_expr in constraints),
+                "        )",
+            ]
+        )
     blocks.append("\n".join(cls_lines))
 
 
@@ -192,6 +211,7 @@ def _assemble_scaffold_code(
     proj: ScaffoldProjection,
     *,
     emit_app: bool,
+    needs_pgm: bool = False,
     enum_cls_names: tuple[str, ...] = (),
 ) -> str:
     header_lines: list[str] = []
@@ -199,7 +219,7 @@ def _assemble_scaffold_code(
         header_lines.extend(sorted(imports))
         header_lines.append("")
     header_lines.append("import pgdorm as pg")
-    if emit_app:
+    if emit_app or needs_pgm:
         header_lines.append("import pgdorm.migrate as pgm")
 
     sections = ["\n".join(header_lines), *blocks]
@@ -244,6 +264,7 @@ def scaffold_models(
     imports: set[str] = set()
     warnings: list[str] = []
     blocks: list[str] = []
+    legacy_flag: list[bool] = []
 
     raw_enums = eff_adoption.enum_types or enum_types
     ref_enums = (
@@ -266,12 +287,19 @@ def scaffold_models(
             imports=imports,
             warnings=warnings,
             blocks=blocks,
+            legacy_flag=legacy_flag,
             enum_info_by_type=enum_info_by_type,
         )
         emitted_so_far.add(target)
 
     code = _assemble_scaffold_code(
-        imports, blocks, eff_adoption, proj, emit_app=emit_app, enum_cls_names=enum_cls_names
+        imports,
+        blocks,
+        eff_adoption,
+        proj,
+        emit_app=emit_app,
+        needs_pgm=bool(legacy_flag),
+        enum_cls_names=enum_cls_names,
     )
     enum_table_names = tuple(info.table_name for info in enum_info_by_type.values())
     return ScaffoldResult(

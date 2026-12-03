@@ -25,9 +25,13 @@ def test_initially_deferred_without_deferrable_raises_schema_lint_error() -> Non
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
         pg.fk(Parent.parent_id, deferrable=False, initially_deferred=True)
 
+    class Child(pg.Table):
+        child_id: pg.Col[int] = pg.pk()
+        parent_id: pg.Col[int] = pg.col()
+
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
         pg.ForeignKey(
-            local_refs=("parent_id",),
+            local_refs=(Child.parent_id,),
             ref_cols=(Parent.parent_id,),
             initially_deferred=True,
         )
@@ -75,14 +79,17 @@ def test_snapshot_from_tables_and_create_table_ddl() -> None:
             initially_deferred=True,
         )
         alt_parent_id: pg.Col[int] = pg.col()
-        __constraints__ = (
-            pg.ForeignKey(
-                local_refs=("alt_parent_id",),
-                ref_cols=(Parent.parent_id,),
-                deferrable=True,
-                initially_deferred=False,
-            ),
-        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    local_refs=(cls.alt_parent_id,),
+                    ref_cols=(Parent.parent_id,),
+                    deferrable=True,
+                    initially_deferred=False,
+                ),
+            )
 
     snap = snapshot_from_tables(Parent, Child, schema="public")
     fks = {fk.columns: fk for fk in snap.tables["child"].foreign_keys}
@@ -173,7 +180,10 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
     class Parent(pg.Table):
         parent_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col()
-        __constraints__ = (pg.Unique("parent_id", "code"),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Unique(cls.parent_id, cls.code),)
 
     class Child(pg.Table):
         child_id: pg.Col[int] = pg.pk()
@@ -192,20 +202,23 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
         alt_parent_code: pg.Col[str] = pg.col()
         alt_parent_2_id: pg.Col[int] = pg.col()
         alt_parent_2_code: pg.Col[str] = pg.col()
-        __constraints__ = (
-            pg.ForeignKey(
-                local_refs=("alt_parent_id", "alt_parent_code"),
-                ref_cols=(Parent.parent_id, Parent.code),
-                deferrable=True,
-                initially_deferred=False,
-            ),
-            pg.ForeignKey(
-                local_refs=("alt_parent_2_id", "alt_parent_2_code"),
-                ref_cols=(Parent.parent_id, Parent.code),
-                deferrable=True,
-                initially_deferred=True,
-            ),
-        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    local_refs=(cls.alt_parent_id, cls.alt_parent_code),
+                    ref_cols=(Parent.parent_id, Parent.code),
+                    deferrable=True,
+                    initially_deferred=False,
+                ),
+                pg.ForeignKey(
+                    local_refs=(cls.alt_parent_2_id, cls.alt_parent_2_code),
+                    ref_cols=(Parent.parent_id, Parent.code),
+                    deferrable=True,
+                    initially_deferred=True,
+                ),
+            )
 
     snap = snapshot_from_tables(Parent, Child, schema="public")
     code = scaffold_models(snap).code

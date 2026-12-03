@@ -73,7 +73,6 @@ def col(
     *,
     unique: bool = False,
     index: bool = False,
-    check: str | None = None,
     max_len: int | None = None,
     precision: int | None = None,
     scale: int | None = None,
@@ -174,7 +173,6 @@ Generates a monotonic RFC 9562 UUIDv7 in Rust without a database round-trip.
 <!-- dorm:sig pgdorm:generated -->
 ```python title="signature"
 def generated(
-    expr_sql: str,
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
@@ -182,7 +180,39 @@ def generated(
 ```
 <!-- /dorm:sig -->
 
-Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
+Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`), paired with a `pg.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
+
+### `Generated` {#Generated}
+
+<!-- dorm:sig pgdorm:Generated -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Generated:
+    col: ColBase
+    expr_sql: str
+```
+<!-- /dorm:sig -->
+
+Typed binding between a `pg.generated()` column descriptor and its typed `pg.Expr[T]` expression, returned from `@classmethod def __generated__(cls) -> tuple[pg.Generated, ...]`.
+
+### `TableConstraint` {#TableConstraint}
+
+<!-- dorm:sig pgdorm:TableConstraint -->
+```python title="signature"
+type TableConstraint = (
+    PrimaryKey
+    | Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalPrimaryKey
+    | TemporalUnique
+    | PartitionBy
+)
+```
+<!-- /dorm:sig -->
+
+Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`.
 
 ### `uuidv4` {#uuidv4}
 

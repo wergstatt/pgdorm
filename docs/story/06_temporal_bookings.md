@@ -47,7 +47,9 @@ class RoomAssignment(pg.Table):
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
-    __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
 
 
 class Rate(pg.Table):
@@ -57,7 +59,9 @@ class Rate(pg.Table):
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
 
-    __constraints__ = (pg.TemporalUnique("dormitory_id", "category", "valid_during"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalUnique(cls.dormitory_id, cls.category, cls.valid_during),)
 ```
 <!-- /dorm:schema -->
 

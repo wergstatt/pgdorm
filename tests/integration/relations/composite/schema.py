@@ -15,7 +15,9 @@ class Member(pg.Table):
     tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete=pg.enums.OnDelete.CASCADE)
     name: Col[str] = pg.col()
 
-    __constraints__ = (pg.Unique(tenant_id, member_id),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.tenant_id, cls.member_id),)
 
 
 class Task(pg.Table):
@@ -25,13 +27,15 @@ class Task(pg.Table):
     title: Col[str] = pg.col()
 
     # PG 15+ column-targeted `ON DELETE SET NULL ("assignee_id")`: keeps NOT NULL `tenant_id`!
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(tenant_id, assignee_id),
-            ref_cols=(Member.tenant_id, Member.member_id),
-            on_delete=pg.SetNull(assignee_id),
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.tenant_id, cls.assignee_id),
+                ref_cols=(Member.tenant_id, Member.member_id),
+                on_delete=pg.SetNull(cls.assignee_id),
+            ),
+        )
 
 
 class Order(pg.Table):
@@ -39,7 +43,9 @@ class Order(pg.Table):
     tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete=pg.enums.OnDelete.CASCADE)
     status: Col[str] = pg.col()
 
-    __constraints__ = (pg.Unique(tenant_id, order_id),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.tenant_id, cls.order_id),)
 
 
 class OrderItem(pg.Table):
@@ -50,14 +56,16 @@ class OrderItem(pg.Table):
     sku: Col[str] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
 
-    __constraints__ = (
-        pg.Unique(tenant_id, order_id, line_no),
-        pg.ForeignKey(
-            local_refs=(tenant_id, order_id),
-            ref_cols=(Order.tenant_id, Order.order_id),
-            on_delete=pg.enums.OnDelete.CASCADE,
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.tenant_id, cls.order_id, cls.line_no),
+            pg.ForeignKey(
+                local_refs=(cls.tenant_id, cls.order_id),
+                ref_cols=(Order.tenant_id, Order.order_id),
+                on_delete=pg.enums.OnDelete.CASCADE,
+            ),
+        )
 
 
 class UnindexedNote(pg.Table):
@@ -66,11 +74,13 @@ class UnindexedNote(pg.Table):
     order_id: Col[int] = pg.col()
     body: Col[str] = pg.col()
 
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(tenant_id, order_id),
-            ref_cols=(Order.tenant_id, Order.order_id),
-            on_delete=pg.enums.OnDelete.CASCADE,
-            auto_index=False,
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.tenant_id, cls.order_id),
+                ref_cols=(Order.tenant_id, Order.order_id),
+                on_delete=pg.enums.OnDelete.CASCADE,
+                auto_index=False,
+            ),
+        )

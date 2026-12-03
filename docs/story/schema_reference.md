@@ -118,15 +118,19 @@ class Room(pg.Table):
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
-    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
-    __constraints__ = (
-        pg.Unique("dormitory_id", "number"),
-        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.max_weight_kg >= 500),
+            pg.Check(cls.max_guests.between(1, 8)),
+            pg.Unique(cls.dormitory_id, cls.number),
+            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+        )
 
 
 class Guest(pg.Table):
@@ -135,9 +139,7 @@ class Guest(pg.Table):
     email: Col[Email] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated(
-        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
-    )
+    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
@@ -148,7 +150,13 @@ class Guest(pg.Table):
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-    __constraints__ = (pg.Index("last_name", "guest_id"),)
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
@@ -172,7 +180,9 @@ class BookingGuest(pg.Table):
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest)
 
-    __constraints__ = (pg.Unique(booking_id, guest_id),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.booking_id, cls.guest_id),)
 
 
 class Charge(pg.Table):
@@ -182,7 +192,11 @@ class Charge(pg.Table):
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]
-    amount: Col[Money] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
+    amount: Col[Money] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
 class RoomAssignment(pg.Table):
@@ -190,7 +204,9 @@ class RoomAssignment(pg.Table):
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
-    __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
 
 
 class Rate(pg.Table):
@@ -200,7 +216,9 @@ class Rate(pg.Table):
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
 
-    __constraints__ = (pg.TemporalUnique("dormitory_id", "category", "valid_during"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalUnique(cls.dormitory_id, cls.category, cls.valid_during),)
 ```
 <!-- /dorm:schema -->
 
@@ -252,7 +270,7 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 
 <!-- dorm:schema DoorEvent, StageBookingImport -->
 ```python title="examples/schema.py · DoorEvent, StageBookingImport"
-class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
+class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
@@ -263,6 +281,10 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     weight_kg: Col[float]
     tariff_eur: Col[Money]
     tags: Col[list[str]] = pg.col(default_factory=list)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.scanned_at),)
 
 
 class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):

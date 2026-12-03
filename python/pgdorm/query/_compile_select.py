@@ -191,7 +191,9 @@ def relation_filter(
     if include_user_filters and tbl.__pg_filters__:
         target: type[Table] = tbl.alias(qualifier) if qualifier is not None else tbl
         for fn in tbl.__pg_filters__:
-            combined = and_filter(combined, fn(target))
+            pred = fn(target)
+            if pred is not None:
+                combined = and_filter(combined, pred)
     return combined
 
 

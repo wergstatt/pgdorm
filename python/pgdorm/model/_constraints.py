@@ -1,16 +1,10 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Protocol
 
-from pgdorm.enums import (
-    IndexOrder,
-    OnCommit,
-    OnDelete,
-    PartitionStrategy,
-    _require_enum,
-    _require_opt_enum,
-)
-from pgdorm.model._expr_ops import OrderSpec
+from pgdorm.enums import IndexOrder, OnDelete, _require_opt_enum
+from pgdorm.model._columns import Col, ColBase
+from pgdorm.model._expr import Expr, ExprBase
+from pgdorm.model._expr_ops import OrderSpec, ValueExpr
 from pgdorm.model._field_specs import (
     DiscriminatorSpec,
     ForeignKeySpec,
@@ -18,7 +12,17 @@ from pgdorm.model._field_specs import (
     SelfForeignKeySpec,
     _FieldSpec,
 )
-from pgdorm.model._types import SchemaLintError
+from pgdorm.model._ir_specs import (
+    ColumnIrSpec,
+    PartitionBy,
+    ResolvedCheck,
+    ResolvedForeignKey,
+    ResolvedIndex,
+    ResolvedTemporal,
+    ResolvedUnique,
+    TableIrSpec,
+)
+from pgdorm.model._types import PgValue, SchemaLintError
 
 __all__ = [
     "PLAIN_INHERITANCE",
@@ -31,10 +35,12 @@ __all__ = [
     "DiscriminatorSpec",
     "ForeignKey",
     "ForeignKeySpec",
+    "Generated",
     "GeneratedSpec",
     "Index",
     "IndexColArg",
     "InheritanceInfo",
+    "LegacyWhere",
     "PartitionBy",
     "PlainInheritance",
     "PrimaryKey",
@@ -55,48 +61,82 @@ __all__ = [
     "_IndexOrder",
     "canonical_index_order",
     "fixed_variant",
+    "make_legacy_check",
+    "make_legacy_generated",
 ]
 
-
-class _NamedCol(Protocol):
-    @property
-    def name(self) -> str: ...
+type ColRefArg = ColBase
 
 
-def _col_names(columns: tuple[str | _NamedCol, ...]) -> tuple[str, ...]:
-    return tuple(c if isinstance(c, str) else c.name for c in columns)
+@dataclass(frozen=True, kw_only=True, slots=True)
+class LegacyWhere:
+    """Migrate-only wrapper for legacy PostgreSQL partial-index predicates (`pgm.legacy_where`)."""
+
+    expr_sql: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
 
-    def __init__(self, expr_sql: str) -> None:
-        object.__setattr__(self, "expr_sql", expr_sql)
+    def __init__(self, predicate: Expr[bool]) -> None:
+        if not isinstance(predicate, ExprBase):
+            raise TypeError(
+                f"pg.Check(...) expects a typed pg.Expr[bool] predicate, got "
+                f"{type(predicate).__name__}. Use `@classmethod def __constraints__(cls)` with "
+                "column expressions such as `pg.Check(cls.retries >= 0)`."
+            )
+        object.__setattr__(self, "expr_sql", predicate._rust.to_ddl_sql())
+
+
+def make_legacy_check(expr_sql: str) -> Check:
+    """Internal helper for `pgdorm.migrate.legacy_check` (never exposed on root `pg`)."""
+    stripped = expr_sql.strip()
+    if not stripped:
+        raise ValueError("pgm.legacy_check(...) requires a non-empty SQL predicate")
+    inst = object.__new__(Check)
+    object.__setattr__(inst, "expr_sql", stripped)
+    return inst
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionBy:
-    strategy: PartitionStrategy
-    columns: tuple[str, ...]
+class Generated:
+    """Typed expression binding for a `pg.generated()` column inside `__generated__(cls)`."""
 
-    def __post_init__(self) -> None:
-        _require_enum(self.strategy, PartitionStrategy, param="strategy")
+    col: ColBase
+    expr_sql: str
 
-    @classmethod
-    def range(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy=PartitionStrategy.RANGE, columns=_col_names(columns))
+    def __init__[T: PgValue](self, col: Col[T], expr: ValueExpr[T]) -> None:
+        if not isinstance(col, ColBase):
+            raise TypeError(
+                f"pg.Generated(col, expr) expects a Col descriptor, got {type(col).__name__}"
+            )
+        if isinstance(expr, ColBase):
+            sql = expr._rust_col().to_ddl_sql()
+        elif isinstance(expr, ExprBase):
+            sql = expr._rust.to_ddl_sql()
+        else:
+            raise TypeError(
+                f"pg.Generated(col, expr) expects a typed pg.Expr or Col, got {type(expr).__name__}"
+            )
+        object.__setattr__(self, "col", col)
+        object.__setattr__(self, "expr_sql", sql)
 
-    @classmethod
-    def list(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy=PartitionStrategy.LIST, columns=_col_names(columns))
 
-    @classmethod
-    def hash(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy=PartitionStrategy.HASH, columns=_col_names(columns))
-
-
-type ColRefArg = str | _NamedCol | _FieldSpec
+def make_legacy_generated(col: ColBase, expr_sql: str) -> Generated:
+    """Internal helper for `pgdorm.migrate.legacy_generated` (never exposed on root `pg`)."""
+    if not isinstance(col, ColBase):
+        raise TypeError(
+            "pgm.legacy_generated(col, expr_sql) expects a Col descriptor, "
+            f"got {type(col).__name__}"
+        )
+    stripped = expr_sql.strip()
+    if not stripped:
+        raise ValueError("pgm.legacy_generated(...) requires a non-empty SQL expression")
+    inst = object.__new__(Generated)
+    object.__setattr__(inst, "col", col)
+    object.__setattr__(inst, "expr_sql", stripped)
+    return inst
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -188,11 +228,22 @@ class Index:
         first: IndexColArg,
         *rest: IndexColArg,
         unique: bool = False,
-        where: str | None = None,
+        where: Expr[bool] | LegacyWhere | None = None,
     ) -> None:
+        if where is None:
+            where_sql: str | None = None
+        elif isinstance(where, LegacyWhere):
+            where_sql = where.expr_sql
+        elif isinstance(where, ExprBase):
+            where_sql = where._rust.to_ddl_sql()
+        else:
+            raise TypeError(
+                "pg.Index(..., where=...) expects a typed pg.Expr[bool], "
+                f"got {type(where).__name__}."
+            )
         object.__setattr__(self, "col_refs", (first, *rest))
         object.__setattr__(self, "unique", unique)
-        object.__setattr__(self, "where_sql", where)
+        object.__setattr__(self, "where_sql", where_sql)
 
     @staticmethod
     def asc(col: ColRefArg, *, nulls_first: bool = False, nulls_last: bool = False) -> _IndexOrder:
@@ -220,7 +271,14 @@ class TemporalUnique:
 
 
 type TableConstraint = (
-    PrimaryKey | Unique | Index | Check | ForeignKey | TemporalPrimaryKey | TemporalUnique
+    PrimaryKey
+    | Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalPrimaryKey
+    | TemporalUnique
+    | PartitionBy
 )
 
 
@@ -272,75 +330,3 @@ def fixed_variant[TableT](info: InheritanceInfo[TableT]) -> tuple[str, Enum] | N
             return (d, v)
         case _:
             return None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedForeignKey:
-    name: str | None = None
-    columns: tuple[str, ...]
-    ref_schema: str | None = None
-    ref_table: str
-    ref_columns: tuple[str, ...]
-    on_delete: OnDelete | None = None
-    on_delete_columns: tuple[str, ...] = ()
-    auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedUnique:
-    name: str | None = None
-    columns: tuple[str, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedTemporal:
-    name: str | None = None
-    columns: tuple[str, ...]
-    range_column: str
-    is_primary_key: bool
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedCheck:
-    name: str | None = None
-    expr_sql: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ResolvedIndex:
-    name: str
-    columns: tuple[str, ...]
-    column_orders: tuple[IndexOrder, ...] = ()
-    unique: bool = False
-    where_sql: str | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnIrSpec:
-    name: str
-    pg_type: str
-    nullable: bool
-    primary_key: bool
-    unique: bool
-    identity: bool
-    is_discriminator: bool = False
-    default_sql: str | None = None
-    generated: GeneratedSpec | None = None
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TableIrSpec:
-    schema: str | None
-    name: str
-    columns: tuple[ColumnIrSpec, ...]
-    pk_order: tuple[str, ...] = ()
-    foreign_keys: tuple[ResolvedForeignKey, ...] = ()
-    unique_constraints: tuple[ResolvedUnique, ...] = ()
-    indexes: tuple[ResolvedIndex, ...] = ()
-    temporal_constraints: tuple[ResolvedTemporal, ...] = ()
-    checks: tuple[ResolvedCheck, ...] = ()
-    preserved_constraints: tuple[str, ...] = ()
-    partition_by: PartitionBy | None = None
-    temp_mode: OnCommit | None = None

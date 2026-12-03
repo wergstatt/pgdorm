@@ -91,14 +91,14 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
 
     import pytest
 
-    def not_deleted(t: Any) -> pg.Expr[bool]:
-        expr: pg.Expr[bool] = t.deleted_at.is_null()
-        return expr
-
-    class SoftDeletable(pg.Table, abstract=True, default_filter=not_deleted):
+    class SoftDeletable(pg.Table, abstract=True):
         deleted_at: pg.Col[datetime | None] = pg.col(default=None)
 
-    class RfWorkspace(SoftDeletable, default_filter=[not_deleted]):
+        @classmethod
+        def __default_filter__(cls) -> pg.Expr[bool]:
+            return cls.deleted_at.is_null()
+
+    class RfWorkspace(SoftDeletable):
         rf_workspace_id: pg.Col[int] = pg.pk(default=pg.identity())
         name: pg.Col[str] = pg.col(unique=True)
 
@@ -261,16 +261,22 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
             fields=[Doc.title],
             alias="docs",
         ).unfiltered(reason="")
-    bad_not_callable: Any = ["nope"]
-    with pytest.raises(pg.SchemaLintError, match="callable"):
-
-        class BadFilterNotCallable(pg.Table, default_filter=bad_not_callable):
-            bad_filter_not_callable_id: pg.Col[int] = pg.pk(default=pg.identity())
-
-    def _bad_return(_t: Any) -> Any:
-        return "not-expr"
+    with pytest.raises(pg.SchemaLintError, match="must be a"):
+        type(
+            "BadFilterNotCallable",
+            (pg.Table,),
+            {
+                "__annotations__": {"bad_filter_not_callable_id": pg.Col[int]},
+                "bad_filter_not_callable_id": pg.pk(default=pg.identity()),
+                "__default_filter__": ["nope"],
+            },
+        )
 
     with pytest.raises(pg.SchemaLintError, match=r"pg\.Expr"):
 
-        class BadFilterReturn(pg.Table, default_filter=_bad_return):
+        class BadFilterReturn(pg.Table):
             bad_filter_return_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+            @classmethod
+            def __default_filter__(cls) -> Any:
+                return "not-expr"

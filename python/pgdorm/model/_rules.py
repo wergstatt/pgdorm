@@ -10,6 +10,7 @@ from pgdorm.model._rules_constraints import (
     InheritanceTableCls,
     SchemaTableCls,
     resolve_constraints,
+    resolve_generated,
     resolve_table_index_names,
 )
 from pgdorm.model._types import (
@@ -27,6 +28,7 @@ __all__ = [
     "format_sql_literal",
     "resolve_constraints",
     "resolve_discriminator_pg_type",
+    "resolve_generated",
     "resolve_table_index_names",
     "resolve_type_table_seeds",
     "validate_primary_key",

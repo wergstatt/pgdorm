@@ -31,13 +31,15 @@ class WingNode(pg.Table):
     tier: Col[str] = pg.col()
     beds: Col[int] = pg.col()
 
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(parent_wing_id,),
-            ref_cols=(wing_node_id,),
-            on_delete=pg.enums.OnDelete.SET_NULL,
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_wing_id,),
+                ref_cols=(cls.wing_node_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+            ),
+        )
 
 
 class ConciergeItem(pg.Table):

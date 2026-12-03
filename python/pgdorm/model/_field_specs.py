@@ -66,7 +66,6 @@ class _FieldSpec:
     identity: bool = False
     unique: bool = False
     index: bool = False
-    check_sql: str | None = None
     max_length: int | None = None
     numeric_precision: int | None = None
     numeric_scale: int | None = None

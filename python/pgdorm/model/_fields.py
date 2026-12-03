@@ -21,7 +21,6 @@ from pgdorm.model._types import (
 
 
 def generated(
-    expr_sql: str,
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
@@ -30,7 +29,7 @@ def generated(
     _require_enum(mode, GeneratedMode, param="mode")
     return _FieldSpec(
         default=None,
-        generated=GeneratedSpec(expr_sql=expr_sql, stored=(mode is GeneratedMode.STORED)),
+        generated=GeneratedSpec(expr_sql="", stored=(mode is GeneratedMode.STORED)),
     )
 
 
@@ -39,8 +38,7 @@ def _validate_col_modifiers(
     max_len: int | None,
     precision: int | None,
     scale: int | None,
-    check: str | None,
-) -> str | None:
+) -> None:
     if max_len is not None and max_len <= 0:
         raise SchemaLintError(f"pg.col(max_len=...) must be positive, got {max_len!r}")
     if precision is not None and precision <= 0:
@@ -49,19 +47,12 @@ def _validate_col_modifiers(
         raise SchemaLintError("pg.col(scale=...) requires precision=...")
     if max_len is not None and precision is not None:
         raise SchemaLintError("pg.col(...) cannot combine max_len= with precision=")
-    if check is not None:
-        stripped = check.strip()
-        if not stripped:
-            raise SchemaLintError("pg.col(check=...) requires a non-empty SQL predicate")
-        return stripped
-    return None
 
 
 def col(
     *,
     unique: bool = False,
     index: bool = False,
-    check: str | None = None,
     max_len: int | None = None,
     precision: int | None = None,
     scale: int | None = None,
@@ -70,14 +61,11 @@ def col(
     default: PgValue | ServerDefault | ServerDefaultExprBase | UnsetType = UNSET,
     default_factory: Callable[[], PgValue] | None = None,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
-    clean_check = _validate_col_modifiers(
-        max_len=max_len, precision=precision, scale=scale, check=check
-    )
+    _validate_col_modifiers(max_len=max_len, precision=precision, scale=scale)
     if isinstance(default, (ServerDefault, ServerDefaultExprBase)):
         return _FieldSpec(
             unique=unique,
             index=index,
-            check_sql=clean_check,
             max_length=max_len,
             numeric_precision=precision,
             numeric_scale=scale,
@@ -90,7 +78,6 @@ def col(
     return _FieldSpec(
         unique=unique,
         index=index,
-        check_sql=clean_check,
         max_length=max_len,
         numeric_precision=precision,
         numeric_scale=scale,

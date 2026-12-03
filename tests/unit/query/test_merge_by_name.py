@@ -17,8 +17,12 @@ class Item(pg.Table):
     qty: Col[int] = pg.col(default=0)
     price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
     tags: Col[list[str]] = pg.col(default_factory=list)
-    full_label: Col[str] = pg.generated("sku || ': ' || name", mode=pg.enums.GeneratedMode.VIRTUAL)
+    full_label: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_label, cls.sku.concat(": ").concat(cls.name)),)
 
 
 class StageItem(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):

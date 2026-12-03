@@ -30,7 +30,7 @@ class KindCodeType(pg.TypeTable, enum=KindCode, codes={KindCode.ALPHA: "a_code"}
     kind_code_type_id: pg.Col[KindCode] = pg.pk()
 
 
-class Widget(pg.Table, default_filter=lambda t: t.active == True):  # noqa: E712
+class Widget(pg.Table):
     widget_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[Annotated[str, UpperText()]] = pg.col()
     note: pg.Col[str | None] = pg.col(default=None)
@@ -39,7 +39,15 @@ class Widget(pg.Table, default_filter=lambda t: t.active == True):  # noqa: E712
     span: pg.Col[pg.Range[int]] = pg.col(default=pg.Range(lower=0, upper=10))
     payload: pg.Col[pg.Json[dict[str, str]]] = pg.col(default_factory=dict)
     custom_tag: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="x")
-    full_label: pg.Col[str] = pg.generated("name", mode=pg.enums.GeneratedMode.STORED)
+    full_label: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_label, cls.name),)
+
+    @classmethod
+    def __default_filter__(cls) -> pg.Expr[bool]:
+        return cls.active == True  # noqa: E712
 
 
 class SingleCol(pg.Table):
@@ -59,7 +67,11 @@ class StiEvent(pg.Table):
 
 class StiAlpha(StiEvent, variant=KindCode.ALPHA):
     payload: pg.Col[str] = pg.col()
-    computed: pg.Col[str] = pg.generated("payload", mode=pg.enums.GeneratedMode.STORED)
+    computed: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.computed, cls.payload),)
 
 
 class CtiBase(pg.Table):
@@ -255,8 +267,8 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     assert "name" in w_alias.__pg_columns__
 
     # PartitionBy list / hash + CustomType + Nested Annotated + int8range + to_svg_erd
-    pb_list = pg.PartitionBy.list("kind_id")
-    pb_hash = pg.PartitionBy.hash("widget_id")
+    pb_list = pg.PartitionBy.list(StiEvent.kind_id)
+    pb_hash = pg.PartitionBy.hash(Widget.widget_id)
     assert pb_list.strategy == "list"
     assert pb_hash.strategy == "hash"
 
@@ -290,28 +302,48 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
     with pytest.raises(pg.SchemaLintError, match="read_only=True"):
         ReadonlyView._to_ir_spec()
 
-    # default_filter validation errors & deduplication on subclass
-    bad_filter: Any = 123
-    with pytest.raises(pg.SchemaLintError, match="must be a callable"):
+    # __default_filter__ validation errors & inheritance on subclass
+    with pytest.raises(pg.SchemaLintError, match="must be a"):
+        type(
+            "BadFilter1",
+            (pg.Table,),
+            {
+                "__annotations__": {"bad_filter1_id": pg.Col[int]},
+                "bad_filter1_id": pg.pk(default=pg.identity()),
+                "__default_filter__": 123,
+            },
+        )
 
-        class BadFilter1(pg.Table, default_filter=bad_filter):
-            bad_filter1_id: pg.Col[int] = pg.pk(default=pg.identity())
+    with pytest.raises(pg.SchemaLintError, match=r"must return pg\.Expr"):
 
-    bad_filter_ret: Any = lambda _t: "not-expr"  # noqa: E731
-    with pytest.raises(pg.SchemaLintError, match=r"must return a pg\.Expr"):
-
-        class BadFilter2(pg.Table, default_filter=bad_filter_ret):
+        class BadFilter2(pg.Table):
             bad_filter2_id: pg.Col[int] = pg.pk(default=pg.identity())
 
-    same_fn = lambda t: t.active == True  # noqa: E712,E731
+            @classmethod
+            def __default_filter__(cls) -> Any:
+                return "not-expr"
 
-    class FilterMix(pg.Table, abstract=True, default_filter=same_fn):
+    class FilterMix(pg.Table, abstract=True):
         active: pg.Col[bool] = pg.col(default=True)
 
-    class DedupFilterTable(FilterMix, default_filter=[same_fn]):
-        dedup_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        @classmethod
+        def __default_filter__(cls) -> pg.Expr[bool]:
+            return cls.active == True  # noqa: E712
 
-    assert len(DedupFilterTable.__pg_filters__) == 1
+    class InheritedFilterTable(FilterMix):
+        inherited_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+    assert len(InheritedFilterTable.__pg_filters__) == 1
+
+    class NoneFilterTable(pg.Table):
+        none_filter_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+
+        @classmethod
+        def __default_filter__(cls) -> pg.Expr[bool] | None:
+            return None
+
+    assert len(NoneFilterTable.__pg_filters__) == 1
+    assert NoneFilterTable.__pg_filters__[0](NoneFilterTable) is None
 
     # Subclass concrete table without joined/variant
     with pytest.raises(pg.SchemaLintError, match="specify `joined=True`"):
@@ -384,15 +416,22 @@ def test_inheritance_rules_meta_and_schema_validation_edge_cases() -> None:
 
     with pytest.raises(pg.SchemaLintError, match=r"Partitioned table .* must declare"):
 
-        class BadPart(pg.Table, partition_by=pg.PartitionBy.range("ts")):
+        class BadPart(pg.Table):
             bad_part_id: pg.Col[int] = pg.pk()
             ts: pg.Col[date] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.PartitionBy.range(cls.ts),)
 
     # validate_schema_set exercises resolve_table_index_names on table without PK + with unique
     class NoPkStrictOff(pg.Table, strict_pk=False):
         a: pg.Col[int] = pg.col()
         b: pg.Col[int] = pg.col()
-        __constraints__ = (pg.Unique("a", "b"),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Unique(cls.a, cls.b),)
 
     assert "<svg" in to_svg_erd(NoPkStrictOff)
 
@@ -458,3 +497,7 @@ def test_func_session_state_guardrails() -> None:
     for fn_name, fn_args in bad_calls:
         with pytest.raises(pg.QueryBuildError):
             pg.func(fn_name, *fn_args)
+
+    assert pg.Table.__constraints__() == ()
+    assert pg.Table.__generated__() == ()
+    assert pg.Table.__default_filter__() is None

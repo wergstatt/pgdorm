@@ -69,9 +69,9 @@ def test_index_sort_order_diff_and_scaffold() -> None:
         pgm.SchemaSnapshot(schema="public", tables={"event": tbl_b}),
         mode=pgm.enums.ScaffoldMode.BIND,
     )
-    assert "pg.Index.asc('tenant_id', nulls_first=True)" in res.code
-    assert "pg.Index.desc('created_at', nulls_last=True)" in res.code
-    assert "pg.Index.desc('event_id')" in res.code
+    assert "cls.tenant_id.asc(nulls_first=True)" in res.code
+    assert "cls.created_at.desc(nulls_last=True)" in res.code
+    assert "cls.event_id.desc()" in res.code
 
 
 def test_mixed_case_and_builtin_table_names_block_bind_and_assimilate_cleanly() -> None:

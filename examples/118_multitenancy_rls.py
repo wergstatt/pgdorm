@@ -17,7 +17,9 @@ class DeskNote(pg.Table):
     room_number: pg.Col[str] = pg.col()
     message: pg.Col[str] = pg.col()
 
-    __constraints__ = (pg.Index(dorm_code, room_number),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.dorm_code, cls.room_number),)
 
 
 async def configure_rls(pool: pg.Pool) -> None:
@@ -34,8 +36,10 @@ async def configure_rls(pool: pg.Pool) -> None:
         pgm.create_policy(
             DeskNote,
             name="dorm_isolation",
-            using_sql="dorm_code = current_setting('app.dorm_code', true)",
-            with_check_sql="dorm_code = current_setting('app.dorm_code', true)",
+            using=DeskNote.dorm_code
+            == pg.func("current_setting", "app.dorm_code", True, returns=str),
+            with_check=DeskNote.dorm_code
+            == pg.func("current_setting", "app.dorm_code", True, returns=str),
         ),
     )
 

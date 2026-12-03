@@ -15,6 +15,7 @@ from pgdorm.model._constraints import (
     Check,
     ColRefArg,
     ForeignKey,
+    Generated,
     Index,
     IndexColArg,
     InheritanceInfo,
@@ -36,8 +37,12 @@ from pgdorm.model._constraints import (
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._rules_inline import (
     collect_inline_col_constraints,
+    invoke_table_hook,
     register_constraint_name,
+    resolve_col_ref,
+    resolve_generated_columns,
     resolve_self_fks,
+    validate_partition_by,
 )
 from pgdorm.model._types import SchemaLintError, TableRef
 
@@ -63,7 +68,12 @@ class SchemaTableCls(Protocol):
     __pg_resolved_temporal__: tuple[ResolvedTemporal, ...]
     __pg_resolved_checks__: list[ResolvedCheck]
     __pg_partition_by__: PartitionBy | None
-    __constraints__: Sequence[TableConstraint]
+
+    @classmethod
+    def __constraints__(cls) -> Sequence[TableConstraint]: ...
+
+    @classmethod
+    def __generated__(cls) -> Sequence[Generated]: ...
 
 
 class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
@@ -73,26 +83,6 @@ class InheritanceTableCls[TableClsT: TableRef](SchemaTableCls, Protocol):
     __pg_variant_own_cols__: dict[Enum, tuple[str, ...]]
     __pg_variant_required_cols__: dict[Enum, tuple[str, ...]]
     __pg_cti_variants__: dict[Enum, TableClsT]
-
-
-def _resolve_col_ref(
-    cls_name: str,
-    ref: ColRefArg,
-    columns: dict[str, ColBase],
-    spec_id_to_name: dict[int, str],
-) -> str:
-    match ref:
-        case str():
-            name = ref
-        case ColBase():
-            name = ref.name
-        case _ if id(ref) in spec_id_to_name:
-            name = spec_id_to_name[id(ref)]
-        case _:
-            raise TypeError(f"Unrecognized column reference in constraint: {ref!r}")
-    if name not in columns:
-        raise SchemaLintError(f"Constraint on {cls_name!r} references unknown column {name!r}")
-    return name
 
 
 def _register_constraint_name(cls: SchemaTableCls, cname: str, seen: set[str]) -> None:
@@ -110,13 +100,13 @@ def _resolve_foreign_key_constraint(
         raise ValueError("ForeignKey requires referenced columns")
     if len(local_cols) != len(fk_ref_cols):
         raise ValueError("ForeignKey local and referenced column counts must match")
-    first_ref = fk_ref_cols[0]
-    if isinstance(first_ref, ColBase):
-        ref_owner: TableRef = first_ref.owner
-        ref_cols = tuple(c.name if isinstance(c, ColBase) else resolve_ref(c) for c in fk_ref_cols)
-    else:
-        ref_owner = cls
-        ref_cols = tuple(resolve_ref(r) for r in fk_ref_cols)
+    for rc in fk_ref_cols:
+        if not isinstance(rc, ColBase):
+            raise TypeError(
+                f"ForeignKey referenced columns must be Col descriptors, got {type(rc).__name__}"
+            )
+    ref_owner: TableRef = fk_ref_cols[0].owner
+    ref_cols = tuple(c.name for c in fk_ref_cols)
     match constraint.on_delete:
         case SetNull(col_refs=sn_refs):
             on_del: OnDelete | None = OnDelete.SET_NULL
@@ -141,6 +131,7 @@ def _resolve_foreign_key_constraint(
 def _resolve_index_col(
     cls: SchemaTableCls,
     item: IndexColArg,
+    columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
 ) -> tuple[str, IndexOrder]:
     if isinstance(item, _IndexOrder):
@@ -155,8 +146,12 @@ def _resolve_index_col(
             raise SchemaLintError(
                 f"Index on table {cls.__name__!r} only accepts column references in OrderSpec."
             )
+        if item.column not in columns:
+            raise SchemaLintError(
+                f"Index on {cls.__name__!r} references unknown column {item.column!r}"
+            )
         return (
-            resolve_ref(item.column),
+            item.column,
             canonical_index_order(
                 desc=item.descending, nulls_first=item.nulls_first, nulls_last=item.nulls_last
             ),
@@ -167,10 +162,11 @@ def _resolve_index_col(
 def _resolve_index_constraint(
     cls: SchemaTableCls,
     constraint: Index,
+    columns: dict[str, ColBase],
     resolve_ref: Callable[[ColRefArg], str],
     seen_index_names: set[str],
 ) -> ResolvedIndex:
-    resolved = [_resolve_index_col(cls, r, resolve_ref) for r in constraint.col_refs]
+    resolved = [_resolve_index_col(cls, r, columns, resolve_ref) for r in constraint.col_refs]
     col_names = tuple(c for c, _ in resolved)
     orders = tuple(o for _, o in resolved)
     column_orders = orders if any(orders) else ()
@@ -216,14 +212,27 @@ def _collect_inline_fks(
     ]
 
 
-def resolve_constraints(
-    cls: SchemaTableCls,
+def resolve_generated(cls: SchemaTableCls, columns: dict[str, ColBase]) -> None:
+    raw = invoke_table_hook(cls, "__generated__", cls.__generated__)
+    resolve_generated_columns(cls.__name__, raw, columns)
+
+
+def _apply_primary_key(
+    refs: tuple[ColRefArg, ...],
     columns: dict[str, ColBase],
-    order: list[str],
-    spec_id_to_name: dict[int, str],
+    resolve_ref: Callable[[ColRefArg], str],
+    explicit_pk_order: list[str],
 ) -> None:
+    for ref in refs:
+        cname = resolve_ref(ref)
+        columns[cname].primary_key = True
+        if cname not in explicit_pk_order:
+            explicit_pk_order.append(cname)
+
+
+def resolve_constraints(cls: SchemaTableCls, columns: dict[str, ColBase], order: list[str]) -> None:
     def _resolve_ref(ref: ColRefArg) -> str:
-        return _resolve_col_ref(cls.__name__, ref, columns, spec_id_to_name)
+        return resolve_col_ref(cls.__name__, ref, columns)
 
     resolved_fks = _collect_inline_fks(cls.__pg_table__, columns, order)
     resolved_uniques: list[ResolvedUnique] = []
@@ -236,25 +245,14 @@ def resolve_constraints(
             _register_constraint_name(cls, chk.name, seen_constraint_names)
 
     resolved_indexes = collect_inline_col_constraints(
-        cls.__name__,
-        cls.__pg_table__,
-        columns,
-        order,
-        cls.__pg_resolved_checks__,
-        seen_constraint_names,
-        seen_index_names,
+        cls.__pg_table__, columns, order, seen_index_names
     )
-
     explicit_pk_order: list[str] = []
-    raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
+    raw_constraints = invoke_table_hook(cls, "__constraints__", cls.__constraints__)
     for constraint in raw_constraints:
         match constraint:
             case PrimaryKey(col_refs=refs):
-                for ref in refs:
-                    cname = _resolve_ref(ref)
-                    columns[cname].primary_key = True
-                    if cname not in explicit_pk_order:
-                        explicit_pk_order.append(cname)
+                _apply_primary_key(refs, columns, _resolve_ref, explicit_pk_order)
             case Unique(col_refs=refs):
                 ucols = tuple(_resolve_ref(r) for r in refs)
                 uq_name = auto_uq_ident(cls.__pg_table__, ucols)
@@ -262,7 +260,9 @@ def resolve_constraints(
                 resolved_uniques.append(ResolvedUnique(name=uq_name, columns=ucols))
             case Index():
                 resolved_indexes.append(
-                    _resolve_index_constraint(cls, constraint, _resolve_ref, seen_index_names)
+                    _resolve_index_constraint(
+                        cls, constraint, columns, _resolve_ref, seen_index_names
+                    )
                 )
             case Check(expr_sql=expr_sql):
                 chk_name = auto_ck_ident(cls.__pg_table__, expr_sql)
@@ -285,6 +285,10 @@ def resolve_constraints(
                         range_column=names[-1],
                         is_primary_key=is_pk,
                     )
+                )
+            case PartitionBy():
+                cls.__pg_partition_by__ = validate_partition_by(
+                    cls.__name__, cls.__pg_partition_by__, constraint, columns
                 )
             case _:
                 raise TypeError(f"Unsupported constraint: {constraint!r}")

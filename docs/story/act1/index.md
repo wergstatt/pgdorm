@@ -56,15 +56,19 @@ class Room(pg.Table):
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
-    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
-    __constraints__ = (
-        pg.Unique("dormitory_id", "number"),
-        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.max_weight_kg >= 500),
+            pg.Check(cls.max_guests.between(1, 8)),
+            pg.Unique(cls.dormitory_id, cls.number),
+            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+        )
 
 
 class Guest(pg.Table):
@@ -73,9 +77,7 @@ class Guest(pg.Table):
     email: Col[Email] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated(
-        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
-    )
+    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
@@ -86,7 +88,13 @@ class Guest(pg.Table):
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-    __constraints__ = (pg.Index("last_name", "guest_id"),)
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 

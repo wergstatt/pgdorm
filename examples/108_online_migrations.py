@@ -24,11 +24,9 @@ class V2:
         rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
         tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
 
-        __constraints__ = (
-            pg.Check(
-                expr_sql="tusk_span_cm IS NULL OR tusk_span_cm > 0",
-            ),
-        )
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),)
 
 
 async def evolve_schema_online(pool: pg.Pool) -> None:

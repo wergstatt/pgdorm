@@ -170,9 +170,10 @@ def test_scaffold_and_build_adoption_ops_rewrite_expressions() -> None:
         }
     )
     scaf = pgm.scaffold_models(live, adoption=adoption)
-    assert "pg.generated('(price_cents * qty)', mode=pg.enums.GeneratedMode.STORED)" in scaf.code
-    assert "pg.Check('price_cents > 0')" in scaf.code
-    assert "where='price_cents > 0'" in scaf.code
+    assert "total: pg.Col[pg.Int4] = pg.generated(mode=pg.enums.GeneratedMode.STORED)" in scaf.code
+    assert "pg.Generated(cls.total, cls.price_cents * cls.qty)" in scaf.code
+    assert "pg.Check(cls.price_cents > 0)" in scaf.code
+    assert "where=cls.price_cents > 0" in scaf.code
 
     desired_tbl = pgm.TableSnapshot(
         name="legacy_item",

@@ -32,13 +32,8 @@ def _make_tables(
         class Journal(pg.Table, strict_pk=False):
             id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
             timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
-            level: pg.Col[pg.Int2]
-            text: pg.Col[str]
-
-            __pg_indexes__ = (
-                pg.Index("level"),
-                pg.Index("text"),
-            )
+            level: pg.Col[pg.Int2] = pg.col(index=True)
+            text: pg.Col[str] = pg.col(index=True)
 
         return Journal, (Journal,), ("id", "timestamp", "level", "text")
 
@@ -47,15 +42,9 @@ def _make_tables(
         class Journal(pg.Table, strict_pk=False):
             id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
             timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
-            level: pg.Col[pg.Int2]
-            text: pg.Col[str]
-            parent_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
-
-            __pg_indexes__ = (
-                pg.Index("level"),
-                pg.Index("text"),
-                pg.Index("parent_id"),
-            )
+            level: pg.Col[pg.Int2] = pg.col(index=True)
+            text: pg.Col[str] = pg.col(index=True)
+            parent_id: pg.Col[pg.Int4 | None] = pg.col(default=None, index=True)
 
         class JournalRelated(pg.Table, strict_pk=False):
             id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
@@ -68,8 +57,8 @@ def _make_tables(
     class Journal(pg.Table, strict_pk=False):
         id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
         timestamp: pg.Col[datetime] = pg.col(default_factory=_now)
-        level: pg.Col[pg.Int2]
-        text: pg.Col[str]
+        level: pg.Col[pg.Int2] = pg.col(index=True)
+        text: pg.Col[str] = pg.col(index=True)
 
         col_float1: pg.Col[float] = pg.col(default=2.2)
         col_smallint1: pg.Col[pg.Int2] = pg.col(default=2)
@@ -110,11 +99,6 @@ def _make_tables(
         col_text4: pg.Col[str | None] = pg.col(default=None)
         col_decimal4: pg.Col[Decimal | None] = pg.col(default=None)
         col_json4: pg.Col[pg.Jsonb[dict[str, Any]] | None] = pg.col(default=None)
-
-        __pg_indexes__ = (
-            pg.Index("level"),
-            pg.Index("text"),
-        )
 
     col_names = tuple(Journal.__pg_columns__.keys())
     return Journal, (Journal,), col_names

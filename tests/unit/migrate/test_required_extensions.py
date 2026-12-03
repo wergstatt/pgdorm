@@ -12,13 +12,19 @@ class ReqRoom(pg.Table):
 class ReqStay(pg.Table, strict_pk=False):
     req_room_id: pg.Col[int] = pg.fk(ReqRoom.req_room_id)
     during: pg.Col[pg.Range[date]] = pg.col()
-    __constraints__ = (pg.TemporalPrimaryKey(req_room_id, during),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.req_room_id, cls.during),)
 
 
 class ReqWindow(pg.Table):
     req_window_id: pg.Col[int] = pg.pk()
     during: pg.Col[pg.Range[date]] = pg.col()
-    __constraints__ = (pg.TemporalUnique(during),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalUnique(cls.during),)
 
 
 def test_scalar_without_overlaps_key_needs_btree_gist_range_only_does_not() -> None:

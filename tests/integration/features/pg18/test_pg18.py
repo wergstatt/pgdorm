@@ -126,7 +126,10 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
     class ArrayTemporalSlot(pg.Table):
         tags: pg.Col[list[str]] = pg.col()
         during: pg.Col[Range[datetime]] = pg.col()
-        __constraints__ = (pg.TemporalPrimaryKey(tags, during),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.TemporalPrimaryKey(cls.tags, cls.during),)
 
     with pytest.raises(pg.SchemaLintError, match="btree_gist") as exc_info:
         await pg_db.create_all(ArrayTemporalSlot)
@@ -136,7 +139,16 @@ async def test_create_all_gist_extension_hint_and_error_passthrough(pg_db: TestD
     # Unrelated DDL PostgresErrors still propagate directly as PostgresError.
     class BadGeneratedExpr(pg.Table):
         bad_generated_expr_id: pg.Col[int] = pg.pk(default=pg.identity())
-        broken: pg.Col[int] = pg.generated("nonexistent_col + 1")
+        broken: pg.Col[int] = pg.generated()
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (
+                pg.Generated(
+                    cls.broken,
+                    pg.func("nonexistent_fn", cls.bad_generated_expr_id, returns=int),
+                ),
+            )
 
     with pytest.raises(pg.PostgresError):
         await pg_db.create_all(BadGeneratedExpr)

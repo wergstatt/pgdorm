@@ -34,8 +34,10 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
         pgm.create_policy(
             Account,
             name="tenant_isolation",
-            using_sql="tenant_id = current_setting('app.tenant_id', true)",
-            with_check_sql="tenant_id = current_setting('app.tenant_id', true)",
+            using=Account.tenant_id
+            == pg.func("current_setting", "app.tenant_id", True, returns=str),
+            with_check=Account.tenant_id
+            == pg.func("current_setting", "app.tenant_id", True, returns=str),
         ),
     )
 

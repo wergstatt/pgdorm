@@ -682,6 +682,8 @@
 /reference/models-and-types/#uuidv7-uuidv7
 /reference/models-and-types/#new_uuidv7-new_uuidv7
 /reference/models-and-types/#generated-generated
+/reference/models-and-types/#generated-generated_1
+/reference/models-and-types/#tableconstraint-tableconstraint
 /reference/models-and-types/#uuidv4-uuidv4
 /reference/models-and-types/#current_date-current_date
 /reference/models-and-types/#discriminator-discriminator
@@ -1120,6 +1122,10 @@
 /reference/migrations-and-assimilation/#dependencystate-dependencystate
 /reference/migrations-and-assimilation/#onboardingphase-onboardingphase
 /reference/migrations-and-assimilation/#routinekind-routinekind
+/reference/migrations-and-assimilation/#legacy-brownfield-expression-escape-hatches
+/reference/migrations-and-assimilation/#legacy_check-legacy_check
+/reference/migrations-and-assimilation/#legacy_where-legacy_where
+/reference/migrations-and-assimilation/#legacy_generated-legacy_generated
 /reference/cli/
 /reference/cli/#cli-reference
 /reference/cli/#global-options-configuration
@@ -1146,6 +1152,8 @@
 /reference/typing-and-testing/#copyonerror-copyonerror
 /reference/typing-and-testing/#ddllockmode-ddllockmode
 /reference/typing-and-testing/#dmlstatement-dmlstatement
+/reference/typing-and-testing/#generated-generated
+/reference/typing-and-testing/#tableconstraint-tableconstraint
 /reference/typing-and-testing/#exprarg-exprarg
 /reference/typing-and-testing/#exprbase-exprbase
 /reference/typing-and-testing/#hydrationtarget-hydrationtarget

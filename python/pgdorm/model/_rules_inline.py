@@ -1,12 +1,93 @@
-from pgdorm.model._auto_ident import auto_ck_ident, auto_fk_ident, auto_ix_ident
+from collections.abc import Callable, Sequence
+from typing import Protocol
+
+from pgdorm.model._auto_ident import auto_fk_ident, auto_ix_ident
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     ForeignKeySpec,
-    ResolvedCheck,
+    Generated,
+    GeneratedSpec,
+    PartitionBy,
     ResolvedForeignKey,
     ResolvedIndex,
 )
 from pgdorm.model._types import SchemaLintError
+
+
+class _HookOwner(Protocol):
+    __name__: str
+
+
+def invoke_table_hook[R](
+    cls: _HookOwner, hook_name: str, call: Callable[[], Sequence[R]]
+) -> Sequence[R]:
+    if hook_name not in cls.__dict__:
+        return ()
+    if not isinstance(cls.__dict__[hook_name], classmethod):
+        raise SchemaLintError(
+            f"{cls.__name__}: `{hook_name}` must be declared as a `@classmethod`."
+        )
+    return call()
+
+
+def resolve_col_ref(cls_name: str, ref: ColBase, columns: dict[str, ColBase]) -> str:
+    if not isinstance(ref, ColBase):
+        raise TypeError(
+            f"Constraint on {cls_name!r} expects Col descriptors (e.g. cls.col), "
+            f"got {type(ref).__name__}: {ref!r}"
+        )
+    if ref.name not in columns or columns[ref.name] is not ref:
+        raise SchemaLintError(
+            f"Constraint on {cls_name!r} references column {ref.owner.__name__}.{ref.name} "
+            f"which does not belong to {cls_name!r}"
+        )
+    return ref.name
+
+
+def resolve_generated_columns(
+    cls_name: str,
+    raw_items: Sequence[Generated],
+    columns: dict[str, ColBase],
+) -> None:
+    seen_gen: set[str] = set()
+    for item in raw_items:
+        if not isinstance(item, Generated):
+            raise TypeError(
+                f"{cls_name}.__generated__() items must be pg.Generated(...), got {item!r}"
+            )
+        cname = resolve_col_ref(cls_name, item.col, columns)
+        col_desc = columns[cname]
+        if col_desc.generated is None:
+            raise SchemaLintError(
+                f"{cls_name}.__generated__() targets {cname!r}, which is not declared with "
+                "`= pg.generated(...)`."
+            )
+        if cname in seen_gen:
+            raise SchemaLintError(
+                f"{cls_name}.__generated__() defines duplicate expression for column {cname!r}."
+            )
+        seen_gen.add(cname)
+        col_desc.generated = GeneratedSpec(expr_sql=item.expr_sql, stored=col_desc.generated.stored)
+    for col_desc in columns.values():
+        if col_desc.generated is not None and not col_desc.generated.expr_sql:
+            raise SchemaLintError(
+                f"{cls_name}.{col_desc.name} is declared with `pg.generated(...)` but has no "
+                "entry in `@classmethod def __generated__(cls)`."
+            )
+
+
+def validate_partition_by(
+    cls_name: str,
+    existing: PartitionBy | None,
+    constraint: PartitionBy,
+    columns: dict[str, ColBase],
+) -> PartitionBy:
+    if existing is not None:
+        raise SchemaLintError(f"{cls_name}: duplicate PartitionBy in __constraints__.")
+    for pcol in constraint.columns:
+        if pcol not in columns:
+            raise SchemaLintError(f"PartitionBy on {cls_name!r} references unknown column {pcol!r}")
+    return constraint
 
 
 def register_constraint_name(cls_name: str, table_name: str, cname: str, seen: set[str]) -> None:
@@ -18,12 +99,9 @@ def register_constraint_name(cls_name: str, table_name: str, cname: str, seen: s
 
 
 def collect_inline_col_constraints(
-    cls_name: str,
     table_name: str,
     columns: dict[str, ColBase],
     order: list[str],
-    checks_out: list[ResolvedCheck],
-    seen_constraint_names: set[str],
     seen_index_names: set[str],
 ) -> list[ResolvedIndex]:
     indexes: list[ResolvedIndex] = []
@@ -33,10 +111,6 @@ def collect_inline_col_constraints(
             ix_name = auto_ix_ident(table_name, (c.name,))
             seen_index_names.add(ix_name)
             indexes.append(ResolvedIndex(name=ix_name, columns=(c.name,)))
-        if c.check_sql is not None:
-            ck_name = auto_ck_ident(table_name, c.check_sql)
-            register_constraint_name(cls_name, table_name, ck_name, seen_constraint_names)
-            checks_out.append(ResolvedCheck(name=ck_name, expr_sql=c.check_sql))
     return indexes
 
 

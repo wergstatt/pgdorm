@@ -18,7 +18,9 @@ class _TuskV1:
         stay_duration: Col[timedelta] = pg.col()
         checked_in_at: Col[datetime] = pg.col()
 
-        __indexes__ = (pg.Index(guest_email, checked_in_at),)
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.guest_email, cls.checked_in_at),)
 
 
 class _TuskV2:
@@ -30,12 +32,12 @@ class _TuskV2:
         checked_in_at: Col[datetime] = pg.col()
         folio_ref: Col[str | None] = pg.col(default=None, unique=True)
 
-        __indexes__ = (pg.Index(guest_email, checked_in_at),)
-        __constraints__ = (
-            pg.Check(
-                expr_sql="stay_duration > INTERVAL '0 seconds'",
-            ),
-        )
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.guest_email, cls.checked_in_at),
+                pg.Check(cls.stay_duration > timedelta(seconds=0)),
+            )
 
 
 @pytest.mark.pg("==18")

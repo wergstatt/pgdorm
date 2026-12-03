@@ -4,7 +4,6 @@ from enum import Enum
 from typing import TypeForm, cast, disjoint_base, overload
 
 from pgdorm._pgdorm import RustExpr, RustPgType
-from pgdorm.model._constraints import _FieldSpec
 from pgdorm.model._defaults import apply_spec_type_modifiers, finalize_field_defaults
 from pgdorm.model._expr import Expr, ExprArg, ExprBase, _ExprOpsMixin
 from pgdorm.model._expr_ops import (
@@ -16,6 +15,7 @@ from pgdorm.model._expr_ops import (
     ValueExpr,
     _ToRustValue,
 )
+from pgdorm.model._field_specs import _FieldSpec
 from pgdorm.model._types import (
     UNSET,
     BindParamProto,
@@ -34,7 +34,6 @@ class ColBase:
     """Non-generic column descriptor base so heterogeneous column collections avoid `Col[Any]`."""
 
     __slots__ = (
-        "check_sql",
         "default",
         "default_factory",
         "default_sql",
@@ -99,7 +98,6 @@ class ColBase:
         self.identity = spec.identity
         self.unique = spec.unique
         self.indexed = spec.index
-        self.check_sql = spec.check_sql
         self.server_managed = spec.server_managed
         self.secret = spec.secret
         self.default = spec.default

@@ -34,7 +34,11 @@ class Child(pg.Table):
 class WithGen(pg.Table):
     with_gen_id: pg.Col[int] = pg.pk(default=pg.identity())
     a: pg.Col[int] = pg.col()
-    b: pg.Col[int] = pg.generated("a * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+    b: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.b, cls.a * 2),)
 
 
 class GoodCti(Parent, joined=True):
@@ -45,12 +49,20 @@ class GoodCti(Parent, joined=True):
 class GenCtiParent(pg.Table):
     gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     x: pg.Col[int] = pg.col()
-    x2: pg.Col[int] = pg.generated("x * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+    x2: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.x2, cls.x * 2),)
 
 
 class GenCtiChild(GenCtiParent, joined=True):
     y: pg.Col[int] = pg.col()
-    y2: pg.Col[int] = pg.generated("y * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+    y2: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.y2, cls.y * 2),)
 
 
 class DiscCtiRoot(pg.Table):
@@ -68,14 +80,20 @@ class JoinTarget(pg.Table):
 
 class JoinPkCov(pg.Table, strict_pk=False):
     join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
-    __constraints__ = (pg.PrimaryKey(join_target_id),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PrimaryKey(cls.join_target_id),)
 
 
 class JoinUqCov(pg.Table):
     join_uq_cov_id: pg.Col[int] = pg.pk(default=pg.identity())
     join_target_id: pg.Col[int] = pg.fk(JoinTarget.join_target_id, auto_index=False)
     extra_id: pg.Col[int] = pg.col()
-    __constraints__ = (pg.Unique(extra_id), pg.Unique(join_target_id, extra_id))
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.extra_id), pg.Unique(cls.join_target_id, cls.extra_id))
 
 
 class JoinUnidx(pg.Table):
@@ -563,10 +581,13 @@ class UnitIdxBook(pg.Table):
     unit_idx_book_id: pg.Col[int] = pg.pk(default=pg.identity())
     unit_idx_author_id: pg.Col[int] = pg.fk(UnitIdxAuthor.unit_idx_author_id, auto_index=False)
     other_col: pg.Col[int] = pg.col()
-    __constraints__ = (
-        pg.Index(other_col),
-        pg.Index(unit_idx_author_id),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.other_col),
+            pg.Index(cls.unit_idx_author_id),
+        )
 
 
 def test_join_lint_accepts_fk_covered_by_explicit_index() -> None:
@@ -744,7 +765,11 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
         sku: pg.Col[str] = pg.col(unique=True)
         label: pg.Col[str] = pg.col()
         qty: pg.Col[int] = pg.col()
-        doubled: pg.Col[int] = pg.generated("qty * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+        doubled: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.doubled, cls.qty * 2),)
 
     UpItem = UnitUpItem
 
@@ -887,7 +912,11 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
         unit_m_target_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         qty: pg.Col[int] = pg.col()
-        doubled: pg.Col[int] = pg.generated("qty * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+        doubled: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.doubled, cls.qty * 2),)
 
     MTarget = UnitMTarget
 
@@ -917,3 +946,16 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
     assert "FROM unnest(" in c1.sql
     assert c1.cacheable
     assert c1.shape_hash == c2.shape_hash
+
+
+def test_default_filter_returning_none_emits_no_where_clause() -> None:
+    class OptFilterRow(pg.Table):
+        opt_filter_row_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __default_filter__(cls) -> pg.Expr[bool] | None:
+            return None
+
+    compiled = pg.compile(pg.select(OptFilterRow))
+    assert "WHERE" not in compiled.sql

@@ -1,0 +1,29 @@
+"""Migrate-only legacy expression escape hatches for binding unrepresentable PG catalog SQL."""
+
+from pgdorm.model import (
+    Check,
+    Col,
+    Generated,
+    LegacyWhere,
+    PgValue,
+    make_legacy_check,
+    make_legacy_generated,
+)
+
+
+def legacy_check(expr_sql: str) -> Check:
+    """Wrap a legacy PostgreSQL CHECK predicate for `--mode bind` assimilation."""
+    return make_legacy_check(expr_sql)
+
+
+def legacy_where(expr_sql: str) -> LegacyWhere:
+    """Wrap a legacy PostgreSQL partial-index WHERE predicate for `--mode bind` assimilation."""
+    stripped = expr_sql.strip()
+    if not stripped:
+        raise ValueError("pgm.legacy_where(...) requires a non-empty SQL predicate")
+    return LegacyWhere(expr_sql=stripped)
+
+
+def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated:
+    """Wrap a legacy PostgreSQL GENERATED expression for `--mode bind` assimilation."""
+    return make_legacy_generated(col, expr_sql)

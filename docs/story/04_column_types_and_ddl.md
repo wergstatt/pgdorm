@@ -133,15 +133,19 @@ class Room(pg.Table):
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
-    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
-    __constraints__ = (
-        pg.Unique("dormitory_id", "number"),
-        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.max_weight_kg >= 500),
+            pg.Check(cls.max_guests.between(1, 8)),
+            pg.Unique(cls.dormitory_id, cls.number),
+            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+        )
 ```
 <!-- /dorm:schema -->
 

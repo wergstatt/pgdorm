@@ -39,6 +39,11 @@ from pgdorm.migrate._assimilate._external import (
     render_phased_sql,
     split_plan_phases,
 )
+from pgdorm.migrate._assimilate._legacy import (
+    legacy_check,
+    legacy_generated,
+    legacy_where,
+)
 from pgdorm.migrate._assimilate._rules import (
     ONBOARDING_RULES,
     RULE_BY_CODE,
@@ -86,6 +91,9 @@ __all__ = [
     "execute_plan_tx",
     "finalize_external",
     "introspect_catalog_extras",
+    "legacy_check",
+    "legacy_generated",
+    "legacy_where",
     "plan_adoption",
     "render_phased_sql",
     "scaffold_from_db",
