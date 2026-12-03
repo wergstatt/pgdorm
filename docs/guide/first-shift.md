@@ -30,7 +30,13 @@ import pgdorm as pg
 class Guest(pg.Table):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
-    full_name: pg.Col[str] = pg.col()
+    first_name: pg.Col[str]
+    last_name: pg.Col[str]
+    full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
 
 async def main() -> None:
@@ -38,7 +44,7 @@ async def main() -> None:
         await pool.create_all(Guest)
         jumbo = await pool.one(
             pg.insert(Guest)
-            .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
+            .values(Guest(email="jumbo@dorm.example", first_name="Jumbo", last_name="Kalahari"))
             .returning(Guest)
         )
         found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
@@ -54,6 +60,8 @@ if __name__ == "__main__":
 uv run python app.py
 # => Checked in #1: Jumbo Kalahari <jumbo@dorm.example>
 ```
+
+This quickstart uses a trimmed `Guest` model with PostgreSQL 18's virtual generated `full_name`; see the **[Schema Reference](../story/schema_reference.md)** for the full Elephant Dormitory schema.
 
 Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `Range`, `Jsonb`, `IntEnum`, `CustomType`)? See the **[Python → PostgreSQL Type Map](../reference/models-and-types.md#python-to-postgresql-type-map)**.
 

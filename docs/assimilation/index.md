@@ -11,6 +11,12 @@ Coming from **Pure SQL**, **SQLAlchemy**, **SQLModel**, **Django**, **Tortoise**
 
 ---
 
+## The legacy shop corpus
+
+Unlike the 20-chapter [Elephant Dormitory](../story/schema_reference.md) tutorial (which starts from a greenfield `pgdorm` schema), the assimilation walkthroughs and pattern pages share a small legacy e-commerce schema: **`accounts`**, **`orders`**, **`order_statuses`**, **`tags`**, and **`order_tags`**. It is intentionally shaped like a real existing application — plural table names, bare `id` primary keys, `SERIAL` sequences, unindexed foreign keys, and an unmanaged view — so you can see how `pgdorm` audits, binds, and normalizes it across seven stacks and hard PostgreSQL edge cases.
+
+---
+
 ## Pathway A — Start From Your Framework
 
 All seven walkthroughs below assimilate the **same Billing & Orders domain** (`order_statuses`, `accounts`, `orders`, `tags`, and a many-to-many join table) expressed in each framework's authentic idioms — matching all six peer ORMs from our [Benchmarks](../benchmarks/index.md) plus Pure SQL, each opening with a **table-aligned side-by-side Before ↔ After comparison**. Every audit report, generated Python model file, and compiled SQL plan is **captured directly from live PostgreSQL integration tests**.
@@ -238,7 +244,7 @@ Every framework eventually meets raw PostgreSQL reality: legacy `SERIAL` sequenc
 
 ### [TypeTables & _type Clashes](patterns/type-tables.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">9 TX + 3 online steps</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">13 audit findings</span><span class="dorm-pill dorm-pill--ok">11 TX + 4 online steps</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">Promote order_statuses into an IntEnum-backed pg.TypeTable while automatically renaming a colliding regular entity table (content_type → content_kind).</p>
 

@@ -51,17 +51,17 @@ def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class GuestWithMessages:
     guest: Guest
-    sent: list[Message]
+    sent: list[GuestMessage]
 
 
 async def load_guests_with_messages(pool: pg.Pool) -> list[GuestWithMessages]:
     # Replaces `guest.messages` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
     sent_rel = pg.SplitRelation(
         name="sent",
-        child_table=Message,
-        child_fk=Message.sender_guest_id,
+        child_table=GuestMessage,
+        child_fk=GuestMessage.sender_guest_id,
         parent_key=Guest.guest_id,
-        order_by=(Message.message_id.asc(),),
+        order_by=(GuestMessage.guest_message_id.asc(),),
     )
     bundle = await pool.split_load(
         pg.select(Guest).order_by(Guest.guest_id.asc()),

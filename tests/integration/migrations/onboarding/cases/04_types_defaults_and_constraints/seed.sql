@@ -1,1 +1,1 @@
-INSERT INTO tickets (title, priority, retries) VALUES ('Fix login', 'high', 1), ('Docs', 'low', 0);
+INSERT INTO orders (reference, priority, retries) VALUES ('ORD-1001', 'rush', 1), ('ORD-1002', 'standard', 0);

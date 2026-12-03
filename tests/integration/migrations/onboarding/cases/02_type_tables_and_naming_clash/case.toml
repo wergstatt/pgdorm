@@ -1,4 +1,4 @@
 expect_migratable = true
 type_tables = ["order_statuses"]
 expect_findings = ["TYPE_TABLE_CANDIDATE", "NON_TYPE_TABLE_ENDS_WITH_TYPE", "TABLE_NAME_PLURAL", "PK_NAME_MISMATCH"]
-expect_tables = ["order_status_type", "content_kind", "invoice"]
+expect_tables = ["order_status_type", "order_kind", "account", "order"]

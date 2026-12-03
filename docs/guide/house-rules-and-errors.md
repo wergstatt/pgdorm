@@ -101,7 +101,9 @@ class RoomStatusType(pg.TypeTable, enum=RoomStatus):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_discriminator"
 class _Payment(pg.Table):
     payment_id: pg.Col[int] = pg.pk()
-    kind: pg.Col[str] = pg.discriminator(PaymentType.payment_type_id)  # SchemaLintError
+    kind: pg.Col[str] = pg.discriminator(
+        PaymentMethodType.payment_method_type_id
+    )  # SchemaLintError
 ```
 <!-- /dorm:test-code -->
 
@@ -111,7 +113,9 @@ class _Payment(pg.Table):
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_discriminator"
 class Payment(pg.Table):
     payment_id: pg.Col[int] = pg.pk()
-    payment_type_id: pg.Col[PaymentKind] = pg.discriminator(PaymentType.payment_type_id)
+    payment_method_id: pg.Col[PaymentMethod] = pg.discriminator(
+        PaymentMethodType.payment_method_type_id
+    )
 ```
 <!-- /dorm:test-code -->
 
@@ -131,8 +135,8 @@ Raised at query-build time when a `.join(...)` is ambiguous, unindexed, or viola
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_ambiguous_join"
-# Message has both sender_guest_id and recipient_guest_id -> Guest
-pg.select(Message).join(Guest)  # JoinLintError: ambiguous FK path
+# GuestMessage has both sender_guest_id and recipient_guest_id -> Guest
+pg.select(GuestMessage).join(Guest)  # JoinLintError: ambiguous FK path
 ```
 <!-- /dorm:test-code -->
 
@@ -140,7 +144,7 @@ pg.select(Message).join(Guest)  # JoinLintError: ambiguous FK path
 
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#good_ambiguous_join -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_ambiguous_join"
-q = pg.select(Message).join(Guest, on=Message.sender_guest_id == Guest.guest_id)
+q = pg.select(GuestMessage).join(Guest, on=GuestMessage.sender_guest_id == Guest.guest_id)
 ```
 <!-- /dorm:test-code -->
 
@@ -203,7 +207,7 @@ Raised at query-build time for structurally invalid SQL that would otherwise fai
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_write_cte -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · bad_write_cte"
 # Missing .returning(...) — outer query cannot reference columns from the CTE
-pg.cte("claimed", pg.update(Task).set(status=2).where(Task.status == 1))
+pg.cte("claimed", pg.update(CleaningJob).set(status=2).where(CleaningJob.status == 1))
 ```
 <!-- /dorm:test-code -->
 
@@ -213,7 +217,10 @@ pg.cte("claimed", pg.update(Task).set(status=2).where(Task.status == 1))
 ```python title="tests/unit/docs/test_doc_guide_snippets.py · good_write_cte"
 claimed = pg.cte(
     "claimed",
-    pg.update(Task).set(status=2).where(Task.status == 1).returning(Task.task_id, Task.room_id),
+    pg.update(CleaningJob)
+    .set(status=2)
+    .where(CleaningJob.status == 1)
+    .returning(CleaningJob.cleaning_job_id, CleaningJob.room_id),
 )
 ```
 <!-- /dorm:test-code -->
