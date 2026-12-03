@@ -2,8 +2,9 @@
 
 use pgdorm_compiler::{DdlColumn, DdlFk};
 use pgdorm_ir::{
-    to_svg_erd, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef, PartitionSpec,
-    PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint, UniqueConstraint,
+    to_svg_erd_focus, CheckConstraint, ColumnDef, ForeignKeyDef, GeneratedCol, IndexDef,
+    PartitionSpec, PartitionStrategy, ReferentialAction, TableDef, TempMode, TemporalConstraint,
+    UniqueConstraint,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -96,12 +97,13 @@ pub struct PyTableIrSpec {
 }
 
 #[pyfunction]
-pub fn render_svg_erd(table_specs: Vec<PyTableIrSpec>) -> PyResult<String> {
+#[pyo3(signature = (table_specs, focus = Vec::new()))]
+pub fn render_svg_erd(table_specs: Vec<PyTableIrSpec>, focus: Vec<String>) -> PyResult<String> {
     let defs: Vec<TableDef> = table_specs
         .into_iter()
         .map(parse_table_def)
         .collect::<PyResult<_>>()?;
-    Ok(to_svg_erd(&defs))
+    Ok(to_svg_erd_focus(&defs, &focus))
 }
 
 fn parse_foreign_key(fk: PyForeignKeyIrSpec) -> PyResult<ForeignKeyDef> {

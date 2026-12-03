@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use crate::schema::{ColumnDef, TableDef};
 
+use super::focus::CardRole;
 use super::layout::{CardLayout, ErdLayout};
 use super::style::{xml_escape, FOOTER_LINE_H, HEADER_H, LEGEND_H, PAD, ROW_H, SVG_STYLE};
 
@@ -23,10 +24,20 @@ pub(super) fn render_defs(svg: &mut String, layout: &ErdLayout<'_>, id_prefix: &
     svg.push_str("  </defs>\n");
 }
 
-pub(super) fn render_card(svg: &mut String, card: &CardLayout<'_>, id_prefix: &str) {
+pub(super) fn render_card(
+    svg: &mut String,
+    card: &CardLayout<'_>,
+    id_prefix: &str,
+    role: CardRole,
+) {
     let (x, y, w, h) = (card.x, card.y, card.w, card.h);
 
-    let _ = writeln!(svg, "  <g filter=\"url(#{id_prefix}-shadow)\">");
+    let class = if role == CardRole::Ghost {
+        " class=\"ghost\""
+    } else {
+        ""
+    };
+    let _ = writeln!(svg, "  <g filter=\"url(#{id_prefix}-shadow)\"{class}>");
     let _ = writeln!(svg, "    <title>{}</title>", xml_escape(&card.table.name));
     let _ = writeln!(
         svg,
@@ -60,6 +71,11 @@ pub(super) fn render_card(svg: &mut String, card: &CardLayout<'_>, id_prefix: &s
     } else {
         card.table.schema.as_deref()
     };
+    let header_tag = if role == CardRole::Focus {
+        Some("NEW")
+    } else {
+        header_tag
+    };
     if let Some(tag) = header_tag {
         let _ = writeln!(
             svg,
@@ -76,9 +92,14 @@ pub(super) fn render_card(svg: &mut String, card: &CardLayout<'_>, id_prefix: &s
     render_card_footers(svg, card);
 
     svg.push_str("    </g>\n");
+    let stroke = if role == CardRole::Focus {
+        "card-focus"
+    } else {
+        "card-stroke"
+    };
     let _ = writeln!(
         svg,
-        "    <rect class=\"card-stroke\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"10\"/>"
+        "    <rect class=\"{stroke}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"10\"/>"
     );
     svg.push_str("  </g>\n");
 }

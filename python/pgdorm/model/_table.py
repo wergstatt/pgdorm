@@ -507,6 +507,6 @@ class TypeTable(Table, abstract=True):
     code: Col[str] = col(unique=True)
 
 
-def to_svg_erd(*tables: type[Table]) -> str:
+def to_svg_erd(*tables: type[Table], focus: Sequence[type[Table]] = ()) -> str:
     validate_schema_set(tables)
-    return render_svg_erd([t._to_ir_spec() for t in tables])
+    return render_svg_erd([t._to_ir_spec() for t in tables], [t.__pg_table__ for t in focus])
