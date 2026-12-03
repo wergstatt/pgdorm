@@ -171,10 +171,7 @@ def normalize_pg_type(raw: str) -> str:
         scale = m.group(2) if m.group(2) is not None else "0"
         return f"numeric({m.group(1)},{scale})"
     if m := _TIMESTAMP_PREC_RE.match(s):
-        base = m.group(1).lower()
-        tz_flag = m.group(2)
-        prec = m.group(3)
-        tz_clause = m.group(4)
+        base, tz_flag, prec, tz_clause = m.group(1).lower(), m.group(2), m.group(3), m.group(4)
         with_tz = bool(tz_flag) or (tz_clause is not None and tz_clause.lower() == "with")
         suffix = "with time zone" if with_tz else "without time zone"
         return f"{base}({prec}) {suffix}"
@@ -219,7 +216,6 @@ def _balanced_outer_parens(s: str) -> bool:
 
 
 def clamp_pg_ident(name: str) -> str:
-    """Deterministically clamp auto-generated PostgreSQL identifiers to <= 63 UTF-8 bytes."""
     return _rust_clamp_pg_ident(name)
 
 
@@ -419,7 +415,6 @@ class TableSnapshot:
     type_seeds: tuple[tuple[str, str], ...] = ()
 
     def pk_columns(self) -> tuple[str, ...]:
-        """Return primary key columns in index key order (fallback to column declaration order)."""
         return self.primary_key_columns or tuple(c.name for c in self.columns if c.primary_key)
 
     def column_map(self) -> dict[str, ColumnSnapshot]:
@@ -473,6 +468,7 @@ class SchemaSnapshot:
     schema: str
     tables: Mapping[str, TableSnapshot]
     view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
+    extensions: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.tables, frozendict):
@@ -499,7 +495,9 @@ class SchemaSnapshot:
         return tuple(found)
 
     def to_dict(self) -> JsonObject:
-        return dataclass_to_json_dict(self)
+        # Omit an empty `extensions` so snapshots of extension-free schemas keep their old format.
+        out = dataclass_to_json_dict(self)
+        return out if self.extensions else {k: v for k, v in out.items() if k != "extensions"}
 
     @classmethod
     def from_dict(cls, data: Mapping[str, JsonValue]) -> SchemaSnapshot:
@@ -510,7 +508,8 @@ class SchemaSnapshot:
             for k, v in sorted(raw_tables.items())
         }
         vdeps = tuple(ViewDependencySnapshot.from_dict(d) for d in raw_vdeps)
-        return cls(schema=str(data.get("schema", "public")), tables=tables, view_dependencies=vdeps)
+        exts, schema = _str_tuple(data.get("extensions", [])), str(data.get("schema", "public"))
+        return cls(schema=schema, tables=tables, view_dependencies=vdeps, extensions=exts)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

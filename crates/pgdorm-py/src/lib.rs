@@ -11,6 +11,7 @@
 mod arrow;
 mod convert;
 mod ddl;
+mod ddl_ext;
 mod ddl_helpers;
 mod decode_py;
 mod errors;
@@ -28,6 +29,7 @@ use pyo3::prelude::*;
 use crate::arrow::PyArrowStream;
 use crate::convert::{new_uuidv7, PyPgType};
 use crate::ddl::PyCompiledDdl;
+use crate::ddl_ext::create_extension_ddl;
 use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
 use crate::listen::PyListener;
@@ -85,6 +87,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(auto_pg_ident, m)?)?;
     m.add_function(wrap_pyfunction!(qualify_table, m)?)?;
     m.add_function(wrap_pyfunction!(render_svg_erd, m)?)?;
+    m.add_function(wrap_pyfunction!(create_extension_ddl, m)?)?;
     m.add_function(wrap_pyfunction!(new_uuidv7, m)?)?;
     m.add_class::<PyArrowStream>()?;
     m.add_class::<PyListener>()?;

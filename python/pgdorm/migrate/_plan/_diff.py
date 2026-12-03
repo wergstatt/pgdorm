@@ -1,4 +1,5 @@
 from collections import defaultdict
+from dataclasses import replace
 from graphlib import CycleError, TopologicalSorter
 
 from pgdorm.migrate._catalog import (
@@ -41,6 +42,7 @@ from pgdorm.migrate._plan._ops import (
     ValidateConstraint,
     op_target_table,
 )
+from pgdorm.migrate._plan._ops_extension import extension_ops
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
 from pgdorm.model import auto_pk_ident
 
@@ -440,7 +442,7 @@ def diff_snapshots(
     canonical_desired: SchemaSnapshot | None = None,
 ) -> tuple[MigrationOp, ...]:
     """Compute ordered declarative `MigrationOp`s transforming `current` into `desired`."""
-    ops: list[MigrationOp] = []
+    ops: list[MigrationOp] = [*extension_ops(current, desired)]
     schema = desired.schema
 
     new_table_names = sorted(set(desired.tables) - set(current.tables))
@@ -452,15 +454,8 @@ def diff_snapshots(
 
     for tname in shared_table_names:
         canon_tbl = canonical_desired.tables[tname] if canonical_desired is not None else None
-        ops.extend(
-            _diff_existing_table(
-                tname,
-                current.tables[tname],
-                desired.tables[tname],
-                schema=schema,
-                canon_des=canon_tbl,
-            )
-        )
+        cur, des = current.tables[tname], desired.tables[tname]
+        ops.extend(_diff_existing_table(tname, cur, des, schema=schema, canon_des=canon_tbl))
 
     if dropped_table_names:
         drop_order, _ = _topo_sort_tables(
@@ -498,7 +493,9 @@ def detect_potential_renames(
 
 
 def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
-    ops = diff_snapshots(recorded, live)
+    # Extensions are create-only: drift is a recorded extension missing live, never an extra one.
+    tables_only = replace(live, extensions=recorded.extensions)
+    ops = (*extension_ops(live, recorded), *diff_snapshots(recorded, tables_only))
     items: list[DriftItem] = []
     for op in ops:
         if isinstance(op, ValidateConstraint):

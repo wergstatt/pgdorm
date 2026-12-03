@@ -33,7 +33,7 @@ pub use compose::{
     SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
 };
 pub use ddl::compile_create_table;
-pub use ddl_ops::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
+pub use ddl_ops::{compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_from_select,
     compile_insert_many, compile_merge, compile_raw, compile_select, compile_type_table_seed,

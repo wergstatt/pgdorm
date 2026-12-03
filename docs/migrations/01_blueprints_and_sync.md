@@ -196,7 +196,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 249 statements in 127 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 267 statements in 127 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 3 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql
@@ -271,7 +271,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 1 row
 
--- ── round trip 7 · 6 statements pipelined ──
+-- ── round trip 7 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -339,6 +339,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 
 -- ── round trip 8 · 2 statements pipelined ──
 BEGIN;
@@ -366,7 +370,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 11 · 11 statements pipelined ──
+-- ── round trip 11 · 12 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -435,6 +439,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;
@@ -485,7 +493,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 1 row
 
--- ── round trip 16 · 6 statements pipelined ──
+-- ── round trip 16 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -553,23 +561,12 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 
--- ── round trip 17 ──
-SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
--- → 1 row
-
--- … 209 more statements in examples/__wire__/mig_blueprints_and_sync.sql
+-- … 225 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```
 
 </details>

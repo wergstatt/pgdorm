@@ -144,7 +144,7 @@ def require_table(snap: SchemaSnapshot, table: str, op_kind: str) -> TableSnapsh
 
 
 def with_table(snap: SchemaSnapshot, tbl: TableSnapshot) -> SchemaSnapshot:
-    return SchemaSnapshot(schema=snap.schema, tables={**snap.tables, tbl.name: tbl})
+    return replace(snap, tables={**snap.tables, tbl.name: tbl})
 
 
 def rename_in_tuple(items: tuple[str, ...], old: str, new: str) -> tuple[str, ...]:

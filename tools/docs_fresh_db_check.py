@@ -1,9 +1,9 @@
 """Fresh-database onboarding verifier: proves every example works following `first-shift.md` only.
 
-Spins up a plain `postgres:18-alpine` container, applies ONLY the two SQL commands documented in
-`docs/guide/first-shift.md` (`CREATE EXTENSION IF NOT EXISTS btree_gist;` and
-`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`), and executes every `examples/<NNN>_*.py`
-script as a standalone subprocess.
+Spins up a plain `postgres:18-alpine` container, applies ONLY the SQL documented in
+`docs/guide/first-shift.md` (`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`; pgdorm installs
+extensions such as `btree_gist` itself), and executes every `examples/<NNN>_*.py` script as a
+standalone subprocess.
 """
 
 import os
@@ -42,8 +42,6 @@ def main() -> int:
             "postgres",
             "-v",
             "ON_ERROR_STOP=1",
-            "-c",
-            "CREATE EXTENSION IF NOT EXISTS btree_gist;",
             "-c",
             "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;",
         ]

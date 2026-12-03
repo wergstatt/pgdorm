@@ -316,7 +316,7 @@ class RenameColumn(_TableOp):
                 for fk in base.foreign_keys
             )
             tables[tname] = replace(base, foreign_keys=updated_fks)
-        return SchemaSnapshot(schema=snapshot.schema, tables=tables)
+        return replace(snapshot, tables=tables)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (

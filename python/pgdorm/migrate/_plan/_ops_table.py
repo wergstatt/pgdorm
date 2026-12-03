@@ -177,9 +177,8 @@ class DropTable(_TableOp):
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         require_table(snapshot, self.table, self.op_kind)
-        return SchemaSnapshot(
-            schema=snapshot.schema,
-            tables={k: v for k, v in snapshot.tables.items() if k != self.table},
+        return replace(
+            snapshot, tables={k: v for k, v in snapshot.tables.items() if k != self.table}
         )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
@@ -274,7 +273,7 @@ class RenameTable(_BaseOp):
                 )
             else:
                 tables[tname] = replace(cur, foreign_keys=new_fks)
-        return SchemaSnapshot(schema=snapshot.schema, tables=tables)
+        return replace(snapshot, tables=tables)
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
         return (

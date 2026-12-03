@@ -958,6 +958,7 @@
 /reference/migrations-and-assimilation/#analyzetable-analyzetable
 /reference/migrations-and-assimilation/#createindex-createindex
 /reference/migrations-and-assimilation/#createpolicy-createpolicy
+/reference/migrations-and-assimilation/#createextension-createextension
 /reference/migrations-and-assimilation/#createschema-createschema
 /reference/migrations-and-assimilation/#createtable-createtable
 /reference/migrations-and-assimilation/#dropcolumn-dropcolumn

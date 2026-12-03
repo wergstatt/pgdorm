@@ -96,13 +96,11 @@ You should see Jumbo Kalahari check in, get looked up, upgrade to `SILVER`, and 
 
 ### Verify the whole book
 
-Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? Two advanced chapters in the book demonstrate optional PostgreSQL features (`btree_gist` for `WITHOUT OVERLAPS` temporal keys in [Chapter 6](../story/06_temporal_bookings.md) and a non-superuser role for Row-Level Security in [Chapter 14](../story/14_multitenancy_rls.md)) — neither is required for normal `pgdorm` apps, only to run the full 20-chapter suite:
+Want to run all 20 tutorial chapters against your local PostgreSQL and check every output and wire SQL snapshot? One advanced chapter needs a non-superuser role for Row-Level Security ([Chapter 14](../story/14_multitenancy_rls.md)). Normal `pgdorm` apps don't need it; create it once to run the full suite:
 
 ```bash
-# Optional: only needed to run the temporal-keys (Act II) and RLS (Ch. 14) chapters
-docker exec -i dorm-pg psql -U postgres \
-  -c "CREATE EXTENSION IF NOT EXISTS btree_gist;" \
-  -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
+# Optional: only needed to run the RLS chapter (Ch. 14)
+docker exec -i dorm-pg psql -U postgres -c "CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;"
 
 uv run --no-sync pytest tests/docs/test_examples.py -v
 ```

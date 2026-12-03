@@ -153,7 +153,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 166 statements in 90 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 176 statements in 90 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -270,7 +270,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 10 · 11 statements pipelined ──
+-- ── round trip 10 · 12 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -339,6 +339,10 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;
@@ -422,7 +426,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 1 row
 
--- ── round trip 21 · 6 statements pipelined ──
+-- ── round trip 21 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -490,8 +494,12 @@ INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
 INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
 INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
 WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
+SELECT "oid", "extname", "extnamespace"
+FROM "pg_catalog"."pg_extension"
+ORDER BY "extname" ASC;
+-- → 3 rows
 
--- … 126 more statements in examples/__wire__/online_migrations.sql
+-- … 134 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

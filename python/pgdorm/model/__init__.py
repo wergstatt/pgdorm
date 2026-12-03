@@ -51,6 +51,7 @@ from pgdorm.model._expr_ops import (
     UntypedParamRef,
     ValueExpr,
 )
+from pgdorm.model._extensions import EXTENSION_SCHEMA, required_extensions
 from pgdorm.model._fields import (
     col,
     discriminator,
@@ -127,6 +128,7 @@ from pgdorm.model._window import (
 )
 
 __all__ = [
+    "EXTENSION_SCHEMA",
     "UNSET",
     "Assign",
     "BigInt",
@@ -227,6 +229,7 @@ __all__ = [
     "pk",
     "plainto_tsquery",
     "range_between",
+    "required_extensions",
     "row_to_json",
     "rows_between",
     "self_fk",

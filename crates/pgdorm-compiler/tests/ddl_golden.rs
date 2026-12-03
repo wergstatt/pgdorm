@@ -1,6 +1,8 @@
 #![allow(clippy::cognitive_complexity, clippy::too_many_lines)]
 
-use pgdorm_compiler::{compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
+use pgdorm_compiler::{
+    compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope,
+};
 
 fn col(name: &str, pg_type: &str) -> DdlColumn {
     DdlColumn {
@@ -370,7 +372,6 @@ fn golden_ddl_all_variants_canonical_pg18_sql() {
     );
     assert_eq!(compile_ddl(&DdlStmt::DeallocateAll), "DEALLOCATE ALL");
 }
-
 #[test]
 fn emits_create_table_and_auto_fk_index() {
     use pgdorm_compiler::compile_create_table;
@@ -435,5 +436,13 @@ fn emits_create_table_and_auto_fk_index() {
     assert_eq!(
         stmts[1],
         format!("CREATE INDEX IF NOT EXISTS \"{ix_name}\" ON \"t_test\".\"posts\" (\"author_id\")")
+    );
+}
+
+#[test]
+fn golden_create_extension_is_idempotent_and_schema_pinned() {
+    assert_eq!(
+        compile_create_extension("btree_gist", "public"),
+        "CREATE EXTENSION IF NOT EXISTS \"btree_gist\" WITH SCHEMA \"public\""
     );
 }
