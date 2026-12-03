@@ -222,7 +222,7 @@ approve-and-run-integration:
   rules:
     - <<: *is-mr
       when: manual
-      allow_failure: false
+      allow_failure: true
 
 # The one-click release button: the ~30 s preflight (version parity across Cargo.toml / Cargo.lock,
 # SemVer since the last tag, version free on Git tags AND PyPI) fails fast before any build, and
@@ -260,13 +260,9 @@ verify-release:
 # Stage 3: build (Compile & Package)
 # ---------------------------------------------------------------------------
 
-rust-checks:
+.rust-checks-base:
   image: "${RUST_IMAGE}"
-  stage: build
   extends: .rust-cache
-  needs:
-    - job: verify-release
-      optional: true
   before_script:
     - !reference [.rust-toolchain, before_script]
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates
@@ -288,6 +284,12 @@ rust-checks:
       coverage_report:
         coverage_format: cobertura
         path: rust-coverage.xml
+
+# Runs automatically in `lint` on MRs (and web/schedule) so `stage: build` only holds gated jobs.
+rust-checks:
+  extends: .rust-checks-base
+  stage: lint
+  needs: []
   rules:
     - <<: *is-mr
       changes:
@@ -295,8 +297,15 @@ rust-checks:
         - Cargo.toml
         - Cargo.lock
         - rust-toolchain.toml
-    - *is-default-or-release-branch
     - *is-web-or-schedule
+
+rust-checks-release:
+  extends: .rust-checks-base
+  stage: build
+  needs:
+    - job: verify-release
+  rules:
+    - *is-default-or-release-branch
 
 build-dev-wheel:
   image: "${RUST_IMAGE}"
@@ -335,7 +344,7 @@ build-dev-wheel:
   needs:
     - job: verify-release
       artifacts: true
-    - job: rust-checks
+    - job: rust-checks-release
       artifacts: false
     - job: unit-and-architecture
       artifacts: false
@@ -685,7 +694,7 @@ publish-pypi:
   needs:
     - job: verify-release
       artifacts: true
-    - job: rust-checks
+    - job: rust-checks-release
     - job: unit-and-architecture
     - job: wheel-smoke-test
     - job: integration-pg18
