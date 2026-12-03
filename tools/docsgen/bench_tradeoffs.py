@@ -20,12 +20,12 @@ TRADEOFF_META_KWARGS: tuple[dict[str, Any], ...] = (
         "key": "point_lookup",
         "slug": "point-lookup",
         "number": 12,
-        "title": "Single-Row Ad-Hoc Point Lookups",
-        "short_title": "Point Lookups",
+        "title": "Single-Row Ad-Hoc Point Lookup",
+        "short_title": "Point Lookup",
         "chart": "bench-point-lookup.svg",
         "blurb": (
-            "50 sequential 1-row PK lookups with fresh ad-hoc queries (no `pg.prepare()`): "
-            "measures per-call AST compilation cost vs lightweight peers on localhost."
+            "1 single-row PK lookup with a fresh ad-hoc query (no `pg.prepare()`): "
+            "measures per-call AST compilation cost vs lightweight peers."
         ),
         "methods": ("point_lookup_guests",),
         "pgdorm_extra_methods": ("point_lookup_guests_prepared",),

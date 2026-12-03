@@ -507,7 +507,7 @@
 /benchmarks/#nested-parent-children-json-api-dorm-tile__link
 /benchmarks/#reverse-etl-via-duckdb-dorm-tile__link
 /benchmarks/#deep-multi-join-stay-graph-dorm-tile__link
-/benchmarks/#single-row-ad-hoc-point-lookups-dorm-tile__link
+/benchmarks/#single-row-ad-hoc-point-lookup-dorm-tile__link
 /benchmarks/#repeated-pk-service-lookups-dorm-tile__link
 /benchmarks/#where-pgdorm-does-not-win-dorm-tile__link
 /benchmarks/#how-we-measure-deterministic-first-wall-clock-second
