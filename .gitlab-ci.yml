@@ -177,7 +177,7 @@ python-typecheck:
   stage: lint
   # Reads python/pgdorm/_pgdorm.pyi directly — no Rust compilation required.
   script:
-    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
+    - uv run --no-sync ty check --error unused-ignore-comment python tests examples tools bench/check.py bench/footprint.py bench/run.py bench/worker.py bench/worker_stay.py bench/worker_workflows.py bench/profile.py bench/proxy.py bench/base.py bench/dataset.py bench/stay_graph.py bench/metrics.py bench/server_counters.py bench/adapters/pgdorm_adapter.py bench/adapters/stay_pgdorm.py bench/adapters/workflow_pgdorm.py bench/orm_benchmarks/pgdorm_bench.py
     - uv run --no-sync mypy python tests tools examples
   rules:
     - *is-mr
@@ -205,6 +205,7 @@ docs-check:
         - bench/README.md
         - bench/results.json
         - bench/orm_benchmarks_results.json
+        - bench/footprint_results.json
     - *is-default-or-release-branch
     - *is-web-or-schedule
 

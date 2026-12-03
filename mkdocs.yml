@@ -221,6 +221,7 @@ nav:
           - "Where pgdorm Does Not Win": benchmarks/trade-offs.md
       - "External Suite":
           - "External ORM Suite (A–K)": benchmarks/orm-benchmarks.md
+          - "Package & Wheel Footprint": benchmarks/package-footprint.md
   - "Proving Grounds":
       - proving/index.md
       - "Case Studies":

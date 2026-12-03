@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from archmap import page as archmap_page
-from docsgen import assimilation, bench, bench_code, bench_orm, wire
+from docsgen import assimilation, bench, bench_code, bench_footprint, bench_orm, wire
 from docsgen.cast import CAST
 from docsgen.chapters_render import (
     peanuts,
@@ -179,6 +179,14 @@ def render_bench_orm_tile(ctx: Ctx, region: Region) -> str:
     return bench_orm.render_featured_tile(ctx.src)
 
 
+def render_bench_footprint(ctx: Ctx, region: Region) -> str:
+    return bench_footprint.render_section(region.positional[0] if region.positional else "summary")
+
+
+def render_bench_footprint_tile(ctx: Ctx, region: Region) -> str:
+    return bench_footprint.render_tile(ctx.src)
+
+
 def render_benchval(ctx: Ctx, region: Region) -> str:
     return bench.render_value(region.positional[0])
 
@@ -303,6 +311,8 @@ RENDERERS: dict[str, Callable[[Ctx, Region], str]] = {
     "bench-code": render_bench_code,
     "bench-orm": render_bench_orm,
     "bench-orm-tile": render_bench_orm_tile,
+    "bench-footprint": render_bench_footprint,
+    "bench-footprint-tile": render_bench_footprint_tile,
     "benchval": render_benchval,
     "run": render_run,
     "onboarding-matrix": render_onboarding_matrix,

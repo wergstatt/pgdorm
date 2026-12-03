@@ -11,6 +11,7 @@ TY_TARGETS: tuple[str, ...] = (
     "examples",
     "tools",
     "bench/check.py",
+    "bench/footprint.py",
     "bench/run.py",
     "bench/worker.py",
     "bench/worker_stay.py",
