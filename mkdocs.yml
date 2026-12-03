@@ -75,6 +75,9 @@ extra_javascript:
   - javascripts/progress.js
   - javascripts/bench_charts.js
 
+extra:
+  cloudflare_analytics_token: !ENV [CF_WEB_ANALYTICS_TOKEN, ""]
+
 markdown_extensions:
   - abbr
   - admonition
