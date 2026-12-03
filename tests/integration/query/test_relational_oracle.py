@@ -208,7 +208,7 @@ async def test_oracle_inner_vs_left_join_nullable_fk(pg_db: TestDB) -> None:
 
     left_actual = await pg_db.all(
         pg.select(OracleItem)
-        .join(OracleGroup, kind="left")
+        .join(OracleGroup, kind=pg.enums.JoinKind.LEFT)
         .columns(OracleItem.oracle_item_id, OracleGroup.code)
         .order_by(OracleItem.oracle_item_id.asc())
     )

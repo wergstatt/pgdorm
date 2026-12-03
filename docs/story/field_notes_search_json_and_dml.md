@@ -106,7 +106,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     async with pool.trace() as tr_lat:
         lat_rows = await pool.all(
             pg.select(Guest)
-            .join_lateral(top_note, kind="left")
+            .join_lateral(top_note, kind=pg.enums.LateralJoinKind.LEFT)
             .columns(
                 Guest.first_name,
                 top_note.col("title", str),

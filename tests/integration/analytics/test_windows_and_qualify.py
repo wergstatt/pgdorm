@@ -19,7 +19,9 @@ async def test_window_frames_and_qualify_top_n_per_booking(dorm_seeded: DormSeed
         .over(
             partition_by=[Charge.booking_id],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pg.rows_between("unbounded_preceding", "current_row"),
+            frame=pg.rows_between(
+                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+            ),
         )
         .alias("running_total")
     )

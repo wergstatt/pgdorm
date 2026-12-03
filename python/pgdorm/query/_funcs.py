@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 
+from pgdorm.enums import GroupByKind
 from pgdorm.model import (
     ColBase,
     Expr,
@@ -165,7 +166,9 @@ def percentile_disc[T: PgValue](
 
 def cube(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
     """Emit PostgreSQL `GROUP BY CUBE(...)`."""
-    return GroupBySpec(kind="cube", sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),))
+    return GroupBySpec(
+        kind=GroupByKind.CUBE, sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),)
+    )
 
 
 def grouping_sets(*sets: Sequence[ColBase | ExprBase]) -> GroupBySpec:
@@ -173,6 +176,6 @@ def grouping_sets(*sets: Sequence[ColBase | ExprBase]) -> GroupBySpec:
     if not sets:
         raise QueryBuildError("pg.grouping_sets(...) requires at least one grouping set")
     return GroupBySpec(
-        kind="grouping_sets",
+        kind=GroupByKind.GROUPING_SETS,
         sets=tuple(tuple(_col_or_expr_to_rust(c) for c in s) for s in sets),
     )

@@ -1,0 +1,196 @@
+"""Strict `StrEnum` option types for `pgdorm` (`pg.enums.*`).
+
+Every discrete choice in the ORM API uses a dedicated `StrEnum` rather than raw strings,
+enforced both statically (`ty` / `mypy`) and at runtime via `_require_enum`.
+"""
+
+from enum import StrEnum
+
+__all__ = [
+    "CheckStatus",
+    "CopyOnError",
+    "ExtractField",
+    "FrameBoundKind",
+    "FrameOffsetDir",
+    "FrameUnits",
+    "GeneratedMode",
+    "GroupByKind",
+    "IndexOrder",
+    "IsolationLevel",
+    "JoinKind",
+    "JsonMode",
+    "LateralJoinKind",
+    "OnCommit",
+    "OnDelete",
+    "PartitionStrategy",
+    "PoolMode",
+    "RowLockMode",
+    "RowLockWait",
+    "SearchOrder",
+    "SetOpKind",
+]
+
+
+class OnDelete(StrEnum):
+    NO_ACTION = "no_action"
+    RESTRICT = "restrict"
+    CASCADE = "cascade"
+    SET_NULL = "set_null"
+    SET_DEFAULT = "set_default"
+
+
+class OnCommit(StrEnum):
+    DELETE_ROWS = "delete_rows"
+    DROP = "drop"
+
+
+class GeneratedMode(StrEnum):
+    VIRTUAL = "virtual"
+    STORED = "stored"
+
+
+class PartitionStrategy(StrEnum):
+    RANGE = "range"
+    LIST = "list"
+    HASH = "hash"
+
+
+class JsonMode(StrEnum):
+    CLIENT = "client"
+    SERVER = "server"
+
+
+class PoolMode(StrEnum):
+    DIRECT = "direct"
+    TRANSACTION = "transaction"
+
+
+class IsolationLevel(StrEnum):
+    READ_COMMITTED = "read_committed"
+    REPEATABLE_READ = "repeatable_read"
+    SERIALIZABLE = "serializable"
+
+
+class RowLockMode(StrEnum):
+    UPDATE = "update"
+    NO_KEY_UPDATE = "no_key_update"
+    SHARE = "share"
+    KEY_SHARE = "key_share"
+
+
+class RowLockWait(StrEnum):
+    WAIT = "wait"
+    NOWAIT = "nowait"
+    SKIP_LOCKED = "skip_locked"
+
+
+class CopyOnError(StrEnum):
+    STOP = "stop"
+    IGNORE = "ignore"
+    SET_NULL = "set_null"
+
+
+class ExtractField(StrEnum):
+    CENTURY = "CENTURY"
+    DAY = "DAY"
+    DECADE = "DECADE"
+    DOW = "DOW"
+    DOY = "DOY"
+    EPOCH = "EPOCH"
+    HOUR = "HOUR"
+    ISODOW = "ISODOW"
+    ISOYEAR = "ISOYEAR"
+    JULIAN = "JULIAN"
+    MICROSECONDS = "MICROSECONDS"
+    MILLENNIUM = "MILLENNIUM"
+    MILLISECONDS = "MILLISECONDS"
+    MINUTE = "MINUTE"
+    MONTH = "MONTH"
+    QUARTER = "QUARTER"
+    SECOND = "SECOND"
+    TIMEZONE = "TIMEZONE"
+    TIMEZONE_HOUR = "TIMEZONE_HOUR"
+    TIMEZONE_MINUTE = "TIMEZONE_MINUTE"
+    WEEK = "WEEK"
+    YEAR = "YEAR"
+
+
+class FrameUnits(StrEnum):
+    ROWS = "rows"
+    RANGE = "range"
+    GROUPS = "groups"
+
+
+class FrameBoundKind(StrEnum):
+    UNBOUNDED_PRECEDING = "unbounded_preceding"
+    CURRENT_ROW = "current_row"
+    UNBOUNDED_FOLLOWING = "unbounded_following"
+
+
+class FrameOffsetDir(StrEnum):
+    PRECEDING = "preceding"
+    FOLLOWING = "following"
+
+
+class JoinKind(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+    RIGHT = "right"
+    FULL = "full"
+    CROSS = "cross"
+
+
+class LateralJoinKind(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+    CROSS = "cross"
+
+
+class SetOpKind(StrEnum):
+    UNION = "union"
+    UNION_ALL = "union_all"
+    INTERSECT = "intersect"
+    INTERSECT_ALL = "intersect_all"
+    EXCEPT = "except"
+    EXCEPT_ALL = "except_all"
+
+
+class GroupByKind(StrEnum):
+    EXPR = "expr"
+    ROLLUP = "rollup"
+    CUBE = "cube"
+    GROUPING_SETS = "grouping_sets"
+
+
+class SearchOrder(StrEnum):
+    DEPTH = "depth"
+    BREADTH = "breadth"
+
+
+class CheckStatus(StrEnum):
+    PASS = "pass"
+    WARN = "warn"
+    FAIL = "fail"
+    SKIP = "skip"
+
+
+class IndexOrder(StrEnum):
+    ASC = ""
+    DESC = "DESC"
+    ASC_NULLS_FIRST = "ASC NULLS FIRST"
+    DESC_NULLS_LAST = "DESC NULLS LAST"
+
+
+def _require_enum[E: StrEnum](value: E, enum_cls: type[E], *, param: str) -> E:
+    if not isinstance(value, enum_cls):
+        raise TypeError(
+            f"{param} must be a {enum_cls.__name__} enum member, "
+            f"got {type(value).__name__} ({value!r})"
+        )
+    return value
+
+
+def _require_opt_enum[E: StrEnum](value: E | None, enum_cls: type[E], *, param: str) -> E | None:
+    if value is None:
+        return None
+    return _require_enum(value, enum_cls, param=param)

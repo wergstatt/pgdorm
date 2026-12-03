@@ -1,11 +1,12 @@
 from collections.abc import Sequence
+from typing import assert_never
 from weakref import WeakKeyDictionary
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr
+from pgdorm.enums import JsonMode, _require_enum
 from pgdorm.model import (
     ColBase,
     Expr,
-    JsonMode,
     MultipleResultsError,
     NoResultError,
     QueryBuildError,
@@ -54,14 +55,17 @@ def pick_one[R](rows: Sequence[R]) -> R:
 def prepare_json_query(
     compiled: RustCompiledQuery, *, single_object: bool, mode: JsonMode
 ) -> tuple[RustCompiledQuery, bool]:
-    if mode == "client":
-        return compiled, False
-    if mode == "server":
-        try:
-            return compiled.wrap_server_json(single_object), True
-        except ValueError as exc:
-            raise QueryBuildError(str(exc)) from exc
-    raise QueryBuildError(f"Unknown json mode {mode!r}: expected 'client' or 'server'")
+    _require_enum(mode, JsonMode, param="mode")
+    match mode:
+        case JsonMode.CLIENT:
+            return compiled, False
+        case JsonMode.SERVER:
+            try:
+                return compiled.wrap_server_json(single_object), True
+            except ValueError as exc:
+                raise QueryBuildError(str(exc)) from exc
+        case _:
+            assert_never(mode)
 
 
 def translate_json_lookup_error(exc: LookupError) -> NoResultError | MultipleResultsError:

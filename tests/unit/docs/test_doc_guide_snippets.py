@@ -219,7 +219,7 @@ async def _retry_transaction_examples(
     transfer_balance = _transfer_balance
     # --- doc:bad_raw_serializable_tx ---
     # Raw transaction without retry — crashes on transient 40001 / 40P01
-    async with pool.transaction(isolation="serializable") as tx:
+    async with pool.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
         await transfer_balance(tx, from_id, to_id, amount)
     # --- /doc:bad_raw_serializable_tx ---
 
@@ -227,7 +227,9 @@ async def _retry_transaction_examples(
     async def _step(tx: pg.Transaction) -> None:
         await transfer_balance(tx, from_id, to_id, amount)
 
-    await pool.retry_transaction(_step, isolation="serializable", max_attempts=5)
+    await pool.retry_transaction(
+        _step, isolation=pg.enums.IsolationLevel.SERIALIZABLE, max_attempts=5
+    )
     # --- /doc:good_retry_transaction ---
 
 
@@ -257,7 +259,7 @@ async def _cloud_connection_recipes() -> None:
     pool = await pg.Pool.connect(
         "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
         "?sslmode=require&channel_binding=require",
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
     )
     # --- /doc:cloud_neon ---
 
@@ -289,7 +291,7 @@ async def _cloud_connection_recipes() -> None:
         "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
         "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
         password=rds_iam_token,
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
         max_lifetime=600.0,
     )
@@ -316,7 +318,7 @@ async def _cloud_connection_recipes() -> None:
         "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
         "?sslmode=verify-full&sslrootcert=system",
         password=fetch_entra_id_token,
-        pool_mode="transaction",  # when using built-in PgBouncer on port 6432
+        pool_mode=pg.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
         max_lifetime=2700.0,
     )
     # --- /doc:cloud_azure ---
@@ -325,7 +327,7 @@ async def _cloud_connection_recipes() -> None:
     pool = await pg.Pool.connect(
         "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
         "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
-        pool_mode="direct",  # switch to "transaction" on pooled endpoints
+        pool_mode=pg.enums.PoolMode.DIRECT,  # switch to "transaction" on pooled endpoints
     )
     # --- /doc:cloud_snowflake ---
 
@@ -340,7 +342,7 @@ async def _cloud_connection_recipes() -> None:
     pooled = await pg.Pool.connect(
         "postgresql://postgres.projectref:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
         "?sslmode=require",
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     # --- /doc:cloud_supabase ---

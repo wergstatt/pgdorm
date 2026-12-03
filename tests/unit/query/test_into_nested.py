@@ -81,7 +81,7 @@ def test_nested_multi_hop_and_left_join_sql_compilation() -> None:
         .join(NestedGuest)
         .join(NestedDorm)
         .join(NestedRegion)
-        .join(NestedPayment, kind="left")
+        .join(NestedPayment, kind=pg.enums.JoinKind.LEFT)
         .into(_StaySummary)
     )
     compiled = pg.compile(q)
@@ -107,7 +107,7 @@ def test_nested_alias_matching_and_column_coverage_matching() -> None:
     q_msg = (
         pg.select(NestedMessage)
         .join(Sender, via=NestedMessage.sender_id)
-        .join(Recipient, via=NestedMessage.recipient_id, kind="left")
+        .join(Recipient, via=NestedMessage.recipient_id, kind=pg.enums.JoinKind.LEFT)
         .into(_MsgCard)
     )
     sql = pg.compile(q_msg).sql
@@ -142,7 +142,9 @@ def test_nested_into_error_guardrails() -> None:
         nested_payment: _PaymentBM
 
     with pytest.raises(pg.QueryBuildError, match=r"must be typed as _PaymentBM \| None"):
-        pg.select(NestedBooking).join(NestedPayment, kind="left").into(_NonOptionalLeft)
+        pg.select(NestedBooking).join(NestedPayment, kind=pg.enums.JoinKind.LEFT).into(
+            _NonOptionalLeft
+        )
 
     @dataclass(frozen=True, slots=True)
     class _AmbiguousScalar:

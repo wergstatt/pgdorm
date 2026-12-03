@@ -44,6 +44,8 @@ def _is_def_for(stmt: ast.stmt, symbol: str) -> bool:
         return isinstance(stmt.target, ast.Name) and stmt.target.id == symbol
     if isinstance(stmt, ast.Assign):
         return any(isinstance(t, ast.Name) and t.id == symbol for t in stmt.targets)
+    if isinstance(stmt, ast.Import):
+        return any((a.asname or a.name) == symbol for a in stmt.names)
     return False
 
 

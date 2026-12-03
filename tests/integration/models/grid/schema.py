@@ -37,8 +37,8 @@ class Edge(pg.Table):
 
     edge_id: Col[int] = pg.pk(default=pg.identity())
     edge_type_id: Col[EdgeKind] = pg.discriminator(EdgeType.edge_type_id)
-    from_vertex_id: Col[int] = pg.fk(Vertex.vertex_id, on_delete="restrict")
-    to_vertex_id: Col[int] = pg.fk(Vertex.vertex_id, on_delete="restrict")
+    from_vertex_id: Col[int] = pg.fk(Vertex.vertex_id, on_delete=pg.enums.OnDelete.RESTRICT)
+    to_vertex_id: Col[int] = pg.fk(Vertex.vertex_id, on_delete=pg.enums.OnDelete.RESTRICT)
     name: Col[str] = pg.col()
 
 

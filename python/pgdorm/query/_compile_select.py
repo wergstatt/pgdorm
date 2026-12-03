@@ -1,7 +1,8 @@
 from collections.abc import Sequence
-from typing import Literal, assert_never
+from typing import assert_never
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery, RustExpr, RustPgType, qualify_table
+from pgdorm.enums import CopyOnError, _require_enum
 from pgdorm.model import ColBase, Expr, ExprBase, PgValue, StiVariantInfo, Table
 from pgdorm.query._joins import (
     CrossJoin,
@@ -24,9 +25,6 @@ from pgdorm.query._select import (
     SelectedExprs,
     quote_ident,
 )
-
-type PoolMode = Literal["direct", "transaction"]
-type CopyOnError = Literal["stop", "ignore", "set_null"]
 
 
 def resolve_schema(tbl: type[Table], search_path: str | None) -> str | None:
@@ -122,9 +120,10 @@ def compile_copy_from(
     table: type[Table],
     *,
     columns: Sequence[ColBase] | None = None,
-    on_error: CopyOnError = "stop",
+    on_error: CopyOnError = CopyOnError.STOP,
     search_path: str | None = None,
 ) -> tuple[str, list[RustPgType], bool, bool]:
+    _require_enum(on_error, CopyOnError, param="on_error")
     schema = resolve_schema(table, search_path)
     q_table = qualify_table(schema, table.__pg_table__)
     if columns is not None:
@@ -142,21 +141,21 @@ def compile_copy_from(
     cols_sql = ", ".join(quote_ident(c.name) for c in col_objs)
     col_types = [c.rust_pg_type for c in col_objs]
     match on_error:
-        case "stop":
+        case CopyOnError.STOP:
             return (
                 f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT binary)",
                 col_types,
                 False,
                 False,
             )
-        case "ignore":
+        case CopyOnError.IGNORE:
             return (
                 f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT text, ON_ERROR ignore)",
                 col_types,
                 True,
                 False,
             )
-        case "set_null":
+        case CopyOnError.SET_NULL:
             return (
                 f"COPY {q_table} ({cols_sql}) FROM STDIN (FORMAT text, ON_ERROR set_null)",
                 col_types,

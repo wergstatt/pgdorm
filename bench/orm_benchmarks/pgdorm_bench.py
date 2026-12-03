@@ -59,8 +59,8 @@ def _make_tables(
 
         class JournalRelated(pg.Table, strict_pk=False):
             id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-            journal_id: pg.Col[pg.Int4] = pg.fk(Journal.id, on_delete="cascade")
-            journal_from_id: pg.Col[pg.Int4] = pg.fk(Journal.id, on_delete="cascade")
+            journal_id: pg.Col[pg.Int4] = pg.fk(Journal.id, on_delete=pg.enums.OnDelete.CASCADE)
+            journal_from_id: pg.Col[pg.Int4] = pg.fk(Journal, on_delete=pg.enums.OnDelete.CASCADE)
 
         return Journal, (Journal, JournalRelated), ("id", "timestamp", "level", "text", "parent_id")
 

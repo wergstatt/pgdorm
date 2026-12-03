@@ -9,13 +9,13 @@ class LedgerEntry(pg.Table):
     amount: Col[int] = pg.col()
 
 
-class StageLedgerDrop(pg.Table, temp=True, on_commit="drop"):
+class StageLedgerDrop(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     tenant_id: Col[str] = pg.col()
     code: Col[str] = pg.col()
     amount: Col[int] = pg.col()
 
 
-class StageLedgerDelete(pg.Table, temp=True, on_commit="delete_rows"):
+class StageLedgerDelete(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
     tenant_id: Col[str] = pg.col()
     code: Col[str] = pg.col()
     amount: Col[int] = pg.col()

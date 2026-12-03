@@ -13,7 +13,7 @@ SCHEMA = "ex_fts_jsonpath_and_dml"
 
 class GuestArticle(pg.Table):
     guest_article_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     body: Col[str] = pg.col()
     score: Col[Decimal] = pg.col()
@@ -22,7 +22,7 @@ class GuestArticle(pg.Table):
 
 class FeaturedArticle(pg.Table):
     featured_article_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     score: Col[Decimal] = pg.col()
 
@@ -113,7 +113,7 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     async with pool.trace() as tr_lat:
         lat_rows = await pool.all(
             pg.select(Guest)
-            .join_lateral(top_note, kind="left")
+            .join_lateral(top_note, kind=pg.enums.LateralJoinKind.LEFT)
             .columns(
                 Guest.first_name,
                 top_note.col("title", str),

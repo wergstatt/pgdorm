@@ -184,7 +184,7 @@ async def test_lateral_explicit_join_combinators_funcs_and_operators(pg_db: pg.P
 
     explicit_join_rows = await pg_db.all(
         pg.select(QueueWorker)
-        .join(QueueJob, kind="inner", on=(QueueWorker.queue == QueueJob.queue))
+        .join(QueueJob, kind=pg.enums.JoinKind.INNER, on=(QueueWorker.queue == QueueJob.queue))
         .columns(QueueWorker.queue, pg.count())
         .group_by(QueueWorker.queue)
         .order_by(QueueWorker.queue.asc())

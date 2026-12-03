@@ -1,7 +1,15 @@
 from dataclasses import dataclass
 from enum import Enum
-from typing import Literal, Protocol
+from typing import Protocol
 
+from pgdorm.enums import (
+    IndexOrder,
+    OnCommit,
+    OnDelete,
+    PartitionStrategy,
+    _require_enum,
+    _require_opt_enum,
+)
 from pgdorm.model._expr_ops import OrderSpec
 from pgdorm.model._field_specs import (
     DiscriminatorSpec,
@@ -10,7 +18,7 @@ from pgdorm.model._field_specs import (
     SelfForeignKeySpec,
     _FieldSpec,
 )
-from pgdorm.model._types import ReferentialAction, SchemaLintError
+from pgdorm.model._types import SchemaLintError
 
 __all__ = [
     "PLAIN_INHERITANCE",
@@ -69,20 +77,23 @@ class Check:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionBy:
-    strategy: Literal["range", "list", "hash"]
+    strategy: PartitionStrategy
     columns: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_enum(self.strategy, PartitionStrategy, param="strategy")
 
     @classmethod
     def range(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy="range", columns=_col_names(columns))
+        return cls(strategy=PartitionStrategy.RANGE, columns=_col_names(columns))
 
     @classmethod
     def list(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy="list", columns=_col_names(columns))
+        return cls(strategy=PartitionStrategy.LIST, columns=_col_names(columns))
 
     @classmethod
     def hash(cls, *columns: str | _NamedCol) -> PartitionBy:
-        return cls(strategy="hash", columns=_col_names(columns))
+        return cls(strategy=PartitionStrategy.HASH, columns=_col_names(columns))
 
 
 type ColRefArg = str | _NamedCol | _FieldSpec
@@ -99,12 +110,12 @@ class _IndexOrder:
 type IndexColArg = ColRefArg | _IndexOrder | OrderSpec
 
 
-def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> str:
+def canonical_index_order(*, desc: bool, nulls_first: bool, nulls_last: bool) -> IndexOrder:
     if nulls_first and nulls_last:
         raise ValueError("Index column cannot specify both nulls_first=True and nulls_last=True.")
     if desc:
-        return "DESC NULLS LAST" if nulls_last else "DESC"
-    return "ASC NULLS FIRST" if nulls_first else ""
+        return IndexOrder.DESC_NULLS_LAST if nulls_last else IndexOrder.DESC
+    return IndexOrder.ASC_NULLS_FIRST if nulls_first else IndexOrder.ASC
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -119,7 +130,7 @@ class SetNull:
 class ForeignKey:
     local_refs: tuple[ColRefArg, ...]
     ref_cols: tuple[ColRefArg, ...]
-    on_delete: ReferentialAction | SetNull | None = None
+    on_delete: OnDelete | SetNull | None = None
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
@@ -129,11 +140,13 @@ class ForeignKey:
         local_refs: tuple[ColRefArg, ...],
         ref_cols: tuple[ColRefArg, ...],
         *,
-        on_delete: ReferentialAction | SetNull | None = None,
+        on_delete: OnDelete | SetNull | None = None,
         auto_index: bool = True,
         deferrable: bool = False,
         initially_deferred: bool = False,
     ) -> None:
+        if not isinstance(on_delete, SetNull):
+            _require_opt_enum(on_delete, OnDelete, param="on_delete")
         if initially_deferred and not deferrable:
             raise SchemaLintError(
                 "ForeignKey with initially_deferred=True must also set deferrable=True."
@@ -268,7 +281,7 @@ class ResolvedForeignKey:
     ref_schema: str | None = None
     ref_table: str
     ref_columns: tuple[str, ...]
-    on_delete: str | None = None
+    on_delete: OnDelete | None = None
     on_delete_columns: tuple[str, ...] = ()
     auto_index: bool = True
     deferrable: bool = False
@@ -299,7 +312,7 @@ class ResolvedCheck:
 class ResolvedIndex:
     name: str
     columns: tuple[str, ...]
-    column_orders: tuple[str, ...] = ()
+    column_orders: tuple[IndexOrder, ...] = ()
     unique: bool = False
     where_sql: str | None = None
 
@@ -330,4 +343,4 @@ class TableIrSpec:
     checks: tuple[ResolvedCheck, ...] = ()
     preserved_constraints: tuple[str, ...] = ()
     partition_by: PartitionBy | None = None
-    temp_mode: Literal["delete_rows", "drop"] | None = None
+    temp_mode: OnCommit | None = None

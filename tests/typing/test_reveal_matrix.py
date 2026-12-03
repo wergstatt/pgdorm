@@ -202,12 +202,16 @@ def check_model_sugar_typing() -> None:
     class SugarOwner(pg.Table):
         sugar_owner_id: pg.Col[int] = pg.pk(default=pg.identity())
         handle: pg.Col[str] = pg.col(max_len=80, unique=True, index=True, check="handle <> ''")
-        parent_id: pg.Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
+        parent_id: pg.Col[int | None] = pg.self_fk(
+            on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        )
         bio: pg.Col[str]
 
     class SugarLedger(pg.Table):
         sugar_ledger_id: pg.Col[int] = pg.pk(default=pg.identity())
-        sugar_owner_id: pg.Col[int] = pg.fk(SugarOwner, on_delete="cascade", unique=True)
+        sugar_owner_id: pg.Col[int] = pg.fk(
+            SugarOwner, on_delete=pg.enums.OnDelete.CASCADE, unique=True
+        )
         amount: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
 
     owner = SugarOwner(handle="kofi", bio="keeper")

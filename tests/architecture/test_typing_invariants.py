@@ -260,6 +260,7 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
     """Public facades keep sorted, duplicate-free `__all__`; `pgdorm.typing` exports types only."""
     required_facades = (
         "pgdorm",
+        "pgdorm.enums",
         "pgdorm.model",
         "pgdorm.query",
         "pgdorm.runtime",

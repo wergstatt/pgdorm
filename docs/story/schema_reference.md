@@ -93,7 +93,9 @@ class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL, default=None
+    )
 
 
 class Dormitory(pg.Table):
@@ -112,7 +114,7 @@ class Dormitory(pg.Table):
 
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
@@ -133,7 +135,9 @@ class Guest(pg.Table):
     email: Col[Email] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
+    full_name: Col[str] = pg.generated(
+        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
+    )
     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
@@ -154,7 +158,7 @@ class Guest(pg.Table):
 ```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment, Rate"
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest)
     status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
     channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
@@ -165,7 +169,7 @@ class Booking(pg.Table):
 
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest)
 
     __constraints__ = (pg.Unique(booking_id, guest_id),)
@@ -173,25 +177,25 @@ class BookingGuest(pg.Table):
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     kind: Col[ChargeKind] = pg.fk(ChargeKindType)
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]
-    amount: Col[Money] = pg.generated("quantity * unit_price", mode="stored")
+    amount: Col[Money] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
 
 
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
     __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 
 
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
@@ -207,7 +211,7 @@ class Payment(pg.Table):
     payment_method_id: Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
@@ -227,7 +231,7 @@ class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)
@@ -261,7 +265,7 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     tags: Col[list[str]] = pg.col(default_factory=list)
 
 
-class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
+class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     reference_code: Col[str]
     guest_email: Col[str]
     stay_start: Col[date]

@@ -3,6 +3,8 @@ from dataclasses import dataclass, replace
 from typing import Self, assert_never, cast, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import GroupByKind, JoinKind, LateralJoinKind, RowLockMode, RowLockWait
+from pgdorm.enums import _require_enum as _req_enum
 from pgdorm.model import (
     UNSET,
     ColBase,
@@ -14,15 +16,13 @@ from pgdorm.model import (
     UnsetType,
     unwrap_table_alias,
 )
-from pgdorm.query._agg import GroupBySpec, RowLockWait
+from pgdorm.query._agg import GroupBySpec
 from pgdorm.query._into import resolve_into
 from pgdorm.query._joins import (
     CteSource,
     CteTarget,
     FromSource,
-    JoinKind,
     JoinSpec,
-    LateralJoinKind,
     OnJoin,
     ScalarSource,
     UsingJoin,
@@ -43,9 +43,6 @@ from pgdorm.query._select_cols import (
 )
 from pgdorm.query._select_cols import (
     Executable as Executable,
-)
-from pgdorm.query._select_cols import (
-    LockMode as LockMode,
 )
 from pgdorm.query._select_cols import (
     ProjectableExpr as ProjectableExpr,
@@ -173,7 +170,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         self,
         target: type[Table],
         *,
-        kind: JoinKind = "inner",
+        kind: JoinKind = JoinKind.INNER,
         via: ColBase | tuple[ColBase, ...] | None = None,
         on: Expr[bool] | None = None,
         require_using: bool = False,
@@ -193,7 +190,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         self,
         target: LateralSubquery,
         *,
-        kind: LateralJoinKind = "left",
+        kind: LateralJoinKind = LateralJoinKind.LEFT,
         on: Expr[bool] | None = None,
     ) -> Select[RetT]:
         spec = build_lateral_join(target, kind=kind, on=on)
@@ -206,7 +203,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         left: CteJoinKey,
         right: CteJoinKey,
         *,
-        kind: JoinKind = "inner",
+        kind: JoinKind = JoinKind.INNER,
     ) -> Select[RetT]: ...
 
     @overload
@@ -215,7 +212,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         target: CteTarget,
         *,
         on: Sequence[tuple[CteJoinCol, CteJoinCol]],
-        kind: JoinKind = "inner",
+        kind: JoinKind = JoinKind.INNER,
     ) -> Select[RetT]: ...
 
     def join_cte(
@@ -225,9 +222,10 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
         right: CteJoinKey | None = None,
         *,
         on: Sequence[tuple[CteJoinCol, CteJoinCol]] | None = None,
-        kind: JoinKind = "inner",
+        kind: JoinKind = JoinKind.INNER,
     ) -> Select[RetT]:
         """Join a transient `Cte` or recursive `CteRef` on one or more column pairs."""
+        _req_enum(kind, JoinKind, param="kind")
         if not getattr(target, "__pg_is_cte__", False):
             raise TypeError(
                 "Select.join_cte(...) only accepts a Cte or CteRef target; "
@@ -379,9 +377,9 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
                 case GroupBySpec():
                     specs.append(it)
                 case ColBase():
-                    specs.append(GroupBySpec(kind="expr", sets=((it._rust_col(),),)))
+                    specs.append(GroupBySpec(kind=GroupByKind.EXPR, sets=((it._rust_col(),),)))
                 case ExprBase():
-                    specs.append(GroupBySpec(kind="expr", sets=((it._rust,),)))
+                    specs.append(GroupBySpec(kind=GroupByKind.EXPR, sets=((it._rust,),)))
                 case _:
                     assert_never(it)
         return replace(self, _group_by=(*self._group_by, *specs))
@@ -396,7 +394,7 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
 
     def _with_lock(
         self,
-        mode: LockMode,
+        mode: RowLockMode,
         *,
         of: Sequence[type[Table]] = (),
         nowait: bool = False,
@@ -404,29 +402,31 @@ class Select[RetT](_WhereOrderLimitMixin, ReadQuery[RetT]):
     ) -> Select[RetT]:
         if nowait and skip_locked:
             raise ValueError("Cannot combine nowait=True and skip_locked=True")
-        wait: RowLockWait = "nowait" if nowait else ("skip_locked" if skip_locked else "wait")
+        rlw = RowLockWait
+        wait = rlw.NOWAIT if nowait else (rlw.SKIP_LOCKED if skip_locked else rlw.WAIT)
         of_names = tuple(getattr(t, "__pg_alias__", None) or t.__pg_table__ for t in of)
         return replace(self, _for_lock=RowLockSpec(mode=mode, of_tables=of_names, wait=wait))
 
     def for_update(
         self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
     ) -> Select[RetT]:
-        return self._with_lock("update", of=of, nowait=nowait, skip_locked=skip_locked)
+        return self._with_lock(RowLockMode.UPDATE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def for_no_key_update(
         self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
     ) -> Select[RetT]:
-        return self._with_lock("no_key_update", of=of, nowait=nowait, skip_locked=skip_locked)
+        m = RowLockMode.NO_KEY_UPDATE
+        return self._with_lock(m, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def for_share(
         self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
     ) -> Select[RetT]:
-        return self._with_lock("share", of=of, nowait=nowait, skip_locked=skip_locked)
+        return self._with_lock(RowLockMode.SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def for_key_share(
         self, *, of: Sequence[type[Table]] = (), nowait: bool = False, skip_locked: bool = False
     ) -> Select[RetT]:
-        return self._with_lock("key_share", of=of, nowait=nowait, skip_locked=skip_locked)
+        return self._with_lock(RowLockMode.KEY_SHARE, of=of, nowait=nowait, skip_locked=skip_locked)
 
     def allow_seq_scan(self, *, reason: str) -> Select[RetT]:
         if not reason.strip():
@@ -452,7 +452,7 @@ def select(table: type[Table] | CteTarget) -> Select[QueryRow]:
         cti_info = cur.__pg_inheritance__
         joins.append(
             JoinSpec(
-                kind="inner",
+                kind=JoinKind.INNER,
                 target=TableSource(table=cti_info.parent),
                 predicate=UsingJoin(cols=(cti_info.pk_name,)),
             )

@@ -208,7 +208,7 @@ async def test_merge_by_name_live_stage_unnest_select_and_schema_evolution(pg_db
         price: pg.Col[Decimal] = pg.col()
         category: pg.Col[str | None] = pg.col(default=None)
 
-    class StageCatalogItem(pg.Table, temp=True, on_commit="drop"):
+    class StageCatalogItem(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
         sku: pg.Col[str] = pg.col()
         name: pg.Col[str] = pg.col()
         price: pg.Col[Decimal] = pg.col()

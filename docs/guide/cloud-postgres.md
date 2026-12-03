@@ -79,7 +79,7 @@ Neon's default connection string (including `channel_binding=require` and `SCRAM
 pool = await pg.Pool.connect(
     "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
     "?sslmode=require&channel_binding=require",
-    pool_mode="transaction",
+    pool_mode=pg.enums.PoolMode.TRANSACTION,
 )
 ```
 <!-- /dorm:test-code -->
@@ -136,7 +136,7 @@ proxy_pool = await pg.Pool.connect(
     "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
     "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
     password=rds_iam_token,
-    pool_mode="transaction",
+    pool_mode=pg.enums.PoolMode.TRANSACTION,
     prepared_statements=False,
     max_lifetime=600.0,
 )
@@ -177,7 +177,7 @@ pool = await pg.Pool.connect(
     "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
     "?sslmode=verify-full&sslrootcert=system",
     password=fetch_entra_id_token,
-    pool_mode="transaction",  # when using built-in PgBouncer on port 6432
+    pool_mode=pg.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
     max_lifetime=2700.0,
 )
 ```
@@ -190,7 +190,7 @@ pool = await pg.Pool.connect(
 pool = await pg.Pool.connect(
     "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
     "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
-    pool_mode="direct",  # switch to "transaction" on pooled endpoints
+    pool_mode=pg.enums.PoolMode.DIRECT,  # switch to "transaction" on pooled endpoints
 )
 ```
 <!-- /dorm:test-code -->
@@ -209,7 +209,7 @@ direct = await pg.Pool.connect(
 pooled = await pg.Pool.connect(
     "postgresql://postgres.projectref:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
     "?sslmode=require",
-    pool_mode="transaction",
+    pool_mode=pg.enums.PoolMode.TRANSACTION,
     prepared_statements=False,
 )
 ```

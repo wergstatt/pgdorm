@@ -325,7 +325,7 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[Literal["depth", "breadth"], Sequence[str], str] | None = None,
+    search: tuple[SearchOrder, Sequence[str], str] | None = None,
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte: ...
 ```
@@ -345,7 +345,7 @@ class Cte(_CteColMixin):
     materialized: bool | None = None
     base: Select[object] | SetOpBase
     recursive_step: tuple[bool, Select[object]] | None = None
-    search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
+    search: tuple[SearchOrder, tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
 ```
 <!-- /dorm:sig -->
@@ -457,9 +457,12 @@ Correlated lateral subquery descriptor passed to `Select.join_lateral(...)`.
 
 ### `LateralJoinKind` {#LateralJoinKind}
 
-<!-- dorm:sig pgdorm:LateralJoinKind -->
+<!-- dorm:sig pgdorm.typing:LateralJoinKind -->
 ```python title="signature"
-type LateralJoinKind = Literal["inner", "left", "cross"]
+class LateralJoinKind(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+    CROSS = "cross"
 ```
 <!-- /dorm:sig -->
 
@@ -497,9 +500,14 @@ Descriptor for a `jsonb_to_recordset` lateral join.
 
 ### `JoinKind` {#JoinKind}
 
-<!-- dorm:sig pgdorm:JoinKind -->
+<!-- dorm:sig pgdorm.typing:JoinKind -->
 ```python title="signature"
-type JoinKind = Literal["inner", "left", "right", "full", "cross"]
+class JoinKind(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+    RIGHT = "right"
+    FULL = "full"
+    CROSS = "cross"
 ```
 <!-- /dorm:sig -->
 
@@ -507,9 +515,12 @@ Join type accepted by `Select.join(..., kind=...)`.
 
 ### `RowLockWait` {#RowLockWait}
 
-<!-- dorm:sig pgdorm:RowLockWait -->
+<!-- dorm:sig pgdorm.typing:RowLockWait -->
 ```python title="signature"
-type RowLockWait = Literal["wait", "nowait", "skip_locked"]
+class RowLockWait(StrEnum):
+    WAIT = "wait"
+    NOWAIT = "nowait"
+    SKIP_LOCKED = "skip_locked"
 ```
 <!-- /dorm:sig -->
 

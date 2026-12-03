@@ -142,14 +142,14 @@ async def test_declarative_relation_filters_and_unfiltered_escape_hatch(pg_db: T
     # LEFT JOIN onto filtered child only joins live children unless unfiltered
     joined = await pg_db.all(
         pg.select(Workspace)
-        .join(Doc, kind="left")
+        .join(Doc, kind=pg.enums.JoinKind.LEFT)
         .columns(Workspace.name, Doc.title)
         .order_by(Workspace.name.asc(), Doc.title.asc())
     )
     assert joined == [("live", "visible")]
     joined_all = await pg_db.all(
         pg.select(Workspace)
-        .join(Doc, kind="left")
+        .join(Doc, kind=pg.enums.JoinKind.LEFT)
         .columns(Workspace.name, Doc.title)
         .unfiltered(reason="audit join")
         .order_by(Workspace.name.asc(), Doc.title.asc())

@@ -60,7 +60,7 @@ class V2:
 ```python title="examples/151_mig_blueprints_and_sync.py · MaintenanceNote"
 class MaintenanceNote(pg.Table):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-    wing_id: pg.Col[int] = pg.fk(V2.Wing.wing_id, on_delete="cascade")
+    wing_id: pg.Col[int] = pg.fk(V2.Wing.wing_id, on_delete=pg.enums.OnDelete.CASCADE)
     summary: pg.Col[str] = pg.col()
 ```
 <!-- /dorm:code -->

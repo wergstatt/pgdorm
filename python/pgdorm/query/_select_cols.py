@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Literal, Self, cast, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import RowLockMode, RowLockWait
 from pgdorm.model import (
     Col,
     ColBase,
@@ -18,10 +19,8 @@ from pgdorm.model import (
     Table,
     TableRef,
 )
-from pgdorm.query._agg import RowLockWait
 from pgdorm.query._joins import CteTarget
 
-type LockMode = Literal["update", "no_key_update", "share", "key_share"]
 type ResultRow = tuple[PgValue, ...]
 type QueryRow = Table | ResultRow
 type UpdateValue = PgValue | ExprBase | ColBase | ParamRefBase
@@ -272,9 +271,9 @@ def normalize_returning(
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RowLockSpec:
-    mode: LockMode
+    mode: RowLockMode
     of_tables: tuple[str, ...] = ()
-    wait: RowLockWait = "wait"
+    wait: RowLockWait = RowLockWait.WAIT
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -1,11 +1,8 @@
 from dataclasses import dataclass
-from typing import Literal
 
+from pgdorm.enums import FrameBoundKind, FrameOffsetDir, FrameUnits, _require_enum
 from pgdorm.model._types import is_plain_int
 
-type FrameUnits = Literal["rows", "range", "groups"]
-type FrameBoundKind = Literal["unbounded_preceding", "current_row", "unbounded_following"]
-type FrameOffsetDir = Literal["preceding", "following"]
 type FrameBound = FrameBoundKind | tuple[int, FrameOffsetDir]
 
 
@@ -14,14 +11,9 @@ def _encode_frame_bound(bound: FrameBound) -> tuple[str, int | None]:
         offset, direction = bound
         if not is_plain_int(offset) or offset < 0:
             raise ValueError(f"Window frame offset must be a non-negative integer, got {offset!r}")
-        if direction not in ("preceding", "following"):
-            raise ValueError(
-                f"Window frame offset direction must be 'preceding' or 'following', "
-                f"got {direction!r}"
-            )
+        _require_enum(direction, FrameOffsetDir, param="direction")
         return (direction, offset)
-    if bound not in ("unbounded_preceding", "current_row", "unbounded_following"):
-        raise ValueError(f"Unknown window frame bound: {bound!r}")
+    _require_enum(bound, FrameBoundKind, param="bound")
     return (bound, None)
 
 
@@ -29,9 +21,15 @@ def _encode_frame_bound(bound: FrameBound) -> tuple[str, int | None]:
 class WindowFrame:
     """Typed PostgreSQL window frame specification (forbids raw SQL frame strings)."""
 
-    units: FrameUnits = "rows"
-    start: FrameBound = "unbounded_preceding"
-    end: FrameBound | None = "current_row"
+    units: FrameUnits = FrameUnits.ROWS
+    start: FrameBound = FrameBoundKind.UNBOUNDED_PRECEDING
+    end: FrameBound | None = FrameBoundKind.CURRENT_ROW
+
+    def __post_init__(self) -> None:
+        _require_enum(self.units, FrameUnits, param="units")
+        _encode_frame_bound(self.start)
+        if self.end is not None:
+            _encode_frame_bound(self.end)
 
     def _to_rust_spec(
         self,
@@ -44,12 +42,12 @@ class WindowFrame:
 
 
 def rows_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
-    return WindowFrame(units="rows", start=start, end=end)
+    return WindowFrame(units=FrameUnits.ROWS, start=start, end=end)
 
 
 def range_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
-    return WindowFrame(units="range", start=start, end=end)
+    return WindowFrame(units=FrameUnits.RANGE, start=start, end=end)
 
 
 def groups_between(start: FrameBound, end: FrameBound | None = None) -> WindowFrame:
-    return WindowFrame(units="groups", start=start, end=end)
+    return WindowFrame(units=FrameUnits.GROUPS, start=start, end=end)

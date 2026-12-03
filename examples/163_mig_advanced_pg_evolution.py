@@ -52,7 +52,7 @@ class EstateWing(pg.Table):
         pg.ForeignKey(
             local_refs=(parent_wing_id,),
             ref_cols=(estate_wing_id,),
-            on_delete="set_null",
+            on_delete=pg.enums.OnDelete.SET_NULL,
         ),
     )
 
@@ -61,7 +61,7 @@ class WingBadge(pg.Table):
     wing_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
     estate_wing_id: pg.Col[int] = pg.fk(
         EstateWing.estate_wing_id,
-        on_delete="cascade",
+        on_delete=pg.enums.OnDelete.CASCADE,
         deferrable=True,
         initially_deferred=True,
     )

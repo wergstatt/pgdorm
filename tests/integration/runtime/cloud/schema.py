@@ -10,7 +10,7 @@ class CloudTenant(pg.Table):
     credits: pg.Col[int] = pg.col(default=0)
 
 
-class CloudEventStage(pg.Table, temp=True, on_commit="drop"):
+class CloudEventStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     slug: pg.Col[str] = pg.col()
     plan: pg.Col[str] = pg.col()
     credits: pg.Col[int] = pg.col()

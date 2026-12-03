@@ -6,6 +6,17 @@ from ipaddress import IPv4Address, IPv4Interface, IPv6Address, IPv6Interface
 from typing import ClassVar, Literal, Protocol, TypedDict
 from uuid import UUID
 
+from pgdorm.enums import (
+    GroupByKind,
+    IsolationLevel,
+    OnCommit,
+    PartitionStrategy,
+    PoolMode,
+    RowLockMode,
+    RowLockWait,
+    SetOpKind,
+)
+
 class _RangeLike(Protocol):
     @property
     def lower(self) -> int | date | datetime | None: ...
@@ -157,7 +168,7 @@ class _CheckIrSpecProto(Protocol):
 
 class _PartitionByProto(Protocol):
     @property
-    def strategy(self) -> Literal["range", "list", "hash"]: ...
+    def strategy(self) -> PartitionStrategy: ...
     @property
     def columns(self) -> Sequence[str]: ...
 
@@ -185,7 +196,7 @@ class _TableIrSpecProto(Protocol):
     @property
     def partition_by(self) -> _PartitionByProto | None: ...
     @property
-    def temp_mode(self) -> Literal["delete_rows", "drop"] | None: ...
+    def temp_mode(self) -> OnCommit | None: ...
 
 class _HydrateModel(Protocol):
     __pg_column_order__: ClassVar[tuple[str, ...]]
@@ -524,17 +535,17 @@ class _OrderBySpecProto(Protocol):
 
 class _GroupBySpecProto(Protocol):
     @property
-    def kind(self) -> str: ...
+    def kind(self) -> GroupByKind: ...
     @property
     def sets(self) -> Sequence[Sequence[RustExpr]]: ...
 
 class _RowLockSpecProto(Protocol):
     @property
-    def mode(self) -> str: ...
+    def mode(self) -> RowLockMode: ...
     @property
     def of_tables(self) -> Sequence[str]: ...
     @property
-    def wait(self) -> str: ...
+    def wait(self) -> RowLockWait: ...
 
 class _ReturningSpecProto(Protocol):
     @property
@@ -748,7 +759,7 @@ class RustCompiledQuery:
     def compile_merge(spec: _MergeCompileSpec) -> RustCompiledQuery: ...
     @staticmethod
     def compile_set_op(
-        op: str,
+        op: SetOpKind,
         left: RustCompiledQuery,
         right: RustCompiledQuery,
         order_by: Sequence[_OrderBySpecProto] | None = None,
@@ -819,7 +830,7 @@ class _ConnectSpec(TypedDict, total=False):
     dsn: str
     max_size: int
     search_path: str | Sequence[str] | None
-    pool_mode: str
+    pool_mode: PoolMode
     prepared_statements: bool
     prepare_threshold: int
     acquire_timeout: float | None
@@ -902,7 +913,7 @@ class RustPool:
     def listen(self, channels: list[str]) -> Awaitable[RustListener]: ...
     def begin(
         self,
-        isolation: str | None = None,
+        isolation: IsolationLevel | None = None,
         read_only: bool = False,
         deferrable: bool = False,
         local_settings: list[tuple[str, str]] | None = None,

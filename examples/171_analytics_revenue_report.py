@@ -123,7 +123,9 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .over(
             partition_by=[Dormitory.city],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pg.rows_between("unbounded_preceding", "current_row"),
+            frame=pg.rows_between(
+                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+            ),
         )
         .alias("running")
     )

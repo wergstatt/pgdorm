@@ -53,7 +53,7 @@ async def api_json_server(self, limit: int) -> bytes:
     assert self._pool is not None
     return await self._pool.json(
         pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit),
-        mode="server",
+        mode=pg.enums.JsonMode.SERVER,
     )
 
 

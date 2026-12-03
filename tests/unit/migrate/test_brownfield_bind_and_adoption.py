@@ -181,7 +181,7 @@ def test_set_default_fk_duplicate_pk_ref_and_preserved_constraints() -> None:
         a_id: pg.Col[int] = pg.col()
         b_id: pg.Col[int] = pg.col()
         media_type_id: pg.Col[int] = pg.fk(
-            MediaType.media_type_id, on_delete="set_default", auto_index=False
+            MediaType.media_type_id, on_delete=pg.enums.OnDelete.SET_DEFAULT, auto_index=False
         )
         __constraints__ = (pg.PrimaryKey("b_id", "a_id", "b_id"),)
 

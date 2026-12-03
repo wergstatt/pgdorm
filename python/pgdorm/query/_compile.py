@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol, overload, runtime_checkable
 
 from pgdorm._pgdorm import RustCompiledQuery
+from pgdorm.enums import OnCommit, PoolMode, _require_enum
 from pgdorm.model import ColBase, QueryBuildError, Table
 from pgdorm.query._compile_compose import (
     compile_insert_source,
@@ -19,7 +20,6 @@ from pgdorm.query._compile_dml import (
     compile_update,
 )
 from pgdorm.query._compile_select import (
-    PoolMode,
     compile_select,
     resolve_schema,
 )
@@ -86,13 +86,14 @@ def compile(
 def _validate_stage_args(
     table: type[Table], pool_mode: PoolMode, by_name: bool, exclude: Sequence[ColBase | str]
 ) -> None:
+    _require_enum(pool_mode, PoolMode, param="pool_mode")
     if table.__pg_temp_mode__ is None:
         raise ValueError(f"{table.__name__} must be declared with `temp=True` to use stage()")
-    if pool_mode == "transaction" and table.__pg_temp_mode__ == "delete_rows":
+    if pool_mode is PoolMode.TRANSACTION and table.__pg_temp_mode__ is OnCommit.DELETE_ROWS:
         raise ValueError(
-            f"{table.__name__} uses `on_commit='delete_rows'`, which is incompatible with "
-            "pool_mode='transaction' (PgBouncer can swap backend connections between "
-            "transactions). Declare the staging table with `on_commit='drop'` instead."
+            f"{table.__name__} uses `on_commit=OnCommit.DELETE_ROWS`, which is incompatible with "
+            "pool_mode=PoolMode.TRANSACTION (PgBouncer can swap backend connections between "
+            "transactions). Declare the staging table with `on_commit=OnCommit.DROP` instead."
         )
     if not by_name and exclude:
         raise QueryBuildError("stage(exclude=...) requires by_name=True")
@@ -106,7 +107,7 @@ def compile_stage_batch[T: Table](
     rows: Sequence[T],
     *,
     search_path: str | None = None,
-    pool_mode: PoolMode = "direct",
+    pool_mode: PoolMode = PoolMode.DIRECT,
     index_on: Sequence[ColBase] = (),
     analyze: bool = True,
     by_name: Literal[False] = False,
@@ -119,7 +120,7 @@ def compile_stage_batch[T: Table](
     rows: Sequence[object],
     *,
     search_path: str | None = None,
-    pool_mode: PoolMode = "direct",
+    pool_mode: PoolMode = PoolMode.DIRECT,
     index_on: Sequence[ColBase] = (),
     analyze: bool = True,
     by_name: bool,
@@ -132,14 +133,16 @@ def compile_stage_batch[T: Table](
     rows: Sequence[object],
     *,
     search_path: str | None = None,
-    pool_mode: PoolMode = "direct",
+    pool_mode: PoolMode = PoolMode.DIRECT,
     index_on: Sequence[ColBase] = (),
     analyze: bool = True,
     by_name: bool = False,
     exclude: Sequence[ColBase | str] = (),
 ) -> list[RustCompiledQuery]:
     _validate_stage_args(table, pool_mode, by_name, exclude)
-    init_key = f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ == "delete_rows" else None
+    init_key = (
+        f"temp:{table.__pg_table__}" if table.__pg_temp_mode__ is OnCommit.DELETE_ROWS else None
+    )
     batch = RustCompiledQuery.compile_temp_ddl(table._to_ir_spec(), temp_init_key=init_key)
     if rows:
         stmt = _build_insert_many(table, rows, by_name=by_name, exclude=exclude)

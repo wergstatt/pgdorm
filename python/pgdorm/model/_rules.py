@@ -1,9 +1,9 @@
 import re
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Literal
 from uuid import UUID
 
+from pgdorm.enums import OnCommit
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import DiscriminatorSpec, StiVariantInfo
 from pgdorm.model._rules_constraints import (
@@ -50,7 +50,7 @@ def validate_table_naming(
     table_name: str,
     *,
     is_type_table: bool,
-    temp_mode: Literal["delete_rows", "drop"] | None,
+    temp_mode: OnCommit | None,
     read_only: bool,
     strict_naming: bool = True,
 ) -> None:

@@ -1,9 +1,10 @@
 # mypy: disable-error-code="overload-overlap"
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, cast, overload
+from typing import ClassVar, cast, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import SearchOrder, SetOpKind, _require_enum
 from pgdorm.model import ColBase, Expr, OrderSpec, PgValue, QueryBuildError, Table
 from pgdorm.query._select import (
     Executable,
@@ -17,8 +18,6 @@ from pgdorm.query._select import (
     _WhereOrderLimitMixin,
     row_model_fields,
 )
-
-type SetOpKind = Literal["union", "union_all", "intersect", "intersect_all", "except", "except_all"]
 
 
 class _CteColMixin:
@@ -54,7 +53,7 @@ class Cte(_CteColMixin):
     materialized: bool | None = None
     base: Select[object] | SetOpBase
     recursive_step: tuple[bool, Select[object]] | None = None
-    search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
+    search: tuple[SearchOrder, tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
 
 
@@ -138,14 +137,18 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[Literal["depth", "breadth"], Sequence[str], str] | None = None,
+    search: tuple[SearchOrder, Sequence[str], str] | None = None,
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte:
     """Declare a SELECT-only `WITH RECURSIVE` CTE with optional `SEARCH` / `CYCLE`."""
     checked_base = _ensure_select_only(base, "pg.recursive_cte(base=...)")
     ref = CteRef(name=name)
     checked_step = _ensure_select_only(step(ref), "pg.recursive_cte(step=...)")
-    norm_search = (search[0], tuple(search[1]), search[2]) if search is not None else None
+    norm_search = (
+        (_require_enum(search[0], SearchOrder, param="search[0]"), tuple(search[1]), search[2])
+        if search is not None
+        else None
+    )
     norm_cycle = (tuple(cycle[0]), cycle[1], cycle[2]) if cycle is not None else None
     return Cte(
         name=name,
@@ -174,38 +177,38 @@ class SetOp[RetT = ResultRow](SetOpBase, ReadQuery[RetT]):
         return cast(SetOp[M], replace(self, _into=model))
 
     def union(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op="union", _left=self, _right=other)
+        return SetOp(_op=SetOpKind.UNION, _left=self, _right=other)
 
     def union_all(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op="union_all", _left=self, _right=other)
+        return SetOp(_op=SetOpKind.UNION_ALL, _left=self, _right=other)
 
     def intersect(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op="intersect", _left=self, _right=other)
+        return SetOp(_op=SetOpKind.INTERSECT, _left=self, _right=other)
 
     def except_(self, other: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-        return SetOp(_op="except", _left=self, _right=other)
+        return SetOp(_op=SetOpKind.EXCEPT, _left=self, _right=other)
 
 
 def union[RetT](left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]) -> SetOp[RetT]:
-    return SetOp(_op="union", _left=left, _right=right)
+    return SetOp(_op=SetOpKind.UNION, _left=left, _right=right)
 
 
 def union_all[RetT](
     left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]:
-    return SetOp(_op="union_all", _left=left, _right=right)
+    return SetOp(_op=SetOpKind.UNION_ALL, _left=left, _right=right)
 
 
 def intersect[RetT](
     left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]:
-    return SetOp(_op="intersect", _left=left, _right=right)
+    return SetOp(_op=SetOpKind.INTERSECT, _left=left, _right=right)
 
 
 def except_[RetT](
     left: Select[RetT] | SetOp[RetT], right: Select[RetT] | SetOp[RetT]
 ) -> SetOp[RetT]:
-    return SetOp(_op="except", _left=left, _right=right)
+    return SetOp(_op=SetOpKind.EXCEPT, _left=left, _right=right)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

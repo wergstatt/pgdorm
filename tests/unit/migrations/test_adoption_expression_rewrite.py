@@ -170,7 +170,7 @@ def test_scaffold_and_build_adoption_ops_rewrite_expressions() -> None:
         }
     )
     scaf = pgm.scaffold_models(live, adoption=adoption)
-    assert "pg.generated('(price_cents * qty)', mode='stored')" in scaf.code
+    assert "pg.generated('(price_cents * qty)', mode=pg.enums.GeneratedMode.STORED)" in scaf.code
     assert "pg.Check('price_cents > 0')" in scaf.code
     assert "where='price_cents > 0'" in scaf.code
 

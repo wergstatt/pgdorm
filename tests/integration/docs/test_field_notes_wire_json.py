@@ -19,7 +19,7 @@ class FnGuest(pg.Table):
 
 class FnConciergeNote(pg.Table):
     fn_concierge_note_id: Col[int] = pg.pk(default=pg.identity())
-    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete="cascade")
+    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     body: Col[str] = pg.col()
     credit_limit: Col[Decimal] = pg.col()
@@ -28,7 +28,7 @@ class FnConciergeNote(pg.Table):
 
 class FnConciergeArchive(pg.Table):
     fn_concierge_archive_id: Col[int] = pg.pk(default=pg.identity())
-    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete="cascade")
+    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     credit_limit: Col[Decimal] = pg.col()
 
@@ -84,16 +84,16 @@ async def test_field_note_wire_slots_json_modes_and_concierge_search(pg_db: Test
     assert arrow_tbl.num_rows == 2
     assert arrow_tbl.num_columns == 3
 
-    # 2. Wire JSON Transcoding (mode="client") vs. Server JSON Aggregation (mode="server").
+    # 2. Wire JSON Transcoding (JsonMode.CLIENT) vs. Server JSON Aggregation (JsonMode.SERVER).
     q_notes = (
         pg.select(FnConciergeNote)
         .columns(FnConciergeNote.title, FnConciergeNote.credit_limit)
         .order_by(FnConciergeNote.fn_concierge_note_id.asc())
     )
     async with pg_db.trace() as tr_client:
-        client_bytes = await pg_db.json(q_notes, mode="client")
+        client_bytes = await pg_db.json(q_notes, mode=pg.enums.JsonMode.CLIENT)
     async with pg_db.trace() as tr_server:
-        server_bytes = await pg_db.json(q_notes, mode="server")
+        server_bytes = await pg_db.json(q_notes, mode=pg.enums.JsonMode.SERVER)
     assert tr_client.rtts == 1
     assert tr_server.rtts == 1
     assert json.loads(client_bytes)[0]["credit_limit"] == "250.00"

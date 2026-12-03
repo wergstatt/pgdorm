@@ -128,7 +128,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
         max_size=1,
         max_waiting=0,
         search_path=pg_db.schema,
-        pool_mode="direct",
+        pool_mode=pg.enums.PoolMode.DIRECT,
     )
     try:
         async with shed_pool.transaction() as tx:
@@ -145,7 +145,7 @@ async def test_pool_max_waiting_max_queries_drain_and_prepare_threshold(
         max_queries=2,
         prepare_threshold=2,
         search_path=pg_db.schema,
-        pool_mode="direct",
+        pool_mode=pg.enums.PoolMode.DIRECT,
     )
     try:
         async with cap_pool.trace() as tr1:

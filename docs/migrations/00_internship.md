@@ -37,7 +37,9 @@ class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL, default=None
+    )
 ```
 <!-- /dorm:schema -->
 

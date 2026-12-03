@@ -18,4 +18,6 @@ class Article(TenantScoped, Timestamped):
     title: Col[str] = pg.col()
     meta: Col[pg.Jsonb[dict[str, Any]]] = pg.col()
     # PG 18 VIRTUAL generated column projecting a JSONB key with zero storage!
-    region: Col[str | None] = pg.generated("\"meta\"->>'region'", mode="virtual")
+    region: Col[str | None] = pg.generated(
+        "\"meta\"->>'region'", mode=pg.enums.GeneratedMode.VIRTUAL
+    )

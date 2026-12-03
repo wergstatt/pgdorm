@@ -2,10 +2,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 
+from pgdorm.enums import OnDelete, _require_opt_enum
 from pgdorm.model._types import (
     UNSET,
     PgValue,
-    ReferentialAction,
     SchemaLintError,
     TableRef,
     UnsetType,
@@ -23,12 +23,13 @@ class ForeignKeySpec:
     ref_table: str
     ref_column: str
     ref_schema: str | None = None
-    on_delete: ReferentialAction | None = None
+    on_delete: OnDelete | None = None
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
 
     def __post_init__(self) -> None:
+        _require_opt_enum(self.on_delete, OnDelete, param="on_delete")
         if self.initially_deferred and not self.deferrable:
             raise SchemaLintError(
                 "ForeignKey with initially_deferred=True must also set deferrable=True."
@@ -38,12 +39,13 @@ class ForeignKeySpec:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SelfForeignKeySpec:
     ref_column: str | None = None
-    on_delete: ReferentialAction | None = None
+    on_delete: OnDelete | None = None
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
 
     def __post_init__(self) -> None:
+        _require_opt_enum(self.on_delete, OnDelete, param="on_delete")
         if self.initially_deferred and not self.deferrable:
             raise SchemaLintError(
                 "ForeignKey with initially_deferred=True must also set deferrable=True."

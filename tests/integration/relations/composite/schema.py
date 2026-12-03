@@ -12,7 +12,7 @@ class Tenant(pg.Table):
 
 class Member(pg.Table):
     member_id: Col[int] = pg.pk(default=pg.identity())
-    tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete="cascade")
+    tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete=pg.enums.OnDelete.CASCADE)
     name: Col[str] = pg.col()
 
     __constraints__ = (pg.Unique(tenant_id, member_id),)
@@ -36,7 +36,7 @@ class Task(pg.Table):
 
 class Order(pg.Table):
     order_id: Col[int] = pg.pk(default=pg.identity())
-    tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete="cascade")
+    tenant_id: Col[int] = pg.fk(Tenant.tenant_id, on_delete=pg.enums.OnDelete.CASCADE)
     status: Col[str] = pg.col()
 
     __constraints__ = (pg.Unique(tenant_id, order_id),)
@@ -55,7 +55,7 @@ class OrderItem(pg.Table):
         pg.ForeignKey(
             local_refs=(tenant_id, order_id),
             ref_cols=(Order.tenant_id, Order.order_id),
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
         ),
     )
 
@@ -70,7 +70,7 @@ class UnindexedNote(pg.Table):
         pg.ForeignKey(
             local_refs=(tenant_id, order_id),
             ref_cols=(Order.tenant_id, Order.order_id),
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
             auto_index=False,
         ),
     )

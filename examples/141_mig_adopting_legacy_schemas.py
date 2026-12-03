@@ -20,7 +20,7 @@ class LegacyBunks:
     class Bunks(pg.Table, strict_pk=False):
         id: pg.Col[int] = pg.pk(default=pg.identity())
         room_kind_id: pg.Col[int] = pg.fk(
-            Legacy.RoomKinds.id, on_delete="restrict", auto_index=False
+            Legacy.RoomKinds.id, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False
         )
         label: pg.Col[str] = pg.col()
 
@@ -34,7 +34,9 @@ class Assimilated:
 class AssimilatedBunk:
     class Bunk(pg.Table):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
-        room_kind_id: pg.Col[int] = pg.fk(Assimilated.RoomKind.room_kind_id, on_delete="restrict")
+        room_kind_id: pg.Col[int] = pg.fk(
+            Assimilated.RoomKind.room_kind_id, on_delete=pg.enums.OnDelete.RESTRICT
+        )
         label: pg.Col[str] = pg.col()
 
 

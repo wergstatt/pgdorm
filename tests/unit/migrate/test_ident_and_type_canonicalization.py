@@ -17,7 +17,7 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
     class SearchDoc(pg.Table):
         search_doc_id: pg.Col[int] = pg.pk()
         title: pg.Col[str]
-        search_vec: pg.Col[str] = pg.generated(expr, mode="stored")
+        search_vec: pg.Col[str] = pg.generated(expr, mode=pg.enums.GeneratedMode.STORED)
         __constraints__ = (
             pg.Check(
                 expr_sql='"user" = current_user AND "order" > 0',

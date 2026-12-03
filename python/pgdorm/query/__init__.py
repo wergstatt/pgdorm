@@ -1,7 +1,6 @@
 from pgdorm.model import Table
 from pgdorm.query._agg import (
     GroupBySpec,
-    RowLockWait,
     avg,
     cast,
     col_ref,
@@ -33,8 +32,6 @@ from pgdorm.query._compile import (
     hydration_target,
 )
 from pgdorm.query._compile_select import (
-    CopyOnError,
-    PoolMode,
     compile_copy_from,
     compile_copy_to,
     compile_create_partition,
@@ -90,7 +87,7 @@ from pgdorm.query._funcs import (
     percentile_disc,
     string_agg,
 )
-from pgdorm.query._joins import CteTarget, JoinKind, JoinLintError, LateralJoinKind
+from pgdorm.query._joins import CteTarget, JoinLintError
 from pgdorm.query._lateral import LateralSubquery, lateral
 from pgdorm.query._merge import Merge, merge
 from pgdorm.query._prepare import (
@@ -103,7 +100,6 @@ from pgdorm.query._prepare import (
 from pgdorm.query._select import (
     CurrvalRef,
     Executable,
-    LockMode,
     QueryRow,
     ReadQuery,
     ResultRow,
@@ -134,7 +130,6 @@ type Statement[T: Table = Table, S: Table = Table, RetT = T] = Select[RetT] | Dm
 __all__ = [
     "BoundQuery",
     "CompiledQuery",
-    "CopyOnError",
     "Cte",
     "CteRef",
     "CteTarget",
@@ -148,14 +143,10 @@ __all__ = [
     "InsertFromSelect",
     "InsertMany",
     "InsertSubtype",
-    "JoinKind",
     "JoinLintError",
-    "LateralJoinKind",
     "LateralJsonb",
     "LateralSubquery",
-    "LockMode",
     "Merge",
-    "PoolMode",
     "PreparedQuery",
     "QueryRow",
     "ReadBoundQuery",
@@ -164,7 +155,6 @@ __all__ = [
     "ResultRow",
     "Returning",
     "ReturningRef",
-    "RowLockWait",
     "Select",
     "SetOp",
     "Statement",

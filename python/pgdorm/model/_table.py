@@ -3,7 +3,6 @@ from enum import Enum
 from typing import (
     Any,
     ClassVar,
-    Literal,
     Self,
     cast,
     dataclass_transform,
@@ -12,6 +11,7 @@ from typing import (
 )
 
 from pgdorm._pgdorm import render_svg_erd
+from pgdorm.enums import OnCommit, _require_enum
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
@@ -76,7 +76,7 @@ class Table(metaclass=TableMeta):
     __qualname__: ClassVar[str]
     __pg_schema__: ClassVar[str | None] = None
     __pg_table__: ClassVar[str] = ""
-    __pg_temp_mode__: ClassVar[Literal["delete_rows", "drop"] | None] = None
+    __pg_temp_mode__: ClassVar[OnCommit | None] = None
     __pg_abstract__: ClassVar[bool] = False
     __pg_read_only__: ClassVar[bool] = False
     __pg_optimistic_lock__: ClassVar[bool] = False
@@ -143,7 +143,7 @@ class Table(metaclass=TableMeta):
         *,
         schema: str | None = None,
         temp: bool = False,
-        on_commit: Literal["delete_rows", "drop"] = "delete_rows",
+        on_commit: OnCommit = OnCommit.DELETE_ROWS,
         abstract: bool = False,
         read_only: bool = False,
         variant: Enum | PgValue | None = None,
@@ -158,16 +158,14 @@ class Table(metaclass=TableMeta):
         optimistic_lock: bool = False,
         **kwargs: Any,  # typing-boundary: cooperative super().__init_subclass__ forwarding
     ) -> None:
+        _require_enum(on_commit, OnCommit, param="on_commit")
         if "name" in kwargs:
             raise SchemaLintError(
                 f"{cls.__name__}: explicit `name=` table overrides are forbidden; "
                 "table names are derived strictly from the class name in snake_case."
             )
         if schema == "_pgdorm" and cls.__module__ != "pgdorm.migrate._exec._schema":
-            raise SchemaLintError(
-                f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm's internal "
-                "migration ledger."
-            )
+            raise SchemaLintError(f"{cls.__name__}: schema '_pgdorm' is reserved for pgdorm.")
         super().__init_subclass__(**kwargs)
         cls._reset_class_state(
             abstract=abstract,

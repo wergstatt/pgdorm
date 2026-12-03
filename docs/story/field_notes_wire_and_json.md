@@ -63,13 +63,13 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
         .order_by(ConciergeNote.concierge_note_id.asc())
     )
 
-    # Wire JSON Transcoding (mode="client", default): compact binary wire, exact string Decimal.
+    # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
     async with pool.trace() as tr_client:
-        client_bytes = await pool.json(q, mode="client")
+        client_bytes = await pool.json(q, mode=pg.enums.JsonMode.CLIENT)
 
-    # Server JSON Aggregation (mode="server"): PG emits COALESCE(json_agg(row_to_json(...)), '[]').
+    # Server JSON Aggregation (JsonMode.SERVER): PG emits COALESCE(json_agg(row_to_json(..)), '[]').
     async with pool.trace() as tr_server:
-        server_bytes = await pool.json(q, mode="server")
+        server_bytes = await pool.json(q, mode=pg.enums.JsonMode.SERVER)
 
     client_first = json.loads(client_bytes)[0]
     server_first = json.loads(server_bytes)[0]

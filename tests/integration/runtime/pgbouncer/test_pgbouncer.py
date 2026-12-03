@@ -25,21 +25,21 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         pg_info.dsn,
         max_size=2,
         search_path=pg_db.schema,
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
     )
     try:
         assert pool.pool_mode == "transaction"
         assert pool.prepared_statements is True
 
         # ON COMMIT DELETE ROWS relies on cross-tx session state -> fails loudly!
-        with pytest.raises(ValueError, match="on_commit='drop'"):
+        with pytest.raises(ValueError, match=r"on_commit=OnCommit\.DROP"):
             async with pool.transaction() as tx:
                 await tx.stage(
                     LedgerStageDelete,
                     [LedgerStageDelete(tenant_id="t1", code="BAD", amount=1)],
                 )
 
-        with pytest.raises(ValueError, match="on_commit='drop'"):
+        with pytest.raises(ValueError, match=r"on_commit=OnCommit\.DROP"):
             async with pool.transaction() as tx, tx.pipeline() as pipe:
                 pipe.stage(
                     LedgerStageDelete,
@@ -121,7 +121,7 @@ async def test_unnamed_prepared_statements_mode(
         pg_info.dsn,
         max_size=2,
         search_path=pg_db.schema,
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     )
     try:
@@ -169,7 +169,7 @@ async def test_live_pgbouncer_multiplexing_and_rls_isolation(
             pg_info.dsn,
             max_size=8,
             search_path=pg_db.schema,
-            pool_mode="transaction",
+            pool_mode=pg.enums.PoolMode.TRANSACTION,
             prepared_statements=use_prepared,
         )
         try:
@@ -235,7 +235,9 @@ async def test_multi_schema_search_path_direct_and_transaction(
             await p1.close()
             await p2.close()
 
-        direct_pool = await pg.Pool.connect(pg_dsn, search_path=[s1, s2], pool_mode="direct")
+        direct_pool = await pg.Pool.connect(
+            pg_dsn, search_path=[s1, s2], pool_mode=pg.enums.PoolMode.DIRECT
+        )
         try:
             a_rows = await direct_pool.all(pg.select(TenantItem))
             b_rows = await direct_pool.all(pg.select(SharedCatalog))
@@ -244,7 +246,9 @@ async def test_multi_schema_search_path_direct_and_transaction(
         finally:
             await direct_pool.close()
 
-        tx_pool = await pg.Pool.connect(pg_dsn, search_path=[s1, s2], pool_mode="transaction")
+        tx_pool = await pg.Pool.connect(
+            pg_dsn, search_path=[s1, s2], pool_mode=pg.enums.PoolMode.TRANSACTION
+        )
         try:
             async with tx_pool.transaction() as tx:
                 a_rows = await tx.all(pg.select(TenantItem))

@@ -226,7 +226,7 @@ def _render_table_fk_constraint(
     fk_parts = [lrefs_t, rrefs_t]
     on_del = ON_DELETE_MAP.get(fk.on_delete or "")
     if on_del and on_del != "no_action":
-        fk_parts.append(f"on_delete={on_del!r}")
+        fk_parts.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
     if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
         fk_parts.append("auto_index=False")
     if fk.deferrable:

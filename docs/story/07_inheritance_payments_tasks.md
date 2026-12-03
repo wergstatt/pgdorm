@@ -44,7 +44,7 @@ class Payment(pg.Table):
     payment_method_id: Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
@@ -64,7 +64,7 @@ class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)

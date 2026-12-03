@@ -4,6 +4,7 @@ import tomllib
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from pgdorm.enums import PoolMode
 from pgdorm.migrate._assimilate import AdoptionMap, ScaffoldMode, SurrogatePkType
 from pgdorm.migrate._cli._types import (
     AdoptOutputFormat,
@@ -16,7 +17,6 @@ from pgdorm.migrate._cli._types import (
     DriftCmd,
     HistoryCmd,
     PlanCmd,
-    PoolMode,
     RenderCmd,
     ScaffoldCmd,
     StatusCmd,
@@ -161,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _parse_pool_mode(val: str) -> PoolMode:
-    return "transaction" if val == "transaction" else "direct"
+    return PoolMode.TRANSACTION if val == "transaction" else PoolMode.DIRECT
 
 
 def _parse_scaffold_mode(val: str) -> ScaffoldMode:

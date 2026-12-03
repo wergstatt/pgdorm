@@ -17,7 +17,7 @@ class Account(pg.Table):
 
 class LedgerEntry(pg.Table):
     ledger_entry_id: Col[int] = pg.pk(default=pg.identity())
-    account_id: Col[int] = pg.fk(Account.account_id, on_delete="cascade")
+    account_id: Col[int] = pg.fk(Account.account_id, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
     memo: Col[str] = pg.col()
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from typing import Literal, Self
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr, RustPgType
+from pgdorm.enums import RowLockMode, _require_opt_enum
 from pgdorm.model import (
     Assign,
     ColBase,
@@ -19,7 +20,6 @@ from pgdorm.query._by_name import (
 from pgdorm.query._compose import SetOpBase, WithQuery
 from pgdorm.query._select import (
     Executable,
-    LockMode,
     Select,
     UpdateValue,
     _ReturningMixin,
@@ -42,7 +42,7 @@ class OnConflictDoUpdate:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OnConflictDoSelect:
     target: tuple[str, ...]
-    lock: LockMode | None = None
+    lock: RowLockMode | None = None
 
 
 type OnConflictSpec = OnConflictDoNothing | OnConflictDoUpdate | OnConflictDoSelect
@@ -141,7 +141,8 @@ class _OnConflictMixin[T: Table](_ReturningMixin[T]):
         )
         return replace(self, _on_conflict=spec)
 
-    def on_conflict_do_select(self, *target: ColBase, for_lock: LockMode | None = None) -> Self:
+    def on_conflict_do_select(self, *target: ColBase, for_lock: RowLockMode | None = None) -> Self:
+        _require_opt_enum(for_lock, RowLockMode, param="for_lock")
         spec = OnConflictDoSelect(target=tuple(c.name for c in target), lock=for_lock)
         return replace(self, _on_conflict=spec)
 

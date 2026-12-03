@@ -301,7 +301,7 @@ async def test_into_nested_multi_hop_and_left_join_end_to_end(pg_db: TestDB) -> 
         .join(IntoCustomer)
         .join(IntoDorm)
         .join(IntoRegion)
-        .join(IntoReceipt, kind="left")
+        .join(IntoReceipt, kind=pg.enums.JoinKind.LEFT)
         .order_by(IntoStay.into_stay_id.asc())
         .into(_StaySummary)
     )

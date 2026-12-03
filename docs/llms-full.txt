@@ -371,7 +371,7 @@ PostgreSQL raises SQLSTATE `40001` (`serialization_failure`) under `SERIALIZABLE
 <!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#bad_raw_serializable_tx -->
 ```python title="tests/unit/docs/test_doc_guide_snippets.py | bad_raw_serializable_tx"
 # Raw transaction without retry -- crashes on transient 40001 / 40P01
-async with pool.transaction(isolation="serializable") as tx:
+async with pool.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
     await transfer_balance(tx, from_id, to_id, amount)
 ```
 <!-- /dorm:test-code -->
@@ -383,7 +383,9 @@ async with pool.transaction(isolation="serializable") as tx:
 async def _step(tx: pg.Transaction) -> None:
     await transfer_balance(tx, from_id, to_id, amount)
 
-await pool.retry_transaction(_step, isolation="serializable", max_attempts=5)
+await pool.retry_transaction(
+    _step, isolation=pg.enums.IsolationLevel.SERIALIZABLE, max_attempts=5
+)
 ```
 <!-- /dorm:test-code -->
 
@@ -703,7 +705,7 @@ Neon's default connection string (including `channel_binding=require` and `SCRAM
 pool = await pg.Pool.connect(
     "postgresql://user:pass@ep-cool-darkness-pooler.us-east-2.aws.neon.tech/neondb"
     "?sslmode=require&channel_binding=require",
-    pool_mode="transaction",
+    pool_mode=pg.enums.PoolMode.TRANSACTION,
 )
 ```
 <!-- /dorm:test-code -->
@@ -760,7 +762,7 @@ proxy_pool = await pg.Pool.connect(
     "postgresql://app_iam@dorm-proxy.proxy-abc.eu-central-1.rds.amazonaws.com/dorm"
     "?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem",
     password=rds_iam_token,
-    pool_mode="transaction",
+    pool_mode=pg.enums.PoolMode.TRANSACTION,
     prepared_statements=False,
     max_lifetime=600.0,
 )
@@ -801,7 +803,7 @@ pool = await pg.Pool.connect(
     "postgresql://app_aad@dorm.postgres.database.azure.com:5432/dorm"
     "?sslmode=verify-full&sslrootcert=system",
     password=fetch_entra_id_token,
-    pool_mode="transaction",  # when using built-in PgBouncer on port 6432
+    pool_mode=pg.enums.PoolMode.TRANSACTION,  # when using built-in PgBouncer on port 6432
     max_lifetime=2700.0,
 )
 ```
@@ -814,7 +816,7 @@ pool = await pg.Pool.connect(
 pool = await pg.Pool.connect(
     "postgresql://app_user:secret@host.snowflake.postgres.example:5432/app"
     "?sslmode=verify-full&sslrootcert=system&connect_timeout=10",
-    pool_mode="direct",  # switch to "transaction" on pooled endpoints
+    pool_mode=pg.enums.PoolMode.DIRECT,  # switch to "transaction" on pooled endpoints
 )
 ```
 <!-- /dorm:test-code -->
@@ -833,7 +835,7 @@ direct = await pg.Pool.connect(
 pooled = await pg.Pool.connect(
     "postgresql://postgres.projectref:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
     "?sslmode=require",
-    pool_mode="transaction",
+    pool_mode=pg.enums.PoolMode.TRANSACTION,
     prepared_statements=False,
 )
 ```
@@ -951,7 +953,9 @@ class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
     name: Col[str]
-    parent_region_id: Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
+    parent_region_id: Col[int | None] = pg.self_fk(
+        on_delete=pg.enums.OnDelete.SET_NULL, default=None
+    )
 
 class Dormitory(pg.Table):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
@@ -968,7 +972,7 @@ class Dormitory(pg.Table):
 
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
@@ -988,7 +992,9 @@ class Guest(pg.Table):
     email: Col[Email] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
+    full_name: Col[str] = pg.generated(
+        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
+    )
     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
@@ -1009,7 +1015,7 @@ class Guest(pg.Table):
 ```python title="examples/schema.py | Booking, BookingGuest, Charge, RoomAssignment, Rate"
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest)
     status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
     channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
@@ -1019,30 +1025,30 @@ class Booking(pg.Table):
 
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest)
 
     __constraints__ = (pg.Unique(booking_id, guest_id),)
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     kind: Col[ChargeKind] = pg.fk(ChargeKindType)
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]
-    amount: Col[Money] = pg.generated("quantity * unit_price", mode="stored")
+    amount: Col[Money] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
 
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
     __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
@@ -1058,7 +1064,7 @@ class Payment(pg.Table):
     payment_method_id: Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
@@ -1074,7 +1080,7 @@ class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)
@@ -1105,7 +1111,7 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     tariff_eur: Col[Money]
     tags: Col[list[str]] = pg.col(default_factory=list)
 
-class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
+class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     reference_code: Col[str]
     guest_email: Col[str]
     stay_start: Col[date]
@@ -1157,11 +1163,11 @@ ORDER BY dorm_event_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_business_hours -->
-```python title="examples/402_hall_of_shame.py | exhibit_business_hours" hl_lines="21"
+```python title="examples/404_hall_of_shame.py | exhibit_business_hours" hl_lines="21"
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
-    isodow = pg.extract("ISODOW", local_ts)
-    hour = pg.extract("HOUR", local_ts)
+    isodow = pg.extract(pg.enums.ExtractField.ISODOW, local_ts)
+    hour = pg.extract(pg.enums.ExtractField.HOUR, local_ts)
     bucket = (
         pg.case(
             (isodow.in_any([Decimal(6), Decimal(7)]), "weekend"),
@@ -1226,7 +1232,7 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_gap_and_island -->
-```python title="examples/402_hall_of_shame.py | exhibit_gap_and_island" hl_lines="51"
+```python title="examples/404_hall_of_shame.py | exhibit_gap_and_island" hl_lines="53"
 async def exhibit_gap_and_island(pool: pg.Pool) -> None:
     prev_day = pg.lag(StayCheckin.stay_day).over(
         partition_by=[StayCheckin.guest_name],
@@ -1243,7 +1249,9 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
             ).alias("is_new"),
         ),
     )
-    frame = pg.rows_between("unbounded_preceding", "current_row")
+    frame = pg.rows_between(
+        pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+    )
     islands = pg.cte(
         "islands",
         pg.select(ordered).columns(
@@ -1339,7 +1347,7 @@ ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_recursive_cube -->
-```python title="examples/402_hall_of_shame.py | exhibit_recursive_cube" hl_lines="49"
+```python title="examples/404_hall_of_shame.py | exhibit_recursive_cube" hl_lines="49"
 async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     tree = pg.recursive_cte(
         "wing_tree",
@@ -1361,7 +1369,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
                 WingNode.beds,
             )
         ),
-        search=("depth", ["wing_node_id"], "depth_ord"),
+        search=(pg.enums.SearchOrder.DEPTH, ["wing_node_id"], "depth_ord"),
         cycle=(["wing_node_id"], "is_cycle", "path"),
     )
     async with pool.trace() as tr:
@@ -1453,7 +1461,7 @@ ORDER BY score DESC, concierge_item_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_hybrid_fts_jsonpath -->
-```python title="examples/402_hall_of_shame.py | exhibit_hybrid_fts_jsonpath" hl_lines="24"
+```python title="examples/404_hall_of_shame.py | exhibit_hybrid_fts_jsonpath" hl_lines="24"
 async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(ConciergeItem.body, config="english")
     q_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -1536,7 +1544,7 @@ RETURNING wing_code, priority;
 **The zero-SQL `pgdorm` AST (1+1 RTTs, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_queue_claim_and_archive -->
-```python title="examples/402_hall_of_shame.py | exhibit_queue_claim_and_archive" hl_lines="51"
+```python title="examples/404_hall_of_shame.py | exhibit_queue_claim_and_archive" hl_lines="51"
 async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
     # 1. Single-statement lock-free queue claim: FOR UPDATE SKIP LOCKED + UPDATE ... FROM.
     candidate = pg.cte(
@@ -1656,7 +1664,7 @@ ORDER BY w.code ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_lateral_percentiles_jsonb -->
-```python title="examples/402_hall_of_shame.py | exhibit_lateral_percentiles_jsonb" hl_lines="40"
+```python title="examples/404_hall_of_shame.py | exhibit_lateral_percentiles_jsonb" hl_lines="40"
 async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     top_two = pg.lateral(
         pg.select(ConciergeItem)
@@ -1678,7 +1686,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         rows = await pool.all(
             pg.select(WingNode)
-            .join_lateral(top_two, kind="left")
+            .join_lateral(top_two, kind=pg.enums.LateralJoinKind.LEFT)
             .columns(
                 WingNode.code,
                 pg.percentile_cont(0.95, order_by=top_two.col("fee", Decimal).asc()).alias(
@@ -1895,7 +1903,7 @@ Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs d
 def fk(
     target: ColBase | TableRef,
     *,
-    on_delete: ReferentialAction | None = None,
+    on_delete: OnDelete | None = None,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -1914,7 +1922,7 @@ Declares a single-column foreign key referencing `target` (either a `Table` clas
 def self_fk(
     target_col: str | None = None,
     *,
-    on_delete: ReferentialAction | None = None,
+    on_delete: OnDelete | None = None,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -1963,7 +1971,7 @@ Generates a monotonic RFC 9562 UUIDv7 in Rust without a database round-trip.
 def generated(
     expr_sql: str,
     *,
-    mode: Literal["virtual", "stored"] = "virtual",
+    mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
 ) -> Any: ...
 ```
@@ -1998,7 +2006,7 @@ PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
 def discriminator(
     target: ColBase,
     *,
-    on_delete: ReferentialAction = "restrict",
+    on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
     init: Literal[False] = False,
 ) -> Any: ...
@@ -2041,7 +2049,7 @@ Declares a composite table-level `PRIMARY KEY` inside `__constraints__`.
 class ForeignKey:
     local_refs: tuple[ColRefArg, ...]
     ref_cols: tuple[ColRefArg, ...]
-    on_delete: ReferentialAction | SetNull | None = None
+    on_delete: OnDelete | SetNull | None = None
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
@@ -2118,7 +2126,7 @@ Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionBy:
-    strategy: Literal["range", "list", "hash"]
+    strategy: PartitionStrategy
     columns: tuple[str, ...]
 ```
 <!-- /dorm:sig -->
@@ -2390,9 +2398,11 @@ Maps a `str` field or parameter to PostgreSQL's `jsonpath` type.
 
 ### `JsonMode` {#JsonMode}
 
-<!-- dorm:sig pgdorm:JsonMode -->
+<!-- dorm:sig pgdorm.typing:JsonMode -->
 ```python title="signature"
-type JsonMode = Literal["client", "server"]
+class JsonMode(StrEnum):
+    CLIENT = "client"
+    SERVER = "server"
 ```
 <!-- /dorm:sig -->
 
@@ -2795,7 +2805,7 @@ def recursive_cte(
     *,
     union_all: bool = True,
     columns: Sequence[str] = (),
-    search: tuple[Literal["depth", "breadth"], Sequence[str], str] | None = None,
+    search: tuple[SearchOrder, Sequence[str], str] | None = None,
     cycle: tuple[Sequence[str], str, str] | None = None,
 ) -> Cte: ...
 ```
@@ -2815,7 +2825,7 @@ class Cte(_CteColMixin):
     materialized: bool | None = None
     base: Select[object] | SetOpBase
     recursive_step: tuple[bool, Select[object]] | None = None
-    search: tuple[Literal["depth", "breadth"], tuple[str, ...], str] | None = None
+    search: tuple[SearchOrder, tuple[str, ...], str] | None = None
     cycle: tuple[tuple[str, ...], str, str] | None = None
 ```
 <!-- /dorm:sig -->
@@ -2927,9 +2937,12 @@ Correlated lateral subquery descriptor passed to `Select.join_lateral(...)`.
 
 ### `LateralJoinKind` {#LateralJoinKind}
 
-<!-- dorm:sig pgdorm:LateralJoinKind -->
+<!-- dorm:sig pgdorm.typing:LateralJoinKind -->
 ```python title="signature"
-type LateralJoinKind = Literal["inner", "left", "cross"]
+class LateralJoinKind(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+    CROSS = "cross"
 ```
 <!-- /dorm:sig -->
 
@@ -2967,9 +2980,14 @@ Descriptor for a `jsonb_to_recordset` lateral join.
 
 ### `JoinKind` {#JoinKind}
 
-<!-- dorm:sig pgdorm:JoinKind -->
+<!-- dorm:sig pgdorm.typing:JoinKind -->
 ```python title="signature"
-type JoinKind = Literal["inner", "left", "right", "full", "cross"]
+class JoinKind(StrEnum):
+    INNER = "inner"
+    LEFT = "left"
+    RIGHT = "right"
+    FULL = "full"
+    CROSS = "cross"
 ```
 <!-- /dorm:sig -->
 
@@ -2977,9 +2995,12 @@ Join type accepted by `Select.join(..., kind=...)`.
 
 ### `RowLockWait` {#RowLockWait}
 
-<!-- dorm:sig pgdorm:RowLockWait -->
+<!-- dorm:sig pgdorm.typing:RowLockWait -->
 ```python title="signature"
-type RowLockWait = Literal["wait", "nowait", "skip_locked"]
+class RowLockWait(StrEnum):
+    WAIT = "wait"
+    NOWAIT = "nowait"
+    SKIP_LOCKED = "skip_locked"
 ```
 <!-- /dorm:sig -->
 
@@ -3416,7 +3437,7 @@ Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
 
 <!-- dorm:sig pgdorm:extract -->
 ```python title="signature"
-def extract(field: str, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]: ...
+def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -3840,9 +3861,9 @@ Emits `last_value(<expr>)`. Chain with `.over(...)`.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WindowFrame:
-    units: FrameUnits = "rows"
-    start: FrameBound = "unbounded_preceding"
-    end: FrameBound | None = "current_row"
+    units: FrameUnits = FrameUnits.ROWS
+    start: FrameBound = FrameBoundKind.UNBOUNDED_PRECEDING
+    end: FrameBound | None = FrameBoundKind.CURRENT_ROW
 ```
 <!-- /dorm:sig -->
 
@@ -3850,9 +3871,12 @@ Window frame clause passed to `Expr.over(frame=...)`.
 
 ### `FrameUnits` {#FrameUnits}
 
-<!-- dorm:sig pgdorm:FrameUnits -->
+<!-- dorm:sig pgdorm.typing:FrameUnits -->
 ```python title="signature"
-type FrameUnits = Literal["rows", "range", "groups"]
+class FrameUnits(StrEnum):
+    ROWS = "rows"
+    RANGE = "range"
+    GROUPS = "groups"
 ```
 <!-- /dorm:sig -->
 
@@ -4201,7 +4225,7 @@ class ReadPool(_ReadExecutor):
         *,
         max_size: int = 8,
         search_path: str | Sequence[str] | None = None,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
         prepared_statements: bool = True,
         prepare_threshold: int = 1,
         acquire_timeout: float | None = 30.0,
@@ -4263,9 +4287,11 @@ Read-only view returned by `Pool.read_only()`. Statically restricts execution to
 
 ### `PoolMode` {#PoolMode}
 
-<!-- dorm:sig pgdorm:PoolMode -->
+<!-- dorm:sig pgdorm.typing:PoolMode -->
 ```python title="signature"
-type PoolMode = Literal["direct", "transaction"]
+class PoolMode(StrEnum):
+    DIRECT = "direct"
+    TRANSACTION = "transaction"
 ```
 <!-- /dorm:sig -->
 
@@ -4357,9 +4383,12 @@ Read-only transaction context returned by `pool.read_transaction(...)` or `pool.
 
 ### `IsolationLevel` {#IsolationLevel}
 
-<!-- dorm:sig pgdorm:IsolationLevel -->
+<!-- dorm:sig pgdorm.typing:IsolationLevel -->
 ```python title="signature"
-type IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
+class IsolationLevel(StrEnum):
+    READ_COMMITTED = "read_committed"
+    REPEATABLE_READ = "repeatable_read"
+    SERIALIZABLE = "serializable"
 ```
 <!-- /dorm:sig -->
 
@@ -4675,9 +4704,13 @@ Individual check result inside `DoctorReport.checks`.
 
 ### `CheckStatus` {#CheckStatus}
 
-<!-- dorm:sig pgdorm:CheckStatus -->
+<!-- dorm:sig pgdorm.typing:CheckStatus -->
 ```python title="signature"
-type CheckStatus = Literal["pass", "warn", "fail", "skip"]
+class CheckStatus(StrEnum):
+    PASS = "pass"
+    WARN = "warn"
+    FAIL = "fail"
+    SKIP = "skip"
 ```
 <!-- /dorm:sig -->
 
@@ -7988,7 +8021,7 @@ Non-generic runtime base class of `Col[T]`, used in generic helper signatures th
 
 <!-- dorm:sig pgdorm.typing:CopyOnError -->
 ```python title="signature"
-type CopyOnError = Literal["stop", "ignore", "set_null"]
+class CopyOnError(StrEnum): ...
 ```
 <!-- /dorm:sig -->
 
@@ -8114,7 +8147,11 @@ Row shape returned by `Select[T]` and `RETURNING` projections.
 
 <!-- dorm:sig pgdorm.typing:RowLockMode -->
 ```python title="signature"
-type LockMode = Literal["update", "no_key_update", "share", "key_share"]
+class RowLockMode(StrEnum):
+    UPDATE = "update"
+    NO_KEY_UPDATE = "no_key_update"
+    SHARE = "share"
+    KEY_SHARE = "key_share"
 ```
 <!-- /dorm:sig -->
 
@@ -8213,7 +8250,7 @@ class PgContainerInfo:
     pgbouncer: bool = False
     container_id: str | None = None
     dsn_override: str | None = None
-    pool_mode_override: PoolMode | None = None
+    pool_mode_override: pgdorm.enums.PoolMode | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -8317,6 +8354,187 @@ def write_or_check_readme(readme_path: Path, content: str, *, update: bool, chec
 <!-- /dorm:sig -->
 
 Write a generated README when `update=True` (`--update-readmes`) or assert zero drift when `check=True` (`--check-readmes`).
+
+---
+
+## `pgdorm.enums` -- Strict `StrEnum` Option Namespace
+
+All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-exported from `pgdorm.typing`. Bare string literals are rejected both statically and at runtime.
+
+### `enums` {#enums}
+
+<!-- dorm:sig pgdorm:enums -->
+```python title="signature"
+import pgdorm.enums as enums
+```
+<!-- /dorm:sig -->
+
+Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).
+
+### `ExtractField` {#ExtractField}
+
+<!-- dorm:sig pgdorm.typing:ExtractField -->
+```python title="signature"
+class ExtractField(StrEnum):
+    CENTURY = "CENTURY"
+    DAY = "DAY"
+    DECADE = "DECADE"
+    DOW = "DOW"
+    DOY = "DOY"
+    EPOCH = "EPOCH"
+    HOUR = "HOUR"
+    ISODOW = "ISODOW"
+    ISOYEAR = "ISOYEAR"
+    JULIAN = "JULIAN"
+    MICROSECONDS = "MICROSECONDS"
+    MILLENNIUM = "MILLENNIUM"
+    MILLISECONDS = "MILLISECONDS"
+    MINUTE = "MINUTE"
+    MONTH = "MONTH"
+    QUARTER = "QUARTER"
+    SECOND = "SECOND"
+    TIMEZONE = "TIMEZONE"
+    TIMEZONE_HOUR = "TIMEZONE_HOUR"
+    TIMEZONE_MINUTE = "TIMEZONE_MINUTE"
+    WEEK = "WEEK"
+    YEAR = "YEAR"
+```
+<!-- /dorm:sig -->
+
+Closed set of PostgreSQL `EXTRACT(field FROM ...)` field names accepted by `pg.extract(...)`.
+
+### `FrameBoundKind` {#FrameBoundKind}
+
+<!-- dorm:sig pgdorm.typing:FrameBoundKind -->
+```python title="signature"
+class FrameBoundKind(StrEnum):
+    UNBOUNDED_PRECEDING = "unbounded_preceding"
+    CURRENT_ROW = "current_row"
+    UNBOUNDED_FOLLOWING = "unbounded_following"
+```
+<!-- /dorm:sig -->
+
+Unbounded/current-row window frame boundary markers (`UNBOUNDED_PRECEDING`, `CURRENT_ROW`, `UNBOUNDED_FOLLOWING`).
+
+### `FrameOffsetDir` {#FrameOffsetDir}
+
+<!-- dorm:sig pgdorm.typing:FrameOffsetDir -->
+```python title="signature"
+class FrameOffsetDir(StrEnum):
+    PRECEDING = "preceding"
+    FOLLOWING = "following"
+```
+<!-- /dorm:sig -->
+
+Offset direction (`PRECEDING`, `FOLLOWING`) used in `(offset, direction)` window frame bounds.
+
+### `GeneratedMode` {#GeneratedMode}
+
+<!-- dorm:sig pgdorm.typing:GeneratedMode -->
+```python title="signature"
+class GeneratedMode(StrEnum):
+    VIRTUAL = "virtual"
+    STORED = "stored"
+```
+<!-- /dorm:sig -->
+
+Generated column storage mode (`VIRTUAL` or `STORED`) accepted by `pg.generated(...)`.
+
+### `GroupByKind` {#GroupByKind}
+
+<!-- dorm:sig pgdorm.typing:GroupByKind -->
+```python title="signature"
+class GroupByKind(StrEnum):
+    EXPR = "expr"
+    ROLLUP = "rollup"
+    CUBE = "cube"
+    GROUPING_SETS = "grouping_sets"
+```
+<!-- /dorm:sig -->
+
+`GROUP BY` clause variant (`EXPR`, `ROLLUP`, `CUBE`, `GROUPING_SETS`).
+
+### `IndexOrder` {#IndexOrder}
+
+<!-- dorm:sig pgdorm.typing:IndexOrder -->
+```python title="signature"
+class IndexOrder(StrEnum):
+    ASC = ""
+    DESC = "DESC"
+    ASC_NULLS_FIRST = "ASC NULLS FIRST"
+    DESC_NULLS_LAST = "DESC NULLS LAST"
+```
+<!-- /dorm:sig -->
+
+Canonical B-tree index column sort direction and `NULLS` ordering.
+
+### `OnCommit` {#OnCommit}
+
+<!-- dorm:sig pgdorm.typing:OnCommit -->
+```python title="signature"
+class OnCommit(StrEnum):
+    DELETE_ROWS = "delete_rows"
+    DROP = "drop"
+```
+<!-- /dorm:sig -->
+
+Temporary staging table `ON COMMIT` behavior (`DELETE_ROWS`, `DROP`).
+
+### `OnDelete` {#OnDelete}
+
+<!-- dorm:sig pgdorm.typing:OnDelete -->
+```python title="signature"
+class OnDelete(StrEnum):
+    NO_ACTION = "no_action"
+    RESTRICT = "restrict"
+    CASCADE = "cascade"
+    SET_NULL = "set_null"
+    SET_DEFAULT = "set_default"
+```
+<!-- /dorm:sig -->
+
+Foreign-key `ON DELETE` referential action (`NO_ACTION`, `RESTRICT`, `CASCADE`, `SET_NULL`, `SET_DEFAULT`).
+
+### `PartitionStrategy` {#PartitionStrategy}
+
+<!-- dorm:sig pgdorm.typing:PartitionStrategy -->
+```python title="signature"
+class PartitionStrategy(StrEnum):
+    RANGE = "range"
+    LIST = "list"
+    HASH = "hash"
+```
+<!-- /dorm:sig -->
+
+Declarative table partitioning strategy (`RANGE`, `LIST`, `HASH`).
+
+### `SearchOrder` {#SearchOrder}
+
+<!-- dorm:sig pgdorm.typing:SearchOrder -->
+```python title="signature"
+class SearchOrder(StrEnum):
+    DEPTH = "depth"
+    BREADTH = "breadth"
+```
+<!-- /dorm:sig -->
+
+Recursive CTE `SEARCH DEPTH/BREADTH FIRST` traversal order.
+
+### `SetOpKind` {#SetOpKind}
+
+<!-- dorm:sig pgdorm.typing:SetOpKind -->
+```python title="signature"
+class SetOpKind(StrEnum):
+    UNION = "union"
+    UNION_ALL = "union_all"
+    INTERSECT = "intersect"
+    INTERSECT_ALL = "intersect_all"
+    EXCEPT = "except"
+    EXCEPT_ALL = "except_all"
+```
+<!-- /dorm:sig -->
+
+SQL set-operation combinator kind (`UNION`, `UNION_ALL`, `INTERSECT`, `INTERSECT_ALL`, `EXCEPT`, `EXCEPT_ALL`).
 
 ---
 

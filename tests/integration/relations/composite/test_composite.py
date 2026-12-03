@@ -110,11 +110,11 @@ async def test_using_joins_and_join_lint(
     # Role-named asymmetric FK (`assignee_id` -> `member_id`):
     # `require_using=True` fails loudly via JoinLintError; default emits clean `LEFT JOIN ... ON`.
     with pytest.raises(pg.JoinLintError, match="require_using=True"):
-        pg.select(Task).join(Member, kind="left", require_using=True)
+        pg.select(Task).join(Member, kind=pg.enums.JoinKind.LEFT, require_using=True)
 
     q_on = (
         pg.select(Task)
-        .join(Member, kind="left")
+        .join(Member, kind=pg.enums.JoinKind.LEFT)
         .columns(Task.title, Member.name)
         .where(Task.tenant_id == t.tenant_id)
         .tag("composite.tasks_with_assignee")

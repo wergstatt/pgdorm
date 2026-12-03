@@ -18,11 +18,11 @@ from pgdorm._pgdorm import (
     RustTraceRecorder,
     RustTx,
 )
+from pgdorm.enums import IsolationLevel, PoolMode, _require_enum, _require_opt_enum
 from pgdorm.model import SchemaLintError, Table, validate_schema_set
 from pgdorm.query import (
     Executable,
     HydrationTarget,
-    PoolMode,
     Select,
     compile_create_partition,
     compile_type_table_seed,
@@ -30,13 +30,10 @@ from pgdorm.query import (
     lit,
     select_expr,
 )
-from pgdorm.query import (
-    cast as sql_cast,
-)
+from pgdorm.query import cast as sql_cast
 from pgdorm.runtime._exec_helpers import validate_retry_args
 from pgdorm.runtime._executors import (
     Connection,
-    IsolationLevel,
     ReadTransaction,
     RowStream,
     Transaction,
@@ -81,6 +78,7 @@ class _TxContext(AbstractAsyncContextManager[ReadTransaction]):
         local_settings: Mapping[str, str] | None,
         max_savepoints: int = 64,
     ) -> None:
+        _require_opt_enum(isolation, IsolationLevel, param="isolation")
         self._pool = pool
         self._isolation = isolation
         self._read_only = read_only
@@ -136,9 +134,10 @@ class ReadPool(_ReadExecutor):
         rust_pool: RustPool,
         search_path: str | None = None,
         *,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
         owns_pool: bool = True,
     ) -> None:
+        _require_enum(pool_mode, PoolMode, param="pool_mode")
         self._rust: RustPool = rust_pool
         self._search_path = search_path
         self._pool_mode: PoolMode = pool_mode
@@ -151,7 +150,7 @@ class ReadPool(_ReadExecutor):
         *,
         max_size: int = 8,
         search_path: str | Sequence[str] | None = None,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
         prepared_statements: bool = True,
         prepare_threshold: int = 1,
         acquire_timeout: float | None = 30.0,
@@ -165,6 +164,7 @@ class ReadPool(_ReadExecutor):
         telemetry: TelemetryHook | None = None,
         password: str | Callable[[], str | Awaitable[str]] | None = None,
     ) -> Self:
+        _require_enum(pool_mode, PoolMode, param="pool_mode")
         if isinstance(search_path, str):
             default_schema: str | None = search_path
             wire_search_path: str | list[str] | None = search_path
@@ -370,7 +370,7 @@ class ReadPool(_ReadExecutor):
         dedup: bool = True,
     ) -> SplitResult[ParentT]:
         """Load parents + N child collections under REPEATABLE READ in 2 total RTTs."""
-        rust_tx = await self._rust.begin(isolation="repeatable_read", read_only=True)
+        rust_tx = await self._rust.begin(isolation=IsolationLevel.REPEATABLE_READ, read_only=True)
         try:
             tx = ReadTransaction(rust_tx, search_path=self._search_path, pool_mode=self._pool_mode)
             parents = await tx.all(parent_stmt)

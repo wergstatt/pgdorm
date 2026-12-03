@@ -1,5 +1,6 @@
 from enum import Enum
 
+from pgdorm.enums import OnDelete
 from pgdorm.model._auto_ident import auto_ck_ident, auto_fk_ident, auto_uq_ident
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
@@ -161,7 +162,7 @@ def _attach_cti_parent_fk[TableClsT: TableRef](
             ref_schema=parent.__pg_schema__,
             ref_table=parent.__pg_table__,
             ref_columns=uq_cols,
-            on_delete="cascade",
+            on_delete=OnDelete.CASCADE,
             auto_index=False,
         )
     else:
@@ -171,7 +172,7 @@ def _attach_cti_parent_fk[TableClsT: TableRef](
             ref_schema=parent.__pg_schema__,
             ref_table=parent.__pg_table__,
             ref_columns=(pk_name,),
-            on_delete="cascade",
+            on_delete=OnDelete.CASCADE,
             auto_index=True,
         )
     cls.__pg_resolved_fks__ = (sub_fk, *cls.__pg_resolved_fks__)

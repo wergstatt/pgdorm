@@ -163,7 +163,7 @@ Emits a SQL `CASE WHEN ... THEN ... ELSE ... END` expression.
 
 <!-- dorm:sig pgdorm:extract -->
 ```python title="signature"
-def extract(field: str, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]: ...
+def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]: ...
 ```
 <!-- /dorm:sig -->
 
@@ -587,9 +587,9 @@ Emits `last_value(<expr>)`. Chain with `.over(...)`.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class WindowFrame:
-    units: FrameUnits = "rows"
-    start: FrameBound = "unbounded_preceding"
-    end: FrameBound | None = "current_row"
+    units: FrameUnits = FrameUnits.ROWS
+    start: FrameBound = FrameBoundKind.UNBOUNDED_PRECEDING
+    end: FrameBound | None = FrameBoundKind.CURRENT_ROW
 ```
 <!-- /dorm:sig -->
 
@@ -597,9 +597,12 @@ Window frame clause passed to `Expr.over(frame=...)`.
 
 ### `FrameUnits` {#FrameUnits}
 
-<!-- dorm:sig pgdorm:FrameUnits -->
+<!-- dorm:sig pgdorm.typing:FrameUnits -->
 ```python title="signature"
-type FrameUnits = Literal["rows", "range", "groups"]
+class FrameUnits(StrEnum):
+    ROWS = "rows"
+    RANGE = "range"
+    GROUPS = "groups"
 ```
 <!-- /dorm:sig -->
 

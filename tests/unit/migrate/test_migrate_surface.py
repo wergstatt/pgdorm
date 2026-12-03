@@ -48,7 +48,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         columns=("parent_id",),
         ref_table="parent",
         ref_columns=("parent_id",),
-        on_delete="cascade",
+        on_delete=pg.enums.OnDelete.CASCADE,
     )
     uq_snap = pgm.UniqueSnapshot(name="uq_item_name", columns=("name",))
     chk_snap = pgm.CheckSnapshot(name="chk_item_name", expr_sql="name <> ''")
@@ -400,15 +400,17 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
         full_features_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
         span: pg.Col[pg.Range[date]] = pg.col()
-        parent_restrict_id: pg.Col[int] = pg.fk(SampleEntity.sample_entity_id, on_delete="restrict")
+        parent_restrict_id: pg.Col[int] = pg.fk(
+            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.RESTRICT
+        )
         parent_set_null_id: pg.Col[int | None] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete="set_null", default=None
+            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.SET_NULL, default=None
         )
         parent_covered_id: pg.Col[int] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete="no_action", auto_index=True
+            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=True
         )
         parent_no_idx_id: pg.Col[int] = pg.fk(
-            SampleEntity.sample_entity_id, on_delete="cascade", auto_index=False
+            SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False
         )
         __constraints__ = (
             pg.Unique("code", "parent_covered_id"),

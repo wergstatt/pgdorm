@@ -1,7 +1,7 @@
 """Cross-output-path equivalence matrix on live PostgreSQL 18.
 
 Verifies that Direct Slot Hydration, DTO hydration, typed tuple projections,
-Wire JSON Transcoding (`mode="client"`), Server JSON Aggregation (`mode="server"`),
+Wire JSON Transcoding (`JsonMode.CLIENT`), Server JSON Aggregation (`JsonMode.SERVER`),
 Arrow (`arrow()` / `copy_to_arrow()`), unnamed statements, and transaction-pooler
 mode all return canonically identical values across a boundary-value corpus.
 """
@@ -222,12 +222,12 @@ def _parse_json_rows(raw: bytes) -> list[dict[str, object]]:
 
 async def _assert_json_modes(pool: pg.Pool, expected: list[dict[str, object]]) -> None:
     q = pg.select(BoundaryRecord).order_by(BoundaryRecord.code.asc())
-    assert _parse_json_rows(await pool.json(q, mode="client")) == expected
-    assert _parse_json_rows(await pool.json(q, mode="server")) == expected
+    assert _parse_json_rows(await pool.json(q, mode=pg.enums.JsonMode.CLIENT)) == expected
+    assert _parse_json_rows(await pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
 
     one_q = pg.select(BoundaryRecord).where(BoundaryRecord.code == "r03_zero_neg_dec")
     empty_q = pg.select(BoundaryRecord).where(BoundaryRecord.code.is_null())
-    for mode in ("client", "server"):
+    for mode in (pg.enums.JsonMode.CLIENT, pg.enums.JsonMode.SERVER):
         one_raw = await pool.json_one(one_q, mode=mode)
         assert _canonicalize(json.loads(one_raw, parse_float=Decimal)) == expected[2]
         assert await pool.json(empty_q, mode=mode) == b"[]"
@@ -241,7 +241,7 @@ async def _assert_json_modes(pool: pg.Pool, expected: list[dict[str, object]]) -
         .values(BoundaryRecord(code="r99_dml_server_json", big_int=77, flag=True))
         .returning(BoundaryRecord.code, BoundaryRecord.big_int, BoundaryRecord.flag)
     )
-    dml_obj = json.loads(await pool.json_one(ins_ret, mode="server"))
+    dml_obj = json.loads(await pool.json_one(ins_ret, mode=pg.enums.JsonMode.SERVER))
     assert dml_obj == {"code": "r99_dml_server_json", "big_int": 77, "flag": True}
     await pool.execute(
         pg.delete(BoundaryRecord).where(BoundaryRecord.code == "r99_dml_server_json")
@@ -314,7 +314,7 @@ async def test_cross_output_path_equivalence_matrix(
         for r in expected
     ] == tuple_rows
 
-    # 4 & 5. Wire JSON Transcoding (mode="client") and Server JSON Aggregation (mode="server")
+    # 4 & 5. Wire JSON Transcoding (JsonMode.CLIENT) and Server JSON Aggregation (JsonMode.SERVER)
     await _assert_json_modes(pg_db, expected)
 
     # 6. Arrow (arrow() & copy_to_arrow()) and empty result invariants
@@ -327,14 +327,16 @@ async def test_cross_output_path_equivalence_matrix(
         prepared_statements=False,
     ) as unnamed_pool:
         assert [_from_obj(r) for r in await unnamed_pool.all(q)] == expected
-        assert _parse_json_rows(await unnamed_pool.json(q, mode="server")) == expected
+        assert (
+            _parse_json_rows(await unnamed_pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected
+        )
 
     async with await pg.Pool.connect(
         pg_info.dsn,
         search_path=pg_db.schema,
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     ) as tx_pool:
         assert [_from_obj(r) for r in await tx_pool.all(q)] == expected
-        assert _parse_json_rows(await tx_pool.json(q, mode="client")) == expected
-        assert _parse_json_rows(await tx_pool.json(q, mode="server")) == expected
+        assert _parse_json_rows(await tx_pool.json(q, mode=pg.enums.JsonMode.CLIENT)) == expected
+        assert _parse_json_rows(await tx_pool.json(q, mode=pg.enums.JsonMode.SERVER)) == expected

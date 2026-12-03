@@ -10,13 +10,13 @@ from uuid import UUID
 
 lazy from testcontainers.community.postgres import PostgresContainer
 
+import pgdorm
 from pgdorm import (
     CompiledQuery,
     Executable,
     ExplainPlan,
     PgValue,
     Pool,
-    PoolMode,
     Range,
     Table,
     Trace,
@@ -73,7 +73,7 @@ class PgContainerInfo:
     pgbouncer: bool = False
     container_id: str | None = None
     dsn_override: str | None = None
-    pool_mode_override: PoolMode | None = None
+    pool_mode_override: pgdorm.enums.PoolMode | None = None
 
     @property
     def dsn(self) -> str:
@@ -82,10 +82,10 @@ class PgContainerInfo:
         return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
 
     @property
-    def pool_mode(self) -> PoolMode:
+    def pool_mode(self) -> pgdorm.enums.PoolMode:
         if self.pool_mode_override is not None:
             return self.pool_mode_override
-        return "transaction" if self.pgbouncer else "direct"
+        return pgdorm.enums.PoolMode.TRANSACTION if self.pgbouncer else pgdorm.enums.PoolMode.DIRECT
 
     @property
     def is_external(self) -> bool:

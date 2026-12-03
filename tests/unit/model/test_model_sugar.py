@@ -20,12 +20,14 @@ def test_column_first_sugar_and_positional_constraints() -> None:
 
     class Profile(pg.Table):
         profile_id: pg.Col[int] = pg.pk(default=pg.identity())
-        account_id: pg.Col[int] = pg.fk(Account, unique=True, on_delete="cascade")
+        account_id: pg.Col[int] = pg.fk(Account, unique=True, on_delete=pg.enums.OnDelete.CASCADE)
         verified_at: pg.Col[int] = pg.fk(Account, default=pg.identity())
 
     class Category(pg.Table):
         category_id: pg.Col[int] = pg.pk(default=pg.identity())
-        parent_id: pg.Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
+        parent_id: pg.Col[int | None] = pg.self_fk(
+            on_delete=pg.enums.OnDelete.SET_NULL, default=None
+        )
         fallback_id: pg.Col[int | None] = pg.self_fk(
             "category_id", deferrable=True, initially_deferred=True, default=pg.now()
         )
@@ -41,7 +43,11 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         a: pg.Col[int]
         b: pg.Col[int]
         __constraints__ = (
-            pg.ForeignKey(("a", "b"), (CompositeParent.a, CompositeParent.b), on_delete="cascade"),
+            pg.ForeignKey(
+                ("a", "b"),
+                (CompositeParent.a, CompositeParent.b),
+                on_delete=pg.enums.OnDelete.CASCADE,
+            ),
             pg.Check("a > 0"),
         )
 

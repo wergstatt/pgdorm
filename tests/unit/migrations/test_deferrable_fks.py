@@ -70,7 +70,7 @@ def test_snapshot_from_tables_and_create_table_ddl() -> None:
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
             deferrable=True,
             initially_deferred=True,
         )
@@ -106,13 +106,13 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
 
     class ChildPlain(pg.Table, strict_pk=False):
         child_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete="cascade")
+        parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.CASCADE)
 
     class ChildDeferred(pg.Table, strict_pk=False):
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
             deferrable=True,
             initially_deferred=True,
         )
@@ -121,7 +121,7 @@ def test_diff_and_compile_plan_deferrable_transitions() -> None:
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
             deferrable=True,
             initially_deferred=False,
         )
@@ -179,7 +179,7 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
             deferrable=True,
             initially_deferred=True,
         )

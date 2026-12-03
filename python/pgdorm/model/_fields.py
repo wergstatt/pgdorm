@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from typing import Any, Literal
 
+from pgdorm.enums import GeneratedMode, OnDelete, _require_enum
 from pgdorm.model._columns import ColBase
 from pgdorm.model._constraints import (
     DiscriminatorSpec,
@@ -13,7 +14,6 @@ from pgdorm.model._defaults import ServerDefault, ServerDefaultExprBase
 from pgdorm.model._types import (
     UNSET,
     PgValue,
-    ReferentialAction,
     SchemaLintError,
     TableRef,
     UnsetType,
@@ -23,13 +23,14 @@ from pgdorm.model._types import (
 def generated(
     expr_sql: str,
     *,
-    mode: Literal["virtual", "stored"] = "virtual",
+    mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier
     _ = init
+    _require_enum(mode, GeneratedMode, param="mode")
     return _FieldSpec(
         default=None,
-        generated=GeneratedSpec(expr_sql=expr_sql, stored=(mode == "stored")),
+        generated=GeneratedSpec(expr_sql=expr_sql, stored=(mode is GeneratedMode.STORED)),
     )
 
 
@@ -141,7 +142,7 @@ def _resolve_fk_target(target: ColBase | TableRef) -> tuple[str | None, str, str
 def fk(
     target: ColBase | TableRef,
     *,
-    on_delete: ReferentialAction | None = None,
+    on_delete: OnDelete | None = None,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -172,7 +173,7 @@ def fk(
 def self_fk(
     target_col: str | None = None,
     *,
-    on_delete: ReferentialAction | None = None,
+    on_delete: OnDelete | None = None,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -200,7 +201,7 @@ def self_fk(
 def discriminator(
     target: ColBase,
     *,
-    on_delete: ReferentialAction = "restrict",
+    on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
     init: Literal[False] = False,
 ) -> Any:  # typing-boundary: PEP 681 dataclass_transform field_specifier

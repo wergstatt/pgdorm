@@ -1,7 +1,8 @@
 from collections.abc import Callable, Mapping, Sequence
 from enum import Enum
-from typing import Any, Literal
+from typing import Any
 
+from pgdorm.enums import OnCommit
 from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     DiscriminatedRootInfo,
@@ -92,7 +93,7 @@ def configure_sti_or_physical_identity[TableClsT: TableRef](
     variant: Enum | PgValue | None,
     schema: str | None,
     temp: bool,
-    on_commit: Literal["delete_rows", "drop"],
+    on_commit: OnCommit,
     is_type_table: bool,
     read_only: bool,
     strict_pk: bool,
