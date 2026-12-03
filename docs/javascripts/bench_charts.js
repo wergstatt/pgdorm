@@ -185,7 +185,7 @@
       const midY = (y + barH / 2 + 4).toFixed(1);
       const fillW = Math.max(5, (r.total / maxV) * barW);
       body.push(
-        `<g class="b-row" tabindex="0" data-tip-title="${esc(r.tipTitle)}" data-tip-detail="${esc(r.tipDetail)}" aria-label="${esc(r.tipTitle + " — " + r.tipDetail)}">` +
+        `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(r.tipTitle)}" data-tip-detail="${esc(r.tipDetail)}" aria-label="${esc(r.tipTitle + " — " + r.tipDetail)}">` +
           `<text x="${barX - 10}" y="${midY}" text-anchor="end" class="${lblCls(r.tone)}">${esc(r.label)}</text>` +
           `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="4" class="b-track"/>` +
           barSegmentsSvg(barX, y, fillW, barH, r, spec.id_prefix, `${spec.id_prefix}-clip-${idx}`, defs) +
@@ -230,7 +230,7 @@
         const fillW = Math.max(5, (row.total / maxV) * pw);
         const tt = `${tag} · ${row.tipTitle}`;
         body.push(
-          `<g class="b-row" tabindex="0" data-tip-title="${esc(tt)}" data-tip-detail="${esc(row.tipDetail)}" aria-label="${esc(tt + " — " + row.tipDetail)}">` +
+          `<g class="b-row" role="img" tabindex="0" data-tip-title="${esc(tt)}" data-tip-detail="${esc(row.tipDetail)}" aria-label="${esc(tt + " — " + row.tipDetail)}">` +
             `<rect x="${px}" y="${y}" width="${pw}" height="${barH}" rx="4" class="b-track"/>` +
             barSegmentsSvg(px, y, fillW, barH, row, spec.id_prefix, `${spec.id_prefix}-clip-${side}-${idx}`, defs) +
             `</g>`

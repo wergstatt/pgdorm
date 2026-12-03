@@ -5,35 +5,24 @@
 >
 > **This is not a critique of general-purpose ORMs.** Multi-database frameworks make battle-tested trade-offs to support many backends and decades of ecosystem plugins. Here we ask a narrower question: *if you commit to PostgreSQL alone, how much work disappears?* Missing a must-have everyday workload? Please sponsor or contribute your own benchmark in [`bench/`](../../bench/README.md) so we can measure and publish it here.
 
-## Explore the workloads
+Flip between **Total Duration** (`0 / 1 / 10 ms/RTT`), **Hardware Instructions**, and **Wire Round-Trips** below — hover or focus any bar for exact numbers, or click any tile for the full breakdown and contender implementations extracted from [`bench/adapters/`](../../bench/adapters/__init__.py).
 
-Click any tile to dive into the workload's full metric table, PostgreSQL wire mechanics, and side-by-side contender code tabs extracted straight from [`bench/adapters/`](../../bench/adapters/__init__.py).
+<div class="dorm-bscope" markdown="1">
+<div class="dorm-bbar-slot"></div>
 
 <!-- dorm:bench-mosaic -->
+## Everyday OLTP & CRUD
+
+<p class="dorm-bgroup__blurb">Transactions, bulk writes, and slotted row hydration.</p>
+
 <div class="dorm-mosaic" markdown="1">
-
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">External Suite · 33 Workloads</div>
-
-### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 45.0k / 121k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 28.9k</span></div>
-
-<div class="dorm-tile__chart" markdown="1">
-![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
-</div>
-
-<p class="dorm-tile__blurb" markdown="span">Runs the verbatim upstream `tortoise/orm-benchmarks` suite alongside `pgdorm` on PostgreSQL — measuring throughput in rows/sec (higher is better) across 33 CRUD workloads.</p>
-
-<div class="dorm-tile__cta" aria-hidden="true">Open 4 breakdown charts &amp; raw tables →</div>
-</article>
 
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 01</div>
 
 ### [Multi-Statement Transaction](pipeline-tx.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1 RTT vs 4–5</span><span class="dorm-pill dorm-pill--primary">1.9× fewer CPU instr</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="pipeline_tx">pgdorm 2.6× faster · 1.86 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Multi-Statement Transaction benchmark chart](../assets/art/diagrams/bench-pipeline-tx.svg)
@@ -49,7 +38,7 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 
 ### [Bulk Insert & Plan Hygiene](bulk-insert.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1 / 1 SQL shapes</span><span class="dorm-pill dorm-pill--ok">1 RTT</span><span class="dorm-pill dorm-pill--primary">2.9× CPU</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_insert">pgdorm 2.8× faster · 15.3 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Bulk Insert & Plan Hygiene benchmark chart](../assets/art/diagrams/bench-bulk-insert.svg)
@@ -65,7 +54,7 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 
 ### [Bulk OLTP Read & Slotted Memory](bulk-read-oltp.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">2.3× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">380 B/row __slots__</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="bulk_read_oltp">pgdorm 1.9× faster · 8.45 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Bulk OLTP Read & Slotted Memory benchmark chart](../assets/art/diagrams/bench-oltp-read.svg)
@@ -76,28 +65,20 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 04</div>
-
-### [API JSON Endpoint](api-json.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">4.7× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">260.3 KiB peak Py</span></div>
-
-<div class="dorm-tile__chart" markdown="1">
-![API JSON Endpoint benchmark chart](../assets/art/diagrams/bench-api-json.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Query 2,000 rows and emit verified UTF-8 JSON bytes ready for HTTP — comparing Rust wire-encoded `pool.json()` and OLTP+Pydantic.</p>
+## Graphs & APIs
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
-</article>
+<p class="dorm-bgroup__blurb">Relational graphs, nested JSON endpoints, and zero-hydration wire encoding.</p>
+
+<div class="dorm-mosaic" markdown="1">
 
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 05</div>
 
 ### [Parent + Children Graph Load](split-load.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1.6× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">2 RTTs</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="split_load">pgdorm 1.6× faster · 6.44 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Parent + Children Graph Load benchmark chart](../assets/art/diagrams/bench-split-load.svg)
@@ -109,27 +90,67 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 06</div>
+<div class="dorm-tile__kicker">Workload 11</div>
 
-### [PostgreSQL ↔ Polars Bridge](arrow-polars.md){ .dorm-tile__link }
+### [Deep Multi-Join Stay Graph](deep-join-graph.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">Export 3.4×</span><span class="dorm-pill dorm-pill--ok">Ingest 7.7×</span><span class="dorm-pill dorm-pill--primary">7.0 KiB Py peak</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="deep_join_graph">pgdorm 2.3× faster · 6.43 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
-![PostgreSQL ↔ Polars Bridge benchmark chart](../assets/art/diagrams/bench-arrow-polars.svg)
+![Deep Multi-Join Stay Graph benchmark chart](../assets/art/diagrams/bench-deep-join-graph.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Export 20,000 rows into Polars and ingest 20,000 rows back into PostgreSQL — Rust `COPY BINARY` + Arrow C Stream vs row/dict loops.</p>
+<p class="dorm-tile__blurb" markdown="span">Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 04</div>
+
+### [API JSON Endpoint](api-json.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="api_json">pgdorm 2.2× faster · 3.58 ms</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![API JSON Endpoint benchmark chart](../assets/art/diagrams/bench-api-json.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Query 2,000 rows and emit verified UTF-8 JSON bytes ready for HTTP — comparing Rust wire-encoded `pool.json()` and OLTP+Pydantic.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
+</article>
+
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">Workload 09</div>
+
+### [Nested Parent + Children JSON API](nested-json-api.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="nested_json_api">pgdorm 1.2× faster · 8.25 ms</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — `pg.lateral_jsonb()` + `pool.json()` in 1 RTT vs prefetch + Python encode.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
+</article>
+
+</div>
+
+## PG Native & Data Pipelines
+
+<p class="dorm-bgroup__blurb">Temp-staged MERGE, multi-tenant RLS, and Arrow COPY bridges to Polars & DuckDB.</p>
+
+<div class="dorm-mosaic" markdown="1">
 
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 07</div>
 
 ### [Nightly Feed Merge](staging-merge.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1 RTT vs 4–7</span><span class="dorm-pill dorm-pill--primary">2.5× CPU</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="staging_merge">pgdorm 2.4× faster · 18.1 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Nightly Feed Merge benchmark chart](../assets/art/diagrams/bench-staging-merge.svg)
@@ -145,7 +166,7 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 
 ### [Multi-Tenant RLS Request](rls-tenant-query.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1 RTT vs 5–7</span><span class="dorm-pill dorm-pill--primary">2.1× CPU</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="rls_tenant_query">pgdorm 3.4× faster · 1.77 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Multi-Tenant RLS Request benchmark chart](../assets/art/diagrams/bench-rls-tenant.svg)
@@ -157,17 +178,17 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 </article>
 
 <article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 09</div>
+<div class="dorm-tile__kicker">Workload 06</div>
 
-### [Nested Parent + Children JSON API](nested-json-api.md){ .dorm-tile__link }
+### [PostgreSQL ↔ Polars Bridge](arrow-polars.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">0.9× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">1 RTT</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="arrow_polars">pgdorm 4.5× faster · 57.1 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
-![Nested Parent + Children JSON API benchmark chart](../assets/art/diagrams/bench-nested-json.svg)
+![PostgreSQL ↔ Polars Bridge benchmark chart](../assets/art/diagrams/bench-arrow-polars.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Return 200 bookings with 2,000 nested charges as UTF-8 JSON bytes — `pg.lateral_jsonb()` + `pool.json()` in 1 RTT vs prefetch + Python encode.</p>
+<p class="dorm-tile__blurb" markdown="span">Export 20,000 rows into Polars and ingest 20,000 rows back into PostgreSQL — Rust `COPY BINARY` + Arrow C Stream vs row/dict loops.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
@@ -177,7 +198,7 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 
 ### [Reverse ETL via DuckDB](reverse-etl-duckdb.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">2.2× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">81.6 KiB peak Py</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok" data-bench-pill="reverse_etl_duckdb">pgdorm 1.7× faster · 31.8 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Reverse ETL via DuckDB benchmark chart](../assets/art/diagrams/bench-reverse-etl.svg)
@@ -188,28 +209,20 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
-<article class="dorm-tile" markdown="1">
-<div class="dorm-tile__kicker">Workload 11</div>
-
-### [Deep Multi-Join Stay Graph](deep-join-graph.md){ .dorm-tile__link }
-
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">3.0× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">2 RTTs</span></div>
-
-<div class="dorm-tile__chart" markdown="1">
-![Deep Multi-Join Stay Graph benchmark chart](../assets/art/diagrams/bench-deep-join-graph.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Hydrate 200 active stays across 7 tables (4-hop N:1 chain + 2 parallel 1:N branches): nested `.into()` + `= ANY($1)` pipeline (2 RTT) vs ORM eager loaders.</p>
+## Honest Trade-Offs
 
-<div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
-</article>
+<p class="dorm-bgroup__blurb">Everyday cases where stateless architecture or ad-hoc AST compilation costs more.</p>
+
+<div class="dorm-mosaic" markdown="1">
 
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">Workload 12</div>
 
 ### [Single-Row Ad-Hoc Point Lookup](point-lookup.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--ok">1.1× fewer CPU instr</span><span class="dorm-pill dorm-pill--primary">pg.prepare(): 1.4× less CPU</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn" data-bench-pill="point_lookup">Peewee 1.1× faster · pgdorm 1.39 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Single-Row Ad-Hoc Point Lookup benchmark chart](../assets/art/diagrams/bench-point-lookup.svg)
@@ -225,7 +238,7 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 
 ### [Repeated-PK Service Lookups](identity-map-read.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn">Identity Map: 32 vs 91 RTTs</span><span class="dorm-pill dorm-pill--warn">Best peer 2.7× less CPU</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn" data-bench-pill="identity_map_read">SQLAlchemy 2 2.7× faster · pgdorm 107 ms</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Repeated-PK Service Lookups benchmark chart](../assets/art/diagrams/bench-identity-map.svg)
@@ -236,23 +249,52 @@ Click any tile to dive into the workload's full metric table, PostgreSQL wire me
 <div class="dorm-tile__cta" aria-hidden="true">Open breakdown &amp; 7 contender implementations →</div>
 </article>
 
-<article class="dorm-tile dorm-tile--warn" markdown="1">
-<div class="dorm-tile__kicker">Honest Trade-Offs · Where Peers Win</div>
+<article class="dorm-tile dorm-tile--warn dorm-tile--summary" markdown="1">
+<div class="dorm-tile__kicker">Honest Trade-Offs · Architecture Summary</div>
 
 ### [Where pgdorm Does Not Win](trade-offs.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn">No Identity Map</span><span class="dorm-pill dorm-pill--warn">Ad-hoc AST cost</span><span class="dorm-pill dorm-pill--muted">Native Rust buffers</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--warn">4 deliberate trade-offs</span></div>
 
-<div class="dorm-tile__chart" markdown="1">
-![Repeated-PK Identity Map trade-off chart](../assets/art/diagrams/bench-identity-map.svg)
-</div>
-
-<p class="dorm-tile__blurb" markdown="span">Every deliberate architectural trade-off in one place: repeated-PK Identity Map caching, ad-hoc single-row compilation cost, native Rust Arrow buffers, and server-side JSONB offloading.</p>
+<ul class="dorm-tile__list">
+<li><strong>No Identity Map:</strong> repeated PK reads in one tx hit PG; pass loaded rows or batch with <code>in_any()</code>.</li>
+<li><strong>Ad-hoc single-row AST cost:</strong> fresh single-row builders pay compilation overhead; use <code>pg.prepare()</code> on hot paths.</li>
+<li><strong>Native Rust / Arrow buffers:</strong> zero-copy buffers live outside Python <code>tracemalloc</code> heap metrics.</li>
+<li><strong>Server-side JSONB work:</strong> <code>lateral_jsonb()</code> moves serialization CPU from Python onto PostgreSQL.</li>
+</ul>
 
 <div class="dorm-tile__cta" aria-hidden="true">Read all honest trade-offs &amp; remedies →</div>
 </article>
+
 </div>
 <!-- /dorm:bench-mosaic -->
+</div>
+
+---
+
+## External Suite
+
+Independent upstream throughput benchmark (`rows/sec`, higher is better) — kept separate from the duration/RTT/instruction toggle above.
+
+<div class="dorm-mosaic dorm-mosaic--single" markdown="1">
+<!-- dorm:bench-orm-tile -->
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">External Suite · 33 Workloads</div>
+
+### [External ORM Benchmarks (11 Ops × 3 Models)](orm-benchmarks.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Higher rows/s is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 45.0k / 121k (pipe)</span><span class="dorm-pill dorm-pill--muted">Best peer (Tortoise ORM): 28.9k</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![tortoise/orm-benchmarks overall geometric mean rows/sec chart](../assets/art/diagrams/bench-orm-benchmarks.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Runs the verbatim upstream `tortoise/orm-benchmarks` suite alongside `pgdorm` on PostgreSQL — measuring throughput in rows/sec (higher is better) across 33 CRUD workloads.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open 4 breakdown charts &amp; raw tables →</div>
+</article>
+<!-- /dorm:bench-orm-tile -->
+</div>
 
 ---
 
@@ -331,5 +373,5 @@ Spot an optimization for any peer ORM adapter that stays idiomatic (no raw SQL s
 
 | Previous | Next |
 | :--- | ---: |
-| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [External ORM Suite (A–K) →](orm-benchmarks.md) |
+| [← Chinook (Media Store)](../assimilation/corpora/chinook.md) | [1 · Multi-Stmt Tx →](pipeline-tx.md) |
 <!-- /dorm:nav -->

@@ -149,5 +149,5 @@ async def bulk_read_events(self) -> Sequence[Any]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 2 · Bulk Insert](bulk-insert.md) | [4 · API JSON →](api-json.md) |
+| [← 2 · Bulk Insert](bulk-insert.md) | [5 · Split Load →](split-load.md) |
 <!-- /dorm:nav -->

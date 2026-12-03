@@ -187,5 +187,5 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 4 · API JSON](api-json.md) | [6 · PG ↔ Polars →](arrow-polars.md) |
+| [← 3 · OLTP Read](bulk-read-oltp.md) | [11 · Deep Stay Graph →](deep-join-graph.md) |
 <!-- /dorm:nav -->

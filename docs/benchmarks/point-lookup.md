@@ -189,5 +189,5 @@ async def point_lookup_guests(self, ids: list[int]) -> list[str]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 11 · Deep Stay Graph](deep-join-graph.md) | [13 · Identity Map Reads →](identity-map-read.md) |
+| [← 10 · Reverse ETL DuckDB](reverse-etl-duckdb.md) | [13 · Identity Map Reads →](identity-map-read.md) |
 <!-- /dorm:nav -->

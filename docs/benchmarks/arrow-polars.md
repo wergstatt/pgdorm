@@ -264,5 +264,5 @@ async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 5 · Split Load](split-load.md) | [7 · Nightly Merge →](staging-merge.md) |
+| [← 8 · Multi-Tenant RLS](rls-tenant-query.md) | [10 · Reverse ETL DuckDB →](reverse-etl-duckdb.md) |
 <!-- /dorm:nav -->

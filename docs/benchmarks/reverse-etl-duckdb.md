@@ -294,5 +294,5 @@ async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 9 · Nested JSON API](nested-json-api.md) | [11 · Deep Stay Graph →](deep-join-graph.md) |
+| [← 6 · PG ↔ Polars](arrow-polars.md) | [12 · Single-Row Lookup →](point-lookup.md) |
 <!-- /dorm:nav -->

@@ -199,5 +199,5 @@ async def api_json_events(self, limit: int) -> bytes:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 3 · OLTP Read](bulk-read-oltp.md) | [5 · Split Load →](split-load.md) |
+| [← 11 · Deep Stay Graph](deep-join-graph.md) | [9 · Nested JSON API →](nested-json-api.md) |
 <!-- /dorm:nav -->

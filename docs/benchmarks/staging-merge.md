@@ -389,5 +389,5 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 6 · PG ↔ Polars](arrow-polars.md) | [8 · Multi-Tenant RLS →](rls-tenant-query.md) |
+| [← 9 · Nested JSON API](nested-json-api.md) | [8 · Multi-Tenant RLS →](rls-tenant-query.md) |
 <!-- /dorm:nav -->

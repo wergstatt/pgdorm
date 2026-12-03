@@ -268,5 +268,5 @@ async def nested_json_bookings(self) -> bytes:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 8 · Multi-Tenant RLS](rls-tenant-query.md) | [10 · Reverse ETL DuckDB →](reverse-etl-duckdb.md) |
+| [← 4 · API JSON](api-json.md) | [7 · Nightly Merge →](staging-merge.md) |
 <!-- /dorm:nav -->

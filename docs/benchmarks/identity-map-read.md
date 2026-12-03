@@ -200,5 +200,5 @@ async def repeated_pk_service_reads(self, ids: list[int]) -> list[str]:
 
 | Previous | Next |
 | :--- | ---: |
-| [← 12 · Point Lookups](point-lookup.md) | [Honest Trade-Offs →](trade-offs.md) |
+| [← 12 · Single-Row Lookup](point-lookup.md) | [Where pgdorm Does Not Win →](trade-offs.md) |
 <!-- /dorm:nav -->
