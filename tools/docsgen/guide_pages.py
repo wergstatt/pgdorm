@@ -59,4 +59,12 @@ GUIDE_PAGES: tuple[Page, ...] = (
         section="Get Started",
         tech_nav="FastAPI Lifespan, Error Mapping, Telemetry & Boundaries",
     ),
+    Page(
+        path="guide/porting-existing-apps.md",
+        title="Porting Existing Apps",
+        nav="Porting Existing Apps",
+        kind="guide",
+        section="Get Started",
+        tech_nav="Async-Only Bridging, StrEnum, Slotted Models & Cutover",
+    ),
 )

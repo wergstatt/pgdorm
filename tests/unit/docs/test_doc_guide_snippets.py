@@ -1,9 +1,11 @@
 """Unit-tested Python snippets embedded in guide, story, and assimilation docs."""
 
+import asyncio
 import logging
 import subprocess
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from enum import IntEnum
 from typing import Annotated, Protocol
@@ -742,3 +744,90 @@ def test_production_app_guide_snippets() -> None:
     hook = StructuredLogHook()
     assert isinstance(hook, pg.TelemetryHook)
     assert callable(connect_primary_and_replica)
+
+
+# ---------------------------------------------------------------------------
+# Snippets for docs/guide/porting-existing-apps.md & docs/assimilation/index.md
+# ---------------------------------------------------------------------------
+
+
+# --- doc:port_sync_bridge ---
+def run_in_sync_job[T](coro: Coroutine[object, object, T]) -> T:
+    """Bridge one-off Celery tasks, management commands, or CLI scripts into async pgdorm."""
+    return asyncio.run(coro)
+
+
+# --- /doc:port_sync_bridge ---
+
+
+# --- doc:port_slotted_models ---
+@dataclass(frozen=True, kw_only=True, slots=True)
+class GuestWithMessages:
+    guest: Guest
+    sent: list[Message]
+
+
+async def load_guests_with_messages(pool: pg.Pool) -> list[GuestWithMessages]:
+    # Replaces `guest.messages` lazy attributes: 2 RTTs total, zero N+1, zero __dict__.
+    sent_rel = pg.SplitRelation(
+        name="sent",
+        child_table=Message,
+        child_fk=Message.sender_guest_id,
+        parent_key=Guest.guest_id,
+        order_by=(Message.message_id.asc(),),
+    )
+    bundle = await pool.split_load(
+        pg.select(Guest).order_by(Guest.guest_id.asc()),
+        relations=(sent_rel,),
+    )
+    return [
+        GuestWithMessages(guest=g, sent=bundle.for_parent(sent_rel, g.guest_id))
+        for g in bundle.parents
+    ]
+
+
+# --- /doc:port_slotted_models ---
+
+
+# --- doc:port_apply_adoption ---
+async def apply_adoption(
+    dsn: str,
+    app: pgm.MigrationApp,
+    adoption: pgm.AdoptionMap,
+    *,
+    schema: str = "public",
+    version: str = "0001_assimilate",
+) -> None:
+    """Copy-paste template for Assimilation Playbook Step 5 (zero view-rename impacts)."""
+    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
+        ap = await pgm.plan_adoption(pool, app.tables, adoption=adoption, schema=schema)
+        if ap.impact_warnings:
+            raise RuntimeError(
+                f"Found {len(ap.impact_warnings)} view/trigger impact(s); "
+                "use the external-transaction bridge (execute_plan_tx + finalize_external)."
+            )
+        mig = pgm.Migration(version=version, name="assimilate_schema", ops=ap.plan.ops)
+        await pgm.upgrade_schema(
+            pool,
+            (mig,),
+            tables=app.tables,
+            schema=schema,
+            allow_breaking=True,
+            ignore_tables=app.ignore_tables,
+        )
+        drift = await pgm.check_drift(
+            pool, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
+        )
+        assert drift.in_sync, f"Residual drift after assimilation: {drift}"
+
+
+# --- /doc:port_apply_adoption ---
+
+
+def test_porting_guide_snippets() -> None:
+    async def _one() -> int:
+        return 1
+
+    assert run_in_sync_job(_one()) == 1
+    assert callable(load_guests_with_messages)
+    assert callable(apply_adoption)

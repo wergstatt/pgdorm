@@ -170,6 +170,42 @@ PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP d
 PYTHONPATH=. pgdorm --dsn "$DATABASE_URL" --schema public --app app.models:APP status
 ```
 
+Ready-to-adapt `apply_adoption.py` template for Step 5 (when there are no view/trigger rename impacts; see [Porting Existing Apps](../guide/porting-existing-apps.md) for the full zero-downtime cutover and app-code migration guide):
+
+<!-- dorm:test-code tests/unit/docs/test_doc_guide_snippets.py#port_apply_adoption title="apply_adoption.py" -->
+```python title="apply_adoption.py"
+async def apply_adoption(
+    dsn: str,
+    app: pgm.MigrationApp,
+    adoption: pgm.AdoptionMap,
+    *,
+    schema: str = "public",
+    version: str = "0001_assimilate",
+) -> None:
+    """Copy-paste template for Assimilation Playbook Step 5 (zero view-rename impacts)."""
+    async with await pg.Pool.connect(dsn, search_path=schema) as pool:
+        ap = await pgm.plan_adoption(pool, app.tables, adoption=adoption, schema=schema)
+        if ap.impact_warnings:
+            raise RuntimeError(
+                f"Found {len(ap.impact_warnings)} view/trigger impact(s); "
+                "use the external-transaction bridge (execute_plan_tx + finalize_external)."
+            )
+        mig = pgm.Migration(version=version, name="assimilate_schema", ops=ap.plan.ops)
+        await pgm.upgrade_schema(
+            pool,
+            (mig,),
+            tables=app.tables,
+            schema=schema,
+            allow_breaking=True,
+            ignore_tables=app.ignore_tables,
+        )
+        drift = await pgm.check_drift(
+            pool, tables=app.tables, schema=schema, ignore_tables=app.ignore_tables
+        )
+        assert drift.in_sync, f"Residual drift after assimilation: {drift}"
+```
+<!-- /dorm:test-code -->
+
 > [!WARNING]
 > **Critical invariant for external transactions:** Always call `plan_adoption(pool, APP.tables, adoption=ADOPTION_MAP, schema=...)` **once before** executing Phase 2 renames, and pass that **same** `ap.plan` to `finalize_external()`. Never re-run `plan_adoption()` after tables have already been renamed — otherwise Phase 4 post-commit steps (`CREATE INDEX CONCURRENTLY`, `UNIQUE USING INDEX`, `SyncTypeTable`) will be skipped! Always run `pgdorm ... status` afterward to verify `pending_ops == 0` in addition to `drift`.
 
