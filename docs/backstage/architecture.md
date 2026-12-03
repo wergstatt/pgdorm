@@ -88,8 +88,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
 | `migrate._cli` | 6 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums` | 1 | 0.89 |
 | `migrate._assimilate` | 20 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
-| `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
-| `migrate._plan` | 18 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
+| `migrate._exec` | 5 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
+| `migrate._plan` | 20 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
 | `runtime` | 12 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
@@ -97,7 +97,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (48), `pgdorm._pgdorm` (46), `pgdorm.enums` (40), `pgdorm.migrate._catalog` (40), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (49), `pgdorm._pgdorm` (46), `pgdorm.migrate._catalog` (43), `pgdorm.enums` (40), `pgdorm.migrate.enums` (24).
 
 **Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (13), `pgdorm.query._compile` (13), `pgdorm.runtime._pool` (13).
 <!-- /dorm:arch -->
@@ -154,8 +154,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 - `python tools/archmap update` only ever lowers a cap, so paid-down debt stays paid. Adding new debt takes an explicit `--accept-new-debt`, which shows up in review as a `budget.toml` diff.
 
 <!-- dorm:arch budget -->
-- **File size:** 30 Python modules and 18 Rust files are over the 350-line budget.
-- **Cognitive complexity:** 33 Python functions score over 15.
+- **File size:** 29 Python modules and 18 Rust files are over the 350-line budget.
+- **Cognitive complexity:** 32 Python functions score over 15.
 
 <details markdown="1">
 <summary>Grandfathered functions (cognitive-complexity caps)</summary>
@@ -191,7 +191,6 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `tools/docsgen/sync.py::render_mkdocs_nav` | 18 |
 | `tools/docsgen/wire.py::render_book_sql` | 18 |
 | `pgdorm/migrate/_exec/_runner.py::_run_tx_group` | 17 |
-| `pgdorm/migrate/_exec/_runner.py::upgrade_schema` | 17 |
 | `tools/docsgen/art.py::_eyes` | 17 |
 | `pgdorm/query/_compile_select.py::compile_select` | 16 |
 | `tools/docsgen/lint.py::check_registry` | 16 |
@@ -208,10 +207,10 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `bench/worker.py` | 675 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
 | `python/pgdorm/runtime/_pool.py` | 663 |
-| `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `tools/docsgen/story.py` | 624 |
 | `crates/pgdorm-wire/src/transport.rs` | 615 |
 | `tools/release.py` | 606 |
+| `python/pgdorm/migrate/_exec/_runner.py` | 590 |
 | `tools/docsgen/assimilation_compare.py` | 589 |
 | `python/pgdorm/migrate/_catalog/_models.py` | 584 |
 | `crates/pgdorm-compiler/src/emit/mod.rs` | 573 |
@@ -246,9 +245,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_types.py` | 371 |
 | `crates/pgdorm-py/src/convert.rs` | 367 |
 | `tools/docsgen/bench_code.py` | 366 |
-| `python/pgdorm/migrate/_plan/_ops.py` | 364 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
-| `python/pgdorm/migrate/_exec/_ledger.py` | 359 |
+| `python/pgdorm/migrate/_exec/_ledger.py` | 356 |
 | `crates/pgdorm-py/src/query/mod.rs` | 352 |
 | `python/pgdorm/runtime/_doctor.py` | 351 |
 

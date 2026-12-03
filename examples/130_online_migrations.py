@@ -61,10 +61,10 @@ V2_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, V2.Guest)
 
 async def evolve_schema_online(pool: pg.Pool) -> None:
     # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
-    rec1 = await pgm.sync_schema(pool, V1_TABLES, name="init_guests", version="0001_init")
+    rec1 = await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
     assert rec1 is not None
-    print(f"applied {rec1.version}: status={rec1.migration_status_id.name}")
-    # => applied 0001_init: status=APPLIED
+    print(f"applied {rec1.slug}: status={rec1.migration_status_id.name}")
+    # => applied <UTC_VER>_init_guests: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
     replan = await pgm.plan_migration(pool, V1_TABLES)
@@ -81,12 +81,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
     # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe steps
     #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
-    plan_v2 = await pgm.plan_migration(
-        pool,
-        V2_TABLES,
-        name="add_badge_and_tusk",
-        version="0002_v2_online",
-    )
+    plan_v2 = await pgm.plan_migration(pool, V2_TABLES, title="add_badge_and_tusk")
     sqls = [step.sql for step in plan_v2.steps if step.sql]
     has_concurrent_idx = any("CREATE UNIQUE INDEX CONCURRENTLY" in s for s in sqls)
     has_not_valid = any("NOT VALID" in s for s in sqls)
@@ -97,16 +92,11 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
     )
     # => v2 plan: destructive=False, concurrent_idx=True, not_valid=True, validate=True
 
-    rec2 = await pgm.sync_schema(
-        pool,
-        V2_TABLES,
-        name="add_badge_and_tusk",
-        version="0002_v2_online",
-    )
+    rec2 = await pgm.sync_schema(pool, V2_TABLES, title="add_badge_and_tusk")
     assert rec2 is not None
     drift2 = await pgm.check_drift(pool, tables=V2_TABLES)
-    print(f"applied {rec2.version}: in_sync={drift2.in_sync}")
-    # => applied 0002_v2_online: in_sync=True
+    print(f"applied {rec2.slug}: in_sync={drift2.in_sync}")
+    # => applied <UTC_VER>_add_badge_and_tusk: in_sync=True
 
     # Existing row survived the online migration intact and accepts the new columns.
     upgraded = await pool.one(

@@ -1,5 +1,6 @@
 import ast
 import json
+import re
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -55,8 +56,15 @@ def _customize_mapping(
     return replace(mapping, target=target, columns=columns, migrate_serial_to_identity=serial)
 
 
+_UTC_VER_RE = re.compile(r"\b\d{8}_[a-z]{6}(?=_|\b)")
+_CHECKSUM_RE = re.compile(
+    r"(-- Checksum: )[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
+
+
 def _normalize_schema(text: str, schema: str) -> str:
-    return text.replace(schema, "public")
+    cleaned = _UTC_VER_RE.sub("<UTC_VER>", text.replace(schema, "public"))
+    return _CHECKSUM_RE.sub(r"\1<CHECKSUM>", cleaned)
 
 
 def _normalize_obj(obj: Any, schema: str) -> Any:
@@ -179,8 +187,7 @@ async def test_onboarding_sql_case(
         app.tables,
         adoption=adoption,
         schema=pg_db.schema,
-        version="0001_assimilate",
-        name=case_dir.name,
+        title=case_dir.name,
         online=True,
     )
     # Never drop unmanaged indexes (GIN, expression, INCLUDE).
@@ -198,7 +205,7 @@ async def test_onboarding_sql_case(
 
     phased_sql = pgm.render_phased_sql(ap)
     assert "PHASE 2 (TRANSACTIONAL DDL)" in phased_sql
-    assert cast(str, ap.to_dict()["version"]) == "0001_assimilate"
+    assert pgm.parse_migration_version(cast(str, ap.to_dict()["version"])) is not None
     _assert_or_update_capture(
         captured_dir / "plan.sql",
         _normalize_schema(phased_sql, pg_db.schema),
@@ -226,7 +233,7 @@ async def test_onboarding_sql_case(
             schema=pg_db.schema,
             ignore_tables=ignore_tables,
         )
-        assert rec.version == "0001_assimilate"
+        assert rec.version == ap.plan.version
 
         extras_after = await pgm.introspect_catalog_extras(
             pg_db, pg_db.schema, include_definitions=True
@@ -260,8 +267,8 @@ async def test_onboarding_sql_case(
             }
     else:
         mig = pgm.Migration(
-            version="0001_assimilate",
-            name=case_dir.name,
+            version=ap.plan.version,
+            title=ap.plan.title,
             ops=ap.plan.ops,
         )
         applied = await pgm.upgrade_schema(

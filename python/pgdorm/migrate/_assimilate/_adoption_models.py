@@ -208,8 +208,9 @@ class AdoptionPlan:
     def to_dict(self) -> JsonObject:
         return {
             "version": self.plan.version,
-            "name": self.plan.name,
-            "checksum": self.plan.checksum,
+            "title": self.plan.title,
+            "slug": self.plan.slug,
+            "checksum": str(self.plan.checksum),
             "ignored_tables": sorted(self.ignored_tables),
             "preserved_unmanaged_count": self.preserved_unmanaged_count,
             "steps": [

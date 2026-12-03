@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (01_rails_django_plural_id)
--- Checksum: 2feb78c83c35166d2c6924f04d8fe6caeea0a26f01abfd2e6c3f5bae5f4ee40a
+-- pgdorm Assimilation Plan: <UTC_VER>_01_rails_django_plural_id (01_rails_django_plural_id)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: django_migrations
 -- Preserved unmanaged objects: 0
 

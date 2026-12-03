@@ -24,7 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: TestDB) -> None:
-    plan1 = await pgm.plan_migration(pg_db, (Account,), version="0001", name="init_accounts")
+    plan1 = await pgm.plan_migration(pg_db, (Account,), title="init_accounts")
 
     # Verify render_python_migration() emits valid executable Python Migration value!
     rendered_src = pgm.render_python_migration(plan1, var_name="M0001_INIT")
@@ -48,9 +48,10 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
             .allow_full_table(reason="uppercase display_name during migration")
         )
 
+    v2 = pgm.new_migration_version()
     m0002 = pgm.Migration(
-        version="0002",
-        name="rename_and_backfill",
+        version=v2,
+        title="rename_and_backfill",
         ops=(
             pgm.rename_column(Account, old="full_name", new="display_name"),
             pgm.RunPython(name="upper_display", fn=_backfill_display),
@@ -65,46 +66,63 @@ async def test_versioned_migration_rename_run_python_checksum_and_render(pg_db: 
 
     applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
     assert len(applied2) == 1
-    assert applied2[0].version == "0002"
+    assert applied2[0].version == v2
 
     rows = await pg_db.all(pg.select(AccountRenamed).columns(AccountRenamed.display_name))
     assert rows == [("GRACE",)]
 
+    # Fixing a typo in title alone does NOT trip ChecksumMismatchError
+    m0002_retitled = pgm.Migration(version=v2, title="Rename and backfill", ops=m0002.ops)
+    assert await pgm.upgrade_schema(pg_db, [m0001, m0002_retitled]) == []
+
     m0002_tampered = pgm.Migration(
-        version="0002",
-        name="rename_and_backfill",
+        version=v2,
+        title="rename_and_backfill",
         ops=(pgm.rename_column(Account, old="full_name", new="other_name"),),
     )
     with pytest.raises(pgm.ChecksumMismatchError):
         await pgm.upgrade_schema(pg_db, [m0001, m0002_tampered], allow_breaking=True)
 
+    # verify_checksums=False bypasses checksum mismatch cleanly (0 pending migrations)
+    assert (
+        await pgm.upgrade_schema(
+            pg_db, [m0001, m0002_tampered], verify_checksums=False, allow_breaking=True
+        )
+        == []
+    )
+
     with pytest.raises(pgm.HistoryDivergenceError):
         await pgm.upgrade_schema(pg_db, [m0001])
+
+    # Inserting an unapplied migration whose version precedes an already-applied version fails
+    m_inserted_before = pgm.Migration(
+        version="20200101_aaaaaa",
+        title="retroactive_insert",
+        ops=(),
+    )
+    with pytest.raises(pgm.HistoryDivergenceError, match="precedes already-applied"):
+        await pgm.upgrade_schema(pg_db, [m_inserted_before, m0001, m0002])
 
 
 async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
     await pg_db.create_all(OrderStatusType, Account, Order)
-    base = await pgm.baseline_schema(
-        pg_db,
-        (OrderStatusType, Account, Order),
-        version="0002_baseline",
-        name="existing_prod",
-    )
-    assert base.migration_mode_id is pgm.MigrationModeEnum.BASELINE
-    assert (await pgm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
-    assert (await pgm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
 
     async def _must_not_run(_tx: pg.Transaction) -> None:
         raise AssertionError("pre-baseline migration must be skipped")
 
     m_old = pgm.Migration(
-        version="0001",
-        name="pre_baseline_ignored",
+        version="20260101_aaaaaa",
+        title="pre_baseline_ignored",
         ops=(pgm.RunPython(name="must_be_skipped", fn=_must_not_run),),
     )
+    m_base = pgm.Migration(
+        version="20260102_aaaaaa",
+        title="baseline_point",
+        ops=(pgm.RunPython(name="also_skipped", fn=_must_not_run),),
+    )
     m_next = pgm.Migration(
-        version="0003",
-        name="post_baseline_col",
+        version="20260103_aaaaaa",
+        title="post_baseline_col",
         ops=(
             pgm.AddColumn(
                 table="account",
@@ -112,8 +130,20 @@ async def test_baseline_adoption_and_pre_baseline_skip(pg_db: TestDB) -> None:
             ),
         ),
     )
-    applied = await pgm.upgrade_schema(pg_db, [m_old, m_next])
-    assert [r.version for r in applied] == ["0003"]
+
+    base = await pgm.baseline_schema(
+        pg_db,
+        (OrderStatusType, Account, Order),
+        title="existing_prod",
+        as_of=m_base,
+    )
+    assert base.migration_mode_id is pgm.MigrationModeEnum.BASELINE
+    assert base.version == m_base.version
+    assert (await pgm.check_drift(pg_db, tables=(OrderStatusType, Account, Order))).in_sync
+    assert (await pgm.plan_migration(pg_db, (OrderStatusType, Account, Order))).ops == ()
+
+    applied = await pgm.upgrade_schema(pg_db, [m_old, m_base, m_next])
+    assert [r.version for r in applied] == ["20260103_aaaaaa"]
     assert (
         "locale"
         in (await pgm.introspect_schema(pg_db, pg_db.schema)).tables["account"].column_map()
@@ -135,7 +165,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
                 "from tests.integration.migrations.schema import Account",
                 "",
                 "async def bad(ro: pg.ReadPool) -> None:",
-                "    await pgm.sync_schema(ro, (Account,))",
+                "    await pgm.sync_schema(ro, (Account,), title='bad')",
                 "    await pgm.upgrade_schema(ro, ())",
             ]
         ),
@@ -282,7 +312,7 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
         pgm.sync_type_table(Account)
 
     # Initial sync with UUID-PK TypeTable
-    await pgm.sync_schema(pg_db, (RegionType, ProductV1), version="0001_init")
+    await pgm.sync_schema(pg_db, (RegionType, ProductV1), title="init_product")
     seeded = await pg_db.all(pg.select(RegionType).order_by(RegionType.code.asc()))
     assert [(r.region_type_id, r.code) for r in seeded] == [
         (RegionCode.EU, "eu"),
@@ -315,14 +345,14 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
 
     # Safe varchar(32)->varchar(64) and numeric(10,2)->numeric emit zero table-rewrite hazards!
     plan_v2 = pgm.compile_plan(
-        diff_ops, version="0002_evolve", name="evolve", schema=pg_db.schema, online=True
+        diff_ops, version="20261203_aaaaab", title="evolve", schema=pg_db.schema, online=True
     )
     assert not any(h.code == "alter_column_type_rewrite" for h in plan_v2.hazards)
 
     await pgm.sync_schema(
         pg_db,
         (RegionType, ProductV2),
-        version="0002_evolve",
+        title="evolve_product",
         allow_breaking=True,
         allow_destructive=True,
     )
@@ -336,8 +366,8 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
     ProductHelper = VHelper.Product
 
     m_helpers = pgm.Migration(
-        version="0003_helpers",
-        name="helpers",
+        version="20261203_aaaaac",
+        title="helpers",
         ops=(
             pgm.add_column(ProductHelper.notes),
             pgm.SetColumnDefault(table="product", column="notes", default_sql="'n/a'"),
@@ -385,8 +415,8 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
             pgm.DropIndex(table="product", name="idx_offline_gone", partitioned=False),
             pgm.DropTable(table="product", cascade=True),
         ),
-        version="0004_offline",
-        name="offline",
+        version="20261203_aaaaad",
+        title="offline",
         schema=pg_db.schema,
         online=False,
     )
@@ -471,17 +501,19 @@ def test_render_python_migration_round_trip_for_all_ops() -> None:
         pgm.drop_schema("aux_schema", if_exists=True, cascade=True),
     )
 
-    plan = pgm.compile_plan(all_ops, version="0099", name="full_catalog", schema="public")
+    plan = pgm.compile_plan(
+        all_ops, version="20261203_aaaadj", title="full_catalog", schema="public"
+    )
     rendered = pgm.render_python_migration(plan)
 
     ns: dict[str, Any] = {"pg": pg, "backfill_fn": backfill_fn}
     exec(rendered, ns)
-    rehydrated = ns["M_0099_FULL_CATALOG"]
+    rehydrated = ns["M_20261203_AAAADJ_FULL_CATALOG"]
     assert isinstance(rehydrated, pgm.Migration)
     assert rehydrated.ops == all_ops
 
     plan2 = pgm.compile_plan(
-        rehydrated.ops, version=rehydrated.version, name=rehydrated.name, schema="public"
+        rehydrated.ops, version=rehydrated.version, title=rehydrated.title, schema="public"
     )
     assert plan2.checksum == plan.checksum
     assert [s.sql for s in plan2.steps] == [s.sql for s in plan.steps]
@@ -522,7 +554,9 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
             label: pg.Col[str] = pg.col()
 
     assert V1.Circle is not None
-    await pgm.sync_schema(pg_db, (EvShapeKindType, V1.EvFig, V1.EvCountry), online=False)
+    await pgm.sync_schema(
+        pg_db, (EvShapeKindType, V1.EvFig, V1.EvCountry), title="ev_v1", online=False
+    )
 
     # Evolve V1 -> V2: widen STI variants + change CHECK + alter generated expr + add UNIQUE+FK
     class V2:
@@ -561,6 +595,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
     await pgm.sync_schema(
         pg_db,
         (EvShapeKindType, V2.EvFig, V2.EvCountry, EvCity),
+        title="ev_v2",
         online=False,
         allow_breaking=True,
     )

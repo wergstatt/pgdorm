@@ -1,12 +1,10 @@
 import asyncio
 import time
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from typing import assert_never
 
 from pgdorm._pgdorm import PostgresError
 from pgdorm.migrate._catalog import (
-    ChecksumMismatchError,
     DdlAction,
     DriftError,
     DriftReport,
@@ -25,6 +23,7 @@ from pgdorm.migrate._catalog import (
     pooler_search_path,
     snapshot_from_tables,
 )
+from pgdorm.migrate._exec._history import resolve_pending_migrations
 from pgdorm.migrate._exec._ledger import (
     acquire_running,
     complete_migration,
@@ -44,6 +43,8 @@ from pgdorm.migrate._plan import (
     compute_checksum,
     detect_drift,
     diff_snapshots,
+    new_migration_version,
+    validate_migration_title,
 )
 from pgdorm.model import Table
 from pgdorm.runtime import Pool, Transaction
@@ -143,7 +144,7 @@ def _enforce_hazards(
         or (h.level is HazardLevel.BREAKING and not allow_breaking)
     )
     if blocked:
-        lines = [f"Migration {plan.version!r} ({plan.name}) blocked by safety hazards:"]
+        lines = [f"Migration {plan.slug!r} ({plan.title}) blocked by safety hazards:"]
         for h in blocked:
             hint = f" ({h.suggestion})" if h.suggestion else ""
             lines.append(f"  - [{h.level.label.upper()}] {h.code}: {h.message}{hint}")
@@ -331,7 +332,7 @@ async def _execute_plan(
         pool,
         migration_id=migration_id,
         event_type=MigrationEventTypeEnum.START,
-        detail=f"Starting {mode.name.lower()} migration {plan.version} ({plan.name})",
+        detail=f"Starting {mode.name.lower()} migration {plan.slug} ({plan.title})",
     )
     try:
         for is_tx, group in _group_steps(plan.steps):
@@ -414,8 +415,7 @@ async def plan_migration(
     tables: Sequence[type[Table]],
     *,
     schema: str | None = None,
-    name: str = "sync",
-    version: str | None = None,
+    title: str = "plan",
     online: bool = True,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationPlan:
@@ -431,12 +431,10 @@ async def plan_migration(
     raw_desired = snapshot_from_tables(*tables, schema=target_schema)
     canon_desired = await canonicalize_snapshot_with_pg(pool, raw_desired)
     ops = diff_snapshots(live, raw_desired, canonical_desired=canon_desired)
-    ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
     return compile_plan(
         ops,
         schema=target_schema,
-        version=ver,
-        name=name,
+        title=title,
         online=online,
         target_snapshot=canon_desired,
         current_snapshot=live,
@@ -447,9 +445,8 @@ async def sync_schema(
     pool: Pool,
     tables: Sequence[type[Table]],
     *,
+    title: str,
     schema: str | None = None,
-    name: str = "sync",
-    version: str | None = None,
     online: bool = True,
     lock_timeout: str = "2s",
     statement_timeout: str = "30s",
@@ -463,6 +460,7 @@ async def sync_schema(
 ) -> MigrationRecord | None:
     """Mode A: zero-file declarative sync returning the persisted `_pgdorm.migration` record."""
     _require_write_pool(pool)
+    clean_title = validate_migration_title(title)
     target_schema = _resolve_schema(pool, schema)
     if not allow_drift:
         report = await check_drift(
@@ -479,8 +477,7 @@ async def sync_schema(
         pool,
         tables,
         schema=target_schema,
-        name=name,
-        version=version,
+        title=clean_title,
         online=online,
         ignore_tables=ignore_tables,
     )
@@ -526,52 +523,14 @@ async def upgrade_schema(
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     applied = await list_applied(pool, target_schema=target_schema)
-    applied_versioned = [
-        rec for rec in applied if rec.migration_mode_id is MigrationModeEnum.VERSIONED
-    ]
-    baseline_rec = next(
-        (rec for rec in reversed(applied) if rec.migration_mode_id is MigrationModeEnum.BASELINE),
-        None,
-    )
-
-    for m in migrations:
-        if not m.version:
-            raise ValueError(f"Migration {m.name!r} must declare a non-empty `version`")
-
-    local_by_version = {m.version: m for m in migrations}
-    for rec in applied_versioned:
-        if rec.version not in local_by_version:
-            raise HistoryDivergenceError(
-                f"Applied migration {rec.version!r} ({rec.name}) is missing from local "
-                "migrations list."
-            )
-        local = local_by_version[rec.version]
-        expected_sum = compute_checksum(local.version, local.name, local.ops)
-        if verify_checksums and expected_sum != rec.checksum:
-            raise ChecksumMismatchError(
-                f"Checksum mismatch for applied migration {local.version!r} ({local.name}): "
-                f"DB has {rec.checksum[:12]}..., local has {expected_sum[:12]}..."
-            )
-
-    applied_versions = {rec.version for rec in applied}
-    start_idx = 0
-    if baseline_rec is not None:
-        for idx, m in enumerate(migrations):
-            if m.version <= baseline_rec.version:
-                start_idx = idx + 1
-
-    pending = [m for m in migrations[start_idx:] if m.version not in applied_versions]
+    pending = resolve_pending_migrations(migrations, applied, verify_checksums=verify_checksums)
     results: list[MigrationRecord] = []
     latest = await latest_applied(pool, target_schema=target_schema)
     parent_version = latest[0].version if latest is not None else None
 
     for m in pending:
         plan = compile_plan(
-            m.ops,
-            schema=target_schema,
-            version=m.version,
-            name=m.name,
-            online=online,
+            m.ops, schema=target_schema, version=m.version, title=m.title, online=online
         )
         rec = await _execute_plan(
             pool,
@@ -599,12 +558,13 @@ async def baseline_schema(
     tables: Sequence[type[Table]] = (),
     *,
     schema: str | None = None,
-    version: str = "0000_baseline",
-    name: str = "baseline",
+    title: str = "baseline",
+    as_of: Migration | None = None,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord:
     """Adopt an existing schema (e.g. from `create_all()`) into `_pgdorm.migration`."""
     _require_write_pool(pool)
+    clean_title = validate_migration_title(title)
     target_schema = _resolve_schema(pool, schema)
     existing = await list_applied(pool, target_schema=target_schema)
     if existing:
@@ -618,12 +578,13 @@ async def baseline_schema(
         ignore_tables=ignore_tables,
         type_tables=type_tables(tables),
     )
-    checksum = compute_checksum(version, name, ())
+    ver = as_of.version if as_of is not None else new_migration_version()
+    checksum = compute_checksum(ver, ())
     return await record_baseline(
         pool,
         target_schema=target_schema,
-        version=version,
-        name=name,
+        version=ver,
+        title=clean_title,
         checksum=checksum,
         snapshot=live,
     )

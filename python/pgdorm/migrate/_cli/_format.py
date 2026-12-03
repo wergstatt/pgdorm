@@ -11,8 +11,9 @@ def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
         return json.dumps(
             {
                 "version": plan.version,
-                "name": plan.name,
-                "checksum": plan.checksum,
+                "title": plan.title,
+                "slug": plan.slug,
+                "checksum": str(plan.checksum),
                 "steps": [
                     {
                         "description": s.description,
@@ -78,7 +79,9 @@ def format_history(
         rows_payload = [
             {
                 "version": r.version,
-                "name": r.name,
+                "title": r.title,
+                "slug": r.slug,
+                "checksum": str(r.checksum),
                 "mode": r.migration_mode_id.name,
                 "status": r.migration_status_id.name,
                 "duration_ms": r.duration_ms,
@@ -88,6 +91,6 @@ def format_history(
         return json.dumps(rows_payload, indent=2)
     return "\n".join(
         f"{r.version}  {r.migration_mode_id.name:<9}  "
-        f"{r.migration_status_id.name:<11}  {r.name} ({r.duration_ms}ms)"
+        f"{r.migration_status_id.name:<11}  {str(r.checksum)[:8]}  {r.title} ({r.duration_ms}ms)"
         for r in hist
     )

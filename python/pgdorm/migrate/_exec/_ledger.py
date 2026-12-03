@@ -2,6 +2,7 @@ import os
 import socket
 from datetime import UTC, datetime, timedelta
 from typing import assert_never
+from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl, UniqueViolationError
 from pgdorm.migrate._catalog import (
@@ -49,6 +50,11 @@ async def pgdorm_table_exists(pool: Pool, table_name: str = "migration") -> bool
     return bool(rows)
 
 
+def _has_legacy_name_col(live: SchemaSnapshot) -> bool:
+    mig = live.tables.get("migration")
+    return mig is not None and any(c.name == "name" for c in mig.columns)
+
+
 async def ensure_pgdorm_schema(pool: Pool) -> None:
     """Self-hosted bootstrap & self-migration of the internal `_pgdorm` schema."""
     desired = snapshot_from_tables(*PGDORM_LEDGER_TABLES, schema=PGDORM_SCHEMA)
@@ -63,13 +69,18 @@ async def ensure_pgdorm_schema(pool: Pool) -> None:
             await tx._execute_ddl(RustCompiledDdl.create_schema(PGDORM_SCHEMA, if_not_exists=True))
 
         live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
+        if _has_legacy_name_col(live):  # pragma: no cover - pre-0.13.1 _pgdorm ledger upgrade
+            await tx._execute_ddl(
+                RustCompiledDdl.rename_column(PGDORM_SCHEMA, "migration", "name", "title")
+            )
+            live = await introspect_schema(tx, PGDORM_SCHEMA, type_tables=_PGDORM_TYPE_TABLES)
         ops = diff_snapshots(live, desired)
         if ops:
             plan = compile_plan(
                 ops,
                 schema=PGDORM_SCHEMA,
                 version="self_bootstrap",
-                name="ensure_pgdorm_schema",
+                title="ensure_pgdorm_schema",
                 online=False,
             )
             for step in plan.steps:
@@ -129,10 +140,7 @@ async def migration_history(pool: Pool, *, schema: str | None = None) -> list[Mi
 
 
 async def migration_steps(
-    pool: Pool,
-    *,
-    schema: str | None = None,
-    migration_id: int | None = None,
+    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationStepRecord]:
     """Return `_pgdorm.migration_step` rows as hydrated `MigrationStepRecord`s."""
     if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
@@ -153,10 +161,7 @@ async def migration_steps(
 
 
 async def migration_events(
-    pool: Pool,
-    *,
-    schema: str | None = None,
-    migration_id: int | None = None,
+    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationEventRecord]:
     """Return `_pgdorm.migration_event` rows as hydrated `MigrationEventRecord`s."""
     if not await pgdorm_table_exists(pool):  # pragma: no cover - cold cluster before _pgdorm
@@ -209,7 +214,7 @@ async def acquire_running(
         target_schema=target_schema,
         version=plan.version,
         parent_version=parent_version,
-        name=plan.name,
+        title=plan.title,
         migration_mode_id=mode,
         migration_status_id=MigrationStatusEnum.RUNNING,
         checksum=plan.checksum,
@@ -284,11 +289,7 @@ async def record_event(
 
 
 async def complete_migration(
-    pool: Pool,
-    *,
-    migration_id: int,
-    snapshot: SchemaSnapshot,
-    duration_ms: int,
+    pool: Pool, *, migration_id: int, snapshot: SchemaSnapshot, duration_ms: int
 ) -> MigrationRecord:
     return await pool.one(
         update(MigrationRecord)
@@ -306,11 +307,7 @@ async def complete_migration(
 
 
 async def fail_migration(
-    pool: Pool,
-    *,
-    migration_id: int,
-    duration_ms: int,
-    error_detail: str,
+    pool: Pool, *, migration_id: int, duration_ms: int, error_detail: str
 ) -> None:
     await pool.execute(
         update(MigrationRecord)
@@ -331,8 +328,8 @@ async def record_baseline(
     *,
     target_schema: str,
     version: str,
-    name: str,
-    checksum: str,
+    title: str,
+    checksum: UUID,
     snapshot: SchemaSnapshot,
 ) -> MigrationRecord:
     await ensure_pgdorm_schema(pool)
@@ -340,7 +337,7 @@ async def record_baseline(
         target_schema=target_schema,
         version=version,
         parent_version=None,
-        name=name,
+        title=title,
         migration_mode_id=MigrationModeEnum.BASELINE,
         migration_status_id=MigrationStatusEnum.APPLIED,
         checksum=checksum,

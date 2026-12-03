@@ -74,36 +74,36 @@ async def adopt_and_inspect_catalog(pool: pg.Pool) -> None:
     # => catalog tables: ['dormitory', 'region', 'room', 'room_category_type']
 
     # Adopt the existing schema into _pgdorm without re-running DDL.
-    base = await pgm.baseline_schema(pool, V1_TABLES, version="0000_baseline", name="adopt_v1")
+    base = await pgm.baseline_schema(pool, V1_TABLES, title="adopt_v1")
     live = await pgm.introspect_schema(pool, schema_name)
     desired = pgm.snapshot_from_tables(*V1_TABLES, schema=schema_name)
     canon = await pgm.canonicalize_snapshot_with_pg(pool, desired)
     diff_ops = pgm.diff_snapshots(live, canon)
-    print(f"baseline={base.version} mode={base.migration_mode_id.name} diff_ops={len(diff_ops)}")
-    # => baseline=0000_baseline mode=BASELINE diff_ops=1
+    print(f"baseline={base.slug} mode={base.migration_mode_id.name} diff_ops={len(diff_ops)}")
+    # => baseline=<UTC_VER>_adopt_v1 mode=BASELINE diff_ops=1
 
 
 async def declarative_sync_and_ledger(pool: pg.Pool) -> None:
     # Dry-run plan before touching PostgreSQL.
-    plan = await pgm.plan_migration(pool, V2_TABLES, version="0001_add_notes", name="add_notes")
+    plan = await pgm.plan_migration(pool, V2_TABLES, title="add_notes")
     print(f"planned ops={[op.op_kind for op in plan.ops]} hazards={len(plan.hazards)}")
     # => planned ops=['create_table', 'add_column'] hazards=0
 
-    rec = await pgm.sync_schema(pool, V2_TABLES, version="0001_add_notes", name="add_notes")
+    rec = await pgm.sync_schema(pool, V2_TABLES, title="add_notes")
     assert rec is not None
     # Golden rule: immediate re-plan is empty and sync_schema returns None.
     replan = await pgm.plan_migration(pool, V2_TABLES)
-    noop = await pgm.sync_schema(pool, V2_TABLES)
+    noop = await pgm.sync_schema(pool, V2_TABLES, title="noop_check")
     is_idem = replan.is_empty and noop is None
-    print(f"synced={rec.version} parent={rec.parent_version} idempotent={is_idem}")
-    # => synced=0001_add_notes parent=0000_baseline idempotent=True
+    print(f"synced={rec.slug} parent={rec.parent_version} idempotent={is_idem}")
+    # => synced=<UTC_VER>_add_notes parent=<UTC_VER> idempotent=True
 
     # Inspect the self-hosted _pgdorm ledger via helper functions!
     history = await pgm.migration_history(pool)
     steps = await pgm.migration_steps(pool, migration_id=rec.migration_id)
     events = await pgm.migration_events(pool, migration_id=rec.migration_id)
-    print(f"ledger history: {[h.version for h in history]}")
-    # => ledger history: ['0000_baseline', '0001_add_notes']
+    print(f"ledger history: {[h.slug for h in history]}")
+    # => ledger history: ['<UTC_VER>_adopt_v1', '<UTC_VER>_add_notes']
     print(f"ledger steps: {[s.op_kind for s in steps]} ({len(events)} events)")
     # => ledger steps: ['create_table', 'create_table', 'add_column'] (5 events)
 
@@ -119,7 +119,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
     # sync_schema refuses to overwrite a drifted schema unless you ignore it or pass allow_drift.
     try:
-        await pgm.sync_schema(pool, V2_TABLES, version="0002_blocked")
+        await pgm.sync_schema(pool, V2_TABLES, title="blocked_by_drift")
     except pgm.DriftError as exc:
         print(f"blocked by DriftError: {len(exc.report.items)} item(s)")
         # => blocked by DriftError: 1 item(s)
@@ -135,15 +135,14 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     cleaned = await pgm.sync_schema(
         pool,
         V2_TABLES,
-        version="0002_reconcile",
-        name="drop_scratch",
+        title="drop_scratch",
         allow_drift=True,
         allow_destructive=True,
     )
     assert cleaned is not None
     final = await pgm.check_drift(pool, tables=V2_TABLES)
-    print(f"reconciled={cleaned.version} in_sync={final.in_sync}")
-    # => reconciled=0002_reconcile in_sync=True
+    print(f"reconciled={cleaned.slug} in_sync={final.in_sync}")
+    # => reconciled=<UTC_VER>_drop_scratch in_sync=True
 
 
 async def run(pool: pg.Pool) -> None:

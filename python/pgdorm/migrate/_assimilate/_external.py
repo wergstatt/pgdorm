@@ -48,7 +48,7 @@ def render_phased_sql(adoption_plan: AdoptionPlan) -> str:
     """Render a reviewable 4-phase SQL blueprint for DBAs and AI agents."""
     phases = split_plan_phases(adoption_plan.plan)
     lines: list[str] = [
-        f"-- pgdorm Assimilation Plan: {adoption_plan.plan.version} ({adoption_plan.plan.name})",
+        f"-- pgdorm Assimilation Plan: {adoption_plan.plan.slug} ({adoption_plan.plan.title})",
         f"-- Checksum: {adoption_plan.plan.checksum}",
         f"-- Ignored tables: {', '.join(sorted(adoption_plan.ignored_tables)) or '(none)'}",
         f"-- Preserved unmanaged objects: {adoption_plan.preserved_unmanaged_count}",

@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (01_pure_sql)
--- Checksum: 86af3740be04059b22661f001a57eb527c05dbf48734c76fe403d0e6958ff664
+-- pgdorm Assimilation Plan: <UTC_VER>_01_pure_sql (01_pure_sql)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 2
 

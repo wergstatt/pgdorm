@@ -32,19 +32,22 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 ) -> None:
     v1_tables = (OrderStatusType, Account, Order, RoomBooking)
 
-    plan_v1 = await pgm.plan_migration(pg_db, v1_tables, name="initial", version="0001_initial")
+    plan_v1 = await pgm.plan_migration(pg_db, v1_tables, title="initial")
     assert not plan_v1.is_empty
     assert not plan_v1.hazards
+    assert pgm.parse_migration_version(plan_v1.version) is not None
 
-    rec1 = await pgm.sync_schema(pg_db, v1_tables, name="initial", version="0001_initial")
+    rec1 = await pgm.sync_schema(pg_db, v1_tables, title="initial")
     assert isinstance(rec1, pgm.MigrationRecord)
     assert rec1.migration_status_id is pgm.MigrationStatusEnum.APPLIED
     assert rec1.migration_mode_id is pgm.MigrationModeEnum.SYNC
+    assert rec1.title == "initial"
+    assert rec1.slug.endswith("_initial")
 
     # Golden rule of diffing: immediate re-plan after sync must yield 0 ops!
     replan = await pgm.plan_migration(pg_db, v1_tables)
     assert replan.ops == ()
-    assert await pgm.sync_schema(pg_db, v1_tables) is None
+    assert await pgm.sync_schema(pg_db, v1_tables, title="noop") is None
     assert (await pgm.check_drift(pg_db, tables=v1_tables)).in_sync
 
     # Verify normalized `_pgdorm` ORM models return real slotted pg.Table rows directly!
@@ -97,7 +100,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
     # Evolve v1 -> v2 online!
     v2_tables = (OrderStatusTypeV2, AccountV2, OrderV2, AuditLog, RoomBooking)
-    plan_v2 = await pgm.plan_migration(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
+    plan_v2 = await pgm.plan_migration(pg_db, v2_tables, title="v2_online")
     assert not plan_v2.has_destructive
     assert not plan_v2.has_breaking
 
@@ -128,9 +131,9 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
     assert chk_val[0] > chk_add[0]
     assert plan_v2.steps[chk_val[0]].separate_tx is True
 
-    rec2 = await pgm.sync_schema(pg_db, v2_tables, name="v2_online", version="0002_v2_online")
+    rec2 = await pgm.sync_schema(pg_db, v2_tables, title="v2_online")
     assert rec2 is not None
-    assert rec2.parent_version == "0001_initial"
+    assert rec2.parent_version == rec1.version
     assert (await pgm.plan_migration(pg_db, v2_tables)).ops == ()
     assert (await pgm.check_drift(pg_db, tables=v2_tables)).in_sync
 
@@ -156,7 +159,7 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
 
 
 async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) -> None:
-    await pgm.sync_schema(pg_db, (OrderStatusType, Account, Order), version="0001")
+    await pgm.sync_schema(pg_db, (OrderStatusType, Account, Order), title="init_catalog")
 
     # Query `pg_catalog.pg_namespace` directly via ReadPool -> hydrated slotted PgNamespace!
     ro = pg_db.read_only()
@@ -208,7 +211,7 @@ async def test_readonly_pg_catalog_system_tables_as_orm_models(pg_db: TestDB) ->
 
 
 async def test_three_way_drift_detection(pg_db: TestDB) -> None:
-    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), title="init_account")
     assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
 
     await pgm.apply_ddl(
@@ -223,10 +226,10 @@ async def test_three_way_drift_detection(pg_db: TestDB) -> None:
     assert any(item.table == "account" and item.kind == "add_column" for item in report.items)
 
     with pytest.raises(pgm.DriftError):
-        await pgm.sync_schema(pg_db, (Account,), version="0002")
+        await pgm.sync_schema(pg_db, (Account,), title="drift_blocked")
 
     await pgm.sync_schema(
-        pg_db, (Account,), version="0002", allow_drift=True, allow_destructive=True
+        pg_db, (Account,), title="reconcile_drift", allow_drift=True, allow_destructive=True
     )
     assert (await pgm.check_drift(pg_db, tables=(Account,))).in_sync
 

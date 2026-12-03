@@ -134,9 +134,13 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
 
         # Invariant B: sync_schema onto a fresh schema succeeds and is idempotent.
         async with schema_pool(pg_info, fresh_schema) as fresh_pool:
-            first = await pgm.sync_schema(fresh_pool, app.tables, schema=fresh_schema)
+            first = await pgm.sync_schema(
+                fresh_pool, app.tables, title="init_roundtrip", schema=fresh_schema
+            )
             assert first is not None
-            second = await pgm.sync_schema(fresh_pool, app.tables, schema=fresh_schema)
+            second = await pgm.sync_schema(
+                fresh_pool, app.tables, title="noop_roundtrip", schema=fresh_schema
+            )
             assert second is None
     finally:
         run_external_sql_tx(

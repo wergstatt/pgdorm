@@ -46,8 +46,8 @@ V2_TABLES = replace_tables(V1_TABLES, V2.RoomCategoryType)
 V3_TABLES: tuple[type[pg.Table], ...] = (*V2_TABLES, Rate)
 
 M_RLS = pgm.Migration(
-    version="0003_rls_policies",
-    name="enable_front_desk_note_rls",
+    version="20260601_aaaaaa",
+    title="enable_front_desk_note_rls",
     ops=(
         pgm.enable_rls(FrontDeskNote, force=True),
         pgm.create_policy(
@@ -62,15 +62,15 @@ M_RLS = pgm.Migration(
 
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
-    await pgm.sync_schema(pool, V1_TABLES, version="0001_estate_v1", name="estate_v1")
+    await pgm.sync_schema(pool, V1_TABLES, title="estate_v1")
 
     # Evolve RoomCategoryType V1 -> V2: rename POD->CAPSULE & add LOFT with LockMode.NONE!
-    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_categories_v2", name="cats_v2")
+    plan = await pgm.plan_migration(pool, V2_TABLES, title="cats_v2")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")
     # => type_table evolution locks: [('sync_type_table', 'NONE')]
 
-    await pgm.sync_schema(pool, V2_TABLES, version="0002_categories_v2", name="cats_v2")
+    await pgm.sync_schema(pool, V2_TABLES, title="cats_v2")
     cats = await pool.all(
         pg.select(V2.RoomCategoryType).order_by(V2.RoomCategoryType.room_category_type_id.asc())
     )
@@ -103,8 +103,8 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     )
     live = await pgm.introspect_schema(pool, schema_name, type_tables=(V2.RoomCategoryType,))
     door_snap = live.tables["door_event"]
-    print(f"rls applied={[r.version for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
-    # => rls applied=['0003_rls_policies'] relrowsecurity=True
+    print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
+    # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
     print(f"partitioned door_event={door_snap.partition_by is not None}")
     # => partitioned door_event=True
 
@@ -112,20 +112,20 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
-        version="0004_trgm_ext",
-        name="install_pg_trgm",
+        version="20260602_aaaaaa",
+        title="install_pg_trgm",
         ops=(pgm.CreateExtension(name="pg_trgm"),),
     )
     applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext))
-    print(f"explicit extension applied={[r.version for r in applied]}")
-    # => explicit extension applied=['0004_trgm_ext']
+    print(f"explicit extension applied={[r.slug for r in applied]}")
+    # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
     # 2. Automatic inference: adding canonical Rate (TemporalUnique) infers `btree_gist`.
-    plan = await pgm.plan_migration(pool, V3_TABLES, version="0005_rates", name="add_rates")
+    plan = await pgm.plan_migration(pool, V3_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_table', 'create_table', 'create_table']
-    m_rates = pgm.Migration(version="0005_rates", name="add_rates", ops=plan.ops)
+    m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
     await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=V3_TABLES)
 
 

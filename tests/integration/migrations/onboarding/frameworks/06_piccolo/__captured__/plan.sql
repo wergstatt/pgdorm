@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (06_piccolo)
--- Checksum: 34836e96838b7da74efce6f4167a14bbe48787c01925808636368faf9ce513b9
+-- pgdorm Assimilation Plan: <UTC_VER>_06_piccolo (06_piccolo)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: migration
 -- Preserved unmanaged objects: 0
 

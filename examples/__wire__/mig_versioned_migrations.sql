@@ -68,7 +68,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -98,7 +98,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -253,9 +253,9 @@ WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at"
 
 -- flush 17 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 18 · 1 RTT
 -- [1] → 1 affected
@@ -494,7 +494,7 @@ SET
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 48 · 1 RTT
 -- [1] → 1 affected
@@ -615,7 +615,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -645,7 +645,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -800,9 +800,9 @@ WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at"
 
 -- flush 63 · 1 RTT
 -- [1] → 1 row
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 64 · 1 RTT
 -- [1] → 1 affected
@@ -947,7 +947,7 @@ SET
   "finished_at" = $5,
   "duration_ms" = $6
 WHERE "migration_id" = $7
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
 -- flush 73 · 1 RTT
 -- [1] → 1 affected
@@ -989,7 +989,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -1019,7 +1019,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -1049,7 +1049,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -1079,7 +1079,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",

@@ -517,8 +517,7 @@ async def plan_adoption(
     *,
     adoption: AdoptionMap,
     schema: str | None = None,
-    version: str | None = None,
-    name: str = "adopt",
+    title: str = "adopt",
     online: bool = True,
     allow_unmapped_drops: bool = False,
 ) -> AdoptionPlan: ...

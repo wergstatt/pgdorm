@@ -238,8 +238,8 @@ async def test_onboarding_cli_blocker_exit_code_and_runner_edges(
             ),
         ),
         schema=pg_db.schema,
-        version="0001_fail_ext",
-        name="fail_ext",
+        version="20261203_aaaaaa",
+        title="fail_ext",
         online=True,
     )
     with pytest.raises(pg.PostgresError):
@@ -250,7 +250,7 @@ async def test_onboarding_cli_blocker_exit_code_and_runner_edges(
             schema=pg_db.schema,
         )
     hist = await pgm.migration_history(pg_db, schema=pg_db.schema)
-    assert any(h.version == "0001_fail_ext" for h in hist)
+    assert any(h.version == "20261203_aaaaaa" for h in hist)
 
 
 @pytest.mark.integration
@@ -402,8 +402,8 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
             ),
         ),
         schema=pg_db.schema,
-        version="0001_post_ext",
-        name="post_ext",
+        version="20261203_aaaaab",
+        title="post_ext",
         online=True,
     )
     rec = await pgm.finalize_external(
@@ -413,7 +413,7 @@ async def test_onboarding_catalog_and_cli_remaining_branches(
         schema=pg_db.schema,
         ignore_tables=frozenset({"child_meta", "log_part", "ext_ft"}),
     )
-    assert rec.version == "0001_post_ext"
+    assert rec.version == "20261203_aaaaab"
 
 
 @pytest.mark.integration
@@ -493,10 +493,9 @@ async def test_onboarding_modernize_and_uuidv7_surrogate_live(
         app.tables,
         adoption=adoption,
         schema=pg_db.schema,
-        version="0001_modernize",
-        name="modernize",
+        title="modernize",
     )
-    mig = pgm.Migration(version="0001_modernize", name="modernize", ops=ap.plan.ops)
+    mig = pgm.Migration(version=ap.plan.version, title=ap.plan.title, ops=ap.plan.ops)
     await pgm.upgrade_schema(
         pg_db,
         (mig,),

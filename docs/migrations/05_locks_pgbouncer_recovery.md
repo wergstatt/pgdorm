@@ -5,7 +5,7 @@
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 
-▶ Run it yourself: [`examples/241_mig_locks_pgbouncer_recovery.py`](../../examples/241_mig_locks_pgbouncer_recovery.py)
+▶ Run it yourself: [`examples/240_mig_locks_pgbouncer_recovery.py`](../../examples/240_mig_locks_pgbouncer_recovery.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -38,9 +38,9 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/241_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 90"
+```python title="examples/240_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 90"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_bookings")
+    await pgm.sync_schema(pool, V1_TABLES, title="init_bookings")
     (dorm_id,) = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -121,11 +121,11 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # => unvalidated_constraints=(('guest', 'guest_phone_not_null'),)
 
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
-    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_recover", name="recover")
+    plan = await pgm.plan_migration(pool, V2_TABLES, title="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(pool, V2_TABLES, version="0002_recover", name="recover", allow_drift=True)
+    await pgm.sync_schema(pool, V2_TABLES, title="recover", allow_drift=True)
     clean = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()
@@ -137,21 +137,22 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
-```python title="examples/241_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="27 43"
+```python title="examples/240_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="28 42"
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
 
     # Another runner behind PgBouncer holds an active RUNNING lease in _pgdorm.migration.
+    lease_ver = pgm.new_migration_version()
     await pool.execute(
         pg.insert(pgm.MigrationRecord).values(
             pgm.MigrationRecord(
                 target_schema=schema_name,
-                version="0003_active_lease",
-                name="other_runner",
+                version=lease_ver,
+                title="other_runner",
                 migration_mode_id=pgm.MigrationModeEnum.SYNC,
                 migration_status_id=pgm.MigrationStatusEnum.RUNNING,
-                checksum="lease-demo",
+                checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},
                 locked_by="porto-pod-2:412",
@@ -161,7 +162,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     )
 
     try:
-        await pgm.sync_schema(pool, V3_TABLES, version="0003_contend")
+        await pgm.sync_schema(pool, V3_TABLES, title="contend")
     except pgm.MigrationLockError:
         print("blocked by active PgBouncer-safe lease: MigrationLockError")
         # => blocked by active PgBouncer-safe lease: MigrationLockError
@@ -172,15 +173,13 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
         .set(lease_expires_at=datetime.now(UTC) - timedelta(minutes=5))
         .where(
             (pgm.MigrationRecord.target_schema == schema_name)
-            & (pgm.MigrationRecord.version == "0003_active_lease")
+            & (pgm.MigrationRecord.version == lease_ver)
         )
     )
-    rec = await pgm.sync_schema(
-        pool, V3_TABLES, version="0003_reclaimed", name="add_confirmation_note"
-    )
+    rec = await pgm.sync_schema(pool, V3_TABLES, title="add_confirmation_note")
     assert rec is not None
-    print(f"lease reclaimed -> {rec.version} status={rec.migration_status_id.name}")
-    # => lease reclaimed -> 0003_reclaimed status=APPLIED
+    print(f"lease reclaimed -> {rec.slug} status={rec.migration_status_id.name}")
+    # => lease reclaimed -> <UTC_VER>_add_confirmation_note status=APPLIED
 ```
 <!-- /dorm:code -->
 
@@ -193,7 +192,7 @@ Every DDL transaction sets `SET LOCAL lock_timeout` and `SET LOCAL statement_tim
 async def test_lock_timeout_fast_fail_and_retry_recovery(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
-    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), title="init_account")
 
     class _VAdd:
         class Account(pg.Table):
@@ -216,7 +215,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
                 await pgm.sync_schema(
                     pg_db,
                     (AccountAdd,),
-                    version="0002_blocked",
+                    title="blocked",
                     lock_timeout="50ms",
                     lock_retries=2,
                     lock_retry_delay=0.01,
@@ -242,7 +241,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         rec = await pgm.sync_schema(
             pg_db,
             (AccountAdd,),
-            version="0002_retried",
+            title="retried",
             lock_timeout="50ms",
             lock_retries=5,
             lock_retry_delay=0.08,
@@ -260,7 +259,7 @@ And if an autocommit step fails halfway through a multi-step `Migration`, `_pgdo
 <!-- dorm:test-code tests/integration/migrations/test_locks_and_recovery.py#test_partial_failure_step_audit_and_clean_retry -->
 ```python title="tests/integration/migrations/test_locks_and_recovery.py · test_partial_failure_step_audit_and_clean_retry"
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
-    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), title="init_account")
     await pg_db.execute(
         pg.insert_many(
             Account,
@@ -271,9 +270,10 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         )
     )
 
+    fail_ver = pgm.new_migration_version()
     m_fail = pgm.Migration(
-        version="0002",
-        name="partial_fail",
+        version=fail_ver,
+        title="partial_fail",
         ops=(
             pgm.AddColumn(
                 table="account",
@@ -298,8 +298,8 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(
-        version="0002",
-        name="partial_fail",
+        version=fail_ver,
+        title="partial_fail",
         ops=(pgm.analyze_table(Account),),
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
@@ -342,7 +342,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -426,7 +426,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -575,9 +575,9 @@ SET
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
 -- ── round trip 20 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 21 ──

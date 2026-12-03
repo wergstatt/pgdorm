@@ -8,8 +8,8 @@ async def _backfill_nickname(tx: pg.Transaction) -> None:
 
 
 SAMPLE_MIGRATION = pgm.Migration(
-    version="0001",
-    name="sample_ops",
+    version="20261203_aaaaaa",
+    title="sample_ops",
     ops=(
         pgm.add_column(AccountV2.nickname),
         pgm.set_not_null(Account.full_name),
@@ -34,7 +34,7 @@ async def check_functional_dop_types(pool: pg.Pool, ro: pg.ReadPool) -> None:
     report: pgm.DriftReport = await pgm.check_drift(pool, tables=app.tables)
     plan: pgm.MigrationPlan = await pgm.plan_migration(pool, app.tables)
     rendered: str = pgm.render_python_migration(plan)
-    synced: pgm.MigrationRecord | None = await pgm.sync_schema(pool, app.tables)
+    synced: pgm.MigrationRecord | None = await pgm.sync_schema(pool, app.tables, title="sync")
     applied: list[pgm.MigrationRecord] = await pgm.upgrade_schema(pool, app.migrations)
     hist: list[pgm.MigrationRecord] = await pgm.migration_history(pool)
     steps: list[pgm.MigrationStepRecord] = await pgm.migration_steps(pool)

@@ -159,7 +159,7 @@ Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destruct
 ```python title="examples/217_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="61 81 83 94"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Seed V1 canonical Guest rows before starting the 4-stage rollout.
-    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_guests")
+    await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
     await pool.execute(
         pg.insert_many(
             Guest,
@@ -188,18 +188,18 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 
     # Stage 1 (Expand) + Stage 2 (Backfill) + Stage 3 (Enforce) — zero breaking/destructive ops!
     m_expand = pgm.Migration(
-        version="0002_expand",
-        name="add_phone_e164_col",
+        version=pgm.new_migration_version(),
+        title="add_phone_e164_col",
         ops=(pgm.add_column(V2Expanded.Guest.phone_e164),),
     )
     m_backfill = pgm.Migration(
-        version="0003_backfill",
-        name="backfill_phone_e164",
+        version=pgm.new_migration_version(),
+        title="backfill_phone_e164",
         ops=(pgm.RunPython(name="normalize_phone_e164", fn=backfill_phone_e164),),
     )
     m_enforce = pgm.Migration(
-        version="0004_enforce",
-        name="enforce_phone_e164",
+        version=pgm.new_migration_version(),
+        title="enforce_phone_e164",
         ops=(
             pgm.set_not_null(V2Expanded.Guest.phone_e164),
             pgm.add_check(
@@ -216,13 +216,13 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         ),
     )
     applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce))
-    print(f"stages 1-3 applied: {[r.version for r in applied]}")
-    # => stages 1-3 applied: ['0002_expand', '0003_backfill', '0004_enforce']
+    print(f"stages 1-3 applied: {[r.title for r in applied]}")
+    # => stages 1-3 applied: ['add_phone_e164_col', 'backfill_phone_e164', 'enforce_phone_e164']
 
     # Stage 4 (Contract): drop legacy phone column after all app pods read phone_e164.
     m_contract = pgm.Migration(
-        version="0005_contract",
-        name="drop_legacy_phone",
+        version=pgm.new_migration_version(),
+        title="drop_legacy_phone",
         ops=(pgm.drop_column(Guest, Guest.phone),),
     )
     contracted = await pgm.upgrade_schema(
@@ -236,8 +236,8 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         .columns(V3Final.Guest.first_name, V3Final.Guest.phone_e164)
         .order_by(V3Final.Guest.guest_id.asc())
     )
-    print(f"stage 4={[r.version for r in contracted]}")
-    # => stage 4=['0005_contract']
+    print(f"stage 4={[r.slug for r in contracted]}")
+    # => stage 4=['<UTC_VER>_drop_legacy_phone']
     print(f"rows={rows}")
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
@@ -293,7 +293,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -371,7 +371,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -520,9 +520,9 @@ SET
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
 -- ── round trip 18 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 19 ──

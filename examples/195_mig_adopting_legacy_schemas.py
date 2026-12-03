@@ -87,8 +87,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
         pool,
         (Assimilated.RoomKind, AssimilatedBunk.Bunk),
         adoption=adoption,
-        version="0001_assimilate",
-        name="assimilate_neighbor_hostel",
+        title="assimilate_neighbor_hostel",
     )
     phases = pgm.split_plan_phases(ap.plan)
     rendered_sql = pgm.render_phased_sql(ap)
@@ -101,8 +100,8 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
 
     # Execute the compiled adoption migration cleanly and prove zero rows were lost!
     mig = pgm.Migration(
-        version="0001_assimilate",
-        name="assimilate_neighbor_hostel",
+        version=ap.plan.version,
+        title=ap.plan.title,
         ops=ap.plan.ops,
     )
     applied = await pgm.upgrade_schema(
@@ -117,8 +116,10 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
         .join(Assimilated.RoomKind)
     )
     drift = await pgm.check_drift(pool, tables=(Assimilated.RoomKind, AssimilatedBunk.Bunk))
-    print(f"applied={[r.version for r in applied]} joined={row} in_sync={drift.in_sync}")
-    # => applied=['0001_assimilate'] joined=("Bram's Top Bunk", 'top_bunk') in_sync=True
+    print(f"applied={[r.slug for r in applied]}")
+    # => applied=['<UTC_VER>_assimilate_neighbor_hostel']
+    print(f"joined={row} in_sync={drift.in_sync}")
+    # => joined=("Bram's Top Bunk", 'top_bunk') in_sync=True
 
 
 class LegacyTariff(pg.Table):
@@ -147,8 +148,7 @@ async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
     await pgm.sync_schema(
         pool,
         (Assimilated.RoomKind, AssimilatedBunk.Bunk, LegacyTariff),
-        version="0002_legacy_tariff",
-        name="legacy_tariff",
+        title="legacy_tariff",
     )
     drift = await pgm.check_drift(
         pool, tables=(Assimilated.RoomKind, AssimilatedBunk.Bunk, LegacyTariff)

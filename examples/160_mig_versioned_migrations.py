@@ -56,16 +56,16 @@ V2_TABLES = replace_tables(V1_TABLES, V2.Guest)
 
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # 1. Dry-run V1 and render a reviewable Python Migration constant to commit into Git.
-    plan1 = await pgm.plan_migration(pool, V1_TABLES, version="0001", name="init_guests")
-    rendered = pgm.render_python_migration(plan1, var_name="M_0001_INIT")
-    first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_0001_INIT"))
+    plan1 = await pgm.plan_migration(pool, V1_TABLES, title="init_guests")
+    rendered = pgm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
+    first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_INIT_GUESTS"))
     print(f"rendered: {first_line}")
-    # => rendered: M_0001_INIT = pgm.Migration(
+    # => rendered: M_INIT_GUESTS = pgm.Migration(
 
-    m0001 = pgm.Migration(version="0001", name="init_guests", ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m0001,))
-    print(f"applied v1: {[(r.version, r.migration_mode_id.name) for r in applied]}")
-    # => applied v1: [('0001', 'VERSIONED')]
+    m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
+    applied = await pgm.upgrade_schema(pool, (m_init,))
+    print(f"applied v1: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
+    # => applied v1: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
     # Seed a live Guest row before renaming `phone` -> `contact_phone`.
     await pool.execute(
@@ -79,7 +79,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
             )
         )
     )
-    return [m0001]
+    return [m_init]
 
 
 async def detect_and_apply_explicit_rename(
@@ -95,40 +95,40 @@ async def detect_and_apply_explicit_rename(
     # => rename hints: (('guest', 'phone', 'contact_phone'),)
 
     # Author an explicit RenameColumn migration so zero rows are lost!
-    m0002 = pgm.Migration(
-        version="0002",
-        name="rename_phone_to_contact_phone",
+    m_rename = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="rename_phone_to_contact_phone",
         ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
     )
     app = pgm.MigrationApp(
         tables=V2_TABLES,
-        migrations=(*migrations, m0002),
+        migrations=(*migrations, m_rename),
     )
     applied = await pgm.upgrade_schema(pool, app.migrations, tables=app.tables, allow_breaking=True)
     guest = await pool.one(pg.select(V2.Guest).where(V2.Guest.email == "pip@borneo.org"))
-    print(f"upgraded={[r.version for r in applied]} preserved={guest.contact_phone!r}")
-    # => upgraded=['0002'] preserved='+60-89-555-010'
+    print(f"upgraded={[r.slug for r in applied]} preserved={guest.contact_phone!r}")
+    # => upgraded=['<UTC_VER>_rename_phone_to_contact_phone'] preserved='+60-89-555-010'
     return list(app.migrations)
 
 
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
-    m0001, _ = migrations
+    m_init, m_rename = migrations
 
     # Editing an already-applied migration trips ChecksumMismatchError.
     tampered = pgm.Migration(
-        version="0002",
-        name="rename_phone_to_contact_phone",
+        version=m_rename.version,
+        title=m_rename.title,
         ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
     )
     try:
-        await pgm.upgrade_schema(pool, (m0001, tampered), allow_breaking=True)
+        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True)
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
         # => checksum guard: ChecksumMismatchError
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m0001,))
+        await pgm.upgrade_schema(pool, (m_init,))
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError

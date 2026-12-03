@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (04_django)
--- Checksum: df6ce4996a8ae86c239dd4ab7ac5dddaf16d8511a62e24788a54ddd46439f3f3
+-- pgdorm Assimilation Plan: <UTC_VER>_04_django (04_django)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: django_content_type, django_migrations
 -- Preserved unmanaged objects: 0
 

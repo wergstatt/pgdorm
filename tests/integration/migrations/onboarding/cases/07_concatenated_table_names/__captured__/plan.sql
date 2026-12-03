@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (07_concatenated_table_names)
--- Checksum: 11a7c14acaa01f96ede674cde62406e81fade11b9e31995caffcd29355410817
+-- pgdorm Assimilation Plan: <UTC_VER>_07_concatenated_table_names (07_concatenated_table_names)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 0
 

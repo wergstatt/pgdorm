@@ -390,7 +390,7 @@ Schema grant scope accepted by `grant_schema(...)` (`pgm.enums.GrantScope`).
 @dataclass(frozen=True, kw_only=True, slots=True)
 class Migration:
     version: str
-    name: str
+    title: str
     ops: tuple[MigrationOp, ...]
 ```
 <!-- /dorm:sig -->
@@ -468,11 +468,11 @@ Type alias.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class MigrationPlan:
     version: str
-    name: str
+    title: str
     ops: tuple[MigrationOp, ...]
     steps: tuple[MigrationStep, ...]
     hazards: tuple[MigrationHazard, ...]
-    checksum: str
+    checksum: UUID
     target_snapshot: SchemaSnapshot | None = None
 ```
 <!-- /dorm:sig -->

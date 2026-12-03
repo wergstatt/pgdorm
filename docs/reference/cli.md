@@ -64,30 +64,30 @@ Show the latest applied migration in `_pgdorm`, whether live `pg_catalog` has dr
 
 Dry-run the schema diff between live `pg_catalog` and the `MigrationApp` target tables, printing the compiled PostgreSQL DDL steps and lock levels.
 
-- `--name` (default `"sync"`): Human-readable name for the planned migration.
+- `--title` (default `"plan"`): Human-readable title for the planned migration.
 
 ### `sync`
 
-Zero-file declarative sync: compute the diff, execute online DDL with lock-timeout guards, and record the new snapshot directly in `_pgdorm`.
+Zero-file declarative sync: compute the diff, execute online DDL with lock-timeout guards, and record the new UTC-indexed snapshot directly in `_pgdorm`.
 
-- `--name` (default `"sync"`): Migration name recorded in `_pgdorm`.
+- `--title` (required): Human title recorded in `_pgdorm`.
 - `--allow-destructive`: Permit destructive operations (`DROP TABLE`, `DROP COLUMN`, etc.).
 - `--allow-breaking`: Permit breaking operations (type narrowing, unsafe rewrites).
 - `--allow-drift`: Proceed even if live `pg_catalog` drifted from the last recorded snapshot.
 
 ### `upgrade`
 
-Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in version order, verifying checksums against `_pgdorm`.
+Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in strictly increasing UTC version order, verifying MD5 `UUID` checksums against `_pgdorm`.
 
 - `--allow-destructive`: Permit destructive operations in pending migrations.
 - `--allow-breaking`: Permit breaking operations in pending migrations.
 
 ### `baseline`
 
-Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, recording the current catalog snapshot as the initial revision.
+Adopt an existing live schema into the `_pgdorm` ledger without executing DDL, recording the current catalog snapshot with an automatic UTC version (or matching an existing revision via `--as-of`).
 
-- `--version` (default `"0000_baseline"`): Baseline version identifier.
-- `--name` (default `"baseline"`): Baseline migration name.
+- `--title` (default `"baseline"`): Baseline migration title.
+- `--as-of` (default `None`): Optional existing `Migration.version` in `app.migrations` to mark as the baseline point.
 
 ### `drift`
 
@@ -95,15 +95,15 @@ Compare live `pg_catalog` against the last recorded `_pgdorm` snapshot. Exits wi
 
 ### `history`
 
-Print the migration history stored in the `_pgdorm` ledger table.
+Print the migration history stored in the `_pgdorm` ledger table, including UTC version, mode, status, short MD5 `UUID` checksum, title, and duration.
 
 ### `render`
 
-Render a code-defined `pgm.Migration` Python value from the current schema diff to stdout.
+Render a code-defined `pgm.Migration` Python value from the current schema diff with an automatically generated UTC version (`YYYYMMDD_<6-char base-26 ms>`).
 
-- `--version` (default `"0001"`): Migration version string.
-- `--name` (default `"auto"`): Migration name.
-- `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant.
+- `--title` (required): Human title for the rendered migration (slugified to `<= 40` chars).
+- `--out-dir` (`PATH`, default stdout): Write `<version>_<slug>.py` into this directory instead of stdout.
+- `--var-name` (default `None`): Optional Python variable name for the rendered `Migration` constant (defaults to `M_<VERSION>_<SLUG>`).
 
 ### `audit-schema`
 
@@ -126,6 +126,5 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assimilation plan with downstream object impact warnings.
 
 - `--adoption` (required): Dotted Python target `module.path:attr` pointing to a `pgm.AdoptionMap`.
-- `--version` (default `"0001_assimilate"`): Version string for the planned adoption migration.
-- `--name` (default `"assimilate"`): Name for the planned adoption migration.
+- `--title` (default `"assimilate"`): Title for the planned adoption migration.
 - `--format` (`text` | `json` | `sql`, default `text`): Output format for the plan and impact report.

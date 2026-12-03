@@ -30,8 +30,8 @@ async def baseline_schema(
     tables: Sequence[type[Table]] = (),
     *,
     schema: str | None = None,
-    version: str = "0000_baseline",
-    name: str = "baseline",
+    title: str = "baseline",
+    as_of: Migration | None = None,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationRecord: ...
 ```
@@ -90,10 +90,7 @@ Execute one compiler-produced `MigrationStep` (sealed Rust DDL, binary query, or
 <!-- dorm:sig pgdorm.migrate:migration_events -->
 ```python title="signature"
 async def migration_events(
-    pool: Pool,
-    *,
-    schema: str | None = None,
-    migration_id: int | None = None,
+    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationEventRecord]: ...
 ```
 <!-- /dorm:sig -->
@@ -115,10 +112,7 @@ Return all `_pgdorm.migration` rows for `schema` as hydrated `MigrationRecord`s.
 <!-- dorm:sig pgdorm.migrate:migration_steps -->
 ```python title="signature"
 async def migration_steps(
-    pool: Pool,
-    *,
-    schema: str | None = None,
-    migration_id: int | None = None,
+    pool: Pool, *, schema: str | None = None, migration_id: int | None = None
 ) -> list[MigrationStepRecord]: ...
 ```
 <!-- /dorm:sig -->
@@ -134,8 +128,7 @@ async def plan_migration(
     tables: Sequence[type[Table]],
     *,
     schema: str | None = None,
-    name: str = "sync",
-    version: str | None = None,
+    title: str = "plan",
     online: bool = True,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> MigrationPlan: ...
@@ -143,6 +136,36 @@ async def plan_migration(
 <!-- /dorm:sig -->
 
 Dry-run diff of `tables` against live `pg_catalog` and compile online steps.
+
+### `format_migration_slug` {#format_migration_slug}
+
+<!-- dorm:sig pgdorm.migrate:format_migration_slug -->
+```python title="signature"
+def format_migration_slug(version: str, title: str) -> str: ...
+```
+<!-- /dorm:sig -->
+
+Combine a canonical UTC migration version and normalized title slug (`YYYYMMDD_<6-char a-z>_<slug>`, with slug truncated cleanly to `<= 40` chars).
+
+### `new_migration_version` {#new_migration_version}
+
+<!-- dorm:sig pgdorm.migrate:new_migration_version -->
+```python title="signature"
+def new_migration_version(*, now: datetime | None = None) -> str: ...
+```
+<!-- /dorm:sig -->
+
+Generate a strictly monotonic UTC migration version (`YYYYMMDD_<6-char base-26 ms-of-day>`).
+
+### `parse_migration_version` {#parse_migration_version}
+
+<!-- dorm:sig pgdorm.migrate:parse_migration_version -->
+```python title="signature"
+def parse_migration_version(version: str) -> datetime: ...
+```
+<!-- /dorm:sig -->
+
+Decode a canonical `YYYYMMDD_<6-char base-26 ms-of-day>` migration version back to its exact timezone-aware UTC `datetime`.
 
 ### `run_cli` {#run_cli}
 
@@ -162,9 +185,8 @@ async def sync_schema(
     pool: Pool,
     tables: Sequence[type[Table]],
     *,
+    title: str,
     schema: str | None = None,
-    name: str = "sync",
-    version: str | None = None,
     online: bool = True,
     lock_timeout: str = "2s",
     statement_timeout: str = "30s",

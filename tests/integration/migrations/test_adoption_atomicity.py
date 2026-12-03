@@ -66,8 +66,8 @@ async def test_legacy_fks_never_silently_dropped_under_default_flags(
 
     # Explicitly dropping an FK under default flags MUST be blocked by UnsafeMigrationError (V2).
     drop_fk_mig = pgm.Migration(
-        version="0001_drop_fk",
-        name="drop_fk",
+        version=pgm.new_migration_version(),
+        title="drop_fk",
         ops=(
             pgm.DropConstraint(
                 table="memo", name="memo_staff_id_fkey", constraint_kind=pgm.enums.ConstraintKind.FK
@@ -88,11 +88,11 @@ async def test_identity_add_on_existing_table_raises_hazard(
     class RawLog(pg.Table, strict_pk=False):
         payload: pg.Col[str] = pg.col()
 
-    await pgm.sync_schema(pg_db, (RawLog,), schema=pg_db.schema)
+    await pgm.sync_schema(pg_db, (RawLog,), title="init_raw_log", schema=pg_db.schema)
 
     add_id_mig = pgm.Migration(
-        version="0002_add_id",
-        name="add_id",
+        version=pgm.new_migration_version(),
+        title="add_id",
         ops=(
             pgm.AddColumn(
                 table="raw_log",
@@ -127,8 +127,8 @@ async def test_upgrade_schema_transactional_atomicity_with_interleaved_cic(
     )
     # Interleave a CONCURRENTLY index between a rename and a failing DDL op.
     failing_mig = pgm.Migration(
-        version="0001_atomic_rollback",
-        name="atomic_rollback",
+        version=pgm.new_migration_version(),
+        title="atomic_rollback",
         ops=(
             pgm.RenameTable(old_name="orders", new_name="order_renamed"),
             pgm.CreateIndex(
@@ -203,8 +203,10 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
         return Reading
 
     reading_v2 = _reading_v2()
-    await pgm.sync_schema(pg_db, (_reading_v1(),), schema=pg_db.schema)
-    rec_uq = await pgm.sync_schema(pg_db, (reading_v2,), schema=pg_db.schema)
+    await pgm.sync_schema(pg_db, (_reading_v1(),), title="init_reading", schema=pg_db.schema)
+    rec_uq = await pgm.sync_schema(
+        pg_db, (reading_v2,), title="add_reading_uq", schema=pg_db.schema
+    )
     assert rec_uq is not None
 
     # Out-of-band PK change is detected by both plan_migration and check_drift.
@@ -212,7 +214,7 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
         widget_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
 
-    await pgm.sync_schema(pg_db, (reading_v2, Widget), schema=pg_db.schema)
+    await pgm.sync_schema(pg_db, (reading_v2, Widget), title="add_widget", schema=pg_db.schema)
     widget_pk = (
         pgm.snapshot_from_tables(Widget, schema=pg_db.schema).tables["widget"].primary_key_name
     )

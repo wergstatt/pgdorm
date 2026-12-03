@@ -5,6 +5,7 @@ from pgdorm.migrate._plan._diff import (
     diff_snapshots,
 )
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
+from pgdorm.migrate._plan._manifest import Migration, MigrationApp, MigrationPlan
 from pgdorm.migrate._plan._ops import (
     AddCheck,
     AddColumn,
@@ -31,10 +32,7 @@ from pgdorm.migrate._plan._ops import (
     DropTable,
     EnableRls,
     GrantSchema,
-    Migration,
-    MigrationApp,
     MigrationOp,
-    MigrationPlan,
     RenameColumn,
     RenameTable,
     RestartIdentity,
@@ -73,6 +71,15 @@ from pgdorm.migrate._plan._render import render_python_migration
 from pgdorm.migrate._plan._replay import (
     apply_op,
     apply_ops,
+)
+from pgdorm.migrate._plan._version import (
+    format_migration_slug,
+    format_migration_version,
+    new_migration_version,
+    parse_migration_version,
+    slugify_title,
+    validate_migration_title,
+    validate_migration_versions,
 )
 
 __all__ = [
@@ -134,14 +141,21 @@ __all__ = [
     "drop_schema",
     "enable_rls",
     "expr_referenced_columns",
+    "format_migration_slug",
+    "format_migration_version",
     "grant_schema",
+    "new_migration_version",
     "op_to_dict",
     "order_ops_by_dependencies",
+    "parse_migration_version",
     "rename_column",
     "rename_table",
     "render_python_migration",
     "restart_identity",
     "rewrite_table_column_refs",
     "set_not_null",
+    "slugify_title",
     "sync_type_table",
+    "validate_migration_title",
+    "validate_migration_versions",
 ]

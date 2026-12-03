@@ -188,7 +188,7 @@ RENOVATION_PAGES: tuple[Page, ...] = (
         ),
         pitch=(
             "Ship code-reviewed Python migrations with explicit renames, "
-            "SHA-256 checksums, and history-divergence guards."
+            "MD5 UUID checksums, and history-divergence guards."
         ),
         scene="desk",
         tech_nav="Versioned Apps & Checksums",

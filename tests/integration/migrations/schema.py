@@ -120,8 +120,8 @@ CLI_MIGRATION_APP = pgm.MigrationApp(
     tables=(OrderStatusType, Account, Order),
     migrations=(
         pgm.Migration(
-            version="0001",
-            name="add_account_bio",
+            version="20990101_aaaaaa",
+            title="add_account_bio",
             ops=(
                 pgm.AddColumn(
                     table="account",

@@ -84,17 +84,17 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     # => doctor rc=0 ok=True major>=18
 
     # 2. Dry-run JSON plan + render a reviewable Python Migration constant.
-    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--name", "init_act1")
+    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--title", "init_act1")
     plan_json = json.loads(out_plan)
     rc_ren, out_ren = await _cli(
-        *common, "render", "--version", "0001", "--name", "init_act1", "--var-name", "M_0001"
+        *common, "render", "--title", "init_act1", "--var-name", "M_INIT_ACT1"
     )
-    ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_0001"))
+    ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_INIT_ACT1"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | render rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=17 | render rc=0 (M_0001 = pgm.Migration()
+    # => plan rc=0 steps=17 | render rc=0 (M_INIT_ACT1 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
-    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--name", "init_act1")
+    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--title", "init_act1")
     sync_json = json.loads(out_sync)
     rc_stat, out_stat = await _cli(*common, "--json", "status")
     stat_json = json.loads(out_stat)
@@ -143,7 +143,7 @@ def test_migration_functions_reject_read_pool_statically_in_ty(tmp_path: Path) -
                 "from tests.integration.migrations.schema import Account",
                 "",
                 "async def bad(ro: pg.ReadPool) -> None:",
-                "    await pgm.sync_schema(ro, (Account,))",
+                "    await pgm.sync_schema(ro, (Account,), title='bad')",
                 "    await pgm.upgrade_schema(ro, ())",
             ]
         ),

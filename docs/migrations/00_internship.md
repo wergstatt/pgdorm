@@ -5,7 +5,7 @@
 
 `plan_migration()` · `sync_schema()` · `migration_history()` · `to_svg_erd(focus=…)`
 
-▶ Run it yourself: [`examples/083_mig_internship.py`](../../examples/083_mig_internship.py)
+▶ Run it yourself: [`examples/082_mig_internship.py`](../../examples/082_mig_internship.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -46,22 +46,22 @@ class Region(pg.Table):
 Plan it, read the plan, then apply it:
 
 <!-- dorm:code mig_internship#first_table -->
-```python title="examples/083_mig_internship.py · first_table" hl_lines="6 9 10 15"
+```python title="examples/082_mig_internship.py · first_table" hl_lines="6 9 10 15"
 async def first_table(pool: pg.Pool) -> None:
     # Step 1: one table. Ask for a plan first, read it, then apply it.
-    name, tables = INTERNSHIP_STEPS[0]
-    plan = await pgm.plan_migration(pool, tables, version="0001_first_table", name=name)
+    title, tables = INTERNSHIP_STEPS[0]
+    plan = await pgm.plan_migration(pool, tables, title=title)
     print(f"plan: {[op.op_kind for op in plan.ops]}")
     # => plan: ['create_table']
     for step in plan.steps:
         print(f"  {(step.sql or step.description).split(' (')[0].split(' ON ')[0]}")
     # =>   CREATE TABLE IF NOT EXISTS "region"
     # =>   CREATE INDEX IF NOT EXISTS "ix_knrqdjrl"
-    rec = await pgm.sync_schema(pool, tables, version="0001_first_table", name=name)
+    rec = await pgm.sync_schema(pool, tables, title=title)
     assert rec is not None
     replan = await pgm.plan_migration(pool, tables)
-    print(f"applied {rec.version}; re-plan empty: {replan.is_empty}")
-    # => applied 0001_first_table; re-plan empty: True
+    print(f"applied {rec.slug}; re-plan empty: {replan.is_empty}")
+    # => applied <UTC_VER>_first_table; re-plan empty: True
 ```
 <!-- /dorm:code -->
 
@@ -111,7 +111,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -155,7 +155,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -304,9 +304,9 @@ SET
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
 -- ── round trip 14 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 15 ──

@@ -49,20 +49,31 @@ async def test_cli_end_to_end(
     assert rc == 0, err
     assert "[1]" in out
 
-    # 2. Render self-contained Python Migration value
+    # 2. Render self-contained Python Migration value (stdout & --out-dir)
+    rc, out, err = await _invoke(capsys, *common, "render", "--title", "cli_init")
+    assert rc == 0, err
+    assert "_CLI_INIT = pgm.Migration(" in out
+    assert "title='cli_init'" in out
+
+    out_dir = tmp_path / "rendered_migs"
     rc, out, err = await _invoke(
-        capsys, *common, "render", "--version", "0001", "--name", "cli_init"
+        capsys, *common, "render", "--title", "cli_init", "--out-dir", str(out_dir)
     )
     assert rc == 0, err
-    assert "M_0001_CLI_INIT = pgm.Migration(" in out
+    written = list(out_dir.glob("*_cli_init.py"))
+    assert len(written) == 1
+    assert "Wrote " in out
 
-    # 3. Sync via CLI in human-readable mode first on a second check, plus JSON sync
-    rc, out, err = await _invoke(capsys, *common, "--json", "sync", "--name", "cli_init")
+    # 3. Sync via CLI in JSON mode, then re-run on up-to-date schema
+    rc, out, err = await _invoke(capsys, *common, "--json", "sync", "--title", "cli_init")
     assert rc == 0, err
-    assert json.loads(out)["status"] == "APPLIED"
+    sync_data = json.loads(out)
+    assert sync_data["status"] == "APPLIED"
+    assert sync_data["title"] == "cli_init"
+    assert sync_data["slug"].endswith("_cli_init")
 
     # Re-running sync and plan on an up-to-date schema reports no-op cleanly
-    rc, out, err = await _invoke(capsys, *common, "sync")
+    rc, out, err = await _invoke(capsys, *common, "sync", "--title", "cli_noop")
     assert rc == 0, err
     assert "Already up to date." in out
 
@@ -84,11 +95,15 @@ async def test_cli_end_to_end(
 
     rc, out, err = await _invoke(capsys, *common, "--json", "history")
     assert rc == 0, err
-    assert len(json.loads(out)) == 1
+    hist_json = json.loads(out)
+    assert len(hist_json) == 1
+    assert hist_json[0]["title"] == "cli_init"
+    assert len(hist_json[0]["checksum"]) == 36
 
     rc, out, err = await _invoke(capsys, *common, "history")
     assert rc == 0, err
     assert "cli_init" in out
+    assert hist_json[0]["checksum"][:8] in out
 
     rc, out, err = await _invoke(capsys, *common, "drift")
     assert rc == 0, err
@@ -109,8 +124,7 @@ async def test_cli_end_to_end(
                 check=pgm.CheckSnapshot(name="chk_cli_unval", expr_sql="length(email) > 0"),
             ),
         ),
-        version="tmp",
-        name="tmp",
+        title="tmp",
         schema=pg_db.schema,
         online=True,
     )
@@ -124,7 +138,7 @@ async def test_cli_end_to_end(
     assert "Drift detected" in out
     assert "unvalidated_constraint" in out
 
-    rc, out, err = await _invoke(capsys, *common, "sync")
+    rc, out, err = await _invoke(capsys, *common, "sync", "--title", "cli_blocked")
     assert rc == 1
     assert "MigrationError:" in err
 
@@ -176,12 +190,19 @@ async def test_cli_baseline_upgrade_and_config_guards(
         "--pool-mode",
         pg_info.pool_mode,
     ]
-    rc, out, err = await _invoke(capsys, *base_args, "--json", "baseline", "--version", "0000_base")
+    # Unknown --as-of fails cleanly as MigrationError
+    rc, _, err = await _invoke(capsys, *base_args, "baseline", "--as-of", "20200101_aaaaaa")
+    assert rc == 1
+    assert "MigrationError:" in err
+
+    rc, out, err = await _invoke(capsys, *base_args, "--json", "baseline", "--title", "cli_base")
     assert rc == 0, err
-    assert json.loads(out)["version"] == "0000_base"
+    base_json = json.loads(out)
+    assert base_json["title"] == "cli_base"
+    assert pgm.parse_migration_version(base_json["version"]) is not None
 
     # Duplicate baseline fails cleanly as MigrationError (outcome=FAILED)
-    rc, _, err = await _invoke(capsys, *base_args, "baseline", "--version", "0000_base")
+    rc, _, err = await _invoke(capsys, *base_args, "baseline", "--title", "cli_base_dup")
     assert rc == 1
     assert "MigrationError:" in err
 
@@ -189,7 +210,7 @@ async def test_cli_baseline_upgrade_and_config_guards(
     assert rc == 0, err
     applied = json.loads(out)
     assert len(applied) == 1
-    assert applied[0]["version"] == "0001"
+    assert applied[0]["version"] == "20990101_aaaaaa"
 
     # Re-running upgrade in human-readable mode applies 0 migrations
     rc, out, err = await _invoke(capsys, *base_args, "upgrade")
@@ -202,15 +223,17 @@ async def test_cli_baseline_upgrade_and_config_guards(
     assert rc == 0, err
     assert "HAZARD [" in out
 
-    rc, _, err = await _invoke(capsys, *base_args, "sync", "--allow-drift")
+    rc, _, err = await _invoke(capsys, *base_args, "sync", "--title", "drop_bio", "--allow-drift")
     assert rc == 1
     assert "MigrationError:" in err
 
-    rc, out, err = await _invoke(capsys, *base_args, "sync", "--allow-drift", "--allow-destructive")
+    rc, out, err = await _invoke(
+        capsys, *base_args, "sync", "--title", "drop_bio", "--allow-drift", "--allow-destructive"
+    )
     assert rc == 0, err
     assert "Synced " in out
 
-    # Also verify human-readable `baseline` output on an isolated sibling schema
+    # Also verify human-readable `baseline --as-of` output on an isolated sibling schema
     base_schema = f"{pg_db.schema}_cli_base"
     await pgm.apply_ddl(pg_db, pgm.create_schema(base_schema, if_not_exists=True))
     try:
@@ -225,11 +248,14 @@ async def test_cli_baseline_upgrade_and_config_guards(
             "--pool-mode",
             pg_info.pool_mode,
             "baseline",
-            "--version",
-            "0000_text",
+            "--title",
+            "cli_text",
+            "--as-of",
+            "20990101_aaaaaa",
         )
         assert rc == 0, err
         assert "Baselined" in out
+        assert "20990101_aaaaaa_cli_text" in out
     finally:
         await pgm.apply_ddl(pg_db, pgm.drop_schema(base_schema, if_exists=True, cascade=True))
 
