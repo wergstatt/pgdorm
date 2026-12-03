@@ -1,0 +1,109 @@
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+
+from tests.architecture._common import REPO_ROOT
+
+
+def _load_example_module(name: str, filename: str) -> ModuleType:
+    if name in sys.modules:
+        return sys.modules[name]
+    path = REPO_ROOT / "examples" / filename
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_schema_has_no_dead_tables() -> None:
+    """Rule A: every Table/TypeTable in examples/schema.py belongs to ALL_TABLES or TEMP_TABLES."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    errors: list[str] = tools.check_schema_dead_tables()
+    assert not errors, "Dead tables in examples/schema.py:\n  " + "\n  ".join(errors)
+
+
+def test_schema_table_groups_integrity() -> None:
+    """Rule B: ACT1/ACT2/ACT4 and INTERNSHIP_STEPS are subsets of ALL_TABLES, covering all."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    errors: list[str] = tools.check_schema_table_groups()
+    assert not errors, "Table group mismatch in examples/schema.py:\n  " + "\n  ".join(errors)
+
+
+def test_example_companions_guard_catches_unregistered_and_stale(tmp_path: Path) -> None:
+    """Rule C: AST guard flags unregistered local/nested tables and stale companion entries."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    entry_cls = tools.CompanionEntry
+    category = tools.CompanionCategory
+
+    (tmp_path / "010_valid_demo.py").write_text(
+        "import pgdorm as pg\n\n"
+        "class AllowedCompanion(pg.Table):\n"
+        "    allowed_companion_id: pg.Col[int] = pg.col(pk=True)\n\n"
+        "def build() -> None:\n"
+        "    class NestedRogue(pg.Table):\n"
+        "        nested_rogue_id: pg.Col[int] = pg.col(pk=True)\n",
+        encoding="utf-8",
+    )
+
+    entries = (
+        entry_cls(
+            example_slug="valid_demo",
+            class_name="AllowedCompanion",
+            category=category.TYPE_DEMO,
+            reason="Registered companion table",
+        ),
+        entry_cls(
+            example_slug="removed_example",
+            class_name="GhostTable",
+            category=category.LEGACY,
+            reason="Stale entry",
+        ),
+    )
+    errors: list[str] = tools.check_example_companions(examples_dir=tmp_path, companions=entries)
+    assert any("NestedRogue" in err for err in errors), errors
+    assert any("removed_example:GhostTable" in err for err in errors), errors
+    assert not any("AllowedCompanion" in err for err in errors), errors
+
+
+def test_guide_snippet_guard_catches_column_collisions(tmp_path: Path) -> None:
+    """Rule D: guide snippets reusing a schema.py table name cannot declare incompatible columns."""
+    tools = _load_example_module("_pgdorm_examples_tools", "_tools.py")
+    schema_file = tmp_path / "schema.py"
+    schema_file.write_text(
+        "import pgdorm as pg\n\n"
+        "class Guest(pg.Table):\n"
+        "    guest_id: pg.Col[int] = pg.col(pk=True)\n"
+        "    first_name: pg.Col[str]\n"
+        "    last_name: pg.Col[str]\n"
+        "    full_name: pg.Col[str] = pg.col(generated='first_name')\n",
+        encoding="utf-8",
+    )
+
+    good_snippet = tmp_path / "good_snippet.py"
+    good_snippet.write_text(
+        "import pgdorm as pg\n\n"
+        "class Guest(pg.Table):\n"
+        "    guest_id: pg.Col[int] = pg.col(pk=True)\n"
+        "    first_name: pg.Col[str]\n\n"
+        "class _Guest(pg.Table):\n"
+        "    bogus_col: pg.Col[str]\n",
+        encoding="utf-8",
+    )
+    assert tools.check_guide_snippet_collisions(schema_file, (good_snippet,)) == []
+
+    bad_snippet = tmp_path / "bad_snippet.py"
+    bad_snippet.write_text(
+        "import pgdorm as pg\n\n"
+        "class Guest(pg.Table):\n"
+        "    guest_id: pg.Col[int] = pg.col(pk=True)\n"
+        "    full_name: pg.Col[str]\n"
+        "    unknown_field: pg.Col[int]\n",
+        encoding="utf-8",
+    )
+    errors: list[str] = tools.check_guide_snippet_collisions(schema_file, (bad_snippet,))
+    assert any("Guest.full_name" in err for err in errors), errors
+    assert any("Guest.unknown_field" in err for err in errors), errors
