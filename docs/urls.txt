@@ -82,6 +82,12 @@
 /guide/production-apps/#3-read-replica-routing-pool-readpool
 /guide/production-apps/#4-app-testing-conftestpy
 /guide/production-apps/#5-query-boundaries-what-pgdorm-can-cannot-express
+/guide/porting-existing-apps/
+/guide/porting-existing-apps/#porting-existing-apps-cutover-strategy
+/guide/porting-existing-apps/#1-pgdorm-is-100-async-only
+/guide/porting-existing-apps/#2-porting-strenum-textchoices-charenumfield-columns
+/guide/porting-existing-apps/#3-porting-slotted-models-__slots__-no-relationship-attributes
+/guide/porting-existing-apps/#4-zero-downtime-cutover-retiring-legacy-migrations-rollback
 /story/
 /story/#story-map
 /story/#act-i-the-first-night
