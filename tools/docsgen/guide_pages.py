@@ -51,4 +51,12 @@ GUIDE_PAGES: tuple[Page, ...] = (
         wire=True,
         tech_nav="Compile-Once pg.prepare(), Typed pg.param() & Poolers",
     ),
+    Page(
+        path="guide/production-apps.md",
+        title="Production Apps & Wiring",
+        nav="Production Apps & Wiring",
+        kind="guide",
+        section="Get Started",
+        tech_nav="FastAPI Lifespan, Error Mapping, Telemetry & Boundaries",
+    ),
 )

@@ -1,8 +1,9 @@
 """Unit-tested Python snippets embedded in guide, story, and assimilation docs."""
 
+import logging
 import subprocess
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from enum import IntEnum
 from typing import Annotated, Protocol
@@ -633,3 +634,111 @@ class DirectoryEntry(pg.Table):
 def test_story04_custom_type_ddl() -> None:
     assert DirectoryEntry.email.pg_type == "custom:citext"
     assert DirectoryEntry.wing_path.pg_type == "custom:ltree"
+
+
+# ---------------------------------------------------------------------------
+# Snippets for docs/guide/production-apps.md (G4, G7, G8)
+# ---------------------------------------------------------------------------
+
+
+# --- doc:prod_fastapi_lifespan ---
+from fastapi import Depends, FastAPI, Request  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    pool = await pg.Pool.connect("postgresql://postgres:dorm@localhost:5432/postgres")
+    app.state.pool = pool
+    try:
+        yield
+    finally:
+        pool.drain()
+        await pool.close()
+
+
+def get_pool(request: Request) -> pg.Pool:
+    pool: pg.Pool = request.app.state.pool
+    return pool
+
+
+type PoolDep = Annotated[pg.Pool, Depends(get_pool)]
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(lifespan=lifespan)
+
+    @app.exception_handler(pg.NoResultError)
+    async def _not_found(_req: Request, _exc: pg.NoResultError) -> JSONResponse:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    @app.exception_handler(pg.UniqueViolationError)
+    async def _conflict(_req: Request, exc: pg.UniqueViolationError) -> JSONResponse:
+        return JSONResponse({"detail": exc.constraint or "Already exists"}, status_code=409)
+
+    @app.exception_handler(pg.OptimisticLockError)
+    async def _stale(_req: Request, _exc: pg.OptimisticLockError) -> JSONResponse:
+        return JSONResponse({"detail": "Concurrent edit conflict"}, status_code=409)
+
+    @app.exception_handler(pg.RetryablePgError)
+    async def _retryable(_req: Request, _exc: pg.RetryablePgError) -> JSONResponse:
+        return JSONResponse({"detail": "Transient database contention"}, status_code=503)
+
+    @app.get("/healthz")
+    async def healthz(pool: PoolDep) -> dict[str, object]:
+        report = await pg.doctor(pool)
+        return {"ok": report.ok, "open_conns": pool.stats().connections_open}
+
+    @app.get("/tenants/{tenant_id}/guests/{guest_id}")
+    async def get_tenant_guest(tenant_id: str, guest_id: int, pool: PoolDep) -> dict[str, object]:
+        async with pool.transaction(local_settings={"app.tenant_id": tenant_id}) as tx:
+            guest = await tx.one(pg.select(Guest).where(Guest.guest_id == guest_id))
+            return {"guest_id": guest.guest_id, "email": guest.email}
+
+    return app
+
+
+# --- /doc:prod_fastapi_lifespan ---
+
+
+# --- doc:prod_telemetry_hook ---
+_LOG = logging.getLogger("pgdorm.wire")
+
+
+class StructuredLogHook:
+    """Implements pg.TelemetryHook: emits one structured log record per wire Sync."""
+
+    def on_flush(self, event: pg.WireFlushInfo) -> None:
+        tags = [s.op_tag for s in event.statements if s.op_tag]
+        _LOG.info(
+            "pg.flush stmts=%d wall_ms=%.2f tags=%s",
+            len(event.statements),
+            event.wall_us / 1000.0,
+            tags,
+        )
+
+
+# Attach at connect time or later:
+# pool = await pg.Pool.connect(dsn, telemetry=StructuredLogHook())
+# pool.set_telemetry(StructuredLogHook())
+# --- /doc:prod_telemetry_hook ---
+
+
+# --- doc:prod_read_replica ---
+async def connect_primary_and_replica(
+    writer_dsn: str, replica_dsn: str
+) -> tuple[pg.Pool, pg.ReadPool]:
+    writer = await pg.Pool.connect(writer_dsn)
+    reader = await pg.ReadPool.connect(replica_dsn)
+    return writer, reader
+
+
+# --- /doc:prod_read_replica ---
+
+
+def test_production_app_guide_snippets() -> None:
+    app = create_app()
+    assert app.title == "FastAPI"
+    hook = StructuredLogHook()
+    assert isinstance(hook, pg.TelemetryHook)
+    assert callable(connect_primary_and_replica)

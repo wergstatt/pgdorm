@@ -114,6 +114,7 @@ nav:
       - "Building Libraries on pgdorm": guide/library-authors.md
       - "Cloud & Managed Postgres": guide/cloud-postgres.md
       - "Prepared Queries": guide/prepared-queries.md
+      - "Production Apps & Wiring": guide/production-apps.md
   - "The Story":
       - story/index.md
       - "Cast": story/cast.md

@@ -34,6 +34,7 @@
 - [Building Libraries on pgdorm](https://pgdorm.wergstatt.eu/guide/library-authors/): Registries, Protocols, Migrations & Testing
 - [Cloud & Managed Postgres](https://pgdorm.wergstatt.eu/guide/cloud-postgres/): PgBouncer, Transaction Pooling & Cloud Setup
 - [Prepared Queries](https://pgdorm.wergstatt.eu/guide/prepared-queries/): Compile-Once pg.prepare(), Typed pg.param() & Poolers
+- [Production Apps & Wiring](https://pgdorm.wergstatt.eu/guide/production-apps/): FastAPI Lifespan, Error Mapping, Telemetry & Boundaries
 
 ## The Story
 

@@ -75,6 +75,13 @@
 /guide/prepared-queries/#4-two-layers-of-prepared-and-why-rocco-still-loves-pgprepare
 /guide/prepared-queries/#5-when-to-use-pgprepare-vs-ad-hoc-builders
 /guide/prepared-queries/#live-wire-transcript
+/guide/production-apps/
+/guide/production-apps/#production-apps-wiring-observability-boundaries
+/guide/production-apps/#1-fastapi-starlette-lifespan-rls-http-error-mapping
+/guide/production-apps/#2-observability-telemetryhook-poolstats
+/guide/production-apps/#3-read-replica-routing-pool-readpool
+/guide/production-apps/#4-app-testing-conftestpy
+/guide/production-apps/#5-query-boundaries-what-pgdorm-can-cannot-express
 /story/
 /story/#story-map
 /story/#act-i-the-first-night

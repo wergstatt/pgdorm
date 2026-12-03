@@ -1,7 +1,7 @@
 # Chapter 20 — Moby's Test Lab
 
 <!-- dorm:hero -->
-**Act V · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 5 min read · 🥜🥜◌◌◌
+**Act V · Chapter 20** · 🕛 Launch Day · 18:00 · ⏱ 6 min read · 🥜🥜◌◌◌
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
@@ -36,6 +36,32 @@ Mocking your database hides every bug that matters: missing indexes, N+1 round t
 ![One shared PostgreSQL container isolating parallel pytest workers into fresh t_hex schemas](../assets/art/diagrams/test-isolation.svg)
 
 Instead of mocking PostgreSQL or rolling back giant outer transactions (which breaks `COMMIT` visibility, `LISTEN/NOTIFY`, and multi-connection pools), every test runs in its own isolated `t_<hex>` schema inside a single shared PostgreSQL container.
+
+Drop this into `tests/conftest.py` (with `uv add --dev 'pgdorm[testing]'`):
+
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_conftest title="tests/conftest.py" -->
+```python title="tests/conftest.py"
+@pytest.fixture(scope="session")
+def example_pg_dsn() -> Iterator[str]:
+    with postgres_container(image=PG18_IMAGE) as pg_container:
+        yield pg_container.get_connection_url()
+
+
+@pytest.fixture
+async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
+    schema = f"t_{uuid4().hex[:12]}"
+    async with await pg.Pool.connect(example_pg_dsn) as admin:
+        await admin.create_schema(schema)
+    try:
+        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+            test_db = TestDB(pool, schema=schema)
+            await test_db.create_all(*LIB_REGISTRY.tables)
+            yield test_db
+    finally:
+        async with await pg.Pool.connect(example_pg_dsn) as admin:
+            await admin.drop_schema(schema, cascade=True)
+```
+<!-- /dorm:test-code -->
 
 ## 2. Four invariants every production app should assert
 
