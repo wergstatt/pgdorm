@@ -1,12 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Bulk OLTP read: pgdorm 73.0M (43.5M+29.5M) and 380 B/row; fastest peer SQLDataclass 165.7M (129.8M+35.9M)">
-<title>3. Bulk OLTP Read (5,000 rows) — Total CPU &amp; Retained Memory (lower is better)</title>
-<desc>Full typed ORM hydration; CPU and tracemalloc measured in separate passes</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 364" role="img" aria-label="3. Bulk OLTP Read duration at 1 ms/RTT">
+<title>3. Bulk OLTP Read</title>
+<desc>Hydrate typed ORM instances in order</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
-.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.2;stroke-opacity:0.9}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
-.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}
+.b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{fill-opacity:0.75}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
 .b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -15,117 +16,132 @@
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
 .b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+.b-axis{font:500 10px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
 <defs>
 <pattern id="bench-oltp-read-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-oltp-read-dots-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-oltp-read-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-oltp-read-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-oltp-read-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
-<clipPath id="bench-oltp-read-clip-l-0"><rect x="132" y="92" width="28.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-1"><rect x="132" y="122" width="65.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-2"><rect x="132" y="152" width="97.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-3"><rect x="132" y="182" width="113.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-4"><rect x="132" y="212" width="118.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-5"><rect x="132" y="242" width="139.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-6"><rect x="132" y="272" width="155.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-oltp-read-clip-l-7"><rect x="132" y="302" width="165.0" height="18" rx="4"/></clipPath>
+<pattern id="bench-oltp-read-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
+<clipPath id="bench-oltp-read-clip-0"><rect x="166" y="72" width="168.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-1"><rect x="166" y="102" width="317.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-2"><rect x="166" y="132" width="350.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-3"><rect x="166" y="162" width="440.6" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-4"><rect x="166" y="192" width="508.4" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-5"><rect x="166" y="222" width="542.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-6"><rect x="166" y="252" width="559.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-oltp-read-clip-7"><rect x="166" y="282" width="566.0" height="18" rx="4"/></clipPath>
 </defs>
-<rect width="760" height="366" class="b-bg"/>
-<text x="20" y="28" class="b-h">3. Bulk OLTP Read (5,000 rows) — Total CPU &amp; Retained Memory (lower is better)</text>
-<text x="20" y="48" class="b-s">Full typed ORM hydration; CPU and tracemalloc measured in separate passes</text>
+<rect width="760" height="364" class="b-bg"/>
+<text x="20" y="28" class="b-h">3. Bulk OLTP Read</text>
+<text x="20" y="48" class="b-s">Hydrate typed ORM instances in order</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
-<text x="132" y="79" class="b-sh">Total CPU (Client + PG)</text>
-<text x="445" y="79" class="b-sh">Retained Python heap (B/row)</text>
-<rect x="604" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
-<text x="620" y="48" class="b-s">Client</text>
-<rect x="666" y="39" width="12" height="10" rx="2" fill="url(#bench-oltp-read-hatch-pgdorm)"/>
-<text x="682" y="48" class="b-s">PG Server</text>
-<text x="122" y="105.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
-<rect x="132" y="92" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-0)">
-<rect x="132" y="92" width="17.1" height="18" class="b-pgdorm"/>
-<rect x="149.1" y="92" width="11.6" height="18" fill="url(#bench-oltp-read-hatch-pgdorm)"/>
-<line x1="149.1" y1="92" x2="149.1" y2="110" class="b-div"/>
+<rect x="512" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
+<text x="528" y="48" class="b-s">Client</text>
+<rect x="574" y="39" width="12" height="10" rx="2" fill="url(#bench-oltp-read-hatch-pgdorm)"/>
+<text x="590" y="48" class="b-s">PG Server</text>
+<rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-oltp-read-dots-pgdorm)"/>
+<text x="676" y="48" class="b-s">Network</text>
+<g class="b-row">
+<title>pgdorm: 8.45 ms (Client 4.00 ms + Server 3.45 ms + Network 1.00 ms, 1 RTT)</title>
+<text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
+<rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-0)">
+<rect x="166.0" y="72" width="79.6" height="18" class="b-fast"/>
+<line x1="245.6" y1="72" x2="245.6" y2="90" class="b-div"/>
+<rect x="245.6" y="72" width="68.6" height="18" fill="url(#bench-oltp-read-hatch-fast)"/>
+<line x1="314.2" y1="72" x2="314.2" y2="90" class="b-div"/>
+<rect x="314.2" y="72" width="19.9" height="18" fill="url(#bench-oltp-read-dots-fast)"/>
 </g>
-<text x="303" y="105.0" class="b-val">73.0M (43.5M+29.5M)</text>
-<rect x="445" y="92" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="92" width="29.6" height="18" rx="4" class="b-pgdorm"/>
-<text x="616" y="105.0" class="b-val">380 B/row</text>
-<text x="122" y="135.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
-<rect x="132" y="122" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-1)">
-<rect x="132" y="122" width="50.9" height="18" class="b-peer"/>
-<rect x="182.9" y="122" width="14.1" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="182.9" y1="122" x2="182.9" y2="140" class="b-div"/>
 </g>
-<text x="303" y="135.0" class="b-val">165.7M (129.8M+35.9M)</text>
-<rect x="445" y="122" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="122" width="28.1" height="18" rx="4" class="b-peer"/>
-<text x="616" y="135.0" class="b-val">361 B/row</text>
-<text x="122" y="165.0" text-anchor="end" class="b-lbl">Django ORM</text>
-<rect x="132" y="152" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-2)">
-<rect x="132" y="152" width="84.3" height="18" class="b-peer"/>
-<rect x="216.3" y="152" width="13.7" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="216.3" y1="152" x2="216.3" y2="170" class="b-div"/>
+<g class="b-row">
+<title>SQLDataclass: 16.0 ms (Client 9.48 ms + Server 3.47 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="115.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-1)">
+<rect x="166.0" y="102" width="188.6" height="18" class="b-peer"/>
+<line x1="354.6" y1="102" x2="354.6" y2="120" class="b-div"/>
+<rect x="354.6" y="102" width="69.1" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="423.7" y1="102" x2="423.7" y2="120" class="b-div"/>
+<rect x="423.7" y="102" width="59.6" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
 </g>
-<text x="303" y="165.0" class="b-val">249.5M (214.7M+34.8M)</text>
-<rect x="445" y="152" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="152" width="42.8" height="18" rx="4" class="b-peer"/>
-<text x="616" y="165.0" class="b-val">549 B/row</text>
-<text x="122" y="195.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
-<rect x="132" y="182" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-3)">
-<rect x="132" y="182" width="102.0" height="18" class="b-peer"/>
-<rect x="234.0" y="182" width="11.7" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="234.0" y1="182" x2="234.0" y2="200" class="b-div"/>
 </g>
-<text x="303" y="195.0" class="b-val">289.7M (259.9M+29.8M)</text>
-<rect x="445" y="182" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="182" width="149.2" height="18" rx="4" class="b-peer"/>
-<text x="616" y="195.0" class="b-val">1914 B/row</text>
-<text x="122" y="225.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="132" y="212" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-4)">
-<rect x="132" y="212" width="105.3" height="18" class="b-peer"/>
-<rect x="237.3" y="212" width="13.1" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="237.3" y1="212" x2="237.3" y2="230" class="b-div"/>
+<g class="b-row">
+<title>Django ORM: 17.6 ms (Client 14.1 ms + Server 2.47 ms + Network 1.00 ms, 1 RTT)</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-2)">
+<rect x="166.0" y="132" width="281.0" height="18" class="b-peer"/>
+<line x1="447.0" y1="132" x2="447.0" y2="150" class="b-div"/>
+<rect x="447.0" y="132" width="49.1" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="496.1" y1="132" x2="496.1" y2="150" class="b-div"/>
+<rect x="496.1" y="132" width="19.9" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
 </g>
-<text x="303" y="225.0" class="b-val">301.8M (268.4M+33.4M)</text>
-<rect x="445" y="212" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="212" width="71.8" height="18" rx="4" class="b-peer"/>
-<text x="616" y="225.0" class="b-val">921 B/row</text>
-<text x="122" y="255.0" text-anchor="end" class="b-lbl">SQLModel</text>
-<rect x="132" y="242" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-5)">
-<rect x="132" y="242" width="120.5" height="18" class="b-peer"/>
-<rect x="252.5" y="242" width="18.9" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="252.5" y1="242" x2="252.5" y2="260" class="b-div"/>
 </g>
-<text x="303" y="255.0" class="b-val">355.1M (307.0M+48.1M)</text>
-<rect x="445" y="242" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="242" width="165.0" height="18" rx="4" class="b-peer"/>
-<text x="616" y="255.0" class="b-val">2116 B/row</text>
-<text x="122" y="285.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
-<rect x="132" y="272" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-6)">
-<rect x="132" y="272" width="143.2" height="18" class="b-peer"/>
-<rect x="275.2" y="272" width="12.3" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="275.2" y1="272" x2="275.2" y2="290" class="b-div"/>
+<g class="b-row">
+<title>Peewee: 22.2 ms (Client 18.6 ms + Server 2.54 ms + Network 1.00 ms, 1 RTT)</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-3)">
+<rect x="166.0" y="162" width="370.4" height="18" class="b-peer"/>
+<line x1="536.4" y1="162" x2="536.4" y2="180" class="b-div"/>
+<rect x="536.4" y="162" width="50.4" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="586.8" y1="162" x2="586.8" y2="180" class="b-div"/>
+<rect x="586.8" y="162" width="19.9" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
 </g>
-<text x="303" y="285.0" class="b-val">396.5M (365.0M+31.4M)</text>
-<rect x="445" y="272" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="272" width="44.4" height="18" rx="4" class="b-peer"/>
-<text x="616" y="285.0" class="b-val">570 B/row</text>
-<text x="122" y="315.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="132" y="302" width="165" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-oltp-read-clip-l-7)">
-<rect x="132" y="302" width="153.0" height="18" class="b-peer"/>
-<rect x="285.0" y="302" width="12.0" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
-<line x1="285.0" y1="302" x2="285.0" y2="320" class="b-div"/>
 </g>
-<text x="303" y="315.0" class="b-val">420.5M (390.0M+30.5M)</text>
-<rect x="445" y="302" width="165" height="18" rx="4" class="b-track"/>
-<rect x="445" y="302" width="42.7" height="18" rx="4" class="b-peer"/>
-<text x="616" y="315.0" class="b-val">548 B/row</text>
-<text x="20" y="356" class="b-s">pgdorm hydrates Rust binary PG v3 tuples straight into __slots__ (no __dict__).</text>
+<g class="b-row">
+<title>SQLAlchemy 2: 25.6 ms (Client 19.4 ms + Server 3.13 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-4)">
+<rect x="166.0" y="192" width="386.6" height="18" class="b-peer"/>
+<line x1="552.6" y1="192" x2="552.6" y2="210" class="b-div"/>
+<rect x="552.6" y="192" width="62.2" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="614.8" y1="192" x2="614.8" y2="210" class="b-div"/>
+<rect x="614.8" y="192" width="59.6" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
+</g>
+</g>
+<g class="b-row">
+<title>Piccolo ORM: 27.3 ms (Client 23.3 ms + Server 2.03 ms + Network 2.00 ms, 2 RTT)</title>
+<text x="156" y="235.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-5)">
+<rect x="166.0" y="222" width="462.6" height="18" class="b-peer"/>
+<line x1="628.6" y1="222" x2="628.6" y2="240" class="b-div"/>
+<rect x="628.6" y="222" width="40.3" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="668.9" y1="222" x2="668.9" y2="240" class="b-div"/>
+<rect x="668.9" y="222" width="39.8" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
+</g>
+</g>
+<g class="b-row">
+<title>SQLModel: 28.1 ms (Client 23.2 ms + Server 1.96 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-6)">
+<rect x="166.0" y="252" width="460.5" height="18" class="b-peer"/>
+<line x1="626.5" y1="252" x2="626.5" y2="270" class="b-div"/>
+<rect x="626.5" y="252" width="38.9" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="665.4" y1="252" x2="665.4" y2="270" class="b-div"/>
+<rect x="665.4" y="252" width="59.6" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
+</g>
+</g>
+<g class="b-row">
+<title>Tortoise ORM: 28.5 ms (Client 24.3 ms + Server 2.13 ms + Network 2.00 ms, 2 RTT)</title>
+<text x="156" y="295.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-oltp-read-clip-7)">
+<rect x="166.0" y="282" width="483.9" height="18" class="b-peer"/>
+<line x1="649.9" y1="282" x2="649.9" y2="300" class="b-div"/>
+<rect x="649.9" y="282" width="42.3" height="18" fill="url(#bench-oltp-read-hatch-peer)"/>
+<line x1="692.2" y1="282" x2="692.2" y2="300" class="b-div"/>
+<rect x="692.2" y="282" width="39.8" height="18" fill="url(#bench-oltp-read-dots-peer)"/>
+</g>
+</g>
+<text x="166.0" y="322.0" class="b-axis">0</text>
+<text x="449.0" y="322.0" text-anchor="middle" class="b-axis">14.2 ms</text>
+<text x="732.0" y="322.0" text-anchor="end" class="b-axis">28.5 ms</text>
+<text x="20" y="354" class="b-s">Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). Hover bars for numbers.</text>
 </svg>

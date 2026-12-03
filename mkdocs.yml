@@ -73,9 +73,11 @@ extra_css:
   - stylesheets/components.css
   - stylesheets/comics.css
   - stylesheets/home.css
+  - stylesheets/bench.css
 
 extra_javascript:
   - javascripts/progress.js
+  - javascripts/bench_charts.js
 
 markdown_extensions:
   - abbr

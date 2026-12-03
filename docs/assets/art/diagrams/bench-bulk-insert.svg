@@ -1,12 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Bulk insert total CPU instructions: pgdorm 235.1M (110.4M+124.7M); best peer 674.0M (391.9M+282.1M)">
-<title>2. Bulk Insert (5,000 rows) — Total CPU Instructions: Client + PG Server</title>
-<desc>Retired CPU instructions + distinct SQL shapes (5 batch / 5 IN sizes)</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 364" role="img" aria-label="2. Bulk Insert &amp; Plan Hygiene duration at 1 ms/RTT">
+<title>2. Bulk Insert &amp; Plan Hygiene</title>
+<desc>Insert rows in one batch</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
-.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1;stroke-opacity:0.85}
+.b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.2;stroke-opacity:0.9}
 .b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}
-.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.55}
+.b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}
+.b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{fill-opacity:0.75}
 .b-h{font:750 15px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .b-s{font:500 11.5px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
 .b-sh{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
@@ -15,91 +16,132 @@
 .b-lbl-ok{font:700 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ok,#0c8f78)}
 .b-val{font:600 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
+.b-axis{font:500 10px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
 <defs>
 <pattern id="bench-bulk-insert-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-bulk-insert-dots-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-bulk-insert-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
+<pattern id="bench-bulk-insert-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-bulk-insert-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
-<clipPath id="bench-bulk-insert-clip-0"><rect x="162" y="72" width="27.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-1"><rect x="162" y="102" width="79.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-2"><rect x="162" y="132" width="79.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-3"><rect x="162" y="162" width="119.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-4"><rect x="162" y="192" width="136.1" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-5"><rect x="162" y="222" width="142.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-6"><rect x="162" y="252" width="180.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-bulk-insert-clip-7"><rect x="162" y="282" width="266.0" height="18" rx="4"/></clipPath>
+<pattern id="bench-bulk-insert-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
+<clipPath id="bench-bulk-insert-clip-0"><rect x="166" y="72" width="67.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-1"><rect x="166" y="102" width="189.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-2"><rect x="166" y="132" width="190.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-3"><rect x="166" y="162" width="283.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-4"><rect x="166" y="192" width="328.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-5"><rect x="166" y="222" width="382.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-6"><rect x="166" y="252" width="447.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-bulk-insert-clip-7"><rect x="166" y="282" width="566.0" height="18" rx="4"/></clipPath>
 </defs>
-<rect width="760" height="346" class="b-bg"/>
-<text x="20" y="28" class="b-h">2. Bulk Insert (5,000 rows) — Total CPU Instructions: Client + PG Server</text>
-<text x="20" y="48" class="b-s">Retired CPU instructions + distinct SQL shapes (5 batch / 5 IN sizes)</text>
+<rect width="760" height="364" class="b-bg"/>
+<text x="20" y="28" class="b-h">2. Bulk Insert &amp; Plan Hygiene</text>
+<text x="20" y="48" class="b-s">Insert rows in one batch</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
-<rect x="604" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
-<text x="620" y="48" class="b-s">Client</text>
-<rect x="666" y="39" width="12" height="10" rx="2" fill="url(#bench-bulk-insert-hatch-pgdorm)"/>
-<text x="682" y="48" class="b-s">PG Server</text>
-<text x="152" y="85.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
-<rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
+<rect x="512" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
+<text x="528" y="48" class="b-s">Client</text>
+<rect x="574" y="39" width="12" height="10" rx="2" fill="url(#bench-bulk-insert-hatch-pgdorm)"/>
+<text x="590" y="48" class="b-s">PG Server</text>
+<rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-bulk-insert-dots-pgdorm)"/>
+<text x="676" y="48" class="b-s">Network</text>
+<g class="b-row">
+<title>pgdorm: 15.3 ms (Client 6.93 ms + Server 7.36 ms + Network 1.00 ms, 1 RTT)</title>
+<text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
+<rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-0)">
-<rect x="162" y="72" width="13.0" height="18" class="b-pgdorm"/>
-<rect x="175.0" y="72" width="14.7" height="18" fill="url(#bench-bulk-insert-hatch-pgdorm)"/>
-<line x1="175.0" y1="72" x2="175.0" y2="90" class="b-div"/>
+<rect x="166.0" y="72" width="30.7" height="18" class="b-fast"/>
+<line x1="196.7" y1="72" x2="196.7" y2="90" class="b-div"/>
+<rect x="196.7" y="72" width="32.7" height="18" fill="url(#bench-bulk-insert-hatch-fast)"/>
+<line x1="229.4" y1="72" x2="229.4" y2="90" class="b-div"/>
+<rect x="229.4" y="72" width="4.4" height="18" fill="url(#bench-bulk-insert-dots-fast)"/>
 </g>
-<text x="438" y="85.0" class="b-val">235.1M (110.4M+124.7M)<tspan class="b-sub">  (1/1 shapes, 17.44 ms)</tspan></text>
-<text x="152" y="115.0" text-anchor="end" class="b-lbl">SQLModel</text>
-<rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>SQLAlchemy 2: 42.6 ms (Client 27.9 ms + Server 11.8 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-1)">
-<rect x="162" y="102" width="46.3" height="18" class="b-peer"/>
-<rect x="208.3" y="102" width="33.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="208.3" y1="102" x2="208.3" y2="120" class="b-div"/>
+<rect x="166.0" y="102" width="123.6" height="18" class="b-peer"/>
+<line x1="289.6" y1="102" x2="289.6" y2="120" class="b-div"/>
+<rect x="289.6" y="102" width="52.2" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="341.8" y1="102" x2="341.8" y2="120" class="b-div"/>
+<rect x="341.8" y="102" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="115.0" class="b-val">674.0M (391.9M+282.1M)<tspan class="b-sub">  (1/5 shapes, 48.60 ms)</tspan></text>
-<text x="152" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
-<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>SQLModel: 42.9 ms (Client 28.1 ms + Server 11.8 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-2)">
-<rect x="162" y="132" width="46.5" height="18" class="b-peer"/>
-<rect x="208.5" y="132" width="33.4" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="208.5" y1="132" x2="208.5" y2="150" class="b-div"/>
+<rect x="166.0" y="132" width="124.6" height="18" class="b-peer"/>
+<line x1="290.6" y1="132" x2="290.6" y2="150" class="b-div"/>
+<rect x="290.6" y="132" width="52.5" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="343.0" y1="132" x2="343.0" y2="150" class="b-div"/>
+<rect x="343.0" y="132" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="145.0" class="b-val">676.3M (393.3M+283.0M)<tspan class="b-sub">  (1/5 shapes, 49.02 ms)</tspan></text>
-<text x="152" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
-<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>Tortoise ORM: 63.8 ms (Client 47.2 ms + Server 12.6 ms + Network 4.00 ms, 4 RTT)</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-3)">
-<rect x="162" y="162" width="80.8" height="18" class="b-peer"/>
-<rect x="242.8" y="162" width="39.0" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="242.8" y1="162" x2="242.8" y2="180" class="b-div"/>
+<rect x="166.0" y="162" width="209.5" height="18" class="b-peer"/>
+<line x1="375.5" y1="162" x2="375.5" y2="180" class="b-div"/>
+<rect x="375.5" y="162" width="56.1" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="431.5" y1="162" x2="431.5" y2="180" class="b-div"/>
+<rect x="431.5" y="162" width="17.8" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="175.0" class="b-val">1.01B (684.0M+330.1M)<tspan class="b-sub">  (1/5 shapes, 71.32 ms)</tspan></text>
-<text x="152" y="205.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
-<rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>Django ORM: 74.1 ms (Client 63.3 ms + Server 7.84 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-4)">
-<rect x="162" y="192" width="66.2" height="18" class="b-peer"/>
-<rect x="228.2" y="192" width="69.9" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="228.2" y1="192" x2="228.2" y2="210" class="b-div"/>
+<rect x="166.0" y="192" width="280.8" height="18" class="b-peer"/>
+<line x1="446.8" y1="192" x2="446.8" y2="210" class="b-div"/>
+<rect x="446.8" y="192" width="34.8" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="481.6" y1="192" x2="481.6" y2="210" class="b-div"/>
+<rect x="481.6" y="192" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="205.0" class="b-val">1.15B (560.7M+591.5M)<tspan class="b-sub">  (1/5 shapes, 77.09 ms)</tspan></text>
-<text x="152" y="235.0" text-anchor="end" class="b-lbl">Django ORM</text>
-<rect x="162" y="222" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>Peewee: 86.2 ms (Client 74.3 ms + Server 8.96 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="235.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-5)">
-<rect x="162" y="222" width="123.6" height="18" class="b-peer"/>
-<rect x="285.6" y="222" width="19.0" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="285.6" y1="222" x2="285.6" y2="240" class="b-div"/>
+<rect x="166.0" y="222" width="329.6" height="18" class="b-peer"/>
+<line x1="495.6" y1="222" x2="495.6" y2="240" class="b-div"/>
+<rect x="495.6" y="222" width="39.8" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="535.4" y1="222" x2="535.4" y2="240" class="b-div"/>
+<rect x="535.4" y="222" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="235.0" class="b-val">1.21B (1.05B+161.0M)<tspan class="b-sub">  (5/5 shapes, 78.98 ms)</tspan></text>
-<text x="152" y="265.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="162" y="252" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>SQLDataclass: 101 ms (Client 71.2 ms + Server 26.6 ms + Network 3.00 ms, 3 RTT)</title>
+<text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-6)">
-<rect x="162" y="252" width="137.1" height="18" class="b-peer"/>
-<rect x="299.1" y="252" width="43.4" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="299.1" y1="252" x2="299.1" y2="270" class="b-div"/>
+<rect x="166.0" y="252" width="315.8" height="18" class="b-peer"/>
+<line x1="481.8" y1="252" x2="481.8" y2="270" class="b-div"/>
+<rect x="481.8" y="252" width="118.0" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="599.8" y1="252" x2="599.8" y2="270" class="b-div"/>
+<rect x="599.8" y="252" width="13.3" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="265.0" class="b-val">1.53B (1.16B+367.2M)<tspan class="b-sub">  (5/5 shapes, 106.5 ms)</tspan></text>
-<text x="152" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="162" y="282" width="266" height="18" rx="4" class="b-track"/>
+</g>
+<g class="b-row">
+<title>Piccolo ORM: 128 ms (Client 115 ms + Server 8.69 ms + Network 4.00 ms, 4 RTT)</title>
+<text x="156" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-bulk-insert-clip-7)">
-<rect x="162" y="282" width="219.7" height="18" class="b-peer"/>
-<rect x="381.7" y="282" width="46.3" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
-<line x1="381.7" y1="282" x2="381.7" y2="300" class="b-div"/>
+<rect x="166.0" y="282" width="509.7" height="18" class="b-peer"/>
+<line x1="675.7" y1="282" x2="675.7" y2="300" class="b-div"/>
+<rect x="675.7" y="282" width="38.6" height="18" fill="url(#bench-bulk-insert-hatch-peer)"/>
+<line x1="714.2" y1="282" x2="714.2" y2="300" class="b-div"/>
+<rect x="714.2" y="282" width="17.8" height="18" fill="url(#bench-bulk-insert-dots-peer)"/>
 </g>
-<text x="438" y="295.0" class="b-val">2.25B (1.86B+392.3M)<tspan class="b-sub">  (5/5 shapes, 154.4 ms)</tspan></text>
-<text x="20" y="336" class="b-s">pgdorm emits 1 UNNEST shape and 1 = ANY($1) shape regardless of batch size.</text>
+</g>
+<text x="166.0" y="322.0" class="b-axis">0</text>
+<text x="449.0" y="322.0" text-anchor="middle" class="b-axis">63.8 ms</text>
+<text x="732.0" y="322.0" text-anchor="end" class="b-axis">128 ms</text>
+<text x="20" y="354" class="b-s">Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). Hover bars for numbers.</text>
 </svg>

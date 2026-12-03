@@ -4,6 +4,7 @@ from pathlib import Path
 
 from docsgen.art import avatar_files
 from docsgen.bench import chart_files
+from docsgen.bench_interactive import render_duration_svg_files
 from docsgen.bench_orm import chart_files as orm_chart_files
 from docsgen.cases import RENDERERS as LADDER_RENDERERS
 from docsgen.examples import discover_examples
@@ -195,7 +196,8 @@ def planned_changes() -> list[Change]:
             changes.append(Change(path=src, expected=expected))
     yml = MKDOCS_YML.read_text(encoding="utf-8")
     _append_if_changed(changes, MKDOCS_YML, render_mkdocs_yml(yml))
-    for path, svg in (*avatar_files().items(), *chart_files().items(), *orm_chart_files().items()):
+    charts = {**chart_files(), **render_duration_svg_files(), **orm_chart_files()}
+    for path, svg in (*avatar_files().items(), *charts.items()):
         _append_if_changed(changes, path, svg)
     _append_if_changed(changes, EXAMPLES_README, render_examples_readme())
     for path, content in llms_files().items():
