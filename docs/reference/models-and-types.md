@@ -589,7 +589,7 @@ type Json[T] = Annotated[T, _PgTypeHint(pg_type="json")]
 ```
 <!-- /dorm:sig -->
 
-Maps a field (dict, list, dataclass, or Pydantic model) to PostgreSQL `JSON`.
+Maps a field (dict, list, dataclass, or Pydantic model) to PostgreSQL `JSON`. A dataclass target is validated through pydantic, so it needs the optional extra: `uv add 'pgdorm[pydantic]'`.
 
 ### `Jsonb` {#Jsonb}
 
@@ -599,7 +599,7 @@ type Jsonb[T] = Annotated[T, _PgTypeHint(pg_type="jsonb")]
 ```
 <!-- /dorm:sig -->
 
-Maps a field (dict, list, dataclass, or Pydantic model) to PostgreSQL `JSONB`.
+Maps a field (dict, list, dataclass, or Pydantic model) to PostgreSQL `JSONB`. A dataclass target is validated through pydantic, so it needs the optional extra: `uv add 'pgdorm[pydantic]'`.
 
 ### `JsonValue` {#JsonValue}
 

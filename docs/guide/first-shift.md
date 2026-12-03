@@ -11,7 +11,7 @@ Never run PostgreSQL or `pgdorm` on your machine before? Sixty seconds from now 
 ```bash
 uv python install 3.15
 uv init my-pgdorm-app --python 3.15 && cd my-pgdorm-app
-uv add pgdorm
+uv add pgdorm  # extras: [pydantic] validation (FastAPI, dataclass JSON), [arrow] Arrow results, [all] both
 
 docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-alpine
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
