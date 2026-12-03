@@ -622,8 +622,8 @@
 /benchmarks/orm-benchmarks/#5-environment-how-to-reproduce
 /benchmarks/package-footprint/
 /benchmarks/package-footprint/#package-wheel-footprint-8-orms
-/benchmarks/package-footprint/#compressed-wheel-download-size-base-vs-extended
-/benchmarks/package-footprint/#unpacked-on-disk-install-size-base-vs-extended
+/benchmarks/package-footprint/#compressed-wheel-download-size
+/benchmarks/package-footprint/#unpacked-on-disk-install-size
 /benchmarks/package-footprint/#summary-comparison
 /benchmarks/package-footprint/#key-observations
 /benchmarks/package-footprint/#measurement-methodology

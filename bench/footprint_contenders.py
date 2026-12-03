@@ -1,4 +1,4 @@
-"""Contenders of the footprint benchmark: required roots and opt-in runtime extras."""
+"""Contenders of the footprint benchmark: required PostgreSQL install roots."""
 
 from dataclasses import dataclass
 
@@ -10,9 +10,6 @@ class ContenderSpec:
     orm_pkg: str
     driver_label: str
     roots: tuple[tuple[str, tuple[str, ...]], ...]
-    # The ORM's own opt-in runtime extras (no other-database drivers, dev, docs or REPL
-    # extras): measured as the "extended" install, never counted in the required install.
-    extras: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 CONTENDERS: tuple[ContenderSpec, ...] = (
@@ -22,7 +19,6 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="pgdorm",
         driver_label="built-in Rust wire",
         roots=(("pgdorm", ()),),
-        extras=(("pgdorm", ("all",)),),
     ),
     ContenderSpec(
         key="sqlalchemy",
@@ -51,7 +47,6 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="django",
         driver_label="psycopg[binary]",
         roots=(("django", ()), ("psycopg", ("binary",))),
-        extras=(("django", ("argon2", "bcrypt")),),
     ),
     ContenderSpec(
         key="tortoise",
@@ -59,7 +54,6 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="tortoise-orm",
         driver_label="asyncpg",
         roots=(("tortoise-orm", ()), ("asyncpg", ())),
-        extras=(("tortoise-orm", ("accel",)),),
     ),
     ContenderSpec(
         key="piccolo",
@@ -67,7 +61,6 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="piccolo",
         driver_label="asyncpg",
         roots=(("piccolo", ()), ("asyncpg", ())),
-        extras=(("piccolo", ("orjson", "uvloop")),),
     ),
     ContenderSpec(
         key="peewee",

@@ -341,13 +341,13 @@ Independent upstream throughput (`rows/sec`, higher is better) and transitive in
 
 ### [Package & Wheel Footprint (8 ORMs)](package-footprint.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--muted">pgdorm: 1.95 MiB · +38.16 MiB [all] optional</span><span class="dorm-pill dorm-pill--ok">Smallest: Tortoise ORM (1.19 MiB)</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--ok">pgdorm: 1.95 MiB wheel · 4.05 MiB unpacked</span><span class="dorm-pill dorm-pill--muted">Smallest wheel: Tortoise ORM (1.19 MiB)</span></div>
 
 <div class="dorm-tile__chart" markdown="1">
 ![Package and wheel download footprint across 8 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
 </div>
 
-<p class="dorm-tile__blurb" markdown="span">Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive package counts across all 8 ORMs + PostgreSQL drivers, each as a base install and extended with the ORM's own opt-in runtime extras.</p>
+<p class="dorm-tile__blurb" markdown="span">Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive package counts for the required PostgreSQL install across all 8 ORMs + drivers.</p>
 
 <div class="dorm-tile__cta" aria-hidden="true">Open wheel &amp; disk breakdown + full package lists →</div>
 </article>

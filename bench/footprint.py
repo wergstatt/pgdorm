@@ -13,7 +13,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import urllib.request
 import zipfile
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -30,7 +29,6 @@ from bench.footprint_contenders import CONTENDERS, ContenderSpec
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCK_PATH = REPO_ROOT / "uv.lock"
 DEFAULT_OUT = REPO_ROOT / "bench" / "footprint_results.json"
-WHEEL_CACHE = REPO_ROOT / "target" / "footprint-wheels"
 
 DRIVER_PACKAGES = frozenset({"asyncpg", "psycopg", "psycopg-binary", "psycopg-c"})
 
@@ -60,10 +58,6 @@ class OrmFootprint:
     driver_unpacked_bytes: int
     deps_unpacked_bytes: int
     total_unpacked_bytes: int
-    extras_label: str
-    extras_wheel_bytes: int
-    extras_unpacked_bytes: int
-    extras_package_count: int
     packages: tuple[PackageSize, ...]
 
 
@@ -82,11 +76,10 @@ def _marker_matches(dep: dict[str, Any], env: dict[str, str]) -> bool:
     return Marker(str(marker_str)).evaluate(env)
 
 
-def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, int, str]:
-    best: tuple[int, str, int, str] | None = None
+def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, int]:
+    best: tuple[int, str, int] | None = None
     for wheel in pkg.get("wheels", []):
-        url = str(wheel["url"])
-        filename = url.rsplit("/", 1)[-1]
+        filename = str(wheel["url"]).rsplit("/", 1)[-1]
         _, _, _, tags = parse_wheel_filename(filename)
         ranks = [tag_rank[str(t)] for t in tags if str(t) in tag_rank]
         if not ranks:
@@ -94,21 +87,10 @@ def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, i
         rank = min(ranks)
         size = int(wheel.get("size", 0))
         if best is None or rank < best[0]:
-            best = (rank, filename, size, url)
+            best = (rank, filename, size)
     if best is None:
         raise RuntimeError(f"No compatible wheel in uv.lock for {pkg.get('name')!r}")
-    return best[1], best[2], best[3]
-
-
-def _wheel_unpacked_bytes(url: str) -> int:
-    # Locked-only extras are never installed; their wheel's contents are the install.
-    cached = WHEEL_CACHE / url.rsplit("/", 1)[-1]
-    if not cached.is_file():
-        WHEEL_CACHE.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(url, timeout=120) as resp:
-            cached.write_bytes(resp.read())
-    with zipfile.ZipFile(cached) as zf:
-        return sum(info.file_size for info in zf.infolist())
+    return best[1], best[2]
 
 
 def _installed_unpacked_bytes(dist_name: str) -> int:
@@ -136,12 +118,13 @@ def _build_pgdorm_release_wheel() -> tuple[str, str, int, int]:
         )
         wheels = sorted(Path(tmp).glob("pgdorm-*.whl"))
         if not wheels:
-            raise RuntimeError("maturin build produced no pgdorm wheel")
+            raise RuntimeError("maturin build produced no pgdorm-*.whl")
         whl = wheels[0]
+        wheel_bytes = whl.stat().st_size
         with zipfile.ZipFile(whl) as zf:
             unpacked_bytes = sum(info.file_size for info in zf.infolist())
         _, version, _, _ = parse_wheel_filename(whl.name)
-        return str(version), whl.name, whl.stat().st_size, unpacked_bytes
+        return str(version), whl.name, wheel_bytes, unpacked_bytes
 
 
 def _enqueue_deps(
@@ -151,8 +134,8 @@ def _enqueue_deps(
 ) -> None:
     for dep in deps:
         if _marker_matches(dep, env):
-            dep_extras = tuple(str(e) for e in dep.get("extra", ()))
-            queue.append((canonicalize_name(str(dep["name"])), dep_extras))
+            sub_extras = tuple(str(e) for e in dep.get("extra", ()))
+            queue.append((canonicalize_name(str(dep["name"])), sub_extras))
 
 
 def _resolve_closure(
@@ -170,7 +153,7 @@ def _resolve_closure(
         pkg_name, extras = queue.popleft()
         entry = lock.get(pkg_name)
         if entry is None:
-            continue
+            raise RuntimeError(f"Package {pkg_name!r} missing from uv.lock")
         if pkg_name not in visited_pkgs:
             visited_pkgs.add(pkg_name)
             order.append(pkg_name)
@@ -199,20 +182,16 @@ def _measure_contender(
     pgdorm_whl: tuple[str, str, int, int],
 ) -> OrmFootprint:
     required = _resolve_closure(spec.roots, lock, env)
-    full = _resolve_closure(spec.roots + spec.extras, lock, env)
     pkgs: list[PackageSize] = []
-    for name in full:
-        bucket = _bucket_for(name, spec) if name in required else "extras"
+    for name in required:
+        bucket = _bucket_for(name, spec)
         if name == "pgdorm":
             ver, fname, w_bytes, u_bytes = pgdorm_whl
         else:
             entry = lock[name]
             ver = str(entry["version"])
-            fname, w_bytes, url = _select_wheel(entry, tag_rank)
-            try:
-                u_bytes = _installed_unpacked_bytes(name)
-            except importlib_metadata.PackageNotFoundError:
-                u_bytes = _wheel_unpacked_bytes(url)
+            fname, w_bytes = _select_wheel(entry, tag_rank)
+            u_bytes = _installed_unpacked_bytes(name)
         pkgs.append(
             PackageSize(
                 name=name,
@@ -223,11 +202,10 @@ def _measure_contender(
                 unpacked_bytes=u_bytes,
             )
         )
-    order = {"orm": 0, "driver": 1, "deps": 2, "extras": 3}
+    order = {"orm": 0, "driver": 1, "deps": 2}
     pkgs.sort(key=lambda p: (order[p.bucket], -p.wheel_bytes, p.name))
     w_by = {b: sum(p.wheel_bytes for p in pkgs if p.bucket == b) for b in order}
     u_by = {b: sum(p.unpacked_bytes for p in pkgs if p.bucket == b) for b in order}
-    extras_w, extras_u = w_by.pop("extras"), u_by.pop("extras")
     return OrmFootprint(
         key=spec.key,
         label=spec.label,
@@ -242,10 +220,6 @@ def _measure_contender(
         driver_unpacked_bytes=u_by["driver"],
         deps_unpacked_bytes=u_by["deps"],
         total_unpacked_bytes=sum(u_by.values()),
-        extras_label=",".join(e for _, extras in spec.extras for e in extras),
-        extras_wheel_bytes=extras_w,
-        extras_unpacked_bytes=extras_u,
-        extras_package_count=len(full) - len(required),
         packages=tuple(pkgs),
     )
 
