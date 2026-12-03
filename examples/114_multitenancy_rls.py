@@ -27,9 +27,9 @@ async def configure_rls(pool: pg.Pool) -> None:
     # Typed DDL ops: grant schema privileges, FORCE RLS, and bind policy to `app.dorm_code`.
     await pgm.apply_ddl(
         pool,
-        pgm.grant_schema(schema_name, role=RLS_ROLE, scope="schema_usage"),
-        pgm.grant_schema(schema_name, role=RLS_ROLE, scope="all_tables"),
-        pgm.grant_schema(schema_name, role=RLS_ROLE, scope="all_sequences"),
+        pgm.grant_schema(schema_name, role=RLS_ROLE, scope=pgm.enums.GrantScope.SCHEMA_USAGE),
+        pgm.grant_schema(schema_name, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_TABLES),
+        pgm.grant_schema(schema_name, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_SEQUENCES),
         pgm.enable_rls(DeskNote, force=True),
         pgm.create_policy(
             DeskNote,

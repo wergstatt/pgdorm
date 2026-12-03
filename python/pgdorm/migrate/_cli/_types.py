@@ -1,13 +1,17 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 from pgdorm.enums import PoolMode
-from pgdorm.migrate._assimilate import ScaffoldMode, SurrogatePkType
 from pgdorm.migrate._plan import MigrationApp
+from pgdorm.migrate.enums import AdoptOutputFormat, ScaffoldMode, SurrogatePkType
 from pgdorm.runtime import Pool
 
-type AdoptOutputFormat = Literal["text", "json", "sql"]
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PyprojectConfig:
+    app: str | None = None
+    dsn: str | None = None
+    ignore_tables: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

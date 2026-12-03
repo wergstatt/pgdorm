@@ -8,6 +8,7 @@ from pgdorm.migrate._assimilate._adoption import (
     is_legacy_uuid_default,
 )
 from pgdorm.migrate._catalog import ColumnSnapshot, TableSnapshot, normalize_pg_type
+from pgdorm.migrate.enums import PkStrategy, SurrogatePkType
 
 _VARCHAR_RE = re.compile(r"^character varying\((\d+)\)$")
 _CHAR_RE = re.compile(r"^character\((\d+)\)$")
@@ -270,14 +271,14 @@ def _format_table_mapping(m: TableMapping) -> str:
         parts.append(f"columns={{{cols_s}}}")
     if m.as_type_table:
         parts.append("as_type_table=True")
-    if m.pk_strategy != "keep":
-        parts.append(f"pk_strategy={m.pk_strategy!r}")
+    if m.pk_strategy is not PkStrategy.KEEP:
+        parts.append(f"pk_strategy=pgm.enums.PkStrategy.{m.pk_strategy.name}")
     if m.migrate_serial_to_identity:
         parts.append("migrate_serial_to_identity=True")
     if m.migrate_uuid_to_uuidv7:
         parts.append("migrate_uuid_to_uuidv7=True")
-    if m.surrogate_pk != "bigint":
-        parts.append(f"surrogate_pk={m.surrogate_pk!r}")
+    if m.surrogate_pk is not SurrogatePkType.BIGINT:
+        parts.append(f"surrogate_pk=pgm.enums.SurrogatePkType.{m.surrogate_pk.name}")
     return f"pgm.TableMapping({', '.join(parts)})"
 
 

@@ -1,7 +1,6 @@
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
 
 from pgdorm.migrate._assimilate._audit import (
     CatalogExtras,
@@ -31,12 +30,13 @@ from pgdorm.migrate._catalog import (
     catalog_pipeline,
     introspect_schema,
 )
+from pgdorm.migrate.enums import RoutineKind as _RK
 from pgdorm.query import ResultRow, func, lit, select
 from pgdorm.runtime import PipeHandle, Pipeline, Pool, Transaction
 
 _FALSE = False
-_PROKIND_MAP: frozendict[str, Literal["function", "procedure", "aggregate", "window"]] = frozendict(
-    {"f": "function", "p": "procedure", "a": "aggregate", "w": "window"}
+_PROKIND_MAP: frozendict[str, _RK] = frozendict(
+    {"f": _RK.FUNCTION, "p": _RK.PROCEDURE, "a": _RK.AGGREGATE, "w": _RK.WINDOW}
 )
 _CONFUPD_MAP: frozendict[str, str] = frozendict(
     {"r": "RESTRICT", "c": "CASCADE", "n": "SET NULL", "d": "SET DEFAULT"}
@@ -282,7 +282,7 @@ def _build_extras(
     routines = tuple(
         RoutineInfo(
             name=str(r[1]),
-            kind=_PROKIND_MAP.get(str(r[2]), "function"),
+            kind=_PROKIND_MAP.get(str(r[2]), _RK.FUNCTION),
             source=str(r[3] or ""),
             definition=proc_def_by_oid.get(as_int(r[0])) if include_definitions else None,
         )

@@ -91,7 +91,7 @@ async def test_benchmark_corpus_bind_ladder(
     )
 
     # Rung 2: scaffold --mode bind imports cleanly and passes Registry.freeze().
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode="bind")
+    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND)
     assert set(scaf.table_names) == set(cfg["expect_tables"])
     app, _adoption, ns = _exec_models(scaf.code)
     _assert_or_update(
@@ -190,12 +190,16 @@ async def test_pgbench_partitioned_bind_and_assimilate(
             FOR VALUES WITH (MODULUS 2, REMAINDER 1);
         """,
     )
-    scaf_bind = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode="bind")
+    scaf_bind = await pgm.scaffold_from_db(
+        pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND
+    )
     app_bind, _, _ = _exec_models(scaf_bind.code)
     plan_bind = await pgm.plan_migration(pg_db, app_bind.tables, schema=pg_db.schema)
     assert plan_bind.ops == ()
 
-    scaf_assim = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode="assimilate")
+    scaf_assim = await pgm.scaffold_from_db(
+        pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.ASSIMILATE
+    )
     _exec_models(scaf_assim.code)
 
 
@@ -227,7 +231,9 @@ async def test_tpcc_derived_composite_pk_order_and_atomic_assimilate(
         )
 
     # Full assimilation (PK swaps with dependent FKs!) must succeed atomically with 0 replan ops.
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode="assimilate")
+    scaf = await pgm.scaffold_from_db(
+        pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.ASSIMILATE
+    )
     app, adoption, _ = _exec_models(scaf.code)
     ap = await pgm.plan_adoption(
         pg_db,

@@ -18,6 +18,7 @@ from pgdorm.migrate._plan import (
     diff_snapshots,
     order_ops_by_dependencies,
 )
+from pgdorm.migrate.enums import ConstraintKind, PkStrategy
 
 
 def _validate_column_mapping(
@@ -155,7 +156,7 @@ def _collect_demoted_pk_targets(
 ) -> dict[str, tuple[str, ...]]:
     demoted: dict[str, tuple[str, ...]] = {}
     for src, tm in sorted(adoption.tables.items()):
-        if tm.pk_strategy != "add_surrogate":
+        if tm.pk_strategy is not PkStrategy.ADD_SURROGATE:
             continue
         cur_t = proj_tables[tm.target]
         cur_pk_cols = cur_t.pk_columns()
@@ -182,7 +183,11 @@ def _rebind_demoted_pk_fks(
             ref_schema = fk.ref_schema or schema
             demoted_cols = demoted_pk_targets.get(fk.ref_table) if ref_schema == schema else None
             if demoted_cols is not None and set(fk.ref_columns) == set(demoted_cols):
-                drops.append(DropConstraint(table=child_name, name=fk.name, constraint_kind="fk"))
+                drops.append(
+                    DropConstraint(
+                        table=child_name, name=fk.name, constraint_kind=ConstraintKind.FK
+                    )
+                )
                 adds.append(AddForeignKey(table=child_name, fk=fk))
                 tx_uq_targets.add((fk.ref_table, demoted_cols))
             else:

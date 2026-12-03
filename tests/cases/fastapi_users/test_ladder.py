@@ -76,7 +76,9 @@ async def test_5_assimilate(
     _setup(pg_db, pg_info, schema)
     try:
         async with schema_pool(pg_info, schema) as pool:
-            scaf = await pgm.scaffold_from_db(pool, schema=schema, mode="assimilate")
+            scaf = await pgm.scaffold_from_db(
+                pool, schema=schema, mode=pgm.enums.ScaffoldMode.ASSIMILATE
+            )
             ns: dict[str, object] = {}
             exec(compile(scaf.code, "<assimilate scaffold>", "exec"), ns)
             app = ns["APP"]

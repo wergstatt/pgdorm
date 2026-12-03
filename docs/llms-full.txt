@@ -2916,7 +2916,7 @@ Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically
 
 <!-- dorm:sig pgdorm:lateral -->
 ```python title="signature"
-def lateral(subquery: object, *, alias: str) -> LateralSubquery: ...
+def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery: ...
 ```
 <!-- /dorm:sig -->
 
@@ -2928,7 +2928,7 @@ Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSubquery:
-    subquery: object
+    subquery: SelectSubquery
     alias: str
 ```
 <!-- /dorm:sig -->
@@ -4603,13 +4603,28 @@ class Trace:
     def statement_count(self) -> int: ...
     @property
     def all_prepared_cache_hits(self) -> bool: ...
-    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[tuple[int, int, str | None, str]]: ...
+    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[NPlusOnePattern]: ...
     def assert_no_n_plus_1(self, *, threshold: int = 3) -> None: ...
     def format_report(self) -> str: ...
 ```
 <!-- /dorm:sig -->
 
 Wire-level execution trace captured by `async with pool.trace() as tr:`. Records exact round-trip count (`tr.rtts`), wire flushes, and executed statements for deterministic 1-RTT assertions.
+
+### `NPlusOnePattern` {#NPlusOnePattern}
+
+<!-- dorm:sig pgdorm:NPlusOnePattern -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NPlusOnePattern:
+    count: int
+    shape_hash: int
+    op_tag: str | None
+    sql: str
+```
+<!-- /dorm:sig -->
+
+Structured N+1 pattern entry returned by `Trace.n_plus_1_patterns()`.
 
 ### `WireFlushInfo` {#WireFlushInfo}
 
@@ -4715,6 +4730,38 @@ class CheckStatus(StrEnum):
 <!-- /dorm:sig -->
 
 Outcome status of a `DoctorCheck`.
+
+### `DoctorCheckDict` {#DoctorCheckDict}
+
+<!-- dorm:sig pgdorm.typing:DoctorCheckDict -->
+```python title="signature"
+class DoctorCheckDict(TypedDict):
+    name: str
+    status: CheckStatus
+    detail: str
+    remediation: str | None
+```
+<!-- /dorm:sig -->
+
+Typed JSON dictionary shape returned by `DoctorCheck.to_dict()`.
+
+### `DoctorReportDict` {#DoctorReportDict}
+
+<!-- dorm:sig pgdorm.typing:DoctorReportDict -->
+```python title="signature"
+class DoctorReportDict(TypedDict):
+    ok: bool
+    server_version: str
+    server_version_num: int
+    pool_mode: PoolMode
+    tls_active: bool
+    channel_binding: bool
+    checks: list[DoctorCheckDict]
+    recommended_connect_snippet: str
+```
+<!-- /dorm:sig -->
+
+Typed JSON dictionary shape returned by `DoctorReport.to_dict()`.
 
 ---
 
@@ -5238,9 +5285,9 @@ Build an immutable unordered collection of unique elements.
 ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     OnboardingRule(
         code="TABLE_NAME_NON_SNAKE",
-        category="naming",
+        category=RuleCategory.NAMING,
         severity=AuditSeverity.BLOCKER,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Non-snake_case or mixed-case table name",
         summary="Table name is not snake_case (`mode='bind'` requires singular snake_case).",
         action="Use `mode='assimilate'` so AdoptionMap renames it, or exclude via `ignore_tables`.",
@@ -5249,9 +5296,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="TABLE_NAME_BUILTIN_COLLISION",
-        category="naming",
+        category=RuleCategory.NAMING,
         severity=AuditSeverity.BLOCKER,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Table class name collides with a Python builtin",
         summary="PascalCase model name shadows a Python builtin (e.g. `ImportError`).",
         action="Use `mode='assimilate'` to map to `<name>_record`, or exclude via `ignore_tables`.",
@@ -5260,9 +5307,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="TABLE_NAME_PLURAL",
-        category="naming",
+        category=RuleCategory.NAMING,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Plural table name",
         summary="Table name appears plural (`users`, `order_items`); pgdorm models are singular.",
         action="Rename table to singular snake_case via AdoptionMap.",
@@ -5271,9 +5318,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="TABLE_NAME_RESERVED",
-        category="naming",
+        category=RuleCategory.NAMING,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Python keyword or reserved identifier",
         summary="Table or column name collides with a Python keyword (`class`, `from`, `type`).",
         action="Rename table or column to a valid Python identifier via AdoptionMap.",
@@ -5282,9 +5329,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="NON_TYPE_TABLE_ENDS_WITH_TYPE",
-        category="naming",
+        category=RuleCategory.NAMING,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Regular entity table ending in `_type`",
         summary="The `_type` suffix is strictly reserved for `pg.TypeTable` enum lookup tables.",
         action="Either promote to `pg.TypeTable` or rename the entity table (e.g. `*_kind`).",
@@ -5293,9 +5340,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="PK_NAME_MISMATCH",
-        category="primary_key",
+        category=RuleCategory.PRIMARY_KEY,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Primary key not named `<table_name>_id`",
         summary="Permanent tables declare `<table_name>_id` so joins auto-emit `JOIN ... USING`.",
         action="Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
@@ -5304,9 +5351,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="PK_COMPOSITE",
-        category="primary_key",
+        category=RuleCategory.PRIMARY_KEY,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Composite primary key on permanent table",
         summary="Junction/entity tables use a surrogate `<table_name>_id` PK + `pg.Unique(...)`.",
         action="Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
@@ -5315,9 +5362,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="PK_MISSING",
-        category="primary_key",
+        category=RuleCategory.PRIMARY_KEY,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Table has no primary key",
         summary="Permanent tables require a `<table_name>_id` primary key.",
         action="Add `<table_name>_id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY`.",
@@ -5326,9 +5373,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="SERIAL_COLUMN",
-        category="primary_key",
+        category=RuleCategory.PRIMARY_KEY,
         severity=AuditSeverity.INFO,
-        support_status="supported",
+        support_status=SupportStatus.SUPPORTED,
         title="Legacy SERIAL / sequence `nextval(...)` default",
         summary="SERIAL PKs auto-upgrade to `pg.identity()` (or `server_managed=True` in bind).",
         action="Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
@@ -5337,9 +5384,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="TYPE_TABLE_CANDIDATE",
-        category="type_table",
+        category=RuleCategory.TYPE_TABLE,
         severity=AuditSeverity.INFO,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Lookup table candidate for `pg.TypeTable`",
         summary="Referenced table has an int/UUID PK and unique short text column.",
         action="Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
@@ -5348,9 +5395,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="PG_NATIVE_ENUM",
-        category="types",
+        category=RuleCategory.TYPES,
         severity=AuditSeverity.INFO,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="PostgreSQL native `CREATE TYPE ... AS ENUM`",
         summary="Zero-DDL Bind binds PG enums via `CustomType` (no `CREATE TYPE` DDL).",
         action="Use `mode='assimilate'` to migrate PG enums into seeded `IntEnum` `pg.TypeTable`s.",
@@ -5359,9 +5406,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="CUSTOM_OR_EXTENSION_TYPE",
-        category="types",
+        category=RuleCategory.TYPES,
         severity=AuditSeverity.INFO,
-        support_status="supported",
+        support_status=SupportStatus.SUPPORTED,
         title="Extension, domain, or custom column type",
         summary="Types like `citext`, `ltree`, `vector`, or PG domains bind via `pg.CustomType`.",
         action="Scaffold emits `Annotated[str, pg.CustomType(pg_type=...)]` for review.",
@@ -5370,9 +5417,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="TIMESTAMP_WITHOUT_TZ",
-        category="types",
+        category=RuleCategory.TYPES,
         severity=AuditSeverity.INFO,
-        support_status="supported",
+        support_status=SupportStatus.SUPPORTED,
         title="`TIMESTAMP WITHOUT TIME ZONE` column",
         summary="Supported natively via `pg.Timestamp` (plain `datetime` maps to `TIMESTAMPTZ`).",
         action="Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
@@ -5381,9 +5428,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="UNINDEXED_FK",
-        category="indexes",
+        category=RuleCategory.INDEXES,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Foreign key missing a leftmost-prefix B-tree index",
         summary="pgdorm enforces indexed FKs (`auto_index=True`) to avoid parent-delete seq scans.",
         action="Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
@@ -5392,9 +5439,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="UNVALIDATED_CONSTRAINT",
-        category="constraints",
+        category=RuleCategory.CONSTRAINTS,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Unvalidated `NOT VALID` constraint",
         summary="An existing CHECK, FK, or NOT NULL constraint is marked `NOT VALID` in PG.",
         action="Assimilation schedules online `VALIDATE CONSTRAINT` under SHARE UPDATE EXCLUSIVE.",
@@ -5403,9 +5450,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="INVALID_INDEX",
-        category="indexes",
+        category=RuleCategory.INDEXES,
         severity=AuditSeverity.MIGRATION_REQUIRED,
-        support_status="migratable",
+        support_status=SupportStatus.MIGRATABLE,
         title="Invalid leftover index (`indisvalid = false`)",
         summary="Likely left behind by an interrupted `CREATE INDEX CONCURRENTLY`.",
         action="Assimilation drops the invalid index concurrently before rebuilding.",
@@ -5414,9 +5461,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="FK_ON_UPDATE_ACTION",
-        category="constraints",
+        category=RuleCategory.CONSTRAINTS,
         severity=AuditSeverity.INFO,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Foreign key with non-default `ON UPDATE` action",
         summary="pgdorm models `ON DELETE` actions; `ON UPDATE` clauses are not currently modeled.",
         action="Matched by signature; review if PK updates rely on `ON UPDATE CASCADE`.",
@@ -5425,9 +5472,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="DEFERRABLE_CONSTRAINT",
-        category="constraints",
+        category=RuleCategory.CONSTRAINTS,
         severity=AuditSeverity.INFO,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Deferrable constraint (`DEFERRABLE`)",
         summary="Constraint deferrability attributes are not modeled on `pg.Table`.",
         action="Existing constraint is preserved when untouched; recreate manually if altered.",
@@ -5436,9 +5483,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="FUNCTION_OR_PROC_PRESENT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Functions and stored procedures (`pg_proc`)",
         summary="Stored routines are intentionally excluded from `pgdorm.migrate` versioning.",
         action="Preserved untouched; review any routine referencing renamed tables or columns.",
@@ -5447,9 +5494,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="TRIGGER_PRESENT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="User triggers (`pg_trigger`)",
         summary="Triggers are intentionally left unmanaged by `pgdorm.migrate`.",
         action="Preserved untouched; verify trigger function bodies after table/column renames.",
@@ -5458,9 +5505,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="VIEW_PRESENT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Views and materialized views",
         summary="Views are left unmanaged; column renames or type changes may require recreating.",
         action="Use the external-TX bridge (`psycopg3`) to recreate impacted views atomically.",
@@ -5469,9 +5516,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="UNMANAGED_INDEX_PRESENT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Non-B-tree (GIN/GiST/BRIN/Hash), expression, or `INCLUDE` index",
         summary="Recorded in `TableSnapshot.unmanaged_indexes` and never dropped by diffing.",
         action="Preserved automatically; verify expression predicates if columns are renamed.",
@@ -5480,9 +5527,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="RLS_POLICY_PRESENT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Existing Row-Level Security policies",
         summary="Existing RLS policies are preserved untouched during schema diffing.",
         action="Review policy expressions if referenced columns are renamed.",
@@ -5491,9 +5538,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="EXTENSION_PRESENT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Installed PostgreSQL extension",
         summary="Extension installed inside the app schema; DROP SCHEMA ... CASCADE removes it.",
         action="pgdorm creates the extensions its models need (btree_gist) in `public`.",
@@ -5502,9 +5549,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="LEGACY_MIGRATION_TABLE",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Third-party migration ledger table",
         summary="Detected legacy tool ledger (`alembic_version`, `django_migrations`, etc.).",
         action="Auto-added to `ignore_tables` so `pgdorm.migrate` leaves it untouched.",
@@ -5513,9 +5560,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="PG_TABLE_INHERITANCE",
-        category="unsupported",
+        category=RuleCategory.UNSUPPORTED,
         severity=AuditSeverity.BLOCKER,
-        support_status="unsupported",
+        support_status=SupportStatus.UNSUPPORTED,
         title="PostgreSQL classical `INHERITS` table inheritance",
         summary="Classical `INHERITS` is unsupported; pgdorm uses STI/CTI or partitioning.",
         action="Flatten or convert to declarative partitioning / CTI before assimilating.",
@@ -5524,9 +5571,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="FOREIGN_TABLE_PRESENT",
-        category="unsupported",
+        category=RuleCategory.UNSUPPORTED,
         severity=AuditSeverity.BLOCKER,
-        support_status="unsupported",
+        support_status=SupportStatus.UNSUPPORTED,
         title="Foreign table (`FDW` / `relkind = 'f'`)",
         summary="Foreign Data Wrapper tables cannot be migrated by `pgdorm.migrate`.",
         action="Exclude via `--ignore-table` or access via a separate `read_only=True` model.",
@@ -5535,9 +5582,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="EXCLUSION_CONSTRAINT",
-        category="unmanaged",
+        category=RuleCategory.UNMANAGED,
         severity=AuditSeverity.UNMANAGED,
-        support_status="unmanaged",
+        support_status=SupportStatus.UNMANAGED,
         title="Exclusion constraint (`EXCLUDE USING ...`)",
         summary="Arbitrary `EXCLUDE USING` constraints are preserved untouched during diffing.",
         action="Preserved automatically; replace overlaps with `WITHOUT OVERLAPS` if desired.",
@@ -5546,9 +5593,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="COMPOSITE_COLUMN_TYPE",
-        category="unsupported",
+        category=RuleCategory.UNSUPPORTED,
         severity=AuditSeverity.BLOCKER,
-        support_status="unsupported",
+        support_status=SupportStatus.UNSUPPORTED,
         title="User-defined composite column type",
         summary="Columns using custom `CREATE TYPE ... AS (...)` row types are not supported.",
         action="Normalize into columns or `JSONB` before assimilating.",
@@ -5557,9 +5604,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="MULTIDIM_ARRAY_TYPE",
-        category="unsupported",
+        category=RuleCategory.UNSUPPORTED,
         severity=AuditSeverity.BLOCKER,
-        support_status="unsupported",
+        support_status=SupportStatus.UNSUPPORTED,
         title="Multi-dimensional PostgreSQL array column",
         summary="pgdorm binary array codecs support 1-D arrays (`T[]`), not `T[][]`.",
         action="Store nested arrays as `JSONB` or normalize into a child table.",
@@ -5568,9 +5615,9 @@ ONBOARDING_RULES: tuple[OnboardingRule, ...] = (
     ),
     OnboardingRule(
         code="RESERVED_SCHEMA_PGDORM",
-        category="unsupported",
+        category=RuleCategory.UNSUPPORTED,
         severity=AuditSeverity.BLOCKER,
-        support_status="unsupported",
+        support_status=SupportStatus.UNSUPPORTED,
         title="Reserved `_pgdorm` schema",
         summary="The `_pgdorm` schema is reserved exclusively for pgdorm's internal ledger.",
         action="Move user tables into another schema (e.g. `public` or `app`).",
@@ -6012,7 +6059,7 @@ class DropConstraint(_TableOp):
     op_kind: ClassVar[str] = "drop_constraint"
     table: str
     name: str
-    constraint_kind: Literal["fk", "pk", "unique", "check", "temporal", "unknown"] = "unknown"
+    constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
 ```
 <!-- /dorm:sig -->
 
@@ -6099,21 +6146,24 @@ class GrantSchema(_BaseOp):
     op_kind: ClassVar[str] = "grant_schema"
     schema: str
     role: str
-    scope: GrantScopeName = "schema_usage"
+    scope: GrantScope = GrantScope.SCHEMA_USAGE
 ```
 <!-- /dorm:sig -->
 
 GrantSchema(*, schema: str, role: str, scope: GrantScopeName = 'schema_usage')
 
-### `GrantScopeName` {#GrantScopeName}
+### `GrantScope` {#GrantScope}
 
-<!-- dorm:sig pgdorm.migrate:GrantScopeName -->
+<!-- dorm:sig pgdorm.typing:GrantScope -->
 ```python title="signature"
-type GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
+class GrantScope(StrEnum):
+    SCHEMA_USAGE = "schema_usage"
+    ALL_TABLES = "all_tables"
+    ALL_SEQUENCES = "all_sequences"
 ```
 <!-- /dorm:sig -->
 
-Type alias.
+Schema grant scope accepted by `grant_schema(...)` (`pgm.enums.GrantScope`).
 
 ### `Migration` {#Migration}
 
@@ -6466,7 +6516,9 @@ Public `enable_rls` export from `pgdorm.migrate`.
 
 <!-- dorm:sig pgdorm.migrate:grant_schema -->
 ```python title="signature"
-def grant_schema(schema: str, *, role: str, scope: GrantScopeName = "schema_usage") -> GrantSchema: ...
+def grant_schema(
+    schema: str, *, role: str, scope: GrantScope = GrantScope.SCHEMA_USAGE
+) -> GrantSchema: ...
 ```
 <!-- /dorm:sig -->
 
@@ -6732,7 +6784,7 @@ Single-source-of-truth compatibility rule shared by `audit_schema()` and docsgen
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OnboardingWorkflowStep:
-    phase: Literal["pre_ddl", "ddl", "post_ddl", "post_commit"]
+    phase: OnboardingPhase
     order: int
     summary: str
     detail: str
@@ -6743,13 +6795,16 @@ OnboardingWorkflowStep(*, phase: Literal['pre_ddl', 'ddl', 'post_ddl', 'post_com
 
 ### `PkStrategy` {#PkStrategy}
 
-<!-- dorm:sig pgdorm.migrate:PkStrategy -->
+<!-- dorm:sig pgdorm.typing:PkStrategy -->
 ```python title="signature"
-type PkStrategy = Literal["rename", "add_surrogate", "keep"]
+class PkStrategy(StrEnum):
+    RENAME = "rename"
+    ADD_SURROGATE = "add_surrogate"
+    KEEP = "keep"
 ```
 <!-- /dorm:sig -->
 
-Type alias.
+Primary-key assimilation strategy (`pgm.enums.PkStrategy`).
 
 ### `RoutineInfo` {#RoutineInfo}
 
@@ -6758,42 +6813,43 @@ Type alias.
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RoutineInfo:
     name: str
-    kind: Literal["function", "procedure", "aggregate", "window"]
+    kind: RoutineKind
     source: str = ""
     definition: str | None = None
 ```
 <!-- /dorm:sig -->
 
-RoutineInfo(*, name: str, kind: Literal['function', 'procedure', 'aggregate', 'window'], source: str = '', definition: str | None = None)
+Stored function, procedure, aggregate, or window routine discovered during schema auditing.
 
 ### `RuleCategory` {#RuleCategory}
 
-<!-- dorm:sig pgdorm.migrate:RuleCategory -->
+<!-- dorm:sig pgdorm.typing:RuleCategory -->
 ```python title="signature"
-type RuleCategory = Literal[
-    "naming",
-    "primary_key",
-    "type_table",
-    "types",
-    "constraints",
-    "indexes",
-    "unmanaged",
-    "unsupported",
-]
+class RuleCategory(StrEnum):
+    NAMING = "naming"
+    PRIMARY_KEY = "primary_key"
+    TYPE_TABLE = "type_table"
+    TYPES = "types"
+    CONSTRAINTS = "constraints"
+    INDEXES = "indexes"
+    UNMANAGED = "unmanaged"
+    UNSUPPORTED = "unsupported"
 ```
 <!-- /dorm:sig -->
 
-Type alias.
+Onboarding audit rule category (`pgm.enums.RuleCategory`).
 
 ### `ScaffoldMode` {#ScaffoldMode}
 
-<!-- dorm:sig pgdorm.migrate:ScaffoldMode -->
+<!-- dorm:sig pgdorm.typing:ScaffoldMode -->
 ```python title="signature"
-type ScaffoldMode = Literal["assimilate", "bind"]
+class ScaffoldMode(StrEnum):
+    ASSIMILATE = "assimilate"
+    BIND = "bind"
 ```
 <!-- /dorm:sig -->
 
-Type alias.
+Model scaffolding mode (`pgm.enums.ScaffoldMode`).
 
 ### `ScaffoldResult` {#ScaffoldResult}
 
@@ -6812,23 +6868,29 @@ Generated compliant `pgdorm` models and paired `AdoptionMap`.
 
 ### `SupportStatus` {#SupportStatus}
 
-<!-- dorm:sig pgdorm.migrate:SupportStatus -->
+<!-- dorm:sig pgdorm.typing:SupportStatus -->
 ```python title="signature"
-type SupportStatus = Literal["supported", "migratable", "unmanaged", "unsupported"]
+class SupportStatus(StrEnum):
+    SUPPORTED = "supported"
+    MIGRATABLE = "migratable"
+    UNMANAGED = "unmanaged"
+    UNSUPPORTED = "unsupported"
 ```
 <!-- /dorm:sig -->
 
-Type alias.
+Onboarding rule support classification (`pgm.enums.SupportStatus`).
 
 ### `SurrogatePkType` {#SurrogatePkType}
 
-<!-- dorm:sig pgdorm.migrate:SurrogatePkType -->
+<!-- dorm:sig pgdorm.typing:SurrogatePkType -->
 ```python title="signature"
-type SurrogatePkType = Literal["bigint", "uuidv7"]
+class SurrogatePkType(StrEnum):
+    BIGINT = "bigint"
+    UUIDV7 = "uuidv7"
 ```
 <!-- /dorm:sig -->
 
-Type alias.
+Surrogate primary-key column type (`pgm.enums.SurrogatePkType`).
 
 ### `TableMapping` {#TableMapping}
 
@@ -6839,10 +6901,10 @@ class TableMapping:
     target: str
     columns: Mapping[str, str] = frozendict()
     as_type_table: bool = False
-    pk_strategy: PkStrategy = "rename"
+    pk_strategy: PkStrategy = PkStrategy.RENAME
     migrate_serial_to_identity: bool = False
     migrate_uuid_to_uuidv7: bool = False
-    surrogate_pk: SurrogatePkType = "bigint"
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
 ```
 <!-- /dorm:sig -->
 
@@ -6875,7 +6937,7 @@ class TypeTableCandidate:
     code_column: str
     code_pg_type: str
     referencing_tables: tuple[str, ...]
-    confidence: Literal["high", "medium"]
+    confidence: Confidence
     reason: str
 ```
 <!-- /dorm:sig -->
@@ -7060,10 +7122,10 @@ async def scaffold_from_db(
     adoption: AdoptionMap | None = None,
     type_tables: frozenset[str] = frozenset(),
     ignore_tables: frozenset[str] = frozenset(),
-    mode: ScaffoldMode = "assimilate",
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
     assimilate_enums: bool = False,
     modernize: bool = False,
-    surrogate_pk: SurrogatePkType = "bigint",
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
     emit_app: bool = True,
 ) -> ScaffoldResult: ...
 ```
@@ -7081,7 +7143,7 @@ def scaffold_models(
     adoption: AdoptionMap | None = None,
     type_table_rows: Mapping[str, Sequence[tuple[str, str]]] = {},
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
-    mode: ScaffoldMode = "assimilate",
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
     emit_app: bool = True,
 ) -> ScaffoldResult: ...
 ```
@@ -7131,8 +7193,8 @@ def suggest_adoption_map(
     ignore_tables: frozenset[str] = frozenset(),
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
     modernize: bool = False,
-    surrogate_pk: SurrogatePkType = "bigint",
-    mode: ScaffoldMode = "assimilate",
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
 ) -> AdoptionMap: ...
 ```
 <!-- /dorm:sig -->
@@ -7835,6 +7897,103 @@ class UnsafeMigrationError(MigrationError): ...
 <!-- /dorm:sig -->
 
 Base exception for all Python-side pgdorm errors.
+
+---
+
+## Migration Enums (`pgdorm.migrate.enums`)
+
+Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as types from `pgdorm.typing`.
+
+### `enums` {#enums}
+
+<!-- dorm:sig pgdorm.migrate:enums -->
+```python title="signature"
+import pgdorm.migrate.enums as enums
+```
+<!-- /dorm:sig -->
+
+Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).
+
+### `AdoptOutputFormat` {#AdoptOutputFormat}
+
+<!-- dorm:sig pgdorm.typing:AdoptOutputFormat -->
+```python title="signature"
+class AdoptOutputFormat(StrEnum):
+    TEXT = "text"
+    JSON = "json"
+    SQL = "sql"
+```
+<!-- /dorm:sig -->
+
+CLI output format for `adopt-plan` (`TEXT`, `JSON`, `SQL`).
+
+### `Confidence` {#Confidence}
+
+<!-- dorm:sig pgdorm.typing:Confidence -->
+```python title="signature"
+class Confidence(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+```
+<!-- /dorm:sig -->
+
+Heuristic confidence level for detected `TypeTable` candidates (`HIGH`, `MEDIUM`).
+
+### `ConstraintKind` {#ConstraintKind}
+
+<!-- dorm:sig pgdorm.typing:ConstraintKind -->
+```python title="signature"
+class ConstraintKind(StrEnum):
+    FK = "fk"
+    PK = "pk"
+    UNIQUE = "unique"
+    CHECK = "check"
+    TEMPORAL = "temporal"
+    UNKNOWN = "unknown"
+```
+<!-- /dorm:sig -->
+
+Constraint classification accepted by `DropConstraint` (`FK`, `PK`, `UNIQUE`, `CHECK`, `TEMPORAL`, `UNKNOWN`).
+
+### `DependencyState` {#DependencyState}
+
+<!-- dorm:sig pgdorm.typing:DependencyState -->
+```python title="signature"
+class DependencyState(StrEnum):
+    PRESENT = "present"
+    ABSENT = "absent"
+```
+<!-- /dorm:sig -->
+
+Dependency graph edge target state (`PRESENT`, `ABSENT`).
+
+### `OnboardingPhase` {#OnboardingPhase}
+
+<!-- dorm:sig pgdorm.typing:OnboardingPhase -->
+```python title="signature"
+class OnboardingPhase(StrEnum):
+    PRE_DDL = "pre_ddl"
+    DDL = "ddl"
+    POST_DDL = "post_ddl"
+    POST_COMMIT = "post_commit"
+```
+<!-- /dorm:sig -->
+
+Assimilation workflow phase (`PRE_DDL`, `DDL`, `POST_DDL`, `POST_COMMIT`).
+
+### `RoutineKind` {#RoutineKind}
+
+<!-- dorm:sig pgdorm.typing:RoutineKind -->
+```python title="signature"
+class RoutineKind(StrEnum):
+    FUNCTION = "function"
+    PROCEDURE = "procedure"
+    AGGREGATE = "aggregate"
+    WINDOW = "window"
+```
+<!-- /dorm:sig -->
+
+PostgreSQL routine kind from `pg_proc.prokind` (`FUNCTION`, `PROCEDURE`, `AGGREGATE`, `WINDOW`).
 
 ---
 

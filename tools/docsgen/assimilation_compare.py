@@ -84,7 +84,7 @@ def _node_src(lines: list[str], node: ast.stmt) -> str:
 def _const_str(node: ast.expr) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
-    return None
+    return node.attr.lower() if isinstance(node, ast.Attribute) else None
 
 
 def _const_bool(node: ast.expr) -> bool:

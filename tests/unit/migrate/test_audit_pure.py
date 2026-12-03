@@ -241,7 +241,7 @@ def test_analyze_onboarding_covers_all_finding_categories_and_blockers() -> None
         routines=(
             pgm.RoutineInfo(
                 name="recompute",
-                kind="function",
+                kind=pgm.enums.RoutineKind.FUNCTION,
                 source="SELECT * FROM users;",
                 definition="CREATE FUNCTION recompute() ...",
             ),

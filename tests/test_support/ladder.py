@@ -84,7 +84,7 @@ async def schema_pool(info: PgContainerInfo, schema: str) -> AsyncGenerator[pg.P
 
 
 async def bind_models(pool: pg.Pool, schema: str) -> tuple[str, pgm.MigrationApp]:
-    code = (await pgm.scaffold_from_db(pool, schema=schema, mode="bind")).code
+    code = (await pgm.scaffold_from_db(pool, schema=schema, mode=pgm.enums.ScaffoldMode.BIND)).code
     ns: dict[str, object] = {}
     exec(compile(code, "<bind scaffold>", "exec"), ns)
     app = ns["APP"]

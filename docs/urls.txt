@@ -891,6 +891,7 @@
 /reference/runtime-and-pool/#explainplan-explainplan
 /reference/runtime-and-pool/#plannode-plannode
 /reference/runtime-and-pool/#trace-trace
+/reference/runtime-and-pool/#nplusonepattern-nplusonepattern
 /reference/runtime-and-pool/#wireflushinfo-wireflushinfo
 /reference/runtime-and-pool/#executedstmtinfo-executedstmtinfo
 /reference/runtime-and-pool/#telemetryhook-telemetryhook
@@ -898,6 +899,8 @@
 /reference/runtime-and-pool/#doctorreport-doctorreport
 /reference/runtime-and-pool/#doctorcheck-doctorcheck
 /reference/runtime-and-pool/#checkstatus-checkstatus
+/reference/runtime-and-pool/#doctorcheckdict-doctorcheckdict
+/reference/runtime-and-pool/#doctorreportdict-doctorreportdict
 /reference/errors-and-linters/
 /reference/errors-and-linters/#errors-linters
 /reference/errors-and-linters/#master-sqlstate-retryability-matrix
@@ -984,7 +987,7 @@
 /reference/migrations-and-assimilation/#droptable-droptable
 /reference/migrations-and-assimilation/#enablerls-enablerls
 /reference/migrations-and-assimilation/#grantschema-grantschema
-/reference/migrations-and-assimilation/#grantscopename-grantscopename
+/reference/migrations-and-assimilation/#grantscope-grantscope
 /reference/migrations-and-assimilation/#migration-migration
 /reference/migrations-and-assimilation/#migrationapp-migrationapp
 /reference/migrations-and-assimilation/#migrationop-migrationop
@@ -1109,6 +1112,14 @@
 /reference/migrations-and-assimilation/#migrationerror-migrationerror
 /reference/migrations-and-assimilation/#migrationlockerror-migrationlockerror
 /reference/migrations-and-assimilation/#unsafemigrationerror-unsafemigrationerror
+/reference/migrations-and-assimilation/#migration-enums-pgdormmigrateenums
+/reference/migrations-and-assimilation/#enums-enums
+/reference/migrations-and-assimilation/#adoptoutputformat-adoptoutputformat
+/reference/migrations-and-assimilation/#confidence-confidence
+/reference/migrations-and-assimilation/#constraintkind-constraintkind
+/reference/migrations-and-assimilation/#dependencystate-dependencystate
+/reference/migrations-and-assimilation/#onboardingphase-onboardingphase
+/reference/migrations-and-assimilation/#routinekind-routinekind
 /reference/cli/
 /reference/cli/#cli-reference
 /reference/cli/#global-options-configuration

@@ -54,7 +54,7 @@ async def test_legacy_fks_never_silently_dropped_under_default_flags(
     assert len(live_before.tables["event_note"].foreign_keys) == 1
 
     # Bind scaffold must preserve cycle FK, SET DEFAULT FK, and partitioned-target FK with 0 ops.
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode="bind")
+    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND)
     ns: dict[str, object] = {}
     exec(compile(scaf.code, "<legacy-fk-bind>", "exec"), ns)
     app = ns["APP"]
@@ -68,7 +68,11 @@ async def test_legacy_fks_never_silently_dropped_under_default_flags(
     drop_fk_mig = pgm.Migration(
         version="0001_drop_fk",
         name="drop_fk",
-        ops=(pgm.DropConstraint(table="memo", name="memo_staff_id_fkey", constraint_kind="fk"),),
+        ops=(
+            pgm.DropConstraint(
+                table="memo", name="memo_staff_id_fkey", constraint_kind=pgm.enums.ConstraintKind.FK
+            ),
+        ),
     )
     with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
         await pgm.upgrade_schema(pg_db, (drop_fk_mig,), schema=pg_db.schema)

@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from pgdorm.migrate._catalog import DriftReport
 from pgdorm.migrate._exec import MigrationRecord
 from pgdorm.migrate._plan import MigrationPlan
-from pgdorm.model import JsonObject
 
 
 def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
@@ -47,11 +46,16 @@ def format_plan(plan: MigrationPlan, *, as_json: bool) -> str:
 def format_drift(
     report: DriftReport,
     target_schema: str,
-    summary: JsonObject,
     *,
     as_json: bool,
 ) -> str:
     if as_json:
+        summary = {
+            "in_sync": report.in_sync,
+            "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
+            "invalid_indexes": [list(x) for x in report.invalid_indexes],
+            "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
+        }
         return json.dumps(summary, indent=2)
     if report.in_sync:
         return f"Schema {target_schema!r} is in sync with recorded snapshot."
@@ -67,11 +71,20 @@ def format_drift(
 
 def format_history(
     hist: Sequence[MigrationRecord],
-    rows_payload: list[JsonObject],
     *,
     as_json: bool,
 ) -> str:
     if as_json:
+        rows_payload = [
+            {
+                "version": r.version,
+                "name": r.name,
+                "mode": r.migration_mode_id.name,
+                "status": r.migration_status_id.name,
+                "duration_ms": r.duration_ms,
+            }
+            for r in hist
+        ]
         return json.dumps(rows_payload, indent=2)
     return "\n".join(
         f"{r.version}  {r.migration_mode_id.name:<9}  "

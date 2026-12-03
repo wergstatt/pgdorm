@@ -1,13 +1,11 @@
 from collections.abc import Mapping, Sequence
 
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._adoption_impacts import detect_rename_impacts
 from pgdorm.migrate._assimilate._adoption_models import (
     AdoptionImpactWarning,
     AdoptionMap,
     AdoptionPlan,
-    PkStrategy,
-    ScaffoldMode,
-    SurrogatePkType,
     TableMapping,
     assimilate_column_name,
     assimilate_table_name,
@@ -20,14 +18,12 @@ from pgdorm.migrate._assimilate._adoption_models import (
 from pgdorm.migrate._assimilate._adoption_ops import build_adoption_ops, validate_adoption_map
 from pgdorm.migrate._assimilate._audit import TypeTableCandidate, is_legacy_migration_table
 from pgdorm.migrate._catalog import SchemaSnapshot, TableSnapshot
+from pgdorm.migrate.enums import PkStrategy, ScaffoldMode, SurrogatePkType
 
 __all__ = [
     "AdoptionImpactWarning",
     "AdoptionMap",
     "AdoptionPlan",
-    "PkStrategy",
-    "ScaffoldMode",
-    "SurrogatePkType",
     "TableMapping",
     "assimilate_column_name",
     "assimilate_table_name",
@@ -65,7 +61,7 @@ def _suggest_column_renames(
     cmap: dict[str, str] = {}
     for col in tbl.columns:
         new_c = assimilate_column_name(col.name)
-        if strat == "rename" and col.primary_key:
+        if strat is PkStrategy.RENAME and col.primary_key:
             new_c = f"{target}_id"
         elif code_column is not None and col.name == code_column:
             new_c = "code"
@@ -86,7 +82,7 @@ def _align_table_fks(
         if (fk.ref_schema or schema) != schema or len(fk.columns) != 1:
             continue
         ref_src = fk.ref_table
-        if ref_src not in target_by_src or pk_strategy_by_src[ref_src] != "rename":
+        if ref_src not in target_by_src or pk_strategy_by_src[ref_src] is not PkStrategy.RENAME:
             continue
         fk_col = fk.columns[0]
         desired_fk_col = f"{target_by_src[ref_src]}_id"
@@ -108,10 +104,17 @@ def _build_table_mapping(
     modernize: bool,
     surrogate_pk: SurrogatePkType,
 ) -> TableMapping | None:
-    mig_serial = not is_tt and strat == "rename" and is_serial_pk(tbl)
-    mig_uuid = modernize and not is_tt and strat == "rename" and is_legacy_uuid_pk(tbl)
-    eff_surrogate: SurrogatePkType = surrogate_pk if strat == "add_surrogate" else "bigint"
-    if not (target != src or cmap or is_tt or strat == "add_surrogate" or mig_serial or mig_uuid):
+    mig_serial = not is_tt and strat is PkStrategy.RENAME and is_serial_pk(tbl)
+    mig_uuid = modernize and not is_tt and strat is PkStrategy.RENAME and is_legacy_uuid_pk(tbl)
+    eff_surrogate = surrogate_pk if strat is PkStrategy.ADD_SURROGATE else SurrogatePkType.BIGINT
+    if not (
+        target != src
+        or cmap
+        or is_tt
+        or strat is PkStrategy.ADD_SURROGATE
+        or mig_serial
+        or mig_uuid
+    ):
         return None
     return TableMapping(
         target=target,
@@ -132,15 +135,17 @@ def suggest_adoption_map(
     ignore_tables: frozenset[str] = frozenset(),
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
     modernize: bool = False,
-    surrogate_pk: SurrogatePkType = "bigint",
-    mode: ScaffoldMode = "assimilate",
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
 ) -> AdoptionMap:
     """Propose an `AdoptionMap` (`assimilate` normalizes names/PKs; `bind` keeps live schema)."""
+    _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
+    _require_enum(mode, ScaffoldMode, param="mode")
     auto_ignore = set(ignore_tables) | {t for t in snapshot.tables if is_legacy_migration_table(t)}
 
-    if mode == "bind":
+    if mode is ScaffoldMode.BIND:
         bind_mappings = {
-            src: TableMapping(target=src, as_type_table=True, pk_strategy="keep")
+            src: TableMapping(target=src, as_type_table=True, pk_strategy=PkStrategy.KEEP)
             for src in sorted(snapshot.tables)
             if src not in auto_ignore and src in type_tables
         }

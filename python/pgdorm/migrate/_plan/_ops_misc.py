@@ -1,8 +1,9 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     HazardLevel,
     LockMode,
@@ -22,9 +23,8 @@ from pgdorm.migrate._plan._op_base import (
     require_table,
     with_table,
 )
+from pgdorm.migrate.enums import GrantScope
 from pgdorm.runtime import Transaction
-
-type GrantScopeName = Literal["schema_usage", "all_tables", "all_sequences"]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -123,7 +123,10 @@ class GrantSchema(_BaseOp):
     op_kind: ClassVar[str] = "grant_schema"
     schema: str
     role: str
-    scope: GrantScopeName = "schema_usage"
+    scope: GrantScope = GrantScope.SCHEMA_USAGE
+
+    def __post_init__(self) -> None:
+        _require_enum(self.scope, GrantScope, param="scope")
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.grant_schema(self.schema, self.role, self.scope)

@@ -493,13 +493,28 @@ class Trace:
     def statement_count(self) -> int: ...
     @property
     def all_prepared_cache_hits(self) -> bool: ...
-    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[tuple[int, int, str | None, str]]: ...
+    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[NPlusOnePattern]: ...
     def assert_no_n_plus_1(self, *, threshold: int = 3) -> None: ...
     def format_report(self) -> str: ...
 ```
 <!-- /dorm:sig -->
 
 Wire-level execution trace captured by `async with pool.trace() as tr:`. Records exact round-trip count (`tr.rtts`), wire flushes, and executed statements for deterministic 1-RTT assertions.
+
+### `NPlusOnePattern` {#NPlusOnePattern}
+
+<!-- dorm:sig pgdorm:NPlusOnePattern -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NPlusOnePattern:
+    count: int
+    shape_hash: int
+    op_tag: str | None
+    sql: str
+```
+<!-- /dorm:sig -->
+
+Structured N+1 pattern entry returned by `Trace.n_plus_1_patterns()`.
 
 ### `WireFlushInfo` {#WireFlushInfo}
 
@@ -605,3 +620,35 @@ class CheckStatus(StrEnum):
 <!-- /dorm:sig -->
 
 Outcome status of a `DoctorCheck`.
+
+### `DoctorCheckDict` {#DoctorCheckDict}
+
+<!-- dorm:sig pgdorm.typing:DoctorCheckDict -->
+```python title="signature"
+class DoctorCheckDict(TypedDict):
+    name: str
+    status: CheckStatus
+    detail: str
+    remediation: str | None
+```
+<!-- /dorm:sig -->
+
+Typed JSON dictionary shape returned by `DoctorCheck.to_dict()`.
+
+### `DoctorReportDict` {#DoctorReportDict}
+
+<!-- dorm:sig pgdorm.typing:DoctorReportDict -->
+```python title="signature"
+class DoctorReportDict(TypedDict):
+    ok: bool
+    server_version: str
+    server_version_num: int
+    pool_mode: PoolMode
+    tls_active: bool
+    channel_binding: bool
+    checks: list[DoctorCheckDict]
+    recommended_connect_snippet: str
+```
+<!-- /dorm:sig -->
+
+Typed JSON dictionary shape returned by `DoctorReport.to_dict()`.

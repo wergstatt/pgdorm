@@ -39,7 +39,7 @@ async def test_pg_type_roundtrip_matrix_zero_diff(
         """,
     )
 
-    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode="bind")
+    scaf = await pgm.scaffold_from_db(pg_db, schema=pg_db.schema, mode=pgm.enums.ScaffoldMode.BIND)
     ns: dict[str, object] = {}
     exec(compile(scaf.code, "<type-probe>", "exec"), ns)
     app = ns["APP"]

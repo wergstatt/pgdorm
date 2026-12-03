@@ -38,7 +38,7 @@ def test_pgdorm_subpackage_layout_and_no_ancestor_imports() -> None:
         if len(rel.parts) == 2 and rel.parts[0] in SUBPACKAGES:
             sub = rel.parts[0]
             if sub in NESTED_SUBPACKAGES:
-                if rel.name not in ("__init__.py", "__main__.py"):
+                if rel.name not in ("__init__.py", "__main__.py", "enums.py"):
                     violations.append(
                         f"{rel}: `{sub}/` uses nested subpackages {NESTED_SUBPACKAGES[sub]}; "
                         f"move `{rel.name}` into one of its layered subpackages"

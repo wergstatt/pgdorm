@@ -208,6 +208,19 @@ class _ArrowStreamExportable(Protocol):
     # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
 
+class _RawPoolStatsDict(TypedDict):
+    max_size: int
+    connections_idle: int
+    connections_in_use: int
+    connections_opened: int
+    connections_closed: int
+    queries_executed: int
+    rtts_total: int
+    prepared_hits: int
+    prepared_misses: int
+    errors_total: int
+    acquire_wait_us_total: int
+
 class _RawExecutedStmtDict(TypedDict):
     sql: str
     op_tag: str | None
@@ -868,7 +881,7 @@ class RustPool:
     def set_telemetry_callback(
         self, callback: Callable[[_RawWireFlushDict], None] | None = None
     ) -> None: ...
-    def stats(self) -> dict[str, int]: ...
+    def stats(self) -> _RawPoolStatsDict: ...
     def execute_ddl(self, ddl: RustCompiledDdl) -> Awaitable[None]: ...
     def _debug_leave_conn_in_tx(self) -> Awaitable[None]: ...
     def execute_compiled(

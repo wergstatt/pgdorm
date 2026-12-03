@@ -1,7 +1,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -20,8 +20,7 @@ from pgdorm.migrate._catalog import (
     clamp_pg_ident,
     normalize_pg_type,
 )
-
-type DependencyState = Literal["present", "absent"]
+from pgdorm.migrate.enums import DependencyState
 
 _IDENT_RE = re.compile(r'"([^"]+)"|\b([a-z_][a-z0-9_]*)\b', re.IGNORECASE)
 _VOLATILE_FN_RE = re.compile(
@@ -62,9 +61,19 @@ class OperationDependency:
 
 
 def dep(
-    kind: str, schema: str, table: str, name: str = "", state: DependencyState = "present"
+    kind: str,
+    schema: str,
+    table: str,
+    name: str = "",
+    state: DependencyState = DependencyState.PRESENT,
 ) -> OperationDependency:
     return OperationDependency(kind=kind, schema=schema, table=table, name=name, state=state)
+
+
+def dep_absent(kind: str, schema: str, table: str, name: str = "") -> OperationDependency:
+    return OperationDependency(
+        kind=kind, schema=schema, table=table, name=name, state=DependencyState.ABSENT
+    )
 
 
 def cols_key(cols: tuple[str, ...]) -> str:

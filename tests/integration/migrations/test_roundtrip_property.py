@@ -121,10 +121,12 @@ async def test_messy_pg18_schema_bind_and_sync_roundtrip(
     )
     try:
         async with schema_pool(pg_info, src_schema) as src_pool:
-            res = await pgm.scaffold_from_db(src_pool, schema=src_schema, mode="bind")
+            res = await pgm.scaffold_from_db(
+                src_pool, schema=src_schema, mode=pgm.enums.ScaffoldMode.BIND
+            )
             app = _exec_migration_app(res.code, f"<bind_{suffix}>")
 
-            # Invariant A: scaffold(mode="bind") + plan_migration produces 0 residual ops.
+            # Invariant A: scaffold(mode=BIND) + plan_migration produces 0 residual ops.
             plan = await pgm.plan_migration(
                 src_pool, app.tables, schema=src_schema, ignore_tables=app.ignore_tables
             )

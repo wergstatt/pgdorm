@@ -1,7 +1,6 @@
 import builtins
 import keyword
 from collections import defaultdict
-from typing import Literal
 
 from pgdorm.migrate._assimilate._audit_models import (
     SERIAL_NEXTVAL_RE,
@@ -15,6 +14,7 @@ from pgdorm.migrate._assimilate._audit_models import (
 )
 from pgdorm.migrate._assimilate._rules import RULE_BY_CODE
 from pgdorm.migrate._catalog import ColumnSnapshot, SchemaSnapshot, TableSnapshot
+from pgdorm.migrate.enums import Confidence
 
 _LOOKUP_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
 _LOOKUP_CODE_NAMES: frozenset[str] = frozenset({"code", "slug", "name", "key", "label"})
@@ -308,7 +308,7 @@ def _candidate_for_table(
     if code_col is None or (not refs and not tname.endswith("_type")):
         return None
     is_small_shape = len(tbl.columns) <= 4 and code_col.name.lower() in _LOOKUP_CODE_NAMES
-    confidence: Literal["high", "medium"] = "high" if (refs and is_small_shape) else "medium"
+    confidence = Confidence.HIGH if (refs and is_small_shape) else Confidence.MEDIUM
     ref_desc = f"referenced by {', '.join(refs)}" if refs else "named with `_type` suffix"
     return TypeTableCandidate(
         table=tname,

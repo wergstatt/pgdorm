@@ -20,6 +20,7 @@ from pgdorm.migrate._plan._op_base import (
     col_spec,
     cols_key,
     dep,
+    dep_absent,
     fk_spec,
     ident_len_hazards,
     require_table,
@@ -113,7 +114,7 @@ class CreateTable(_BaseOp):
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
         tbl, defer_set = self.table, set(self.defer_fks)
-        req: set[OperationDependency] = {dep("table", schema, tbl.name, state="absent")}
+        req: set[OperationDependency] = {dep_absent("table", schema, tbl.name)}
         for fk in tbl.foreign_keys:
             rs = fk.ref_schema or schema
             if fk.name in defer_set or (rs == schema and fk.ref_table == tbl.name):
@@ -195,12 +196,12 @@ class DropTable(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("table", schema, self.table, state="absent")})
+        return frozenset({dep_absent("table", schema, self.table)})
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("incoming_fk", schema, self.table, state="absent")})
+        return frozenset({dep_absent("incoming_fk", schema, self.table)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.drop_table(ctx.schema, self.table, cascade=self.cascade)
@@ -295,7 +296,7 @@ class RenameTable(_BaseOp):
     ) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("table", schema, self.old_name, state="absent"),
+                dep_absent("table", schema, self.old_name),
                 dep("table", schema, self.new_name),
             }
         )

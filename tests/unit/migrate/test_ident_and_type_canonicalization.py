@@ -182,7 +182,9 @@ def test_pk_drift_and_preserved_pk_diff_branches() -> None:
 
 def test_drop_constraint_and_identity_add_hazards() -> None:
     ops: tuple[pgm.MigrationOp, ...] = (
-        pgm.DropConstraint(table="memo", name="memo_staff_fkey", constraint_kind="fk"),
+        pgm.DropConstraint(
+            table="memo", name="memo_staff_fkey", constraint_kind=pgm.enums.ConstraintKind.FK
+        ),
         pgm.AddColumn(
             table="memo",
             column=pgm.ColumnSnapshot(

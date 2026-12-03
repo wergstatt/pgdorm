@@ -69,7 +69,7 @@ def test_alembic_version_prefix_recognized_as_legacy_ledger() -> None:
         "alembic_version_fab",
     ]
 
-    amap = pgm.suggest_adoption_map(snap, mode="bind")
+    amap = pgm.suggest_adoption_map(snap, mode=pgm.enums.ScaffoldMode.BIND)
     assert "alembic_version" in amap.ignore_tables
     assert "alembic_version_fab" in amap.ignore_tables
     assert "alembic_logs" not in amap.ignore_tables
@@ -153,7 +153,9 @@ def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
             ),
         },
     )
-    am = pgm.suggest_adoption_map(snap, mode="bind", type_tables=frozenset({"status_type"}))
+    am = pgm.suggest_adoption_map(
+        snap, mode=pgm.enums.ScaffoldMode.BIND, type_tables=frozenset({"status_type"})
+    )
     assert "alembic_version" in am.ignore_tables
     assert am.tables["status_type"].as_type_table is True
 
@@ -161,7 +163,7 @@ def test_bind_mode_suggest_and_scaffold_all_table_shapes() -> None:
         snap,
         adoption=am,
         type_table_rows={"status_type": (("1", "open"),)},
-        mode="bind",
+        mode=pgm.enums.ScaffoldMode.BIND,
     )
     assert "class MediaType(pg.Table, strict_pk=False):" in res.code
     assert "pg.CustomType(pg_type='character varying')" in res.code
@@ -282,7 +284,11 @@ def test_build_adoption_ops_rebinds_fks_referencing_demoted_composite_pk() -> No
         },
     )
     adoption = pgm.AdoptionMap(
-        tables={"parent": pgm.TableMapping(target="parent", pk_strategy="add_surrogate")}
+        tables={
+            "parent": pgm.TableMapping(
+                target="parent", pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE
+            )
+        }
     )
     ops = pgm.build_adoption_ops(live, desired, adoption)
     drop_fk_i = next(

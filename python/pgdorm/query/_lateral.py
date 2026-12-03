@@ -14,6 +14,7 @@ from pgdorm.query._joins import (
     LateralSource,
     OnExprJoin,
     ScalarSource,
+    SelectSubquery,
     TableSource,
     resolve_join,
 )
@@ -50,7 +51,7 @@ def encode_from_tables(
 class LateralSubquery:
     """Correlated `LATERAL (SELECT ...) AS alias` subquery usable in `Select.join_lateral`."""
 
-    subquery: object
+    subquery: SelectSubquery
     alias: str
 
     @overload
@@ -66,7 +67,7 @@ class LateralSubquery:
         return Expr(RustExpr.column(col_name, self.alias), col_ref=(self.alias, col_name))
 
 
-def lateral(subquery: object, *, alias: str) -> LateralSubquery:
+def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery:
     """Wrap a `Select` as a correlated `LATERAL` subquery with column accessors."""
     if not alias.strip():
         raise QueryBuildError("pg.lateral(..., alias=...) requires a non-empty alias")

@@ -2,6 +2,7 @@ from pgdorm.migrate._assimilate._adoption_models import AdoptionImpactWarning, A
 from pgdorm.migrate._assimilate._audit import CatalogExtras
 from pgdorm.migrate._catalog import SchemaSnapshot
 from pgdorm.migrate._plan import expr_referenced_columns
+from pgdorm.migrate.enums import PkStrategy
 
 
 def _detect_trigger_and_view_impacts(
@@ -133,7 +134,7 @@ def detect_rename_impacts(
     demoted_pk_tables = {
         src
         for src, tm in adoption.tables.items()
-        if tm.pk_strategy == "add_surrogate"
+        if tm.pk_strategy is PkStrategy.ADD_SURROGATE
         and src in live.tables
         and any(c.primary_key for c in live.tables[src].columns)
     }

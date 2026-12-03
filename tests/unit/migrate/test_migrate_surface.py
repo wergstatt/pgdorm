@@ -213,7 +213,7 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         pgm.AnalyzeTable(table="existing"),
         pgm.EnableRls(table="existing", force=True),
         pgm.CreatePolicy(table="existing", name="pol_" + "x" * 70, using_sql="true"),
-        pgm.GrantSchema(schema="app", role="app_role", scope="schema_usage"),
+        pgm.GrantSchema(schema="app", role="app_role", scope=pgm.enums.GrantScope.SCHEMA_USAGE),
         pgm.RunPython(name="backfill", fn=_noop_python_op, target_table="existing"),
         pgm.DropTable(table="existing", cascade=True),
         pgm.DropSchema(schema="app", cascade=True),

@@ -209,7 +209,9 @@ async def test_onboarding_cli_blocker_exit_code_and_runner_edges(
         tables={
             "no_code_tt": pgm.TableMapping(target="no_code_type", as_type_table=True),
             "comp_tt": pgm.TableMapping(
-                target="comp_type", as_type_table=True, pk_strategy="add_surrogate"
+                target="comp_type",
+                as_type_table=True,
+                pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE,
             ),
             "plain_tt": pgm.TableMapping(
                 target="plain_type",

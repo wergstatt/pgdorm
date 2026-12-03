@@ -252,10 +252,10 @@ exhaustive = true
 
 [[tool.importlinter.contracts]]
 id = "migrate-layers"
-name = "pgdorm.migrate sub-layers flow strictly downward (_cli > _assimilate > _exec > _plan > _catalog)"
+name = "pgdorm.migrate sub-layers flow strictly downward (_cli > _assimilate > _exec > _plan > _catalog > enums)"
 type = "layers"
 containers = ["pgdorm.migrate"]
-layers = ["__main__", "_cli", "_assimilate", "_exec", "_plan", "_catalog"]
+layers = ["__main__", "_cli", "_assimilate", "_exec", "_plan", "_catalog", "enums"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]

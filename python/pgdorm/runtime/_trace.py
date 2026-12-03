@@ -9,8 +9,7 @@ from pgdorm.model import Table
 
 _EPHEMERAL_SCHEMA_RE = re.compile(r'(?:"t_[0-9a-f]{12}"|t_[0-9a-f]{12})\.')
 _UUID_RE = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-    re.IGNORECASE,
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
 )
 
 
@@ -147,6 +146,14 @@ class PlanNode:
         )
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NPlusOnePattern:
+    count: int
+    shape_hash: int
+    op_tag: str | None
+    sql: str
+
+
 class Trace:
     __slots__ = ("_events", "_recorder")
 
@@ -178,19 +185,21 @@ class Trace:
         stmts = self.statements
         return bool(stmts) and all(s.prepared_hit for s in stmts)
 
-    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[tuple[int, int, str | None, str]]:
+    def n_plus_1_patterns(self, *, threshold: int = 3) -> list[NPlusOnePattern]:
         """Detect `>= threshold` consecutive 1-statement flushes sharing the same `shape_hash`."""
         if threshold < 2:
             raise ValueError("threshold must be >= 2")
-        patterns: list[tuple[int, int, str | None, str]] = []
+        patterns: list[NPlusOnePattern] = []
         run_hash: int | None = None
-        run_count = 0
-        run_tag: str | None = None
-        run_sql = ""
+        run_count, run_tag, run_sql = 0, None, ""
 
         def _flush_run() -> None:
             if run_hash is not None and run_count >= threshold:
-                patterns.append((run_count, run_hash, run_tag, run_sql))
+                patterns.append(
+                    NPlusOnePattern(
+                        count=run_count, shape_hash=run_hash, op_tag=run_tag, sql=run_sql
+                    )
+                )
 
         for ev in self._events:
             if len(ev.statements) == 1 and ev.statements[0].shape_hash != 0:
@@ -199,28 +208,21 @@ class Trace:
                     run_count += 1
                 else:
                     _flush_run()
-                    run_hash = st.shape_hash
-                    run_count = 1
-                    run_tag = st.op_tag
-                    run_sql = st.sql
+                    run_hash, run_count, run_tag, run_sql = st.shape_hash, 1, st.op_tag, st.sql
             else:
                 _flush_run()
-                run_hash = None
-                run_count = 0
+                run_hash, run_count = None, 0
         _flush_run()
         return patterns
 
     def assert_no_n_plus_1(self, *, threshold: int = 3) -> None:
-        """Fail if consecutive single-statement flushes repeat the same query shape (N+1)."""
-        patterns = self.n_plus_1_patterns(threshold=threshold)
-        if patterns:
-            details = "; ".join(
-                f"{count}x {tag or sql.splitlines()[0]}" for count, _, tag, sql in patterns
-            )
-            raise AssertionError(
+        if patterns := self.n_plus_1_patterns(threshold=threshold):
+            details = "; ".join(f"{p.count}x {p.op_tag or p.sql.splitlines()[0]}" for p in patterns)
+            msg = (
                 f"Detected N+1 query pattern ({details}). "
                 "Use pool.pipeline(), pool.split_load(), or col.in_any(...) (= ANY($1))."
             )
+            raise AssertionError(msg)
 
     def format_report(self) -> str:
         total_us = sum(e.wall_us for e in self._events)
@@ -332,16 +334,16 @@ class ExplainPlan:
             if n.node_type == "Seq Scan" and n.relation_name not in allowed
         ]
         if bad:
-            raise AssertionError(
-                f"Unexpected Seq Scan on {bad} for SQL:\n  {self.sql}\nPlan: {self.summary()}"
-            )
+            msg = f"Unexpected Seq Scan on {bad} for SQL:\n  {self.sql}\nPlan: {self.summary()}"
+            raise AssertionError(msg)
 
     def assert_uses_index(self, index_name: str) -> None:
         if index_name not in self.index_names:
-            raise AssertionError(
+            msg = (
                 f"Expected index {index_name!r} to be used, got {self.index_names!r}\n"
                 f"SQL: {self.sql}\nPlan: {self.summary()}"
             )
+            raise AssertionError(msg)
 
     def format_structure(self) -> str:
         """Render a deterministic, cost-free structural plan tree for snapshot testing."""

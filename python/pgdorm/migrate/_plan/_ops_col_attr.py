@@ -18,6 +18,7 @@ from pgdorm.migrate._plan._op_base import (
     OperationDependency,
     _TableOp,
     dep,
+    dep_absent,
     expr_referenced_columns,
     ident_len_hazards,
     is_safe_type_widening,
@@ -72,7 +73,7 @@ class AlterColumnType(_TableOp):
         return frozenset(
             {
                 dep("table", schema, self.table),
-                dep("gen_dep", schema, self.table, self.column, state="absent"),
+                dep_absent("gen_dep", schema, self.table, self.column),
             }
         )
 
@@ -169,7 +170,7 @@ class AddColumnIdentity(_TableOp):
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("default", schema, self.table, self.column, state="absent")})
+        return frozenset({dep_absent("default", schema, self.table, self.column)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.add_column_identity(ctx.schema, self.table, self.column)
@@ -227,7 +228,7 @@ class DropColumnDefault(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        return frozenset({dep("default", schema, self.table, self.column, state="absent")})
+        return frozenset({dep_absent("default", schema, self.table, self.column)})
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
         ddl = RustCompiledDdl.drop_column_default(ctx.schema, self.table, self.column)

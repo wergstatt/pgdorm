@@ -28,6 +28,7 @@ from pgdorm.migrate._exec import (
     upgrade_schema,
 )
 from pgdorm.migrate._plan import render_python_migration
+from pgdorm.migrate.enums import AdoptOutputFormat
 from pgdorm.model import JsonObject, JsonValue
 
 
@@ -142,14 +143,8 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
     report = await check_drift(
         ctx.pool, schema=ctx.schema, tables=ctx.app.tables, ignore_tables=ctx.ignore_tables
     )
-    summary: JsonObject = {
-        "in_sync": report.in_sync,
-        "items": [{"kind": i.kind, "table": i.table, "detail": i.detail} for i in report.items],
-        "invalid_indexes": [list(x) for x in report.invalid_indexes],
-        "unvalidated_constraints": [list(x) for x in report.unvalidated_constraints],
-    }
     return CmdResult(
-        output=format_drift(report, ctx.schema, summary, as_json=ctx.as_json),
+        output=format_drift(report, ctx.schema, as_json=ctx.as_json),
         exit_code=0 if report.in_sync else 2,
     )
 
@@ -174,17 +169,7 @@ async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
 
 async def _cmd_history(ctx: AppContext) -> CmdResult:
     hist = await migration_history(ctx.pool, schema=ctx.schema)
-    rows_payload: list[JsonObject] = [
-        {
-            "version": r.version,
-            "name": r.name,
-            "mode": r.migration_mode_id.name,
-            "status": r.migration_status_id.name,
-            "duration_ms": r.duration_ms,
-        }
-        for r in hist
-    ]
-    return CmdResult(output=format_history(hist, rows_payload, as_json=ctx.as_json))
+    return CmdResult(output=format_history(hist, as_json=ctx.as_json))
 
 
 async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
@@ -214,10 +199,10 @@ async def _cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
         name=cmd.name,
         online=ctx.app.online,
     )
-    fmt = "json" if ctx.as_json else cmd.output_format
-    if fmt == "json":
+    fmt = AdoptOutputFormat.JSON if ctx.as_json else cmd.output_format
+    if fmt is AdoptOutputFormat.JSON:
         out = json.dumps(ap.to_dict(), indent=2)
-    elif fmt == "sql":
+    elif fmt is AdoptOutputFormat.SQL:
         out = render_phased_sql(ap)
     else:
         parts = [format_plan(ap.plan, as_json=False)]

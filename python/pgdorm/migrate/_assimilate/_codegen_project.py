@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from pgdorm.migrate._assimilate._adoption import AdoptionMap, PkStrategy, TableMapping
+from pgdorm.migrate._assimilate._adoption import AdoptionMap, TableMapping
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
@@ -14,6 +14,7 @@ from pgdorm.migrate._catalog import (
     UniqueSnapshot,
 )
 from pgdorm.migrate._plan import rewrite_table_column_refs
+from pgdorm.migrate.enums import PkStrategy, SurrogatePkType
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -31,9 +32,9 @@ def snake_to_pascal(name: str) -> str:
     return "".join(part[:1].upper() + part[1:] for part in name.split("_") if part)
 
 
-def _make_surrogate_column(target_name: str, surrogate_pk: str) -> ColumnSnapshot:
+def _make_surrogate_column(target_name: str, surrogate_pk: SurrogatePkType) -> ColumnSnapshot:
     surrogate_name = f"{target_name}_id"
-    if surrogate_pk == "uuidv7":
+    if surrogate_pk is SurrogatePkType.UUIDV7:
         return ColumnSnapshot(
             name=surrogate_name,
             pg_type="uuid",
@@ -72,7 +73,7 @@ def _project_columns(
     mapping: TableMapping,
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[str, ...], tuple[str, ...]]:
     c_map = mapping.columns
-    if mapping.pk_strategy != "add_surrogate":
+    if mapping.pk_strategy is not PkStrategy.ADD_SURROGATE:
         cols = tuple(
             ColumnSnapshot(
                 name=c_map.get(c.name, c.name),
@@ -257,7 +258,7 @@ def build_scaffold_projection(
     src_by_target: dict[str, str] = {}
     mapping_by_target: dict[str, TableMapping] = {}
 
-    default_pk: PkStrategy = "keep" if bind_mode else "rename"
+    default_pk = PkStrategy.KEEP if bind_mode else PkStrategy.RENAME
     for src in sorted(snapshot.tables):
         if src in eff_adoption.ignore_tables:
             continue

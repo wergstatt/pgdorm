@@ -265,6 +265,7 @@ def test_facade_dunder_all_hygiene_and_pure_typing_facade() -> None:
         "pgdorm.query",
         "pgdorm.runtime",
         "pgdorm.migrate",
+        "pgdorm.migrate.enums",
         "pgdorm.typing",
     )
     violations: list[str] = []
