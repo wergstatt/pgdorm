@@ -1,4 +1,4 @@
-default_stages: [pre-commit, pre-push]
+default_stages: [pre-commit]
 
 repos:
   - repo: local
@@ -48,7 +48,7 @@ repos:
 
       - id: release-tool-tests
         name: pytest tools/ (release, repo hygiene & upstream-reference pin tests)
-        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py tools/test_docsgen_timeless.py
+        entry: uv run --no-sync pytest tools/test_release.py tools/test_repo_hygiene.py tools/test_upstream_refs.py tools/test_compat.py tools/test_giants.py tools/test_docsgen_no_wheel.py tools/test_docsgen_timeless.py tools/test_verify.py
         language: system
         pass_filenames: false
         files: ^(tools/|examples/_tools\.py|python/pgdorm/|tests/cases/|Cargo\.toml|Cargo\.lock|pyproject\.toml|uv\.lock)
@@ -95,90 +95,10 @@ repos:
         pass_filenames: false
         always_run: true
 
-      # ── Full integration, live docs, SemVer & benchmark gates (pre-push / before advancing main) ──
-      - id: semver-pre-push
-        name: SemVer & Conventional Commits pre-push check
-        entry: uv run --no-sync python tools/release.py pre-push
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: maturin-develop
-        name: maturin develop (rebuild PyO3 extension)
-        entry: sh -c 'PATH="/opt/homebrew/opt/rustup/bin:$PATH" uv run --no-sync maturin develop'
-        language: system
-        pass_filenames: false
-        types: [rust]
-        stages: [pre-push]
-
-      - id: pytest-core
-        name: pytest core (PG 18 integration + architecture + typing, 100% branch coverage)
-        entry: uv run --no-sync pytest -n 4 -m "not docs" --check-readmes --cov=pgdorm --cov-branch --cov-fail-under=100
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: pytest-pgbouncer
-        name: pytest pgbouncer (PG 18 transaction-pooler integration matrix)
-        entry: uv run --no-sync pytest -n 4 --pg=18 --pgbouncer -m "not docs" --check-readmes
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: pytest-docs
-        name: pytest docs (live Elephant Dormitory examples & docsgen)
-        entry: uv run --no-sync pytest -m docs --cov=pgdorm --cov-branch --cov-fail-under=0
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: archmap-fresh
-        name: architecture maps fresh (incl. cargo-modules Rust maps) & size/complexity budget
-        entry: uv run --no-sync python tools/archmap check --rust
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: bench-regression
-        name: bench regression (PG 18 RTT, O(1) SQL shapes, __slots__ & Arrow heap invariants)
-        entry: uv run --no-sync python -m bench.check
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: compat-api
-        name: compat api (griffe public-API diff vs latest release tag & SemVer bump)
-        entry: uv run --no-sync python tools/compat.py api
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: compat-old-examples
-        name: compat old examples (latest release's examples keep their output on HEAD)
-        entry: uv run --no-sync python tools/compat.py old-examples -q -n 4
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: docs-fresh-db
-        name: docs fresh-DB onboarding (all 20 examples on plain PG 18 per first-shift.md)
-        entry: uv run --no-sync python tools/docs_fresh_db_check.py
-        language: system
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
-      - id: docs-a11y
-        name: docs accessibility & layout audit (local Chrome + axe-core across all pages)
-        entry: sh -c 'uv run --no-sync --group docs mkdocs build --strict && uvx --with playwright --with axe-playwright-python python tools/docs_a11y_check.py'
+      # ── Full parallel fail-slow DAG verification (pre-push / before advancing main) ──
+      - id: verify-pre-push
+        name: parallel DAG pre-push verification (lint, Rust, PG 18 core 100% cov, PgBouncer, docs, bench, compat, a11y)
+        entry: uv run --no-sync python tools/verify.py --stage pre-push
         language: system
         pass_filenames: false
         always_run: true

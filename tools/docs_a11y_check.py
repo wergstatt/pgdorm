@@ -1,8 +1,8 @@
 """Local pre-push accessibility & responsive DOM audit for the built MkDocs site (`site/`).
 
 Runs headless Chrome (system Chrome channel via Playwright) + axe-core across every page in
-`site/sitemap.xml` in Light 1440px, Dark 1440px, and Light 390px viewports, plus targeted layout
-and night-shift code-theme assertions.
+`site/sitemap.xml` in Light 1440px, Dark 1440px, and Light 390px viewports in parallel browser
+workers, plus targeted layout and night-shift code-theme assertions.
 
 Usage:
     uvx --with playwright --with axe-playwright-python python tools/docs_a11y_check.py
@@ -11,9 +11,12 @@ Usage:
 import functools
 import http.server
 import importlib
+import os
 import sys
 import threading
 import xml.etree.ElementTree as ET
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -24,6 +27,15 @@ SITE_DIR = REPO_ROOT / "site"
 # Upstream Material-for-MkDocs structural landmark rules outside pgdorm's own HTML.
 _UPSTREAM_MATERIAL_ALLOWLIST = frozenset({"region", "landmark-unique"})
 _FAIL_IMPACTS = frozenset({"critical", "serious"})
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class _AuditShard:
+    mode_name: str
+    scheme: str
+    width: int
+    height: int
+    paths: tuple[str, ...]
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -157,38 +169,75 @@ def _check_layout_errors(page: Any, mode_name: str, rel: str) -> list[str]:
     return errors
 
 
-def _audit_site(base_url: str, paths: list[str]) -> list[str]:
-    pw_mod: Any = importlib.import_module("playwright.sync_api")
-    axe_mod: Any = importlib.import_module("axe_playwright_python.sync_playwright")
-    axe: Any = axe_mod.Axe()
-
-    errors: list[str] = []
+def _build_shards(paths: list[str], workers: int) -> list[_AuditShard]:
     modes: tuple[tuple[str, str, int, int], ...] = (
         ("light-1440", "default", 1440, 900),
         ("dark-1440", "slate", 1440, 900),
         ("light-390", "default", 390, 844),
     )
+    shards_per_mode = max(1, (workers + len(modes) - 1) // len(modes))
+    n_shards = max(1, min(shards_per_mode, len(paths)))
+    shards: list[_AuditShard] = []
+    for mode_name, scheme, width, height in modes:
+        for idx in range(n_shards):
+            chunk = tuple(paths[idx::n_shards])
+            if chunk:
+                shards.append(
+                    _AuditShard(
+                        mode_name=mode_name,
+                        scheme=scheme,
+                        width=width,
+                        height=height,
+                        paths=chunk,
+                    )
+                )
+    return shards
 
+
+def _run_shard(base_url: str, shard: _AuditShard) -> list[str]:
+    pw_mod: Any = importlib.import_module("playwright.sync_api")
+    axe_mod: Any = importlib.import_module("axe_playwright_python.sync_playwright")
+    axe: Any = axe_mod.Axe()
+
+    errors: list[str] = []
     with pw_mod.sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True)
         try:
-            for mode_name, scheme, width, height in modes:
-                ctx = browser.new_context(
-                    viewport={"width": width, "height": height},
-                    reduced_motion="reduce",
+            ctx = browser.new_context(
+                viewport={"width": shard.width, "height": shard.height},
+                reduced_motion="reduce",
+            )
+            ctx.route(
+                "**/*",
+                lambda r: r.continue_() if r.request.url.startswith(base_url) else r.abort(),
+            )
+            page = ctx.new_page()
+            for rel in shard.paths:
+                page.goto(f"{base_url}{rel}", wait_until="load")
+                page.evaluate(
+                    "(s) => document.body.setAttribute('data-md-color-scheme', s)",
+                    shard.scheme,
                 )
-                page = ctx.new_page()
-                for rel in paths:
-                    page.goto(f"{base_url}{rel}", wait_until="load")
-                    page.evaluate(
-                        "(s) => document.body.setAttribute('data-md-color-scheme', s)",
-                        scheme,
-                    )
-                    errors.extend(_collect_axe_errors(axe, page, mode_name, rel))
-                    errors.extend(_check_layout_errors(page, mode_name, rel))
-                ctx.close()
+                errors.extend(_collect_axe_errors(axe, page, shard.mode_name, rel))
+                errors.extend(_check_layout_errors(page, shard.mode_name, rel))
+            ctx.close()
         finally:
             browser.close()
+    return errors
+
+
+def _run_shard_args(args: tuple[str, _AuditShard]) -> list[str]:
+    return _run_shard(args[0], args[1])
+
+
+def _audit_site(base_url: str, paths: list[str]) -> list[str]:
+    cpus = os.cpu_count() or 4
+    workers = max(3, min(12, cpus))
+    shards = _build_shards(paths, workers)
+    errors: list[str] = []
+    with ProcessPoolExecutor(max_workers=min(len(shards), workers)) as pool:
+        for shard_errors in pool.map(_run_shard_args, [(base_url, s) for s in shards]):
+            errors.extend(shard_errors)
     return errors
 
 

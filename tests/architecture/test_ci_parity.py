@@ -84,11 +84,15 @@ def test_ci_and_pre_commit_typecheck_parity() -> None:
 
 
 def test_ci_and_pre_push_pgbouncer_parity() -> None:
-    """`.pre-commit-config.yaml` `pre-push` mirrors `.gitlab-ci.yml`'s `integration-pgbouncer`."""
+    """`pre-push` (`tools/verify.py`) mirrors CI `integration-pgbouncer`."""
     pc_lines = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8").splitlines()
-    entry = _find_hook_entry(pc_lines, "pytest-pgbouncer")
-    assert "--pgbouncer" in entry
-    assert "--pg=18" in entry
+    entry = _find_hook_entry(pc_lines, "verify-pre-push")
+    assert "tools/verify.py" in entry
+
+    verify_text = (REPO_ROOT / "tools/verify_tasks.py").read_text(encoding="utf-8")
+    assert '"pytest-pgbouncer"' in verify_text
+    assert '"--pgbouncer"' in verify_text
+    assert '"--pg=18"' in verify_text
 
     ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
     assert "\nintegration-pgbouncer:\n" in ci_text
