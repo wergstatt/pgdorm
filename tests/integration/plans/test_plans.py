@@ -23,6 +23,7 @@ from tests.test_support.dorm import (
     RoomAssignment,
     RoomCategory,
     RoomCategoryType,
+    SpeciesType,
 )
 from tests.test_support.factories import DormSeededEnv
 
@@ -109,7 +110,7 @@ async def test_sti_and_cti_subtype_plans(dorm_seeded: DormSeededEnv, pg_snapshot
 
 @pytest.mark.pg("==18")
 async def test_door_event_partition_pruning(pg_db: TestDB, pg_snapshot: Any) -> None:
-    await pg_db.create_all(Region, Dormitory, RoomCategoryType, Room, DoorEvent)
+    await pg_db.create_all(SpeciesType, Region, Dormitory, RoomCategoryType, Room, DoorEvent)
     await pg_db.create_partition(
         DoorEvent,
         name="door_event_2026_05",
