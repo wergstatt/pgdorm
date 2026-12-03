@@ -205,7 +205,7 @@ async def upgrade_schema(
 ```
 <!-- /dorm:sig -->
 
-Mode B: apply ordered `pg.Migration` values with checksum & baseline verification.
+Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
 
 ## Planning, Drift & Snapshots
 

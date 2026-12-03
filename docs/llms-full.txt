@@ -60,13 +60,13 @@ uv run python app.py
 
 ---
 
-## The 5 House Rules (and Feed `/pgdorm/llms.txt` to Your AI Agent)
+## The 5 House Rules (and Feed `/llms.txt` to Your AI Agent)
 
-`pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time. If you use Cursor, Claude Code, or Antigravity, feed it **[`/pgdorm/llms.txt`](../llms.txt)** (or **[`/pgdorm/llms-full.txt`](../llms-full.txt)**) so it follows these five rules on the first try:
+`pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time. If you use Cursor, Claude Code, or Antigravity, feed it **[`/llms.txt`](../llms.txt)** (or **[`/llms-full.txt`](../llms-full.txt)**) so it follows these five rules on the first try:
 
 1. **Singular `snake_case` table names**: `class OrderItem(pg.Table)` maps to `"order_item"`. Passing `name="order_items"` is forbidden (`SchemaLintError`).
 2. **Own-PK `<table_name>_id`**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`). Binding a legacy database with `id`? Pass `strict_pk=False` (or use `pgdorm scaffold --mode bind`).
-3. **`TypeTable` classes end in `Type`**: Use `class RoomStatusType(pg.TypeTable)` backed by an `IntEnum` -- string discriminators and unvalidated `status: Col[str]` enums are forbidden.
+3. **`TypeTable` classes end in `Type` (no `StrEnum` columns)**: Use `class RoomStatusType(pg.TypeTable)` backed by an `IntEnum` (or `UUID` `Enum`). Declaring any `Col[<StrEnum>]` column or string discriminator raises `SchemaLintError` (`Col[str]` itself is allowed for free-form text).
 4. **Zero raw SQL execution**: Never call `pool.execute("SELECT ...")` or `pg.raw(...)` -- they do not exist. Compose everything with `pg.select`, `pg.insert`, `pg.update`, `pg.delete`, `pg.func`, `pg.cast`, and `pg.lit`.
 5. **Explicit, indexed joins & `= ANY($1)`**: `JoinLintError` blocks ambiguous or unindexed foreign-key joins (opt out explicitly with `.allow_seq_scan(reason="...")`), and membership filters use `Col.in_any(values)` so PostgreSQL caches one prepared statement forever.
 
@@ -127,7 +127,7 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 `pgdorm` catches schema mistakes, ambiguous joins, accidental full-table wipes, and invalid SQL shapes **before a query ever touches PostgreSQL**. If you or your AI coding agent (Cursor, Claude Code, Antigravity) hit a linter or runtime exception, find the error below for the exact cause and idiomatic fix.
 
-> **Tip for AI agents:** Load [`/pgdorm/llms.txt`](../llms.txt) into your agent's context so it follows these rules automatically. For full exception signatures and inheritance, see the [Errors & Linters Reference](../reference/errors-and-linters.md).
+> **Tip for AI agents:** Load [`/llms.txt`](../llms.txt) into your agent's context so it follows these rules automatically. For full exception signatures and inheritance, see the [Errors & Linters Reference](../reference/errors-and-linters.md).
 
 ## Quick Symptom-to-Fix Index
 
@@ -146,7 +146,9 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene rules.
 
-### 1. Explicit `name="..."` or plural table name
+### 1. Explicit `name="..."` override (and plural-name convention)
+
+Explicit `name="..."` overrides raise `SchemaLintError` at class definition; singular `snake_case` naming is also audited on legacy databases by `pgdorm audit-schema` (`TABLE_NAME_PLURAL`).
 
 **What your AI agent wrote:**
 
@@ -355,7 +357,6 @@ Raised at execution time by cardinality-checked helpers:
 | :--- | :--- | :--- | :--- |
 | `pool.one(q)` | `NoResultError` | returns row | `MultipleResultsError` |
 | `pool.one_or_none(q)` | returns `None` | returns row | `MultipleResultsError` |
-| `pool.first(q)` | returns `None` | returns row | returns first row |
 | `pool.all(q)` | returns `[]` | returns `[row]` | returns `[...]` |
 
 **Idiomatic `pgdorm` fix:** Use `pool.one_or_none(q)` for lookups that may legitimately miss (e.g., `GET /guests/{id}` -> HTTP 404), and add a unique filter or `.limit(1)` when calling `.one()`.
@@ -428,7 +429,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | `selectinload()` / `prefetch_related()` | `pool.split_load(parent_q, relations=(...))` (2 RTTs) | [Ch. 5](../story/05_joins_and_folios.md) |
 | Correlated `LATERAL` subquery / Top-K per group | `Select.join_lateral(subq, ...)` | [Field Note 6](../story/field_notes_search_json_and_dml.md) |
 | `UPDATE ... FROM` / `DELETE ... USING` | `pg.update(T).from_(S)` / `pg.delete(T).using(S)` | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 13](../story/13_staging_and_merge_import.md) |
-| Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pg.write_cte("x", stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
+| Data-modifying CTE (`WITH x AS (UPDATE ... RETURNING ...)`) | `pg.cte("x", dml_stmt)` (`WriteCte`) | [Field Note 6](../story/field_notes_search_json_and_dml.md), [Ch. 8](../story/08_transactions_locks_queue.md) |
 | `exclude_unset=True` PATCH boilerplate | `pg.UNSET` + `pg.Patch[T]` + `.patch(body)` | [Ch. 2](../story/02_patch_and_returning.md), [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | String `polymorphic_identity` | `pg.discriminator(TypeTable.pk)` + `variant=Enum.X` | [Ch. 7](../story/07_inheritance_payments_tasks.md) |
 | `with_for_update(skip_locked=True)` | `.for_update(skip_locked=True)` | [Ch. 8](../story/08_transactions_locks_queue.md) |
@@ -568,7 +569,7 @@ async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
 
 ### Telemetry (`TelemetryHook` & `set_telemetry`)
 
-`pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pg.set_telemetry(hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build -- `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
+`pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pool.set_telemetry(hook)` or `Pool.connect(..., telemetry=hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build -- `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
 
 ### `PoolMode` Capability Contract (`DIRECT` vs `TRANSACTION`)
 
@@ -599,14 +600,21 @@ Install the optional `pgdorm[testing]` extra in your package's dev dependencies 
 @pytest.fixture(scope="session")
 def example_pg_dsn() -> Iterator[str]:
     with postgres_container(image=PG18_IMAGE) as pg_container:
-        yield pg_container.get_connection_url().replace("postgresql+psycopg2://", "postgresql://")
+        yield pg_container.get_connection_url()
 
 @pytest.fixture
 async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
-    async with await pg.Pool.connect(example_pg_dsn) as pool:
-        test_db = TestDB(pool, schema="public")
-        await test_db.create_all(*LIB_REGISTRY.tables)
-        yield test_db
+    schema = f"t_{uuid4().hex[:12]}"
+    async with await pg.Pool.connect(example_pg_dsn) as admin:
+        await admin.create_schema(schema)
+    try:
+        async with await pg.Pool.connect(example_pg_dsn, search_path=schema) as pool:
+            test_db = TestDB(pool, schema=schema)
+            await test_db.create_all(*LIB_REGISTRY.tables)
+            yield test_db
+    finally:
+        async with await pg.Pool.connect(example_pg_dsn) as admin:
+            await admin.drop_schema(schema, cascade=True)
 ```
 <!-- /dorm:test-code -->
 
@@ -2165,8 +2173,8 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ## Machine-Readable Indexes
 
-- [`/pgdorm/llms.txt`](../llms.txt) -- Concise site map and API overview for LLM agents
-- [`/pgdorm/llms-full.txt`](../llms-full.txt) -- Full concatenated documentation corpus
+- [`/llms.txt`](../llms.txt) -- Concise site map and API overview for LLM agents
+- [`/llms-full.txt`](../llms-full.txt) -- Full concatenated documentation corpus
 
 ## Reference Pages
 
@@ -4630,7 +4638,7 @@ class Pool(_WriteExecutor, ReadPool):
 
 Async PostgreSQL connection pool backed by Tokio. Supports `async with await Pool.connect(...) as pool:`.
 
-- **`pool_mode="transaction"`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit="delete_rows"`).
+- **`pool_mode=pg.enums.PoolMode.TRANSACTION`**: Enables PgBouncer transaction-pooling hygiene (omits startup `options`, injects `set_config('search_path', ..., true)` inside transactions, rejects `on_commit=pg.enums.OnCommit.DELETE_ROWS`).
 - **`one` / `one_or_none`**: Raise `NoResultError` (for `one`) or `MultipleResultsError` (for both).
 - **`retry_transaction`**: Retries `RetryablePgError` (`40001`, `40P01`) with exponential backoff up to `max_attempts`.
 
@@ -5673,7 +5681,7 @@ async def upgrade_schema(
 ```
 <!-- /dorm:sig -->
 
-Mode B: apply ordered `pg.Migration` values with checksum & baseline verification.
+Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
 
 ## Planning, Drift & Snapshots
 
@@ -8478,7 +8486,7 @@ pgdorm [--app MODULE:ATTR] [--config PATH] [--dsn DSN] [--schema SCHEMA]
 
 | Flag | Type / Values | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pg.MigrationApp` (not required for `doctor`, `audit-schema`, `scaffold`). |
+| `--app` | `module.path:attr` | `[tool.pgdorm].app` | Dotted Python target pointing to a `pgm.MigrationApp` (not required for `doctor`, `audit-schema`, `scaffold`). |
 | `--config` | `PATH` | `./pyproject.toml` | Path to `pyproject.toml` containing `[tool.pgdorm]`. |
 | `--dsn` | `str` | `$DATABASE_URL` or `[tool.pgdorm].dsn` | PostgreSQL connection DSN. |
 | `--schema` | `str` | App schema / `public` | Override the target PostgreSQL schema. |
@@ -8539,7 +8547,7 @@ Zero-file declarative sync: compute the diff, execute online DDL with lock-timeo
 
 ### `upgrade`
 
-Apply code-defined `pg.Migration` values registered on the `MigrationApp` in version order, verifying checksums against `_pgdorm`.
+Apply code-defined `pgm.Migration` values registered on the `MigrationApp` in version order, verifying checksums against `_pgdorm`.
 
 - `--allow-destructive`: Permit destructive operations in pending migrations.
 - `--allow-breaking`: Permit breaking operations in pending migrations.
@@ -8561,7 +8569,7 @@ Print the migration history stored in the `_pgdorm` ledger table.
 
 ### `render`
 
-Render a code-defined `pg.Migration` Python value from the current schema diff to stdout.
+Render a code-defined `pgm.Migration` Python value from the current schema diff to stdout.
 
 - `--version` (default `"0001"`): Migration version string.
 - `--name` (default `"auto"`): Migration name.
@@ -8579,7 +8587,7 @@ Introspect a live PostgreSQL schema and generate `pgdorm` `Table` models plus an
 
 - `--mode` (`assimilate` | `bind`, default `assimilate`): Generate idiomatic `pgdorm` models with rename/modernize mappings (`assimilate`) or bind to existing physical names (`bind`).
 - `--type-table` (repeatable): Mark specific lookup tables to scaffold as `pg.TypeTable` subclasses.
-- `--modernize`: Upgrade legacy column types (e.g. `serial` -> `IDENTITY`, `varchar` -> `text`) in the generated models.
+- `--modernize`: Upgrade legacy UUID primary-key defaults (`gen_random_uuid()` / `uuid_generate_v4()`) to `pg.uuidv7()` in the generated models (renamed `SERIAL` PKs always auto-upgrade to `IDENTITY`).
 - `--surrogate-pk` (`bigint` | `uuidv7`, default `bigint`): Surrogate primary key type for tables lacking a compliant `<table_name>_id` key.
 - `--out` (`PATH`, default stdout): Write generated Python module to a file instead of stdout.
 
@@ -9237,7 +9245,7 @@ Virtual generated column
 : A named temporary result set inside a single SQL statement (`WITH ... AS (...)`). `pgdorm` supports both standard CTEs, writable CTEs (used automatically for 1-RTT CTI inserts), and typed `WITH RECURSIVE` CTEs with `SEARCH` and `CYCLE`. See [Chapter 12](../story/12_hierarchy_regions_cte.md).
 
 Data-Modifying CTE (`WriteCte`)
-: A PostgreSQL writable `WITH` clause (`WITH claimed AS (UPDATE ... RETURNING ...)`) built via `pg.write_cte(...)` that executes a mutation and feeds its `RETURNING` rows directly into a downstream `SELECT`, `INSERT`, `UPDATE`, or `DELETE` in a single statement. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
+: A PostgreSQL writable `WITH` clause (`WITH claimed AS (UPDATE ... RETURNING ...)`) built via `pg.cte("claimed", dml_stmt)` that executes a mutation and feeds its `RETURNING` rows directly into a downstream `SELECT`, `INSERT`, `UPDATE`, or `DELETE` in a single statement. See [Field Note 6](../story/field_notes_search_json_and_dml.md).
 
 Keyset pagination
 : Cursor-based pagination using row-value comparisons such as `(last_name, guest_id) > ($1, $2)` so page 10,000 hits a B-tree index in O(log N) time instead of scanning and discarding rows like `OFFSET`. See [Chapter 9](../story/09_keyset_pagination_plans.md).

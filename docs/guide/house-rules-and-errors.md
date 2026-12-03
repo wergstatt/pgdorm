@@ -2,7 +2,7 @@
 
 `pgdorm` catches schema mistakes, ambiguous joins, accidental full-table wipes, and invalid SQL shapes **before a query ever touches PostgreSQL**. If you or your AI coding agent (Cursor, Claude Code, Antigravity) hit a linter or runtime exception, find the error below for the exact cause and idiomatic fix.
 
-> **Tip for AI agents:** Load [`/pgdorm/llms.txt`](../llms.txt) into your agent's context so it follows these rules automatically. For full exception signatures and inheritance, see the [Errors & Linters Reference](../reference/errors-and-linters.md).
+> **Tip for AI agents:** Load [`/llms.txt`](../llms.txt) into your agent's context so it follows these rules automatically. For full exception signatures and inheritance, see the [Errors & Linters Reference](../reference/errors-and-linters.md).
 
 ## Quick Symptom-to-Fix Index
 
@@ -21,7 +21,9 @@
 
 Raised when a `pg.Table` or `pg.TypeTable` violates `pgdorm`'s schema hygiene rules.
 
-### 1. Explicit `name="..."` or plural table name
+### 1. Explicit `name="..."` override (and plural-name convention)
+
+Explicit `name="..."` overrides raise `SchemaLintError` at class definition; singular `snake_case` naming is also audited on legacy databases by `pgdorm audit-schema` (`TABLE_NAME_PLURAL`).
 
 **What your AI agent wrote:**
 
@@ -230,7 +232,6 @@ Raised at execution time by cardinality-checked helpers:
 | :--- | :--- | :--- | :--- |
 | `pool.one(q)` | `NoResultError` | returns row | `MultipleResultsError` |
 | `pool.one_or_none(q)` | returns `None` | returns row | `MultipleResultsError` |
-| `pool.first(q)` | returns `None` | returns row | returns first row |
 | `pool.all(q)` | returns `[]` | returns `[row]` | returns `[...]` |
 
 **Idiomatic `pgdorm` fix:** Use `pool.one_or_none(q)` for lookups that may legitimately miss (e.g., `GET /guests/{id}` -> HTTP 404), and add a unique filter or `.limit(1)` when calling `.one()`.

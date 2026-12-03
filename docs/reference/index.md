@@ -22,8 +22,8 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ## Machine-Readable Indexes
 
-- [`/pgdorm/llms.txt`](../llms.txt) — Concise site map and API overview for LLM agents
-- [`/pgdorm/llms-full.txt`](../llms-full.txt) — Full concatenated documentation corpus
+- [`/llms.txt`](../llms.txt) — Concise site map and API overview for LLM agents
+- [`/llms-full.txt`](../llms-full.txt) — Full concatenated documentation corpus
 
 ## Reference Pages
 

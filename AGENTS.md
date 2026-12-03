@@ -40,7 +40,7 @@ Python user code (model/, query/, runtime/)
   - Emit `= ANY($1)` (never variable-length `IN ($1, ..., $N)`) so PostgreSQL plans and caches **one** prepared statement per shape.
   - Bulk-insert via `UNNEST(...) WITH ORDINALITY ORDER BY u.ord`.
   - Fuse lazy `BEGIN`, transaction-scoped `set_config(..., true)` (RLS / pooler `search_path`), `pg_temp` staging (`ON COMMIT DELETE ROWS` with per-connection init tracking on direct pools, `ON COMMIT DROP` on transaction poolers), and `COMMIT` into single-`Sync` pipelines.
-  - **PgBouncer / transaction-pooling hygiene**: `Pool.connect(..., pool_mode="transaction")` omits startup `options` (`08P01`), rejects `on_commit="delete_rows"`, and supports `prepared_statements=False` (unnamed `""` statements).
+  - **PgBouncer / transaction-pooling hygiene**: `Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)` omits startup `options` (`08P01`), rejects `on_commit=pg.enums.OnCommit.DELETE_ROWS`, and supports `prepared_statements=False` (unnamed `""` statements).
   - Send `Execute { max_rows: 0 }` (preserves parallel query workers) and eager `Close(Portal)` before `Sync`.
 - **Canonical SQL formatting**: Clause-per-line uppercase keywords, 2-space indent for >3-column projections / multi-field `SET` / `MERGE` arms, and optional trailing `\n/* op:<area>.<op> */` when `.tag(...)` is set.
 - **Schema & Join Defaults**:

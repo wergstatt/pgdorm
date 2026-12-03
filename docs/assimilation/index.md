@@ -138,7 +138,7 @@ pgdorm --dsn "$DATABASE_URL" --schema public \
 #    Option B — Full Assimilation (default: --mode assimilate):
 #      Normalizes plural tables, bare id PKs, TypeTables, and missing FK indexes.
 #      Optional zero-rewrite cleanup flags:
-#        --modernize              Upgrade SERIAL/BIGSERIAL PKs -> IDENTITY and gen_random_uuid() -> uuidv7()
+#        --modernize              Upgrade legacy UUID PK defaults (gen_random_uuid() / uuid_generate_v4()) -> pg.uuidv7()
 #        --surrogate-pk uuidv7    Use UUID DEFAULT uuidv7() (instead of BIGINT IDENTITY) for newly added surrogate PKs
 pgdorm --dsn "$DATABASE_URL" --schema public \
   --ignore-table alembic_version --ignore-table django_migrations \
@@ -340,7 +340,7 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 | :--- | :--- |
 | **Table & column names** | Normalized to singular `snake_case` (`OrderItem` ↔ `order_item`), `<table_name>_id` PKs, and aligned FKs for automatic `JOIN ... USING`. |
 | **Lookup tables** | Regular `pg.Table` by default; pass `--type-table <table>` to promote to an `Enum`-backed `pg.TypeTable` (`*_type`). Regular tables ending in `_type` auto-rename (`content_type` → `content_kind`). |
-| **Serials, UUIDs & defaults** | Conservative by default (`SERIAL`/`BIGSERIAL` preserved via `pg.default_expr(...)`, `gen_random_uuid()` kept). Pass `--modernize` for zero-rewrite metadata upgrades (`SERIAL` → `IDENTITY` + `sync_identity_from_max()`, legacy UUID PK defaults → `pg.uuidv7()`), and `--surrogate-pk uuidv7` to emit `UUID DEFAULT uuidv7()` on newly added surrogate PKs. |
+| **Serials, UUIDs & defaults** | Renamed `SERIAL`/`BIGSERIAL` PKs auto-upgrade to `pg.pk(default=pg.identity())` + `sync_identity_from_max()` with zero table rewrites (`migrate_serial_to_identity=True`). Pass `--modernize` to also upgrade legacy UUID PK defaults (`gen_random_uuid()` / `uuid_generate_v4()`) → `pg.uuidv7()`, and `--surrogate-pk uuidv7` to emit `UUID DEFAULT uuidv7()` on newly added surrogate PKs. |
 | **Missing FK indexes & `NOT VALID` constraints** | Auto-planned online (`CREATE INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT`) in Phase 4 without blocking reads/writes. |
 | **Legacy migration tables** | Left completely untouched via `--ignore-table` / `MigrationApp(ignore_tables=...)` (`alembic_version`, `django_migrations`, `django_content_type`). |
 | **Views, matviews, triggers, routines, GIN/GiST/expression/`INCLUDE` indexes** | **Unmanaged** — never dropped, altered, or versioned in `_pgdorm`. Live SQL definitions are exported in `audit-schema --json`, and impact warnings flag every rename dependency. |

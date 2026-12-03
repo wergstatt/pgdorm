@@ -522,7 +522,7 @@ async def upgrade_schema(
     lease_seconds: int = 300,
     ignore_tables: frozenset[str] = frozenset(),
 ) -> list[MigrationRecord]:
-    """Mode B: apply ordered `pg.Migration` values with checksum & baseline verification."""
+    """Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification."""
     _require_write_pool(pool)
     target_schema = _resolve_schema(pool, schema)
     applied = await list_applied(pool, target_schema=target_schema)
