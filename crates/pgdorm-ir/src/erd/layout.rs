@@ -78,18 +78,18 @@ fn compute_gutter_widths(
             let c = counts[g] as i32;
             if g == 0 {
                 if c > 0 {
-                    24 + c * TRACK_STEP
+                    36 + c * TRACK_STEP
                 } else {
-                    8
+                    16
                 }
             } else if g == n_ranks {
                 if c > 0 {
-                    40 + c * TRACK_STEP
+                    56 + c * TRACK_STEP
                 } else {
-                    12
+                    16
                 }
             } else {
-                BASE_GAP_X.max(54 + c * TRACK_STEP)
+                BASE_GAP_X.max(68 + c * TRACK_STEP)
             }
         })
         .collect()

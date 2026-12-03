@@ -1,200 +1,231 @@
-use std::collections::HashMap;
 use std::fmt::Write;
 
-use crate::schema::{ForeignKeyDef, TableDef};
+use super::layout::{CardLayout, ErdLayout};
+use super::routing::{route_all_fks, RoutedFk};
+use super::style::xml_escape;
 
-use super::layout::{CardLayout, ErdLayout, GutterSpan};
-use super::style::{xml_escape, HEADER_H};
-
-pub(super) struct FkLabel {
-    x: i32,
-    y: i32,
-    text: String,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PlacedChip {
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) w: i32,
+    pub(super) h: i32,
+    pub(super) text: &'static str,
 }
 
-fn gutter_mid(gutters: &[GutterSpan], g: usize, fallback: i32) -> i32 {
-    gutters
-        .get(g)
-        .map_or(fallback, |span| (span.left + span.right) / 2)
-}
-
-fn route_fk_edge(
-    layout: &ErdLayout<'_>,
-    fk_idx: usize,
-    child: &CardLayout<'_>,
-    parent: &CardLayout<'_>,
+#[derive(Clone, Copy)]
+struct Rect {
+    x1: i32,
     y1: i32,
+    x2: i32,
     y2: i32,
-    channel_slot: &mut HashMap<(i32, i32), i32>,
-) -> (i32, i32, i32, i32, i32, i32, i32) {
-    let mid_corridor = layout
-        .fk_edge_ids
-        .get(&(child.idx, fk_idx))
-        .and_then(|&eid| layout.dummy_y.get(&(eid, parent.rank + 1)))
-        .copied()
-        .unwrap_or_else(|| {
-            ((y1 + y2) / 2).clamp(
-                layout.top_corridor_y,
-                layout.bottom_corridor_y.max(y1.max(y2)),
-            )
-        });
-    if parent.x + parent.w < child.x {
-        let (sx, tx) = (child.x, parent.x + parent.w);
-        let slot = channel_slot.entry((tx, sx)).or_insert(0);
-        let offset = ((*slot % 5) - 2) * 14;
-        *slot += 1;
-        let mx = gutter_mid(&layout.gutters, child.rank, (sx + tx) / 2) + offset;
-        (sx, tx, -1, 1, mx, mx, mid_corridor)
-    } else if child.x + child.w < parent.x {
-        let (sx, tx) = (child.x + child.w, parent.x);
-        let slot = channel_slot.entry((sx, tx)).or_insert(0);
-        let offset = ((*slot % 5) - 2) * 14;
-        *slot += 1;
-        let mx = gutter_mid(&layout.gutters, parent.rank, (sx + tx) / 2) + offset;
-        (sx, tx, 1, -1, mx, mx, mid_corridor)
-    } else {
-        let (sx, tx) = (child.x + child.w, parent.x + parent.w);
-        let slot = channel_slot.entry((sx, sx)).or_insert(0);
-        let base = gutter_mid(&layout.gutters, child.rank + 1, sx.max(tx) + 46);
-        let mx = base + (*slot * 14);
-        *slot += 1;
-        (sx, tx, 1, 1, mx, mx, mid_corridor)
+}
+
+impl Rect {
+    fn intersects(self, o: Self) -> bool {
+        self.x1 < o.x2 && self.x2 > o.x1 && self.y1 < o.y2 && self.y2 > o.y1
     }
 }
 
-pub(super) fn render_fk_connectors(svg: &mut String, layout: &ErdLayout<'_>) -> Vec<FkLabel> {
-    let mut fk_labels = Vec::new();
-    let mut channel_slot: HashMap<(i32, i32), i32> = HashMap::new();
+pub(super) fn render_fk_connectors(svg: &mut String, layout: &ErdLayout<'_>) -> Vec<PlacedChip> {
+    let routed = route_all_fks(layout);
+    for edge in &routed {
+        render_single_edge(svg, edge);
+    }
+    place_chips(&routed, &layout.layouts)
+}
 
-    for child in &layout.layouts {
-        for (fk_idx, fk) in child.table.foreign_keys.iter().enumerate() {
-            let Some(parent_glob) = layout.index.resolve_fk_target(child.table, fk) else {
-                continue;
-            };
-            if layout.lookup_set.contains(&parent_glob) {
-                continue;
-            }
-            let Some(&parent_layout_idx) = layout.glob_to_layout.get(&parent_glob) else {
-                continue;
-            };
-            let parent = &layout.layouts[parent_layout_idx];
-            let child_col = fk.columns.first().map(String::as_str).unwrap_or("");
-            let parent_col = fk.ref_columns.first().map(String::as_str).unwrap_or("");
-            let y1 = *child.col_y.get(child_col).unwrap_or(&(child.y + HEADER_H));
-            let y2 = *parent
-                .col_y
-                .get(parent_col)
-                .unwrap_or(&(parent.y + HEADER_H));
+fn render_single_edge(svg: &mut String, edge: &RoutedFk) {
+    let _ = writeln!(svg, "  <g class=\"fk-edge\">");
+    let _ = writeln!(svg, "    <title>{}</title>", xml_escape(&edge.tooltip));
 
-            let is_nullable = fk.columns.iter().any(|cn| {
-                child
-                    .table
-                    .columns
-                    .iter()
-                    .any(|c| &c.name == cn && c.nullable)
+    let line_cls = if edge.is_nullable {
+        "fk-line fk-line--nullable"
+    } else {
+        "fk-line"
+    };
+
+    if !edge.parent_extra_ys.is_empty() {
+        let stub_x = edge.px + edge.dir_p * 14;
+        for &ey in &edge.parent_extra_ys {
+            let _ = writeln!(
+                svg,
+                "    <path class=\"{line_cls}\" d=\"M {} {ey} L {stub_x} {ey} L {stub_x} {}\"/>",
+                edge.px, edge.py
+            );
+        }
+    }
+    if !edge.child_extra_ys.is_empty() {
+        let stub_x = edge.cx + edge.dir_c * 18;
+        for &ey in &edge.child_extra_ys {
+            let _ = writeln!(
+                svg,
+                "    <path class=\"{line_cls}\" d=\"M {} {ey} L {stub_x} {ey} L {stub_x} {}\"/>",
+                edge.cx, edge.cy
+            );
+        }
+    }
+
+    let _ = writeln!(svg, "    <path class=\"fk-halo\" d=\"{}\"/>", edge.path_d);
+    let _ = writeln!(
+        svg,
+        "    <path class=\"{line_cls}\" d=\"{}\"/>",
+        edge.path_d
+    );
+
+    render_child_markers(svg, edge);
+    let p_bar = edge.px + edge.dir_p * 7;
+    let _ = writeln!(
+        svg,
+        "    <path class=\"fk-line\" d=\"M {p_bar} {} L {p_bar} {}\"/>",
+        edge.py - 4,
+        edge.py + 4
+    );
+    svg.push_str("  </g>\n");
+}
+
+fn render_child_markers(svg: &mut String, edge: &RoutedFk) {
+    let (cx, cy, dc) = (edge.cx, edge.cy, edge.dir_c);
+    if edge.is_one_to_one {
+        let b1 = cx + dc * 7;
+        let _ = writeln!(
+            svg,
+            "    <path class=\"fk-line\" d=\"M {b1} {} L {b1} {}\"/>",
+            cy - 4,
+            cy + 4
+        );
+        if edge.is_nullable {
+            let ox = cx + dc * 13;
+            let _ = writeln!(
+                svg,
+                "    <circle class=\"fk-opt\" cx=\"{ox}\" cy=\"{cy}\" r=\"3\"/>"
+            );
+        } else {
+            let b2 = cx + dc * 11;
+            let _ = writeln!(
+                svg,
+                "    <path class=\"fk-line\" d=\"M {b2} {} L {b2} {}\"/>",
+                cy - 4,
+                cy + 4
+            );
+        }
+    } else {
+        let fork = cx + dc * 10;
+        let _ = writeln!(
+            svg,
+            "    <path class=\"fk-line\" d=\"M {cx} {} L {fork} {cy} L {cx} {}\"/>",
+            cy - 5,
+            cy + 5
+        );
+        if edge.is_nullable {
+            let ox = cx + dc * 14;
+            let _ = writeln!(
+                svg,
+                "    <circle class=\"fk-opt\" cx=\"{ox}\" cy=\"{cy}\" r=\"3\"/>"
+            );
+        } else {
+            let bar = cx + dc * 12;
+            let _ = writeln!(
+                svg,
+                "    <path class=\"fk-line\" d=\"M {bar} {} L {bar} {}\"/>",
+                cy - 4,
+                cy + 4
+            );
+        }
+    }
+}
+
+pub(super) fn place_chips(routed: &[RoutedFk], cards: &[CardLayout<'_>]) -> Vec<PlacedChip> {
+    let mut obstacles: Vec<Rect> = cards
+        .iter()
+        .map(|c| Rect {
+            x1: c.x - 3,
+            y1: c.y - 3,
+            x2: c.x + c.w + 3,
+            y2: c.y + c.h + 3,
+        })
+        .collect();
+    for e in routed {
+        obstacles.push(Rect {
+            x1: e.px.min(e.px + e.dir_p * 18) - 2,
+            y1: e.py - 8,
+            x2: e.px.max(e.px + e.dir_p * 18) + 2,
+            y2: e.py + 8,
+        });
+        obstacles.push(Rect {
+            x1: e.cx.min(e.cx + e.dir_c * 20) - 2,
+            y1: e.cy - 8,
+            x2: e.cx.max(e.cx + e.dir_c * 20) + 2,
+            y2: e.cy + 8,
+        });
+    }
+
+    let mut chips = Vec::new();
+    for edge in routed {
+        let Some(text) = edge.chip_text else {
+            continue;
+        };
+        let pw = (text.len() as i32) * 6 + 12;
+        let ph = 16;
+        if let Some((lx, ly)) = find_chip_spot(&edge.points, pw, ph, &obstacles) {
+            obstacles.push(Rect {
+                x1: lx - pw / 2 - 3,
+                y1: ly - ph / 2 - 3,
+                x2: lx + pw / 2 + 3,
+                y2: ly + ph / 2 + 3,
             });
-            let is_one_to_one = is_one_to_one_fk(child.table, fk);
-            let (x1, x2, dir1, dir2, mid_x, lx, ly) =
-                route_fk_edge(layout, fk_idx, child, parent, y1, y2, &mut channel_slot);
-
-            if fk.columns.len() > 1 {
-                let stub_x = x1 + dir1 * 18;
-                for extra_col in fk.columns.iter().skip(1) {
-                    if let Some(&ey) = child.col_y.get(extra_col.as_str()) {
-                        let _ = writeln!(
-                            svg,
-                            "  <path class=\"fk-line\" d=\"M {x1} {ey} L {stub_x} {ey} L {stub_x} {y1}\"/>"
-                        );
-                    }
-                }
-            }
-
-            let _ = writeln!(
-                svg,
-                "  <path class=\"fk-line\" d=\"M {x1} {y1} C {mid_x} {y1}, {mid_x} {y2}, {x2} {y2}\"/>"
-            );
-
-            let fork_base = x1 + dir1 * 11;
-            if is_one_to_one {
-                let bar_x = x1 + dir1 * 7;
-                let _ = writeln!(
-                    svg,
-                    "  <path class=\"fk-line\" d=\"M {bar_x} {} L {bar_x} {}\"/>",
-                    y1 - 6,
-                    y1 + 6
-                );
-            } else {
-                let _ = writeln!(
-                    svg,
-                    "  <path class=\"fk-line\" d=\"M {x1} {} L {fork_base} {y1} L {x1} {}\"/>",
-                    y1 - 6,
-                    y1 + 6
-                );
-            }
-            if is_nullable {
-                let opt_x = x1 + dir1 * 17;
-                let _ = writeln!(
-                    svg,
-                    "  <circle class=\"fk-opt\" cx=\"{opt_x}\" cy=\"{y1}\" r=\"3.5\"/>"
-                );
-            }
-
-            let p_bar = x2 + dir2 * 8;
-            let _ = writeln!(
-                svg,
-                "  <path class=\"fk-line\" d=\"M {p_bar} {} L {p_bar} {}\"/>",
-                y2 - 6,
-                y2 + 6
-            );
-
-            let card_lbl = if is_one_to_one { "1:1" } else { "1:N" };
-            let label = match &fk.on_delete {
-                Some(act) => format!("{card_lbl} · {}", act.short_label()),
-                None => card_lbl.to_string(),
-            };
-            fk_labels.push(FkLabel {
+            chips.push(PlacedChip {
                 x: lx,
                 y: ly,
-                text: label,
+                w: pw,
+                h: ph,
+                text,
             });
         }
     }
-    fk_labels
+    chips
 }
 
-pub(super) fn render_fk_labels(svg: &mut String, fk_labels: &[FkLabel]) {
-    for lbl in fk_labels {
-        let pw = (lbl.text.chars().count() as i32) * 6 + 16;
-        let ph = 18;
-        let px = lbl.x - pw / 2;
-        let py = lbl.y - ph / 2;
+fn find_chip_spot(pts: &[(i32, i32)], pw: i32, ph: i32, obstacles: &[Rect]) -> Option<(i32, i32)> {
+    const FRACS: [(i32, i32); 5] = [(1, 2), (2, 3), (1, 3), (4, 5), (1, 5)];
+    for seg in pts.windows(2).rev() {
+        let (a, b) = (seg[0], seg[1]);
+        let seg_len = (b.0 - a.0).abs() + (b.1 - a.1).abs();
+        if seg_len < 24 {
+            continue;
+        }
+        for &(num, den) in &FRACS {
+            let x = a.0 + (b.0 - a.0) * num / den;
+            let y = a.1 + (b.1 - a.1) * num / den;
+            let cand = Rect {
+                x1: x - pw / 2,
+                y1: y - ph / 2,
+                x2: x + pw / 2,
+                y2: y + ph / 2,
+            };
+            if !obstacles.iter().any(|o| cand.intersects(*o)) {
+                return Some((x, y));
+            }
+        }
+    }
+    None
+}
+
+pub(super) fn render_fk_labels(svg: &mut String, chips: &[PlacedChip]) {
+    for chip in chips {
+        let px = chip.x - chip.w / 2;
+        let py = chip.y - chip.h / 2;
         let _ = writeln!(
             svg,
-            "  <rect class=\"fk-pill\" x=\"{px}\" y=\"{py}\" width=\"{pw}\" height=\"{ph}\" rx=\"9\"/>"
+            "  <rect class=\"fk-pill\" x=\"{px}\" y=\"{py}\" width=\"{}\" height=\"{}\" rx=\"8\"/>",
+            chip.w, chip.h
         );
         let _ = writeln!(
             svg,
             "  <text class=\"fk-label\" x=\"{}\" y=\"{}\" text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
-            lbl.x,
-            lbl.y,
-            xml_escape(&lbl.text)
+            chip.x,
+            chip.y,
+            xml_escape(chip.text)
         );
     }
-}
-
-fn is_one_to_one_fk(table: &TableDef, fk: &ForeignKeyDef) -> bool {
-    let pk_cols = table.primary_key_columns();
-    if !pk_cols.is_empty()
-        && fk.columns.len() >= pk_cols.len()
-        && pk_cols
-            .iter()
-            .all(|pk| fk.columns.iter().any(|c| c.as_str() == *pk))
-    {
-        return true;
-    }
-    fk.columns.len() == 1
-        && table
-            .columns
-            .iter()
-            .any(|c| c.name == fk.columns[0] && c.unique)
 }
