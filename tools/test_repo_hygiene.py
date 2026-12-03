@@ -63,3 +63,21 @@ def test_svg_hygiene_checks(tmp_path: Path) -> None:
         '<svg xmlns="http://www.w3.org/2000/svg"><!-- ' + ("x" * MAX_SVG_BYTES) + " --></svg>"
     )
     assert any("SVG exceeds" in e for e in check_files([Path("huge.svg")], root=tmp_path))
+
+    diag_dir = tmp_path / "docs" / "assets" / "art" / "diagrams"
+    diag_dir.mkdir(parents=True)
+    light_only = diag_dir / "sample.svg"
+    light_only.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>'
+    )
+    assert any(
+        "prefers-color-scheme: dark" in e
+        for e in check_files([Path("docs/assets/art/diagrams/sample.svg")], root=tmp_path)
+    )
+    themed = diag_dir / "themed.svg"
+    themed.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        "<style>@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726}}</style>"
+        '<rect width="10" height="10"/></svg>'
+    )
+    assert check_files([Path("docs/assets/art/diagrams/themed.svg")], root=tmp_path) == []

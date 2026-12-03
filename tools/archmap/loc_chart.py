@@ -320,6 +320,8 @@ def render_svg(categories: tuple[Category, ...]) -> str:
         f".cat-lbl{{font-family:{_FONT_SANS};font-size:13px;font-weight:700;fill:var(--dorm-d-ink,#10131f)}}"
         f".sub-lbl{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-muted,#5d6579)}}"
         f".sub-num{{font-family:{_FONT_MONO};font-size:11px;fill:var(--dorm-d-ink,#10131f)}}"
+        "@media (prefers-color-scheme: dark){:root{"
+        "--dorm-d-bg:#121726;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab}}"
     )
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" role="img" '

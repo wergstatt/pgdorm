@@ -6,21 +6,23 @@ from html import escape, unescape
 _SANS = 'Geist,system-ui,-apple-system,"Segoe UI",sans-serif'
 _MONO = '"JetBrains Mono",ui-monospace,Menlo,monospace'
 _SVG_STYLE = (
-    ".b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}\n"
-    ".b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}\n"
-    ".b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.2;stroke-opacity:0.9}\n"
-    ".b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}\n"
-    ".b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}\n"
-    ".b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{fill-opacity:0.75}\n"
-    f".b-h{{font:750 15px {_SANS};fill:var(--dorm-d-ink,#10131f)}}\n"
-    f".b-s{{font:500 11.5px {_SANS};fill:var(--dorm-d-muted,#5d6579)}}\n"
-    f".b-sh{{font:700 12px {_SANS};fill:var(--dorm-d-ink,#10131f)}}\n"
-    f".b-lbl{{font:500 12px {_SANS};fill:var(--dorm-d-ink,#10131f)}}\n"
-    f".b-lbl-b{{font:700 12px {_SANS};fill:var(--dorm-d-primary,#3b4bdb)}}\n"
-    f".b-lbl-ok{{font:700 12px {_SANS};fill:var(--dorm-d-ok,#0c8f78)}}\n"
-    f".b-val{{font:600 11px {_MONO};fill:var(--dorm-d-ink,#10131f)}}\n"
-    f".b-sub{{font:500 10.5px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}\n"
+    ".b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}"
+    ".b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}"
+    ".b-div{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.2;stroke-opacity:0.9}"
+    ".b-pgdorm{fill:var(--dorm-d-primary,#3b4bdb)}.b-fast{fill:var(--dorm-d-ok,#0c8f78)}"
+    ".b-peer{fill:var(--dorm-d-muted,#5d6579);fill-opacity:0.58}"
+    ".b-row{cursor:pointer}.b-row:hover .b-track,.b-row:focus .b-track{fill-opacity:0.75}"
+    f".b-h{{font:750 15px {_SANS};fill:var(--dorm-d-ink,#10131f)}}"
+    f".b-s{{font:500 11.5px {_SANS};fill:var(--dorm-d-muted,#5d6579)}}"
+    f".b-sh,.b-lbl{{font:500 12px {_SANS};fill:var(--dorm-d-ink,#10131f)}}.b-sh{{font-weight:700}}"
+    f".b-lbl-b{{font:700 12px {_SANS};fill:var(--dorm-d-primary,#3b4bdb)}}"
+    f".b-lbl-ok{{font:700 12px {_SANS};fill:var(--dorm-d-ok,#0c8f78)}}"
+    f".b-val{{font:600 11px {_MONO};fill:var(--dorm-d-ink,#10131f)}}"
+    f".b-sub{{font:500 10.5px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}"
     f".b-axis{{font:500 10px {_MONO};fill:var(--dorm-d-muted,#5d6579)}}"
+    "@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;"
+    "--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;"
+    "--dorm-d-ok:#3dd6b5}}"
 )
 _TONE_SPECS: tuple[tuple[str, str, str], ...] = (
     ("pgdorm", "var(--dorm-d-primary,#3b4bdb)", "0.85"),
@@ -69,14 +71,6 @@ def fmt_duration_ms(ms: float) -> str:
 
 def _esc(s: str) -> str:
     return escape(unescape(s))
-
-
-def _tone_key(tone: str) -> str:
-    return tone if tone in ("fast", "pgdorm") else "peer"
-
-
-def _label_class(tone: str) -> str:
-    return "b-lbl-ok" if tone == "fast" else ("b-lbl-b" if tone == "pgdorm" else "b-lbl")
 
 
 def _bar_patterns(id_prefix: str, *, include_dots: bool) -> list[str]:
@@ -134,7 +128,7 @@ def _bar_svg(
     defs: list[str],
 ) -> list[str]:
     val, sv, nv = vals
-    tkey = _tone_key(tone)
+    tkey = tone if tone in ("fast", "pgdorm") else "peer"
     if (sv <= 0.0 and nv <= 0.0) or val <= 0.0:
         return [
             f'<rect x="{x}" y="{y}" width="{total_w:.1f}" height="{bar_h}" rx="4" '
@@ -220,7 +214,7 @@ def _assemble_svg(
 
 
 def _row_label(x: int, mid_y: float, label: str, tone: str) -> str:
-    c = _label_class(tone)
+    c = "b-lbl-ok" if tone == "fast" else ("b-lbl-b" if tone == "pgdorm" else "b-lbl")
     return f'<text x="{x}" y="{mid_y:.1f}" text-anchor="end" class="{c}">{escape(label)}</text>'
 
 
@@ -281,9 +275,13 @@ def render_single_chart(
     h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
     max_v = max((r.value for r in rows), default=1.0) or 1.0
     defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
-    hdr = (title, subtitle, id_prefix)
     body = _chart_chrome(
-        w, h, hdr, has_stacked=has_stacked, has_net=has_net, legend_labels=legend_labels
+        w,
+        h,
+        (title, subtitle, id_prefix),
+        has_stacked=has_stacked,
+        has_net=has_net,
+        legend_labels=legend_labels,
     )
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4

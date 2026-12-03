@@ -13,8 +13,9 @@
 .d-h{font:750 16px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-ink,#10131f)}
 .d-s{font:500 12px Geist,system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--dorm-d-muted,#5d6579)}
 .d-m{font:500 12px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-ink,#10131f)}
-.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:#ffffff}
+.d-tw{font:700 13px Geist,system-ui,sans-serif;fill:var(--dorm-d-on-accent,#ffffff)}
 .d-arrow{stroke-width:2.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-bad:#ff8ba0;--dorm-d-rust:#ff9a62;--dorm-d-on-accent:#0b0e17}}
 </style>
 <defs><marker id="split-load-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>
 <rect width="760" height="270" class="d-bg"/>
