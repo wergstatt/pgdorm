@@ -19,7 +19,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 | ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Tortoise ORM `1.1.9` | asyncpg | 0.27 MiB | 0.66 MiB | 0.26 MiB | **1.19 MiB** | 4.37 MiB | 7 |
-| **pgdorm** `0.10.5` | built-in Rust wire | 1.95 MiB | 0.00 MiB | 0.00 MiB | **1.95 MiB** | 4.05 MiB | 1 |
+| **pgdorm** `0.13.0` | built-in Rust wire | 1.97 MiB | 0.00 MiB | 0.00 MiB | **1.97 MiB** | 4.09 MiB | 1 |
 | SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 |
 | Peewee `4.5.3` | psycopg[binary] | 0.19 MiB | 4.14 MiB | 0.00 MiB | **4.32 MiB** | 11.24 MiB | 3 |
 | Piccolo ORM `1.39.0` | asyncpg | 0.42 MiB | 0.66 MiB | 3.85 MiB | **4.93 MiB** | 15.49 MiB | 23 |
@@ -40,7 +40,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-03T13:15:25+00:00` · rev `nyztrqrsvuql/987c0e598126`
+- **Snapshot:** `2026-12-03T18:42:55+00:00` · rev `oylzzpwwvqly/088a2508ba16`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -64,11 +64,11 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `aiosqlite` | `0.22.1` | 17.0 KiB | 54.7 KiB |
 | `deps` | `iso8601` | `2.1.0` | 7.4 KiB | 20.8 KiB |
 
-### pgdorm `0.10.5` (built-in Rust wire) — 1.95 MiB wheel · 4.05 MiB unpacked · 1 package
+### pgdorm `0.13.0` (built-in Rust wire) — 1.97 MiB wheel · 4.09 MiB unpacked · 1 package
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.10.5` | 1.95 MiB | 4.05 MiB |
+| `orm` | `pgdorm` | `0.13.0` | 1.97 MiB | 4.09 MiB |
 
 ### SQLAlchemy 2 `2.1.9` (asyncpg) — 3.35 MiB wheel · 13.06 MiB unpacked · 4 packages
 

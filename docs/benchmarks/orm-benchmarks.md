@@ -78,18 +78,18 @@ Want to inspect every individual operation (`A` through `K`) for a specific mode
 
 | Op (rows/s, higher is better) | pgdorm | pgdorm (pipe) | Tortoise | Piccolo | Django | Peewee | SA 2 | SQLModel |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| A · Insert single | 7,399 | **7,763** | 5,836 | 5,351 | 1,907 | 2,214 | 3,201 | 2,217 |
-| B · Insert batch (tx) | 9,718 | **119k** | 15.8k | 14.2k | 2,525 | 3,402 | 24.3k | 10.6k |
-| C · Insert bulk | 152k | **195k** | 65.1k | 43.0k | 25.1k | 50.5k | 28.7k | 11.2k |
-| D · Filter large | 1.32M | **1.42M** | 225k | 272k | 159k | 279k | 198k | 172k |
-| E · Filter small (20) | 130k | **182k** | 43.6k | 36.0k | 18.6k | 33.4k | 46.3k | 43.9k |
-| F · Get by PK | **11.4k** | 9,353 | 5,657 | 5,503 | 2,240 | 3,028 | 7,357 | 7,899 |
-| G · Filter dicts | **1.01M** | 992k | 526k | 754k | 311k | 451k | 210k | 153k |
-| H · Filter tuples | 1.57M | **1.63M** | 478k | 677k | 309k | 450k | 608k | 635k |
-| I · Update whole | 9,435 | **135k** | 15.3k | 13.3k | 2,490 | 3,139 | 3,557 | 3,477 |
-| J · Update partial | 9,862 | **124k** | 16.4k | 13.6k | 2,464 | 3,461 | 3,787 | 3,834 |
-| K · Delete | 10.7k | **183k** | 17.1k | 15.2k | 2,734 | 3,685 | 3,839 | 3,827 |
-| **Geometric Mean** | 59.6k | **163k** | 39.4k | 38.1k | 12.6k | 18.5k | 23.1k | 18.3k |
+| A · Insert single | **6,020** | 5,801 | 4,842 | 4,721 | 1,687 | 2,071 | 2,895 | 2,102 |
+| B · Insert batch (tx) | 8,639 | **112k** | 6,589 | 11.8k | 2,448 | 2,894 | 23.4k | 10.3k |
+| C · Insert bulk | 113k | **139k** | 62.8k | 40.2k | 23.5k | 43.0k | 25.2k | 10.2k |
+| D · Filter large | 1.16M | **1.27M** | 221k | 259k | 147k | 243k | 181k | 155k |
+| E · Filter small (20) | 106k | **168k** | 48.1k | 36.1k | 18.3k | 24.6k | 44.1k | 41.7k |
+| F · Get by PK | **10.3k** | 9,570 | 5,312 | 5,343 | 2,106 | 2,527 | 6,944 | 6,992 |
+| G · Filter dicts | 818k | **914k** | 533k | 729k | 309k | 440k | 201k | 135k |
+| H · Filter tuples | 1.27M | **1.37M** | 492k | 684k | 309k | 445k | 570k | 361k |
+| I · Update whole | 7,331 | **108k** | 14.4k | 13.1k | 2,146 | 2,923 | 3,192 | 2,111 |
+| J · Update partial | 7,275 | **104k** | 14.2k | 12.6k | 2,284 | 3,223 | 3,466 | 2,730 |
+| K · Delete | 8,589 | **176k** | 14.7k | 14.6k | 2,581 | 3,447 | 3,504 | 3,265 |
+| **Geometric Mean** | 48.6k | **141k** | 34.7k | 36.1k | 11.9k | 16.5k | 21.3k | 15.1k |
 
 </details>
 
@@ -98,18 +98,18 @@ Want to inspect every individual operation (`A` through `K`) for a specific mode
 
 | Op (rows/s, higher is better) | pgdorm | pgdorm (pipe) | Tortoise | Piccolo | Django | Peewee | SA 2 | SQLModel |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| A · Insert single | **7,648** | 7,191 | 5,719 | 5,076 | 1,991 | 2,225 | 2,834 | 2,306 |
-| B · Insert batch (tx) | 10.5k | **128k** | 14.9k | 11.5k | 2,572 | 3,359 | 19.6k | 9,901 |
-| C · Insert bulk | 177k | **200k** | 55.7k | 22.2k | 20.1k | 44.2k | 20.8k | 10.5k |
-| D · Filter large | 1.15M | **1.29M** | 218k | 210k | 142k | 224k | 198k | 173k |
-| E · Filter small (20) | 136k | **166k** | 45.7k | 36.6k | 20.2k | 30.1k | 47.6k | 42.9k |
-| F · Get by PK | **11.3k** | 10.8k | 5,519 | 5,197 | 2,030 | 2,974 | 6,795 | 7,286 |
-| G · Filter dicts | 939k | **995k** | 503k | 704k | 273k | 424k | 206k | 144k |
-| H · Filter tuples | 1.63M | **1.86M** | 438k | 653k | 356k | 430k | 630k | 584k |
-| I · Update whole | 9,611 | **149k** | 14.7k | 12.6k | 2,238 | 3,382 | 3,038 | 3,472 |
-| J · Update partial | 9,662 | **128k** | 15.7k | 13.0k | 2,507 | 3,435 | 3,289 | 3,954 |
-| K · Delete | 9,909 | **93.6k** | 10.7k | 10.4k | 690 | 3,670 | 1,251 | 3,270 |
-| **Geometric Mean** | 59.9k | **157k** | 36.3k | 32.4k | 10.8k | 17.6k | 19.0k | 17.6k |
+| A · Insert single | 6,078 | **6,826** | 4,620 | 4,129 | 1,822 | 2,148 | 2,561 | 1,685 |
+| B · Insert batch (tx) | 7,930 | **86.5k** | 11.8k | 10.1k | 2,418 | 3,312 | 19.7k | 9,350 |
+| C · Insert bulk | **129k** | 110k | 53.4k | 20.2k | 22.0k | 39.8k | 20.0k | 10.6k |
+| D · Filter large | 1.16M | **1.24M** | 212k | 195k | 150k | 215k | 191k | 154k |
+| E · Filter small (20) | 95.7k | **171k** | 44.7k | 32.8k | 18.3k | 25.7k | 45.7k | 40.7k |
+| F · Get by PK | 10.2k | **10.5k** | 5,486 | 4,904 | 2,094 | 2,597 | 6,546 | 5,953 |
+| G · Filter dicts | 782k | **857k** | 515k | 656k | 276k | 339k | 189k | 115k |
+| H · Filter tuples | 1.22M | **1.41M** | 469k | 631k | 334k | 351k | 552k | 388k |
+| I · Update whole | 7,300 | **75.6k** | 13.6k | 11.7k | 1,927 | 3,045 | 2,657 | 1,918 |
+| J · Update partial | 7,169 | **68.0k** | 13.9k | 11.6k | 2,085 | 3,134 | 2,947 | 2,448 |
+| K · Delete | 8,332 | **75.0k** | 10.2k | 10.2k | 622 | 3,144 | 1,059 | 2,440 |
+| **Geometric Mean** | 47.7k | **119k** | 34.0k | 29.6k | 10.2k | 15.7k | 17.6k | 13.7k |
 
 </details>
 
@@ -118,18 +118,18 @@ Want to inspect every individual operation (`A` through `K`) for a specific mode
 
 | Op (rows/s, higher is better) | pgdorm | pgdorm (pipe) | Tortoise | Piccolo | Django | Peewee | SA 2 | SQLModel |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| A · Insert single | 5,987 | **7,650** | 4,086 | 3,894 | 1,037 | 1,753 | 2,896 | 2,012 |
-| B · Insert batch (tx) | 7,308 | **83.5k** | 5,645 | 6,117 | 1,551 | 2,553 | 11.5k | 4,892 |
-| C · Insert bulk | 35.0k | **36.5k** | 13.8k | 8,077 | 8,910 | 11.4k | 14.5k | 5,360 |
-| D · Filter large | 157k | **161k** | 50.9k | 42.6k | 52.3k | 43.2k | 72.5k | 61.2k |
-| E · Filter small (20) | 68.3k | **86.8k** | 26.3k | 17.9k | 10.7k | 9,517 | 35.7k | 29.1k |
-| F · Get by PK | **9,400** | 9,227 | 3,837 | 3,525 | 1,347 | 1,016 | 7,066 | 6,249 |
-| G · Filter dicts | 120k | 122k | 93.6k | **190k** | 70.0k | 71.9k | 64.2k | 44.5k |
-| H · Filter tuples | 177k | 177k | 86.8k | **178k** | 86.4k | 73.3k | 123k | 99.9k |
-| I · Update whole | 9,026 | **115k** | 11.4k | 6,013 | 1,319 | 1,854 | 2,995 | 2,921 |
-| J · Update partial | 9,591 | **133k** | 13.6k | 6,425 | 2,228 | 3,302 | 3,289 | 3,127 |
-| K · Delete | 10.7k | **196k** | 15.5k | 15.8k | 2,899 | 4,122 | 3,202 | 3,290 |
-| **Geometric Mean** | 25.6k | **69.9k** | 16.9k | 15.3k | 6,236 | 7,235 | 13.2k | 9,782 |
+| A · Insert single | 4,510 | **6,536** | 3,667 | 3,506 | 1,019 | 1,585 | 2,548 | 1,603 |
+| B · Insert batch (tx) | 5,401 | **64.1k** | 8,228 | 5,857 | 1,394 | 2,323 | 11.0k | 3,066 |
+| C · Insert bulk | 33.2k | **34.8k** | 14.2k | 7,846 | 9,405 | 11.0k | 12.0k | 4,788 |
+| D · Filter large | 150k | **160k** | 53.7k | 41.2k | 47.4k | 40.1k | 66.5k | 51.1k |
+| E · Filter small (20) | 58.5k | **76.5k** | 27.4k | 15.5k | 9,868 | 10.6k | 33.2k | 30.2k |
+| F · Get by PK | 7,251 | **9,122** | 4,169 | 3,313 | 1,359 | 1,269 | 6,166 | 6,011 |
+| G · Filter dicts | 101k | 120k | 109k | **185k** | 69.7k | 60.5k | 61.6k | 43.1k |
+| H · Filter tuples | 101k | 166k | 94.9k | **178k** | 87.2k | 68.1k | 117k | 92.5k |
+| I · Update whole | 6,476 | **92.3k** | 11.9k | 5,640 | 1,367 | 1,784 | 2,630 | 2,488 |
+| J · Update partial | 6,853 | **88.5k** | 14.9k | 5,866 | 2,004 | 2,855 | 2,754 | 2,646 |
+| K · Delete | 7,772 | **162k** | 15.5k | 14.6k | 2,429 | 3,493 | 2,825 | 2,745 |
+| **Geometric Mean** | 19.8k | **60.9k** | 18.3k | 14.4k | 5,970 | 6,868 | 11.9k | 8,452 |
 
 </details>
 <!-- /dorm:bench-orm -->
@@ -144,8 +144,8 @@ Want to inspect every individual operation (`A` through `K`) for a specific mode
 - **Parameters:** `ITERATIONS=1000` · `CONCURRENTS=10` (async ORMs run 10 concurrent coroutines; sync Django/Peewee run sequentially as configured upstream)
 - **Machine:** Apple M1 Pro (8 cores · 32 GiB RAM) · Darwin 25.6.0 (arm64)
 - **Runtime:** Python `3.15.2` · PostgreSQL `18.7`
-- **Libraries:** **pgdorm** `0.2.0` (pgdorm-wire (Rust)) · **pgdorm (prepared + pipe)** `0.2.0` (pgdorm-wire (Rust)) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Django ORM** `6.1.3` (psycopg3) · **Peewee** `4.5.3` (psycopg3) · **SQLAlchemy 2 (async)** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg)
-- **Snapshot:** `2026-11-28T20:25:24+00:00` · rev `rlktosxmqxpz/282ea16a1350`
+- **Libraries:** **pgdorm** `0.13.0` (pgdorm-wire (Rust)) · **pgdorm (prepared + pipe)** `0.13.0` (pgdorm-wire (Rust)) · **Tortoise ORM** `1.1.9` (asyncpg) · **Piccolo ORM** `1.39.0` (asyncpg) · **Django ORM** `6.1.3` (psycopg3) · **Peewee** `4.5.3` (psycopg3) · **SQLAlchemy 2 (async)** `2.1.9` (asyncpg) · **SQLModel** `0.0.50` (asyncpg)
+- **Snapshot:** `2026-12-03T18:49:10+00:00` · rev `oylzzpwwvqly/eb93b2fe0b85`
 <!-- /dorm:bench-orm -->
 
 ```bash

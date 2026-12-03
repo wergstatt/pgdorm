@@ -25,13 +25,13 @@
 <pattern id="bench-reverse-etl-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-reverse-etl-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-reverse-etl-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-reverse-etl-clip-0"><rect x="166" y="72" width="153.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-reverse-etl-clip-1"><rect x="166" y="102" width="261.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-reverse-etl-clip-2"><rect x="166" y="132" width="291.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-reverse-etl-clip-3"><rect x="166" y="162" width="299.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-reverse-etl-clip-4"><rect x="166" y="192" width="319.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-reverse-etl-clip-5"><rect x="166" y="222" width="328.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-reverse-etl-clip-6"><rect x="166" y="252" width="375.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-0"><rect x="166" y="72" width="157.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-1"><rect x="166" y="102" width="266.2" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-2"><rect x="166" y="132" width="288.1" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-3"><rect x="166" y="162" width="293.5" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-4"><rect x="166" y="192" width="325.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-5"><rect x="166" y="222" width="335.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-reverse-etl-clip-6"><rect x="166" y="252" width="360.7" height="18" rx="4"/></clipPath>
 <clipPath id="bench-reverse-etl-clip-7"><rect x="166" y="282" width="566.0" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="364" class="b-bg"/>
@@ -45,103 +45,103 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-reverse-etl-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Network</text>
 <g class="b-row">
-<title>pgdorm: 31.8 ms (Client 20.5 ms + Server 6.34 ms + Network 5.00 ms, 5 RTT)</title>
+<title>pgdorm: 33.0 ms (Client 21.5 ms + Server 6.54 ms + Network 5.00 ms, 5 RTT)</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-0)">
-<rect x="166.0" y="72" width="98.9" height="18" class="b-fast"/>
-<line x1="264.9" y1="72" x2="264.9" y2="90" class="b-div"/>
-<rect x="264.9" y="72" width="30.6" height="18" fill="url(#bench-reverse-etl-hatch-fast)"/>
-<line x1="295.5" y1="72" x2="295.5" y2="90" class="b-div"/>
-<rect x="295.5" y="72" width="24.1" height="18" fill="url(#bench-reverse-etl-dots-fast)"/>
+<rect x="166.0" y="72" width="102.6" height="18" class="b-fast"/>
+<line x1="268.6" y1="72" x2="268.6" y2="90" class="b-div"/>
+<rect x="268.6" y="72" width="31.2" height="18" fill="url(#bench-reverse-etl-hatch-fast)"/>
+<line x1="299.8" y1="72" x2="299.8" y2="90" class="b-div"/>
+<rect x="299.8" y="72" width="23.9" height="18" fill="url(#bench-reverse-etl-dots-fast)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Django ORM: 54.2 ms (Client 40.7 ms + Server 8.49 ms + Network 5.00 ms, 5 RTT)</title>
+<title>Django ORM: 55.8 ms (Client 41.8 ms + Server 8.98 ms + Network 5.00 ms, 5 RTT)</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-1)">
-<rect x="166.0" y="102" width="196.8" height="18" class="b-peer"/>
-<line x1="362.8" y1="102" x2="362.8" y2="120" class="b-div"/>
-<rect x="362.8" y="102" width="41.0" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="403.8" y1="102" x2="403.8" y2="120" class="b-div"/>
-<rect x="403.8" y="102" width="24.1" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="102" width="199.4" height="18" class="b-peer"/>
+<line x1="365.4" y1="102" x2="365.4" y2="120" class="b-div"/>
+<rect x="365.4" y="102" width="42.9" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="408.3" y1="102" x2="408.3" y2="120" class="b-div"/>
+<rect x="408.3" y="102" width="23.9" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Peewee: 60.4 ms (Client 48.8 ms + Server 7.54 ms + Network 4.00 ms, 4 RTT)</title>
-<text x="156" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
+<title>Piccolo ORM: 60.3 ms (Client 46.9 ms + Server 7.40 ms + Network 6.00 ms, 6 RTT)</title>
+<text x="156" y="145.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-2)">
-<rect x="166.0" y="132" width="235.9" height="18" class="b-peer"/>
-<line x1="401.9" y1="132" x2="401.9" y2="150" class="b-div"/>
-<rect x="401.9" y="132" width="36.4" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="438.3" y1="132" x2="438.3" y2="150" class="b-div"/>
-<rect x="438.3" y="132" width="19.3" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="132" width="224.1" height="18" class="b-peer"/>
+<line x1="390.1" y1="132" x2="390.1" y2="150" class="b-div"/>
+<rect x="390.1" y="132" width="35.3" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="425.5" y1="132" x2="425.5" y2="150" class="b-div"/>
+<rect x="425.5" y="132" width="28.6" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Piccolo ORM: 62.0 ms (Client 46.5 ms + Server 9.52 ms + Network 6.00 ms, 6 RTT)</title>
-<text x="156" y="175.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<title>Peewee: 61.5 ms (Client 49.6 ms + Server 7.93 ms + Network 4.00 ms, 4 RTT)</title>
+<text x="156" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-3)">
-<rect x="166.0" y="162" width="224.5" height="18" class="b-peer"/>
-<line x1="390.5" y1="162" x2="390.5" y2="180" class="b-div"/>
-<rect x="390.5" y="162" width="46.0" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="436.4" y1="162" x2="436.4" y2="180" class="b-div"/>
-<rect x="436.4" y="162" width="29.0" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="162" width="236.6" height="18" class="b-peer"/>
+<line x1="402.6" y1="162" x2="402.6" y2="180" class="b-div"/>
+<rect x="402.6" y="162" width="37.8" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="440.4" y1="162" x2="440.4" y2="180" class="b-div"/>
+<rect x="440.4" y="162" width="19.1" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Tortoise ORM: 66.1 ms (Client 51.2 ms + Server 7.90 ms + Network 7.00 ms, 7 RTT)</title>
-<text x="156" y="205.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
+<title>SQLDataclass: 68.3 ms (Client 52.1 ms + Server 8.19 ms + Network 8.00 ms, 8 RTT)</title>
+<text x="156" y="205.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-4)">
-<rect x="166.0" y="192" width="247.0" height="18" class="b-peer"/>
-<line x1="413.0" y1="192" x2="413.0" y2="210" class="b-div"/>
-<rect x="413.0" y="192" width="38.2" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="451.2" y1="192" x2="451.2" y2="210" class="b-div"/>
-<rect x="451.2" y="192" width="33.8" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="192" width="248.5" height="18" class="b-peer"/>
+<line x1="414.5" y1="192" x2="414.5" y2="210" class="b-div"/>
+<rect x="414.5" y="192" width="39.1" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="453.7" y1="192" x2="453.7" y2="210" class="b-div"/>
+<rect x="453.7" y="192" width="38.2" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLDataclass: 68.1 ms (Client 52.1 ms + Server 8.01 ms + Network 8.00 ms, 8 RTT)</title>
-<text x="156" y="235.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<title>Tortoise ORM: 70.2 ms (Client 53.0 ms + Server 10.2 ms + Network 7.00 ms, 7 RTT)</title>
+<text x="156" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-5)">
-<rect x="166.0" y="222" width="251.6" height="18" class="b-peer"/>
-<line x1="417.6" y1="222" x2="417.6" y2="240" class="b-div"/>
-<rect x="417.6" y="222" width="38.7" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="456.3" y1="222" x2="456.3" y2="240" class="b-div"/>
-<rect x="456.3" y="222" width="38.6" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="222" width="253.2" height="18" class="b-peer"/>
+<line x1="419.2" y1="222" x2="419.2" y2="240" class="b-div"/>
+<rect x="419.2" y="222" width="48.7" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="467.9" y1="222" x2="467.9" y2="240" class="b-div"/>
+<rect x="467.9" y="222" width="33.4" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 77.8 ms (Client 59.2 ms + Server 12.7 ms + Network 6.00 ms, 6 RTT)</title>
+<title>SQLAlchemy 2: 75.6 ms (Client 59.5 ms + Server 10.1 ms + Network 6.00 ms, 6 RTT)</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-6)">
-<rect x="166.0" y="252" width="285.7" height="18" class="b-peer"/>
-<line x1="451.7" y1="252" x2="451.7" y2="270" class="b-div"/>
-<rect x="451.7" y="252" width="61.3" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="513.0" y1="252" x2="513.0" y2="270" class="b-div"/>
-<rect x="513.0" y="252" width="29.0" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="252" width="284.1" height="18" class="b-peer"/>
+<line x1="450.1" y1="252" x2="450.1" y2="270" class="b-div"/>
+<rect x="450.1" y="252" width="48.0" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="498.1" y1="252" x2="498.1" y2="270" class="b-div"/>
+<rect x="498.1" y="252" width="28.6" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLModel: 117 ms (Client 101 ms + Server 10.5 ms + Network 6.00 ms, 6 RTT)</title>
+<title>SQLModel: 119 ms (Client 104 ms + Server 8.74 ms + Network 6.00 ms, 6 RTT)</title>
 <text x="156" y="295.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-reverse-etl-clip-7)">
-<rect x="166.0" y="282" width="486.5" height="18" class="b-peer"/>
-<line x1="652.5" y1="282" x2="652.5" y2="300" class="b-div"/>
-<rect x="652.5" y="282" width="50.5" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
-<line x1="703.0" y1="282" x2="703.0" y2="300" class="b-div"/>
-<rect x="703.0" y="282" width="29.0" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
+<rect x="166.0" y="282" width="495.6" height="18" class="b-peer"/>
+<line x1="661.6" y1="282" x2="661.6" y2="300" class="b-div"/>
+<rect x="661.6" y="282" width="41.7" height="18" fill="url(#bench-reverse-etl-hatch-peer)"/>
+<line x1="703.4" y1="282" x2="703.4" y2="300" class="b-div"/>
+<rect x="703.4" y="282" width="28.6" height="18" fill="url(#bench-reverse-etl-dots-peer)"/>
 </g>
 </g>
 <text x="166.0" y="322.0" class="b-axis">0</text>
-<text x="449.0" y="322.0" text-anchor="middle" class="b-axis">58.6 ms</text>
-<text x="732.0" y="322.0" text-anchor="end" class="b-axis">117 ms</text>
+<text x="449.0" y="322.0" text-anchor="middle" class="b-axis">59.3 ms</text>
+<text x="732.0" y="322.0" text-anchor="end" class="b-axis">119 ms</text>
 <text x="20" y="354" class="b-s">Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). Hover bars for numbers.</text>
 </svg>

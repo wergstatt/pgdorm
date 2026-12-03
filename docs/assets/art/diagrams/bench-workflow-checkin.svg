@@ -25,14 +25,14 @@
 <pattern id="bench-workflow-checkin-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
 <pattern id="bench-workflow-checkin-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-workflow-checkin-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-workflow-checkin-clip-0"><rect x="166" y="72" width="158.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-1"><rect x="166" y="102" width="160.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-2"><rect x="166" y="132" width="488.3" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-3"><rect x="166" y="162" width="502.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-4"><rect x="166" y="192" width="516.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-5"><rect x="166" y="222" width="542.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-6"><rect x="166" y="252" width="544.7" height="18" rx="4"/></clipPath>
-<clipPath id="bench-workflow-checkin-clip-7"><rect x="166" y="282" width="552.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-0"><rect x="166" y="72" width="138.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-1"><rect x="166" y="102" width="166.0" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-2"><rect x="166" y="132" width="492.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-3"><rect x="166" y="162" width="504.3" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-4"><rect x="166" y="192" width="534.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-5"><rect x="166" y="222" width="547.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-6"><rect x="166" y="252" width="555.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-workflow-checkin-clip-7"><rect x="166" y="282" width="560.5" height="18" rx="4"/></clipPath>
 <clipPath id="bench-workflow-checkin-clip-8"><rect x="166" y="312" width="566.0" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="394" class="b-bg"/>
@@ -46,115 +46,115 @@
 <rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-workflow-checkin-dots-pgdorm)"/>
 <text x="676" y="48" class="b-s">Network</text>
 <g class="b-row">
-<title>pgdorm (pg.prepare()): 3.54 ms (Client 0.72 ms + Server 0.82 ms + Network 2.00 ms, 2 RTT)</title>
+<title>pgdorm (pg.prepare()): 3.08 ms (Client 0.65 ms + Server 0.43 ms + Network 2.00 ms, 2 RTT)</title>
 <text x="156" y="85.0" text-anchor="end" class="b-lbl-ok">pgdorm (pg.prepare())</text>
 <rect x="166" y="72" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-0)">
-<rect x="166.0" y="72" width="32.0" height="18" class="b-fast"/>
-<line x1="198.0" y1="72" x2="198.0" y2="90" class="b-div"/>
-<rect x="198.0" y="72" width="36.6" height="18" fill="url(#bench-workflow-checkin-hatch-fast)"/>
-<line x1="234.6" y1="72" x2="234.6" y2="90" class="b-div"/>
-<rect x="234.6" y="72" width="89.3" height="18" fill="url(#bench-workflow-checkin-dots-fast)"/>
+<rect x="166.0" y="72" width="28.9" height="18" class="b-fast"/>
+<line x1="194.9" y1="72" x2="194.9" y2="90" class="b-div"/>
+<rect x="194.9" y="72" width="19.4" height="18" fill="url(#bench-workflow-checkin-hatch-fast)"/>
+<line x1="214.3" y1="72" x2="214.3" y2="90" class="b-div"/>
+<rect x="214.3" y="72" width="89.7" height="18" fill="url(#bench-workflow-checkin-dots-fast)"/>
 </g>
 </g>
 <g class="b-row">
-<title>pgdorm (ad-hoc): 3.58 ms (Client 1.20 ms + Server 0.38 ms + Network 2.00 ms, 2 RTT)</title>
+<title>pgdorm (ad-hoc): 3.70 ms (Client 1.38 ms + Server 0.32 ms + Network 2.00 ms, 2 RTT)</title>
 <text x="156" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm (ad-hoc)</text>
 <rect x="166" y="102" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-1)">
-<rect x="166.0" y="102" width="53.7" height="18" class="b-pgdorm"/>
-<line x1="219.7" y1="102" x2="219.7" y2="120" class="b-div"/>
-<rect x="219.7" y="102" width="16.9" height="18" fill="url(#bench-workflow-checkin-hatch-pgdorm)"/>
-<line x1="236.6" y1="102" x2="236.6" y2="120" class="b-div"/>
-<rect x="236.6" y="102" width="89.3" height="18" fill="url(#bench-workflow-checkin-dots-pgdorm)"/>
+<rect x="166.0" y="102" width="62.0" height="18" class="b-pgdorm"/>
+<line x1="228.0" y1="102" x2="228.0" y2="120" class="b-div"/>
+<rect x="228.0" y="102" width="14.3" height="18" fill="url(#bench-workflow-checkin-hatch-pgdorm)"/>
+<line x1="242.3" y1="102" x2="242.3" y2="120" class="b-div"/>
+<rect x="242.3" y="102" width="89.7" height="18" fill="url(#bench-workflow-checkin-dots-pgdorm)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Peewee: 10.9 ms (Client 1.61 ms + Server 0.32 ms + Network 9.00 ms, 9 RTT)</title>
+<title>Peewee: 11.0 ms (Client 1.68 ms + Server 0.31 ms + Network 9.00 ms, 9 RTT)</title>
 <text x="156" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
 <rect x="166" y="132" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-2)">
-<rect x="166.0" y="132" width="72.1" height="18" class="b-peer"/>
-<line x1="238.1" y1="132" x2="238.1" y2="150" class="b-div"/>
-<rect x="238.1" y="132" width="14.2" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="252.3" y1="132" x2="252.3" y2="150" class="b-div"/>
-<rect x="252.3" y="132" width="402.1" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="132" width="75.3" height="18" class="b-peer"/>
+<line x1="241.3" y1="132" x2="241.3" y2="150" class="b-div"/>
+<rect x="241.3" y="132" width="13.7" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="255.0" y1="132" x2="255.0" y2="150" class="b-div"/>
+<rect x="255.0" y="132" width="403.6" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLDataclass: 11.2 ms (Client 1.89 ms + Server 0.36 ms + Network 9.00 ms, 9 RTT)</title>
+<title>SQLDataclass: 11.2 ms (Client 1.92 ms + Server 0.33 ms + Network 9.00 ms, 9 RTT)</title>
 <text x="156" y="175.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
 <rect x="166" y="162" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-3)">
-<rect x="166.0" y="162" width="84.4" height="18" class="b-peer"/>
-<line x1="250.4" y1="162" x2="250.4" y2="180" class="b-div"/>
-<rect x="250.4" y="162" width="15.9" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="266.3" y1="162" x2="266.3" y2="180" class="b-div"/>
-<rect x="266.3" y="162" width="402.1" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="162" width="86.1" height="18" class="b-peer"/>
+<line x1="252.1" y1="162" x2="252.1" y2="180" class="b-div"/>
+<rect x="252.1" y="162" width="14.6" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="266.6" y1="162" x2="266.6" y2="180" class="b-div"/>
+<rect x="266.6" y="162" width="403.6" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Django ORM: 11.6 ms (Client 2.30 ms + Server 0.27 ms + Network 9.00 ms, 9 RTT)</title>
+<title>Django ORM: 11.9 ms (Client 2.65 ms + Server 0.28 ms + Network 9.00 ms, 9 RTT)</title>
 <text x="156" y="205.0" text-anchor="end" class="b-lbl">Django ORM</text>
 <rect x="166" y="192" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-4)">
-<rect x="166.0" y="192" width="102.7" height="18" class="b-peer"/>
-<line x1="268.7" y1="192" x2="268.7" y2="210" class="b-div"/>
-<rect x="268.7" y="192" width="12.0" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="280.7" y1="192" x2="280.7" y2="210" class="b-div"/>
-<rect x="280.7" y="192" width="402.1" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="192" width="118.9" height="18" class="b-peer"/>
+<line x1="284.9" y1="192" x2="284.9" y2="210" class="b-div"/>
+<rect x="284.9" y="192" width="12.4" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="297.3" y1="192" x2="297.3" y2="210" class="b-div"/>
+<rect x="297.3" y="192" width="403.6" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Tortoise ORM: 12.1 ms (Client 1.81 ms + Server 0.34 ms + Network 10.0 ms, 10 RTT)</title>
+<title>Tortoise ORM: 12.2 ms (Client 1.87 ms + Server 0.34 ms + Network 10.0 ms, 10 RTT)</title>
 <text x="156" y="235.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <rect x="166" y="222" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-5)">
-<rect x="166.0" y="222" width="80.9" height="18" class="b-peer"/>
-<line x1="246.9" y1="222" x2="246.9" y2="240" class="b-div"/>
-<rect x="246.9" y="222" width="15.1" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="262.0" y1="222" x2="262.0" y2="240" class="b-div"/>
-<rect x="262.0" y="222" width="446.7" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="222" width="84.0" height="18" class="b-peer"/>
+<line x1="250.0" y1="222" x2="250.0" y2="240" class="b-div"/>
+<rect x="250.0" y="222" width="15.3" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="265.3" y1="222" x2="265.3" y2="240" class="b-div"/>
+<rect x="265.3" y="222" width="448.5" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2: 12.2 ms (Client 2.85 ms + Server 0.34 ms + Network 9.00 ms, 9 RTT)</title>
+<title>SQLAlchemy 2: 12.4 ms (Client 3.06 ms + Server 0.33 ms + Network 9.00 ms, 9 RTT)</title>
 <text x="156" y="265.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
 <rect x="166" y="252" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-6)">
-<rect x="166.0" y="252" width="127.4" height="18" class="b-peer"/>
-<line x1="293.4" y1="252" x2="293.4" y2="270" class="b-div"/>
-<rect x="293.4" y="252" width="15.3" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="308.7" y1="252" x2="308.7" y2="270" class="b-div"/>
-<rect x="308.7" y="252" width="402.1" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="252" width="137.4" height="18" class="b-peer"/>
+<line x1="303.4" y1="252" x2="303.4" y2="270" class="b-div"/>
+<rect x="303.4" y="252" width="14.8" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="318.3" y1="252" x2="318.3" y2="270" class="b-div"/>
+<rect x="318.3" y="252" width="403.6" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>Piccolo ORM: 12.4 ms (Client 2.02 ms + Server 0.35 ms + Network 10.0 ms, 10 RTT)</title>
-<text x="156" y="295.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<title>SQLModel: 12.5 ms (Client 3.16 ms + Server 0.34 ms + Network 9.00 ms, 9 RTT)</title>
+<text x="156" y="295.0" text-anchor="end" class="b-lbl">SQLModel</text>
 <rect x="166" y="282" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-7)">
-<rect x="166.0" y="282" width="90.4" height="18" class="b-peer"/>
-<line x1="256.4" y1="282" x2="256.4" y2="300" class="b-div"/>
-<rect x="256.4" y="282" width="15.7" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="272.1" y1="282" x2="272.1" y2="300" class="b-div"/>
-<rect x="272.1" y="282" width="446.7" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="282" width="141.8" height="18" class="b-peer"/>
+<line x1="307.8" y1="282" x2="307.8" y2="300" class="b-div"/>
+<rect x="307.8" y="282" width="15.1" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="322.8" y1="282" x2="322.8" y2="300" class="b-div"/>
+<rect x="322.8" y="282" width="403.6" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <g class="b-row">
-<title>SQLModel: 12.7 ms (Client 3.27 ms + Server 0.40 ms + Network 9.00 ms, 9 RTT)</title>
-<text x="156" y="325.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<title>Piccolo ORM: 12.6 ms (Client 2.28 ms + Server 0.34 ms + Network 10.0 ms, 10 RTT)</title>
+<text x="156" y="325.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="166" y="312" width="566" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-workflow-checkin-clip-8)">
-<rect x="166.0" y="312" width="146.2" height="18" class="b-peer"/>
-<line x1="312.2" y1="312" x2="312.2" y2="330" class="b-div"/>
-<rect x="312.2" y="312" width="17.8" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
-<line x1="329.9" y1="312" x2="329.9" y2="330" class="b-div"/>
-<rect x="329.9" y="312" width="402.1" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
+<rect x="166.0" y="312" width="102.2" height="18" class="b-peer"/>
+<line x1="268.2" y1="312" x2="268.2" y2="330" class="b-div"/>
+<rect x="268.2" y="312" width="15.3" height="18" fill="url(#bench-workflow-checkin-hatch-peer)"/>
+<line x1="283.5" y1="312" x2="283.5" y2="330" class="b-div"/>
+<rect x="283.5" y="312" width="448.5" height="18" fill="url(#bench-workflow-checkin-dots-peer)"/>
 </g>
 </g>
 <text x="166.0" y="352.0" class="b-axis">0</text>
-<text x="449.0" y="352.0" text-anchor="middle" class="b-axis">6.33 ms</text>
-<text x="732.0" y="352.0" text-anchor="end" class="b-axis">12.7 ms</text>
+<text x="449.0" y="352.0" text-anchor="middle" class="b-axis">6.31 ms</text>
+<text x="732.0" y="352.0" text-anchor="end" class="b-axis">12.6 ms</text>
 <text x="20" y="384" class="b-s">Default: Total Duration @ 1 ms/RTT (Client CPU + PG Server + Network). Hover bars for numbers.</text>
 </svg>
