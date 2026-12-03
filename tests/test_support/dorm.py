@@ -66,7 +66,6 @@ TYPE_DORM_TABLES: tuple[type[pg.Table], ...] = tuple(
 # without touching static `TypeTable` seeds.
 MUTABLE_DORM_TABLES: tuple[type[pg.Table], ...] = (
     FrontDeskNote,
-    GuestReview,
     CleaningTask,
     MaintenanceTask,
     Task,
