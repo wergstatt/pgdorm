@@ -9,9 +9,9 @@
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
-> *Post-Launch, 15:10. A neon sticky note from Management is slapped onto the lobby monitor: "Peak check-in! Launch `ICE_GROTTO`, rename `VIP_POOL` to `THERMAL_SUITE`, and retire `HAMMOCK_LOFT` before the 16:00 herd arrives."*
+> *Post-Launch, 15:10. A neon sticky note from Management is slapped onto the lobby monitor: "Peak check-in! Launch `ICE_GROTTO`, rename `PRIVATE` to `THERMAL_SUITE`, and retire `POD` before the 16:00 herd arrives."*
 >
-> **👩‍💻 Maya (worried):** Ferris, if `suite_tier` were a PostgreSQL `CREATE TYPE ... AS ENUM`, retiring `HAMMOCK_LOFT` at peak check-in would lock the entire table for a rewrite!
+> **👩‍💻 Maya (worried):** Ferris, if `room_category` were a PostgreSQL `CREATE TYPE ... AS ENUM`, retiring `POD` at peak check-in would lock the entire table for a rewrite!
 >
 > **🦀 Ferris (smug):** Good thing it isn't. In `pgdorm`, enums live inside PostgreSQL as `INT4` `TypeTable` lookup tables with `UNIQUE (code)` and a real Foreign Key. Adding, renaming, and retiring are plain transactional DML — zero DDL locks, zero rewrites.
 >
@@ -24,15 +24,15 @@ PostgreSQL's native `CREATE TYPE ... AS ENUM` looks tempting at first glance, un
 | Operation | Native `CREATE TYPE ... AS ENUM` | `pgdorm` `pg.TypeTable` + `IntEnum` |
 | :--- | :--- | :--- |
 | **Add a value** | `ALTER TYPE ... ADD VALUE` — **cannot be used in the same transaction** (`SQLSTATE 55P04: unsafe use of new value`) | `SyncTypeTable` / `INSERT` (`LockMode.NONE`) — usable immediately in the **same transaction** |
-| **Rename a value** | `ALTER TYPE ... RENAME VALUE` (DDL catalog lock) | `UPDATE suite_tier_type SET code = ...` (1 row, 0 rows touched on `hostel_suite`) |
-| **Remove a value** | **No `ALTER TYPE ... DROP VALUE` exists in PostgreSQL!** Requires a 5-step `CREATE TYPE __new` + `ALTER TABLE ... ALTER COLUMN TYPE ... USING ::text` (**`ACCESS EXCLUSIVE` full table & index rewrite**) | Reassign rows + `DELETE FROM suite_tier_type` in **1 RTT**; Foreign Key (`23503`) blocks orphans automatically |
+| **Rename a value** | `ALTER TYPE ... RENAME VALUE` (DDL catalog lock) | `UPDATE room_category_type SET code = ...` (1 row, 0 rows touched on `room`) |
+| **Remove a value** | **No `ALTER TYPE ... DROP VALUE` exists in PostgreSQL!** Requires a 5-step `CREATE TYPE __new` + `ALTER TABLE ... ALTER COLUMN TYPE ... USING ::text` (**`ACCESS EXCLUSIVE` full table & index rewrite**) | Reassign rows + `DELETE FROM room_category_type` in **1 RTT**; Foreign Key (`23503`) blocks orphans automatically |
 | **Extra metadata** | Impossible — `pg_enum` stores only `(oid, label)` | Add columns right on the `TypeTable` (e.g. `nightly_rate`, `display_order`, `is_active`) |
 
 ---
 
-## 1. Adding `ICE_GROTTO` & renaming `VIP_POOL` with zero DDL locks
+## 1. Adding `ICE_GROTTO` & renaming `PRIVATE` with zero DDL locks
 
-When Management adds `ICE_GROTTO` and renames `VIP_POOL -> THERMAL_SUITE`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `ICE_GROTTO` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `hostel_suite` keeps its compact `INT4` foreign key (`2`) untouched:
+When Management adds `ICE_GROTTO` and renames `PRIVATE -> THERMAL_SUITE` on canonical `RoomCategoryType` + `Room`, `pgm.plan_migration()` emits a single `SyncTypeTable` step with `LockMode.NONE`. Because it is plain DML, you can insert `ICE_GROTTO` and immediately book a room with it inside the **exact same transaction** — no `55P04` error — while `room` keeps its compact `INT4` foreign key (`3`) untouched:
 
 <!-- dorm:code type_table_evolution#add_and_rename_lock_free -->
 ```python title="examples/169_type_table_evolution.py · add_and_rename_lock_free" hl_lines="25 50 61"
@@ -103,21 +103,21 @@ async def add_and_rename_lock_free(pool: pg.Pool) -> None:
 **What just happened**
 
 - `plan_migration()` reported `locks=['NONE']` — no `ALTER TYPE`, no catalog lock, no table rewrite.
-- Suite `401` was inserted with `SuiteTierV2.ICE_GROTTO` in the very same transaction that created the category.
-- Suite `201` still holds `suite_tier_type_id = 2`, which now joins to `thermal_suite` (along with its `nightly_rate` metadata column).
+- Room `401` was inserted with `RoomCategoryV2.ICE_GROTTO` in the very same transaction that created the category.
+- Room `301` still holds `category = 3`, which now joins to `thermal_suite`.
 
 ---
 
-## 2. Retiring `HAMMOCK_LOFT` — Foreign Key safety vs. 5-step `ENUM` rewrite
+## 2. Retiring `POD` — Foreign Key safety vs. 5-step `ENUM` rewrite
 
 Retiring a category is where native `pg_enum` hurts most: PostgreSQL has **no `ALTER TYPE ... DROP VALUE`**. Dropping a value from a native `ENUM` forces a 5-step migration:
 
 ```sql
 -- Native pg_enum removal requires an ACCESS EXCLUSIVE full table & index rewrite:
-CREATE TYPE suite_tier_new AS ENUM ('bunk', 'thermal_suite', 'ice_grotto');
-UPDATE hostel_suite SET tier = 'thermal_suite' WHERE tier = 'hammock_loft';
-ALTER TABLE hostel_suite
-  ALTER COLUMN tier TYPE suite_tier_new USING tier::text::suite_tier_new; -- ACCESS EXCLUSIVE!
+CREATE TYPE room_category_new AS ENUM ('bunk', 'thermal_suite', 'penthouse', 'ice_grotto');
+UPDATE room SET category = 'thermal_suite' WHERE category = 'pod';
+ALTER TABLE room
+  ALTER COLUMN category TYPE room_category_new USING category::text::room_category_new; -- ACCESS EXCLUSIVE!
 DROP TYPE suite_tier;
 ALTER TYPE suite_tier_new RENAME TO suite_tier;
 ```

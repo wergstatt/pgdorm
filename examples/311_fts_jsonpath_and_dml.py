@@ -6,29 +6,20 @@ from decimal import Decimal
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from pgdorm import Col
-from schema import ACT1_TABLES, DATABASE_URL, Guest
+from schema import ACT1_TABLES, DATABASE_URL, Guest, GuestReview
 
 SCHEMA = "ex_fts_jsonpath_and_dml"
 
 
-class GuestArticle(pg.Table):
-    guest_article_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
-    title: Col[str] = pg.col()
-    body: Col[str] = pg.col()
-    score: Col[Decimal] = pg.col()
-    meta: Col[pg.Jsonb[pg.JsonObject]] = pg.col()
-
-
-class FeaturedArticle(pg.Table):
-    featured_article_id: Col[int] = pg.pk(default=pg.identity())
+class GuestReviewFeatured(pg.Table):
+    guest_review_featured_id: Col[int] = pg.pk(default=pg.identity())
     guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     score: Col[Decimal] = pg.col()
 
 
-class ArchivedArticle(pg.Table):
-    archived_article_id: Col[int] = pg.pk(default=pg.identity())
+class GuestReviewArchive(pg.Table):
+    guest_review_archive_id: Col[int] = pg.pk(default=pg.identity())
     title: Col[str] = pg.col()
     score: Col[Decimal] = pg.col()
 
@@ -51,21 +42,21 @@ class HerdPair(pg.Table):
 
 
 async def full_text_search(pool: pg.Pool) -> None:
-    vec = pg.to_tsvector(GuestArticle.body, config="english")
+    vec = pg.to_tsvector(GuestReview.body, config="english")
     q_web = pg.websearch_to_tsquery("mud spa OR roasted peanuts", config="english")
     q_plain = pg.plainto_tsquery("mud bath", config="english")
     q_phrase = pg.phraseto_tsquery("warm mud spa", config="english")
 
     async with pool.trace() as tr:
         ranked = await pool.all(
-            pg.select(GuestArticle)
+            pg.select(GuestReview)
             .columns(
-                GuestArticle.title,
+                GuestReview.title,
                 pg.ts_rank(vec, q_web).alias("rank"),
                 pg.ts_rank_cd(vec, q_phrase).alias("cd_rank"),
             )
             .where(pg.or_(vec.ts_match(q_web), vec.ts_match(q_plain)))
-            .order_by(pg.ts_rank(vec, q_web).desc(), GuestArticle.guest_article_id.asc())
+            .order_by(pg.ts_rank(vec, q_web).desc(), GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     print(f"fts ({tr.rtts} RTT): {[title for title, _r, _cd in ranked]}")
@@ -75,23 +66,23 @@ async def full_text_search(pool: pg.Pool) -> None:
 async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         rows = await pool.all(
-            pg.select(GuestArticle)
+            pg.select(GuestReview)
             .columns(
-                GuestArticle.title,
-                GuestArticle.meta.json_path_text("wing", "floor").alias("floor"),
-                pg.jsonb_path_query_first(GuestArticle.meta, "$.tags[0]").alias("first_tag"),
-                pg.jsonb_path_query_array(GuestArticle.meta, "$.tags[*]").alias("all_tags"),
-                GuestArticle.meta.json_delete_path(["internal", "draft"]).alias("cleaned"),
+                GuestReview.title,
+                GuestReview.meta.json_path_text("wing", "floor").alias("floor"),
+                pg.jsonb_path_query_first(GuestReview.meta, "$.tags[0]").alias("first_tag"),
+                pg.jsonb_path_query_array(GuestReview.meta, "$.tags[*]").alias("all_tags"),
+                GuestReview.meta.json_delete_path(["internal", "draft"]).alias("cleaned"),
             )
             .where(
                 pg.and_(
-                    pg.jsonb_path_exists(GuestArticle.meta, "$.vip ? (@ == true)"),
-                    pg.jsonb_path_match(GuestArticle.meta, "$.priority >= 2"),
-                    GuestArticle.meta.json_has_all_keys(["vip", "wing"]),
-                    GuestArticle.meta.json_has_any_key(["tags", "legacy"]),
+                    pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)"),
+                    pg.jsonb_path_match(GuestReview.meta, "$.priority >= 2"),
+                    GuestReview.meta.json_has_all_keys(["vip", "wing"]),
+                    GuestReview.meta.json_has_any_key(["tags", "legacy"]),
                 )
             )
-            .order_by(GuestArticle.guest_article_id.asc())
+            .order_by(GuestReview.guest_review_id.asc())
         )
     assert tr.rtts == 1
     summary = [(fl, ft, len(tags)) for _t, fl, ft, tags, _c in rows]
@@ -101,10 +92,10 @@ async def jsonpath_and_jsonb_ops(pool: pg.Pool) -> None:
 
 async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
     top_note = pg.lateral(
-        pg.select(GuestArticle)
-        .columns(GuestArticle.title, GuestArticle.score)
-        .where(GuestArticle.guest_id == Guest.guest_id)
-        .order_by(GuestArticle.score.desc())
+        pg.select(GuestReview)
+        .columns(GuestReview.title, GuestReview.score)
+        .where(GuestReview.guest_id == Guest.guest_id)
+        .order_by(GuestReview.score.desc())
         .limit(1),
         alias="top_note",
     )
@@ -130,16 +121,16 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 
     async with pool.trace() as tr_qual:
         best_per_guest = await pool.all(
-            pg.select(GuestArticle)
-            .columns(GuestArticle.title, GuestArticle.score)
+            pg.select(GuestReview)
+            .columns(GuestReview.title, GuestReview.score)
             .qualify(
                 pg.row_number().over(
-                    partition_by=[GuestArticle.guest_id],
-                    order_by=[GuestArticle.score.desc()],
+                    partition_by=[GuestReview.guest_id],
+                    order_by=[GuestReview.score.desc()],
                 )
                 == 1
             )
-            .order_by(GuestArticle.score.desc())
+            .order_by(GuestReview.score.desc())
         )
     assert tr_qual.rtts == 1
     print(f"qualify ({tr_qual.rtts} RTT): {[t for t, _s in best_per_guest]}")
@@ -149,13 +140,13 @@ async def lateral_qualify_and_pipe(pool: pg.Pool) -> None:
 async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         row = await pool.one(
-            pg.select(GuestArticle).columns(
+            pg.select(GuestReview).columns(
                 pg.string_agg(
-                    GuestArticle.title,
+                    GuestReview.title,
                     " | ",
-                    order_by=[GuestArticle.score.desc()],
+                    order_by=[GuestReview.score.desc()],
                 ).alias("titles"),
-                pg.percentile_cont(0.95, order_by=GuestArticle.score.asc()).alias("p95"),
+                pg.percentile_cont(0.95, order_by=GuestReview.score.asc()).alias("p95"),
             )
         )
     assert tr.rtts == 1
@@ -167,52 +158,52 @@ async def ordered_and_percentile_aggregates(pool: pg.Pool) -> None:
 async def multi_table_dml_and_write_cte(pool: pg.Pool) -> None:
     # 1. INSERT ... SELECT
     src = (
-        pg.select(GuestArticle)
-        .columns(GuestArticle.guest_id, GuestArticle.title, GuestArticle.score)
-        .where(GuestArticle.score >= Decimal("80.00"))
+        pg.select(GuestReview)
+        .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
+        .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_ins:
         inserted = await pool.all(
-            pg.insert(FeaturedArticle).from_select(src).returning(FeaturedArticle.title)
+            pg.insert(GuestReviewFeatured).from_select(src).returning(GuestReviewFeatured.title)
         )
     assert tr_ins.rtts == 1
 
     # 2. UPDATE ... FROM
     async with pool.trace() as tr_upd:
         boosted = await pool.all(
-            pg.update(FeaturedArticle)
+            pg.update(GuestReviewFeatured)
             .from_(Guest)
-            .set(score=FeaturedArticle.score + Decimal("5.00"))
+            .set(score=GuestReviewFeatured.score + Decimal("5.00"))
             .where(
                 pg.and_(
-                    FeaturedArticle.guest_id == Guest.guest_id,
+                    GuestReviewFeatured.guest_id == Guest.guest_id,
                     Guest.peanut_points >= 200,
                 )
             )
-            .returning(FeaturedArticle.title, FeaturedArticle.score)
+            .returning(GuestReviewFeatured.title, GuestReviewFeatured.score)
         )
     assert tr_upd.rtts == 1
 
     # 3. Writable CTE: DELETE ... USING ... RETURNING -> INSERT ... SELECT in 1 RTT.
     purged = pg.cte(
         "purged",
-        pg.delete(FeaturedArticle)
+        pg.delete(GuestReviewFeatured)
         .using(Guest)
         .where(
             pg.and_(
-                FeaturedArticle.guest_id == Guest.guest_id,
-                FeaturedArticle.score >= Decimal("90.00"),
+                GuestReviewFeatured.guest_id == Guest.guest_id,
+                GuestReviewFeatured.score >= Decimal("90.00"),
             )
         )
-        .returning(FeaturedArticle.title, FeaturedArticle.score),
+        .returning(GuestReviewFeatured.title, GuestReviewFeatured.score),
     )
     async with pool.trace() as tr_wcte:
         archived = await pool.all(
             pg.with_(
                 purged,
-                query=pg.insert(ArchivedArticle)
+                query=pg.insert(GuestReviewArchive)
                 .from_select(pg.select(purged).columns(purged.col("title"), purged.col("score")))
-                .returning(ArchivedArticle.title, ArchivedArticle.score),
+                .returning(GuestReviewArchive.title, GuestReviewArchive.score),
             )
         )
     assert tr_wcte.rtts == 1
@@ -246,15 +237,17 @@ async def deferrable_foreign_keys(pool: pg.Pool) -> None:
 
 
 async def run(pool: pg.Pool) -> None:
-    await pool.create_all(*ACT1_TABLES, GuestArticle, FeaturedArticle, ArchivedArticle, HerdPair)
+    await pool.create_all(
+        *ACT1_TABLES, GuestReview, GuestReviewFeatured, GuestReviewArchive, HerdPair
+    )
     await seed_lisbon_dorm(pool)
     guests = await pool.all(pg.select(Guest).order_by(Guest.guest_id.asc()))
     first, second = guests[0], guests[1]
     await pool.execute(
         pg.insert_many(
-            GuestArticle,
+            GuestReview,
             [
-                GuestArticle(
+                GuestReview(
                     guest_id=first.guest_id,
                     title="Warm Mud Spa Guide",
                     body="A warm mud spa session followed by roasted peanuts.",
@@ -267,14 +260,14 @@ async def run(pool: pg.Pool) -> None:
                         "internal": {"draft": True},
                     },
                 ),
-                GuestArticle(
+                GuestReview(
                     guest_id=first.guest_id,
                     title="Sunset Terrace",
                     body="Quiet evening breeze over the Lisbon river.",
                     score=Decimal("68.00"),
                     meta={"vip": False, "priority": 1, "wing": {"floor": "garden"}},
                 ),
-                GuestArticle(
+                GuestReview(
                     guest_id=second.guest_id,
                     title="Mud Bath Checklist",
                     body="Bring extra towels for the morning mud bath.",

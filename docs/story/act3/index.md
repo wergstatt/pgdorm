@@ -9,6 +9,8 @@
 
 **Month 2 to Month 3.** Everything worked on ten rows on localhost. Now real scale and real network latency show up. In Act III you'll replace slow `OFFSET` pagination with index-backed keyset cursors, collapse whole transactions into a single network round trip, compute subtotals and top-N rankings inside PostgreSQL, and traverse hierarchical region trees with typed recursive CTEs.
 
+Act III adds no new tables; every chapter works on the Act II schema ([view Act II ERD](../act2/index.md)).
+
 ## This act's shifts
 
 <!-- dorm:chapters 3 -->

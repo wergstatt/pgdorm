@@ -1,6 +1,6 @@
 # Schema Reference
 
-Every example in **The Elephant Dormitory** imports from one shared, canonical model in [`examples/schema.py`](../../examples/schema.py). Instead of inventing toy `users` and `posts` tables per page, the entire twenty-chapter story grows cleanly out of this single schema.
+Every chapter in **The Elephant Dormitory** builds on the canonical model in [`examples/schema.py`](../../examples/schema.py), alongside clearly labelled companion tables where a topic requires them (migration states, legacy schemas, DML archive targets, and counter-examples). Instead of inventing toy `users` and `posts` tables per page, the entire twenty-chapter story grows cleanly out of this single schema.
 
 ## Full Entity-Relationship Diagram
 
@@ -266,32 +266,15 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 ```
 <!-- /dorm:schema -->
 
-## Act IV — Partitioned telemetry & ephemeral staging
+<!-- dorm:schema FrontDeskNote -->
+```python title="examples/schema.py · FrontDeskNote"
+```
+<!-- /dorm:schema -->
 
-<!-- dorm:schema DoorEvent, StageBookingImport -->
-```python title="examples/schema.py · DoorEvent, StageBookingImport"
-class DoorEvent(pg.Table):
-    door_event_id: Col[int] = pg.pk(default=pg.identity())
-    scanned_at: Col[datetime] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory)
-    room_number: Col[Code]
-    badge_code: Col[str]
-    species_code: Col[str]
-    granted: Col[bool]
-    weight_kg: Col[float]
-    tariff_eur: Col[Money]
-    tags: Col[list[str]] = pg.col(default_factory=list)
+## Act IV — Partitioned telemetry, reviews & ephemeral staging
 
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.PartitionBy.range(cls.scanned_at),)
-
-
-class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    reference_code: Col[str]
-    guest_email: Col[str]
-    stay_start: Col[date]
-    stay_end: Col[date]
+<!-- dorm:schema DoorEvent, GuestReview, StageGuestFeed -->
+```python title="examples/schema.py · DoorEvent, GuestReview, StageGuestFeed"
 ```
 <!-- /dorm:schema -->
 

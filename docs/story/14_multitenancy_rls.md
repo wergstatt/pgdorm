@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=office -->
 > *Month 6, 09:00. Porto's receptionist opens the desk-notes screen and reads "Extra peanuts for Jumbo — Room 304 (Lisbon)."*
 >
-> **👩‍💻 Maya (worried):** Someone forgot `.where(DeskNote.dorm_code == current_dorm)` on one endpoint. One missing filter and two cities can see each other's notes!
+> **👩‍💻 Maya (worried):** Someone forgot `.where(FrontDeskNote.dormitory_id == current_dorm_id)` on one endpoint. One missing filter and two cities can see each other's notes!
 >
-> **🐼 Panda (smug):** Just remember to write `WHERE dorm_code = ...` on every single query forever! Or run `SET app.dorm_code = 'LIS'` on the connection!
+> **🐼 Panda (smug):** Just remember to write `WHERE dormitory_id = ...` on every single query forever! Or run `SET app.dormitory_id = '1'` on the connection!
 >
 > **🦏 Rocco (worried):** Do NOT use session-level `SET` behind me! When Lisbon's transaction finishes, I hand that connection straight to Porto — they'll inherit Lisbon's tenant!
 
@@ -21,14 +21,14 @@
 
 Application-level `WHERE tenant_id = ...` filters fail open: forget it once and you have a data leak. Session-level `SET` breaks catastrophically behind PgBouncer in transaction pooling mode. Maya enforces **database-level Row-Level Security (RLS)** that is 100% PgBouncer-safe and still costs **1 RTT**:
 
-1. create a `DeskNote` table and enable forced RLS with typed `pgdorm.migrate` DDL operations,
-2. attach a `USING` + `WITH CHECK` policy bound to `current_setting('app.dorm_code', true)`,
-3. pass `local_settings={"role": ..., "app.dorm_code": "LIS"}` into `pool.transaction(...)` so `set_config(..., true)` is transaction-scoped and fused into the same 1-RTT pipeline.
+1. enable forced RLS on `FrontDeskNote` with typed `pgdorm.migrate` DDL operations,
+2. attach a `USING` + `WITH CHECK` policy bound to `current_setting('app.dormitory_id', true)::bigint`,
+3. pass `local_settings={"role": ..., "app.dormitory_id": str(lis_id)}` into `pool.transaction(...)` so `set_config(..., true)` is transaction-scoped and fused into the same 1-RTT pipeline.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Either rely on human discipline to never miss a `WHERE dorm_code = ?` across 200 endpoints, or execute session-scoped `SET app.dorm_code = 'LIS'` before queries. Behind Rocco's transaction pooler, a forgotten `RESET` leaks Tenant A's credentials straight into Tenant B's next request.
+> Either rely on human discipline to never miss a `WHERE dormitory_id = ?` across 200 endpoints, or execute session-scoped `SET app.dormitory_id = '1'` before queries. Behind Rocco's transaction pooler, a forgotten `RESET` leaks Tenant A's credentials straight into Tenant B's next request.
 
 ## 1. Enable forced RLS with typed DDL
 
@@ -39,23 +39,23 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 > CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;
 > ```
 
-![Transaction-scoped set_config setting app.dorm_code so PostgreSQL RLS hides Porto rows from Lisbon and resets on COMMIT](../assets/art/diagrams/rls.svg)
+![Transaction-scoped set_config setting app.dormitory_id so PostgreSQL RLS hides Porto rows from Lisbon and resets on COMMIT](../assets/art/diagrams/rls.svg)
 
 Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strings even when granting permissions or creating RLS policies:
 
-<!-- dorm:code multitenancy_rls#DeskNote -->
-```python title="examples/118_multitenancy_rls.py · DeskNote"
-class DeskNote(pg.Table):
-    desk_note_id: pg.Col[int] = pg.pk(default=pg.identity())
-    dorm_code: pg.Col[str] = pg.col()
-    room_number: pg.Col[str] = pg.col()
-    message: pg.Col[str] = pg.col()
+<!-- dorm:schema FrontDeskNote -->
+```python title="examples/schema.py · FrontDeskNote"
+class FrontDeskNote(pg.Table, optimistic_lock=True):
+    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    message: Col[str]
 
     @classmethod
     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.dorm_code, cls.room_number),)
+        return (pg.Index(cls.dormitory_id, cls.room_id),)
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
 ```python title="examples/118_multitenancy_rls.py · configure_rls"
@@ -84,13 +84,13 @@ async def configure_rls(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `pgm.enable_rls(DeskNote, force=True)` turns on Row-Level Security **and** `FORCE ROW LEVEL SECURITY` so even the table owner obeys the policy when assuming `pgdorm_rls_user` (`NOBYPASSRLS`).
-- `pgm.create_policy(...)` defines both `USING` (filters reads/updates/deletes) and `WITH CHECK` (rejects cross-tenant inserts/updates) against PostgreSQL's `current_setting('app.dorm_code', true)`.
-- Look at `idx_desk_note_tenant_room`: putting the tenant key (`dorm_code`) first in composite indexes lets PostgreSQL serve RLS-filtered queries straight from the index.
+- `pgm.enable_rls(FrontDeskNote, force=True)` turns on Row-Level Security **and** `FORCE ROW LEVEL SECURITY` so even the table owner obeys the policy when assuming `pgdorm_rls_user` (`NOBYPASSRLS`).
+- `pgm.create_policy(...)` defines both `USING` (filters reads/updates/deletes) and `WITH CHECK` (rejects cross-tenant inserts/updates) against PostgreSQL's `current_setting('app.dormitory_id', true)::bigint`.
+- Putting the tenant key (`dormitory_id`) first in the composite index `pg.Index(cls.dormitory_id, cls.room_id)` lets PostgreSQL serve RLS-filtered queries straight from the index.
 
 ## 2. Fuse `local_settings` into 1-RTT transactions
 
-Now Lisbon and Porto run the **exact same unfiltered `pg.select(DeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
+Now Lisbon and Porto run the **exact same unfiltered `pg.select(FrontDeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
 ```python title="examples/118_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 31 39 53"

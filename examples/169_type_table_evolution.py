@@ -1,153 +1,183 @@
 # Lock-free TypeTable evolution: add, rename, and retire enum categories with zero DDL locks.
 
 import asyncio
-from decimal import Decimal
+from datetime import date
 from enum import IntEnum
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
 from pgdorm import Col
-from schema import DATABASE_URL
+from schema import DATABASE_URL, Code, Dormitory, Region, Room, RoomCategory, RoomCategoryType
 
 SCHEMA = "ex_type_table_evolution"
 
 
-class SuiteTierV1(IntEnum):
+class RoomCategoryV2(IntEnum):
     BUNK = 1
-    VIP_POOL = 2
-    HAMMOCK_LOFT = 3
-
-
-class SuiteTierV2(IntEnum):
-    BUNK = 1
-    THERMAL_SUITE = 2
-    HAMMOCK_LOFT = 3
-    ICE_GROTTO = 4
-
-
-class V1:
-    class SuiteTierType(pg.TypeTable, enum=SuiteTierV1):
-        suite_tier_type_id: Col[SuiteTierV1] = pg.pk()
-        nightly_rate: Col[Decimal | None] = pg.col(default=None)
-
-
-class V1Tables:
-    class HostelSuite(pg.Table):
-        hostel_suite_id: Col[int] = pg.pk(default=pg.identity())
-        number: Col[str] = pg.col(unique=True)
-        suite_tier_type_id: Col[SuiteTierV1] = pg.fk(V1.SuiteTierType.suite_tier_type_id)
+    POD = 2
+    THERMAL_SUITE = 3
+    PENTHOUSE = 4
+    ICE_GROTTO = 5
 
 
 class V2:
-    class SuiteTierType(pg.TypeTable, enum=SuiteTierV2):
-        suite_tier_type_id: Col[SuiteTierV2] = pg.pk()
-        nightly_rate: Col[Decimal | None] = pg.col(default=None)
+    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryV2):
+        room_category_type_id: Col[RoomCategoryV2] = pg.pk()
 
 
 class V2Tables:
-    class HostelSuite(pg.Table):
-        hostel_suite_id: Col[int] = pg.pk(default=pg.identity())
-        number: Col[str] = pg.col(unique=True)
-        suite_tier_type_id: Col[SuiteTierV2] = pg.fk(V2.SuiteTierType.suite_tier_type_id)
+    class Room(pg.Table):
+        room_id: Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: Col[Code]
+        floor: Col[pg.Int2]
+        category: Col[RoomCategoryV2] = pg.fk(V2.RoomCategoryType)
+        max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: Col[pg.Int2]
+        amenities: Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: Col[bool] = pg.col(default=False)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            )
 
 
 async def add_and_rename_lock_free(pool: pg.Pool) -> None:
-    # 1. Seed V1 categories and three active suites, plus per-category nightly rates.
-    await pool.create_all(V1.SuiteTierType, V1Tables.HostelSuite)
-    await pool.execute(
-        pg.update(V1.SuiteTierType)
-        .set(nightly_rate=Decimal("260.00"))
-        .where(V1.SuiteTierType.suite_tier_type_id == SuiteTierV1.VIP_POOL)
+    # 1. Seed canonical V1 categories and three active rooms in Lisbon.
+    await pool.create_all(Region, Dormitory, RoomCategoryType, Room)
+    dorm = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS",
+                name="The Elephant Dormitory — Lisbon",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory)
     )
     await pool.execute(
         pg.insert_many(
-            V1Tables.HostelSuite,
+            Room,
             [
-                V1Tables.HostelSuite(number="101", suite_tier_type_id=SuiteTierV1.BUNK),
-                V1Tables.HostelSuite(number="201", suite_tier_type_id=SuiteTierV1.VIP_POOL),
-                V1Tables.HostelSuite(number="301", suite_tier_type_id=SuiteTierV1.HAMMOCK_LOFT),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="101",
+                    floor=1,
+                    category=RoomCategory.BUNK,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="201",
+                    floor=2,
+                    category=RoomCategory.POD,
+                    max_guests=2,
+                ),
+                Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="301",
+                    floor=3,
+                    category=RoomCategory.PRIVATE,
+                    max_guests=3,
+                ),
             ],
         )
     )
 
-    # 2. Plan V1 -> V2: adding ICE_GROTTO and renaming VIP_POOL -> THERMAL_SUITE is pure DML
+    # 2. Plan V1 -> V2: adding ICE_GROTTO and renaming PRIVATE -> THERMAL_SUITE is pure DML
     #    (SyncTypeTable, LockMode.NONE) — zero ALTER TYPE, zero ACCESS EXCLUSIVE lock.
-    plan = await pgm.plan_migration(pool, (V2.SuiteTierType, V2Tables.HostelSuite))
+    plan = await pgm.plan_migration(pool, (Region, Dormitory, V2.RoomCategoryType, V2Tables.Room))
     locks = sorted({step.lock_mode.name for step in plan.steps})
     print(f"evolution plan: steps={len(plan.steps)}, locks={locks}")
     # => evolution plan: steps=1, locks=['NONE']
 
-    # 3. Apply the new category and immediately insert an ICE_GROTTO suite in the SAME tx!
+    # 3. Apply the new category and immediately insert an ICE_GROTTO room in the SAME tx!
     #    (Native PG ENUMs reject using a newly added value in the same tx with SQLSTATE 55P04.)
     async with pool.trace() as tr, pool.transaction() as tx:
         await tx.execute(
-            pg.insert(V2.SuiteTierType).values(
-                V2.SuiteTierType(
-                    suite_tier_type_id=SuiteTierV2.ICE_GROTTO,
+            pg.insert(V2.RoomCategoryType).values(
+                V2.RoomCategoryType(
+                    room_category_type_id=RoomCategoryV2.ICE_GROTTO,
                     code="ice_grotto",
-                    nightly_rate=Decimal("340.00"),
                 )
             )
         )
         await tx.execute(
-            pg.update(V2.SuiteTierType)
+            pg.update(V2.RoomCategoryType)
             .set(code="thermal_suite")
-            .where(V2.SuiteTierType.suite_tier_type_id == SuiteTierV2.THERMAL_SUITE)
+            .where(V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.THERMAL_SUITE)
         )
         grotto = await tx.one(
-            pg.insert(V2Tables.HostelSuite)
-            .values(V2Tables.HostelSuite(number="401", suite_tier_type_id=SuiteTierV2.ICE_GROTTO))
-            .returning(V2Tables.HostelSuite)
+            pg.insert(V2Tables.Room)
+            .values(
+                V2Tables.Room(
+                    dormitory_id=dorm.dormitory_id,
+                    number="401",
+                    floor=4,
+                    category=RoomCategoryV2.ICE_GROTTO,
+                    max_guests=4,
+                )
+            )
+            .returning(V2Tables.Room)
         )
-    print(f"same-tx add+use: {grotto.number}={grotto.suite_tier_type_id.name} ({tr.rtts} RTTs)")
+    print(f"same-tx add+use: {grotto.number}={grotto.category.name} ({tr.rtts} RTTs)")
     # => same-tx add+use: 401=ICE_GROTTO (4 RTTs)
 
-    # 4. Suite 201 still points to INT4 key 2 — now named THERMAL_SUITE with zero table rewrite.
+    # 4. Room 301 still points to INT4 key 3 — now named THERMAL_SUITE with zero table rewrite.
     rows = await pool.all(
-        pg.select(V2Tables.HostelSuite)
-        .join(V2.SuiteTierType)
-        .columns(V2Tables.HostelSuite.number, V2.SuiteTierType.code, V2.SuiteTierType.nightly_rate)
-        .order_by(V2Tables.HostelSuite.number.asc())
+        pg.select(V2Tables.Room)
+        .join(V2.RoomCategoryType)
+        .columns(V2Tables.Room.number, V2.RoomCategoryType.code)
+        .order_by(V2Tables.Room.number.asc())
     )
-    board = ", ".join(f"{num}:{code}({rate or '-'})" for num, code, rate in rows)
+    board = ", ".join(f"{num}:{code}" for num, code in rows)
     print(f"board: {board}")
-    # => board: 101:bunk(-), 201:thermal_suite(260.00), 301:hammock_loft(-), 401:ice_grotto(340.00)
+    # => board: 101:bunk, 201:pod, 301:thermal_suite, 401:ice_grotto
 
 
 async def retire_category_safely(pool: pg.Pool) -> None:
-    # 1. PostgreSQL's Foreign Key blocks retiring HAMMOCK_LOFT while suite 301 still references it.
+    # 1. PostgreSQL's Foreign Key blocks retiring POD while room 201 still references it.
     try:
         await pool.execute(
-            pg.delete(V2.SuiteTierType).where(
-                V2.SuiteTierType.suite_tier_type_id == SuiteTierV2.HAMMOCK_LOFT
+            pg.delete(V2.RoomCategoryType).where(
+                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.POD
             )
         )
     except pg.ForeignKeyViolationError as exc:
         print(f"orphan blocked: sqlstate={exc.sqlstate} table={exc.table_name}")
-        # => orphan blocked: sqlstate=23503 table=hostel_suite
+        # => orphan blocked: sqlstate=23503 table=room
 
-    # 2. Reassign suite 301 and DELETE HAMMOCK_LOFT atomically in 1 RTT — zero table rewrite.
+    # 2. Reassign room 201 and DELETE POD atomically in 1 RTT — zero table rewrite.
     async with pool.trace() as tr, pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.add(
-            pg.update(V2Tables.HostelSuite)
-            .set(suite_tier_type_id=SuiteTierV2.THERMAL_SUITE)
-            .where(V2Tables.HostelSuite.suite_tier_type_id == SuiteTierV2.HAMMOCK_LOFT)
+            pg.update(V2Tables.Room)
+            .set(category=RoomCategoryV2.THERMAL_SUITE)
+            .where(V2Tables.Room.category == RoomCategoryV2.POD)
         )
         pipe.add(
-            pg.delete(V2.SuiteTierType).where(
-                V2.SuiteTierType.suite_tier_type_id == SuiteTierV2.HAMMOCK_LOFT
+            pg.delete(V2.RoomCategoryType).where(
+                V2.RoomCategoryType.room_category_type_id == RoomCategoryV2.POD
             )
         )
     remaining = [
         code
         for (code,) in await pool.all(
-            pg.select(V2.SuiteTierType)
-            .columns(V2.SuiteTierType.code)
-            .order_by(V2.SuiteTierType.suite_tier_type_id.asc())
+            pg.select(V2.RoomCategoryType)
+            .columns(V2.RoomCategoryType.code)
+            .order_by(V2.RoomCategoryType.room_category_type_id.asc())
         )
     ]
-    print(f"retired HAMMOCK_LOFT in {tr.rtts} RTT; active={remaining}")
-    # => retired HAMMOCK_LOFT in 1 RTT; active=['bunk', 'thermal_suite', 'ice_grotto']
+    print(f"retired POD in {tr.rtts} RTT; active={remaining}")
+    # => retired POD in 1 RTT; active=['bunk', 'thermal_suite', 'penthouse', 'ice_grotto']
 
 
 async def run(pool: pg.Pool) -> None:

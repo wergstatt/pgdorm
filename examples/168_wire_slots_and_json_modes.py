@@ -9,25 +9,16 @@ import pyarrow as pa
 import pgdorm as pg
 from _seed import seed_lisbon_dorm
 from pgdorm import Col
-from schema import ACT1_TABLES, DATABASE_URL, Guest, LoyaltyTier, StayPreferences
+from schema import ACT1_TABLES, DATABASE_URL, Guest, GuestReview, LoyaltyTier, StayPreferences
 
 SCHEMA = "ex_wire_slots_and_json_modes"
 
 
-class ConciergeNote(pg.Table):
-    concierge_note_id: Col[int] = pg.pk(default=pg.identity())
+class GuestReviewArchive(pg.Table):
+    guest_review_archive_id: Col[int] = pg.pk(default=pg.identity())
     guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
-    body: Col[str] = pg.col()
-    credit_limit: Col[Decimal] = pg.col()
-    meta: Col[pg.Jsonb[pg.JsonObject]] = pg.col()
-
-
-class ConciergeArchive(pg.Table):
-    concierge_archive_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
-    title: Col[str] = pg.col()
-    credit_limit: Col[Decimal] = pg.col()
+    score: Col[Decimal] = pg.col()
 
 
 async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
@@ -51,9 +42,9 @@ async def slot_hydration_vs_columnar_arrow(pool: pg.Pool) -> None:
 
 async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     q = (
-        pg.select(ConciergeNote)
-        .columns(ConciergeNote.title, ConciergeNote.credit_limit)
-        .order_by(ConciergeNote.concierge_note_id.asc())
+        pg.select(GuestReview)
+        .columns(GuestReview.title, GuestReview.score)
+        .order_by(GuestReview.guest_review_id.asc())
     )
 
     # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
@@ -67,23 +58,23 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
     client_first = json.loads(client_bytes)[0]
     server_first = json.loads(server_bytes)[0]
     print(
-        f"client ({tr_client.rtts} RTT, limit={client_first['credit_limit']!r}) vs "
-        f"server ({tr_server.rtts} RTT, limit={server_first['credit_limit']!r})"
+        f"client ({tr_client.rtts} RTT, score={client_first['score']!r}) vs "
+        f"server ({tr_server.rtts} RTT, score={server_first['score']!r})"
     )
-    # => client (1 RTT, limit='250.00') vs server (1 RTT, limit=250.0)
+    # => client (1 RTT, score='95.00') vs server (1 RTT, score=95.0)
 
 
 async def concierge_search_and_archival(pool: pg.Pool) -> None:
     # 1. Full-text search + jsonpath metadata filter in 1 RTT.
     query_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
-    body_vec = pg.to_tsvector(ConciergeNote.body, config="english")
+    body_vec = pg.to_tsvector(GuestReview.body, config="english")
     async with pool.trace() as tr_search:
         matches = await pool.all(
-            pg.select(ConciergeNote)
-            .columns(ConciergeNote.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
+            pg.select(GuestReview)
+            .columns(GuestReview.title, pg.ts_rank(body_vec, query_ts).alias("rank"))
             .where(
                 body_vec.ts_match(query_ts)
-                & pg.jsonb_path_exists(ConciergeNote.meta, "$.vip ? (@ == true)")
+                & pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")
             )
             .order_by(pg.ts_rank(body_vec, query_ts).desc())
         )
@@ -92,20 +83,20 @@ async def concierge_search_and_archival(pool: pg.Pool) -> None:
 
     # 2. 1-RTT archival via INSERT ... SELECT.
     src = (
-        pg.select(ConciergeNote)
-        .columns(ConciergeNote.guest_id, ConciergeNote.title, ConciergeNote.credit_limit)
-        .where(ConciergeNote.credit_limit >= Decimal("100.00"))
+        pg.select(GuestReview)
+        .columns(GuestReview.guest_id, GuestReview.title, GuestReview.score)
+        .where(GuestReview.score >= Decimal("80.00"))
     )
     async with pool.trace() as tr_arch:
         archived = await pool.all(
-            pg.insert(ConciergeArchive).from_select(src).returning(ConciergeArchive.title)
+            pg.insert(GuestReviewArchive).from_select(src).returning(GuestReviewArchive.title)
         )
     print(f"archived ({tr_arch.rtts} RTT): {archived}")
     # => archived (1 RTT): [('VIP Mud Spa Request',)]
 
 
 async def run(pool: pg.Pool) -> None:
-    await pool.create_all(*ACT1_TABLES, ConciergeNote, ConciergeArchive)
+    await pool.create_all(*ACT1_TABLES, GuestReview, GuestReviewArchive)
     await seed_lisbon_dorm(pool)
     jumbo, pip = await pool.all(
         pg.insert_many(
@@ -130,20 +121,20 @@ async def run(pool: pg.Pool) -> None:
     )
     await pool.execute(
         pg.insert_many(
-            ConciergeNote,
+            GuestReview,
             [
-                ConciergeNote(
+                GuestReview(
                     guest_id=jumbo.guest_id,
                     title="VIP Mud Spa Request",
                     body="Prefers warm mud spa session and roasted peanuts after check-in.",
-                    credit_limit=Decimal("250.00"),
+                    score=Decimal("95.00"),
                     meta={"vip": True, "wing": "penthouse"},
                 ),
-                ConciergeNote(
+                GuestReview(
                     guest_id=pip.guest_id,
                     title="Late Arrival",
                     body="Arriving on the midnight ferry from Lisbon.",
-                    credit_limit=Decimal("50.00"),
+                    score=Decimal("60.00"),
                     meta={"vip": False, "wing": "pod"},
                 ),
             ],

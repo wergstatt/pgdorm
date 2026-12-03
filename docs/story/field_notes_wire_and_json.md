@@ -51,8 +51,8 @@ When an API endpoint only needs UTF-8 JSON bytes, hydrating Python objects just 
 
 | Mode | Where JSON is built | Wire format | `NUMERIC` / `Decimal` | Best for |
 | :--- | :--- | :--- | :--- | :--- |
-| `mode="client"` (default) | **Wire JSON Transcoding** in Rust | Compact PG binary `DataRow` | Exact string-quoted (`"250.00"`) | Offloading CPU from PostgreSQL; exact financial precision |
-| `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`COALESCE(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`250.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
+| `mode="client"` (default) | **Wire JSON Transcoding** in Rust | Compact PG binary `DataRow` | Exact string-quoted (`"95.00"`) | Offloading CPU from PostgreSQL; exact financial precision |
+| `mode="server"` | **Server JSON Aggregation** in PostgreSQL (`COALESCE(json_agg(row_to_json(...)), '[]'::json)`) | Single JSON text column | JSON number (`95.0`) | Near-zero Python/Rust CPU for shaped/nested API payloads |
 
 <!-- dorm:code wire_slots_and_json_modes#client_vs_server_json_modes -->
 ```python title="examples/168_wire_slots_and_json_modes.py · client_vs_server_json_modes" hl_lines="22"
@@ -90,11 +90,11 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
 
 ## 3. PostgreSQL Concierge Search & 1-RTT Archival
 
-The concierge desk needs full-text search across guest notes, `jsonpath` filtering on structured metadata, and 1-RTT archival of high-credit notes into `ConciergeArchive` — all without a single line of raw SQL:
+The concierge desk needs full-text search across guest reviews (`GuestReview`), `jsonpath` filtering on structured metadata, and 1-RTT archival of high-scoring reviews into `GuestReviewArchive` — all without a single line of raw SQL:
 
 - **Full-text search**: `pg.to_tsvector(...)`, `.ts_match(pg.websearch_to_tsquery(...))`, and `pg.ts_rank(...)`.
-- **SQL/JSON path filtering**: `pg.jsonb_path_exists(ConciergeNote.meta, "$.vip ? (@ == true)")`.
-- **1-RTT archival**: `pg.insert(ConciergeArchive).from_select(src).returning(...)`.
+- **SQL/JSON path filtering**: `pg.jsonb_path_exists(GuestReview.meta, "$.vip ? (@ == true)")`.
+- **1-RTT archival**: `pg.insert(GuestReviewArchive).from_select(src).returning(...)`.
 
 <!-- dorm:code wire_slots_and_json_modes#concierge_search_and_archival -->
 ```python title="examples/168_wire_slots_and_json_modes.py · concierge_search_and_archival" hl_lines="16 29"
