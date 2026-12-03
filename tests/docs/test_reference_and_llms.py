@@ -92,6 +92,26 @@ def test_inline_diagrams_does_not_double_escape_entities() -> None:
     assert "&amp;amp;" not in out
 
 
+def test_inline_erds_wraps_figure_preserves_open_link_and_namespaces_ids() -> None:
+    sample = (
+        '<p><a href="../../assets/erd/schema_intern_1.svg">'
+        '<img alt="Act 1 &amp; Step 1 ERD" src="../../assets/erd/schema_intern_1.svg" />'
+        "</a></p>\n"
+        '<p><a href="../../assets/erd/schema_intern_1.svg">'
+        '<img alt="Second copy" src="../../assets/erd/schema_intern_1.svg" />'
+        "</a></p>"
+    )
+    out = components.inline_erds(sample)
+    assert out.count('<figure class="dorm-erd">') == 2
+    assert out.count("Open full SVG ↗</a>") == 2
+    assert 'class="pgdorm-erd dorm-erd__svg"' in out
+    assert 'aria-label="Act 1 &amp; Step 1 ERD"' in out
+    assert "&amp;amp;" not in out
+    assert "-p1-shadow" in out
+    assert "-p2-shadow" in out
+    assert "<p><figure" not in out
+
+
 def test_on_post_build_writes_llms_twins_and_removes_favicon_in_tmp_site_dir(
     tmp_path: Path,
 ) -> None:
