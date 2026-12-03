@@ -232,3 +232,12 @@ def test_ci_docs_check_watches_synced_python_and_test_sources() -> None:
     job_body = ci_text.split("\ndocs-check:\n", 1)[1].split("\n\n", 1)[0]
     assert "- python/pgdorm/**/*" in job_body
     assert "- tests/**/*" in job_body
+
+
+def test_ci_mr_gate_is_non_blocking_and_separated_from_lint() -> None:
+    """MR `rust-checks` runs in `lint` and `approve-and-run-integration` stays non-blocking."""
+    ci_text = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    gate_body = ci_text.split("\napprove-and-run-integration:\n", 1)[1].split("\n\n", 1)[0]
+    assert "allow_failure: true" in gate_body
+    rust_body = ci_text.split("\nrust-checks:\n", 1)[1].split("\n\n", 1)[0]
+    assert "stage: lint" in rust_body
