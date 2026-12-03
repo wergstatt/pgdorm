@@ -27,7 +27,7 @@ This is the simplest everyday ORM query — and an **honest trade-off** where li
 > [!TIP]
 > **🦀 Ferris' basement: When to reach for `pg.prepare()` (or `in_any()`)**
 >
-> - **Single-row hot endpoints**: hoist `GET_GUEST = pg.prepare(pg.select(StayGuest).where(StayGuest.stay_guest_id == pg.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing.
+> - **Single-row hot endpoints**: hoist `GET_GUEST = pg.prepare(pg.select(StayGuest).where(StayGuest.stay_guest_id == pg.param("gid", int)))` to module scope once and bind `GET_GUEST.bind(gid=gid)` at request time — cutting client CPU instructions roughly in half while keeping 100% static typing (see the [Prepared Queries Guide](../guide/prepared-queries.md)).
 > - **Loops over known IDs**: whenever you already have a list of IDs, `StayGuest.stay_guest_id.in_any(ids)` collapses 50 sequential RTTs into **1 RTT** with a single constant `= ANY($1)` prepared shape.
 
 ## Contender implementations

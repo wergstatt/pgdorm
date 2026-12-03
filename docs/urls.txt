@@ -66,6 +66,15 @@
 /guide/cloud-postgres/#snowflake-postgres-crunchy-data-clickhouse-managed-postgres-ubicloud
 /guide/cloud-postgres/#supabase-direct-vs-supavisor
 /guide/cloud-postgres/#running-the-conformance-suite-against-your-own-cloud-db
+/guide/prepared-queries/
+/guide/prepared-queries/#prepared-queries-the-express-check-in-lane
+/guide/prepared-queries/#why-compile-once
+/guide/prepared-queries/#1-two-ways-to-write-a-prepared-query-pgparam-vs-lambda
+/guide/prepared-queries/#2-prepared-writes-1-rtt-pipelines-txpipelinecommittrue
+/guide/prepared-queries/#3-readpreparedquery-vs-preparedquery-type-safe-read-replicas
+/guide/prepared-queries/#4-two-layers-of-prepared-and-why-rocco-still-loves-pgprepare
+/guide/prepared-queries/#5-when-to-use-pgprepare-vs-ad-hoc-builders
+/guide/prepared-queries/#live-wire-transcript
 /story/
 /story/#story-map
 /story/#act-i-the-first-night

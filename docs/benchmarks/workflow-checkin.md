@@ -34,7 +34,7 @@ Because Wave 2 genuinely depends on Python business logic computed from Wave 1, 
 > Flip the **Network Latency** switcher above from **Localhost (0 ms)** to **One-Zone (1 ms)** and **Remote (10 ms)**:
 >
 > - Every eliminated round-trip saves a full network turnaround *and* avoids holding row locks across idle TCP waits.
-> - Pairing `tx.pipeline(commit=True)` with `pg.prepare()` also eliminates per-call AST compilation across all 9 statements, cutting client CPU instructions by >3× on top of the 4.5×–5× RTT reduction.
+> - Pairing `tx.pipeline(commit=True)` with [`pg.prepare()`](../guide/prepared-queries.md) also eliminates per-call AST compilation across all 9 statements, cutting client CPU instructions by >3× on top of the 4.5×–5× RTT reduction.
 
 ## Contender implementations
 
