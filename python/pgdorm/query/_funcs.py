@@ -10,20 +10,31 @@ from pgdorm.model import (
     OrderSpec,
     PgValue,
     QueryBuildError,
-    TypedOperand,
     ValueExpr,
+    coalesce,
+    greatest,
+    least,
     make_func_expr,
     make_lit_expr,
+    nullif,
 )
 from pgdorm.query._agg import GroupBySpec, _col_or_expr_to_rust
 
-
-def _expr_pg_type(item: object) -> str | None:
-    if isinstance(item, ColBase):
-        return item.pg_type
-    if isinstance(item, ExprBase):
-        return item._pg_type
-    return None
+__all__ = [
+    "array_agg",
+    "bool_and",
+    "bool_or",
+    "coalesce",
+    "cube",
+    "greatest",
+    "grouping_sets",
+    "jsonb_agg",
+    "least",
+    "nullif",
+    "percentile_cont",
+    "percentile_disc",
+    "string_agg",
+]
 
 
 def _normalize_order_by(
@@ -31,34 +42,6 @@ def _normalize_order_by(
 ) -> tuple[OrderSpec, ...]:
     items = (order_by,) if isinstance(order_by, (OrderSpec, ColBase)) else tuple(order_by)
     return tuple(o if isinstance(o, OrderSpec) else o.asc() for o in items)
-
-
-def coalesce[T: PgValue](
-    first: ValueExpr[T | None] | ValueExpr[T], *rest: TypedOperand[T]
-) -> Expr[T]:
-    """Emit PostgreSQL `COALESCE(a, b, ...)` returning the first non-null argument."""
-    if not rest:
-        raise QueryBuildError("pg.coalesce(...) requires at least two arguments")
-    return make_func_expr("COALESCE", (first, *rest), pg_type=_expr_pg_type(first))
-
-
-def nullif[T: PgValue](a: ValueExpr[T] | ValueExpr[T | None], b: TypedOperand[T]) -> Expr[T | None]:
-    """Emit PostgreSQL `NULLIF(a, b)` returning `NULL` when `a = b`."""
-    return make_func_expr("NULLIF", (a, b), pg_type=_expr_pg_type(a))
-
-
-def greatest[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
-    """Emit PostgreSQL `GREATEST(a, b, ...)`."""
-    if not rest:
-        raise QueryBuildError("pg.greatest(...) requires at least two arguments")
-    return make_func_expr("GREATEST", (first, *rest), pg_type=_expr_pg_type(first))
-
-
-def least[T: PgValue](first: ValueExpr[T] | T, *rest: TypedOperand[T]) -> Expr[T]:
-    """Emit PostgreSQL `LEAST(a, b, ...)`."""
-    if not rest:
-        raise QueryBuildError("pg.least(...) requires at least two arguments")
-    return make_func_expr("LEAST", (first, *rest), pg_type=_expr_pg_type(first))
 
 
 def array_agg[T: PgValue](
@@ -69,7 +52,7 @@ def array_agg[T: PgValue](
     filter: Expr[bool] | None = None,
 ) -> Expr[list[T] | None]:
     """Emit PostgreSQL `ARRAY_AGG([DISTINCT] expr [ORDER BY ...]) [FILTER (WHERE ...)]`."""
-    in_ty = _expr_pg_type(expr)
+    in_ty = expr.pg_type if isinstance(expr, ColBase) else None
     return make_func_expr(
         "ARRAY_AGG",
         (expr,),

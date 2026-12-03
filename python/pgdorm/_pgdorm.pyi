@@ -367,6 +367,7 @@ class RustExpr:
         agg_order_by: Sequence[_OrderBySpecProto] | None = None,
         within_group: Sequence[_OrderBySpecProto] | None = None,
     ) -> RustExpr: ...
+    def to_ddl_sql(self) -> str: ...
 
 class _CreateTableDdlSpec(TypedDict):
     schema: str

@@ -1,6 +1,8 @@
 //! PyO3 expression AST handle (`RustExpr`).
 
-use pgdorm_compiler::{validate_func_name, Expr, OrderBy, SelectStmt, WindowSpec};
+use pgdorm_compiler::{
+    compile_ddl_expr, validate_func_name, Expr, OrderBy, SelectStmt, WindowSpec,
+};
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -317,5 +319,9 @@ impl PyExpr {
             filter: filter.map(|f| Box::new(f.inner)),
             over,
         }))
+    }
+
+    fn to_ddl_sql(&self) -> PyResult<String> {
+        compile_ddl_expr(&self.inner).map_err(|e| PyValueError::new_err(e.to_string()))
     }
 }

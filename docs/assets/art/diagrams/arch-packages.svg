@@ -1,4 +1,4 @@
-<!-- archmap source sha256=92edd24de241eb45953c8afe1d3c3311d005d3016eeb880eddfc83d61239c22b -->
+<!-- archmap source sha256=32ef352691f528458b8760523b2a96876c726a637eb489d651276faf0e082398 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 386.00 706.00" role="img" aria-label="pgdorm Python package layers, from pgdorm.testing down to the Rust extension" style="max-width:515px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -167,7 +167,7 @@
 <title>pgdorm.model</title>
 <path fill="lightgrey" stroke="black" stroke-width="1.1" d="M182.03,-105.52C182.03,-105.52 121.97,-105.52 121.97,-105.52 116.51,-105.52 111.05,-100.06 111.05,-94.6 111.05,-94.6 111.05,-83.68 111.05,-83.68 111.05,-78.22 116.51,-72.76 121.97,-72.76 121.97,-72.76 182.03,-72.76 182.03,-72.76 187.49,-72.76 192.95,-78.22 192.95,-83.68 192.95,-83.68 192.95,-94.6 192.95,-94.6 192.95,-100.06 187.49,-105.52 182.03,-105.52"/>
 <text xml:space="preserve" text-anchor="middle" x="152" y="-92.19" font-family="Courier,monospace" font-size="11.00">model</text>
-<text xml:space="preserve" text-anchor="middle" x="152" y="-78.69" font-family="Courier,monospace" font-size="11.00">26 modules</text>
+<text xml:space="preserve" text-anchor="middle" x="152" y="-78.69" font-family="Courier,monospace" font-size="11.00">27 modules</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.model&#45;&gt;pgdorm.enums</title>
@@ -182,8 +182,8 @@
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm.model&#45;&gt;pgdorm._pgdorm</title>
-<path fill="none" stroke="black" stroke-width="2" d="M152.87,-72.3C153.12,-67.61 153.41,-62.36 153.69,-57.27"/>
-<polygon fill="black" stroke="black" stroke-width="2" points="155.6,-57.61 153.98,-52.02 151.76,-57.4 155.6,-57.61"/>
+<path fill="none" stroke="black" stroke-width="2.6" d="M152.87,-72.3C153.11,-67.95 153.37,-63.12 153.63,-58.39"/>
+<polygon fill="black" stroke="black" stroke-width="2.6" points="155.55,-58.52 153.93,-52.92 151.71,-58.31 155.55,-58.52"/>
 </g>
 <g class="node k&#45;core">
 <title>pgdorm.query</title>

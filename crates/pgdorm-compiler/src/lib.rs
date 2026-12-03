@@ -14,6 +14,8 @@ mod ast_ops;
 pub mod compose;
 mod compose_dml;
 pub mod ddl;
+pub mod ddl_expr;
+mod ddl_literal;
 pub mod ddl_ops;
 pub mod emit;
 mod expr;
@@ -33,6 +35,7 @@ pub use compose::{
     SetOpKind, SetOpStmt, WithStmt, MAX_JSONB_OBJECT_FIELDS,
 };
 pub use ddl::compile_create_table;
+pub use ddl_expr::compile_ddl_expr;
 pub use ddl_ops::{compile_create_extension, compile_ddl, DdlColumn, DdlFk, DdlStmt, GrantScope};
 pub use emit::{
     compile_delete, compile_explain, compile_insert, compile_insert_from_select,

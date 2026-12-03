@@ -50,6 +50,9 @@ pub enum IrError {
 
     #[error("NUMERIC {value} overflows Arrow Decimal128 at scale {scale}")]
     NumericOverflow { value: String, scale: u32 },
+
+    #[error("invalid DDL expression: {reason}")]
+    InvalidDdlExpression { reason: String },
 }
 
 /// Server version capabilities negotiated during PostgreSQL startup handshake.
