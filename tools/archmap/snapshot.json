@@ -65,15 +65,15 @@
       ],
       [
         "pgdorm._pgdorm",
-        44
+        45
+      ],
+      [
+        "pgdorm.enums",
+        40
       ],
       [
         "pgdorm.migrate._catalog",
         40
-      ],
-      [
-        "pgdorm.enums",
-        39
       ],
       [
         "pgdorm.migrate.enums",
@@ -98,8 +98,8 @@
         13
       ],
       [
-        "pgdorm.query",
-        12
+        "pgdorm.runtime._pool",
+        13
       ]
     ],
     "group_edges": [
@@ -361,12 +361,12 @@
       [
         "pgdorm.runtime",
         "pgdorm._pgdorm",
-        8
+        9
       ],
       [
         "pgdorm.runtime",
         "pgdorm.enums",
-        5
+        6
       ],
       [
         "pgdorm.runtime",
@@ -432,7 +432,7 @@
       "pgdorm.migrate.enums": 1,
       "pgdorm.model": 28,
       "pgdorm.query": 20,
-      "pgdorm.runtime": 11,
+      "pgdorm.runtime": 12,
       "pgdorm.testing": 1,
       "pgdorm.typing": 1
     }

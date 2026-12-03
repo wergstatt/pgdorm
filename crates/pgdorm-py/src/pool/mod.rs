@@ -27,7 +27,6 @@ use crate::query::PyCompiledQuery;
 use crate::telemetry::{PyPoolStats, PyTraceRecorder, PyWireFlush};
 
 #[derive(FromPyObject)]
-#[pyo3(from_item_all)]
 struct PyConnectSpec {
     dsn: String,
     #[pyo3(default = 8)]

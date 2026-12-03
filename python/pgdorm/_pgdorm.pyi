@@ -322,6 +322,20 @@ class RustPgType:
     @property
     def oid(self) -> int: ...
 
+class _WindowCompileSpecProto(Protocol):
+    @property
+    def partition_by(self) -> list[RustExpr] | None: ...
+    @property
+    def order_by(self) -> Sequence[_OrderBySpecProto] | None: ...
+    @property
+    def frame(
+        self,
+    ) -> tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None: ...
+    @property
+    def agg_order_by(self) -> Sequence[_OrderBySpecProto] | None: ...
+    @property
+    def within_group(self) -> Sequence[_OrderBySpecProto] | None: ...
+
 class RustExpr:
     @staticmethod
     def column(name: str, table: str | None = None) -> RustExpr: ...
@@ -387,24 +401,31 @@ class RustExpr:
         args: list[RustExpr],
         distinct: bool = False,
         filter: RustExpr | None = None,
-        partition_by: list[RustExpr] | None = None,
-        order_by: Sequence[_OrderBySpecProto] | None = None,
-        frame: tuple[str, tuple[str, int | None], tuple[str, int | None] | None] | None = None,
-        agg_order_by: Sequence[_OrderBySpecProto] | None = None,
-        within_group: Sequence[_OrderBySpecProto] | None = None,
+        window: _WindowCompileSpecProto | None = None,
     ) -> RustExpr: ...
     def to_ddl_sql(self) -> str: ...
 
-class _CreateTableDdlSpec(TypedDict):
-    schema: str
-    name: str
-    columns: list[tuple[str, str, bool, bool, str | None, str | None, bool]]
-    pk_columns: list[str]
-    uniques: list[tuple[str, list[str]]]
-    temporals: list[tuple[str, list[str], str, bool]]
-    fks: list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]
-    checks: list[tuple[str, str]]
-    partition_by: tuple[str, list[str]] | None
+class _CreateTableDdlSpecProto(Protocol):
+    @property
+    def schema(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def columns(self) -> list[tuple[str, str, bool, bool, str | None, str | None, bool]]: ...
+    @property
+    def pk_columns(self) -> list[str]: ...
+    @property
+    def uniques(self) -> list[tuple[str, list[str]]]: ...
+    @property
+    def temporals(self) -> list[tuple[str, list[str], str, bool]]: ...
+    @property
+    def fks(
+        self,
+    ) -> list[tuple[str, list[str], str | None, str, list[str], str | None, bool, bool]]: ...
+    @property
+    def checks(self) -> list[tuple[str, str]]: ...
+    @property
+    def partition_by(self) -> tuple[str, list[str]] | None: ...
 
 class RustCompiledDdl:
     @property
@@ -420,7 +441,7 @@ class RustCompiledDdl:
         schema: str, if_exists: bool = True, cascade: bool = False
     ) -> RustCompiledDdl: ...
     @staticmethod
-    def create_table(spec: _CreateTableDdlSpec) -> RustCompiledDdl: ...
+    def create_table(spec: _CreateTableDdlSpecProto) -> RustCompiledDdl: ...
     @staticmethod
     def create_partition(
         schema: str | None,
@@ -866,26 +887,41 @@ class RustSession:
         hydrate_cls: _HydrateTarget = None,
     ) -> Awaitable[RustRowStream]: ...
 
-class _ConnectSpec(TypedDict, total=False):
-    dsn: str
-    max_size: int
-    search_path: str | Sequence[str] | None
-    pool_mode: PoolMode
-    prepared_statements: bool
-    prepare_threshold: int
-    acquire_timeout: float | None
-    max_waiting: int | None
-    max_queries: int | None
-    max_lifetime: float | None
-    idle_timeout: float | None
-    test_before_acquire: bool
-    application_name: str | None
-    after_connect: Callable[[RustSession], Awaitable[None]] | None
-    password: str | Callable[[], str | Awaitable[str]] | None
+class _ConnectSpecProto(Protocol):
+    @property
+    def dsn(self) -> str: ...
+    @property
+    def max_size(self) -> int: ...
+    @property
+    def search_path(self) -> str | Sequence[str] | None: ...
+    @property
+    def pool_mode(self) -> PoolMode: ...
+    @property
+    def prepared_statements(self) -> bool: ...
+    @property
+    def prepare_threshold(self) -> int: ...
+    @property
+    def acquire_timeout(self) -> float | None: ...
+    @property
+    def max_waiting(self) -> int | None: ...
+    @property
+    def max_queries(self) -> int | None: ...
+    @property
+    def max_lifetime(self) -> float | None: ...
+    @property
+    def idle_timeout(self) -> float | None: ...
+    @property
+    def test_before_acquire(self) -> bool: ...
+    @property
+    def application_name(self) -> str | None: ...
+    @property
+    def after_connect(self) -> Callable[[RustSession], Awaitable[None]] | None: ...
+    @property
+    def password(self) -> str | Callable[[], str | Awaitable[str]] | None: ...
 
 class RustPool:
     @staticmethod
-    def connect(opts: _ConnectSpec) -> Awaitable[RustPool]: ...
+    def connect(opts: _ConnectSpecProto) -> Awaitable[RustPool]: ...
     @property
     def server_version(self) -> str: ...
     @property

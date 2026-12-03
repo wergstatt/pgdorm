@@ -6,21 +6,20 @@ use pgdorm_compiler::{
 use pgdorm_ir::{PgType, Value};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyList;
 
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr_window::{parse_bin_op, parse_window_frame, validate_extract_field, PyFrameSpec};
+use crate::query::specs::PyOrderBySpec;
 use crate::query::PyCompiledQuery;
 
-fn extract_opt<T>(d: &Bound<'_, PyDict>, key: &str) -> PyResult<Option<T>>
-where
-    for<'a, 'py> T: FromPyObject<'a, 'py>,
-    for<'a, 'py> PyErr: From<<T as FromPyObject<'a, 'py>>::Error>,
-{
-    match d.get_item(key)? {
-        Some(v) if !v.is_none() => Ok(Some(v.extract()?)),
-        _ => Ok(None),
-    }
+#[derive(FromPyObject)]
+struct PyWindowSpec {
+    partition_by: Option<Vec<PyExpr>>,
+    order_by: Option<Vec<PyOrderBySpec>>,
+    frame: Option<PyFrameSpec>,
+    agg_order_by: Option<Vec<PyOrderBySpec>>,
+    within_group: Option<Vec<PyOrderBySpec>>,
 }
 
 fn extract_list_values(
@@ -266,22 +265,22 @@ impl PyExpr {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (name, args, distinct=false, filter=None, **window))]
+    #[pyo3(signature = (name, args, distinct=false, filter=None, window=None))]
     fn func(
         name: String,
         args: Vec<PyExpr>,
         distinct: bool,
         filter: Option<PyExpr>,
-        window: Option<&Bound<'_, PyDict>>,
+        window: Option<PyWindowSpec>,
     ) -> PyResult<Self> {
         validate_func_name(&name).map_err(PyValueError::new_err)?;
         let (partition_by, order_by, frame, agg_order_by, within_group) = match window {
-            Some(d) => (
-                extract_opt::<Vec<PyExpr>>(d, "partition_by")?,
-                extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "order_by")?,
-                extract_opt::<PyFrameSpec>(d, "frame")?,
-                extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "agg_order_by")?,
-                extract_opt::<Vec<crate::query::specs::PyOrderBySpec>>(d, "within_group")?,
+            Some(w) => (
+                w.partition_by,
+                w.order_by,
+                w.frame,
+                w.agg_order_by,
+                w.within_group,
             ),
             None => (None, None, None, None, None),
         };

@@ -92,14 +92,14 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `migrate._plan` | 18 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
-| `runtime` | 11 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
+| `runtime` | 12 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
 | `query` | 20 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
 | `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (47), `pgdorm._pgdorm` (44), `pgdorm.migrate._catalog` (40), `pgdorm.enums` (39), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (47), `pgdorm._pgdorm` (45), `pgdorm.enums` (40), `pgdorm.migrate._catalog` (40), `pgdorm.migrate.enums` (24).
 
-**Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (13), `pgdorm.query._compile` (13), `pgdorm.query` (12).
+**Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (13), `pgdorm.query._compile` (13), `pgdorm.runtime._pool` (13).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -207,7 +207,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-wire/src/config.rs` | 710 |
 | `bench/worker.py` | 675 |
 | `crates/pgdorm-wire/src/conn/mod.rs` | 671 |
-| `python/pgdorm/runtime/_pool.py` | 664 |
+| `python/pgdorm/runtime/_pool.py` | 663 |
 | `python/pgdorm/migrate/_exec/_runner.py` | 629 |
 | `tools/docsgen/story.py` | 624 |
 | `crates/pgdorm-wire/src/transport.rs` | 615 |
@@ -225,7 +225,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `bench/adapters/django_adapter.py` | 473 |
 | `crates/pgdorm-py/src/ddl.rs` | 463 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
-| `crates/pgdorm-py/src/pool/mod.rs` | 456 |
+| `crates/pgdorm-py/src/pool/mod.rs` | 455 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 445 |
 | `crates/pgdorm-py/src/query/compose.rs` | 441 |
 | `bench/adapters/pgdorm_adapter.py` | 431 |
