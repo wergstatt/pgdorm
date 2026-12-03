@@ -1,23 +1,26 @@
 use std::fmt::Write;
 
-use crate::schema::{ColumnDef, TableDef};
+use crate::schema::ColumnDef;
 
 use super::focus::CardRole;
 use super::layout::{CardLayout, ErdLayout};
-use super::style::{xml_escape, FOOTER_LINE_H, HEADER_H, LEGEND_H, PAD, ROW_H, SVG_STYLE};
+use super::style::{
+    card_col_x_offset, column_badges, xml_escape, FOOTER_LINE_H, HEADER_H, LEGEND_H, PAD, ROW_H,
+    SVG_STYLE,
+};
 
 pub(super) fn render_defs(svg: &mut String, layout: &ErdLayout<'_>, id_prefix: &str) {
     svg.push_str("  <defs>\n");
     let _ = writeln!(
         svg,
         "    <filter id=\"{id_prefix}-shadow\" x=\"-6%\" y=\"-6%\" width=\"112%\" height=\"116%\">\n      \
-<feDropShadow dx=\"0\" dy=\"2\" stdDeviation=\"3.5\" flood-color=\"#0f172a\" flood-opacity=\"0.10\"/>\n    </filter>"
+<feDropShadow dx=\"0\" dy=\"1.5\" stdDeviation=\"2.5\" flood-color=\"#0f172a\" flood-opacity=\"0.07\"/>\n    </filter>"
     );
     svg.push_str(SVG_STYLE);
     for card in &layout.layouts {
         let _ = writeln!(
             svg,
-            "    <clipPath id=\"{id_prefix}-clip-{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"10\"/></clipPath>",
+            "    <clipPath id=\"{id_prefix}-clip-{}\"><rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"8\"/></clipPath>",
             card.idx, card.x, card.y, card.w, card.h
         );
     }
@@ -31,7 +34,6 @@ pub(super) fn render_card(
     role: CardRole,
 ) {
     let (x, y, w, h) = (card.x, card.y, card.w, card.h);
-
     let class = if role == CardRole::Ghost {
         " class=\"ghost\""
     } else {
@@ -41,53 +43,19 @@ pub(super) fn render_card(
     let _ = writeln!(svg, "    <title>{}</title>", xml_escape(&card.table.name));
     let _ = writeln!(
         svg,
-        "    <rect class=\"card-fill\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"10\"/>"
+        "    <rect class=\"card-fill\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"8\"/>"
     );
     let _ = writeln!(
         svg,
         "    <g clip-path=\"url(#{id_prefix}-clip-{})\">",
         card.idx
     );
-    let hdr_cls = if card.is_lookup {
-        "header-lookup"
-    } else {
-        "header"
-    };
-    let _ = writeln!(
-        svg,
-        "      <rect class=\"{hdr_cls}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{HEADER_H}\"/>"
-    );
-    let _ = writeln!(
-        svg,
-        "      <text class=\"title\" x=\"{}\" y=\"{}\" dominant-baseline=\"central\">{}</text>",
-        x + 14,
-        y + HEADER_H / 2,
-        xml_escape(&card.table.name)
-    );
-    let header_tag: Option<&str> = if card.table.temp_mode.is_some() {
-        Some("pg_temp")
-    } else if card.is_lookup {
-        Some("type")
-    } else {
-        card.table.schema.as_deref()
-    };
-    let header_tag = if role == CardRole::Focus {
-        Some("NEW")
-    } else {
-        header_tag
-    };
-    if let Some(tag) = header_tag {
-        let _ = writeln!(
-            svg,
-            "      <text class=\"schema-tag\" x=\"{}\" y=\"{}\" text-anchor=\"end\" dominant-baseline=\"central\">{}</text>",
-            x + w - 14,
-            y + HEADER_H / 2,
-            xml_escape(tag)
-        );
-    }
 
+    render_card_header(svg, card, role);
+
+    let col_x = x + card_col_x_offset(card.table);
     for (ci, col) in card.table.columns.iter().enumerate() {
-        render_column_row(svg, card, ci, col);
+        render_column_row(svg, card, ci, col, col_x);
     }
     if let Some(dy) = card.pk_divider_y {
         let _ = writeln!(
@@ -106,46 +74,94 @@ pub(super) fn render_card(
     };
     let _ = writeln!(
         svg,
-        "    <rect class=\"{stroke}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"10\"/>"
+        "    <rect class=\"{stroke}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"8\"/>"
     );
     svg.push_str("  </g>\n");
 }
 
-fn column_badge(
-    table: &TableDef,
-    col: &ColumnDef,
-) -> Option<(&'static str, &'static str, &'static str)> {
-    let is_fk = table
-        .foreign_keys
-        .iter()
-        .any(|fk| fk.columns.iter().any(|c| c == &col.name));
-    let is_temporal_pk_col = table
-        .temporal_constraints
-        .iter()
-        .any(|tc| tc.is_primary_key && tc.columns.iter().any(|c| c == &col.name));
-    let is_temporal_range = table
-        .temporal_constraints
-        .iter()
-        .any(|tc| tc.range_column == col.name);
-
-    if col.primary_key || is_temporal_pk_col {
-        Some(("PK", "#fef3c7", "#92400e"))
-    } else if col.is_discriminator {
-        Some(("DSC", "#e0e7ff", "#3730a3"))
-    } else if is_fk {
-        Some(("FK", "#e0f2fe", "#075985"))
-    } else if col.generated.is_some() {
-        Some(("GEN", "#dcfce7", "#166534"))
-    } else if is_temporal_range {
-        Some(("TMP", "#fce7f3", "#9d174d"))
-    } else if col.unique {
-        Some(("UK", "#ede9fe", "#5b21b6"))
+fn render_card_header(svg: &mut String, card: &CardLayout<'_>, role: CardRole) {
+    let (x, y, w) = (card.x, card.y, card.w);
+    let (hdr_cls, acc_cls) = if role == CardRole::Focus {
+        ("header-focus", "accent-focus")
+    } else if card.is_lookup {
+        ("header-lookup", "accent-lookup")
     } else {
-        None
+        ("header", "accent")
+    };
+    let _ = writeln!(
+        svg,
+        "      <rect class=\"{hdr_cls}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{HEADER_H}\"/>"
+    );
+    let _ = writeln!(
+        svg,
+        "      <rect class=\"{acc_cls}\" x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"3\"/>"
+    );
+    let _ = writeln!(
+        svg,
+        "      <line class=\"footer-line\" x1=\"{x}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>",
+        y + HEADER_H,
+        x + w,
+        y + HEADER_H
+    );
+
+    let (ix, iy) = (x + 12, y + (HEADER_H - 12) / 2 + 1);
+    let _ = writeln!(
+        svg,
+        "      <rect class=\"tbl-icon\" x=\"{ix}\" y=\"{iy}\" width=\"12\" height=\"12\" rx=\"2\"/>"
+    );
+    let _ = writeln!(
+        svg,
+        "      <path class=\"tbl-icon\" d=\"M {ix} {} L {} {} M {} {} L {} {}\"/>",
+        iy + 4,
+        ix + 12,
+        iy + 4,
+        ix + 5,
+        iy + 4,
+        ix + 5,
+        iy + 12
+    );
+
+    let cy = y + HEADER_H / 2 + 1;
+    let _ = writeln!(
+        svg,
+        "      <text class=\"title\" x=\"{}\" y=\"{cy}\" dominant-baseline=\"central\">{}</text>",
+        x + 30,
+        xml_escape(&card.table.name)
+    );
+
+    let header_tag: Option<&str> = if role == CardRole::Focus {
+        Some("NEW")
+    } else if card.table.temp_mode.is_some() {
+        Some("pg_temp")
+    } else if card.is_lookup {
+        Some("type")
+    } else {
+        card.table.schema.as_deref()
+    };
+    if let Some(tag) = header_tag {
+        let tw = (tag.len() as i32) * 6 + 12;
+        let tx = x + w - 10 - tw;
+        let _ = writeln!(
+            svg,
+            "      <rect class=\"tag-pill\" x=\"{tx}\" y=\"{}\" width=\"{tw}\" height=\"16\" rx=\"4\"/>",
+            cy - 8
+        );
+        let _ = writeln!(
+            svg,
+            "      <text class=\"schema-tag\" x=\"{}\" y=\"{cy}\" text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
+            tx + tw / 2,
+            xml_escape(tag)
+        );
     }
 }
 
-fn render_column_row(svg: &mut String, card: &CardLayout<'_>, ci: usize, col: &ColumnDef) {
+fn render_column_row(
+    svg: &mut String,
+    card: &CardLayout<'_>,
+    ci: usize,
+    col: &ColumnDef,
+    col_x: i32,
+) {
     let (x, w) = (card.x, card.w);
     let cy = *card
         .col_y
@@ -159,36 +175,46 @@ fn render_column_row(svg: &mut String, card: &CardLayout<'_>, ci: usize, col: &C
         );
     }
 
-    if let Some((tag, bg, fg)) = column_badge(card.table, col) {
-        let bx = x + 12;
-        let by = ry + 6;
+    let badges = column_badges(card.table, col);
+    let mut bx = x + 10;
+    for b in badges {
+        let bw = if b.label().len() == 2 { 24 } else { 28 };
         let _ = writeln!(
             svg,
-            "      <rect x=\"{bx}\" y=\"{by}\" width=\"28\" height=\"16\" rx=\"4\" fill=\"{bg}\"/>"
+            "      <rect class=\"{}\" x=\"{bx}\" y=\"{}\" width=\"{bw}\" height=\"15\" rx=\"3.5\"/>",
+            b.bg_cls(),
+            cy - 7
         );
         let _ = writeln!(
             svg,
-            "      <text class=\"badge-text\" x=\"{}\" y=\"{cy}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"{fg}\">{tag}</text>",
-            bx + 14
+            "      <text class=\"badge-text {}\" x=\"{}\" y=\"{cy}\" text-anchor=\"middle\" dominant-baseline=\"central\">{}</text>",
+            b.fg_cls(),
+            bx + bw / 2,
+            b.label()
         );
+        bx += bw + 3;
     }
 
+    let name_cls = if col.nullable {
+        "col-name-null"
+    } else {
+        "col-name"
+    };
     let _ = writeln!(
         svg,
-        "      <text class=\"col-name\" x=\"{}\" y=\"{cy}\" dominant-baseline=\"central\">{}</text>",
-        x + 48,
+        "      <text class=\"{name_cls}\" x=\"{col_x}\" y=\"{cy}\" dominant-baseline=\"central\">{}</text>",
         xml_escape(&col.name)
     );
 
-    let mut right_cursor = x + w - 14;
+    let mut right_cursor = x + w - 12;
     if let Some(&target_type) = card.lookup_badges.get(col.name.as_str()) {
         let ref_lbl = format!("→ {target_type}");
         let rw = (ref_lbl.chars().count() as i32) * 6 + 14;
         let rx = right_cursor - rw;
         let _ = writeln!(
             svg,
-            "      <rect class=\"ref-pill\" x=\"{rx}\" y=\"{}\" width=\"{rw}\" height=\"17\" rx=\"8\"/>",
-            ry + 5
+            "      <rect class=\"ref-pill\" x=\"{rx}\" y=\"{}\" width=\"{rw}\" height=\"16\" rx=\"8\"/>",
+            cy - 8
         );
         let _ = writeln!(
             svg,
@@ -248,7 +274,7 @@ pub(super) fn render_legend(svg: &mut String, content_w: i32, legend_y: i32) {
         svg,
         "  <text class=\"legend-text\" x=\"{}\" y=\"{ly}\" dominant-baseline=\"central\">\
 Legend: PK primary key · FK foreign key · DSC discriminator · GEN generated · TMP temporal · \
-→ *_type lookup badge · crow's foot = many (N) · | = one (1) · ○ = nullable FK · ? = nullable col</text>",
+→ *_type lookup · solid = NOT NULL · dashed + ○ = nullable · crow's foot = 1:N · || = 1:1</text>",
         PAD + 14
     );
 }

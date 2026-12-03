@@ -67,20 +67,16 @@ fn sample_tables() -> Vec<TableDef> {
         ],
         vec![],
     );
+    let balance_ty = PgType::Numeric {
+        precision: Some(12),
+        scale: Some(2),
+    };
     let users = tbl(
         "users",
         vec![
             col("id", PgType::Int8, true, false),
             col("species_type_id", PgType::Int4, false, false),
-            col(
-                "balance",
-                PgType::Numeric {
-                    precision: Some(12),
-                    scale: Some(2),
-                },
-                false,
-                false,
-            ),
+            col("balance", balance_ty, false, false),
         ],
         vec![fk(
             &["species_type_id"],
@@ -232,11 +228,19 @@ fn generates_layered_theme_aware_svg_with_lookup_badges_and_orthogonal_routing()
         Some("\"author_id\" IS NOT NULL")
     )));
     assert!(svg.contains(">CASCADE<"));
-    assert!(!svg.contains("1:N ·"));
+    assert!(!svg.contains("1:N · cascade"));
     assert!(svg.contains("posts.author_id → users.id (1:N, nullable, ON DELETE CASCADE)"));
     assert!(svg.contains("fk-line--nullable"));
     assert!(svg.contains("class=\"fk-halo\""));
     assert!(svg.contains("class=\"fk-opt\""));
+    assert!(!svg.contains(":root"));
+    for part in svg.split("var(--erd-").skip(1) {
+        let inside = part.split(')').next().unwrap_or("");
+        assert!(
+            inside.contains(", #"),
+            "missing hex fallback in var(--erd-{inside})"
+        );
+    }
     assert_eq!(svg, to_svg_erd(&sample_tables()));
 }
 
