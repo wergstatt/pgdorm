@@ -25,6 +25,8 @@ Extract **10,000 events** from PostgreSQL into an in-process **DuckDB** analytic
 > **🦀 Ferris' basement: Zero-CSV, zero-dict lakehouse round trips**
 >
 > Because both `pgdorm` and DuckDB speak the Arrow C Stream interface natively, 10,000 rows flow from PostgreSQL `COPY BINARY` into DuckDB and the 200 aggregated buckets flow right back into a `pg_temp` staging table with only **<!-- dorm:benchval reverse_etl_duckdb.pgdorm.peak_py -->81.6 KiB<!-- /dorm:benchval -->** of peak Python heap (compared to multi-MiB row/dict ORM loops). Notice the honest RTT trade-off: `pgdorm` takes **5 RTTs** (`copy_to_arrow` + `tx.stage` + 2-RTT `COPY FROM STDIN` + `MERGE … RETURNING`) versus sync peers' **4 RTTs** (`INSERT … ON CONFLICT`), trading 1 extra RTT and slightly higher server-side staging time for lower client CPU and near-zero Python GC pressure.
+>
+> **Install footprint:** `pgdorm`'s Arrow C Stream bridge is built into the `1.95 MiB` base wheel and DuckDB consumes `__arrow_c_stream__` directly. If you materialize intermediate `pyarrow.Table` objects via the optional `pgdorm[arrow]` extra, `pyarrow` adds `+35.60 MiB` wheel / `+124.23 MiB` unpacked. See [Package & Wheel Footprint](package-footprint.md).
 
 ## Contender implementations
 

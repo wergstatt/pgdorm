@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from docsgen import bench
-from docsgen.bench_charts import DualBarRow, render_dual_chart
+from docsgen.bench_charts import BarRow, render_single_chart
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, FOOTPRINT_RESULTS, rel_link
 
 _MIB = 1024 * 1024
@@ -33,10 +33,8 @@ def _fmt_mib(n_bytes: int) -> str:
     return f"{_mib(n_bytes):.2f} MiB"
 
 
-def extras_text(info: dict[str, Any], *, kind: str = "wheel") -> str:
-    """`+2.56 MiB [pydantic]` for opt-in extras, which never count toward the required install."""
-    extra_b = int(info.get(f"extras_{kind}_bytes", 0))
-    return f"+{_fmt_mib(extra_b)} [{info['extras_label']}]" if extra_b else ""
+def _fmt_pkgs(count: int) -> str:
+    return f"{count} package" if count == 1 else f"{count} packages"
 
 
 def _breakdown(info: dict[str, Any], kind: str) -> str:
@@ -44,39 +42,30 @@ def _breakdown(info: dict[str, Any], kind: str) -> str:
     return " + ".join(f"{name} {_fmt_mib(int(info[f'{key}_{kind}_bytes']))}" for name, key in parts)
 
 
-def _fmt_pkgs(count: int) -> str:
-    return f"{count} package" if count == 1 else f"{count} packages"
-
-
-def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> list[DualBarRow]:
-    rows: list[DualBarRow] = []
+def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> list[BarRow]:
+    rows: list[BarRow] = []
     for key, info in contenders:
-        base = int(info[f"total_{kind}_bytes"])
-        extended = base + int(info.get(f"extras_{kind}_bytes", 0))
+        orm = int(info[f"orm_{kind}_bytes"])
+        driver = int(info[f"driver_{kind}_bytes"])
+        deps = int(info[f"deps_{kind}_bytes"])
+        total = int(info[f"total_{kind}_bytes"])
         label, pkgs = str(info["label"]), int(info["package_count"])
-        extra = extras_text(info, kind=kind)
-        total_pkgs = pkgs + int(info.get("extras_package_count", 0))
         rows.append(
-            DualBarRow(
+            BarRow(
                 label=label,
-                left_value=_mib(base),
-                left_text=_fmt_mib(base),
-                right_value=_mib(extended),
-                right_text=_fmt_mib(extended),
+                value=_mib(orm),
+                server_value=_mib(driver),
+                network_value=_mib(deps),
+                value_text=_fmt_mib(total),
+                note=f"{info['driver']} · {_fmt_pkgs(pkgs)}",
                 tone="pgdorm" if key == "pgdorm" else "peer",
-                left_tooltip=(
-                    f"{label} ({info['driver']}) base: {_fmt_mib(base)} — "
+                tooltip=(
+                    f"{label} ({info['driver']}): {_fmt_mib(total)} — "
                     f"{_breakdown(info, kind)} ({_fmt_pkgs(pkgs)})"
-                ),
-                right_tooltip=(
-                    f"{label} extended: {_fmt_mib(extended)} — base {extra}"
-                    f" ({_fmt_pkgs(total_pkgs)})"
-                    if extra
-                    else f"{label} extended: {_fmt_mib(extended)} — no opt-in runtime extras"
                 ),
             )
         )
-    rows.sort(key=lambda r: r.left_value)
+    rows.sort(key=lambda r: r.value + r.server_value + r.network_value)
     return rows
 
 
@@ -91,34 +80,30 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         f"Python {env['python']} ({env['arch']})"
     )
     pg = loaded["contenders"]["pgdorm"]
-    left, right = "Base: ORM + PG driver + required deps", "Extended: + opt-in runtime extras"
     return {
-        DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_dual_chart(
+        DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
             aria_label=(
-                "Compressed wheel download footprint across 8 Python ORMs, base and extended "
-                f"(MiB, lower is better): pgdorm {_fmt_mib(pg['total_wheel_bytes'])} base "
-                f"(ORM with built-in driver), {extras_text(pg)} extended"
+                "Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): "
+                f"pgdorm {_fmt_mib(pg['total_wheel_bytes'])} required install "
+                "(ORM with built-in driver)"
             ),
-            title="Compressed Wheel Footprint — Base vs Extended (MiB, lower is better)",
-            subtitle="pgdorm's PG driver is built into its wheel; each panel has its own scale",
+            title="Compressed Wheel Footprint — Required Install (MiB, lower is better)",
+            subtitle="ORM + PG driver + required deps (pgdorm's driver is built into its wheel)",
             rows=_build_rows(contenders, kind="wheel"),
             id_prefix="bench-footprint-wheel",
-            left_heading=left,
-            right_heading=right,
+            legend_labels=("ORM", "PG Driver", "Deps"),
             footer=footer,
         ),
-        DIAGRAMS_DIR / "bench-footprint-unpacked.svg": render_dual_chart(
+        DIAGRAMS_DIR / "bench-footprint-unpacked.svg": render_single_chart(
             aria_label=(
-                "Unpacked on-disk install footprint across 8 Python ORMs, base and extended "
-                f"(MiB, lower is better): pgdorm {_fmt_mib(pg['total_unpacked_bytes'])} base, "
-                f"{extras_text(pg, kind='unpacked')} extended"
+                "Unpacked on-disk install footprint across 8 Python ORMs (MiB, lower is better): "
+                f"pgdorm {_fmt_mib(pg['total_unpacked_bytes'])} total"
             ),
-            title="Unpacked On-Disk Footprint — Base vs Extended (MiB, lower is better)",
-            subtitle="Installed bytes without .pyc; each panel has its own scale",
+            title="Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)",
+            subtitle="Installed site-packages bytes without .pyc",
             rows=_build_rows(contenders, kind="unpacked"),
             id_prefix="bench-footprint-unpacked",
-            left_heading=left,
-            right_heading=right,
+            legend_labels=("ORM", "PG Driver", "Deps"),
             footer=footer,
         ),
     }
@@ -127,17 +112,25 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
 def render_tile(src: Path) -> str:
     loaded = load_results()
     if loaded is None:
-        return "> *Run `uv run --no-sync python -m bench.footprint` to populate footprint charts.*"
-    contenders = loaded["contenders"]
-    pg = contenders["pgdorm"]
-    smallest_key = min(contenders, key=lambda k: int(contenders[k]["total_wheel_bytes"]))
-    smallest = contenders[smallest_key]
+        return ""
+    pg = loaded["contenders"]["pgdorm"]
+    smallest = min(
+        loaded["contenders"].values(),
+        key=lambda c: int(c["total_wheel_bytes"]),
+    )
     detail_href = rel_link(src, DOCS_DIR / "benchmarks" / "package-footprint.md")
     chart_href = rel_link(src, DIAGRAMS_DIR / "bench-footprint-wheel.svg")
     pills = [
         ("Lower MiB is better", "primary"),
-        (f"pgdorm: {_fmt_mib(pg['total_wheel_bytes'])} · {extras_text(pg)} optional", "muted"),
-        (f"Smallest: {smallest['label']} ({_fmt_mib(smallest['total_wheel_bytes'])})", "ok"),
+        (
+            f"pgdorm: {_fmt_mib(pg['total_wheel_bytes'])} wheel · "
+            f"{_fmt_mib(pg['total_unpacked_bytes'])} unpacked",
+            "ok",
+        ),
+        (
+            f"Smallest wheel: {smallest['label']} ({_fmt_mib(smallest['total_wheel_bytes'])})",
+            "muted",
+        ),
     ]
     pill_html = "".join(
         f'<span class="dorm-pill dorm-pill--{tone}">{escape(txt)}</span>' for txt, tone in pills
@@ -157,8 +150,7 @@ def render_tile(src: Path) -> str:
             "",
             '<p class="dorm-tile__blurb" markdown="span">'
             "Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive "
-            "package counts across all 8 ORMs + PostgreSQL drivers, each as a base install "
-            "and extended with the ORM's own opt-in runtime extras."
+            "package counts for the required PostgreSQL install across all 8 ORMs + drivers."
             "</p>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'
@@ -191,8 +183,8 @@ def _render_summary(loaded: dict[str, Any]) -> str:
     )
     lines = [
         "| ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps "
-        "| **Total Wheel** | **Total Unpacked** | Packages | Optional Extras |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
+        "| **Total Wheel** | **Total Unpacked** | Packages |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for key, info in rows:
         lbl = f"**{info['label']}**" if key == "pgdorm" else str(info["label"])
@@ -204,7 +196,7 @@ def _render_summary(loaded: dict[str, Any]) -> str:
             f"| {_fmt_mib(info['deps_wheel_bytes'])} "
             f"| **{_fmt_mib(info['total_wheel_bytes'])}** "
             f"| {_fmt_mib(info['total_unpacked_bytes'])} "
-            f"| {info['package_count']} | {extras_text(info) or '—'} |"
+            f"| {info['package_count']} |"
         )
     return "\n".join(lines)
 

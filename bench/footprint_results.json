@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-03T13:05:56+00:00",
+  "generated_at": "2026-12-03T13:15:25+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "lnynrmrotppu/1880f42a7b26"
+    "vcs_revision": "nyztrqrsvuql/987c0e598126"
   },
   "contender_order": [
     "pgdorm",
@@ -24,74 +24,22 @@
       "version": "0.10.5",
       "driver": "built-in Rust wire",
       "package_count": 1,
-      "orm_wheel_bytes": 2042713,
+      "orm_wheel_bytes": 2042715,
       "driver_wheel_bytes": 0,
       "deps_wheel_bytes": 0,
-      "total_wheel_bytes": 2042713,
+      "total_wheel_bytes": 2042715,
       "orm_unpacked_bytes": 4244595,
       "driver_unpacked_bytes": 0,
       "deps_unpacked_bytes": 0,
       "total_unpacked_bytes": 4244595,
-      "extras_label": "all",
-      "extras_wheel_bytes": 40014584,
-      "extras_unpacked_bytes": 137432013,
-      "extras_package_count": 6,
       "packages": [
         {
           "name": "pgdorm",
           "version": "0.10.5",
           "bucket": "orm",
           "wheel_filename": "pgdorm-0.10.5-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2042713,
+          "wheel_bytes": 2042715,
           "unpacked_bytes": 4244595
-        },
-        {
-          "name": "pyarrow",
-          "version": "26.0.1",
-          "bucket": "extras",
-          "wheel_filename": "pyarrow-26.0.1-cp315-cp315-macosx_12_0_arm64.whl",
-          "wheel_bytes": 37329458,
-          "unpacked_bytes": 130267717
-        },
-        {
-          "name": "pydantic-core",
-          "version": "2.50.5",
-          "bucket": "extras",
-          "wheel_filename": "pydantic_core-2.50.5-cp315-cp315-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2116389,
-          "unpacked_bytes": 4898252
-        },
-        {
-          "name": "pydantic",
-          "version": "2.14.4",
-          "bucket": "extras",
-          "wheel_filename": "pydantic-2.14.4-py3-none-any.whl",
-          "wheel_bytes": 494865,
-          "unpacked_bytes": 1991078
-        },
-        {
-          "name": "typing-extensions",
-          "version": "4.16.0",
-          "bucket": "extras",
-          "wheel_filename": "typing_extensions-4.16.0-py3-none-any.whl",
-          "wheel_bytes": 45571,
-          "unpacked_bytes": 182965
-        },
-        {
-          "name": "typing-inspection",
-          "version": "0.4.5",
-          "bucket": "extras",
-          "wheel_filename": "typing_inspection-0.4.5-py3-none-any.whl",
-          "wheel_bytes": 14874,
-          "unpacked_bytes": 55462
-        },
-        {
-          "name": "annotated-types",
-          "version": "0.8.0",
-          "bucket": "extras",
-          "wheel_filename": "annotated_types-0.8.0-py3-none-any.whl",
-          "wheel_bytes": 13427,
-          "unpacked_bytes": 36539
         }
       ]
     },
@@ -109,10 +57,6 @@
       "driver_unpacked_bytes": 2310833,
       "deps_unpacked_bytes": 1225117,
       "total_unpacked_bytes": 13694518,
-      "extras_label": "",
-      "extras_wheel_bytes": 0,
-      "extras_unpacked_bytes": 0,
-      "extras_package_count": 0,
       "packages": [
         {
           "name": "sqlalchemy",
@@ -162,10 +106,6 @@
       "driver_unpacked_bytes": 2310833,
       "deps_unpacked_bytes": 18365016,
       "total_unpacked_bytes": 20785473,
-      "extras_label": "",
-      "extras_wheel_bytes": 0,
-      "extras_unpacked_bytes": 0,
-      "extras_package_count": 0,
       "packages": [
         {
           "name": "sqlmodel",
@@ -255,10 +195,6 @@
       "driver_unpacked_bytes": 10982419,
       "deps_unpacked_bytes": 17322864,
       "total_unpacked_bytes": 28517204,
-      "extras_label": "",
-      "extras_wheel_bytes": 0,
-      "extras_unpacked_bytes": 0,
-      "extras_package_count": 0,
       "packages": [
         {
           "name": "sqldataclass",
@@ -348,10 +284,6 @@
       "driver_unpacked_bytes": 10982419,
       "deps_unpacked_bytes": 246239,
       "total_unpacked_bytes": 35017533,
-      "extras_label": "argon2,bcrypt",
-      "extras_wheel_bytes": 510164,
-      "extras_unpacked_bytes": 1560226,
-      "extras_package_count": 5,
       "packages": [
         {
           "name": "django",
@@ -392,46 +324,6 @@
           "wheel_filename": "asgiref-3.13.0-py3-none-any.whl",
           "wheel_bytes": 27593,
           "unpacked_bytes": 84621
-        },
-        {
-          "name": "bcrypt",
-          "version": "5.1.0",
-          "bucket": "extras",
-          "wheel_filename": "bcrypt-5.1.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 223613,
-          "unpacked_bytes": 566017
-        },
-        {
-          "name": "cffi",
-          "version": "2.1.1",
-          "bucket": "extras",
-          "wheel_filename": "cffi-2.1.1-cp315-cp315-macosx_11_0_arm64.whl",
-          "wheel_bytes": 185002,
-          "unpacked_bytes": 616245
-        },
-        {
-          "name": "pycparser",
-          "version": "3.12",
-          "bucket": "extras",
-          "wheel_filename": "pycparser-3.12-py3-none-any.whl",
-          "wheel_bytes": 62600,
-          "unpacked_bytes": 262288
-        },
-        {
-          "name": "argon2-cffi-bindings",
-          "version": "26.2.0",
-          "bucket": "extras",
-          "wheel_filename": "argon2_cffi_bindings-26.2.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 24292,
-          "unpacked_bytes": 80818
-        },
-        {
-          "name": "argon2-cffi",
-          "version": "25.1.0",
-          "bucket": "extras",
-          "wheel_filename": "argon2_cffi-25.1.0-py3-none-any.whl",
-          "wheel_bytes": 14657,
-          "unpacked_bytes": 34858
         }
       ]
     },
@@ -449,10 +341,6 @@
       "driver_unpacked_bytes": 2310833,
       "deps_unpacked_bytes": 1176937,
       "total_unpacked_bytes": 4578400,
-      "extras_label": "accel",
-      "extras_wheel_bytes": 1557868,
-      "extras_unpacked_bytes": 4845749,
-      "extras_package_count": 3,
       "packages": [
         {
           "name": "tortoise-orm",
@@ -509,30 +397,6 @@
           "wheel_filename": "iso8601-2.1.0-py3-none-any.whl",
           "wheel_bytes": 7545,
           "unpacked_bytes": 21348
-        },
-        {
-          "name": "uvloop",
-          "version": "0.23.0",
-          "bucket": "extras",
-          "wheel_filename": "uvloop-0.23.0-cp315-cp315-macosx_10_15_universal2.whl",
-          "wheel_bytes": 1418095,
-          "unpacked_bytes": 4413735
-        },
-        {
-          "name": "orjson",
-          "version": "3.13.0",
-          "bucket": "extras",
-          "wheel_filename": "orjson-3.13.0-cp315-cp315-macosx_15_0_arm64.whl",
-          "wheel_bytes": 123515,
-          "unpacked_bytes": 351453
-        },
-        {
-          "name": "ciso8601",
-          "version": "2.4.1",
-          "bucket": "extras",
-          "wheel_filename": "ciso8601-2.4.1-cp315-cp315-macosx_11_0_arm64.whl",
-          "wheel_bytes": 16258,
-          "unpacked_bytes": 80561
         }
       ]
     },
@@ -550,10 +414,6 @@
       "driver_unpacked_bytes": 2310833,
       "deps_unpacked_bytes": 12305392,
       "total_unpacked_bytes": 16244627,
-      "extras_label": "orjson,uvloop",
-      "extras_wheel_bytes": 1541610,
-      "extras_unpacked_bytes": 4765188,
-      "extras_package_count": 2,
       "packages": [
         {
           "name": "piccolo",
@@ -738,22 +598,6 @@
           "wheel_filename": "mypy_extensions-1.2.0-py3-none-any.whl",
           "wheel_bytes": 5114,
           "unpacked_bytes": 11820
-        },
-        {
-          "name": "uvloop",
-          "version": "0.23.0",
-          "bucket": "extras",
-          "wheel_filename": "uvloop-0.23.0-cp315-cp315-macosx_10_15_universal2.whl",
-          "wheel_bytes": 1418095,
-          "unpacked_bytes": 4413735
-        },
-        {
-          "name": "orjson",
-          "version": "3.13.0",
-          "bucket": "extras",
-          "wheel_filename": "orjson-3.13.0-cp315-cp315-macosx_15_0_arm64.whl",
-          "wheel_bytes": 123515,
-          "unpacked_bytes": 351453
         }
       ]
     },
@@ -771,10 +615,6 @@
       "driver_unpacked_bytes": 10982419,
       "deps_unpacked_bytes": 0,
       "total_unpacked_bytes": 11785920,
-      "extras_label": "",
-      "extras_wheel_bytes": 0,
-      "extras_unpacked_bytes": 0,
-      "extras_package_count": 0,
       "packages": [
         {
           "name": "peewee",

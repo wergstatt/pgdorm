@@ -25,6 +25,8 @@ Export **20,000 rows** from PostgreSQL into a `polars.DataFrame`, and ingest **2
 > **🦀 Ferris' basement: Why Polars ingest is <!-- dorm:benchval arrow_polars.ingest.ratio_range -->8×–24×<!-- /dorm:benchval --> fewer CPU instructions**
 >
 > Peer ORMs must convert 20,000 columnar Polars rows into 20,000 Python `dict`s or model instances, encode each parameter, and ship chunked multi-row `INSERT`s across the wire. `pgdorm`'s `copy_from_arrow()` reads the Arrow C Stream buffers directly inside Rust and streams binary `COPY FROM STDIN (FORMAT binary)` straight into PostgreSQL — peaking at **<!-- dorm:benchval arrow_polars.ingest.pgdorm.peak_py -->7.0 KiB<!-- /dorm:benchval -->** of Python heap instead of <!-- dorm:benchval arrow_polars.ingest.peers.peak_py_range -->12.31 MiB–29.19 MiB<!-- /dorm:benchval -->. (Arrow buffers and the temporary `COPY` decode buffer live in compact native Rust memory outside Python `tracemalloc`.)
+>
+> **Install footprint:** `pgdorm`'s Arrow C Stream bridge (`copy_to_arrow()` / `copy_from_arrow()`) is built into the `1.95 MiB` base wheel and hands batches straight to Polars via `__arrow_c_stream__` — no `pyarrow` install is needed for Polars-only pipelines. If you also want `pyarrow.Table` objects via the optional `pgdorm[arrow]` extra, `pyarrow` adds `+35.60 MiB` wheel / `+124.23 MiB` unpacked. See [Package & Wheel Footprint](package-footprint.md).
 
 ## Contender implementations
 

@@ -1,28 +1,27 @@
 from typing import Any
 
-from docsgen.bench_footprint import chart_files, extras_text, render_section
+from docsgen.bench_footprint import chart_files, render_section
 
 _MIB = 1024 * 1024
 
 
-def _contender(label: str, *, total: int, extras: int = 0) -> dict[str, Any]:
+def _contender(
+    label: str, *, orm: int, driver: int = 0, deps: int = 0, pkgs: int = 1
+) -> dict[str, Any]:
+    total = orm + driver + deps
     return {
         "label": label,
         "version": "1.0.0",
-        "driver": "built-in" if extras else "asyncpg",
-        "package_count": 1,
-        "orm_wheel_bytes": total,
-        "driver_wheel_bytes": 0,
-        "deps_wheel_bytes": 0,
+        "driver": "built-in" if driver == 0 else "asyncpg",
+        "package_count": pkgs,
+        "orm_wheel_bytes": orm,
+        "driver_wheel_bytes": driver,
+        "deps_wheel_bytes": deps,
         "total_wheel_bytes": total,
-        "orm_unpacked_bytes": total,
-        "driver_unpacked_bytes": 0,
-        "deps_unpacked_bytes": 0,
+        "orm_unpacked_bytes": orm,
+        "driver_unpacked_bytes": driver,
+        "deps_unpacked_bytes": deps,
         "total_unpacked_bytes": total,
-        "extras_label": "pydantic" if extras else "",
-        "extras_wheel_bytes": extras,
-        "extras_unpacked_bytes": extras,
-        "extras_package_count": 2 if extras else 0,
         "packages": [],
     }
 
@@ -32,31 +31,25 @@ _RESULTS: dict[str, Any] = {
     "environment": {"os": "os", "arch": "arm64", "python": "3", "wheel_tag": "tag"},
     "contender_order": ["pgdorm", "peer"],
     "contenders": {
-        "pgdorm": _contender("pgdorm", total=2 * _MIB, extras=3 * _MIB),
-        "peer": _contender("Peer", total=4 * _MIB),
+        "pgdorm": _contender("pgdorm", orm=2 * _MIB, pkgs=1),
+        "peer": _contender("Peer", orm=1 * _MIB, driver=2 * _MIB, deps=1 * _MIB, pkgs=4),
     },
 }
 
 
-def test_optional_extras_are_labelled_and_kept_out_of_the_total() -> None:
-    pg = _RESULTS["contenders"]["pgdorm"]
-    assert extras_text(pg) == "+3.00 MiB [pydantic]"
-    assert extras_text(_RESULTS["contenders"]["peer"]) == ""
-
-
-def test_charts_plot_base_and_extended_side_by_side() -> None:
+def test_charts_render_required_install_breakdown() -> None:
     svgs = chart_files(_RESULTS).values()
     assert len(svgs) == 2
     for svg in svgs:
-        assert "Base: ORM + PG driver + required deps" in svg
-        assert "Extended: + opt-in runtime extras" in svg
-        assert "2.00 MiB" in svg  # pgdorm base
-        assert "5.00 MiB" in svg  # pgdorm base + extras
-        assert "Peer extended: 4.00 MiB — no opt-in runtime extras" in svg
+        assert "Required Install" in svg
+        assert "2.00 MiB" in svg
+        assert "4.00 MiB" in svg
+        assert "1 package" in svg
+        assert "4 packages" in svg
 
 
-def test_summary_table_lists_extras_in_their_own_column() -> None:
+def test_summary_table_renders_base_install_columns() -> None:
     table = render_section("summary", _RESULTS)
-    assert "| Optional Extras |" in table
-    assert "**2.00 MiB** | 2.00 MiB | 1 | +3.00 MiB [pydantic] |" in table
-    assert "| 1 | — |" in table
+    assert "| Optional Extras |" not in table
+    assert "**2.00 MiB** | 2.00 MiB | 1 |" in table
+    assert "**4.00 MiB** | 4.00 MiB | 4 |" in table
