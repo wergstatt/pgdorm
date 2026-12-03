@@ -13,3 +13,10 @@
 {% block announce %}
   <span class="dorm-announce">🔭 Every line of code, output and SQL in this book ran against a live PostgreSQL in the last test run. <a href="{{ 'backstage/' | url }}">See how it's verified →</a></span>
 {% endblock %}
+
+{% block scripts %}
+  {{ super() }}
+  {% if config.extra.cloudflare_analytics_token %}
+    <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "{{ config.extra.cloudflare_analytics_token }}"}'></script>
+  {% endif %}
+{% endblock %}
