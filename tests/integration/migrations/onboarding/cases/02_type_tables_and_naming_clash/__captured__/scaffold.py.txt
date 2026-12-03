@@ -16,13 +16,13 @@ class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
 
 class ContentKind(pg.Table):
     content_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[str] = pg.col()
+    title: pg.Col[str]
 
 
 class Invoice(pg.Table):
     invoice_id: pg.Col[int] = pg.pk(default=pg.identity())
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
-    content_kind_id: pg.Col[int | None] = pg.fk(ContentKind.content_kind_id, default=None)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    content_kind_id: pg.Col[int | None] = pg.fk(ContentKind, default=None)
 
 
 ADOPTION_MAP = pgm.AdoptionMap(

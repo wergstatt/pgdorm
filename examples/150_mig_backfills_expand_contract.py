@@ -12,13 +12,13 @@ SCHEMA = "ex_mig_backfills_expand_contract"
 class V1:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        full_name: pg.Col[str] = pg.col()
+        full_name: pg.Col[str]
 
 
 class V2Expanded:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        full_name: pg.Col[str] = pg.col()
+        full_name: pg.Col[str]
         given_name: pg.Col[str | None] = pg.col(default=None)
         family_name: pg.Col[str | None] = pg.col(default=None)
 
@@ -26,13 +26,8 @@ class V2Expanded:
 class V3Final:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        given_name: pg.Col[str] = pg.col()
-        family_name: pg.Col[str] = pg.col()
-
-        __constraints__ = (
-            pg.Check(expr_sql="length(given_name) > 0"),
-            pg.Index(family_name),
-        )
+        given_name: pg.Col[str] = pg.col(check="length(given_name) > 0")
+        family_name: pg.Col[str] = pg.col(index=True)
 
 
 async def backfill_split_names(tx: pg.Transaction) -> None:

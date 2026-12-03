@@ -509,3 +509,126 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
     app_obj = ns["APP"]
     assert isinstance(app_obj, pgm.MigrationApp)
     pg.Registry(*app_obj.tables).freeze()
+
+
+def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
+    """Cover inline unique/index/max_len/precision/self_fk/fk(Table) and non-inline edges."""
+    account = pgm.TableSnapshot(
+        name="account",
+        columns=(
+            pgm.ColumnSnapshot(name="account_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="handle", pg_type="character varying(40)"),
+            pgm.ColumnSnapshot(name="labels", pg_type="character varying(12)[]"),
+            pgm.ColumnSnapshot(name="rates", pg_type="numeric(6,2)[]"),
+            pgm.ColumnSnapshot(name="scores", pg_type="numeric(6)[]"),
+            pgm.ColumnSnapshot(name="tier", pg_type="tier_enum"),
+        ),
+        unique_constraints=(
+            pgm.UniqueSnapshot(name="uq_handle", columns=("handle",)),
+            pgm.UniqueSnapshot(name="uq_tier", columns=("tier",)),
+        ),
+    )
+    profile = pgm.TableSnapshot(
+        name="profile",
+        columns=(
+            pgm.ColumnSnapshot(name="profile_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="account_id", pg_type="bigint"),
+            pgm.ColumnSnapshot(name="account_handle", pg_type="character varying(40)"),
+            pgm.ColumnSnapshot(name="parent_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="alias_ref", pg_type="character varying(40)", nullable=True),
+            pgm.ColumnSnapshot(name="tenant_id", pg_type="bigint"),
+            pgm.ColumnSnapshot(name="parent_tenant_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="parent_node_id", pg_type="bigint", nullable=True),
+            pgm.ColumnSnapshot(name="tag", pg_type="text"),
+        ),
+        foreign_keys=(
+            pgm.FkSnapshot(
+                name="fk_prof_acc",
+                columns=("account_id",),
+                ref_schema="app",
+                ref_table="account",
+                ref_columns=("account_id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_prof_handle",
+                columns=("account_handle",),
+                ref_schema="app",
+                ref_table="account",
+                ref_columns=("handle",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_prof_parent",
+                columns=("parent_id",),
+                ref_schema="app",
+                ref_table="profile",
+                ref_columns=("profile_id",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_prof_alias",
+                columns=("alias_ref",),
+                ref_schema="app",
+                ref_table="profile",
+                ref_columns=("account_handle",),
+            ),
+            pgm.FkSnapshot(
+                name="fk_prof_comp_self",
+                columns=("parent_tenant_id", "parent_node_id"),
+                ref_schema="app",
+                ref_table="profile",
+                ref_columns=("tenant_id", "profile_id"),
+            ),
+        ),
+        unique_constraints=(
+            pgm.UniqueSnapshot(name="uq_prof_acc", columns=("account_id",)),
+            pgm.UniqueSnapshot(name="uq_prof_handle", columns=("account_handle",)),
+            pgm.UniqueSnapshot(name="uq_prof_tenant_pk", columns=("tenant_id", "profile_id")),
+        ),
+        indexes=(
+            pgm.IndexSnapshot(
+                name="ix_parent_partial",
+                columns=("parent_id",),
+                where_sql="parent_id IS NOT NULL",
+            ),
+            pgm.IndexSnapshot(
+                name="ix_comp_partial",
+                columns=("parent_tenant_id", "parent_node_id"),
+                where_sql="parent_tenant_id IS NOT NULL",
+            ),
+            pgm.IndexSnapshot(name="ix_tag_a", columns=("tag",)),
+            pgm.IndexSnapshot(name="ix_tag_b", columns=("tag",)),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(schema="app", tables={"account": account, "profile": profile})
+    res = pgm.scaffold_models(snap, enum_types={"tier_enum": ("free", "pro")})
+    assert "handle: pg.Col[str] = pg.col(max_len=40, unique=True)" in res.code
+    assert "labels: pg.Col[list[Annotated[str, pg.MaxLen(12)]]]" in res.code
+    assert "rates: pg.Col[list[Annotated[Decimal, pg.Numeric(6, 2)]]]" in res.code
+    assert "scores: pg.Col[list[Annotated[Decimal, pg.Numeric(6)]]]" in res.code
+    assert "tier: pg.Col[TierEnumKind] = pg.fk(TierEnumType, unique=True)" in res.code
+    assert "account_id: pg.Col[int] = pg.fk(Account, unique=True)" in res.code
+    assert (
+        "account_handle: pg.Col[Annotated[str, pg.MaxLen(40)]] = pg.fk(Account.handle, unique=True)"
+        in res.code
+    )
+    assert "parent_id: pg.Col[int | None] = pg.self_fk(default=None)" in res.code
+    assert (
+        "alias_ref: pg.Col[Annotated[str, pg.MaxLen(40)] | None] = "
+        "pg.self_fk('account_handle', default=None)"
+    ) in res.code
+    assert "tag: pg.Col[str] = pg.col(index=True)" in res.code
+    assert (
+        "pg.ForeignKey(('parent_tenant_id', 'parent_node_id'), ('tenant_id', 'profile_id'))"
+        in res.code
+    )
+
+    ns = _exec_scaffold(res.code)
+    app_obj = ns["APP"]
+    assert isinstance(app_obj, pgm.MigrationApp)
+    pg.Registry(*app_obj.tables).freeze()
+
+    # Bind mode emits auto_index=False on uncovered table-level composite self-FK.
+    bound = pgm.scaffold_models(snap, mode="bind")
+    assert (
+        "pg.ForeignKey(('parent_tenant_id', 'parent_node_id'), "
+        "('tenant_id', 'profile_id'), auto_index=False)"
+    ) in bound.code

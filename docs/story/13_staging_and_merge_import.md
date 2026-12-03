@@ -160,7 +160,7 @@ COMMIT;
 
 -- ── round trip 5 · 7 statements pipelined ──
 BEGIN;
-CREATE TEMP TABLE IF NOT EXISTS "stage_guest_feed" ("email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "species" INTEGER NOT NULL, "country" TEXT, "loyalty_tier" INTEGER NOT NULL, "peanut_points" BIGINT NOT NULL, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL) ON COMMIT DROP;
+CREATE TEMP TABLE IF NOT EXISTS "stage_guest_feed" ("email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "species" INTEGER NOT NULL, "country" TEXT, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false) ON COMMIT DROP;
 INSERT INTO "pg_temp"."stage_guest_feed" ("email", "first_name", "last_name", "species", "country", "loyalty_tier", "peanut_points", "preferences", "marketing_opt_in")
 SELECT u.c0, u.c1, u.c2, u.c3, u.c4, u.c5, u.c6, u.c7, u.c8
 FROM unnest($1, $2, $3, $4, $5, $6, $7, $8, $9) WITH ORDINALITY AS u(c0, c1, c2, c3, c4, c5, c6, c7, c8, ord)

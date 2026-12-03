@@ -16,9 +16,9 @@ DATABASE_URL = os.environ.get(
 
 # Domain aliases — Annotated metadata picks the exact PostgreSQL type while keeping
 # Python signatures idiomatic and ty/mypy-clean.
-Money = Annotated[Decimal, pg.Numeric(precision=10, scale=2)]
-Country = Annotated[str, pg.MaxLen(length=2)]
-Code = Annotated[str, pg.MaxLen(length=8)]
+Money = Annotated[Decimal, pg.Numeric(10, 2)]
+Country = Annotated[str, pg.MaxLen(2)]
+Code = Annotated[str, pg.MaxLen(8)]
 
 
 class LowerEmail(pg.TypeDecorator[str, str]):
@@ -139,52 +139,38 @@ class StayPreferences:
 class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    parent_region_id: Col[int | None] = pg.col(default=None)
-
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(parent_region_id,),
-            ref_cols=(region_id,),
-            on_delete="set_null",
-        ),
-    )
+    name: Col[str]
+    parent_region_id: Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
 
 
 class Dormitory(pg.Table):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
-    region_id: Col[int | None] = pg.fk(Region.region_id, default=None)
+    region_id: Col[int | None] = pg.fk(Region, default=None)
     code: Col[Code] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    city: Col[str] = pg.col()
-    country: Col[Country] = pg.col()
-    timezone: Col[str] = pg.col()
+    name: Col[str]
+    city: Col[str]
+    country: Col[Country]
+    timezone: Col[str]
     check_in: Col[time] = pg.col(default=time(15, 0))
     check_out: Col[time] = pg.col(default=time(11, 0))
     city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
-    opened_on: Col[date] = pg.col()
+    opened_on: Col[date]
 
 
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    number: Col[Code] = pg.col()
-    floor: Col[pg.Int2] = pg.col()
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
-    max_guests: Col[pg.Int2] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    number: Col[Code]
+    floor: Col[pg.Int2]
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
+    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
     __constraints__ = (
-        pg.Unique(dormitory_id, number),
-        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8"),
-        pg.Check(expr_sql="max_weight_kg >= 500"),
-        pg.Index(
-            dormitory_id,
-            category,
-            where="out_of_service IS FALSE",
-        ),
+        pg.Unique("dormitory_id", "number"),
+        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
     )
 
 
@@ -192,23 +178,20 @@ class Guest(pg.Table):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(unique=True)
-    first_name: Col[str] = pg.col()
-    last_name: Col[str] = pg.col()
+    first_name: Col[str]
+    last_name: Col[str]
     full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
-    species: Col[Species] = pg.fk(SpeciesType.species_type_id, default=Species.SAVANNA)
+    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
     birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.fk(
-        LoyaltyTierType.loyalty_tier_type_id,
-        default=LoyaltyTier.CALF,
-    )
+    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-    __constraints__ = (pg.Index(last_name, guest_id),)
+    __constraints__ = (pg.Index("last_name", "guest_id"),)
 
 
 # ── Act II — Bookings, Temporal Guards, Payments (STI) & Tasks (CTI) ───────────────────────
@@ -216,55 +199,49 @@ class Guest(pg.Table):
 
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    primary_guest_id: Col[int] = pg.fk(Guest.guest_id)
-    status: Col[BookingStatus] = pg.fk(
-        BookingStatusType.booking_status_type_id,
-        default=BookingStatus.CONFIRMED,
-    )
-    channel: Col[BookingChannel] = pg.fk(
-        BookingChannelType.booking_channel_type_id,
-        default=BookingChannel.DIRECT,
-    )
-    stay: Col[Range[date]] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    primary_guest_id: Col[int] = pg.fk(Guest)
+    status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
+    channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+    stay: Col[Range[date]]
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
-    guest_id: Col[int] = pg.fk(Guest.guest_id)
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest)
 
     __constraints__ = (pg.Unique(booking_id, guest_id),)
 
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
-    kind: Col[ChargeKind] = pg.fk(ChargeKindType.charge_kind_type_id)
-    description: Col[str] = pg.col()
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    kind: Col[ChargeKind] = pg.fk(ChargeKindType)
+    description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
-    unit_price: Col[Money] = pg.col()
+    unit_price: Col[Money]
     amount: Col[Money] = pg.generated("quantity * unit_price", mode="stored")
 
 
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room.room_id, on_delete="cascade")
-    stay: Col[Range[date]] = pg.col()
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    stay: Col[Range[date]]
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
 
-    __constraints__ = (pg.TemporalPrimaryKey(room_id, stay),)
+    __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 
 
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
-    valid_during: Col[Range[date]] = pg.col()
-    nightly_price: Col[Money] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    valid_during: Col[Range[date]]
+    nightly_price: Col[Money]
 
-    __constraints__ = (pg.TemporalUnique(dormitory_id, category, valid_during),)
+    __constraints__ = (pg.TemporalUnique("dormitory_id", "category", "valid_during"),)
 
 
 class Payment(pg.Table):
@@ -272,28 +249,28 @@ class Payment(pg.Table):
     payment_method_id: Col[PaymentMethod] = pg.discriminator(
         PaymentMethodType.payment_method_type_id
     )
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
-    amount: Col[Money] = pg.col()
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    amount: Col[Money]
     paid_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
 class CardPayment(Payment, variant=PaymentMethod.CARD):
-    card_last4: Col[str] = pg.col()
+    card_last4: Col[str]
 
 
 class BankTransfer(Payment, variant=PaymentMethod.TRANSFER):
-    iban: Col[str] = pg.col()
+    iban: Col[str]
 
 
 class VoucherPayment(Payment, variant=PaymentMethod.VOUCHER):
-    voucher_code: Col[str] = pg.col()
+    voucher_code: Col[str]
 
 
 class Task(pg.Table):
     task_id: Col[int] = pg.pk(default=pg.identity())
     task_kind_id: Col[TaskKind] = pg.discriminator(TaskKindType.task_kind_type_id)
-    room_id: Col[int] = pg.fk(Room.room_id, on_delete="cascade")
-    summary: Col[str] = pg.col()
+    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    summary: Col[str]
     claimed_by: Col[str | None] = pg.col(default=None)
     done: Col[bool] = pg.col(default=False)
 
@@ -314,21 +291,21 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id)
-    room_number: Col[Code] = pg.col()
-    badge_code: Col[str] = pg.col()
-    species_code: Col[str] = pg.col()
-    granted: Col[bool] = pg.col()
-    weight_kg: Col[float] = pg.col()
-    tariff_eur: Col[Money] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory)
+    room_number: Col[Code]
+    badge_code: Col[str]
+    species_code: Col[str]
+    granted: Col[bool]
+    weight_kg: Col[float]
+    tariff_eur: Col[Money]
     tags: Col[list[str]] = pg.col(default_factory=list)
 
 
 class StageBookingImport(pg.Table, temp=True, on_commit="drop"):
-    reference_code: Col[str] = pg.col()
-    guest_email: Col[str] = pg.col()
-    stay_start: Col[date] = pg.col()
-    stay_end: Col[date] = pg.col()
+    reference_code: Col[str]
+    guest_email: Col[str]
+    stay_start: Col[date]
+    stay_end: Col[date]
 
 
 # ── Progressive Table Groups ───────────────────────────────────────────────────────────────

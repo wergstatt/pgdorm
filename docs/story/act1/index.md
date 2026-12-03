@@ -38,38 +38,32 @@ class SpeciesType(pg.TypeTable, enum=Species):
 
 class Dormitory(pg.Table):
     dormitory_id: Col[int] = pg.pk(default=pg.identity())
-    region_id: Col[int | None] = pg.fk(Region.region_id, default=None)
+    region_id: Col[int | None] = pg.fk(Region, default=None)
     code: Col[Code] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    city: Col[str] = pg.col()
-    country: Col[Country] = pg.col()
-    timezone: Col[str] = pg.col()
+    name: Col[str]
+    city: Col[str]
+    country: Col[Country]
+    timezone: Col[str]
     check_in: Col[time] = pg.col(default=time(15, 0))
     check_out: Col[time] = pg.col(default=time(11, 0))
     city_tax: Col[Money] = pg.col(default=Decimal("2.50"))
-    opened_on: Col[date] = pg.col()
+    opened_on: Col[date]
 
 
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    number: Col[Code] = pg.col()
-    floor: Col[pg.Int2] = pg.col()
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
-    max_guests: Col[pg.Int2] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    number: Col[Code]
+    floor: Col[pg.Int2]
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
+    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
     __constraints__ = (
-        pg.Unique(dormitory_id, number),
-        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8"),
-        pg.Check(expr_sql="max_weight_kg >= 500"),
-        pg.Index(
-            dormitory_id,
-            category,
-            where="out_of_service IS FALSE",
-        ),
+        pg.Unique("dormitory_id", "number"),
+        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
     )
 
 
@@ -77,23 +71,20 @@ class Guest(pg.Table):
     guest_id: Col[int] = pg.pk(default=pg.identity())
     public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
     email: Col[Email] = pg.col(unique=True)
-    first_name: Col[str] = pg.col()
-    last_name: Col[str] = pg.col()
+    first_name: Col[str]
+    last_name: Col[str]
     full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
-    species: Col[Species] = pg.fk(SpeciesType.species_type_id, default=Species.SAVANNA)
+    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
     birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.fk(
-        LoyaltyTierType.loyalty_tier_type_id,
-        default=LoyaltyTier.CALF,
-    )
+    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
     peanut_points: Col[int] = pg.col(default=0)
     preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-    __constraints__ = (pg.Index(last_name, guest_id),)
+    __constraints__ = (pg.Index("last_name", "guest_id"),)
 ```
 <!-- /dorm:schema -->
 

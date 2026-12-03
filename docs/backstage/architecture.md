@@ -87,7 +87,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `typing` | 1 | `migrate`, `runtime`, `query`, `model`, `_pgdorm` | 0 | 1.00 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog` | 1 | 0.83 |
 | `migrate._cli` | 6 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `model` | 1 | 0.86 |
-| `migrate._assimilate` | 17 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
+| `migrate._assimilate` | 18 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 2 | 0.78 |
 | `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `_pgdorm` | 3 | 0.67 |
 | `migrate._plan` | 17 | `migrate._catalog`, `runtime`, `model`, `_pgdorm` | 4 | 0.50 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `_pgdorm` | 5 | 0.44 |
@@ -95,7 +95,7 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `query` | 20 | `model`, `_pgdorm` | 6 | 0.25 |
 | `model` | 25 | `_pgdorm` | 9 | 0.10 |
 
-**Most imported from other packages:** `pgdorm.model` (48), `pgdorm._pgdorm` (40), `pgdorm.migrate._catalog` (37), `pgdorm.migrate._plan` (14), `pgdorm.query` (14).
+**Most imported from other packages:** `pgdorm.model` (48), `pgdorm._pgdorm` (40), `pgdorm.migrate._catalog` (38), `pgdorm.migrate._plan` (14), `pgdorm.query` (14).
 
 **Widest importers:** `pgdorm.model` (17), `pgdorm.migrate._assimilate._runner` (12), `pgdorm.query` (12), `pgdorm.query._compile` (12), `pgdorm.model._table` (11).
 <!-- /dorm:arch -->

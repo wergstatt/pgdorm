@@ -8,7 +8,7 @@ Legacy PostgreSQL tables frequently mix native `CREATE TYPE ... AS ENUM`, timezo
 
 - **Native PostgreSQL `ENUM`s**: Bound cleanly via `Annotated[str, pg.CustomType(pg_type="ticket_priority")]` with zero forced column rewrites (if you later want to migrate a native `ENUM` to a `pg.TypeTable`, you can do it as a separate, controlled migration).
 - **Naive vs. aware timestamps**: `TIMESTAMP WITHOUT TIME ZONE` maps to `pg.Timestamp`, keeping `TIMESTAMPTZ` reserved for plain `datetime`.
-- **Declarative server defaults**: `DEFAULT 0` and `DEFAULT 'none'` scaffold to `pg.default_literal(0)` and `pg.default_literal("none")` — never raw SQL strings.
+- **Declarative server defaults**: `DEFAULT 0` and `DEFAULT 'none'` scaffold directly to bare Python defaults (`pg.col(default=0)` and `pg.col(default="none")`), emitting both the Python dataclass default and the PostgreSQL `DEFAULT` clause — never raw SQL strings.
 - **Unvalidated constraints**: `CHECK (retries >= 0) NOT VALID` is automatically scheduled for online `VALIDATE CONSTRAINT` in Phase 4 (`SHARE UPDATE EXCLUSIVE` lock, non-blocking for reads/writes).
 
 ## Before & After — Table-by-Table Comparison
@@ -48,13 +48,13 @@ ALTER TABLE tickets
 ```python
 class Ticket(pg.Table):
     ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]] = pg.col()
+    title: pg.Col[str] = pg.col(max_len=120)
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    retries: pg.Col[pg.Int4] = pg.col(default=pg.default_literal(0))
-    note: pg.Col[str | None] = pg.col(default=pg.default_literal('none'))
+    retries: pg.Col[pg.Int4] = pg.col(default=0)
+    note: pg.Col[str | None] = pg.col(default='none')
     __constraints__ = (
-        pg.Check(expr_sql='retries >= 0', name='chk_retries'),
+        pg.Check('retries >= 0'),
     )
 ```
 
@@ -75,13 +75,13 @@ import pgdorm.migrate as pgm
 
 class Ticket(pg.Table):
     ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]] = pg.col()
+    title: pg.Col[str] = pg.col(max_len=120)
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    retries: pg.Col[pg.Int4] = pg.col(default=pg.default_literal(0))
-    note: pg.Col[str | None] = pg.col(default=pg.default_literal('none'))
+    retries: pg.Col[pg.Int4] = pg.col(default=0)
+    note: pg.Col[str | None] = pg.col(default='none')
     __constraints__ = (
-        pg.Check(expr_sql='retries >= 0', name='chk_retries'),
+        pg.Check('retries >= 0'),
     )
 
 

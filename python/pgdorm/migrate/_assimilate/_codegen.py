@@ -4,13 +4,13 @@ from dataclasses import dataclass
 from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
     ScaffoldMode,
-    TableMapping,
     suggest_adoption_map,
 )
+from pgdorm.migrate._assimilate._codegen_columns import render_table_columns
 from pgdorm.migrate._assimilate._codegen_constraints import (
     classify_table_fks,
+    collect_inline_column_hints,
     format_tuple_literal,
-    render_inline_fk_rhs,
     render_table_constraints,
 )
 from pgdorm.migrate._assimilate._codegen_enums import (
@@ -25,16 +25,11 @@ from pgdorm.migrate._assimilate._codegen_project import (
     snake_to_pascal,
 )
 from pgdorm.migrate._assimilate._codegen_types import (
-    SERVER_MANAGED_DEFAULT,
-    map_pg_type,
     needs_strict_pk_off,
     render_adoption_map,
-    render_default_arg,
     render_type_table_enum,
 )
 from pgdorm.migrate._catalog import (
-    ColumnSnapshot,
-    FkSnapshot,
     SchemaSnapshot,
     TableSnapshot,
     normalize_pg_type,
@@ -95,57 +90,6 @@ def _build_class_header(
     return f"class {cls_name}({', '.join([base_cls, *header_kwargs])}):", pk_py_override
 
 
-def _render_column_rhs(
-    tbl: TableSnapshot,
-    col: ColumnSnapshot,
-    *,
-    mapping: TableMapping,
-    multi_pk: bool,
-    has_temporal_pk: bool,
-    inline_fk: FkSnapshot | None,
-    cls_by_target: Mapping[str, str],
-    bind_mode: bool,
-    imports: set[str],
-) -> str:
-    if col.generated_expr is not None:
-        gen_mode = "stored" if col.generated_stored else "virtual"
-        return f"pg.generated({col.generated_expr!r}, mode={gen_mode!r})"
-    if col.primary_key and not multi_pk and not has_temporal_pk:
-        def_arg = render_default_arg(
-            col,
-            migrate_serial_to_identity=mapping.migrate_serial_to_identity,
-            migrate_uuid_to_uuidv7=mapping.migrate_uuid_to_uuidv7,
-            is_type_table=mapping.as_type_table,
-            imports=imports,
-        )
-        if def_arg == SERVER_MANAGED_DEFAULT:
-            return "pg.pk(server_managed=True)"
-        return f"pg.pk(default={def_arg})" if def_arg else "pg.pk()"
-    if inline_fk is not None:
-        return render_inline_fk_rhs(tbl, col, inline_fk, cls_by_target, bind_mode=bind_mode)
-    col_args: list[str] = []
-    def_arg = render_default_arg(
-        col,
-        migrate_serial_to_identity=mapping.migrate_serial_to_identity,
-        imports=imports,
-    )
-    if def_arg == SERVER_MANAGED_DEFAULT:
-        col_args.append("server_managed=True")
-    elif def_arg:
-        col_args.append(f"default={def_arg}")
-    elif col.nullable:
-        col_args.append("default=None")
-    return f"pg.col({', '.join(col_args)})"
-
-
-def _render_enum_col_line(col: ColumnSnapshot, enum_info: AssimilatedEnumInfo) -> str:
-    ann_ty = f"{enum_info.enum_cls_name} | None" if col.nullable else enum_info.enum_cls_name
-    fk_args = [f"{enum_info.cls_name}.{enum_info.pk_col_name}"]
-    if col.nullable:
-        fk_args.append("default=None")
-    return f"    {col.name}: pg.Col[{ann_ty}] = pg.fk({', '.join(fk_args)})"
-
-
 def _render_table_block(
     target: str,
     proj: ScaffoldProjection,
@@ -191,35 +135,36 @@ def _render_table_block(
     pk_cols_list = tbl.pk_columns()
     has_temporal_pk = any(tc.is_primary_key for tc in tbl.temporal_constraints)
     multi_pk = len(pk_cols_list) > 1 and not has_temporal_pk
-
-    for col in tbl.columns:
-        # TypeTable inherits `code: Col[str] = col(unique=True)` (`TEXT`).
-        if is_tt and col.name == "code":
-            continue
-        if (enum_info := enum_info_by_type.get(normalize_pg_type(col.pg_type))) is not None:
-            cls_lines.append(_render_enum_col_line(col, enum_info))
-            continue
-        py_ty = (
-            pk_py_override
-            if is_tt and col.primary_key and pk_py_override is not None
-            else map_pg_type(
-                col.pg_type, imports, warnings, f"{cls_name}.{col.name}", bind_mode=bind_mode
-            )
-        )
-        ann_ty = f"{py_ty} | None" if col.nullable else py_ty
-        rhs = _render_column_rhs(
+    enum_cols = frozenset(
+        c.name for c in tbl.columns if normalize_pg_type(c.pg_type) in enum_info_by_type
+    )
+    hints = collect_inline_column_hints(
+        tbl,
+        is_tt=is_tt,
+        multi_pk=multi_pk,
+        has_temporal_pk=has_temporal_pk,
+        demoted_pk=proj.demoted_pks.get(target),
+        classified=classified,
+        enum_cols=enum_cols,
+    )
+    cls_lines.extend(
+        render_table_columns(
             tbl,
-            col,
+            target=target,
+            cls_name=cls_name,
             mapping=mapping,
+            pk_py_override=pk_py_override,
             multi_pk=multi_pk,
             has_temporal_pk=has_temporal_pk,
-            inline_fk=classified.inline_by_col.get(col.name),
-            cls_by_target=proj.cls_by_target,
+            classified=classified,
+            hints=hints,
+            proj=proj,
             bind_mode=bind_mode,
             imports=imports,
+            warnings=warnings,
+            enum_info_by_type=enum_info_by_type,
         )
-        cls_lines.append(f"    {col.name}: pg.Col[{ann_ty}] = {rhs}")
-
+    )
     constraints = render_table_constraints(
         tbl,
         target=target,
@@ -228,6 +173,7 @@ def _render_table_block(
         pk_cols_list=pk_cols_list,
         demoted_pk=proj.demoted_pks.get(target),
         classified=classified,
+        hints=hints,
         cls_by_target=proj.cls_by_target,
         bind_mode=bind_mode,
     )

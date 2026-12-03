@@ -83,7 +83,7 @@ async def guard_room_assignments(
         )
     except pg.ExclusionViolationError as err:
         print(f"double booking blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
-        # => double booking blocked: sqlstate=23P01 constraint=room_assignment_pkey
+        # => double booking blocked: sqlstate=23P01 constraint=tp_wzmntgpa
 
     # Overlap search (`&&`) hits the GiST temporal PK index directly.
     conflicts_q = (
@@ -100,9 +100,11 @@ async def guard_room_assignments(
     print("conflicting bookings:", [ref for ref, _ in conflicts])
     # => conflicting bookings: ['TMP-001', 'TMP-002']
 
+    tpk_name = RoomAssignment.__pg_resolved_temporal__[0].name
+    assert tpk_name is not None
     plan = await pool.explain(conflicts_q, disable_seqscan=True)
-    plan.assert_uses_index("room_assignment_pkey")
-    print(f"overlap query used temporal PK index: {'room_assignment_pkey' in plan.summary()}")
+    plan.assert_uses_index(tpk_name)
+    print(f"overlap query used temporal PK index: {tpk_name in plan.summary()}")
     # => overlap query used temporal PK index: True
 
 

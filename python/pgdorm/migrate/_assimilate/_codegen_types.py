@@ -100,6 +100,32 @@ def map_pg_type(
     return _map_parametric_or_custom_type(norm, pg_type, imports, warnings, col_label)
 
 
+def map_col_type_and_mods(
+    pg_type: str,
+    imports: set[str],
+    warnings: list[str],
+    col_label: str,
+    *,
+    bind_mode: bool = False,
+    allow_inline_mods: bool = True,
+) -> tuple[str, tuple[str, ...]]:
+    """Map a PG column type, extracting `max_len`/`precision`/`scale` kwargs when inlinable."""
+    if allow_inline_mods:
+        norm = normalize_pg_type(pg_type)
+        if m := _VARCHAR_RE.match(norm):
+            return "str", (f"max_len={m.group(1)}",)
+        if m := _NUMERIC_RE.match(norm):
+            imports.add("from decimal import Decimal")
+            scale = m.group(2)
+            mods = (
+                (f"precision={m.group(1)}", f"scale={scale}")
+                if scale and scale != "0"
+                else (f"precision={m.group(1)}",)
+            )
+            return "Decimal", mods
+    return map_pg_type(pg_type, imports, warnings, col_label, bind_mode=bind_mode), ()
+
+
 def _map_parametric_or_custom_type(
     norm: str,
     raw_pg_type: str,
@@ -109,13 +135,15 @@ def _map_parametric_or_custom_type(
 ) -> str:
     imports.add("from typing import Annotated")
     if m := _VARCHAR_RE.match(norm):
-        return f"Annotated[str, pg.MaxLen(length={m.group(1)})]"
+        return f"Annotated[str, pg.MaxLen({m.group(1)})]"
     if m := _CHAR_RE.match(norm):
         return f"Annotated[str, pg.CustomType(pg_type='character({m.group(1)})')]"
     if m := _NUMERIC_RE.match(norm):
         imports.add("from decimal import Decimal")
-        scale = m.group(2) or "0"
-        return f"Annotated[Decimal, pg.Numeric(precision={m.group(1)}, scale={scale})]"
+        scale = m.group(2)
+        if scale and scale != "0":
+            return f"Annotated[Decimal, pg.Numeric({m.group(1)}, {scale})]"
+        return f"Annotated[Decimal, pg.Numeric({m.group(1)})]"
     warnings.append(
         f"Column {col_label} uses custom/unmapped PostgreSQL type {raw_pg_type!r}; "
         "emitted Annotated[str, pg.CustomType(...)]."

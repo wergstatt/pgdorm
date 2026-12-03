@@ -5,7 +5,7 @@
 
 `TypeTable` · `TypeDecorator` · `uuidv7()` · `VIRTUAL columns` · `Jsonb[T]` · `partial indexes`
 
-▶ Run it yourself: [`examples/156_column_types_and_ddl.py`](../../examples/156_column_types_and_ddl.py)
+▶ Run it yourself: [`examples/157_column_types_and_ddl.py`](../../examples/157_column_types_and_ddl.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -67,7 +67,7 @@ class StayPreferences:
 ## 2. Check Bram in, messy input and all
 
 <!-- dorm:code column_types_and_ddl#inspect_type_table_and_codecs -->
-```python title="examples/156_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36 41"
+```python title="examples/157_column_types_and_ddl.py · inspect_type_table_and_codecs" hl_lines="7 31 36 41"
 async def inspect_type_table_and_codecs(pool: pg.Pool) -> None:
     # create_all seeds every TypeTable idempotently so SQL users see codes, not bare ints.
     species_rows = await pool.all(
@@ -129,30 +129,24 @@ Room 302 is closed for floor reinforcement. The `Room` table declares a **partia
 ```python title="examples/schema.py · Room"
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    number: Col[Code] = pg.col()
-    floor: Col[pg.Int2] = pg.col()
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
-    max_guests: Col[pg.Int2] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    number: Col[Code]
+    floor: Col[pg.Int2]
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
+    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
     __constraints__ = (
-        pg.Unique(dormitory_id, number),
-        pg.Check(expr_sql="max_guests BETWEEN 1 AND 8"),
-        pg.Check(expr_sql="max_weight_kg >= 500"),
-        pg.Index(
-            dormitory_id,
-            category,
-            where="out_of_service IS FALSE",
-        ),
+        pg.Unique("dormitory_id", "number"),
+        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
     )
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:code column_types_and_ddl#query_arrays_and_partial_index -->
-```python title="examples/156_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 71"
+```python title="examples/157_column_types_and_ddl.py · query_arrays_and_partial_index" hl_lines="66 72"
 async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     dorm = await pool.one(
         pg.insert(Dormitory)
@@ -220,9 +214,10 @@ async def query_arrays_and_partial_index(pool: pg.Pool) -> None:
     print("available mud-spa penthouses:", [r.number for r in matches])
     # => available mud-spa penthouses: ['301']
 
+    partial_idx = next(i.name for i in Room.__pg_resolved_indexes__ if i.where_sql is not None)
     plan = await pool.explain(open_penthouses, disable_seqscan=True)
-    plan.assert_uses_index("idx_room_available_by_category")
-    print(f"planner used partial index: {'idx_room_available_by_category' in plan.summary()}")
+    plan.assert_uses_index(partial_idx)
+    print(f"planner used partial index: {partial_idx in plan.summary()}")
     # => planner used partial index: True
 ```
 <!-- /dorm:code -->

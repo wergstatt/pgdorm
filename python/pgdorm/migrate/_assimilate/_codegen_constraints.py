@@ -24,6 +24,12 @@ class ClassifiedFks:
     fk_auto_index_cols: frozenset[tuple[str, ...]]
 
 
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InlineColumnHints:
+    unique_cols: frozenset[str]
+    index_cols: frozenset[str]
+
+
 def format_tuple_literal(items: Sequence[str]) -> str:
     joined = ", ".join(items)
     return f"({joined},)" if len(items) == 1 else f"({joined})"
@@ -32,15 +38,15 @@ def format_tuple_literal(items: Sequence[str]) -> str:
 def _can_inline_fk(
     tbl: TableSnapshot,
     fk: FkSnapshot,
-    target: str,
     inline_by_col: Mapping[str, FkSnapshot],
 ) -> bool:
-    if len(fk.columns) != 1 or fk.ref_table == target or fk.columns[0] in inline_by_col:
+    if len(fk.columns) != 1 or fk.columns[0] in inline_by_col:
         return False
     col_obj = tbl.column_map().get(fk.columns[0])
     return (
         col_obj is not None
         and col_obj.default_sql is None
+        and col_obj.generated_expr is None
         and not col_obj.primary_key
         and not col_obj.identity
     )
@@ -109,7 +115,7 @@ def classify_table_fks(
             deferred_comments.append(notice[1])
             preserved.append(fk.name)
             continue
-        if _can_inline_fk(tbl, fk, target, inline_by_col):
+        if _can_inline_fk(tbl, fk, inline_by_col):
             inline_by_col[fk.columns[0]] = fk
         else:
             table_fks.append(fk)
@@ -122,6 +128,74 @@ def classify_table_fks(
         deferred_comments=tuple(deferred_comments),
         preserved_constraints=tuple(preserved),
         fk_auto_index_cols=frozenset(auto_idx),
+    )
+
+
+def _is_plain_fk_index(
+    idx: IndexSnapshot,
+    classified: ClassifiedFks,
+    col_map: Mapping[str, ColumnSnapshot],
+) -> bool:
+    if idx.columns not in classified.fk_auto_index_cols or idx.unique or any(idx.column_orders):
+        return False
+    if len(idx.columns) == 1:
+        col = col_map.get(idx.columns[0])
+        if col is not None and col.nullable:
+            return (
+                idx.where_sql is not None
+                and idx.where_sql.lower() == f"{idx.columns[0].lower()} is not null"
+            )
+    return idx.where_sql is None
+
+
+def _is_inlinable_plain_index(idx: IndexSnapshot) -> bool:
+    return (
+        len(idx.columns) == 1
+        and not idx.unique
+        and not any(idx.column_orders)
+        and idx.where_sql is None
+    )
+
+
+def collect_inline_column_hints(
+    tbl: TableSnapshot,
+    *,
+    is_tt: bool,
+    multi_pk: bool,
+    has_temporal_pk: bool,
+    demoted_pk: tuple[str, ...] | None,
+    classified: ClassifiedFks,
+    enum_cols: frozenset[str],
+) -> InlineColumnHints:
+    """Identify single-column UNIQUE constraints and plain B-tree indexes to inline."""
+    col_map = tbl.column_map()
+    unique_eligible = {
+        c.name
+        for c in tbl.columns
+        if c.generated_expr is None
+        and not (c.primary_key and not multi_pk and not has_temporal_pk)
+        and not (is_tt and c.name == "code")
+    }
+    plain_col_eligible = unique_eligible - set(classified.inline_by_col) - enum_cols
+
+    unique_cols = {
+        uq.columns[0]
+        for uq in tbl.unique_constraints
+        if len(uq.columns) == 1 and uq.columns[0] in unique_eligible
+    }
+    if demoted_pk is not None and len(demoted_pk) == 1 and demoted_pk[0] in unique_eligible:
+        unique_cols.add(demoted_pk[0])
+
+    index_cols = {
+        idx.columns[0]
+        for idx in tbl.indexes
+        if not _is_plain_fk_index(idx, classified, col_map)
+        and _is_inlinable_plain_index(idx)
+        and idx.columns[0] in plain_col_eligible
+    }
+    return InlineColumnHints(
+        unique_cols=frozenset(unique_cols),
+        index_cols=frozenset(index_cols),
     )
 
 
@@ -140,7 +214,7 @@ def _render_table_fk_constraint(
         ref_cls = cls_by_target[fk.ref_table]
         rrefs_items = [f"{ref_cls}.{c}" for c in fk.ref_columns]
     rrefs_t = format_tuple_literal(rrefs_items)
-    fk_parts = [f"local_refs={lrefs_t}", f"ref_cols={rrefs_t}"]
+    fk_parts = [lrefs_t, rrefs_t]
     on_del = ON_DELETE_MAP.get(fk.on_delete or "")
     if on_del and on_del != "no_action":
         fk_parts.append(f"on_delete={on_del!r}")
@@ -158,9 +232,11 @@ def _render_unique_constraints(
     *,
     is_tt: bool,
     demoted_pk: tuple[str, ...] | None,
+    inlined_unique_cols: frozenset[str],
 ) -> list[str]:
     out: list[str] = []
     seen_unique: set[tuple[str, ...]] = {("code",)} if is_tt else set()
+    seen_unique.update((c,) for c in inlined_unique_cols)
     for uq in tbl.unique_constraints:
         if uq.columns not in seen_unique:
             seen_unique.add(uq.columns)
@@ -204,13 +280,21 @@ def render_table_constraints(
     pk_cols_list: Sequence[str],
     demoted_pk: tuple[str, ...] | None,
     classified: ClassifiedFks,
+    hints: InlineColumnHints,
     cls_by_target: Mapping[str, str],
     bind_mode: bool,
 ) -> list[str]:
     constraints: list[str] = []
     if multi_pk:
         constraints.append(f"pg.PrimaryKey({', '.join(repr(c) for c in pk_cols_list)})")
-    constraints.extend(_render_unique_constraints(tbl, is_tt=is_tt, demoted_pk=demoted_pk))
+    constraints.extend(
+        _render_unique_constraints(
+            tbl,
+            is_tt=is_tt,
+            demoted_pk=demoted_pk,
+            inlined_unique_cols=hints.unique_cols,
+        )
+    )
     constraints.extend(
         _render_table_fk_constraint(
             tbl, fk, target=target, cls_by_target=cls_by_target, bind_mode=bind_mode
@@ -221,47 +305,12 @@ def render_table_constraints(
         t_cls = "pg.TemporalPrimaryKey" if tc.is_primary_key else "pg.TemporalUnique"
         tcols = ", ".join(repr(c) for c in (*tc.columns, tc.range_column))
         constraints.append(f"{t_cls}({tcols})")
-    constraints.extend(f"pg.Check(expr_sql={ck.expr_sql!r})" for ck in tbl.checks)
+    constraints.extend(f"pg.Check({ck.expr_sql!r})" for ck in tbl.checks)
     col_map = tbl.column_map()
     for idx in tbl.indexes:
-        is_plain_fk_idx = (
-            idx.columns in classified.fk_auto_index_cols
-            and not idx.unique
-            and not any(idx.column_orders)
-            and (
-                idx.where_sql is None
-                or (
-                    len(idx.columns) == 1
-                    and col_map.get(idx.columns[0]) is not None
-                    and col_map[idx.columns[0]].nullable
-                    and idx.where_sql.lower() == f"{idx.columns[0].lower()} is not null"
-                )
-            )
-        )
-        if is_plain_fk_idx:
+        if _is_plain_fk_index(idx, classified, col_map):
+            continue
+        if _is_inlinable_plain_index(idx) and idx.columns[0] in hints.index_cols:
             continue
         constraints.append(_render_index_constraint(idx))
     return constraints
-
-
-def render_inline_fk_rhs(
-    tbl: TableSnapshot,
-    col: ColumnSnapshot,
-    fk: FkSnapshot,
-    cls_by_target: Mapping[str, str],
-    *,
-    bind_mode: bool,
-) -> str:
-    fk_args = [f"{cls_by_target[fk.ref_table]}.{fk.ref_columns[0]}"]
-    on_del = ON_DELETE_MAP.get(fk.on_delete or "")
-    if on_del and on_del != "no_action":
-        fk_args.append(f"on_delete={on_del!r}")
-    if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
-        fk_args.append("auto_index=False")
-    if fk.deferrable:
-        fk_args.append("deferrable=True")
-        if fk.initially_deferred:
-            fk_args.append("initially_deferred=True")
-    if col.nullable:
-        fk_args.append("default=None")
-    return f"pg.fk({', '.join(fk_args)})"

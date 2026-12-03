@@ -1,5 +1,4 @@
 from decimal import Decimal
-from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -7,126 +6,113 @@ import pgdorm.migrate as pgm
 
 class Artist(pg.Table):
     artist_id: pg.Col[pg.Int4] = pg.pk()
-    name: pg.Col[Annotated[str, pg.MaxLen(length=120)] | None] = pg.col(default=None)
+    name: pg.Col[str | None] = pg.col(max_len=120, default=None)
 
 
 class Album(pg.Table):
     album_id: pg.Col[pg.Int4] = pg.pk()
-    title: pg.Col[Annotated[str, pg.MaxLen(length=160)]] = pg.col()
-    artist_id: pg.Col[pg.Int4] = pg.fk(Artist.artist_id)
-    __constraints__ = (
-        pg.Index('artist_id', name='album_artist_id_idx'),
-    )
+    title: pg.Col[str] = pg.col(max_len=160)
+    artist_id: pg.Col[pg.Int4] = pg.fk(Artist)
 
 
 class Employee(pg.Table):
     employee_id: pg.Col[pg.Int4] = pg.pk()
-    last_name: pg.Col[Annotated[str, pg.MaxLen(length=20)]] = pg.col()
-    first_name: pg.Col[Annotated[str, pg.MaxLen(length=20)]] = pg.col()
-    title: pg.Col[Annotated[str, pg.MaxLen(length=30)] | None] = pg.col(default=None)
-    reports_to: pg.Col[pg.Int4 | None] = pg.col(default=None)
+    last_name: pg.Col[str] = pg.col(max_len=20)
+    first_name: pg.Col[str] = pg.col(max_len=20)
+    title: pg.Col[str | None] = pg.col(max_len=30, default=None)
+    reports_to: pg.Col[pg.Int4 | None] = pg.self_fk(default=None)
     birth_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     hire_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
-    address: pg.Col[Annotated[str, pg.MaxLen(length=70)] | None] = pg.col(default=None)
-    city: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    state: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    country: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    postal_code: pg.Col[Annotated[str, pg.MaxLen(length=10)] | None] = pg.col(default=None)
-    phone: pg.Col[Annotated[str, pg.MaxLen(length=24)] | None] = pg.col(default=None)
-    fax: pg.Col[Annotated[str, pg.MaxLen(length=24)] | None] = pg.col(default=None)
-    email: pg.Col[Annotated[str, pg.MaxLen(length=60)] | None] = pg.col(default=None)
+    address: pg.Col[str | None] = pg.col(max_len=70, default=None)
+    city: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    state: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    country: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    postal_code: pg.Col[str | None] = pg.col(max_len=10, default=None)
+    phone: pg.Col[str | None] = pg.col(max_len=24, default=None)
+    fax: pg.Col[str | None] = pg.col(max_len=24, default=None)
+    email: pg.Col[str | None] = pg.col(max_len=60, default=None)
     __constraints__ = (
-        pg.ForeignKey(local_refs=('reports_to',), ref_cols=('employee_id',), name='employee_reports_to_fkey'),
-        pg.Index('reports_to', name='employee_reports_to_idx'),
+        pg.Index('reports_to'),
     )
 
 
 class Customer(pg.Table):
     customer_id: pg.Col[pg.Int4] = pg.pk()
-    first_name: pg.Col[Annotated[str, pg.MaxLen(length=40)]] = pg.col()
-    last_name: pg.Col[Annotated[str, pg.MaxLen(length=20)]] = pg.col()
-    company: pg.Col[Annotated[str, pg.MaxLen(length=80)] | None] = pg.col(default=None)
-    address: pg.Col[Annotated[str, pg.MaxLen(length=70)] | None] = pg.col(default=None)
-    city: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    state: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    country: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    postal_code: pg.Col[Annotated[str, pg.MaxLen(length=10)] | None] = pg.col(default=None)
-    phone: pg.Col[Annotated[str, pg.MaxLen(length=24)] | None] = pg.col(default=None)
-    fax: pg.Col[Annotated[str, pg.MaxLen(length=24)] | None] = pg.col(default=None)
-    email: pg.Col[Annotated[str, pg.MaxLen(length=60)]] = pg.col()
-    support_rep_id: pg.Col[pg.Int4 | None] = pg.fk(Employee.employee_id, default=None)
+    first_name: pg.Col[str] = pg.col(max_len=40)
+    last_name: pg.Col[str] = pg.col(max_len=20)
+    company: pg.Col[str | None] = pg.col(max_len=80, default=None)
+    address: pg.Col[str | None] = pg.col(max_len=70, default=None)
+    city: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    state: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    country: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    postal_code: pg.Col[str | None] = pg.col(max_len=10, default=None)
+    phone: pg.Col[str | None] = pg.col(max_len=24, default=None)
+    fax: pg.Col[str | None] = pg.col(max_len=24, default=None)
+    email: pg.Col[str] = pg.col(max_len=60)
+    support_rep_id: pg.Col[pg.Int4 | None] = pg.fk(Employee, default=None)
     __constraints__ = (
-        pg.Index('support_rep_id', name='customer_support_rep_id_idx'),
+        pg.Index('support_rep_id'),
     )
 
 
 class Genre(pg.Table):
     genre_id: pg.Col[pg.Int4] = pg.pk()
-    name: pg.Col[Annotated[str, pg.MaxLen(length=120)] | None] = pg.col(default=None)
+    name: pg.Col[str | None] = pg.col(max_len=120, default=None)
 
 
 class Invoice(pg.Table):
     invoice_id: pg.Col[pg.Int4] = pg.pk()
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer.customer_id)
-    invoice_date: pg.Col[pg.Timestamp] = pg.col()
-    billing_address: pg.Col[Annotated[str, pg.MaxLen(length=70)] | None] = pg.col(default=None)
-    billing_city: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    billing_state: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    billing_country: pg.Col[Annotated[str, pg.MaxLen(length=40)] | None] = pg.col(default=None)
-    billing_postal_code: pg.Col[Annotated[str, pg.MaxLen(length=10)] | None] = pg.col(default=None)
-    total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
-    __constraints__ = (
-        pg.Index('customer_id', name='invoice_customer_id_idx'),
-    )
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer)
+    invoice_date: pg.Col[pg.Timestamp]
+    billing_address: pg.Col[str | None] = pg.col(max_len=70, default=None)
+    billing_city: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    billing_state: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    billing_country: pg.Col[str | None] = pg.col(max_len=40, default=None)
+    billing_postal_code: pg.Col[str | None] = pg.col(max_len=10, default=None)
+    total: pg.Col[Decimal] = pg.col(precision=10, scale=2)
 
 
 class MediaType(pg.Table, strict_pk=False):
     media_type_id: pg.Col[pg.Int4] = pg.pk()
-    name: pg.Col[Annotated[str, pg.MaxLen(length=120)] | None] = pg.col(default=None)
+    name: pg.Col[str | None] = pg.col(max_len=120, default=None)
 
 
 class Playlist(pg.Table):
     playlist_id: pg.Col[pg.Int4] = pg.pk()
-    name: pg.Col[Annotated[str, pg.MaxLen(length=120)] | None] = pg.col(default=None)
+    name: pg.Col[str | None] = pg.col(max_len=120, default=None)
 
 
 class Track(pg.Table):
     track_id: pg.Col[pg.Int4] = pg.pk()
-    name: pg.Col[Annotated[str, pg.MaxLen(length=200)]] = pg.col()
-    album_id: pg.Col[pg.Int4 | None] = pg.fk(Album.album_id, default=None)
-    media_type_id: pg.Col[pg.Int4] = pg.fk(MediaType.media_type_id)
-    genre_id: pg.Col[pg.Int4 | None] = pg.fk(Genre.genre_id, default=None)
-    composer: pg.Col[Annotated[str, pg.MaxLen(length=220)] | None] = pg.col(default=None)
-    milliseconds: pg.Col[pg.Int4] = pg.col()
+    name: pg.Col[str] = pg.col(max_len=200)
+    album_id: pg.Col[pg.Int4 | None] = pg.fk(Album, default=None)
+    media_type_id: pg.Col[pg.Int4] = pg.fk(MediaType)
+    genre_id: pg.Col[pg.Int4 | None] = pg.fk(Genre, default=None)
+    composer: pg.Col[str | None] = pg.col(max_len=220, default=None)
+    milliseconds: pg.Col[pg.Int4]
     bytes: pg.Col[pg.Int4 | None] = pg.col(default=None)
-    unit_price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
+    unit_price: pg.Col[Decimal] = pg.col(precision=10, scale=2)
     __constraints__ = (
-        pg.Index('album_id', name='track_album_id_idx'),
-        pg.Index('genre_id', name='track_genre_id_idx'),
-        pg.Index('media_type_id', name='track_media_type_id_idx'),
+        pg.Index('album_id'),
+        pg.Index('genre_id'),
     )
 
 
 class InvoiceLine(pg.Table):
     invoice_line_id: pg.Col[pg.Int4] = pg.pk()
-    invoice_id: pg.Col[pg.Int4] = pg.fk(Invoice.invoice_id)
-    track_id: pg.Col[pg.Int4] = pg.fk(Track.track_id)
-    unit_price: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
-    quantity: pg.Col[pg.Int4] = pg.col()
-    __constraints__ = (
-        pg.Index('invoice_id', name='invoice_line_invoice_id_idx'),
-        pg.Index('track_id', name='invoice_line_track_id_idx'),
-    )
+    invoice_id: pg.Col[pg.Int4] = pg.fk(Invoice)
+    track_id: pg.Col[pg.Int4] = pg.fk(Track)
+    unit_price: pg.Col[Decimal] = pg.col(precision=10, scale=2)
+    quantity: pg.Col[pg.Int4]
 
 
 class PlaylistTrack(pg.Table, strict_pk=False):
-    playlist_id: pg.Col[pg.Int4] = pg.col()
-    track_id: pg.Col[pg.Int4] = pg.col()
+    playlist_id: pg.Col[pg.Int4]
+    track_id: pg.Col[pg.Int4]
     __constraints__ = (
         pg.PrimaryKey('playlist_id', 'track_id'),
-        pg.ForeignKey(local_refs=('playlist_id',), ref_cols=(Playlist.playlist_id,), name='playlist_track_playlist_id_fkey'),
-        pg.ForeignKey(local_refs=('track_id',), ref_cols=(Track.track_id,), name='playlist_track_track_id_fkey'),
-        pg.Index('track_id', name='playlist_track_track_id_idx'),
+        pg.ForeignKey(('playlist_id',), (Playlist.playlist_id,)),
+        pg.ForeignKey(('track_id',), (Track.track_id,)),
     )
 
 

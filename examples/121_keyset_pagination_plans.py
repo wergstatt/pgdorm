@@ -68,9 +68,12 @@ async def paginate_guest_directory(pool: pg.Pool) -> None:
     print("page 3:", [g.full_name for g in page3])
     # => page 3: ['Dumbo Kinabatangan', 'Bram Pleistocene']
 
+    dir_idx = next(
+        i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
+    )
     plan = await pool.explain(page2_q, disable_seqscan=True)
-    plan.assert_uses_index("idx_guest_directory")
-    print(f"keyset query hit composite index: {'idx_guest_directory' in plan.summary()}")
+    plan.assert_uses_index(dir_idx)
+    print(f"keyset query hit composite index: {dir_idx in plan.summary()}")
     # => keyset query hit composite index: True
 
 

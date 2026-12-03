@@ -15,10 +15,10 @@ SCHEMA = "ex_mig_online_ddl_and_hazards"
 class V1:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[Annotated[str, pg.MaxLen(length=16)]] = pg.col()
+        tag: pg.Col[str] = pg.col(max_len=16)
         owner_note: pg.Col[str | None] = pg.col(default=None)
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]] = pg.col()
-        weight_kg: pg.Col[pg.Int4] = pg.col()
+        fee: pg.Col[Decimal] = pg.col(precision=8, scale=2)
+        weight_kg: pg.Col[pg.Int4]
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
 
 
@@ -26,42 +26,36 @@ class V2Online:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str] = pg.col()
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-        weight_kg: pg.Col[pg.Int4] = pg.col()
+        owner_note: pg.Col[str]
+        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
+        weight_kg: pg.Col[pg.Int4] = pg.col(check="weight_kg > 0")
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
-
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 
 
 class V3RewriteBlocked:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str] = pg.col()
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-        weight_kg: pg.Col[pg.Int4] = pg.col()
+        owner_note: pg.Col[str]
+        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
+        weight_kg: pg.Col[pg.Int4] = pg.col(check="weight_kg > 0")
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
         trace_id: pg.Col[UUID] = pg.col(default=pg.uuidv7())
-        stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
+        stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.generated(
             "fee * 0.10", mode="stored"
         )
-
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 
 
 class V4DropLegacy:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str] = pg.col()
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-        weight_kg: pg.Col[int] = pg.col()
+        owner_note: pg.Col[str]
+        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
+        weight_kg: pg.Col[int] = pg.col(check="weight_kg > 0")
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
-
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 
 
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:

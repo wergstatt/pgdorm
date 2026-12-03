@@ -5,7 +5,7 @@
 
 `pool.trace()` · `tr.rtts` · `assert_uses_index()` · `compile()` · `to_svg_erd()`
 
-▶ Run it yourself: [`examples/075_testing_your_app.py`](../../examples/075_testing_your_app.py)
+▶ Run it yourself: [`examples/078_testing_your_app.py`](../../examples/078_testing_your_app.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lab -->
@@ -40,7 +40,7 @@ Instead of mocking PostgreSQL or rolling back giant outer transactions (which br
 ## 2. Four invariants every production app should assert
 
 <!-- dorm:code testing_your_app#verify_app_invariants -->
-```python title="examples/075_testing_your_app.py · verify_app_invariants" hl_lines="13 25 38 44"
+```python title="examples/078_testing_your_app.py · verify_app_invariants" hl_lines="13 25 41 47"
 async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
     # 1. Static SQL shape & pg_stat_statements operation tag check (no DB needed).
     lookup_q = (
@@ -74,10 +74,13 @@ async def verify_app_invariants(pool: pg.Pool, dorm_id: int) -> None:
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(5)
     )
+    dir_idx = next(
+        i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
+    )
     plan = await pool.explain(dir_q, disable_seqscan=True)
     plan.assert_no_seq_scan()
-    plan.assert_uses_index("idx_guest_directory")
-    print(f"planner index verified: {'idx_guest_directory' in plan.summary()}")
+    plan.assert_uses_index(dir_idx)
+    print(f"planner index verified: {dir_idx in plan.summary()}")
     # => planner index verified: True
 
     # 4. Generate a deterministic pure-Rust SVG ERD straight from your Python models.

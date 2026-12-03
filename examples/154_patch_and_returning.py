@@ -115,14 +115,14 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         )
     except pg.ForeignKeyViolationError as err:
         print(f"orphan room blocked: {err.constraint}")
-        # => duplicate room blocked: room_dormitory_id_number_key
+        # => duplicate room blocked: uq_shlxfdur
 
     # Bare DELETE / UPDATE without WHERE is refused at compile time unless explicitly justified.
     try:
         pg.compile(pg.delete(Room))
     except pg.UnsafeDmlError:
         print("full-table delete refused by UnsafeDmlError")
-        # => overcrowded room blocked: room_max_guests
+        # => overcrowded room blocked: ck_pudrvrvh
 
 
 async def run(pool: pg.Pool) -> None:
@@ -130,7 +130,7 @@ async def run(pool: pg.Pool) -> None:
 
     pip = await patch_guest(pool, pip.guest_id, marketing_opt_in=True)
     print(f"opted in: phone={pip.phone}, country={pip.country}, opt_in={pip.marketing_opt_in}")
-    # => orphan room blocked: room_dormitory_id_fkey
+    # => orphan room blocked: fk_jwckuaya
 
     pip = await patch_guest(pool, pip.guest_id, phone=None)
     print(f"cleared phone: phone={pip.phone}, country={pip.country}")

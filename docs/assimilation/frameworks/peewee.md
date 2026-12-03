@@ -49,7 +49,6 @@ class BaseModel(pw.Model):
 ```python
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 import pgdorm as pg
 import pgdorm.migrate as pgm
 ```
@@ -82,14 +81,14 @@ class OrderstatusKind(IntEnum):
 
 
 class OrderstatusType(pg.TypeTable, enum=OrderstatusKind):
-    orderstatus_type_id: pg.Col[OrderstatusKind] = pg.pk(default=pg.default_expr("nextval('orderstatus_id_seq'::regclass)"))
+    orderstatus_type_id: pg.Col[OrderstatusKind] = pg.pk()
 ```
 
 </div>
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Peewee</div>
 
@@ -109,20 +108,17 @@ class Account(BaseModel):
 
 ```python
 class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('account_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='account_email_key'),
-    )
 ```
 
 </div>
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Peewee</div>
 
@@ -143,22 +139,18 @@ class Order(BaseModel):
 
 ```python
 class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('order_id_seq'::regclass)"))
-    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderstatusType.orderstatus_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderstatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('account_id', name='order_account_id'),
-        pg.Index('status_id', name='order_status_id'),
-    )
 ```
 
 </div>
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · Peewee</div>
 
@@ -176,11 +168,8 @@ class Tag(BaseModel):
 
 ```python
 class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tag_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tag_name_key'),
-    )
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 ```
 
 </div>
@@ -208,12 +197,10 @@ class OrderTag(BaseModel):
 ```python
 class Ordertag(pg.Table):
     ordertag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id, on_delete='cascade')
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id, on_delete='cascade')
+    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete='cascade')
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete='cascade')
     __constraints__ = (
         pg.Unique('order_id', 'tag_id'),
-        pg.Index('order_id', name='ordertag_order_id'),
-        pg.Index('tag_id', name='ordertag_tag_id'),
     )
 ```
 
@@ -250,7 +237,6 @@ CREATE TABLE migratehistory (
 ```python title="Generated by pgdorm scaffold · tests/integration/migrations/onboarding/frameworks/07_peewee/__captured__/scaffold.py.txt"
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -263,57 +249,45 @@ class OrderstatusKind(IntEnum):
 
 
 class OrderstatusType(pg.TypeTable, enum=OrderstatusKind):
-    orderstatus_type_id: pg.Col[OrderstatusKind] = pg.pk(default=pg.default_expr("nextval('orderstatus_id_seq'::regclass)"))
+    orderstatus_type_id: pg.Col[OrderstatusKind] = pg.pk()
 
 
 class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('account_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='account_email_key'),
-    )
 
 
 class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('order_id_seq'::regclass)"))
-    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderstatusType.orderstatus_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderstatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('account_id', name='order_account_id'),
-        pg.Index('status_id', name='order_status_id'),
-    )
 
 
 class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tag_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tag_name_key'),
-    )
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
 class Ordertag(pg.Table):
     ordertag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id, on_delete='cascade')
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id, on_delete='cascade')
+    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete='cascade')
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete='cascade')
     __constraints__ = (
         pg.Unique('order_id', 'tag_id'),
-        pg.Index('order_id', name='ordertag_order_id'),
-        pg.Index('tag_id', name='ordertag_tag_id'),
     )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
-        'order': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
+        'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
+        'order': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
         'orderstatus': pgm.TableMapping(target='orderstatus_type', columns={'id': 'orderstatus_type_id'}, as_type_table=True, pk_strategy='rename'),
         'ordertag': pgm.TableMapping(target='ordertag', pk_strategy='add_surrogate'),
-        'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
+        'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'migratehistory'}),
 )
@@ -554,7 +528,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "account"
     },
     {
@@ -566,7 +540,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "order"
     },
     {
@@ -578,7 +552,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "orderstatus"
     },
     {
@@ -590,7 +564,7 @@ Notice **zero `UNINDEXED_FK` findings** because Peewee indexed every `ForeignKey
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "tag"
     },
     {
@@ -733,7 +707,7 @@ Because all FK indexes already exist, Phase 4 only syncs `orderstatus_type` seed
 <!-- dorm:assimilation-case frameworks/07_peewee plan -->
 ```sql title="Generated by pgdorm adopt-plan --format sql · tests/integration/migrations/onboarding/frameworks/07_peewee/__captured__/plan.sql"
 -- pgdorm Assimilation Plan: 0001_assimilate (07_peewee)
--- Checksum: 54eb435323b9e34997727b0533199f766b3656ca57b625a08971dfb759b395bb
+-- Checksum: de35d595e7d384cf10035968524bb881fd5cdee51062721574b5cd5199f8f5be
 -- Ignored tables: migratehistory
 -- Preserved unmanaged objects: 0
 
@@ -754,14 +728,28 @@ ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
 ALTER TABLE "public"."orderstatus_type" RENAME COLUMN "id" TO "orderstatus_type_id";
 -- [5] (ACCESS EXCLUSIVE) Rename column tag.id -> tag_id
 ALTER TABLE "public"."tag" RENAME COLUMN "id" TO "tag_id";
--- [6] (ACCESS EXCLUSIVE) Alter column type orderstatus_type.code -> text
+-- [6] (ACCESS EXCLUSIVE) Drop default on account.account_id
+ALTER TABLE "public"."account" ALTER COLUMN "account_id" DROP DEFAULT;
+-- [7] (ACCESS EXCLUSIVE) Add identity on account.account_id
+ALTER TABLE "public"."account" ALTER COLUMN "account_id" ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [8] (ACCESS EXCLUSIVE) Drop default on order.order_id
+ALTER TABLE "public"."order" ALTER COLUMN "order_id" DROP DEFAULT;
+-- [9] (ACCESS EXCLUSIVE) Add identity on order.order_id
+ALTER TABLE "public"."order" ALTER COLUMN "order_id" ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [10] (ACCESS EXCLUSIVE) Drop default on orderstatus_type.orderstatus_type_id
+ALTER TABLE "public"."orderstatus_type" ALTER COLUMN "orderstatus_type_id" DROP DEFAULT;
+-- [11] (ACCESS EXCLUSIVE) Alter column type orderstatus_type.code -> text
 ALTER TABLE "public"."orderstatus_type" ALTER COLUMN "code" TYPE TEXT;
--- [7] (ACCESS EXCLUSIVE) Add column ordertag.ordertag_id
+-- [12] (ACCESS EXCLUSIVE) Add column ordertag.ordertag_id
 ALTER TABLE "public"."ordertag" ADD COLUMN "ordertag_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [8] (ACCESS EXCLUSIVE) Drop constraint ordertag_pkey on ordertag
+-- [13] (ACCESS EXCLUSIVE) Drop constraint ordertag_pkey on ordertag
 ALTER TABLE "public"."ordertag" DROP CONSTRAINT IF EXISTS "ordertag_pkey";
--- [9] (ACCESS EXCLUSIVE) Add PRIMARY KEY ordertag_pkey on ordertag
-ALTER TABLE "public"."ordertag" ADD CONSTRAINT "ordertag_pkey" PRIMARY KEY ("ordertag_id");
+-- [14] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_nxvukfeg on ordertag
+ALTER TABLE "public"."ordertag" ADD CONSTRAINT "pk_nxvukfeg" PRIMARY KEY ("ordertag_id");
+-- [15] (ACCESS EXCLUSIVE) Drop default on tag.tag_id
+ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" DROP DEFAULT;
+-- [16] (ACCESS EXCLUSIVE) Add identity on tag.tag_id
+ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" ADD GENERATED BY DEFAULT AS IDENTITY;
 
 COMMIT;
 
@@ -774,10 +762,12 @@ COMMIT;
 INSERT INTO "public"."orderstatus_type" ("orderstatus_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
 ON CONFLICT ("orderstatus_type_id") DO UPDATE SET "code" = EXCLUDED."code";
--- [post-2] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY ordertag_order_id_tag_id_key
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "ordertag_order_id_tag_id_key" ON "public"."ordertag" ("order_id", "tag_id");
--- [post-3] (ACCESS EXCLUSIVE) Attach UNIQUE constraint ordertag_order_id_tag_id_key via index
-ALTER TABLE "public"."ordertag" ADD CONSTRAINT "ordertag_order_id_tag_id_key" UNIQUE USING INDEX "ordertag_order_id_tag_id_key";
+-- [post-2] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_nhgroisa
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_nhgroisa" ON "public"."ordertag" ("order_id", "tag_id");
+-- [post-3] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_nhgroisa via index
+ALTER TABLE "public"."ordertag" ADD CONSTRAINT "uq_nhgroisa" UNIQUE USING INDEX "uq_nhgroisa";
+-- [post-4] (SHARE UPDATE EXCLUSIVE) Drop index ordertag_order_id
+DROP INDEX CONCURRENTLY IF EXISTS "public"."ordertag_order_id";
 ```
 <!-- /dorm:assimilation-case -->
 

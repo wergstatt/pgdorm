@@ -487,67 +487,67 @@ import pgdorm.migrate as pgm
 class Item(pg.Table, strict_pk=False):
     i_id: pg.Col[pg.Int4] = pg.pk()
     i_im_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
-    i_name: pg.Col[Annotated[str, pg.MaxLen(length=24)] | None] = pg.col(default=None)
-    i_price: pg.Col[Annotated[Decimal, pg.Numeric(precision=5, scale=2)] | None] = pg.col(default=None)
-    i_data: pg.Col[Annotated[str, pg.MaxLen(length=50)] | None] = pg.col(default=None)
+    i_name: pg.Col[str | None] = pg.col(max_len=24, default=None)
+    i_price: pg.Col[Decimal | None] = pg.col(precision=5, scale=2, default=None)
+    i_data: pg.Col[str | None] = pg.col(max_len=50, default=None)
 
 
 class Warehouse(pg.Table, strict_pk=False):
     w_id: pg.Col[pg.Int2] = pg.pk()
-    w_name: pg.Col[Annotated[str, pg.MaxLen(length=10)] | None] = pg.col(default=None)
-    w_street_1: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
-    w_street_2: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
-    w_city: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
+    w_name: pg.Col[str | None] = pg.col(max_len=10, default=None)
+    w_street_1: pg.Col[str | None] = pg.col(max_len=20, default=None)
+    w_street_2: pg.Col[str | None] = pg.col(max_len=20, default=None)
+    w_city: pg.Col[str | None] = pg.col(max_len=20, default=None)
     w_state: pg.Col[Annotated[str, pg.CustomType(pg_type='character(2)')] | None] = pg.col(default=None)
     w_zip: pg.Col[Annotated[str, pg.CustomType(pg_type='character(9)')] | None] = pg.col(default=None)
-    w_tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=4, scale=4)] | None] = pg.col(default=None)
-    w_ytd: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)] | None] = pg.col(default=None)
+    w_tax: pg.Col[Decimal | None] = pg.col(precision=4, scale=4, default=None)
+    w_ytd: pg.Col[Decimal | None] = pg.col(precision=12, scale=2, default=None)
 
 
 class District(pg.Table, strict_pk=False):
-    d_id: pg.Col[pg.Int2] = pg.col()
-    d_w_id: pg.Col[pg.Int2] = pg.col()
-    d_name: pg.Col[Annotated[str, pg.MaxLen(length=10)] | None] = pg.col(default=None)
-    d_street_1: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
-    d_street_2: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
-    d_city: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
+    d_id: pg.Col[pg.Int2]
+    d_w_id: pg.Col[pg.Int2]
+    d_name: pg.Col[str | None] = pg.col(max_len=10, default=None)
+    d_street_1: pg.Col[str | None] = pg.col(max_len=20, default=None)
+    d_street_2: pg.Col[str | None] = pg.col(max_len=20, default=None)
+    d_city: pg.Col[str | None] = pg.col(max_len=20, default=None)
     d_state: pg.Col[Annotated[str, pg.CustomType(pg_type='character(2)')] | None] = pg.col(default=None)
     d_zip: pg.Col[Annotated[str, pg.CustomType(pg_type='character(9)')] | None] = pg.col(default=None)
-    d_tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=4, scale=4)] | None] = pg.col(default=None)
-    d_ytd: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)] | None] = pg.col(default=None)
+    d_tax: pg.Col[Decimal | None] = pg.col(precision=4, scale=4, default=None)
+    d_ytd: pg.Col[Decimal | None] = pg.col(precision=12, scale=2, default=None)
     d_next_o_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
     __constraints__ = (
         pg.PrimaryKey('d_w_id', 'd_id'),
-        pg.ForeignKey(local_refs=('d_w_id',), ref_cols=(Warehouse.w_id,), name='district_d_w_id_fkey'),
+        pg.ForeignKey(('d_w_id',), (Warehouse.w_id,)),
     )
 
 
 class Customer(pg.Table, strict_pk=False):
-    c_id: pg.Col[pg.Int4] = pg.col()
-    c_d_id: pg.Col[pg.Int2] = pg.col()
-    c_w_id: pg.Col[pg.Int2] = pg.col()
-    c_first: pg.Col[Annotated[str, pg.MaxLen(length=16)] | None] = pg.col(default=None)
+    c_id: pg.Col[pg.Int4]
+    c_d_id: pg.Col[pg.Int2]
+    c_w_id: pg.Col[pg.Int2]
+    c_first: pg.Col[str | None] = pg.col(max_len=16, default=None)
     c_middle: pg.Col[Annotated[str, pg.CustomType(pg_type='character(2)')] | None] = pg.col(default=None)
-    c_last: pg.Col[Annotated[str, pg.MaxLen(length=16)] | None] = pg.col(default=None)
-    c_street_1: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
-    c_street_2: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
-    c_city: pg.Col[Annotated[str, pg.MaxLen(length=20)] | None] = pg.col(default=None)
+    c_last: pg.Col[str | None] = pg.col(max_len=16, default=None)
+    c_street_1: pg.Col[str | None] = pg.col(max_len=20, default=None)
+    c_street_2: pg.Col[str | None] = pg.col(max_len=20, default=None)
+    c_city: pg.Col[str | None] = pg.col(max_len=20, default=None)
     c_state: pg.Col[Annotated[str, pg.CustomType(pg_type='character(2)')] | None] = pg.col(default=None)
     c_zip: pg.Col[Annotated[str, pg.CustomType(pg_type='character(9)')] | None] = pg.col(default=None)
     c_phone: pg.Col[Annotated[str, pg.CustomType(pg_type='character(16)')] | None] = pg.col(default=None)
     c_since: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     c_credit: pg.Col[Annotated[str, pg.CustomType(pg_type='character(2)')] | None] = pg.col(default=None)
-    c_credit_lim: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)] | None] = pg.col(default=None)
-    c_discount: pg.Col[Annotated[Decimal, pg.Numeric(precision=4, scale=4)] | None] = pg.col(default=None)
-    c_balance: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)] | None] = pg.col(default=None)
-    c_ytd_payment: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)] | None] = pg.col(default=None)
+    c_credit_lim: pg.Col[Decimal | None] = pg.col(precision=12, scale=2, default=None)
+    c_discount: pg.Col[Decimal | None] = pg.col(precision=4, scale=4, default=None)
+    c_balance: pg.Col[Decimal | None] = pg.col(precision=12, scale=2, default=None)
+    c_ytd_payment: pg.Col[Decimal | None] = pg.col(precision=12, scale=2, default=None)
     c_payment_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     c_delivery_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    c_data: pg.Col[Annotated[str, pg.MaxLen(length=500)] | None] = pg.col(default=None)
+    c_data: pg.Col[str | None] = pg.col(max_len=500, default=None)
     __constraints__ = (
         pg.PrimaryKey('c_w_id', 'c_d_id', 'c_id'),
-        pg.ForeignKey(local_refs=('c_w_id', 'c_d_id'), ref_cols=(District.d_w_id, District.d_id), name='customer_c_w_id_c_d_id_fkey'),
-        pg.Index('c_w_id', 'c_d_id', 'c_last', 'c_first', name='customer_last_name'),
+        pg.ForeignKey(('c_w_id', 'c_d_id'), (District.d_w_id, District.d_id)),
+        pg.Index('c_w_id', 'c_d_id', 'c_last', 'c_first'),
     )
 
 
@@ -558,18 +558,18 @@ class History(pg.Table, strict_pk=False):
     h_d_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     h_w_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     h_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
-    h_amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=6, scale=2)] | None] = pg.col(default=None)
-    h_data: pg.Col[Annotated[str, pg.MaxLen(length=24)] | None] = pg.col(default=None)
+    h_amount: pg.Col[Decimal | None] = pg.col(precision=6, scale=2, default=None)
+    h_data: pg.Col[str | None] = pg.col(max_len=24, default=None)
     __constraints__ = (
-        pg.ForeignKey(local_refs=('h_c_w_id', 'h_c_d_id', 'h_c_id'), ref_cols=(Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False, name='history_h_c_w_id_h_c_d_id_h_c_id_fkey'),
-        pg.ForeignKey(local_refs=('h_w_id', 'h_d_id'), ref_cols=(District.d_w_id, District.d_id), auto_index=False, name='history_h_w_id_h_d_id_fkey'),
+        pg.ForeignKey(('h_c_w_id', 'h_c_d_id', 'h_c_id'), (Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False),
+        pg.ForeignKey(('h_w_id', 'h_d_id'), (District.d_w_id, District.d_id), auto_index=False),
     )
 
 
 class Orders(pg.Table, strict_pk=False):
-    o_id: pg.Col[pg.Int4] = pg.col()
-    o_d_id: pg.Col[pg.Int2] = pg.col()
-    o_w_id: pg.Col[pg.Int2] = pg.col()
+    o_id: pg.Col[pg.Int4]
+    o_d_id: pg.Col[pg.Int2]
+    o_w_id: pg.Col[pg.Int2]
     o_c_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
     o_entry_d: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     o_carrier_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
@@ -577,23 +577,23 @@ class Orders(pg.Table, strict_pk=False):
     o_all_local: pg.Col[pg.Int2 | None] = pg.col(default=None)
     __constraints__ = (
         pg.PrimaryKey('o_w_id', 'o_d_id', 'o_id'),
-        pg.ForeignKey(local_refs=('o_w_id', 'o_d_id', 'o_c_id'), ref_cols=(Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False, name='orders_o_w_id_o_d_id_o_c_id_fkey'),
+        pg.ForeignKey(('o_w_id', 'o_d_id', 'o_c_id'), (Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False),
     )
 
 
 class NewOrder(pg.Table, strict_pk=False):
-    no_o_id: pg.Col[pg.Int4] = pg.col()
-    no_d_id: pg.Col[pg.Int2] = pg.col()
-    no_w_id: pg.Col[pg.Int2] = pg.col()
+    no_o_id: pg.Col[pg.Int4]
+    no_d_id: pg.Col[pg.Int2]
+    no_w_id: pg.Col[pg.Int2]
     __constraints__ = (
         pg.PrimaryKey('no_w_id', 'no_d_id', 'no_o_id'),
-        pg.ForeignKey(local_refs=('no_w_id', 'no_d_id', 'no_o_id'), ref_cols=(Orders.o_w_id, Orders.o_d_id, Orders.o_id), name='new_order_no_w_id_no_d_id_no_o_id_fkey'),
+        pg.ForeignKey(('no_w_id', 'no_d_id', 'no_o_id'), (Orders.o_w_id, Orders.o_d_id, Orders.o_id)),
     )
 
 
 class Stock(pg.Table, strict_pk=False):
-    s_i_id: pg.Col[pg.Int4] = pg.col()
-    s_w_id: pg.Col[pg.Int2] = pg.col()
+    s_i_id: pg.Col[pg.Int4]
+    s_w_id: pg.Col[pg.Int2]
     s_quantity: pg.Col[pg.Int2 | None] = pg.col(default=None)
     s_dist_01: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
     s_dist_02: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
@@ -605,32 +605,32 @@ class Stock(pg.Table, strict_pk=False):
     s_dist_08: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
     s_dist_09: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
     s_dist_10: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
-    s_ytd: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=0)] | None] = pg.col(default=None)
+    s_ytd: pg.Col[Decimal | None] = pg.col(precision=8, default=None)
     s_order_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     s_remote_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    s_data: pg.Col[Annotated[str, pg.MaxLen(length=50)] | None] = pg.col(default=None)
+    s_data: pg.Col[str | None] = pg.col(max_len=50, default=None)
     __constraints__ = (
         pg.PrimaryKey('s_w_id', 's_i_id'),
-        pg.ForeignKey(local_refs=('s_i_id',), ref_cols=(Item.i_id,), auto_index=False, name='stock_s_i_id_fkey'),
-        pg.ForeignKey(local_refs=('s_w_id',), ref_cols=(Warehouse.w_id,), name='stock_s_w_id_fkey'),
+        pg.ForeignKey(('s_i_id',), (Item.i_id,), auto_index=False),
+        pg.ForeignKey(('s_w_id',), (Warehouse.w_id,)),
     )
 
 
 class OrderLine(pg.Table, strict_pk=False):
-    ol_o_id: pg.Col[pg.Int4] = pg.col()
-    ol_d_id: pg.Col[pg.Int2] = pg.col()
-    ol_w_id: pg.Col[pg.Int2] = pg.col()
-    ol_number: pg.Col[pg.Int2] = pg.col()
+    ol_o_id: pg.Col[pg.Int4]
+    ol_d_id: pg.Col[pg.Int2]
+    ol_w_id: pg.Col[pg.Int2]
+    ol_number: pg.Col[pg.Int2]
     ol_i_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
     ol_supply_w_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     ol_delivery_d: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     ol_quantity: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    ol_amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=6, scale=2)] | None] = pg.col(default=None)
+    ol_amount: pg.Col[Decimal | None] = pg.col(precision=6, scale=2, default=None)
     ol_dist_info: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
     __constraints__ = (
         pg.PrimaryKey('ol_w_id', 'ol_d_id', 'ol_o_id', 'ol_number'),
-        pg.ForeignKey(local_refs=('ol_supply_w_id', 'ol_i_id'), ref_cols=(Stock.s_w_id, Stock.s_i_id), auto_index=False, name='order_line_ol_supply_w_id_ol_i_id_fkey'),
-        pg.ForeignKey(local_refs=('ol_w_id', 'ol_d_id', 'ol_o_id'), ref_cols=(Orders.o_w_id, Orders.o_d_id, Orders.o_id), name='order_line_ol_w_id_ol_d_id_ol_o_id_fkey'),
+        pg.ForeignKey(('ol_supply_w_id', 'ol_i_id'), (Stock.s_w_id, Stock.s_i_id), auto_index=False),
+        pg.ForeignKey(('ol_w_id', 'ol_d_id', 'ol_o_id'), (Orders.o_w_id, Orders.o_d_id, Orders.o_id)),
     )
 
 

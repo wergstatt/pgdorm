@@ -5,7 +5,7 @@
 
 `TemporalPrimaryKey` · `WITHOUT OVERLAPS` · `Range[date]` · `ExclusionViolationError`
 
-▶ Run it yourself: [`examples/171_temporal_bookings.py`](../../examples/171_temporal_bookings.py)
+▶ Run it yourself: [`examples/173_temporal_bookings.py`](../../examples/173_temporal_bookings.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
@@ -49,28 +49,28 @@ Look at `RoomAssignment` and `Rate` in [`examples/schema.py`](../../examples/sch
 <!-- dorm:schema RoomAssignment, Rate -->
 ```python title="examples/schema.py · RoomAssignment, Rate"
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room.room_id, on_delete="cascade")
-    stay: Col[Range[date]] = pg.col()
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    stay: Col[Range[date]]
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
 
-    __constraints__ = (pg.TemporalPrimaryKey(room_id, stay),)
+    __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 
 
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    category: Col[RoomCategory] = pg.fk(RoomCategoryType.room_category_type_id)
-    valid_during: Col[Range[date]] = pg.col()
-    nightly_price: Col[Money] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    valid_during: Col[Range[date]]
+    nightly_price: Col[Money]
 
-    __constraints__ = (pg.TemporalUnique(dormitory_id, category, valid_during),)
+    __constraints__ = (pg.TemporalUnique("dormitory_id", "category", "valid_during"),)
 ```
 <!-- /dorm:schema -->
 
 `pg.TemporalPrimaryKey(room_id, stay)` compiles to PostgreSQL's native `PRIMARY KEY ("room_id", "stay" WITHOUT OVERLAPS)`, backed automatically by a GiST index. `pg.TemporalUnique(...)` does the same for `UNIQUE (... WITHOUT OVERLAPS)` on `Rate`.
 
 <!-- dorm:code temporal_bookings#guard_room_assignments -->
-```python title="examples/171_temporal_bookings.py · guard_room_assignments" hl_lines="48 63 78 83"
+```python title="examples/173_temporal_bookings.py · guard_room_assignments" hl_lines="48 63 78 85"
 async def guard_room_assignments(
     pool: pg.Pool, dorm: Dormitory, penthouse: Room, guests: list[Guest]
 ) -> None:
@@ -133,7 +133,7 @@ async def guard_room_assignments(
         )
     except pg.ExclusionViolationError as err:
         print(f"double booking blocked: sqlstate={err.sqlstate} constraint={err.constraint}")
-        # => double booking blocked: sqlstate=23P01 constraint=room_assignment_pkey
+        # => double booking blocked: sqlstate=23P01 constraint=tp_wzmntgpa
 
     # Overlap search (`&&`) hits the GiST temporal PK index directly.
     conflicts_q = (
@@ -150,9 +150,11 @@ async def guard_room_assignments(
     print("conflicting bookings:", [ref for ref, _ in conflicts])
     # => conflicting bookings: ['TMP-001', 'TMP-002']
 
+    tpk_name = RoomAssignment.__pg_resolved_temporal__[0].name
+    assert tpk_name is not None
     plan = await pool.explain(conflicts_q, disable_seqscan=True)
-    plan.assert_uses_index("room_assignment_pkey")
-    print(f"overlap query used temporal PK index: {'room_assignment_pkey' in plan.summary()}")
+    plan.assert_uses_index(tpk_name)
+    print(f"overlap query used temporal PK index: {tpk_name in plan.summary()}")
     # => overlap query used temporal PK index: True
 ```
 <!-- /dorm:code -->
@@ -168,7 +170,7 @@ async def guard_room_assignments(
 The same temporal engine guards pricing tables so a room category can never have two active prices on the same night:
 
 <!-- dorm:code temporal_bookings#guard_seasonal_rates -->
-```python title="examples/171_temporal_bookings.py · guard_seasonal_rates" hl_lines="26 41"
+```python title="examples/173_temporal_bookings.py · guard_seasonal_rates" hl_lines="26 41"
 async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
     summer = pg.Range(lower=date(2026, 6, 1), upper=date(2026, 9, 1))
     autumn = pg.Range(lower=date(2026, 9, 1), upper=date(2026, 12, 1))

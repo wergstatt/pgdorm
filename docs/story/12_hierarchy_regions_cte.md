@@ -41,16 +41,8 @@ Look at the self-referencing foreign key on `Region` in [`examples/schema.py`](.
 class Region(pg.Table):
     region_id: Col[int] = pg.pk(default=pg.identity())
     code: Col[Code] = pg.col(unique=True)
-    name: Col[str] = pg.col()
-    parent_region_id: Col[int | None] = pg.col(default=None)
-
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(parent_region_id,),
-            ref_cols=(region_id,),
-            on_delete="set_null",
-        ),
-    )
+    name: Col[str]
+    parent_region_id: Col[int | None] = pg.self_fk(on_delete="set_null", default=None)
 ```
 <!-- /dorm:schema -->
 

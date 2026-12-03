@@ -210,7 +210,7 @@ def test_scaffold_models_emits_deferrable_kwargs() -> None:
     snap = snapshot_from_tables(Parent, Child, schema="public")
     code = scaffold_models(snap).code
     assert "deferrable=True, initially_deferred=True" in code
-    assert "pg.fk(Parent.parent_id, deferrable=True)" in code
+    assert "pg.fk(Parent, deferrable=True)" in code
     assert "pg.ForeignKey(" in code
     assert "deferrable=True, initially_deferred=True)" in code
     assert "deferrable=True)" in code
