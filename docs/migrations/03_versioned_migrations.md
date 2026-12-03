@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 6 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 8 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -161,6 +161,51 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 > **🦀 Ferris' basement: pre-baseline skips**
 >
 > When an existing database was adopted with `pgm.baseline_schema(..., version="0002_baseline")`, `pgm.upgrade_schema()` automatically skips every migration whose version sorts at or before the baseline version — only applying revisions newer than the baseline!
+
+## 5. Production project layout, Mode A vs Mode B & deploys
+
+### Choosing Mode A (`sync_schema`) vs Mode B (`upgrade_schema`)
+
+| Situation | Recommended Mode | Why |
+| :--- | :--- | :--- |
+| Local dev, prototypes, test schemas, ephemeral review apps | **Mode A (`pgdorm sync`)** | Zero migration files; diffs live `pg_catalog` against `models.py` directly |
+| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm upgrade`)** | Reviewed, immutable, SHA-256-checksummed `pgm.Migration` history |
+
+### Recommended directory layout (Mode B)
+
+```text
+app/
+├── models.py                  # Single live source of truth (current pg.Table classes)
+└── migrations/
+    ├── __init__.py            # Exports `APP = pgm.MigrationApp(tables=..., migrations=(M0001, M0002, ...))`
+    ├── m0001_initial.py       # Generated via `pgdorm render --version 0001 --name initial`
+    └── m0002_add_loyalty.py   # Self-contained ops — never imports mutable classes from app/models.py
+```
+
+Point `[tool.pgdorm]` in `pyproject.toml` at your app once:
+
+```toml
+[tool.pgdorm]
+app = "app.migrations:APP"
+```
+
+### Self-contained snapshot ops vs. model-class-bound ops
+
+> [!IMPORTANT]
+> **Why committed Mode B migrations should be self-contained:**
+> The tutorial examples above use `V1`/`V2` nested namespaces so one short script can show schema evolution in place. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its SHA-256 checksum (`ChecksumMismatchError`).
+>
+> Instead, generate each revision with `pgdorm render --version 0002 --name ...`: it emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
+
+### Running upgrades in CI / deploy & multi-replica startup
+
+Run `pgdorm upgrade` as a dedicated **pre-deploy release step** (Kubernetes `Job`, GitLab CI deploy stage, or Fly/Render `release_command`) rather than inside every web worker's startup:
+
+```bash
+pgdorm --dsn "$DATABASE_URL" upgrade --lock-timeout 2s --lock-retries 3
+```
+
+If multiple replicas *do* invoke `upgrade_schema()` concurrently, `_pgdorm.migration` acquires a database-backed lease (`MigrationLeaseError` on contention, configurable via `lease_seconds`) so two runners never double-apply the same revision.
 
 ## What PostgreSQL actually received
 
