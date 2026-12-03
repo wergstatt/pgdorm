@@ -307,7 +307,18 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
     parts_cost: Col[Money] = pg.col(default=Decimal("0.00"))
 
 
-# ── Act IV — Partitioned IoT Telemetry & Ephemeral Staging ─────────────────────────────────
+class FrontDeskNote(pg.Table, optimistic_lock=True):
+    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    message: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.dormitory_id, cls.room_id),)
+
+
+# ── Act IV — Partitioned IoT Telemetry, Reviews & Ephemeral Staging ────────────────────────
 
 
 class DoorEvent(pg.Table):
@@ -327,11 +338,26 @@ class DoorEvent(pg.Table):
         return (pg.PartitionBy.range(cls.scanned_at),)
 
 
-class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
-    reference_code: Col[str]
-    guest_email: Col[str]
-    stay_start: Col[date]
-    stay_end: Col[date]
+class GuestReview(pg.Table):
+    guest_review_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    title: Col[str]
+    body: Col[str]
+    score: Col[Decimal]
+    meta: Col[pg.Jsonb[dict[str, object]]] = pg.col(default_factory=dict)
+    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+
+class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    email: Col[str]
+    first_name: Col[str]
+    last_name: Col[str]
+    species: Col[Species]
+    country: Col[str | None] = pg.col(default=None)
+    loyalty_tier: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
+    peanut_points: Col[int] = pg.col(default=0)
+    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    marketing_opt_in: Col[bool] = pg.col(default=False)
 
 
 # ── Progressive Table Groups ───────────────────────────────────────────────────────────────
@@ -362,17 +388,23 @@ ACT2_TABLES: tuple[type[pg.Table], ...] = (
     Task,
     CleaningTask,
     MaintenanceTask,
+    FrontDeskNote,
 )
 
 ACT4_TABLES: tuple[type[pg.Table], ...] = (
     *ACT1_TABLES,
+    FrontDeskNote,
     DoorEvent,
+    GuestReview,
 )
 
 ALL_TABLES: tuple[type[pg.Table], ...] = (
     *ACT2_TABLES,
     DoorEvent,
+    GuestReview,
 )
+
+TEMP_TABLES: tuple[type[pg.Table], ...] = (StageGuestFeed,)
 
 # ── The Internship: the Dormitory schema grown one migration at a time ─────────────────────
 # Each step adds tables on top of everything before it (dependencies first), so the
@@ -388,5 +420,16 @@ INTERNSHIP_STEPS: tuple[tuple[str, tuple[type[pg.Table], ...]], ...] = (
         (BookingStatusType, BookingChannelType, Booking, BookingGuest, RoomAssignment, Rate),
     ),
     ("money", (ChargeKindType, PaymentMethodType, Charge, Payment)),
-    ("operations", (TaskKindType, Task, CleaningTask, MaintenanceTask, DoorEvent)),
+    (
+        "operations",
+        (
+            TaskKindType,
+            Task,
+            CleaningTask,
+            MaintenanceTask,
+            FrontDeskNote,
+            DoorEvent,
+            GuestReview,
+        ),
+    ),
 )
