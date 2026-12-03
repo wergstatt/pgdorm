@@ -5,7 +5,7 @@ from pathlib import Path
 
 from docsgen.examples import find_example_by_slug
 from docsgen.nav_swap import pager_md, swap_nav_links
-from docsgen.paths import ART_DIR, DOCS_DIR, REPO_ROOT
+from docsgen.paths import ART_DIR, DOCS_DIR, ERD_DIR, REPO_ROOT
 from docsgen.regions import REGION_RE
 from docsgen.render import peanuts
 from docsgen.story import Page, acts_for_section
@@ -15,6 +15,7 @@ __all__ = (
     "fix_raw_img_paths",
     "hero_html",
     "inline_diagrams",
+    "inline_erds",
     "link_first_glossary_abbrs",
     "make_scrollwraps_focusable",
     "pager_md",
@@ -45,6 +46,12 @@ _MD_LINK_RE = re.compile(r"(?<!!)\[(?P<text>[^\]\n]+)\]\((?P<href>[^)\s]+)\)")
 _DIAGRAM_IMG_RE = re.compile(
     r'<img\s[^>]*?src="[^"]*?assets/art/diagrams/(?P<file>[^"/]+\.svg)"[^>]*?/?>'
 )
+_ERD_LINK_IMG_RE = re.compile(
+    r'(?:<p>\s*)?<a\s[^>]*?href="(?P<href>[^"]*?assets/erd/(?P<file>[^"/]+\.svg))"[^>]*>'
+    r'\s*(?P<img><img\s[^>]*?src="[^"]*?assets/erd/(?P=file)"[^>]*?/?>)\s*</a>(?:\s*</p>)?'
+)
+_SVG_FIXED_DIM_RE = re.compile(r'\s(?:width|height)="\d+"')
+_ERD_ID_PREFIX_RE = re.compile(r"\berd-([0-9a-f]{8})-")
 _ALT_RE = re.compile(r'alt="(?P<alt>[^"]*)"')
 _SVG_ROOT_RE = re.compile(r"<svg\b")
 _REPORT_BOX_RE = re.compile(r'<div class="admonition report">.*?</div>', re.DOTALL)
@@ -197,6 +204,44 @@ def inline_diagrams(page_html: str) -> str:
         return svg
 
     return _DIAGRAM_IMG_RE.sub(_sub, page_html)
+
+
+def _prepare_inlined_erd_svg(raw_svg: str, alt: str, seq: int) -> str:
+    svg = raw_svg[raw_svg.index("<svg") :].strip()
+    head_end = svg.index(">")
+    root_tag = _SVG_FIXED_DIM_RE.sub("", svg[:head_end])
+    if alt:
+        root_tag = re.sub(r'\saria-label="[^"]*"', "", root_tag, count=1)
+        root_tag += f' aria-label="{alt}"'
+    root_tag = root_tag.replace('class="pgdorm-erd"', 'class="pgdorm-erd dorm-erd__svg"', 1)
+    svg = root_tag + svg[head_end:]
+    return _ERD_ID_PREFIX_RE.sub(rf"erd-\1-p{seq}-", svg)
+
+
+def inline_erds(page_html: str) -> str:
+    """Inline generated ERDs inside a theme-synced figure with tooltips and full-SVG link."""
+    seq = 0
+
+    def _sub(m: re.Match[str]) -> str:
+        nonlocal seq
+        path = ERD_DIR / m.group("file")
+        if not path.is_file():
+            return m.group(0)
+        seq += 1
+        raw_alt = a.group("alt") if (a := _ALT_RE.search(m.group("img"))) else "Schema ERD"
+        clean_alt = html.escape(html.unescape(raw_alt))
+        svg = _prepare_inlined_erd_svg(path.read_text(encoding="utf-8"), clean_alt, seq)
+        href = m.group("href")
+        return (
+            f'<figure class="dorm-erd">'
+            f'<div class="dorm-erd__canvas">{svg}</div>'
+            f'<figcaption class="dorm-erd__bar">'
+            f'<span class="dorm-erd__caption">{clean_alt}</span>'
+            f'<a class="dorm-erd__open" href="{href}" target="_blank" rel="noopener">'
+            f"Open full SVG ↗</a></figcaption></figure>"
+        )
+
+    return _ERD_LINK_IMG_RE.sub(_sub, page_html)
 
 
 def upgrade_report_checklists(page_html: str) -> str:

@@ -121,14 +121,14 @@ pub(super) const SVG_STYLE: &str = r##"    <style>
       .pgdorm-erd .accent-lookup { fill: var(--erd-accent-lookup, #7c3aed); }
       .pgdorm-erd .accent-focus { fill: var(--erd-focus, #d97706); }
       .pgdorm-erd .tbl-icon { fill: none; stroke: var(--erd-icon, #475569); stroke-width: 1.25; }
-      .pgdorm-erd .title { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #0f172a); }
+      .pgdorm-erd .title { font: 600 13px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #0f172a); }
       .pgdorm-erd .tag-pill { fill: var(--erd-tag-bg, #dde5ef); }
-      .pgdorm-erd .schema-tag { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #334155); }
+      .pgdorm-erd .schema-tag { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #334155); }
       .pgdorm-erd .row-alt { fill: var(--erd-row-alt, #f8fafc); }
-      .pgdorm-erd .col-name { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #0f172a); }
-      .pgdorm-erd .col-name-null { font: 400 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col-null, #334155); }
-      .pgdorm-erd .col-type { font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #475569); }
-      .pgdorm-erd .badge-text { font: 700 8.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .pgdorm-erd .col-name { font: 600 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #0f172a); }
+      .pgdorm-erd .col-name-null { font: 400 12px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col-null, #334155); }
+      .pgdorm-erd .col-type { font: 400 11px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #475569); }
+      .pgdorm-erd .badge-text { font: 700 8.5px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
       .pgdorm-erd .b-pk-bg { fill: var(--erd-pk-bg, #fef3c7); } .pgdorm-erd .b-pk-fg { fill: var(--erd-pk-fg, #78350f); }
       .pgdorm-erd .b-fk-bg { fill: var(--erd-fkb-bg, #e0f2fe); } .pgdorm-erd .b-fk-fg { fill: var(--erd-fkb-fg, #0c4a6e); }
       .pgdorm-erd .b-dsc-bg { fill: var(--erd-dsc-bg, #e0e7ff); } .pgdorm-erd .b-dsc-fg { fill: var(--erd-dsc-fg, #312e81); }
@@ -136,19 +136,19 @@ pub(super) const SVG_STYLE: &str = r##"    <style>
       .pgdorm-erd .b-tmp-bg { fill: var(--erd-tmp-bg, #fce7f3); } .pgdorm-erd .b-tmp-fg { fill: var(--erd-tmp-fg, #831843); }
       .pgdorm-erd .b-uk-bg { fill: var(--erd-uk-bg, #f3e8ff); } .pgdorm-erd .b-uk-fg { fill: var(--erd-uk-fg, #581c87); }
       .pgdorm-erd .ref-pill { fill: var(--erd-ref-bg, #ede9fe); }
-      .pgdorm-erd .ref-text { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #4c1d95); }
+      .pgdorm-erd .ref-text { font: 600 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #4c1d95); }
       .pgdorm-erd .footer-bg { fill: var(--erd-footer-bg, #f3f6f9); }
       .pgdorm-erd .footer-line { stroke: var(--erd-footer-line, #dce3ec); stroke-width: 1; }
-      .pgdorm-erd .footer-text { font: 400 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #334155); }
+      .pgdorm-erd .footer-text { font: 400 10px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #334155); }
       .pgdorm-erd .fk-halo { fill: none; stroke: var(--erd-bg, #f6f8fa); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
       .pgdorm-erd .fk-line { fill: none; stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
       .pgdorm-erd .fk-line--nullable { stroke-dasharray: 5 3.5; }
       .pgdorm-erd .fk-opt { fill: var(--erd-bg, #f6f8fa); stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; }
       .pgdorm-erd .fk-pill { fill: var(--erd-fk-pill, #eff6ff); stroke: var(--erd-fk-pill-stroke, #93c5fd); stroke-width: 1; }
-      .pgdorm-erd .fk-label { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #1e40af); }
-      .pgdorm-erd .strip-title { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #334155); }
+      .pgdorm-erd .fk-label { font: 600 9.5px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #1e40af); }
+      .pgdorm-erd .strip-title { font: 700 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #334155); }
       .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
-      .pgdorm-erd .legend-text { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
+      .pgdorm-erd .legend-text { font: 500 11px "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
 "##;
 
@@ -296,14 +296,14 @@ pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
 
 pub(super) fn estimate_card_width(t: &TableDef, lookup_badges: &HashMap<&str, &str>) -> i32 {
     let gutter = card_col_x_offset(t);
-    let mut col_max = MIN_CARD_W.max((t.name.len() as i32) * 8 + 92);
+    let mut col_max = MIN_CARD_W.max((t.name.len() as i32) * 8 + 96);
     for c in &t.columns {
         let ty_len = c.pg_type.sql_name().len() + usize::from(c.nullable);
         let lookup_extra = lookup_badges
             .get(c.name.as_str())
-            .map_or(0, |target| (target.len() as i32) * 6 + 26);
+            .map_or(0, |target| (target.len() as i32) * 7 + 30);
         let row_w =
-            gutter + (c.name.len() as i32) * 7 + 20 + (ty_len as i32) * 7 + lookup_extra + 16;
+            gutter + (c.name.len() as i32) * 8 + 24 + (ty_len as i32) * 7 + lookup_extra + 16;
         col_max = col_max.max(row_w);
     }
     let raw_footers = collect_footers(t, MAX_CARD_W);

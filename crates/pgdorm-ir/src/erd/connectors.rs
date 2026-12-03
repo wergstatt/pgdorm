@@ -25,17 +25,27 @@ impl Rect {
     fn intersects(self, o: Self) -> bool {
         self.x1 < o.x2 && self.x2 > o.x1 && self.y1 < o.y2 && self.y2 > o.y1
     }
+
+    fn hits_ortho_seg(self, a: (i32, i32), b: (i32, i32)) -> bool {
+        let seg = Self {
+            x1: a.0.min(b.0) - 2,
+            y1: a.1.min(b.1) - 2,
+            x2: a.0.max(b.0) + 2,
+            y2: a.1.max(b.1) + 2,
+        };
+        self.intersects(seg)
+    }
 }
 
 pub(super) fn render_fk_connectors(svg: &mut String, layout: &ErdLayout<'_>) -> Vec<PlacedChip> {
     let routed = route_all_fks(layout);
-    for edge in &routed {
-        render_single_edge(svg, edge);
+    for (ei, edge) in routed.iter().enumerate() {
+        render_single_edge(svg, edge, ei);
     }
     place_chips(&routed, &layout.layouts)
 }
 
-fn render_single_edge(svg: &mut String, edge: &RoutedFk) {
+fn render_single_edge(svg: &mut String, edge: &RoutedFk, edge_idx: usize) {
     let _ = writeln!(svg, "  <g class=\"fk-edge\">");
     let _ = writeln!(svg, "    <title>{}</title>", xml_escape(&edge.tooltip));
 
@@ -46,7 +56,8 @@ fn render_single_edge(svg: &mut String, edge: &RoutedFk) {
     };
 
     if !edge.parent_extra_ys.is_empty() {
-        let stub_x = edge.px + edge.dir_p * 14;
+        let stagger = ((edge_idx as i32) % 3) * 3;
+        let stub_x = edge.px + edge.dir_p * (12 + stagger);
         for &ey in &edge.parent_extra_ys {
             let _ = writeln!(
                 svg,
@@ -161,13 +172,15 @@ pub(super) fn place_chips(routed: &[RoutedFk], cards: &[CardLayout<'_>]) -> Vec<
     }
 
     let mut chips = Vec::new();
-    for edge in routed {
+    for (ei, edge) in routed.iter().enumerate() {
         let Some(text) = edge.chip_text else {
             continue;
         };
         let pw = (text.len() as i32) * 6 + 12;
         let ph = 16;
-        if let Some((lx, ly)) = find_chip_spot(&edge.points, pw, ph, &obstacles) {
+        let spot = find_chip_spot(ei, routed, pw, ph, &obstacles, true)
+            .or_else(|| find_chip_spot(ei, routed, pw, ph, &obstacles, false));
+        if let Some((lx, ly)) = spot {
             obstacles.push(Rect {
                 x1: lx - pw / 2 - 3,
                 y1: ly - ph / 2 - 3,
@@ -186,8 +199,16 @@ pub(super) fn place_chips(routed: &[RoutedFk], cards: &[CardLayout<'_>]) -> Vec<
     chips
 }
 
-fn find_chip_spot(pts: &[(i32, i32)], pw: i32, ph: i32, obstacles: &[Rect]) -> Option<(i32, i32)> {
-    const FRACS: [(i32, i32); 5] = [(1, 2), (2, 3), (1, 3), (4, 5), (1, 5)];
+fn find_chip_spot(
+    edge_idx: usize,
+    routed: &[RoutedFk],
+    pw: i32,
+    ph: i32,
+    obstacles: &[Rect],
+    avoid_other_lines: bool,
+) -> Option<(i32, i32)> {
+    const FRACS: [(i32, i32); 5] = [(3, 5), (1, 2), (3, 4), (1, 3), (1, 4)];
+    let pts = &routed[edge_idx].points;
     for seg in pts.windows(2).rev() {
         let (a, b) = (seg[0], seg[1]);
         let seg_len = (b.0 - a.0).abs() + (b.1 - a.1).abs();
@@ -203,12 +224,29 @@ fn find_chip_spot(pts: &[(i32, i32)], pw: i32, ph: i32, obstacles: &[Rect]) -> O
                 x2: x + pw / 2,
                 y2: y + ph / 2,
             };
-            if !obstacles.iter().any(|o| cand.intersects(*o)) {
-                return Some((x, y));
+            if obstacles.iter().any(|o| cand.intersects(*o)) {
+                continue;
             }
+            if avoid_other_lines && hits_other_edge(cand, edge_idx, routed) {
+                continue;
+            }
+            return Some((x, y));
         }
     }
     None
+}
+
+fn hits_other_edge(cand: Rect, own_idx: usize, routed: &[RoutedFk]) -> bool {
+    routed
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| i != own_idx)
+        .any(|(_, other)| {
+            other
+                .points
+                .windows(2)
+                .any(|w| cand.hits_ortho_seg(w[0], w[1]))
+        })
 }
 
 pub(super) fn render_fk_labels(svg: &mut String, chips: &[PlacedChip]) {

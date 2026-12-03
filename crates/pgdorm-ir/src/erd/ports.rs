@@ -65,10 +65,16 @@ pub(super) fn collect_pending_fks<'a>(layout: &'a ErdLayout<'a>) -> Vec<PendingF
         }
     }
     pending.sort_by_key(|p| {
+        let dy = p.raw_cy - p.raw_py;
+        let nest_key = if dy <= 0 {
+            (0, p.raw_cy)
+        } else {
+            (1, -p.raw_cy)
+        };
         (
             layout.layouts[p.parent_idx].rank,
+            nest_key,
             p.raw_py,
-            p.raw_cy,
             p.child_idx,
             p.fk_idx,
         )
