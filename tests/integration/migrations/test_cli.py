@@ -234,6 +234,15 @@ async def test_cli_baseline_upgrade_and_config_guards(
         await pgm.apply_ddl(pg_db, pgm.drop_schema(base_schema, if_exists=True, cascade=True))
 
 
+async def test_cli_non_table_pgdorm_config_ignored(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad_cfg = tmp_path / "pyproject.toml"
+    bad_cfg.write_text('[tool]\npgdorm = "not-a-table"\n', encoding="utf-8")
+    rc, _, _ = await _invoke(capsys, "--config", str(bad_cfg), "status")
+    assert rc != 0
+
+
 def test_cli_module_subprocess_smoke() -> None:
     res = subprocess.run(
         [sys.executable, "-m", "pgdorm.migrate", "--help"],

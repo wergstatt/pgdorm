@@ -84,7 +84,7 @@
       FROM "room"
       WHERE "dormitory_id" = $1 AND "category" = $2 AND "out_of_service" IS FALSE
     plan:
-      Index Scan using ix_gwbazena on room
+      Index Scan using ix_frvhncfc on room
         index_cond: ((dormitory_id = '1'::bigint) AND (category = 3))
   )
 # ---

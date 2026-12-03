@@ -176,7 +176,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 151 statements in 62 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 147 statements in 58 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_adopting_legacy_schemas.sql
@@ -606,7 +606,7 @@ FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
 
--- … 105 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 101 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>

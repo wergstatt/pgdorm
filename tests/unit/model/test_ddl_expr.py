@@ -38,7 +38,7 @@ def test_rust_expr_to_ddl_sql_compiles_unqualified_predicates_and_literals() -> 
     assert (DdlSample.retries >= 0)._rust.to_ddl_sql() == '"retries" >= 0'
     assert (
         (DdlSample.retries >= 0) & DdlSample.deleted_at.is_null()
-    )._rust.to_ddl_sql() == '"retries" >= 0 AND "deleted_at" IS NULL'
+    )._rust.to_ddl_sql() == '("retries" >= 0) AND ("deleted_at" IS NULL)'
     assert (DdlSample.label == "o'hare")._rust.to_ddl_sql() == "\"label\" = 'o''hare'"
     assert DdlSample.active.is_false()._rust.to_ddl_sql() == '"active" IS FALSE'
     assert (

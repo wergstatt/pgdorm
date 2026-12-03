@@ -1,5 +1,6 @@
 import re
 from dataclasses import fields
+from enum import StrEnum
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
@@ -45,6 +46,8 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 def _render_value(val: object) -> str:
     if isinstance(val, _SNAPSHOT_TYPES):
         return f"pgm.{type(val).__name__}.from_dict({val.to_dict()!r})"
+    if isinstance(val, StrEnum):
+        return f"pgm.enums.{type(val).__name__}.{val.name}"
     return repr(val)
 
 

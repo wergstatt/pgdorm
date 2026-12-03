@@ -196,7 +196,7 @@ async def detect_and_resolve_drift(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_blueprints_and_sync -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 279 statements in 139 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 267 statements in 127 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 3 statements omitted · full transcript in examples/__wire__/mig_blueprints_and_sync.sql
@@ -465,32 +465,20 @@ ORDER BY "lock_mode_type_id" ASC;
 -- → 5 rows
 
 -- ── round trip 12 ──
-DROP INDEX IF EXISTS "_pgdorm"."ix_keivrgpc";
-
--- ── round trip 13 ──
-DROP INDEX IF EXISTS "_pgdorm"."ix_nyynhort";
-
--- ── round trip 14 ──
-CREATE UNIQUE INDEX IF NOT EXISTS "ix_keivrgpc" ON "_pgdorm"."migration" ("target_schema") WHERE parent_version IS NULL AND migration_status_id = 2;
-
--- ── round trip 15 ──
-CREATE UNIQUE INDEX IF NOT EXISTS "ix_nyynhort" ON "_pgdorm"."migration" ("target_schema", "parent_version") WHERE parent_version IS NOT NULL AND migration_status_id = 2;
-
--- ── round trip 16 ──
 COMMIT;
 
--- ── round trip 17 ──
+-- ── round trip 13 ──
 INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
--- ── round trip 18 ──
+-- ── round trip 14 ──
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 19 ──
+-- ── round trip 15 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -505,7 +493,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 1 row
 
--- ── round trip 20 · 7 statements pipelined ──
+-- ── round trip 16 · 7 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -578,7 +566,7 @@ FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
 
--- … 233 more statements in examples/__wire__/mig_blueprints_and_sync.sql
+-- … 225 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```
 
 </details>
