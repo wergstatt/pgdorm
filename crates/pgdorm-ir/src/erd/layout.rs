@@ -2,23 +2,32 @@ use std::collections::{HashMap, HashSet};
 
 use crate::schema::TableDef;
 
-use super::graph::{assign_ranks, is_lookup_table, order_layers, TableIndex};
+use super::graph::{build_layered_graph, is_lookup_table, EntityEdge, LayerSlot, TableIndex};
+use super::metrics::{compute_card_metrics, compute_col_y, place_lookup_strip, CardMetrics};
 use super::style::{
-    collect_footers, estimate_card_width, FOOTER_LINE_H, GAP_X, GAP_Y, HEADER_H, LEGEND_H,
-    LOOKUP_COLS, LOOKUP_STRIP_GAP, MIN_CARD_W, PAD, ROW_H,
+    FooterEntry, BASE_GAP_X, BASE_GAP_Y, HEADER_H, H_LANE_STEP, LEGEND_H, MIN_CARD_W, PAD,
+    PK_DIVIDER_H, ROW_H, TRACK_STEP,
 };
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct GutterSpan {
+    pub(super) left: i32,
+    pub(super) right: i32,
+}
 
 pub(super) struct CardLayout<'a> {
     pub(super) idx: usize,
+    pub(super) rank: usize,
     pub(super) table: &'a TableDef,
     pub(super) x: i32,
     pub(super) y: i32,
     pub(super) w: i32,
     pub(super) h: i32,
+    pub(super) pk_divider_y: Option<i32>,
     pub(super) is_lookup: bool,
     pub(super) col_y: HashMap<&'a str, i32>,
     pub(super) lookup_badges: HashMap<&'a str, &'a str>,
-    pub(super) footers: Vec<String>,
+    pub(super) footers: Vec<FooterEntry>,
 }
 
 pub(super) struct ErdLayout<'a> {
@@ -26,6 +35,11 @@ pub(super) struct ErdLayout<'a> {
     pub(super) lookup_set: HashSet<usize>,
     pub(super) layouts: Vec<CardLayout<'a>>,
     pub(super) glob_to_layout: HashMap<usize, usize>,
+    pub(super) gutters: Vec<GutterSpan>,
+    pub(super) dummy_y: HashMap<(usize, usize), i32>,
+    pub(super) fk_edge_ids: HashMap<(usize, usize), usize>,
+    pub(super) top_corridor_y: i32,
+    pub(super) bottom_corridor_y: i32,
     pub(super) lookup_strip_top: Option<i32>,
     pub(super) content_w: i32,
     pub(super) total_w: i32,
@@ -36,55 +50,93 @@ pub(super) struct ErdLayout<'a> {
     pub(super) total_fks: usize,
 }
 
-fn compute_col_y(t: &TableDef, card_y: i32) -> HashMap<&str, i32> {
-    t.columns
-        .iter()
-        .enumerate()
-        .map(|(ci, c)| {
-            (
-                c.name.as_str(),
-                card_y + HEADER_H + (ci as i32) * ROW_H + ROW_H / 2,
-            )
+fn compute_gutter_widths(
+    n_ranks: usize,
+    ranks: &[usize],
+    edges: &[EntityEdge],
+    self_fk_counts: &[usize],
+) -> Vec<i32> {
+    let mut counts = vec![0usize; n_ranks + 1];
+    for (loc, &sc) in self_fk_counts.iter().enumerate() {
+        if sc > 0 && loc < ranks.len() {
+            counts[ranks[loc] + 1] += sc;
+        }
+    }
+    for e in edges {
+        let (ru, rv) = (ranks[e.parent], ranks[e.child]);
+        if ru == rv {
+            counts[ru + 1] += 1;
+        } else {
+            let (lo, hi) = (ru.min(rv), ru.max(rv));
+            for slot in counts.iter_mut().take(hi + 1).skip(lo + 1) {
+                *slot += 1;
+            }
+        }
+    }
+    (0..=n_ranks)
+        .map(|g| {
+            let c = counts[g] as i32;
+            if g == 0 {
+                if c > 0 {
+                    24 + c * TRACK_STEP
+                } else {
+                    8
+                }
+            } else if g == n_ranks {
+                if c > 0 {
+                    40 + c * TRACK_STEP
+                } else {
+                    12
+                }
+            } else {
+                BASE_GAP_X.max(54 + c * TRACK_STEP)
+            }
         })
         .collect()
 }
 
-struct CardMetrics<'a> {
-    widths: Vec<i32>,
-    heights: Vec<i32>,
-    footers: Vec<Vec<String>>,
-    lookup_badges: Vec<HashMap<&'a str, &'a str>>,
+fn slot_height(slot: LayerSlot, entity_indices: &[usize], heights: &[i32]) -> i32 {
+    match slot {
+        LayerSlot::Real(loc) => heights[entity_indices[loc]],
+        LayerSlot::Dummy(_) => H_LANE_STEP,
+    }
 }
 
-fn compute_card_metrics<'a>(
-    tables: &'a [TableDef],
-    lookup_badges: Vec<HashMap<&'a str, &'a str>>,
-) -> CardMetrics<'a> {
-    let mut widths = Vec::with_capacity(tables.len());
-    let mut heights = Vec::with_capacity(tables.len());
-    let mut footers = Vec::with_capacity(tables.len());
-    for (i, t) in tables.iter().enumerate() {
-        let f = collect_footers(t);
-        let footer_h = if f.is_empty() {
-            0
-        } else {
-            14 + (f.len() as i32) * FOOTER_LINE_H
-        };
-        widths.push(estimate_card_width(t, &f, &lookup_badges[i]));
-        heights.push(HEADER_H + (t.columns.len() as i32) * ROW_H + footer_h);
-        footers.push(f);
+fn build_gutters_and_rank_x(
+    layer_widths: &[i32],
+    gutter_widths: &[i32],
+) -> (Vec<GutterSpan>, Vec<i32>, i32) {
+    let mut gutters = Vec::with_capacity(layer_widths.len() + 1);
+    let mut rank_x = Vec::with_capacity(layer_widths.len());
+    let mut cur_x = PAD;
+    for (r, &lw) in layer_widths.iter().enumerate() {
+        let gw = gutter_widths[r];
+        gutters.push(GutterSpan {
+            left: cur_x,
+            right: cur_x + gw,
+        });
+        cur_x += gw;
+        rank_x.push(cur_x);
+        cur_x += lw;
     }
-    CardMetrics {
-        widths,
-        heights,
-        footers,
-        lookup_badges,
+    if !layer_widths.is_empty() {
+        let gw = gutter_widths[layer_widths.len()];
+        gutters.push(GutterSpan {
+            left: cur_x,
+            right: cur_x + gw,
+        });
+        cur_x += gw;
     }
+    (gutters, rank_x, (cur_x - PAD).max(0))
 }
 
 struct Placement<'a> {
     layouts: Vec<CardLayout<'a>>,
     glob_to_layout: HashMap<usize, usize>,
+    gutters: Vec<GutterSpan>,
+    dummy_y: HashMap<(usize, usize), i32>,
+    top_corridor_y: i32,
+    bottom_corridor_y: i32,
     entity_area_w: i32,
     entity_area_h: i32,
     lookup_strip_top: Option<i32>,
@@ -96,7 +148,8 @@ fn place_cards<'a>(
     tables: &'a [TableDef],
     entity_indices: &[usize],
     lookup_indices: &[usize],
-    layers: &[Vec<usize>],
+    layers: &[Vec<LayerSlot>],
+    gutter_widths: &[i32],
     metrics: &mut CardMetrics<'a>,
 ) -> Placement<'a> {
     let layer_widths: Vec<i32> = layers
@@ -104,7 +157,10 @@ fn place_cards<'a>(
         .map(|layer| {
             layer
                 .iter()
-                .map(|&loc| metrics.widths[entity_indices[loc]])
+                .filter_map(|s| match *s {
+                    LayerSlot::Real(loc) => Some(metrics.widths[entity_indices[loc]]),
+                    LayerSlot::Dummy(_) => None,
+                })
                 .max()
                 .unwrap_or(MIN_CARD_W)
         })
@@ -114,41 +170,54 @@ fn place_cards<'a>(
         .map(|layer| {
             let sum: i32 = layer
                 .iter()
-                .map(|&loc| metrics.heights[entity_indices[loc]])
+                .map(|&s| slot_height(s, entity_indices, &metrics.heights))
                 .sum();
-            sum + ((layer.len() as i32) - 1).max(0) * GAP_Y
+            sum + ((layer.len() as i32) - 1).max(0) * BASE_GAP_Y
         })
         .collect();
 
-    let entity_area_h = layer_heights.iter().copied().max().unwrap_or(0);
-    let entity_area_w =
-        layer_widths.iter().sum::<i32>() + ((layer_widths.len() as i32) - 1).max(0) * GAP_X;
+    let (top_band, bottom_band) = (20, 20);
+    let core_h = layer_heights.iter().copied().max().unwrap_or(0);
+    let entity_area_h = top_band + core_h + bottom_band;
+    let (gutters, rank_x, entity_area_w) = build_gutters_and_rank_x(&layer_widths, gutter_widths);
 
     let mut layouts = Vec::with_capacity(tables.len());
     let mut glob_to_layout = HashMap::with_capacity(tables.len());
+    let mut dummy_y = HashMap::new();
 
-    let mut cur_x = PAD;
     for (r, layer) in layers.iter().enumerate() {
-        let mut cur_y = PAD + (entity_area_h - layer_heights[r]) / 2;
-        for &loc in layer {
-            let glob = entity_indices[loc];
-            let t = &tables[glob];
-            glob_to_layout.insert(glob, layouts.len());
-            layouts.push(CardLayout {
-                idx: glob,
-                table: t,
-                x: cur_x,
-                y: cur_y,
-                w: metrics.widths[glob],
-                h: metrics.heights[glob],
-                is_lookup: false,
-                col_y: compute_col_y(t, cur_y),
-                lookup_badges: std::mem::take(&mut metrics.lookup_badges[glob]),
-                footers: std::mem::take(&mut metrics.footers[glob]),
-            });
-            cur_y += metrics.heights[glob] + GAP_Y;
+        let mut cur_y = PAD + top_band + (core_h - layer_heights[r]) / 2;
+        for &slot in layer {
+            match slot {
+                LayerSlot::Real(loc) => {
+                    let glob = entity_indices[loc];
+                    let t = &tables[glob];
+                    let split = metrics.splits[glob];
+                    let pk_div_y =
+                        split.map(|s| cur_y + HEADER_H + (s as i32) * ROW_H + PK_DIVIDER_H / 2);
+                    glob_to_layout.insert(glob, layouts.len());
+                    layouts.push(CardLayout {
+                        idx: glob,
+                        rank: r,
+                        table: t,
+                        x: rank_x[r],
+                        y: cur_y,
+                        w: metrics.widths[glob],
+                        h: metrics.heights[glob],
+                        pk_divider_y: pk_div_y,
+                        is_lookup: false,
+                        col_y: compute_col_y(t, cur_y, split),
+                        lookup_badges: std::mem::take(&mut metrics.lookup_badges[glob]),
+                        footers: std::mem::take(&mut metrics.footers[glob]),
+                    });
+                    cur_y += metrics.heights[glob] + BASE_GAP_Y;
+                }
+                LayerSlot::Dummy(edge_id) => {
+                    dummy_y.insert((edge_id, r), cur_y + H_LANE_STEP / 2);
+                    cur_y += H_LANE_STEP + BASE_GAP_Y;
+                }
+            }
         }
-        cur_x += layer_widths[r] + GAP_X;
     }
 
     let (lookup_strip_top, lookup_area_w, lookup_area_h) = place_lookup_strip(
@@ -163,67 +232,16 @@ fn place_cards<'a>(
     Placement {
         layouts,
         glob_to_layout,
+        gutters,
+        dummy_y,
+        top_corridor_y: PAD + top_band / 2,
+        bottom_corridor_y: PAD + top_band + core_h + bottom_band / 2,
         entity_area_w,
         entity_area_h,
         lookup_strip_top,
         lookup_area_w,
         lookup_area_h,
     }
-}
-
-fn place_lookup_strip<'a>(
-    tables: &'a [TableDef],
-    lookup_indices: &[usize],
-    entity_area_h: i32,
-    metrics: &mut CardMetrics<'a>,
-    layouts: &mut Vec<CardLayout<'a>>,
-    glob_to_layout: &mut HashMap<usize, usize>,
-) -> (Option<i32>, i32, i32) {
-    if lookup_indices.is_empty() {
-        return (None, 0, 0);
-    }
-    let strip_y = PAD + entity_area_h + LOOKUP_STRIP_GAP;
-    let n_cols = lookup_indices.len().min(LOOKUP_COLS);
-    let mut col_w = vec![0i32; n_cols];
-    for (i, &glob) in lookup_indices.iter().enumerate() {
-        let c = i % LOOKUP_COLS;
-        col_w[c] = col_w[c].max(metrics.widths[glob]);
-    }
-    let mut col_x = Vec::with_capacity(n_cols);
-    let mut lx = PAD;
-    for &cw in &col_w {
-        col_x.push(lx);
-        lx += cw + 32;
-    }
-    let lookup_area_w = col_w.iter().sum::<i32>() + ((n_cols as i32) - 1).max(0) * 32;
-
-    let mut cur_y = strip_y + 28;
-    for chunk in lookup_indices.chunks(LOOKUP_COLS) {
-        let row_h = chunk
-            .iter()
-            .map(|&glob| metrics.heights[glob])
-            .max()
-            .unwrap_or(HEADER_H);
-        for (ci, &glob) in chunk.iter().enumerate() {
-            let t = &tables[glob];
-            let (x, y) = (col_x[ci], cur_y);
-            glob_to_layout.insert(glob, layouts.len());
-            layouts.push(CardLayout {
-                idx: glob,
-                table: t,
-                x,
-                y,
-                w: metrics.widths[glob],
-                h: metrics.heights[glob],
-                is_lookup: true,
-                col_y: compute_col_y(t, y),
-                lookup_badges: std::mem::take(&mut metrics.lookup_badges[glob]),
-                footers: std::mem::take(&mut metrics.footers[glob]),
-            });
-        }
-        cur_y += row_h + 24;
-    }
-    (Some(strip_y), lookup_area_w, cur_y - strip_y - 24)
 }
 
 pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
@@ -253,9 +271,12 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
         .collect();
 
     let mut all_lookup_badges: Vec<HashMap<&str, &str>> = vec![HashMap::new(); tables.len()];
-    let mut entity_edges: Vec<(usize, usize)> = Vec::new();
+    let mut entity_edges: Vec<EntityEdge> = Vec::new();
+    let mut fk_edge_ids: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut self_fk_counts = vec![0usize; entity_indices.len()];
+
     for (child_glob, t) in tables.iter().enumerate() {
-        for fk in &t.foreign_keys {
+        for (fk_idx, fk) in t.foreign_keys.iter().enumerate() {
             let Some(parent_glob) = index.resolve_fk_target(t, fk) else {
                 continue;
             };
@@ -268,27 +289,31 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
                 entity_local.get(&parent_glob),
                 entity_local.get(&child_glob),
             ) {
-                if p_loc != c_loc {
-                    entity_edges.push((p_loc, c_loc));
+                if p_loc == c_loc {
+                    self_fk_counts[c_loc] += 1;
+                } else {
+                    let edge_id = entity_edges.len();
+                    entity_edges.push(EntityEdge {
+                        id: edge_id,
+                        parent: p_loc,
+                        child: c_loc,
+                    });
+                    fk_edge_ids.insert((child_glob, fk_idx), edge_id);
                 }
             }
         }
     }
 
     let mut metrics = compute_card_metrics(tables, all_lookup_badges);
-    let ranks = assign_ranks(&entity_indices, &entity_edges);
-    let layers = order_layers(
-        entity_indices.len(),
-        &ranks,
-        &entity_edges,
-        tables,
-        &entity_indices,
-    );
+    let lg = build_layered_graph(entity_indices.len(), &entity_edges, tables, &entity_indices);
+    let gutter_widths =
+        compute_gutter_widths(lg.layers.len(), &lg.ranks, &entity_edges, &self_fk_counts);
     let p = place_cards(
         tables,
         &entity_indices,
         &lookup_indices,
-        &layers,
+        &lg.layers,
+        &gutter_widths,
         &mut metrics,
     );
 
@@ -305,6 +330,11 @@ pub(super) fn build_layout(tables: &[TableDef]) -> ErdLayout<'_> {
         lookup_set,
         layouts: p.layouts,
         glob_to_layout: p.glob_to_layout,
+        gutters: p.gutters,
+        dummy_y: p.dummy_y,
+        fk_edge_ids,
+        top_corridor_y: p.top_corridor_y,
+        bottom_corridor_y: p.bottom_corridor_y,
         lookup_strip_top: p.lookup_strip_top,
         content_w,
         total_w,

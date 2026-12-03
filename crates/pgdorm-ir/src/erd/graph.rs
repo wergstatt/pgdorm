@@ -34,20 +34,39 @@ pub(super) fn is_lookup_table(t: &TableDef) -> bool {
     t.name.ends_with("_type") && t.foreign_keys.is_empty()
 }
 
-/// Assign longest-path left-to-right ranks for `entity_indices`, breaking cycles greedily.
-pub(super) fn assign_ranks(entity_indices: &[usize], edges: &[(usize, usize)]) -> Vec<usize> {
-    let n = entity_indices.len();
+#[derive(Clone, Copy, Debug)]
+pub(super) struct EntityEdge {
+    pub(super) id: usize,
+    pub(super) parent: usize,
+    pub(super) child: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LayerSlot {
+    Real(usize),
+    Dummy(usize),
+}
+
+pub(super) struct LayeredGraph {
+    pub(super) ranks: Vec<usize>,
+    pub(super) layers: Vec<Vec<LayerSlot>>,
+}
+
+/// Assign longest-path left-to-right ranks, breaking cycles deterministically and tightening slack.
+pub(super) fn assign_ranks(n: usize, edges: &[EntityEdge]) -> Vec<usize> {
+    if n == 0 {
+        return Vec::new();
+    }
     let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for &(u, v) in edges {
-        if u != v && !adj[u].contains(&v) {
-            adj[u].push(v);
+    for e in edges {
+        if e.parent != e.child && !adj[e.parent].contains(&e.child) {
+            adj[e.parent].push(e.child);
         }
     }
     for list in &mut adj {
         list.sort_unstable();
     }
 
-    // Break cycles via deterministic DFS back-edge filtering.
     let mut color = vec![0u8; n];
     let mut dag_edges: Vec<(usize, usize)> = Vec::new();
     fn dfs(u: usize, adj: &[Vec<usize>], color: &mut [u8], dag_edges: &mut Vec<(usize, usize)>) {
@@ -82,89 +101,215 @@ pub(super) fn assign_ranks(entity_indices: &[usize], edges: &[(usize, usize)]) -
             break;
         }
     }
+
+    tighten_slack_ranks(n, &dag_edges, &mut rank);
+    normalize_ranks(&mut rank);
     rank
 }
 
-/// Order nodes inside each rank using 16 deterministic barycenter sweeps to minimize crossings.
-pub(super) fn order_layers(
-    n_entities: usize,
-    ranks: &[usize],
-    edges: &[(usize, usize)],
-    tables: &[TableDef],
-    entity_indices: &[usize],
-) -> Vec<Vec<usize>> {
-    let max_rank = ranks.iter().copied().max().unwrap_or(0);
-    let mut layers: Vec<Vec<usize>> = vec![Vec::new(); max_rank + 1];
-    for (local, &r) in ranks.iter().enumerate() {
-        layers[r].push(local);
+/// Pull nodes with more outgoing than incoming DAG edges rightward toward their nearest child.
+fn tighten_slack_ranks(n: usize, dag_edges: &[(usize, usize)], rank: &mut [usize]) {
+    let mut in_deg = vec![0usize; n];
+    let mut out_children: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for &(u, v) in dag_edges {
+        in_deg[v] += 1;
+        out_children[u].push(v);
     }
-    for layer in &mut layers {
-        layer.sort_by(|&a, &b| {
-            tables[entity_indices[a]]
-                .name
-                .cmp(&tables[entity_indices[b]].name)
-        });
-    }
-
-    let mut parents: Vec<Vec<usize>> = vec![Vec::new(); n_entities];
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n_entities];
-    for &(u, v) in edges {
-        if u != v {
-            children[u].push(v);
-            parents[v].push(u);
+    for _ in 0..n {
+        let mut moved = false;
+        for u in 0..n {
+            if out_children[u].len() <= in_deg[u] || out_children[u].is_empty() {
+                continue;
+            }
+            let min_child = out_children[u]
+                .iter()
+                .map(|&v| rank[v])
+                .min()
+                .unwrap_or(rank[u] + 1);
+            if min_child > rank[u] + 1 {
+                rank[u] = min_child - 1;
+                moved = true;
+            }
+        }
+        if !moved {
+            break;
         }
     }
+}
 
-    let mut pos = vec![0usize; n_entities];
-    for _sweep in 0..16 {
+fn normalize_ranks(rank: &mut [usize]) {
+    let Some(min_r) = rank.iter().copied().min() else {
+        return;
+    };
+    if min_r > 0 {
+        for r in rank.iter_mut() {
+            *r -= min_r;
+        }
+    }
+}
+
+/// Expand multi-rank edges with dummy slots and minimize crossings via barycenter + adjacent swaps.
+pub(super) fn build_layered_graph(
+    n_entities: usize,
+    edges: &[EntityEdge],
+    tables: &[TableDef],
+    entity_indices: &[usize],
+) -> LayeredGraph {
+    let ranks = assign_ranks(n_entities, edges);
+    if n_entities == 0 {
+        return LayeredGraph {
+            ranks,
+            layers: Vec::new(),
+        };
+    }
+    let max_rank = ranks.iter().copied().max().unwrap_or(0);
+    let mut node_ranks = ranks.clone();
+    let mut node_slots: Vec<LayerSlot> = (0..n_entities).map(LayerSlot::Real).collect();
+    let mut node_keys: Vec<(String, usize)> = (0..n_entities)
+        .map(|loc| (tables[entity_indices[loc]].name.clone(), loc))
+        .collect();
+    let mut unit_edges: Vec<(usize, usize)> = Vec::new();
+
+    for e in edges {
+        if e.parent == e.child {
+            continue;
+        }
+        let (ru, rv) = (ranks[e.parent], ranks[e.child]);
+        let (left_node, right_node, r_min, r_max) = if ru <= rv {
+            (e.parent, e.child, ru, rv)
+        } else {
+            (e.child, e.parent, rv, ru)
+        };
+        if r_max == r_min {
+            continue;
+        }
+        let mut prev = left_node;
+        for r in (r_min + 1)..r_max {
+            let d_idx = node_slots.len();
+            node_ranks.push(r);
+            node_slots.push(LayerSlot::Dummy(e.id));
+            let key = format!(
+                "{}~{}",
+                tables[entity_indices[e.parent]].name, tables[entity_indices[e.child]].name
+            );
+            node_keys.push((key, e.id));
+            unit_edges.push((prev, d_idx));
+            prev = d_idx;
+        }
+        unit_edges.push((prev, right_node));
+    }
+
+    let layers = minimize_crossings(
+        node_slots.len(),
+        max_rank,
+        &node_ranks,
+        &unit_edges,
+        &node_keys,
+        &node_slots,
+    );
+    LayeredGraph { ranks, layers }
+}
+
+fn minimize_crossings(
+    n_nodes: usize,
+    max_rank: usize,
+    node_ranks: &[usize],
+    unit_edges: &[(usize, usize)],
+    node_keys: &[(String, usize)],
+    node_slots: &[LayerSlot],
+) -> Vec<Vec<LayerSlot>> {
+    let mut layers: Vec<Vec<usize>> = vec![Vec::new(); max_rank + 1];
+    for (node, &r) in node_ranks.iter().enumerate() {
+        layers[r].push(node);
+    }
+    for layer in &mut layers {
+        layer.sort_by(|&a, &b| node_keys[a].cmp(&node_keys[b]));
+    }
+
+    let mut left_nb: Vec<Vec<usize>> = vec![Vec::new(); n_nodes];
+    let mut right_nb: Vec<Vec<usize>> = vec![Vec::new(); n_nodes];
+    for &(u, v) in unit_edges {
+        right_nb[u].push(v);
+        left_nb[v].push(u);
+    }
+
+    let mut pos = vec![0usize; n_nodes];
+    for _sweep in 0..24 {
         for r in 0..layers.len() {
-            for (idx, &node) in layers[r].iter().enumerate() {
-                pos[node] = idx;
-            }
+            update_positions(&layers[r], &mut pos);
             if r + 1 < layers.len() {
-                layers[r + 1].sort_by(|&a, &b| {
-                    let ba = barycenter(&parents[a], &pos, r, ranks);
-                    let bb = barycenter(&parents[b], &pos, r, ranks);
-                    ba.total_cmp(&bb).then_with(|| {
-                        tables[entity_indices[a]]
-                            .name
-                            .cmp(&tables[entity_indices[b]].name)
-                    })
-                });
+                sort_by_barycenter(&mut layers[r + 1], &left_nb, &pos, node_keys);
+                adjacent_swap_pass(&mut layers[r + 1], &left_nb, &mut pos);
             }
         }
         for r in (0..layers.len()).rev() {
-            for (idx, &node) in layers[r].iter().enumerate() {
-                pos[node] = idx;
-            }
+            update_positions(&layers[r], &mut pos);
             if r > 0 {
-                layers[r - 1].sort_by(|&a, &b| {
-                    let ba = barycenter(&children[a], &pos, r, ranks);
-                    let bb = barycenter(&children[b], &pos, r, ranks);
-                    ba.total_cmp(&bb).then_with(|| {
-                        tables[entity_indices[a]]
-                            .name
-                            .cmp(&tables[entity_indices[b]].name)
-                    })
-                });
+                sort_by_barycenter(&mut layers[r - 1], &right_nb, &pos, node_keys);
+                adjacent_swap_pass(&mut layers[r - 1], &right_nb, &mut pos);
             }
         }
     }
+
     layers
+        .into_iter()
+        .map(|layer| layer.into_iter().map(|n| node_slots[n]).collect())
+        .collect()
 }
 
-fn barycenter(neighbors: &[usize], pos: &[usize], target_rank: usize, ranks: &[usize]) -> f64 {
-    let mut sum = 0.0;
-    let mut count = 0usize;
-    for &nb in neighbors {
-        if ranks[nb] == target_rank {
-            sum += pos[nb] as f64;
-            count += 1;
-        }
+fn update_positions(layer: &[usize], pos: &mut [usize]) {
+    for (idx, &node) in layer.iter().enumerate() {
+        pos[node] = idx;
     }
-    if count == 0 {
+}
+
+fn sort_by_barycenter(
+    layer: &mut [usize],
+    neighbors: &[Vec<usize>],
+    pos: &[usize],
+    node_keys: &[(String, usize)],
+) {
+    layer.sort_by(|&a, &b| {
+        let ba = mean_pos(&neighbors[a], pos);
+        let bb = mean_pos(&neighbors[b], pos);
+        ba.total_cmp(&bb)
+            .then_with(|| node_keys[a].cmp(&node_keys[b]))
+    });
+}
+
+fn mean_pos(nbs: &[usize], pos: &[usize]) -> f64 {
+    if nbs.is_empty() {
         f64::INFINITY
     } else {
-        sum / (count as f64)
+        let sum: usize = nbs.iter().map(|&nb| pos[nb]).sum();
+        (sum as f64) / (nbs.len() as f64)
     }
+}
+
+fn adjacent_swap_pass(layer: &mut [usize], neighbors: &[Vec<usize>], pos: &mut [usize]) {
+    if layer.len() < 2 {
+        return;
+    }
+    for i in 0..(layer.len() - 1) {
+        let (u, v) = (layer[i], layer[i + 1]);
+        let uv = pair_crossings(&neighbors[u], &neighbors[v], pos);
+        let vu = pair_crossings(&neighbors[v], &neighbors[u], pos);
+        if vu < uv {
+            layer.swap(i, i + 1);
+            pos[layer[i]] = i;
+            pos[layer[i + 1]] = i + 1;
+        }
+    }
+}
+
+fn pair_crossings(upper_nbs: &[usize], lower_nbs: &[usize], pos: &[usize]) -> usize {
+    let mut c = 0usize;
+    for &nu in upper_nbs {
+        for &nl in lower_nbs {
+            if pos[nu] > pos[nl] {
+                c += 1;
+            }
+        }
+    }
+    c
 }
