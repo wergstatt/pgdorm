@@ -98,6 +98,13 @@ bench = [
     "sqlmodel>=0.0.24",
     "tortoise-orm>=0.25",
 ]
+# Locked only (never installed): each peer ORM's opt-in runtime extras, sized by
+# bench/footprint.py from uv.lock so they cannot change the speed benchmarks.
+footprint = [
+    "django[argon2,bcrypt]>=5.2",
+    "piccolo[orjson,uvloop]>=1.24",
+    "tortoise-orm[accel]>=0.25",
+]
 
 [tool.uv]
 # Python 3.15 ships PEP 784 stdlib `compression.zstd`; `zstandard==0.25.0` has zero cp315

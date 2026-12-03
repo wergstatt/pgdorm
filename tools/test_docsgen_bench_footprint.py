@@ -22,6 +22,7 @@ def _contender(label: str, *, total: int, extras: int = 0) -> dict[str, Any]:
         "extras_label": "pydantic" if extras else "",
         "extras_wheel_bytes": extras,
         "extras_unpacked_bytes": extras,
+        "extras_package_count": 2 if extras else 0,
         "packages": [],
     }
 
@@ -43,11 +44,15 @@ def test_optional_extras_are_labelled_and_kept_out_of_the_total() -> None:
     assert extras_text(_RESULTS["contenders"]["peer"]) == ""
 
 
-def test_charts_rank_by_required_install_and_note_extras() -> None:
-    svgs = "".join(chart_files(_RESULTS).values())
-    assert "2.00 MiB" in svgs
-    assert "+3.00 MiB [pydantic]" in svgs
-    assert "5.00 MiB" not in svgs  # required + optional is never shown as one bar
+def test_charts_plot_base_and_extended_side_by_side() -> None:
+    svgs = chart_files(_RESULTS).values()
+    assert len(svgs) == 2
+    for svg in svgs:
+        assert "Base: ORM + PG driver + required deps" in svg
+        assert "Extended: + opt-in runtime extras" in svg
+        assert "2.00 MiB" in svg  # pgdorm base
+        assert "5.00 MiB" in svg  # pgdorm base + extras
+        assert "Peer extended: 4.00 MiB — no opt-in runtime extras" in svg
 
 
 def test_summary_table_lists_extras_in_their_own_column() -> None:
