@@ -5,7 +5,7 @@
 
 `baseline_schema()` · `plan_migration()` · `sync_schema()` · `check_drift()` · `PgClass / _pgdorm`
 
-▶ Run it yourself: [`examples/151_mig_blueprints_and_sync.py`](../../examples/151_mig_blueprints_and_sync.py)
+▶ Run it yourself: [`examples/167_mig_blueprints_and_sync.py`](../../examples/167_mig_blueprints_and_sync.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -53,7 +53,7 @@ class Dormitory(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code mig_blueprints_and_sync#V2 -->
-```python title="examples/151_mig_blueprints_and_sync.py · V2"
+```python title="examples/167_mig_blueprints_and_sync.py · V2"
 class V2:
     class Dormitory(pg.Table):
         dormitory_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -72,7 +72,7 @@ class V2:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_blueprints_and_sync#MaintenanceNote -->
-```python title="examples/151_mig_blueprints_and_sync.py · MaintenanceNote"
+```python title="examples/167_mig_blueprints_and_sync.py · MaintenanceNote"
 class MaintenanceNote(pg.Table):
     maintenance_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     room_id: pg.Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
@@ -85,7 +85,7 @@ class MaintenanceNote(pg.Table):
 Apps often start with `pool.create_all()` during prototyping and later graduate to tracked migrations. `pgm.baseline_schema()` adopts those existing tables into `_pgdorm.migration` **without** re-executing `CREATE TABLE`, recording the canonical live catalog snapshot as revision `0000_baseline`:
 
 <!-- dorm:code mig_blueprints_and_sync#adopt_and_inspect_catalog -->
-```python title="examples/151_mig_blueprints_and_sync.py · adopt_and_inspect_catalog" hl_lines="28 37"
+```python title="examples/167_mig_blueprints_and_sync.py · adopt_and_inspect_catalog" hl_lines="28 37"
 async def adopt_and_inspect_catalog(pool: pg.Pool) -> None:
     # Existing app created V1 Dormitory tables with pool.create_all() before turning on migrations.
     await pool.create_all(*V1_TABLES)
@@ -137,7 +137,7 @@ async def adopt_and_inspect_catalog(pool: pg.Pool) -> None:
 With a clean baseline in place, Mode A (`plan_migration` → `sync_schema`) diffs your Python models directly against live `pg_catalog`, executes online DDL, and persists every step and lifecycle event in `_pgdorm`:
 
 <!-- dorm:code mig_blueprints_and_sync#declarative_sync_and_ledger -->
-```python title="examples/151_mig_blueprints_and_sync.py · declarative_sync_and_ledger" hl_lines="5 14 21 23"
+```python title="examples/167_mig_blueprints_and_sync.py · declarative_sync_and_ledger" hl_lines="5 14 21 23"
 async def declarative_sync_and_ledger(pool: pg.Pool) -> None:
     # Dry-run plan before touching PostgreSQL.
     plan = await pgm.plan_migration(pool, V2_TABLES, version="0001_add_notes", name="add_notes")
@@ -174,7 +174,7 @@ async def declarative_sync_and_ledger(pool: pg.Pool) -> None:
 `pgm.check_drift()` compares three sources of truth: the last recorded `_pgdorm.migration` snapshot, live `pg_catalog`, and your Python tables. If someone runs out-of-band DDL behind the ledger's back, `sync_schema()` halts with `pgm.DriftError` until you either exclude that table via `ignore_tables` or reconcile explicitly with `allow_drift=True`:
 
 <!-- dorm:code mig_blueprints_and_sync#detect_and_resolve_drift -->
-```python title="examples/151_mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 36"
+```python title="examples/167_mig_blueprints_and_sync.py · detect_and_resolve_drift" hl_lines="8 15 22 36"
 async def detect_and_resolve_drift(pool: pg.Pool) -> None:
     # Someone creates an out-of-band table directly in the schema behind the ledger's back!
     await pool.create_all(ScratchTempLog)
@@ -365,7 +365,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "room_category_type_id", "code"
 FROM "room_category_type"
 ORDER BY "room_category_type_id" ASC;
@@ -469,7 +469,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;
@@ -592,7 +592,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 
 -- … 250 more statements in examples/__wire__/mig_blueprints_and_sync.sql
 ```

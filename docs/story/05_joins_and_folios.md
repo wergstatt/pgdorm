@@ -243,7 +243,7 @@ async def demonstrate_joins_and_split_load(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 17 statements in 13 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/joins_and_folios.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/joins_and_folios.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

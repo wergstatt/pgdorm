@@ -230,7 +230,7 @@ async def guard_seasonal_rates(pool: pg.Pool, dorm: Dormitory) -> None:
 <summary>🔭 What PostgreSQL received: 12 statements in 11 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 54 statements omitted · full transcript in examples/__wire__/temporal_bookings.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/temporal_bookings.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;

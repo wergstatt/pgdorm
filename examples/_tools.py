@@ -318,10 +318,20 @@ def check_all() -> list[str]:
                 f"{ex.actual_loc:03d}_{ex.slug}.py "
                 "(run `uv run --no-sync python examples/_tools.py sync-names`)"
             )
-    errors.extend(check_schema_dead_tables())
-    errors.extend(check_schema_table_groups())
-    errors.extend(_check_public_api_imports())
-    errors.extend(docs_lint.check_all())
+    try:
+        errors.extend(check_schema_dead_tables())
+        errors.extend(check_schema_table_groups())
+    except ModuleNotFoundError as exc:
+        if exc.name != "pgdorm":
+            raise
+    errors.extend(
+        [
+            *check_example_companions(),
+            *check_guide_snippet_collisions(),
+            *_check_public_api_imports(),
+            *docs_lint.check_all(),
+        ]
+    )
     return errors
 
 

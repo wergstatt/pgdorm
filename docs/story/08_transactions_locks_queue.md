@@ -1,11 +1,11 @@
 # Chapter 8 — The 3 AM Task Board
 
 <!-- dorm:hero -->
-**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 9 min read · 🥜🥜🥜🥜◌
+**Act II · Chapter 8** · 🕛 Week 2 · Sunday 03:00 · ⏱ 10 min read · 🥜🥜🥜🥜◌
 
 `savepoint()` · `advisory_xact_lock()` · `retry_transaction()` · `SKIP LOCKED` · `LISTEN/NOTIFY`
 
-▶ Run it yourself: [`examples/183_transactions_locks_queue.py`](../../examples/183_transactions_locks_queue.py)
+▶ Run it yourself: [`examples/196_transactions_locks_queue.py`](../../examples/196_transactions_locks_queue.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -34,7 +34,7 @@ Concurrency is where toy apps break. Before sunrise, Maya has to make two workfl
 Sometimes a business operation touches several statements, one optional sub-step might fail, and you still want the rest of the transaction to commit cleanly:
 
 <!-- dorm:code transactions_locks_queue#savepoints_and_advisory_lock -->
-```python title="examples/183_transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24 40"
+```python title="examples/196_transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24 40"
 async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
     # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
     # and recover from a nested error using a PostgreSQL SAVEPOINT.
@@ -91,7 +91,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
 First, a tiny reusable claim helper that grabs the oldest unclaimed task without ever waiting on another worker's lock:
 
 <!-- dorm:code transactions_locks_queue#claim_next_task -->
-```python title="examples/183_transactions_locks_queue.py · claim_next_task"
+```python title="examples/196_transactions_locks_queue.py · claim_next_task"
 async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
     # FOR UPDATE SKIP LOCKED lets multiple housekeepers grab distinct tasks with zero blocking.
     nxt = await tx.one_or_none(
@@ -112,7 +112,7 @@ async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
 Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
-```python title="examples/183_transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53 55"
+```python title="examples/196_transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53 55"
 async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
     channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
 
@@ -187,34 +187,44 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
 When two clerks edit the same `FrontDeskNote` over an HTTP form (where you cannot hold a `FOR UPDATE` row lock across user think-time), declare `optimistic_lock=True` on the table and update with `pool.update_versioned(row, patch)`. `pgdorm` hydrates PostgreSQL's built-in `xmin` transaction-ID system column automatically and checks `WHERE pk = $1 AND xmin = $2` in **1 RTT** — zero manual `version` column needed:
 
 <!-- dorm:code transactions_locks_queue#optimistic_locking_with_xmin -->
-```python title="examples/183_transactions_locks_queue.py · optimistic_locking_with_xmin" hl_lines="28"
-async def optimistic_locking_with_xmin(pool: pg.Pool) -> None:
+```python title="examples/196_transactions_locks_queue.py · optimistic_locking_with_xmin" hl_lines="38"
+async def optimistic_locking_with_xmin(pool: pg.Pool, dorm: Dormitory, room: Room) -> None:
     # optimistic_lock=True hydrates PostgreSQL's built-in `xmin` system column (zero version col).
     note = await pool.one(
-        pg.insert(ShiftNote)
-        .values(ShiftNote(room_number="101", body="Extra peanuts"))
-        .returning(ShiftNote)
+        pg.insert(FrontDeskNote)
+        .values(
+            FrontDeskNote(
+                dormitory_id=dorm.dormitory_id,
+                room_id=room.room_id,
+                message="Extra peanuts",
+            )
+        )
+        .returning(FrontDeskNote)
     )
     # Two night clerks read the same row; Oskar commits first, advancing PostgreSQL's `xmin`.
     oskar_copy = await pool.one(
-        pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note.front_desk_note_id)
     )
     maya_stale = await pool.one(
-        pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+        pg.select(FrontDeskNote).where(FrontDeskNote.front_desk_note_id == note.front_desk_note_id)
     )
-    await pool.update_versioned(oskar_copy, pg.Patch(ShiftNote, body="Extra peanuts + fresh hay"))
+    await pool.update_versioned(
+        oskar_copy, pg.Patch(FrontDeskNote, message="Extra peanuts + fresh hay")
+    )
 
     # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
     try:
-        await pool.update_versioned(maya_stale, pg.Patch(ShiftNote, body="Quiet floor"))
+        await pool.update_versioned(maya_stale, pg.Patch(FrontDeskNote, message="Quiet floor"))
     except pg.OptimisticLockError:
         fresh = await pool.one(
-            pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+            pg.select(FrontDeskNote).where(
+                FrontDeskNote.front_desk_note_id == note.front_desk_note_id
+            )
         )
         merged = await pool.update_versioned(
-            fresh, pg.Patch(ShiftNote, body=f"{fresh.body}; quiet floor")
+            fresh, pg.Patch(FrontDeskNote, message=f"{fresh.message}; quiet floor")
         )
-        print(f"optimistic retry succeeded: {merged.body}")
+        print(f"optimistic retry succeeded: {merged.message}")
         # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
 ```
 <!-- /dorm:code -->
@@ -231,7 +241,7 @@ async def optimistic_locking_with_xmin(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 40 statements in 32 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 55 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
+-- ⚙ schema setup (create_all): 57 statements omitted · full transcript in examples/__wire__/transactions_locks_queue.sql
 
 -- ── round trip 1 · 2 statements pipelined ──
 BEGIN;
@@ -456,59 +466,62 @@ COMMIT;
 COMMIT;
 
 -- ── round trip 26 ──
-INSERT INTO "shift_note" ("room_number", "body")
-VALUES ($1, $2)
-RETURNING "shift_note_id", "room_number", "body", "xmin";
+INSERT INTO "front_desk_note" ("dormitory_id", "room_id", "message")
+VALUES ($1, $2, $3)
+RETURNING "front_desk_note_id", "dormitory_id", "room_id", "message", "xmin";
 -- → 1 row
 
 -- ── round trip 27 ──
 SELECT
-  "shift_note_id",
-  "room_number",
-  "body",
+  "front_desk_note_id",
+  "dormitory_id",
+  "room_id",
+  "message",
   "xmin"
-FROM "shift_note"
-WHERE "shift_note_id" = $1;
+FROM "front_desk_note"
+WHERE "front_desk_note_id" = $1;
 -- → 1 row
 
 -- ── round trip 28 ──
 SELECT
-  "shift_note_id",
-  "room_number",
-  "body",
+  "front_desk_note_id",
+  "dormitory_id",
+  "room_id",
+  "message",
   "xmin"
-FROM "shift_note"
-WHERE "shift_note_id" = $1;
+FROM "front_desk_note"
+WHERE "front_desk_note_id" = $1;
 -- → 1 row
 
 -- ── round trip 29 ──
-UPDATE "shift_note"
-SET "body" = $1
-WHERE "xmin" = $2 AND "shift_note_id" = $3
-RETURNING "shift_note_id", "room_number", "body", "xmin";
+UPDATE "front_desk_note"
+SET "message" = $1
+WHERE "xmin" = $2 AND "front_desk_note_id" = $3
+RETURNING "front_desk_note_id", "dormitory_id", "room_id", "message", "xmin";
 -- → 1 row
 
 -- ── round trip 30 ──
-UPDATE "shift_note"
-SET "body" = $1
-WHERE "xmin" = $2 AND "shift_note_id" = $3
-RETURNING "shift_note_id", "room_number", "body", "xmin";
+UPDATE "front_desk_note"
+SET "message" = $1
+WHERE "xmin" = $2 AND "front_desk_note_id" = $3
+RETURNING "front_desk_note_id", "dormitory_id", "room_id", "message", "xmin";
 
 -- ── round trip 31 ──
 SELECT
-  "shift_note_id",
-  "room_number",
-  "body",
+  "front_desk_note_id",
+  "dormitory_id",
+  "room_id",
+  "message",
   "xmin"
-FROM "shift_note"
-WHERE "shift_note_id" = $1;
+FROM "front_desk_note"
+WHERE "front_desk_note_id" = $1;
 -- → 1 row
 
 -- ── round trip 32 ──
-UPDATE "shift_note"
-SET "body" = $1
-WHERE "xmin" = $2 AND "shift_note_id" = $3
-RETURNING "shift_note_id", "room_number", "body", "xmin";
+UPDATE "front_desk_note"
+SET "message" = $1
+WHERE "xmin" = $2 AND "front_desk_note_id" = $3
+RETURNING "front_desk_note_id", "dormitory_id", "room_id", "message", "xmin";
 -- → 1 row
 ```
 

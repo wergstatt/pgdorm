@@ -5,7 +5,7 @@
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 
-▶ Run it yourself: [`examples/151_mig_locks_pgbouncer_recovery.py`](../../examples/151_mig_locks_pgbouncer_recovery.py)
+▶ Run it yourself: [`examples/241_mig_locks_pgbouncer_recovery.py`](../../examples/241_mig_locks_pgbouncer_recovery.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -38,7 +38,7 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/151_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 92"
+```python title="examples/241_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 90"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_bookings")
     (dorm_id,) = await pool.one(
@@ -125,9 +125,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(
-        pool, V2_TABLES, version="0002_recover", name="recover", allow_drift=True
-    )
+    await pgm.sync_schema(pool, V2_TABLES, version="0002_recover", name="recover", allow_drift=True)
     clean = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()
@@ -139,7 +137,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
-```python title="examples/151_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="27 43"
+```python title="examples/241_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="27 43"
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -543,7 +541,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;

@@ -268,6 +268,15 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 
 <!-- dorm:schema FrontDeskNote -->
 ```python title="examples/schema.py · FrontDeskNote"
+class FrontDeskNote(pg.Table, optimistic_lock=True):
+    front_desk_note_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    room_id: Col[int | None] = pg.fk(Room, on_delete=pg.enums.OnDelete.SET_NULL, default=None)
+    message: Col[str]
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.dormitory_id, cls.room_id),)
 ```
 <!-- /dorm:schema -->
 
@@ -275,6 +284,43 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 
 <!-- dorm:schema DoorEvent, GuestReview, StageGuestFeed -->
 ```python title="examples/schema.py · DoorEvent, GuestReview, StageGuestFeed"
+class DoorEvent(pg.Table):
+    door_event_id: Col[int] = pg.pk(default=pg.identity())
+    scanned_at: Col[datetime] = pg.pk()
+    dormitory_id: Col[int] = pg.fk(Dormitory)
+    room_number: Col[Code]
+    badge_code: Col[str]
+    species_code: Col[str]
+    granted: Col[bool]
+    weight_kg: Col[float]
+    tariff_eur: Col[Money]
+    tags: Col[list[str]] = pg.col(default_factory=list)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.scanned_at),)
+
+
+class GuestReview(pg.Table):
+    guest_review_id: Col[int] = pg.pk(default=pg.identity())
+    guest_id: Col[int] = pg.fk(Guest, on_delete=pg.enums.OnDelete.CASCADE)
+    title: Col[str]
+    body: Col[str]
+    score: Col[Decimal]
+    meta: Col[pg.Jsonb[dict[str, object]]] = pg.col(default_factory=dict)
+    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+
+class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
+    email: Col[str]
+    first_name: Col[str]
+    last_name: Col[str]
+    species: Col[Species]
+    country: Col[str | None] = pg.col(default=None)
+    loyalty_tier: Col[LoyaltyTier] = pg.col(default=LoyaltyTier.CALF)
+    peanut_points: Col[int] = pg.col(default=0)
+    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    marketing_opt_in: Col[bool] = pg.col(default=False)
 ```
 <!-- /dorm:schema -->
 

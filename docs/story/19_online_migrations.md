@@ -1,11 +1,11 @@
 # Chapter 19 — Renovating While Open
 
 <!-- dorm:hero -->
-**Act V · Chapter 19** · 🕛 Launch Day · 12:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
+**Act V · Chapter 19** · 🕛 Launch Day · 12:00 · ⏱ 8 min read · 🥜🥜🥜🥜◌
 
 `plan_migration()` · `sync_schema()` · `check_drift()` · `CONCURRENTLY` · `NOT VALID`
 
-▶ Run it yourself: [`examples/108_online_migrations.py`](../../examples/108_online_migrations.py)
+▶ Run it yourself: [`examples/140_online_migrations.py`](../../examples/140_online_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -38,22 +38,65 @@ Here is canonical `Guest` from `examples/schema.py` alongside `V2.Guest` (adding
 
 <!-- dorm:schema Guest -->
 ```python title="examples/schema.py · Guest"
+class Guest(pg.Table):
+    guest_id: Col[int] = pg.pk(default=pg.identity())
+    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+    email: Col[Email] = pg.col(unique=True)
+    first_name: Col[str]
+    last_name: Col[str]
+    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+    phone: Col[str | None] = pg.col(default=None)
+    country: Col[Country | None] = pg.col(default=None)
+    birth_date: Col[date | None] = pg.col(default=None)
+    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+    peanut_points: Col[int] = pg.col(default=0)
+    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+    marketing_opt_in: Col[bool] = pg.col(default=False)
+    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
 <!-- dorm:code online_migrations#V2 -->
-```python title="examples/108_online_migrations.py · V2"
+```python title="examples/140_online_migrations.py · V2"
 class V2:
-    class DormBadge(pg.Table):
-        dorm_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
-        code: pg.Col[str] = pg.col(unique=True)
-        holder_name: pg.Col[str] = pg.col()
-        rfid_tag: pg.Col[str | None] = pg.col(default=None, unique=True)
-        tusk_span_cm: pg.Col[int | None] = pg.col(default=None)
+    class Guest(pg.Table):
+        guest_id: Col[int] = pg.pk(default=pg.identity())
+        public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        email: Col[Email] = pg.col(unique=True)
+        first_name: Col[str]
+        last_name: Col[str]
+        full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        phone: Col[str | None] = pg.col(default=None)
+        country: Col[Country | None] = pg.col(default=None)
+        birth_date: Col[date | None] = pg.col(default=None)
+        loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        peanut_points: Col[int] = pg.col(default=0)
+        preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        marketing_opt_in: Col[bool] = pg.col(default=False)
+        created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+        badge_code: Col[str | None] = pg.col(default=None, unique=True)
+        tusk_span_cm: Col[int | None] = pg.col(default=None)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),)
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Check(cls.tusk_span_cm.is_null() | (cls.tusk_span_cm > 0)),
+            )
 ```
 <!-- /dorm:code -->
 
@@ -62,31 +105,33 @@ class V2:
 All migration primitives live in `pgdorm.migrate` (intentionally separated from the runtime query surface on root `pgdorm`):
 
 <!-- dorm:code online_migrations#evolve_schema_online -->
-```python title="examples/108_online_migrations.py · evolve_schema_online" hl_lines="6 12 35 46 59"
+```python title="examples/140_online_migrations.py · evolve_schema_online" hl_lines="6 12 37 48 61"
 async def evolve_schema_online(pool: pg.Pool) -> None:
-    # 1. Initial schema sync creates `dorm_badge` and records the migration in `_pgdorm`.
-    rec1 = await pgm.sync_schema(pool, (V1.DormBadge,), name="init_badges", version="0001_init")
+    # 1. Initial schema sync creates canonical `guest` (+ lookup tables) and records in `_pgdorm`.
+    rec1 = await pgm.sync_schema(pool, V1_TABLES, name="init_guests", version="0001_init")
     assert rec1 is not None
     print(f"applied {rec1.version}: status={rec1.migration_status_id.name}")
     # => applied 0001_init: status=APPLIED
 
     # Golden rule of schema diffing: immediate re-plan produces zero ops and zero drift.
-    replan = await pgm.plan_migration(pool, (V1.DormBadge,))
-    drift1 = await pgm.check_drift(pool, tables=(V1.DormBadge,))
+    replan = await pgm.plan_migration(pool, V1_TABLES)
+    drift1 = await pgm.check_drift(pool, tables=V1_TABLES)
     print(f"v1 idempotent={replan.is_empty} in_sync={drift1.in_sync}")
     # => v1 idempotent=True in_sync=True
 
     # Seed live production data before evolving v1 -> v2.
     await pool.execute(
-        pg.insert(V1.DormBadge).values(V1.DormBadge(code="BADGE-01", holder_name="Jumbo Kalahari"))
+        pg.insert(Guest).values(
+            Guest(email="jumbo@savanna.org", first_name="Jumbo", last_name="Kalahari")
+        )
     )
 
     # 2. Plan v1 -> v2 online: inspects hazards and expands into online-safe steps
     #    (CREATE UNIQUE INDEX CONCURRENTLY + ADD CHECK NOT VALID + VALIDATE CONSTRAINT).
     plan_v2 = await pgm.plan_migration(
         pool,
-        (V2.DormBadge,),
-        name="add_rfid_and_tusk",
+        V2_TABLES,
+        name="add_badge_and_tusk",
         version="0002_v2_online",
     )
     sqls = [step.sql for step in plan_v2.steps if step.sql]
@@ -101,27 +146,27 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
     rec2 = await pgm.sync_schema(
         pool,
-        (V2.DormBadge,),
-        name="add_rfid_and_tusk",
+        V2_TABLES,
+        name="add_badge_and_tusk",
         version="0002_v2_online",
     )
     assert rec2 is not None
-    drift2 = await pgm.check_drift(pool, tables=(V2.DormBadge,))
+    drift2 = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"applied {rec2.version}: in_sync={drift2.in_sync}")
     # => applied 0002_v2_online: in_sync=True
 
     # Existing row survived the online migration intact and accepts the new columns.
     upgraded = await pool.one(
-        pg.update(V2.DormBadge)
-        .set(rfid_tag="RFID-JUMBO", tusk_span_cm=185)
-        .where(V2.DormBadge.code == "BADGE-01")
-        .returning(V2.DormBadge)
+        pg.update(V2.Guest)
+        .set(badge_code="BADGE-JUMBO", tusk_span_cm=185)
+        .where(V2.Guest.email == "jumbo@savanna.org")
+        .returning(V2.Guest)
     )
     print(
-        f"live row preserved: {upgraded.holder_name} "
-        f"({upgraded.rfid_tag}, {upgraded.tusk_span_cm}cm)"
+        f"live row preserved: {upgraded.full_name} "
+        f"({upgraded.badge_code}, {upgraded.tusk_span_cm}cm)"
     )
-    # => live row preserved: Jumbo Kalahari (RFID-JUMBO, 185cm)
+    # => live row preserved: Jumbo Kalahari (BADGE-JUMBO, 185cm)
 ```
 <!-- /dorm:code -->
 
@@ -146,7 +191,7 @@ async def evolve_schema_online(pool: pg.Pool) -> None:
 
 <!-- dorm:wire online_migrations -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 176 statements in 90 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 225 statements in 121 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -207,14 +252,48 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
 
--- ── round trip 5 ──
+-- ── round trip 5 · 2 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE "_pgdorm_canon_0" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP;
+
+-- ── round trip 6 ──
+SELECT
+  "oid",
+  "relname",
+  "relnamespace",
+  "relkind",
+  "relispartition",
+  "relam",
+  "relrowsecurity"
+FROM "pg_catalog"."pg_class"
+WHERE "relnamespace" = pg_catalog.pg_my_temp_schema() AND "relname" = ANY($1);
+-- → 1 row
+
+-- ── round trip 7 ──
+SELECT "attrelid", "attnum", "attname"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+-- → 15 rows
+
+-- ── round trip 8 ──
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 7 rows
+
+-- ── round trip 9 ──
+SELECT "conrelid", "conname", pg_catalog.pg_get_constraintdef("oid")
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "contype" = $2;
+
+-- ── round trip 10 ──
 SELECT "pg_class"."relname"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2;
 -- → 1 row
 
--- ── round trip 6 ──
+-- ── round trip 11 ──
 SELECT
   "migration_id",
   "target_schema",
@@ -237,18 +316,18 @@ WHERE "target_schema" = $1 AND "migration_status_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3;
 
--- ── round trip 7 · 2 statements pipelined ──
+-- ── round trip 12 · 2 statements pipelined ──
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 13 ──
 SELECT "oid", "nspname"
 FROM "pg_catalog"."pg_namespace"
 WHERE "nspname" = $1;
 -- → 1 row
 
--- ── round trip 9 ──
+-- ── round trip 14 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -263,7 +342,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 10 · 12 statements pipelined ──
+-- ── round trip 15 · 12 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -357,10 +436,10 @@ FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC;
 -- → 5 rows
 
--- ── round trip 11 ──
+-- ── round trip 16 ──
 COMMIT;
 
--- ── round trip 12 ──
+-- ── round trip 17 ──
 UPDATE "_pgdorm"."migration"
 SET
   "migration_status_id" = $1,
@@ -368,18 +447,18 @@ SET
   "error_detail" = $3
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
--- ── round trip 13 ──
+-- ── round trip 18 ──
 INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
--- ── round trip 14 ──
+-- ── round trip 19 ──
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 15 · 4 statements pipelined ──
+-- ── round trip 20 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -388,111 +467,25 @@ SELECT set_config($1, $2, true);
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 16 ──
-CREATE TABLE IF NOT EXISTS "dorm_badge" ("dorm_badge_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "code" TEXT NOT NULL, "holder_name" TEXT NOT NULL, CONSTRAINT "pk_xuvszepe" PRIMARY KEY ("dorm_badge_id"), CONSTRAINT "uq_ewnpzena" UNIQUE ("code"));
+-- ── round trip 21 ──
+CREATE TABLE IF NOT EXISTS "loyalty_tier_type" ("loyalty_tier_type_id" INTEGER NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_moawehkq" PRIMARY KEY ("loyalty_tier_type_id"), CONSTRAINT "uq_jharczyy" UNIQUE ("code"));
 
--- ── round trip 17 ──
-COMMIT;
+-- ── round trip 22 ──
+INSERT INTO "loyalty_tier_type" ("loyalty_tier_type_id", "code")
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT ("loyalty_tier_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+-- → 4 affected
 
--- ── round trip 18 ──
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
--- → 1 affected
+-- ── round trip 23 ──
+CREATE TABLE IF NOT EXISTS "species_type" ("species_type_id" INTEGER NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_vjlybvfa" PRIMARY KEY ("species_type_id"), CONSTRAINT "uq_gctslywg" UNIQUE ("code"));
 
--- ── round trip 19 ──
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
+-- ── round trip 24 ──
+INSERT INTO "species_type" ("species_type_id", "code")
+VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8)
+ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+-- → 4 affected
 
--- ── round trip 20 ──
-SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
--- → 1 row
-
--- ── round trip 21 · 7 statements pipelined ──
-SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  pg_catalog.format_type("atttypid", "atttypmod"),
-  "attnotnull",
-  "attidentity",
-  "attgenerated"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
-ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 3 rows
-SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
-FROM "pg_catalog"."pg_attrdef"
-WHERE "adrelid" = ANY($1);
-SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "convalidated",
-  "conkey",
-  "confrelid",
-  "confkey",
-  "confdeltype",
-  "confdelsetcols",
-  "conindid",
-  pg_catalog.pg_get_constraintdef("oid"),
-  "condeferrable",
-  "condeferred"
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
-ORDER BY "conname" ASC;
--- → 5 rows
-SELECT
-  "pg_index"."indrelid",
-  "pg_index"."indexrelid",
-  "idx_cls"."relname",
-  "pg_index"."indkey",
-  "pg_index"."indnatts",
-  "pg_index"."indnkeyatts",
-  "pg_index"."indisunique",
-  "pg_index"."indisprimary",
-  "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
-  "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
-  "pg_index"."indoption"
-FROM "pg_catalog"."pg_index"
-INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
-INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
-WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
-ORDER BY "idx_cls"."relname" ASC;
--- → 1 row
-SELECT "partrelid", "partstrat", "partattrs"
-FROM "pg_catalog"."pg_partitioned_table"
-WHERE "partrelid" = ANY($1);
-SELECT
-  "view_nsp"."nspname",
-  "view_cls"."relname",
-  "view_cls"."relkind",
-  "pg_depend"."refobjid",
-  "pg_depend"."refobjsubid"
-FROM "pg_catalog"."pg_depend"
-INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
-INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
-INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
-WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
-SELECT "oid", "extname", "extnamespace"
-FROM "pg_catalog"."pg_extension"
-ORDER BY "extname" ASC;
--- → 3 rows
-
--- … 134 more statements in examples/__wire__/online_migrations.sql
+-- … 185 more statements in examples/__wire__/online_migrations.sql
 ```
 
 </details>

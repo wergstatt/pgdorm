@@ -5,7 +5,7 @@
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
-▶ Run it yourself: [`examples/188_mig_online_ddl_and_hazards.py`](../../examples/188_mig_online_ddl_and_hazards.py)
+▶ Run it yourself: [`examples/232_mig_online_ddl_and_hazards.py`](../../examples/232_mig_online_ddl_and_hazards.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -79,7 +79,7 @@ class Room(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V2Online -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · V2Online"
+```python title="examples/232_mig_online_ddl_and_hazards.py · V2Online"
 class V2Online:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -113,7 +113,7 @@ class V2Online:
 When `online=True` (the default), `plan_migration()` automatically splits the diff into autocommit and separate-transaction phases:
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
+```python title="examples/232_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_rooms")
     (dorm_id,) = await pool.one(
@@ -185,7 +185,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening `INT4 → INT8`, or dropping a column all fail closed until you pass `allow_breaking=True` / `allow_destructive=True`:
 
 <!-- dorm:code mig_online_ddl_and_hazards#V3RewriteBlocked -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
+```python title="examples/232_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
 class V3RewriteBlocked:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -224,7 +224,7 @@ class V3RewriteBlocked:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V4DropLegacy -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · V4DropLegacy"
+```python title="examples/232_mig_online_ddl_and_hazards.py · V4DropLegacy"
 class V4DropLegacy:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -255,7 +255,7 @@ class V4DropLegacy:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 30"
+```python title="examples/232_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 30"
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
@@ -597,7 +597,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "migration_mode_type_id", "code"
 FROM "_pgdorm"."migration_mode_type"
 ORDER BY "migration_mode_type_id" ASC;
