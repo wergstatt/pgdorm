@@ -1,10 +1,9 @@
 //! Pure-Rust SVG Entity-Relationship Diagram generator directly from `pgdorm-ir` `TableDef`s.
 //!
-//! Uses a deterministic layered left-to-right Sugiyama-lite layout with barycenter crossing
-//! minimization, collapses `*_type` lookup foreign keys into crisp column badges plus a
-//! dedicated Lookup Types strip, fixes crow's-foot cardinality + optionality markers, supports
-//! light/dark theming via CSS custom properties + `prefers-color-scheme`, namespaces SVG IDs,
-//! and emits `<title>`/`<desc>` accessibility metadata.
+//! Uses Sugiyama layering with virtual dummy-node crossing minimization, dynamic gutter sizing,
+//! orthogonal Manhattan column-to-column routing with zero card crossings, `*_type` lookup
+//! badges + dedicated Lookup Types strip, light/dark theming with hex fallbacks, and `<title>`
+//! accessibility tooltips.
 
 mod cards;
 mod connectors;
@@ -12,7 +11,11 @@ mod focus;
 mod graph;
 mod layout;
 mod metrics;
+mod ports;
+mod routing;
 mod style;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 use std::fmt::Write;
@@ -87,7 +90,7 @@ fn render_svg(layout: &ErdLayout<'_>, id_prefix: &str, emphasis: &Emphasis) -> S
 
     let _ = writeln!(
         svg,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {total_h}\" \
+        "<svg class=\"pgdorm-erd\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {total_h}\" \
 width=\"{total_w}\" height=\"{total_h}\" role=\"img\" aria-label=\"PostgreSQL Schema ERD\">"
     );
     render_title(&mut svg, layout, emphasis);
@@ -113,178 +116,14 @@ width=\"{total_w}\" height=\"{total_h}\" role=\"img\" aria-label=\"PostgreSQL Sc
         );
     }
 
-    // Draw table cards first so connectors & labels can route crisply over channel gaps.
     for card in &layout.layouts {
         render_card(&mut svg, card, id_prefix, emphasis.role(card.table));
     }
 
-    let fk_labels = render_fk_connectors(&mut svg, layout);
-    render_fk_labels(&mut svg, &fk_labels);
+    let fk_chips = render_fk_connectors(&mut svg, layout);
+    render_fk_labels(&mut svg, &fk_chips);
     render_legend(&mut svg, layout.content_w, layout.legend_y);
 
     svg.push_str("</svg>\n");
     svg
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{ColumnDef, ForeignKeyDef, PgType, ReferentialAction};
-
-    fn col(name: &str, pg_type: PgType, pk: bool, nullable: bool) -> ColumnDef {
-        ColumnDef {
-            name: name.into(),
-            pg_type,
-            nullable,
-            primary_key: pk,
-            unique: false,
-            identity: pk,
-            is_discriminator: false,
-            default_sql: None,
-            generated: None,
-        }
-    }
-
-    fn sample_tables() -> Vec<TableDef> {
-        let species_type = TableDef {
-            schema: None,
-            name: "species_type".into(),
-            columns: vec![
-                col("species_type_id", PgType::Int4, true, false),
-                col("code", PgType::Text, false, false),
-            ],
-            pk_order: vec![],
-            foreign_keys: vec![],
-            unique_constraints: vec![],
-            indexes: vec![],
-            temporal_constraints: vec![],
-            checks: vec![],
-            partition_by: None,
-            temp_mode: None,
-        };
-        let users = TableDef {
-            schema: None,
-            name: "users".into(),
-            columns: vec![
-                col("id", PgType::Int8, true, false),
-                col("species_type_id", PgType::Int4, false, false),
-                col(
-                    "balance",
-                    PgType::Numeric {
-                        precision: Some(12),
-                        scale: Some(2),
-                    },
-                    false,
-                    false,
-                ),
-            ],
-            pk_order: vec![],
-            foreign_keys: vec![ForeignKeyDef {
-                name: None,
-                columns: vec!["species_type_id".into()],
-                ref_schema: None,
-                ref_table: "species_type".into(),
-                ref_columns: vec!["species_type_id".into()],
-                on_delete: Some(ReferentialAction::Restrict),
-                auto_index: true,
-                deferrable: false,
-                initially_deferred: false,
-            }],
-            unique_constraints: vec![],
-            indexes: vec![],
-            temporal_constraints: vec![],
-            checks: vec![],
-            partition_by: None,
-            temp_mode: None,
-        };
-        let posts = TableDef {
-            schema: None,
-            name: "posts".into(),
-            columns: vec![
-                col("id", PgType::Int8, true, false),
-                col("author_id", PgType::Int8, false, true),
-            ],
-            foreign_keys: vec![ForeignKeyDef {
-                name: None,
-                columns: vec!["author_id".into()],
-                ref_schema: None,
-                ref_table: "users".into(),
-                ref_columns: vec!["id".into()],
-                on_delete: Some(ReferentialAction::Cascade),
-                auto_index: true,
-                deferrable: false,
-                initially_deferred: false,
-            }],
-            pk_order: vec![],
-            unique_constraints: vec![],
-            indexes: vec![],
-            temporal_constraints: vec![],
-            checks: vec![],
-            partition_by: None,
-            temp_mode: None,
-        };
-        vec![species_type, users, posts]
-    }
-
-    #[test]
-    fn generates_layered_theme_aware_svg_with_lookup_badges_and_fixed_crows_foot() {
-        let svg = to_svg_erd(&sample_tables());
-        assert!(svg.starts_with("<svg "));
-        assert!(svg.ends_with("</svg>\n"));
-        assert!(svg.contains("<title>PostgreSQL Schema ERD</title>"));
-        assert!(svg.contains(
-            "<desc>2 entity table(s), 1 lookup type table(s), and 2 foreign key(s).</desc>"
-        ));
-        assert!(svg.contains("prefers-color-scheme: dark"));
-        assert!(svg.contains("-clip-0\""));
-        assert!(svg.contains("-shadow\""));
-        assert!(svg.contains("→ species_type"));
-        assert!(svg.contains("Lookup Type Tables (*_type)"));
-        assert!(svg.contains("NUMERIC(12, 2)"));
-        assert!(svg.contains(&crate::auto_ix_ident(
-            "posts",
-            &["author_id"],
-            &[],
-            false,
-            Some("\"author_id\" IS NOT NULL")
-        )));
-        assert!(svg.contains("1:N · cascade"));
-        assert!(svg.contains("class=\"fk-opt\""));
-        assert!(svg.contains("Legend:"));
-        assert_eq!(svg, to_svg_erd(&sample_tables()));
-    }
-
-    #[test]
-    fn focus_excerpt_highlights_new_tables_and_ghosts_neighbours() {
-        let svg = to_svg_erd_focus(&sample_tables(), &["posts".to_string()]);
-        assert!(svg.contains("<title>PostgreSQL Schema ERD excerpt: posts</title>"));
-        assert!(svg.contains("class=\"card-focus\""));
-        assert!(svg.contains("class=\"ghost\""));
-        assert!(svg.contains(">NEW<"));
-        // The ghost `users` card keeps its key but drops unrelated columns.
-        assert!(!svg.contains(">balance<"));
-        assert_eq!(
-            svg,
-            to_svg_erd_focus(&sample_tables(), &["posts".to_string()])
-        );
-    }
-
-    #[test]
-    fn focus_excerpt_omits_unrelated_tables_and_falls_back_when_empty() {
-        let svg = to_svg_erd_focus(&sample_tables(), &["species_type".to_string()]);
-        assert!(svg.contains(">users<"));
-        assert!(!svg.contains(">posts<"));
-        assert_eq!(
-            to_svg_erd_focus(&sample_tables(), &[]),
-            to_svg_erd(&sample_tables())
-        );
-        assert!(to_svg_erd_focus(&sample_tables(), &["nope".to_string()]).contains("Empty"));
-    }
-
-    #[test]
-    fn empty_erd_has_accessible_role_and_title() {
-        let svg = to_svg_erd(&[]);
-        assert!(svg.contains("role=\"img\""));
-        assert!(svg.contains("<title>Empty PostgreSQL Schema ERD</title>"));
-    }
 }
