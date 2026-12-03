@@ -98,9 +98,27 @@ async def exercise_desk_api(pool: pg.Pool) -> None:
     # => pool telemetry: +3 queries executed, open_conns=1
 
 
+async def preflight_doctor_and_n_plus_one(pool: pg.Pool) -> None:
+    # 1. Pre-flight check: verify PG engine baseline, protocol, and rolled-back write probes.
+    report = await pg.doctor(pool, write_probe=True)
+    assert report.ok
+    print(f"doctor pre-flight: ok={report.ok} ({len(report.checks)} checks passed)")
+    # => doctor pre-flight: ok=True (13 checks passed)
+
+    # 2. Catch an accidental N+1 query loop before launch with trace().n_plus_1_patterns().
+    async with pool.trace() as tr:
+        for _ in range(3):
+            await pool.all(pg.select(Guest).where(Guest.email == "raja@savanna.org"))
+    patterns = tr.n_plus_1_patterns(threshold=3)
+    assert len(patterns) == 1
+    print(f"N+1 detector flagged: {patterns[0].count}x same SQL shape")
+    # => N+1 detector flagged: 3x same SQL shape
+
+
 async def run(pool: pg.Pool) -> None:
     await pool.create_all(*ACT1_TABLES)
     await exercise_desk_api(pool)
+    await preflight_doctor_and_n_plus_one(pool)
 
 
 async def main() -> None:
