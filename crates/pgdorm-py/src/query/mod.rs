@@ -4,8 +4,6 @@ mod compose;
 mod insert_select;
 mod joins;
 pub(crate) mod specs;
-pub(crate) use compose::flush_event_to_py;
-pub use compose::PyTraceRecorder;
 
 use crate::convert::{extract_pg_type, py_to_value};
 use crate::expr::PyExpr;

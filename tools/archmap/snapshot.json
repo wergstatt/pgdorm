@@ -65,15 +65,15 @@
       ],
       [
         "pgdorm._pgdorm",
-        43
-      ],
-      [
-        "pgdorm.enums",
-        40
+        44
       ],
       [
         "pgdorm.migrate._catalog",
         40
+      ],
+      [
+        "pgdorm.enums",
+        39
       ],
       [
         "pgdorm.migrate.enums",
@@ -361,12 +361,12 @@
       [
         "pgdorm.runtime",
         "pgdorm._pgdorm",
-        7
+        8
       ],
       [
         "pgdorm.runtime",
         "pgdorm.enums",
-        6
+        5
       ],
       [
         "pgdorm.runtime",

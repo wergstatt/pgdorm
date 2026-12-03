@@ -710,35 +710,3 @@ class CheckStatus(StrEnum):
 <!-- /dorm:sig -->
 
 Outcome status of a `DoctorCheck`.
-
-### `DoctorCheckDict` {#DoctorCheckDict}
-
-<!-- dorm:sig pgdorm.typing:DoctorCheckDict -->
-```python title="signature"
-class DoctorCheckDict(TypedDict):
-    name: str
-    status: CheckStatus
-    detail: str
-    remediation: str | None
-```
-<!-- /dorm:sig -->
-
-Typed JSON dictionary shape returned by `DoctorCheck.to_dict()`.
-
-### `DoctorReportDict` {#DoctorReportDict}
-
-<!-- dorm:sig pgdorm.typing:DoctorReportDict -->
-```python title="signature"
-class DoctorReportDict(TypedDict):
-    ok: bool
-    server_version: str
-    server_version_num: int
-    pool_mode: PoolMode
-    tls_active: bool
-    channel_binding: bool
-    checks: list[DoctorCheckDict]
-    recommended_connect_snippet: str
-```
-<!-- /dorm:sig -->
-
-Typed JSON dictionary shape returned by `DoctorReport.to_dict()`.

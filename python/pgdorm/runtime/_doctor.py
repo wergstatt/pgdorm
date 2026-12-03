@@ -2,10 +2,9 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, OnCommit, PoolMode
-from pgdorm.model import Col, Table, col, pk
+from pgdorm.model import Col, JsonObject, Table, col, pk
 from pgdorm.query import func, lit, new, old, select, select_expr, update
 from pgdorm.runtime._pool import Pool, ReadPool
-from pgdorm.runtime._telemetry import DoctorCheckDict, DoctorReportDict
 
 
 class PgExtension(Table, schema="pg_catalog", read_only=True):
@@ -36,10 +35,10 @@ class DoctorCheck:
     detail: str
     remediation: str | None = None
 
-    def to_dict(self) -> DoctorCheckDict:
+    def to_dict(self) -> JsonObject:
         return {
             "name": self.name,
-            "status": self.status,
+            "status": str(self.status),
             "detail": self.detail,
             "remediation": self.remediation,
         }
@@ -61,12 +60,12 @@ class DoctorReport:
     def ok(self) -> bool:
         return all(c.status is not CheckStatus.FAIL for c in self.checks)
 
-    def to_dict(self) -> DoctorReportDict:
+    def to_dict(self) -> JsonObject:
         return {
             "ok": self.ok,
             "server_version": self.server_version,
             "server_version_num": self.server_version_num,
-            "pool_mode": self.pool_mode,
+            "pool_mode": str(self.pool_mode),
             "tls_active": self.tls_active,
             "channel_binding": self.channel_binding,
             "checks": [c.to_dict() for c in self.checks],

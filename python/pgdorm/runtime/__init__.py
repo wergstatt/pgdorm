@@ -19,8 +19,6 @@ from pgdorm.runtime._trace import (
 lazy from pgdorm.runtime._doctor import DoctorCheck, DoctorReport, doctor
 lazy from pgdorm.runtime._listen import Listener, Notification
 lazy from pgdorm.runtime._telemetry import (
-    DoctorCheckDict,
-    DoctorReportDict,
     PoolStats,
     TelemetryHook,
 )
@@ -29,9 +27,7 @@ __all__ = [
     "ArrowStreamExportable",
     "Connection",
     "DoctorCheck",
-    "DoctorCheckDict",
     "DoctorReport",
-    "DoctorReportDict",
     "ExecutedStmtInfo",
     "ExplainPlan",
     "Listener",

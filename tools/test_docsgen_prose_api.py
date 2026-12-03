@@ -37,15 +37,15 @@ def test_ignores_fenced_code_blocks_and_adrs() -> None:
 def test_sig_sync_renders_inherited_executor_methods_on_pool_and_tx() -> None:
     pool_sig = render_symbol_code("pgdorm", "Pool")
     for method in (
-        "async def one(",
-        "async def all(",
-        "async def get(",
-        "async def update_versioned(",
+        "async def one[RetT](",
+        "async def all[RetT](",
+        "async def get[T: Table](",
+        "async def update_versioned[T: Table](",
         "async def copy_from_arrow(",
         "async def json_one(",
         "async def notify(",
     ):
         assert method in pool_sig, f"missing {method} from Pool signature"
     read_sig = render_symbol_code("pgdorm", "ReadPool")
-    assert "async def one(" in read_sig
-    assert "async def update_versioned(" not in read_sig
+    assert "async def one[RetT](" in read_sig
+    assert "async def update_versioned" not in read_sig

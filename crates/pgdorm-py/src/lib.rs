@@ -23,6 +23,7 @@ mod pg_type;
 mod pool;
 mod query;
 mod schema;
+mod telemetry;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -38,8 +39,9 @@ use crate::errors::register_exceptions;
 use crate::expr::PyExpr;
 use crate::listen::PyListener;
 use crate::pool::{PyPool, PyRowStream, PySession, PyTx};
-use crate::query::{PyCompiledQuery, PyTraceRecorder};
+use crate::query::PyCompiledQuery;
 use crate::schema::render_svg_erd;
+use crate::telemetry::{PyExecutedStmt, PyPoolStats, PyTraceRecorder, PyWireFlush};
 
 /// Single non-generic Tokio→Python future bridge.
 ///
@@ -122,6 +124,7 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyArrowStream>()?;
     m.add_class::<PyListener>()?;
     m.add_class::<PyPool>()?;
+    m.add_class::<PyPoolStats>()?;
     m.add_class::<PyRowStream>()?;
     m.add_class::<PySession>()?;
     m.add_class::<PyTx>()?;
@@ -129,6 +132,8 @@ fn _pgdorm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPgType>()?;
     m.add_class::<PyCompiledDdl>()?;
     m.add_class::<PyCompiledQuery>()?;
+    m.add_class::<PyExecutedStmt>()?;
+    m.add_class::<PyWireFlush>()?;
     m.add_class::<PyTraceRecorder>()?;
     register_exceptions(m)?;
     Ok(())
