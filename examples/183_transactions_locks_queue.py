@@ -10,6 +10,12 @@ from schema import ACT2_TABLES, DATABASE_URL, CleaningTask, Guest, Room, Task
 SCHEMA = "ex_transactions_locks_queue"
 
 
+class ShiftNote(pg.Table, optimistic_lock=True):
+    shift_note_id: pg.Col[int] = pg.pk(default=pg.identity())
+    room_number: pg.Col[str] = pg.col(unique=True)
+    body: pg.Col[str] = pg.col()
+
+
 async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
     # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
     # and recover from a nested error using a PostgreSQL SAVEPOINT.
@@ -125,11 +131,42 @@ async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> Non
         # => sofia saw remaining unclaimed task: None
 
 
+async def optimistic_locking_with_xmin(pool: pg.Pool) -> None:
+    # optimistic_lock=True hydrates PostgreSQL's built-in `xmin` system column (zero version col).
+    note = await pool.one(
+        pg.insert(ShiftNote)
+        .values(ShiftNote(room_number="101", body="Extra peanuts"))
+        .returning(ShiftNote)
+    )
+    # Two night clerks read the same row; Oskar commits first, advancing PostgreSQL's `xmin`.
+    oskar_copy = await pool.one(
+        pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+    )
+    maya_stale = await pool.one(
+        pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+    )
+    await pool.update_versioned(oskar_copy, pg.Patch(ShiftNote, body="Extra peanuts + fresh hay"))
+
+    # Maya's stale `xmin` is rejected cleanly with OptimisticLockError instead of clobbering Oskar.
+    try:
+        await pool.update_versioned(maya_stale, pg.Patch(ShiftNote, body="Quiet floor"))
+    except pg.OptimisticLockError:
+        fresh = await pool.one(
+            pg.select(ShiftNote).where(ShiftNote.shift_note_id == note.shift_note_id)
+        )
+        merged = await pool.update_versioned(
+            fresh, pg.Patch(ShiftNote, body=f"{fresh.body}; quiet floor")
+        )
+        print(f"optimistic retry succeeded: {merged.body}")
+        # => optimistic retry succeeded: Extra peanuts + fresh hay; quiet floor
+
+
 async def run(pool: pg.Pool) -> None:
-    await pool.create_all(*ACT2_TABLES)
+    await pool.create_all(*ACT2_TABLES, ShiftNote)
     _, rooms, guests = await seed_lisbon_dorm(pool)
     await savepoints_and_advisory_lock(pool, guests[0])
     await housekeeping_queue_and_notify(pool, rooms)
+    await optimistic_locking_with_xmin(pool)
 
 
 async def main() -> None:

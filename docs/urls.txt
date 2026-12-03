@@ -122,6 +122,7 @@
 /story/04_column_types_and_ddl/#1-lookup-tables-the-database-enforces
 /story/04_column_types_and_ddl/#2-check-bram-in-messy-input-and-all
 /story/04_column_types_and_ddl/#3-arrays-and-a-partial-index-for-the-mud-spa-search
+/story/04_column_types_and_ddl/#3-extension-custom-postgresql-types-pgcustomtype
 /story/04_column_types_and_ddl/#what-postgresql-actually-received
 /story/act2/
 /story/act2/#act-ii-full-house
@@ -151,6 +152,7 @@
 /story/08_transactions_locks_queue/#the-mission
 /story/08_transactions_locks_queue/#1-advisory-locks-savepoints-and-serializable-retries
 /story/08_transactions_locks_queue/#2-a-transactional-work-queue-with-skip-locked-and-listennotify
+/story/08_transactions_locks_queue/#3-optimistic-concurrency-with-postgresql-xmin-optimisticlockerror
 /story/08_transactions_locks_queue/#what-postgresql-actually-received
 /story/act3/
 /story/act3/#act-iii-the-wi-fi-era

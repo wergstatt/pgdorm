@@ -5,7 +5,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from enum import IntEnum
-from typing import Protocol
+from typing import Annotated, Protocol
 
 import pytest
 
@@ -609,3 +609,27 @@ def test_prepared_query_guide_snippets() -> None:
     q_all = build_optional_guest_search()
     q_one = build_optional_guest_search(email="jumbo@savanna.org", limit=10)
     assert q_all is not q_one
+
+
+# ---------------------------------------------------------------------------
+# Snippets for docs/story/04_column_types_and_ddl.md (pg.CustomType)
+# ---------------------------------------------------------------------------
+
+
+# --- doc:story04_custom_type ---
+type CaseInsensitiveEmail = Annotated[str, pg.CustomType(pg_type="citext")]
+type WingPath = Annotated[str, pg.CustomType(pg_type="ltree")]
+
+
+class DirectoryEntry(pg.Table):
+    directory_entry_id: pg.Col[int] = pg.pk(default=pg.identity())
+    email: pg.Col[CaseInsensitiveEmail] = pg.col(unique=True)
+    wing_path: pg.Col[WingPath] = pg.col()
+
+
+# --- /doc:story04_custom_type ---
+
+
+def test_story04_custom_type_ddl() -> None:
+    assert DirectoryEntry.email.pg_type == "custom:citext"
+    assert DirectoryEntry.wing_path.pg_type == "custom:ltree"
