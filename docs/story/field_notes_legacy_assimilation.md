@@ -5,7 +5,7 @@
 
 `audit_schema()` · `scaffold_from_db()` · `CONCURRENTLY` · `DISTINCT ON` · `PostgresError`
 
-▶ Run it yourself: [`examples/150_assimilating_legacy_hostel.py`](../../examples/150_assimilating_legacy_hostel.py)
+▶ Run it yourself: [`examples/144_assimilating_legacy_hostel.py`](../../examples/144_assimilating_legacy_hostel.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -29,7 +29,7 @@ When adopting a legacy PostgreSQL database, ORMs typically offer two paths:
 ## 1. Auditing, scaffolding, and online hardening
 
 <!-- dorm:code assimilating_legacy_hostel#audit_and_scaffold_hostel -->
-```python title="examples/150_assimilating_legacy_hostel.py · audit_and_scaffold_hostel" hl_lines="11 23"
+```python title="examples/144_assimilating_legacy_hostel.py · audit_and_scaffold_hostel" hl_lines="11 23"
 async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
     # 1. Create the Tusk Inn schema and audit + scaffold it with mode="assimilate".
     await pool.create_all(TuskStayV1.TuskStay)
@@ -70,7 +70,7 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
 Tusk Inn's guest history has multiple stays per email. PostgreSQL's `SELECT DISTINCT ON (guest_email)` (via `.distinct(TuskStay.guest_email)`) returns the single latest stay per guest in **1 RTT** — and when a caller tries to insert a zero-second stay, `pgdorm` raises a typed `CheckViolationError` with structured PostgreSQL protocol fields (`sqlstate`, `table_name`, `constraint_name`, `detail`):
 
 <!-- dorm:code assimilating_legacy_hostel#distinct_on_and_structured_errors -->
-```python title="examples/150_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45 62"
+```python title="examples/144_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45 62"
 async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
     # 1. Seed multiple stays per guest, then deduplicate with PostgreSQL SELECT DISTINCT ON.
     t1 = datetime(2026, 9, 1, 14, 0, tzinfo=UTC)
@@ -132,7 +132,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
         )
     except pg.CheckViolationError as exc:
         print(f"error: sqlstate={exc.sqlstate} table={exc.table_name} ck={exc.constraint_name}")
-        # => error: sqlstate=23514 table=tusk_stay ck=ck_tusk_stay_positive_duration
+        # => error: sqlstate=23514 table=tusk_stay ck=ck_lqvniqby
 ```
 <!-- /dorm:code -->
 
@@ -145,7 +145,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 <summary>🔭 What PostgreSQL received: 131 statements in 63 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
--- ⚙ schema setup (create_all): 3 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
+-- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
 
 -- ── round trip 1 ──
 SELECT
@@ -215,6 +215,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
+-- → 1 row
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
@@ -240,7 +241,7 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1
 ORDER BY "pg_class"."relname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "pg_type"."oid", "pg_type"."typname", "pg_type"."typtype"
 FROM "pg_catalog"."pg_type"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_type"."typnamespace" = "pg_namespace"."oid"
@@ -295,7 +296,7 @@ ORDER BY "polname" ASC;
 SELECT "refobjid", "refobjsubid"
 FROM "pg_catalog"."pg_depend"
 WHERE "refobjid" = ANY($1) AND "deptype" = $2 AND "refobjsubid" > $3;
--- → 6 rows
+-- → 8 rows
 SELECT
   "attrelid",
   "attnum",
@@ -373,6 +374,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
+-- → 1 row
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);
@@ -398,7 +400,7 @@ FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1
 ORDER BY "pg_class"."relname" ASC;
--- → 3 rows
+-- → 4 rows
 SELECT "pg_type"."oid", "pg_type"."typname", "pg_type"."typtype"
 FROM "pg_catalog"."pg_type"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_type"."typnamespace" = "pg_namespace"."oid"
@@ -453,7 +455,7 @@ ORDER BY "polname" ASC;
 SELECT "refobjid", "refobjsubid"
 FROM "pg_catalog"."pg_depend"
 WHERE "refobjid" = ANY($1) AND "deptype" = $2 AND "refobjsubid" > $3;
--- → 6 rows
+-- → 8 rows
 SELECT
   "attrelid",
   "attnum",
@@ -531,6 +533,7 @@ INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "id
 INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
 WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
 ORDER BY "idx_cls"."relname" ASC;
+-- → 1 row
 SELECT "partrelid", "partstrat", "partattrs"
 FROM "pg_catalog"."pg_partitioned_table"
 WHERE "partrelid" = ANY($1);

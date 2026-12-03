@@ -42,7 +42,6 @@ from sqlmodel import Field, SQLModel
 from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 import pgdorm as pg
 import pgdorm.migrate as pgm
 ```
@@ -82,7 +81,7 @@ class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> → <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> → <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → account_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
@@ -104,20 +103,17 @@ class Account(SQLModel, table=True):
 
 ```python
 class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='accounts_email_key'),
-    )
 ```
 
 </div>
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> → <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → order_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
@@ -142,10 +138,10 @@ class Order(SQLModel, table=True):
 
 ```python
 class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
-    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    account_id: pg.Col[pg.Int4] = pg.fk(Account)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 ```
 
@@ -153,7 +149,7 @@ class Order(pg.Table):
 </div>
 
 <div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tags</code> → <code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
+<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tags</code> → <code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL → IDENTITY</span><span class="dorm-pill dorm-pill--primary">id → tag_id</span></div></div>
 <div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
 <div class="dorm-compare__pane-label" aria-hidden="true">Before · SQLModel</div>
 
@@ -171,11 +167,8 @@ class Tag(SQLModel, table=True):
 
 ```python
 class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tags_name_key'),
-    )
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 ```
 
 </div>
@@ -201,8 +194,8 @@ class OrderTagLink(SQLModel, table=True):
 ```python
 class OrderTagLink(pg.Table):
     order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id)
+    order_id: pg.Col[pg.Int4] = pg.fk(Order)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag)
     __constraints__ = (
         pg.Unique('order_id', 'tag_id'),
     )
@@ -240,7 +233,6 @@ CREATE TABLE alembic_version (
 from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -257,35 +249,29 @@ class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
 
 
 class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='accounts_email_key'),
-    )
 
 
 class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
-    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    account_id: pg.Col[pg.Int4] = pg.fk(Account)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
 class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tags_name_key'),
-    )
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
 class OrderTagLink(pg.Table):
     order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id)
+    order_id: pg.Col[pg.Int4] = pg.fk(Order)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag)
     __constraints__ = (
         pg.Unique('order_id', 'tag_id'),
     )
@@ -293,11 +279,11 @@ class OrderTagLink(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
         'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
         'order_tag_links': pgm.TableMapping(target='order_tag_link', pk_strategy='add_surrogate'),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
+        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'alembic_version'}),
 )
@@ -632,7 +618,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "accounts"
     },
     {
@@ -644,7 +630,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "orders"
     },
     {
@@ -656,7 +642,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
       "object_kind": "column",
       "object_name": "id",
       "severity": "info",
-      "suggestion": "Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY.",
+      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
       "table": "tags"
     },
     {
@@ -773,7 +759,7 @@ INSERT INTO order_tag_links (order_id, tag_id) VALUES (1, 1);
 <!-- dorm:assimilation-case frameworks/03_sqlmodel plan -->
 ```sql title="Generated by pgdorm adopt-plan --format sql · tests/integration/migrations/onboarding/frameworks/03_sqlmodel/__captured__/plan.sql"
 -- pgdorm Assimilation Plan: 0001_assimilate (03_sqlmodel)
--- Checksum: 3a13fd9b5ea25c004bcfdcd316515b9157d1cc6b38249049174bac21154a4f28
+-- Checksum: 73b20ec93c44f3ac63c6da28330dcedd728218592181b0ea769a60c63f6e86e4
 -- Ignored tables: alembic_version
 -- Preserved unmanaged objects: 0
 
@@ -802,14 +788,26 @@ ALTER TABLE "public"."order_status_type" RENAME COLUMN "id" TO "order_status_typ
 ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
 -- [9] (ACCESS EXCLUSIVE) Rename column tag.id -> tag_id
 ALTER TABLE "public"."tag" RENAME COLUMN "id" TO "tag_id";
--- [10] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
+-- [10] (ACCESS EXCLUSIVE) Drop default on account.account_id
+ALTER TABLE "public"."account" ALTER COLUMN "account_id" DROP DEFAULT;
+-- [11] (ACCESS EXCLUSIVE) Add identity on account.account_id
+ALTER TABLE "public"."account" ALTER COLUMN "account_id" ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [12] (ACCESS EXCLUSIVE) Drop default on order.order_id
+ALTER TABLE "public"."order" ALTER COLUMN "order_id" DROP DEFAULT;
+-- [13] (ACCESS EXCLUSIVE) Add identity on order.order_id
+ALTER TABLE "public"."order" ALTER COLUMN "order_id" ADD GENERATED BY DEFAULT AS IDENTITY;
+-- [14] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
 ALTER TABLE "public"."order_status_type" ALTER COLUMN "code" TYPE TEXT;
--- [11] (ACCESS EXCLUSIVE) Add column order_tag_link.order_tag_link_id
+-- [15] (ACCESS EXCLUSIVE) Add column order_tag_link.order_tag_link_id
 ALTER TABLE "public"."order_tag_link" ADD COLUMN "order_tag_link_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [12] (ACCESS EXCLUSIVE) Drop constraint order_tag_links_pkey on order_tag_link
+-- [16] (ACCESS EXCLUSIVE) Drop constraint order_tag_links_pkey on order_tag_link
 ALTER TABLE "public"."order_tag_link" DROP CONSTRAINT IF EXISTS "order_tag_links_pkey";
--- [13] (ACCESS EXCLUSIVE) Add PRIMARY KEY order_tag_link_pkey on order_tag_link
-ALTER TABLE "public"."order_tag_link" ADD CONSTRAINT "order_tag_link_pkey" PRIMARY KEY ("order_tag_link_id");
+-- [17] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_awiyigau on order_tag_link
+ALTER TABLE "public"."order_tag_link" ADD CONSTRAINT "pk_awiyigau" PRIMARY KEY ("order_tag_link_id");
+-- [18] (ACCESS EXCLUSIVE) Drop default on tag.tag_id
+ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" DROP DEFAULT;
+-- [19] (ACCESS EXCLUSIVE) Add identity on tag.tag_id
+ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" ADD GENERATED BY DEFAULT AS IDENTITY;
 
 COMMIT;
 
@@ -817,21 +815,21 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index idx_order_account_id on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_account_id" ON "public"."order" ("account_id");
--- [post-2] (SHARE UPDATE EXCLUSIVE) Create index idx_order_status_id on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_status_id" ON "public"."order" ("status_id");
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_gmxltmzo on order
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_gmxltmzo" ON "public"."order" ("status_id");
+-- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_hltnpbgg on order
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_hltnpbgg" ON "public"."order" ("account_id");
 -- [post-3] (NONE) Sync TypeTable seeds for order_status_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
 INSERT INTO "public"."order_status_type" ("order_status_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)
 ON CONFLICT ("order_status_type_id") DO UPDATE SET "code" = EXCLUDED."code";
--- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY order_tag_link_order_id_tag_id_key
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "order_tag_link_order_id_tag_id_key" ON "public"."order_tag_link" ("order_id", "tag_id");
--- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint order_tag_link_order_id_tag_id_key via index
-ALTER TABLE "public"."order_tag_link" ADD CONSTRAINT "order_tag_link_order_id_tag_id_key" UNIQUE USING INDEX "order_tag_link_order_id_tag_id_key";
--- [post-6] (SHARE UPDATE EXCLUSIVE) Create index idx_order_tag_link_tag_id on order_tag_link
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_order_tag_link_tag_id" ON "public"."order_tag_link" ("tag_id");
+-- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_brfklriu
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_brfklriu" ON "public"."order_tag_link" ("order_id", "tag_id");
+-- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_brfklriu via index
+ALTER TABLE "public"."order_tag_link" ADD CONSTRAINT "uq_brfklriu" UNIQUE USING INDEX "uq_brfklriu";
+-- [post-6] (SHARE UPDATE EXCLUSIVE) Create index ix_mdxyubdn on order_tag_link
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_mdxyubdn" ON "public"."order_tag_link" ("tag_id");
 ```
 <!-- /dorm:assimilation-case -->
 

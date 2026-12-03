@@ -46,7 +46,6 @@ from django.db import models
 from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 import pgdorm as pg
 import pgdorm.migrate as pgm
 ```
@@ -79,7 +78,7 @@ class BillingOrderstatusKind(IntEnum):
 
 
 class BillingOrderstatusType(pg.TypeTable, enum=BillingOrderstatusKind):
-    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind] = pg.pk(default=pg.identity())
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind] = pg.pk()
 ```
 
 </div>
@@ -107,12 +106,9 @@ class Account(models.Model):
 ```python
 class BillingAccount(pg.Table):
     billing_account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[Annotated[str, pg.MaxLen(length=254)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    email: pg.Col[str] = pg.col(max_len=254, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='billing_account_email_key'),
-    )
 ```
 
 </div>
@@ -142,14 +138,10 @@ class Order(models.Model):
 ```python
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(BillingAccount.billing_account_id, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType.billing_orderstatus_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('account_id', name='billing_order_account_id_idx'),
-        pg.Index('status_id', name='billing_order_status_id_idx'),
-    )
 ```
 
 </div>
@@ -175,10 +167,7 @@ class Tag(models.Model):
 ```python
 class BillingTag(pg.Table):
     billing_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='billing_tag_name_key'),
-    )
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 ```
 
 </div>
@@ -209,12 +198,10 @@ CREATE INDEX billing_order_tags_tag_id_idx ON billing_order_tags (tag_id);
 ```python
 class BillingOrderTag(pg.Table):
     billing_order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(BillingOrder.billing_order_id, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(BillingTag.billing_tag_id, on_delete='cascade')
+    order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete='cascade')
+    tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete='cascade')
     __constraints__ = (
-        pg.Unique('order_id', 'tag_id', name='billing_order_tags_order_id_tag_id_key'),
-        pg.Index('order_id', name='billing_order_tags_order_id_idx'),
-        pg.Index('tag_id', name='billing_order_tags_tag_id_idx'),
+        pg.Unique('order_id', 'tag_id'),
     )
 ```
 
@@ -260,7 +247,6 @@ CREATE TABLE django_migrations (
 from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -273,47 +259,35 @@ class BillingOrderstatusKind(IntEnum):
 
 
 class BillingOrderstatusType(pg.TypeTable, enum=BillingOrderstatusKind):
-    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind] = pg.pk(default=pg.identity())
+    billing_orderstatus_type_id: pg.Col[BillingOrderstatusKind] = pg.pk()
 
 
 class BillingAccount(pg.Table):
     billing_account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[Annotated[str, pg.MaxLen(length=254)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    email: pg.Col[str] = pg.col(max_len=254, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='billing_account_email_key'),
-    )
 
 
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(BillingAccount.billing_account_id, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType.billing_orderstatus_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete='cascade')
+    status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('account_id', name='billing_order_account_id_idx'),
-        pg.Index('status_id', name='billing_order_status_id_idx'),
-    )
 
 
 class BillingTag(pg.Table):
     billing_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='billing_tag_name_key'),
-    )
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
 class BillingOrderTag(pg.Table):
     billing_order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(BillingOrder.billing_order_id, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(BillingTag.billing_tag_id, on_delete='cascade')
+    order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete='cascade')
+    tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete='cascade')
     __constraints__ = (
-        pg.Unique('order_id', 'tag_id', name='billing_order_tags_order_id_tag_id_key'),
-        pg.Index('order_id', name='billing_order_tags_order_id_idx'),
-        pg.Index('tag_id', name='billing_order_tags_tag_id_idx'),
+        pg.Unique('order_id', 'tag_id'),
     )
 
 
@@ -674,7 +648,7 @@ Look how clean the resulting assimilation plan is: zero table rewrites, zero red
 <!-- dorm:assimilation-case frameworks/04_django plan -->
 ```sql title="Generated by pgdorm adopt-plan --format sql · tests/integration/migrations/onboarding/frameworks/04_django/__captured__/plan.sql"
 -- pgdorm Assimilation Plan: 0001_assimilate (04_django)
--- Checksum: 19e655ff040cddcf2efc45421d0bc856dbedbf567dd827233fc11091ad0106cd
+-- Checksum: 55321e0114364110c7e82fe0886aa76f0d254990dce93b1b019364bdf6e0847e
 -- Ignored tables: django_content_type, django_migrations
 -- Preserved unmanaged objects: 0
 
@@ -699,7 +673,9 @@ ALTER TABLE "public"."billing_order_tag" RENAME COLUMN "id" TO "billing_order_ta
 ALTER TABLE "public"."billing_orderstatus_type" RENAME COLUMN "id" TO "billing_orderstatus_type_id";
 -- [7] (ACCESS EXCLUSIVE) Rename column billing_tag.id -> billing_tag_id
 ALTER TABLE "public"."billing_tag" RENAME COLUMN "id" TO "billing_tag_id";
--- [8] (ACCESS EXCLUSIVE) Alter column type billing_orderstatus_type.code -> text
+-- [8] (ACCESS EXCLUSIVE) Drop identity on billing_orderstatus_type.billing_orderstatus_type_id
+ALTER TABLE "public"."billing_orderstatus_type" ALTER COLUMN "billing_orderstatus_type_id" DROP IDENTITY IF EXISTS;
+-- [9] (ACCESS EXCLUSIVE) Alter column type billing_orderstatus_type.code -> text
 ALTER TABLE "public"."billing_orderstatus_type" ALTER COLUMN "code" TYPE TEXT;
 
 COMMIT;
@@ -708,7 +684,9 @@ COMMIT;
 -- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
 -- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
 -- ===========================================================================
--- [post-1] (NONE) Sync TypeTable seeds for billing_orderstatus_type
+-- [post-1] (SHARE UPDATE EXCLUSIVE) Drop index billing_order_tags_order_id_idx
+DROP INDEX CONCURRENTLY IF EXISTS "public"."billing_order_tags_order_id_idx";
+-- [post-2] (NONE) Sync TypeTable seeds for billing_orderstatus_type
 -- (Parameterized query executed automatically by pgm.finalize_external())
 INSERT INTO "public"."billing_orderstatus_type" ("billing_orderstatus_type_id", "code")
 VALUES ($1, $2), ($3, $4), ($5, $6)

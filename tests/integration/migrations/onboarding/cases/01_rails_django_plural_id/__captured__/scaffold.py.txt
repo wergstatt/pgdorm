@@ -1,6 +1,5 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -8,24 +7,21 @@ import pgdorm.migrate as pgm
 
 class Account(pg.Table):
     account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='accounts_email_key'),
-    )
 
 
 class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
-    account_id: pg.Col[int] = pg.fk(Account.account_id, on_delete='cascade')
-    total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
-    paid: pg.Col[bool] = pg.col(default=pg.default_literal(False))
+    order_id: pg.Col[int] = pg.pk(default=pg.identity())
+    account_id: pg.Col[int] = pg.fk(Account, on_delete='cascade')
+    total: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
+    paid: pg.Col[bool] = pg.col(default=False)
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
         'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'django_migrations'}),
 )

@@ -137,13 +137,11 @@ def test_native_pg_enum_assimilates_to_type_table_and_binds_via_custom_type() ->
     assimilated = pgm.scaffold_models(snap, enum_types=enums, mode="assimilate")
     assert "class OrderStatusKind(IntEnum):" in assimilated.code
     assert "class OrderStatusType(pg.TypeTable, enum=OrderStatusKind" in assimilated.code
-    assert "status: pg.Col[OrderStatusKind] = pg.fk(OrderStatusType.order_status_type_id)" in (
-        assimilated.code
-    )
+    assert "status: pg.Col[OrderStatusKind] = pg.fk(OrderStatusType)" in assimilated.code
     assert (
-        "backup_status: pg.Col[OrderStatusKind | None] = "
-        "pg.fk(OrderStatusType.order_status_type_id, default=None)"
-    ) in assimilated.code
+        "backup_status: pg.Col[OrderStatusKind | None] = pg.fk(OrderStatusType, default=None)"
+        in (assimilated.code)
+    )
 
     # Test AdoptionMap dict coercion & suffix collision when enum target table already exists
     colliding = pgm.SchemaSnapshot(

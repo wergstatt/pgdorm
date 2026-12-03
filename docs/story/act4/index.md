@@ -32,13 +32,13 @@ Act IV adds the monthly range-partitioned `DoorEvent` table (and ephemeral `temp
 class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id)
-    room_number: Col[Code] = pg.col()
-    badge_code: Col[str] = pg.col()
-    species_code: Col[str] = pg.col()
-    granted: Col[bool] = pg.col()
-    weight_kg: Col[float] = pg.col()
-    tariff_eur: Col[Money] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory)
+    room_number: Col[Code]
+    badge_code: Col[str]
+    species_code: Col[str]
+    granted: Col[bool]
+    weight_kg: Col[float]
+    tariff_eur: Col[Money]
     tags: Col[list[str]] = pg.col(default_factory=list)
 ```
 <!-- /dorm:schema -->

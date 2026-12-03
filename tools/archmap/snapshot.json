@@ -69,7 +69,7 @@
       ],
       [
         "pgdorm.migrate._catalog",
-        37
+        38
       ],
       [
         "pgdorm.migrate._plan",
@@ -156,7 +156,7 @@
       [
         "pgdorm.migrate._assimilate",
         "pgdorm.migrate._catalog",
-        15
+        16
       ],
       [
         "pgdorm.migrate._assimilate",
@@ -348,7 +348,7 @@
       "pgdorm": 1,
       "pgdorm._pgdorm": 0,
       "pgdorm.migrate": 2,
-      "pgdorm.migrate._assimilate": 17,
+      "pgdorm.migrate._assimilate": 18,
       "pgdorm.migrate._catalog": 10,
       "pgdorm.migrate._cli": 6,
       "pgdorm.migrate._exec": 4,

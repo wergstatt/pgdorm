@@ -5,7 +5,7 @@
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
-▶ Run it yourself: [`examples/167_mig_online_ddl_and_hazards.py`](../../examples/167_mig_online_ddl_and_hazards.py)
+▶ Run it yourself: [`examples/161_mig_online_ddl_and_hazards.py`](../../examples/161_mig_online_ddl_and_hazards.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -55,38 +55,36 @@ Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUS
 Compare `V1.Suitcase` with `V2Online.Suitcase`:
 
 <!-- dorm:code mig_online_ddl_and_hazards#V1 -->
-```python title="examples/167_mig_online_ddl_and_hazards.py · V1"
+```python title="examples/161_mig_online_ddl_and_hazards.py · V1"
 class V1:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[Annotated[str, pg.MaxLen(length=16)]] = pg.col()
+        tag: pg.Col[str] = pg.col(max_len=16)
         owner_note: pg.Col[str | None] = pg.col(default=None)
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=8, scale=2)]] = pg.col()
-        weight_kg: pg.Col[pg.Int4] = pg.col()
+        fee: pg.Col[Decimal] = pg.col(precision=8, scale=2)
+        weight_kg: pg.Col[pg.Int4]
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V2Online -->
-```python title="examples/167_mig_online_ddl_and_hazards.py · V2Online"
+```python title="examples/161_mig_online_ddl_and_hazards.py · V2Online"
 class V2Online:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str] = pg.col()
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-        weight_kg: pg.Col[pg.Int4] = pg.col()
+        owner_note: pg.Col[str]
+        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
+        weight_kg: pg.Col[pg.Int4] = pg.col(check="weight_kg > 0")
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
-
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 ```
 <!-- /dorm:code -->
 
 When `online=True` (the default), `plan_migration()` automatically splits the diff into autocommit and separate-transaction phases:
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
-```python title="examples/167_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="21 27 42 49"
+```python title="examples/161_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="21 27 42 49"
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     await pgm.sync_schema(pool, (V1.Suitcase,), version="0001_init", name="init_suitcase")
     await pool.execute(
@@ -150,42 +148,38 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening `INT4 → INT8`, or dropping a column all fail closed until you pass `allow_breaking=True` / `allow_destructive=True`:
 
 <!-- dorm:code mig_online_ddl_and_hazards#V3RewriteBlocked -->
-```python title="examples/167_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
+```python title="examples/161_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
 class V3RewriteBlocked:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str] = pg.col()
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-        weight_kg: pg.Col[pg.Int4] = pg.col()
+        owner_note: pg.Col[str]
+        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
+        weight_kg: pg.Col[pg.Int4] = pg.col(check="weight_kg > 0")
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
         trace_id: pg.Col[UUID] = pg.col(default=pg.uuidv7())
-        stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
+        stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.generated(
             "fee * 0.10", mode="stored"
         )
-
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V4DropLegacy -->
-```python title="examples/167_mig_online_ddl_and_hazards.py · V4DropLegacy"
+```python title="examples/161_mig_online_ddl_and_hazards.py · V4DropLegacy"
 class V4DropLegacy:
     class Suitcase(pg.Table):
         suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
         tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str] = pg.col()
-        fee: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
-        weight_kg: pg.Col[int] = pg.col()
+        owner_note: pg.Col[str]
+        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
+        weight_kg: pg.Col[int] = pg.col(check="weight_kg > 0")
         heavy_flag: pg.Col[bool] = pg.generated("weight_kg > 500", mode="virtual")
-
-        __constraints__ = (pg.Check(expr_sql="weight_kg > 0"),)
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
-```python title="examples/167_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 30"
+```python title="examples/161_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 30"
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
@@ -539,7 +533,7 @@ SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
 -- ── round trip 16 ──
-CREATE TABLE IF NOT EXISTS "suitcase" ("suitcase_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "tag" CHARACTER VARYING(16) NOT NULL, "owner_note" TEXT, "fee" NUMERIC(8,2) NOT NULL, "weight_kg" INTEGER NOT NULL, "legacy_sticker" TEXT, PRIMARY KEY ("suitcase_id"));
+CREATE TABLE IF NOT EXISTS "suitcase" ("suitcase_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "tag" CHARACTER VARYING(16) NOT NULL, "owner_note" TEXT, "fee" NUMERIC(8,2) NOT NULL, "weight_kg" INTEGER NOT NULL, "legacy_sticker" TEXT, CONSTRAINT "pk_bfbnmeiv" PRIMARY KEY ("suitcase_id"));
 
 -- ── round trip 17 ──
 COMMIT;

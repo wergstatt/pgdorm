@@ -4,39 +4,30 @@ import pgdorm.migrate as pgm
 
 class Category(pg.Table):
     category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.col(default=None)
-    title: pg.Col[str] = pg.col()
-    __constraints__ = (
-        pg.ForeignKey(local_refs=('parent_id',), ref_cols=('category_id',), on_delete='set_null', name='categories_parent_id_fkey'),
-    )
+    parent_id: pg.Col[int | None] = pg.self_fk(on_delete='set_null', default=None)
+    title: pg.Col[str]
 
 
 class Country(pg.Table):
     country_id: pg.Col[int] = pg.pk(default=pg.identity())
-    iso_code: pg.Col[str] = pg.col()
-    title: pg.Col[str] = pg.col()
-    __constraints__ = (
-        pg.Unique('iso_code'),
-    )
+    iso_code: pg.Col[str] = pg.col(unique=True)
+    title: pg.Col[str]
 
 
 class Role(pg.Table):
     role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    label: pg.Col[str] = pg.col()
-    __constraints__ = (
-        pg.Unique('label', name='roles_label_key'),
-    )
+    label: pg.Col[str] = pg.col(unique=True)
 
 
 class User(pg.Table):
     user_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col()
+    name: pg.Col[str]
 
 
 class UserRole(pg.Table):
     user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User.user_id, on_delete='cascade')
-    role_id: pg.Col[int] = pg.fk(Role.role_id, on_delete='cascade')
+    user_id: pg.Col[int] = pg.fk(User, on_delete='cascade')
+    role_id: pg.Col[int] = pg.fk(Role, on_delete='cascade')
     __constraints__ = (
         pg.Unique('user_id', 'role_id'),
     )

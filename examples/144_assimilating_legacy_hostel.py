@@ -14,29 +14,24 @@ SCHEMA = "ex_assimilating_legacy_hostel"
 class TuskStayV1:
     class TuskStay(pg.Table):
         tusk_stay_id: Col[int] = pg.pk(default=pg.identity())
-        guest_email: Col[str] = pg.col()
-        room_code: Col[str] = pg.col()
-        stay_duration: Col[timedelta] = pg.col()
-        checked_in_at: Col[datetime] = pg.col()
+        guest_email: Col[str]
+        room_code: Col[str]
+        stay_duration: Col[timedelta]
+        checked_in_at: Col[datetime]
 
-        __indexes__ = (pg.Index(guest_email, checked_in_at),)
+        __constraints__ = (pg.Index("guest_email", "checked_in_at"),)
 
 
 class TuskStayV2:
     class TuskStay(pg.Table):
         tusk_stay_id: Col[int] = pg.pk(default=pg.identity())
-        guest_email: Col[str] = pg.col()
-        room_code: Col[str] = pg.col()
-        stay_duration: Col[timedelta] = pg.col()
-        checked_in_at: Col[datetime] = pg.col()
+        guest_email: Col[str]
+        room_code: Col[str]
+        stay_duration: Col[timedelta] = pg.col(check="stay_duration > INTERVAL '0 seconds'")
+        checked_in_at: Col[datetime]
         folio_ref: Col[str | None] = pg.col(default=None, unique=True)
 
-        __indexes__ = (pg.Index(guest_email, checked_in_at),)
-        __constraints__ = (
-            pg.Check(
-                expr_sql="stay_duration > INTERVAL '0 seconds'",
-            ),
-        )
+        __constraints__ = (pg.Index("guest_email", "checked_in_at"),)
 
 
 async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
@@ -127,7 +122,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
         )
     except pg.CheckViolationError as exc:
         print(f"error: sqlstate={exc.sqlstate} table={exc.table_name} ck={exc.constraint_name}")
-        # => error: sqlstate=23514 table=tusk_stay ck=ck_tusk_stay_positive_duration
+        # => error: sqlstate=23514 table=tusk_stay ck=ck_lqvniqby
 
 
 async def run(pool: pg.Pool) -> None:

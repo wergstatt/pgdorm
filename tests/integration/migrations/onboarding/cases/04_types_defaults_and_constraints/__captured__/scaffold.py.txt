@@ -6,13 +6,13 @@ import pgdorm.migrate as pgm
 
 class Ticket(pg.Table):
     ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]] = pg.col()
+    title: pg.Col[str] = pg.col(max_len=120)
+    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]]
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    retries: pg.Col[pg.Int4] = pg.col(default=pg.default_literal(0))
-    note: pg.Col[str | None] = pg.col(default=pg.default_literal('none'))
+    retries: pg.Col[pg.Int4] = pg.col(default=0)
+    note: pg.Col[str | None] = pg.col(default='none')
     __constraints__ = (
-        pg.Check(expr_sql='retries >= 0', name='chk_retries'),
+        pg.Check('retries >= 0'),
     )
 
 

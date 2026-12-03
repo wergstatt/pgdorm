@@ -875,128 +875,111 @@ import pgdorm.migrate as pgm
 
 class Actor(pg.Table):
     actor_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    first_name: pg.Col[str] = pg.col()
-    last_name: pg.Col[str] = pg.col()
+    first_name: pg.Col[str]
+    last_name: pg.Col[str] = pg.col(index=True)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('last_name', name='idx_actor_last_name'),
-    )
 
 
 class Category(pg.Table):
     category_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col()
+    name: pg.Col[str]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
 
 class Country(pg.Table):
     country_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    country: pg.Col[str] = pg.col()
+    country: pg.Col[str]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
 
 class City(pg.Table):
     city_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    city: pg.Col[str] = pg.col()
-    country_id: pg.Col[pg.Int4] = pg.fk(Country.country_id, on_delete='restrict')
+    city: pg.Col[str]
+    country_id: pg.Col[pg.Int4] = pg.fk(Country, on_delete='restrict')
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('country_id', name='idx_fk_country_id'),
-    )
 
 
 class Address(pg.Table):
     address_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    address: pg.Col[str] = pg.col()
+    address: pg.Col[str]
     address2: pg.Col[str | None] = pg.col(default=None)
-    district: pg.Col[str] = pg.col()
-    city_id: pg.Col[pg.Int4] = pg.fk(City.city_id, on_delete='restrict')
+    district: pg.Col[str]
+    city_id: pg.Col[pg.Int4] = pg.fk(City, on_delete='restrict')
     postal_code: pg.Col[str | None] = pg.col(default=None)
-    phone: pg.Col[str] = pg.col()
+    phone: pg.Col[str]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Index('city_id', name='idx_fk_city_id'),
-    )
 
 
 class Language(pg.Table):
     language_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[Annotated[str, pg.CustomType(pg_type='character(20)')]] = pg.col()
+    name: pg.Col[Annotated[str, pg.CustomType(pg_type='character(20)')]]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
 
 
 class Film(pg.Table):
     film_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    title: pg.Col[str] = pg.col()
+    title: pg.Col[str] = pg.col(index=True)
     description: pg.Col[str | None] = pg.col(default=None)
     release_year: pg.Col[Annotated[str, pg.CustomType(pg_type='year')] | None] = pg.col(default=None)
-    language_id: pg.Col[pg.Int4] = pg.fk(Language.language_id, on_delete='restrict')
-    original_language_id: pg.Col[pg.Int4 | None] = pg.fk(Language.language_id, on_delete='restrict', default=None)
-    rental_duration: pg.Col[pg.Int2] = pg.col(default=pg.default_literal(3))
-    rental_rate: pg.Col[Annotated[Decimal, pg.Numeric(precision=4, scale=2)]] = pg.col(default=pg.default_literal(Decimal('4.99')))
+    language_id: pg.Col[pg.Int4] = pg.fk(Language, on_delete='restrict')
+    original_language_id: pg.Col[pg.Int4 | None] = pg.fk(Language, on_delete='restrict', default=None)
+    rental_duration: pg.Col[pg.Int2] = pg.col(default=3)
+    rental_rate: pg.Col[Decimal] = pg.col(precision=4, scale=2, default=Decimal('4.99'))
     length: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    replacement_cost: pg.Col[Annotated[Decimal, pg.Numeric(precision=5, scale=2)]] = pg.col(default=pg.default_literal(Decimal('19.99')))
-    rating: pg.Col[Annotated[str, pg.CustomType(pg_type='mpaa_rating')] | None] = pg.col(default=pg.default_literal('G'))
+    replacement_cost: pg.Col[Decimal] = pg.col(precision=5, scale=2, default=Decimal('19.99'))
+    rating: pg.Col[Annotated[str, pg.CustomType(pg_type='mpaa_rating')] | None] = pg.col(default='G')
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     special_features: pg.Col[list[str] | None] = pg.col(default=None)
-    fulltext: pg.Col[Annotated[str, pg.CustomType(pg_type='tsvector')]] = pg.col()
+    fulltext: pg.Col[Annotated[str, pg.CustomType(pg_type='tsvector')]]
     __constraints__ = (
-        pg.Index('language_id', name='idx_fk_language_id'),
-        pg.Index('original_language_id', name='idx_fk_original_language_id'),
-        pg.Index('title', name='idx_title'),
+        pg.Index('original_language_id'),
     )
 
 
 class FilmActor(pg.Table, strict_pk=False):
-    actor_id: pg.Col[pg.Int4] = pg.col()
-    film_id: pg.Col[pg.Int4] = pg.col()
+    actor_id: pg.Col[pg.Int4]
+    film_id: pg.Col[pg.Int4]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     __constraints__ = (
         pg.PrimaryKey('actor_id', 'film_id'),
-        pg.ForeignKey(local_refs=('actor_id',), ref_cols=(Actor.actor_id,), on_delete='restrict', name='film_actor_actor_id_fkey'),
-        pg.ForeignKey(local_refs=('film_id',), ref_cols=(Film.film_id,), on_delete='restrict', name='film_actor_film_id_fkey'),
-        pg.Index('film_id', name='idx_fk_film_id'),
+        pg.ForeignKey(('actor_id',), (Actor.actor_id,), on_delete='restrict'),
+        pg.ForeignKey(('film_id',), (Film.film_id,), on_delete='restrict'),
     )
 
 
 class FilmCategory(pg.Table, strict_pk=False):
-    film_id: pg.Col[pg.Int4] = pg.col()
-    category_id: pg.Col[pg.Int4] = pg.col()
+    film_id: pg.Col[pg.Int4]
+    category_id: pg.Col[pg.Int4]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     __constraints__ = (
         pg.PrimaryKey('film_id', 'category_id'),
-        pg.ForeignKey(local_refs=('category_id',), ref_cols=(Category.category_id,), on_delete='restrict', auto_index=False, name='film_category_category_id_fkey'),
-        pg.ForeignKey(local_refs=('film_id',), ref_cols=(Film.film_id,), on_delete='restrict', name='film_category_film_id_fkey'),
+        pg.ForeignKey(('category_id',), (Category.category_id,), on_delete='restrict', auto_index=False),
+        pg.ForeignKey(('film_id',), (Film.film_id,), on_delete='restrict'),
     )
 
 
 class Customer(pg.Table, preserved_constraints=('customer_store_id_fkey',)):
     # Preserved cycle FK 'customer_store_id_fkey': ('store_id',) -> store(store_id)
     customer_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    store_id: pg.Col[pg.Int4] = pg.col()
-    first_name: pg.Col[str] = pg.col()
-    last_name: pg.Col[str] = pg.col()
+    store_id: pg.Col[pg.Int4] = pg.col(index=True)
+    first_name: pg.Col[str]
+    last_name: pg.Col[str] = pg.col(index=True)
     email: pg.Col[str | None] = pg.col(default=None)
-    address_id: pg.Col[pg.Int4] = pg.fk(Address.address_id, on_delete='restrict')
-    activebool: pg.Col[bool] = pg.col(default=pg.default_literal(True))
-    create_date: pg.Col[date] = pg.col(default=pg.default_expr('CURRENT_DATE'))
+    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete='restrict')
+    activebool: pg.Col[bool] = pg.col(default=True)
+    create_date: pg.Col[date] = pg.col(default=pg.current_date())
     last_update: pg.Col[datetime | None] = pg.col(default=pg.now())
     active: pg.Col[pg.Int4 | None] = pg.col(default=None)
-    __constraints__ = (
-        pg.Index('address_id', name='idx_fk_address_id'),
-        pg.Index('store_id', name='idx_fk_store_id'),
-        pg.Index('last_name', name='idx_last_name'),
-    )
 
 
 class Inventory(pg.Table, preserved_constraints=('inventory_store_id_fkey',)):
     # Preserved cycle FK 'inventory_store_id_fkey': ('store_id',) -> store(store_id)
     inventory_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    film_id: pg.Col[pg.Int4] = pg.fk(Film.film_id, on_delete='restrict', auto_index=False)
-    store_id: pg.Col[pg.Int4] = pg.col()
+    film_id: pg.Col[pg.Int4] = pg.fk(Film, on_delete='restrict', auto_index=False)
+    store_id: pg.Col[pg.Int4]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     __constraints__ = (
-        pg.Index('store_id', 'film_id', name='idx_store_id_film_id'),
+        pg.Index('store_id', 'film_id'),
     )
 
 
@@ -1004,11 +987,11 @@ class Payment(pg.Table, preserved_constraints=('payment_rental_id_fkey', 'paymen
     # Preserved cycle FK 'payment_rental_id_fkey': ('rental_id',) -> rental(rental_id)
     # Preserved cycle FK 'payment_staff_id_fkey': ('staff_id',) -> staff(staff_id)
     payment_id: pg.Col[pg.Int4] = pg.col(default=pg.identity())
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer.customer_id, auto_index=False)
-    staff_id: pg.Col[pg.Int4] = pg.col()
-    rental_id: pg.Col[pg.Int4] = pg.col()
-    amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=5, scale=2)]] = pg.col()
-    payment_date: pg.Col[datetime] = pg.col()
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, auto_index=False)
+    staff_id: pg.Col[pg.Int4]
+    rental_id: pg.Col[pg.Int4]
+    amount: pg.Col[Decimal] = pg.col(precision=5, scale=2)
+    payment_date: pg.Col[datetime]
     __constraints__ = (
         pg.PrimaryKey('payment_id', 'payment_date'),
     )
@@ -1017,28 +1000,27 @@ class Payment(pg.Table, preserved_constraints=('payment_rental_id_fkey', 'paymen
 class Rental(pg.Table, preserved_constraints=('rental_staff_id_fkey',)):
     # Preserved cycle FK 'rental_staff_id_fkey': ('staff_id',) -> staff(staff_id)
     rental_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    rental_date: pg.Col[datetime] = pg.col()
-    inventory_id: pg.Col[pg.Int4] = pg.fk(Inventory.inventory_id, on_delete='restrict')
-    customer_id: pg.Col[pg.Int4] = pg.fk(Customer.customer_id, on_delete='restrict', auto_index=False)
+    rental_date: pg.Col[datetime]
+    inventory_id: pg.Col[pg.Int4] = pg.fk(Inventory, on_delete='restrict')
+    customer_id: pg.Col[pg.Int4] = pg.fk(Customer, on_delete='restrict', auto_index=False)
     return_date: pg.Col[datetime | None] = pg.col(default=None)
-    staff_id: pg.Col[pg.Int4] = pg.col()
+    staff_id: pg.Col[pg.Int4]
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     __constraints__ = (
-        pg.Index('inventory_id', name='idx_fk_inventory_id'),
-        pg.Index('rental_date', 'inventory_id', 'customer_id', name='idx_unq_rental_rental_date_inventory_id_customer_id', unique=True),
+        pg.Index('rental_date', 'inventory_id', 'customer_id', unique=True),
     )
 
 
 class Staff(pg.Table, preserved_constraints=('staff_store_id_fkey',)):
     # Preserved cycle FK 'staff_store_id_fkey': ('store_id',) -> store(store_id)
     staff_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    first_name: pg.Col[str] = pg.col()
-    last_name: pg.Col[str] = pg.col()
-    address_id: pg.Col[pg.Int4] = pg.fk(Address.address_id, on_delete='restrict', auto_index=False)
+    first_name: pg.Col[str]
+    last_name: pg.Col[str]
+    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete='restrict', auto_index=False)
     email: pg.Col[str | None] = pg.col(default=None)
-    store_id: pg.Col[pg.Int4] = pg.col()
-    active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
-    username: pg.Col[str] = pg.col()
+    store_id: pg.Col[pg.Int4]
+    active: pg.Col[bool] = pg.col(default=True)
+    username: pg.Col[str]
     password: pg.Col[str | None] = pg.col(default=None)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     picture: pg.Col[bytes | None] = pg.col(default=None)
@@ -1046,11 +1028,11 @@ class Staff(pg.Table, preserved_constraints=('staff_store_id_fkey',)):
 
 class Store(pg.Table):
     store_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    manager_staff_id: pg.Col[pg.Int4] = pg.fk(Staff.staff_id, on_delete='restrict', deferrable=True, initially_deferred=True)
-    address_id: pg.Col[pg.Int4] = pg.fk(Address.address_id, on_delete='restrict', auto_index=False)
+    manager_staff_id: pg.Col[pg.Int4] = pg.fk(Staff, on_delete='restrict', deferrable=True, initially_deferred=True)
+    address_id: pg.Col[pg.Int4] = pg.fk(Address, on_delete='restrict', auto_index=False)
     last_update: pg.Col[datetime] = pg.col(default=pg.now())
     __constraints__ = (
-        pg.Index('manager_staff_id', name='idx_unq_manager_staff_id', unique=True),
+        pg.Index('manager_staff_id', unique=True),
     )
 
 

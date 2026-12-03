@@ -1,7 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
 from enum import IntEnum
-from typing import Annotated
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
@@ -18,35 +17,29 @@ class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
 
 
 class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('accounts_id_seq'::regclass)"))
-    email: pg.Col[Annotated[str, pg.MaxLen(length=120)]] = pg.col()
-    is_active: pg.Col[bool] = pg.col(default=pg.default_literal(True))
+    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    email: pg.Col[str] = pg.col(max_len=120, unique=True)
+    is_active: pg.Col[bool] = pg.col(default=True)
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    __constraints__ = (
-        pg.Unique('email', name='accounts_email_key'),
-    )
 
 
 class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('orders_id_seq'::regclass)"))
-    account_id: pg.Col[pg.Int4] = pg.fk(Account.account_id)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType.order_status_type_id)
-    total_eur: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col(default=pg.default_literal(Decimal('0.00')))
+    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    account_id: pg.Col[pg.Int4] = pg.fk(Account)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
+    total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
 
 class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.default_expr("nextval('tags_id_seq'::regclass)"))
-    name: pg.Col[Annotated[str, pg.MaxLen(length=64)]] = pg.col()
-    __constraints__ = (
-        pg.Unique('name', name='tags_name_key'),
-    )
+    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
+    name: pg.Col[str] = pg.col(max_len=64, unique=True)
 
 
 class OrderTagLink(pg.Table):
     order_tag_link_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order.order_id)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag.tag_id)
+    order_id: pg.Col[pg.Int4] = pg.fk(Order)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag)
     __constraints__ = (
         pg.Unique('order_id', 'tag_id'),
     )
@@ -54,11 +47,11 @@ class OrderTagLink(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename'),
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
         'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
         'order_tag_links': pgm.TableMapping(target='order_tag_link', pk_strategy='add_surrogate'),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename'),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename'),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
+        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'alembic_version'}),
 )

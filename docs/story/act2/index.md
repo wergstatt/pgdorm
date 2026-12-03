@@ -28,45 +28,39 @@ Six core tables join the building from [`examples/schema.py`](../../../examples/
 ```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment"
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory.dormitory_id, on_delete="cascade")
-    primary_guest_id: Col[int] = pg.fk(Guest.guest_id)
-    status: Col[BookingStatus] = pg.fk(
-        BookingStatusType.booking_status_type_id,
-        default=BookingStatus.CONFIRMED,
-    )
-    channel: Col[BookingChannel] = pg.fk(
-        BookingChannelType.booking_channel_type_id,
-        default=BookingChannel.DIRECT,
-    )
-    stay: Col[Range[date]] = pg.col()
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    primary_guest_id: Col[int] = pg.fk(Guest)
+    status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
+    channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
+    stay: Col[Range[date]]
     reference_code: Col[str] = pg.col(unique=True)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
-    guest_id: Col[int] = pg.fk(Guest.guest_id)
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest)
 
     __constraints__ = (pg.Unique(booking_id, guest_id),)
 
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
-    kind: Col[ChargeKind] = pg.fk(ChargeKindType.charge_kind_type_id)
-    description: Col[str] = pg.col()
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    kind: Col[ChargeKind] = pg.fk(ChargeKindType)
+    description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
-    unit_price: Col[Money] = pg.col()
+    unit_price: Col[Money]
     amount: Col[Money] = pg.generated("quantity * unit_price", mode="stored")
 
 
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room.room_id, on_delete="cascade")
-    stay: Col[Range[date]] = pg.col()
-    booking_id: Col[int] = pg.fk(Booking.booking_id, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    stay: Col[Range[date]]
+    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
 
-    __constraints__ = (pg.TemporalPrimaryKey(room_id, stay),)
+    __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 ```
 <!-- /dorm:schema -->
 
