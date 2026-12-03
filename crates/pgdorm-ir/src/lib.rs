@@ -8,7 +8,7 @@ pub mod schema;
 pub mod types;
 pub mod value;
 
-pub use erd::to_svg_erd;
+pub use erd::{to_svg_erd, to_svg_erd_focus};
 pub use ident::{
     auto_ck_ident, auto_fk_ident, auto_ix_ident, auto_nn_ident, auto_pg_ident, auto_pk_ident,
     auto_temporal_ident, auto_uq_ident, clamp_pg_ident, push_quoted_ident, quote_ident,

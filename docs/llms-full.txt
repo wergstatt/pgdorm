@@ -2438,11 +2438,13 @@ Union of all Python values accepted as bind parameters by the Rust wire encoder.
 
 <!-- dorm:sig pgdorm:to_svg_erd -->
 ```python title="signature"
-def to_svg_erd(*tables: type[Table]) -> str: ...
+def to_svg_erd(*tables: type[Table], focus: Sequence[type[Table]] = ()) -> str: ...
 ```
 <!-- /dorm:sig -->
 
 Validates the schema set (`SchemaLintError` on collisions) and renders a deterministic SVG Entity-Relationship Diagram in Rust.
+
+Pass `focus=(...)` to draw an *excerpt*: the focus tables in full with a highlighted border and a `NEW` tag, their direct foreign-key neighbours faded with key columns only, and every other table left out. The Renovations tutorial uses this to show each step's additions in context.
 
 ### `engine_version` {#engine_version}
 

@@ -830,3 +830,22 @@ def test_strict_naming_and_anti_duplication_guardrails() -> None:
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate TypeTable"):
         pgm.snapshot_from_tables(DupEnumOneType, DupEnumTwoType, schema="public")
+
+
+def test_to_svg_erd_focus_draws_excerpt_with_faded_neighbours() -> None:
+    class ErdShelf(pg.Table):
+        erd_shelf_id: pg.Col[int] = pg.pk()
+        label: pg.Col[str] = pg.col()
+
+    class ErdBook(pg.Table):
+        erd_book_id: pg.Col[int] = pg.pk()
+        erd_shelf_id: pg.Col[int] = pg.fk(ErdShelf.erd_shelf_id)
+
+    class ErdLoose(pg.Table):
+        erd_loose_id: pg.Col[int] = pg.pk()
+
+    svg = pg.to_svg_erd(ErdShelf, ErdBook, ErdLoose, focus=(ErdBook,))
+    assert "ERD excerpt: erd_book" in svg
+    assert 'class="ghost"' in svg
+    assert ">label<" not in svg
+    assert "erd_loose" not in svg

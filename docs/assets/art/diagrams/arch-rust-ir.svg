@@ -1,4 +1,4 @@
-<!-- archmap source sha256=833a5a4d34d85a0cc9b21c3396521ae23c26e66ab1e32e8661a370da44bfedc6 -->
+<!-- archmap source sha256=09ce8655e7833df1c4e8bac8311c65b454566c45c4f65cdebde86901bd53766c -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 339.00 271.00" role="img" aria-label="Module dependencies inside the pgdorm-ir crate" style="max-width:452px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -82,59 +82,69 @@
 <polygon fill="black" stroke="black" stroke-width="0.9" points="250.73,-165.29 252.52,-159.74 247.66,-162.97 250.73,-165.29"/>
 </g>
 <g class="node sz&#45;ok">
-<title>pgdorm_ir::erd::layout</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M191.07,-112.8C191.07,-112.8 116.82,-112.8 116.82,-112.8 113.22,-112.8 109.62,-109.2 109.62,-105.6 109.62,-105.6 109.62,-98.4 109.62,-98.4 109.62,-94.8 113.22,-91.2 116.82,-91.2 116.82,-91.2 191.07,-91.2 191.07,-91.2 194.67,-91.2 198.27,-94.8 198.27,-98.4 198.27,-98.4 198.27,-105.6 198.27,-105.6 198.27,-109.2 194.67,-112.8 191.07,-112.8"/>
-<text xml:space="preserve" text-anchor="middle" x="153.95" y="-98.3" font-family="Courier,monospace" font-size="11.00">erd::layout</text>
+<title>pgdorm_ir::erd::focus</title>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M81.7,-112.8C81.7,-112.8 14.2,-112.8 14.2,-112.8 10.6,-112.8 7,-109.2 7,-105.6 7,-105.6 7,-98.4 7,-98.4 7,-94.8 10.6,-91.2 14.2,-91.2 14.2,-91.2 81.7,-91.2 81.7,-91.2 85.3,-91.2 88.9,-94.8 88.9,-98.4 88.9,-98.4 88.9,-105.6 88.9,-105.6 88.9,-109.2 85.3,-112.8 81.7,-112.8"/>
+<text xml:space="preserve" text-anchor="middle" x="47.95" y="-98.3" font-family="Courier,monospace" font-size="11.00">erd::focus</text>
 </g>
 <g class="edge e&#45;dep">
-<title>pgdorm_ir::erd::cards&#45;&gt;pgdorm_ir::erd::layout</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M67.73,-136.27C83.77,-130.08 104.28,-122.16 121.28,-115.61"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="121.65,-117.52 126.09,-113.75 120.27,-113.93 121.65,-117.52"/>
+<title>pgdorm_ir::erd::cards&#45;&gt;pgdorm_ir::erd::focus</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M42.57,-136.49C43.37,-131.54 44.35,-125.44 45.25,-119.81"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="47.15,-120.14 46.12,-114.4 43.35,-119.53 47.15,-120.14"/>
+</g>
+<g class="node sz&#45;ok">
+<title>pgdorm_ir::erd::layout</title>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M193.07,-112.8C193.07,-112.8 118.82,-112.8 118.82,-112.8 115.22,-112.8 111.62,-109.2 111.62,-105.6 111.62,-105.6 111.62,-98.4 111.62,-98.4 111.62,-94.8 115.22,-91.2 118.82,-91.2 118.82,-91.2 193.07,-91.2 193.07,-91.2 196.67,-91.2 200.27,-94.8 200.27,-98.4 200.27,-98.4 200.27,-105.6 200.27,-105.6 200.27,-109.2 196.67,-112.8 193.07,-112.8"/>
+<text xml:space="preserve" text-anchor="middle" x="155.95" y="-98.3" font-family="Courier,monospace" font-size="11.00">erd::layout</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::erd::connectors&#45;&gt;pgdorm_ir::erd::layout</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M155.49,-136.49C155.26,-131.54 154.98,-125.44 154.72,-119.81"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="156.65,-119.82 154.47,-114.42 152.8,-120 156.65,-119.82"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M155.95,-136.49C155.95,-131.54 155.95,-125.44 155.95,-119.81"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="157.88,-119.92 155.95,-114.42 154.03,-119.92 157.88,-119.92"/>
 </g>
 <g class="node sz&#45;ok">
 <title>pgdorm_ir::erd::graph</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M186.7,-67.2C186.7,-67.2 119.2,-67.2 119.2,-67.2 115.6,-67.2 112,-63.6 112,-60 112,-60 112,-52.8 112,-52.8 112,-49.2 115.6,-45.6 119.2,-45.6 119.2,-45.6 186.7,-45.6 186.7,-45.6 190.3,-45.6 193.9,-49.2 193.9,-52.8 193.9,-52.8 193.9,-60 193.9,-60 193.9,-63.6 190.3,-67.2 186.7,-67.2"/>
-<text xml:space="preserve" text-anchor="middle" x="152.95" y="-52.7" font-family="Courier,monospace" font-size="11.00">erd::graph</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M138.7,-67.2C138.7,-67.2 71.2,-67.2 71.2,-67.2 67.6,-67.2 64,-63.6 64,-60 64,-60 64,-52.8 64,-52.8 64,-49.2 67.6,-45.6 71.2,-45.6 71.2,-45.6 138.7,-45.6 138.7,-45.6 142.3,-45.6 145.9,-49.2 145.9,-52.8 145.9,-52.8 145.9,-60 145.9,-60 145.9,-63.6 142.3,-67.2 138.7,-67.2"/>
+<text xml:space="preserve" text-anchor="middle" x="104.95" y="-52.7" font-family="Courier,monospace" font-size="11.00">erd::graph</text>
+</g>
+<g class="edge e&#45;dep">
+<title>pgdorm_ir::erd::focus&#45;&gt;pgdorm_ir::erd::graph</title>
+<path fill="none" stroke="black" stroke-width="0.9" d="M61.46,-90.67C68.84,-85.02 78.1,-77.94 86.17,-71.76"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="87.26,-73.36 90.46,-68.49 84.92,-70.3 87.26,-73.36"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::erd::layout&#45;&gt;pgdorm_ir::erd::graph</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M153.72,-90.89C153.6,-85.94 153.46,-79.84 153.34,-74.21"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="155.26,-74.27 153.21,-68.82 151.41,-74.36 155.26,-74.27"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M143.86,-90.67C137.26,-85.02 128.97,-77.94 121.75,-71.76"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="123.42,-70.65 117.98,-68.54 120.91,-73.58 123.42,-70.65"/>
 </g>
 <g class="node sz&#45;ok">
 <title>pgdorm_ir::erd::style</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M284.7,-67.2C284.7,-67.2 217.2,-67.2 217.2,-67.2 213.6,-67.2 210,-63.6 210,-60 210,-60 210,-52.8 210,-52.8 210,-49.2 213.6,-45.6 217.2,-45.6 217.2,-45.6 284.7,-45.6 284.7,-45.6 288.3,-45.6 291.9,-49.2 291.9,-52.8 291.9,-52.8 291.9,-60 291.9,-60 291.9,-63.6 288.3,-67.2 284.7,-67.2"/>
-<text xml:space="preserve" text-anchor="middle" x="250.95" y="-52.7" font-family="Courier,monospace" font-size="11.00">erd::style</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M236.7,-67.2C236.7,-67.2 169.2,-67.2 169.2,-67.2 165.6,-67.2 162,-63.6 162,-60 162,-60 162,-52.8 162,-52.8 162,-49.2 165.6,-45.6 169.2,-45.6 169.2,-45.6 236.7,-45.6 236.7,-45.6 240.3,-45.6 243.9,-49.2 243.9,-52.8 243.9,-52.8 243.9,-60 243.9,-60 243.9,-63.6 240.3,-67.2 236.7,-67.2"/>
+<text xml:space="preserve" text-anchor="middle" x="202.95" y="-52.7" font-family="Courier,monospace" font-size="11.00">erd::style</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::erd::layout&#45;&gt;pgdorm_ir::erd::style</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M176.94,-90.67C190.47,-84.59 207.7,-76.84 222.13,-70.35"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="222.66,-72.23 226.88,-68.22 221.08,-68.72 222.66,-72.23"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M166.85,-90.89C172.9,-85.27 180.53,-78.19 187.22,-71.99"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="188.39,-73.54 191.11,-68.38 185.77,-70.71 188.39,-73.54"/>
 </g>
 <g class="node sz&#45;ok">
 <title>pgdorm_ir::schema</title>
-<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M271.2,-21.6C271.2,-21.6 230.7,-21.6 230.7,-21.6 227.1,-21.6 223.5,-18 223.5,-14.4 223.5,-14.4 223.5,-7.2 223.5,-7.2 223.5,-3.6 227.1,0 230.7,0 230.7,0 271.2,0 271.2,0 274.8,0 278.4,-3.6 278.4,-7.2 278.4,-7.2 278.4,-14.4 278.4,-14.4 278.4,-18 274.8,-21.6 271.2,-21.6"/>
-<text xml:space="preserve" text-anchor="middle" x="250.95" y="-7.1" font-family="Courier,monospace" font-size="11.00">schema</text>
+<path fill="lightgrey" stroke="black" stroke-width="1.1" d="M223.2,-21.6C223.2,-21.6 182.7,-21.6 182.7,-21.6 179.1,-21.6 175.5,-18 175.5,-14.4 175.5,-14.4 175.5,-7.2 175.5,-7.2 175.5,-3.6 179.1,0 182.7,0 182.7,0 223.2,0 223.2,0 226.8,0 230.4,-3.6 230.4,-7.2 230.4,-7.2 230.4,-14.4 230.4,-14.4 230.4,-18 226.8,-21.6 223.2,-21.6"/>
+<text xml:space="preserve" text-anchor="middle" x="202.95" y="-7.1" font-family="Courier,monospace" font-size="11.00">schema</text>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::erd::graph&#45;&gt;pgdorm_ir::schema</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M176.17,-45.07C189.84,-38.99 207.25,-31.24 221.84,-24.75"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="222.4,-26.61 226.65,-22.61 220.84,-23.09 222.4,-26.61"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M128.17,-45.07C141.84,-38.99 159.25,-31.24 173.84,-24.75"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="174.4,-26.61 178.65,-22.61 172.84,-23.09 174.4,-26.61"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::schema&#45;&gt;pgdorm_ir</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M272.03,-22.1C281.77,-27.81 292.74,-35.76 299.95,-45.6 315.17,-66.38 316.95,-75.24 316.95,-101 316.95,-148.6 316.95,-148.6 316.95,-148.6 316.95,-179.62 291.22,-207.43 272.64,-223.45"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M230.84,-20.04C264.59,-31.93 316.95,-57.4 316.95,-101 316.95,-148.6 316.95,-148.6 316.95,-148.6 316.95,-179.62 291.22,-207.43 272.64,-223.45"/>
 <polygon fill="black" stroke="black" stroke-width="0.9" points="271.65,-221.78 268.66,-226.78 274.12,-224.73 271.65,-221.78"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::erd::style&#45;&gt;pgdorm_ir::schema</title>
-<path fill="none" stroke="black" stroke-width="0.9" d="M250.95,-45.29C250.95,-40.34 250.95,-34.24 250.95,-28.61"/>
-<polygon fill="black" stroke="black" stroke-width="0.9" points="252.88,-28.72 250.95,-23.22 249.03,-28.72 252.88,-28.72"/>
+<path fill="none" stroke="black" stroke-width="0.9" d="M202.95,-45.29C202.95,-40.34 202.95,-34.24 202.95,-28.61"/>
+<polygon fill="black" stroke="black" stroke-width="0.9" points="204.88,-28.72 202.95,-23.22 201.03,-28.72 204.88,-28.72"/>
 </g>
 <g class="edge e&#45;dep">
 <title>pgdorm_ir::numeric&#45;&gt;pgdorm_ir</title>
