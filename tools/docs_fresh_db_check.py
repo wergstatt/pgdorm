@@ -3,13 +3,15 @@
 Spins up a plain `postgres:18-alpine` container, applies ONLY the SQL documented in
 `docs/guide/first-shift.md` (`CREATE ROLE pgdorm_rls_user NOLOGIN NOBYPASSRLS;`; pgdorm installs
 extensions such as `btree_gist` itself), and executes every `examples/<NNN>_*.py` script as a
-standalone subprocess.
+standalone subprocess (bootstrapping `_pgdorm` / `btree_gist` via the first migration example, then
+fanning out the remaining schema-isolated examples concurrently).
 """
 
 import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from pgdorm.testing import postgres_container
@@ -21,6 +23,28 @@ _EXAMPLE_RE = re.compile(r"^\d{3}_[a-z][a-z0-9_]*\.py$")
 
 def discover_examples() -> list[Path]:
     return sorted(p for p in EXAMPLES_DIR.glob("*.py") if _EXAMPLE_RE.match(p.name))
+
+
+def _run_example(path: Path, env: dict[str, str]) -> str | None:
+    res = subprocess.run(
+        [sys.executable, str(path)],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode == 0:
+        return None
+    tail = (res.stderr or res.stdout).strip().splitlines()[-4:]
+    return f"{path.name}: exit {res.returncode} — {' | '.join(tail)}"
+
+
+def _split_bootstrap(examples: list[Path]) -> tuple[Path, list[Path]]:
+    # Run the first migration example alone so database-wide `_pgdorm` ledger + `btree_gist`
+    # extension creation happens once without concurrent DDL races on an empty database.
+    boot = next((p for p in examples if "mig_internship" in p.name), examples[0])
+    rest = [p for p in examples if p != boot]
+    return boot, rest
 
 
 def main() -> int:
@@ -54,18 +78,16 @@ def main() -> int:
         env = os.environ.copy()
         env["DATABASE_URL"] = dsn
 
+        boot, rest = _split_bootstrap(examples)
         failures: list[str] = []
-        for path in examples:
-            res = subprocess.run(
-                [sys.executable, str(path)],
-                cwd=REPO_ROOT,
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            if res.returncode != 0:
-                tail = (res.stderr or res.stdout).strip().splitlines()[-4:]
-                failures.append(f"{path.name}: exit {res.returncode} — {' | '.join(tail)}")
+        if err := _run_example(boot, env):
+            failures.append(err)
+
+        workers = max(1, min(8, os.cpu_count() or 4, len(rest) or 1))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for err in pool.map(lambda p: _run_example(p, env), rest):
+                if err is not None:
+                    failures.append(err)
 
     if failures:
         print(
