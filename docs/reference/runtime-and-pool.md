@@ -115,7 +115,7 @@ class ReadPool(_ReadExecutor):
         *,
         max_size: int = 8,
         search_path: str | Sequence[str] | None = None,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
         prepared_statements: bool = True,
         prepare_threshold: int = 1,
         acquire_timeout: float | None = 30.0,
@@ -177,9 +177,11 @@ Read-only view returned by `Pool.read_only()`. Statically restricts execution to
 
 ### `PoolMode` {#PoolMode}
 
-<!-- dorm:sig pgdorm:PoolMode -->
+<!-- dorm:sig pgdorm.typing:PoolMode -->
 ```python title="signature"
-type PoolMode = Literal["direct", "transaction"]
+class PoolMode(StrEnum):
+    DIRECT = "direct"
+    TRANSACTION = "transaction"
 ```
 <!-- /dorm:sig -->
 
@@ -271,9 +273,12 @@ Read-only transaction context returned by `pool.read_transaction(...)` or `pool.
 
 ### `IsolationLevel` {#IsolationLevel}
 
-<!-- dorm:sig pgdorm:IsolationLevel -->
+<!-- dorm:sig pgdorm.typing:IsolationLevel -->
 ```python title="signature"
-type IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
+class IsolationLevel(StrEnum):
+    READ_COMMITTED = "read_committed"
+    REPEATABLE_READ = "repeatable_read"
+    SERIALIZABLE = "serializable"
 ```
 <!-- /dorm:sig -->
 
@@ -589,9 +594,13 @@ Individual check result inside `DoctorReport.checks`.
 
 ### `CheckStatus` {#CheckStatus}
 
-<!-- dorm:sig pgdorm:CheckStatus -->
+<!-- dorm:sig pgdorm.typing:CheckStatus -->
 ```python title="signature"
-type CheckStatus = Literal["pass", "warn", "fail", "skip"]
+class CheckStatus(StrEnum):
+    PASS = "pass"
+    WARN = "warn"
+    FAIL = "fail"
+    SKIP = "skip"
 ```
 <!-- /dorm:sig -->
 

@@ -27,7 +27,7 @@ async def test_deferrable_initially_deferred_allows_child_before_parent(pg_db: T
         child_id: pg.Col[int] = pg.pk()
         parent_id: pg.Col[int] = pg.fk(
             Parent.parent_id,
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
             deferrable=True,
             initially_deferred=True,
         )
@@ -76,7 +76,7 @@ async def test_deferrable_fk_introspect_scaffold_and_upgrade_roundtrip(pg_db: Te
 
     class Child(pg.Table):
         child_id: pg.Col[int] = pg.pk()
-        parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete="cascade")
+        parent_id: pg.Col[int] = pg.fk(Parent.parent_id, on_delete=pg.enums.OnDelete.CASCADE)
 
     await pg_db.create_all(Parent, Child)
 

@@ -5,7 +5,7 @@
 
 `audit_schema()` · `scaffold_from_db()` · `AdoptionMap` · `plan_adoption()` · `split_plan_phases()`
 
-▶ Run it yourself: [`examples/139_mig_adopting_legacy_schemas.py`](../../examples/139_mig_adopting_legacy_schemas.py)
+▶ Run it yourself: [`examples/141_mig_adopting_legacy_schemas.py`](../../examples/141_mig_adopting_legacy_schemas.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=launch -->
@@ -37,7 +37,7 @@ Greenfield databases are easy — real teams inherit production PostgreSQL schem
 Notice how `Legacy.RoomKinds` and `Legacy.Bunks` have plural names, bare `id` PKs, and `auto_index=False`, whereas `Assimilated.RoomKind` and `Assimilated.Bunk` obey every `pgdorm` convention so `JOIN ... USING (room_kind_id)` works automatically:
 
 <!-- dorm:code mig_adopting_legacy_schemas#Legacy -->
-```python title="examples/139_mig_adopting_legacy_schemas.py · Legacy"
+```python title="examples/141_mig_adopting_legacy_schemas.py · Legacy"
 class Legacy:
     # Mimics a legacy PostgreSQL schema: plural names, bare `id` PKs, and an unindexed FK.
     class RoomKinds(pg.Table, strict_pk=False):
@@ -47,19 +47,19 @@ class Legacy:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#LegacyBunks -->
-```python title="examples/139_mig_adopting_legacy_schemas.py · LegacyBunks"
+```python title="examples/141_mig_adopting_legacy_schemas.py · LegacyBunks"
 class LegacyBunks:
     class Bunks(pg.Table, strict_pk=False):
         id: pg.Col[int] = pg.pk(default=pg.identity())
         room_kind_id: pg.Col[int] = pg.fk(
-            Legacy.RoomKinds.id, on_delete="restrict", auto_index=False
+            Legacy.RoomKinds.id, on_delete=pg.enums.OnDelete.RESTRICT, auto_index=False
         )
         label: pg.Col[str] = pg.col()
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#Assimilated -->
-```python title="examples/139_mig_adopting_legacy_schemas.py · Assimilated"
+```python title="examples/141_mig_adopting_legacy_schemas.py · Assimilated"
 class Assimilated:
     class RoomKind(pg.Table):
         room_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -68,11 +68,13 @@ class Assimilated:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_adopting_legacy_schemas#AssimilatedBunk -->
-```python title="examples/139_mig_adopting_legacy_schemas.py · AssimilatedBunk"
+```python title="examples/141_mig_adopting_legacy_schemas.py · AssimilatedBunk"
 class AssimilatedBunk:
     class Bunk(pg.Table):
         bunk_id: pg.Col[int] = pg.pk(default=pg.identity())
-        room_kind_id: pg.Col[int] = pg.fk(Assimilated.RoomKind.room_kind_id, on_delete="restrict")
+        room_kind_id: pg.Col[int] = pg.fk(
+            Assimilated.RoomKind.room_kind_id, on_delete=pg.enums.OnDelete.RESTRICT
+        )
         label: pg.Col[str] = pg.col()
 ```
 <!-- /dorm:code -->
@@ -80,7 +82,7 @@ class AssimilatedBunk:
 ## 2. Auditing & comparing `--mode bind` vs `--mode assimilate`
 
 <!-- dorm:code mig_adopting_legacy_schemas#audit_and_compare_scaffold_modes -->
-```python title="examples/139_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="19 21 30"
+```python title="examples/141_mig_adopting_legacy_schemas.py · audit_and_compare_scaffold_modes" hl_lines="19 21 30"
 async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # 1. Seed the acquired hostel's legacy schema with live rows.
     await pool.create_all(Legacy.RoomKinds, LegacyBunks.Bunks)
@@ -119,7 +121,7 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
 `pgm.plan_adoption()` compiles table/column renames into Phase 2 (atomic transactional DDL) and online `CREATE INDEX CONCURRENTLY` into Phase 4 (autocommit post-commit steps). When unmanaged SQL views or triggers reference renamed tables, `pgm.execute_plan_tx()` + `pgm.finalize_external()` let you wrap Phase 1 (`DROP VIEW`), Phase 2 (`execute_plan_tx`), and Phase 3 (`CREATE VIEW`) inside one atomic external transaction before running Phase 4 online steps and recording the `_pgdorm` snapshot:
 
 <!-- dorm:code mig_adopting_legacy_schemas#plan_and_execute_adoption -->
-```python title="examples/139_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="26 47"
+```python title="examples/141_mig_adopting_legacy_schemas.py · plan_and_execute_adoption" hl_lines="26 47"
 async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)

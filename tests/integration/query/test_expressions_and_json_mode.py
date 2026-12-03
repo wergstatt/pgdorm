@@ -72,29 +72,33 @@ async def test_server_side_json_mode_and_json_object_chunking(pg_db: pg.Pool) ->
     )
 
     async with pg_db.trace() as tr:
-        client_bytes = await pg_db.json(q, mode="client")
-        server_bytes = await pg_db.json(q, mode="server")
+        client_bytes = await pg_db.json(q, mode=pg.enums.JsonMode.CLIENT)
+        server_bytes = await pg_db.json(q, mode=pg.enums.JsonMode.SERVER)
     assert tr.rtts == 2
     assert json.loads(server_bytes) == json.loads(client_bytes)
     assert len(json.loads(server_bytes)) == 2
 
     # Empty result returns b"[]" in server mode
-    empty_bytes = await pg_db.json(pg.select(CatalogDoc).where(CatalogDoc.qty < 0), mode="server")
+    empty_bytes = await pg_db.json(
+        pg.select(CatalogDoc).where(CatalogDoc.qty < 0), mode=pg.enums.JsonMode.SERVER
+    )
     assert json.loads(empty_bytes) == []
 
-    # json_one(mode="server"): 1 row ok, 0 -> NoResultError, >1 -> MultipleResultsError
+    # json_one(JsonMode.SERVER): 1 row ok, 0 -> NoResultError, >1 -> MultipleResultsError
     one_q = (
         pg.select(CatalogDoc)
         .columns(CatalogDoc.slug, CatalogDoc.qty)
         .where(CatalogDoc.slug == "rust-pg")
     )
-    assert json.loads(await pg_db.json_one(one_q, mode="server")) == json.loads(
-        await pg_db.json_one(one_q, mode="client")
+    assert json.loads(await pg_db.json_one(one_q, mode=pg.enums.JsonMode.SERVER)) == json.loads(
+        await pg_db.json_one(one_q, mode=pg.enums.JsonMode.CLIENT)
     )
     with pytest.raises(pg.NoResultError):
-        await pg_db.json_one(pg.select(CatalogDoc).where(CatalogDoc.qty < 0), mode="server")
+        await pg_db.json_one(
+            pg.select(CatalogDoc).where(CatalogDoc.qty < 0), mode=pg.enums.JsonMode.SERVER
+        )
     with pytest.raises(pg.MultipleResultsError):
-        await pg_db.json_one(q, mode="server")
+        await pg_db.json_one(q, mode=pg.enums.JsonMode.SERVER)
 
     # DML with RETURNING works in server mode; DML without RETURNING raises QueryBuildError
     ins_ret = (
@@ -102,22 +106,23 @@ async def test_server_side_json_mode_and_json_object_chunking(pg_db: pg.Pool) ->
         .values(CatalogArchive(slug="dml-json", title="DML JSON", qty=7))
         .returning(CatalogArchive.slug, CatalogArchive.qty)
     )
-    dml_obj = json.loads(await pg_db.json_one(ins_ret, mode="server"))
+    dml_obj = json.loads(await pg_db.json_one(ins_ret, mode=pg.enums.JsonMode.SERVER))
     assert dml_obj == {"slug": "dml-json", "qty": 7}
 
     with pytest.raises(pg.QueryBuildError, match="returning"):
         await pg_db.json(
-            pg.delete(CatalogArchive).where(CatalogArchive.slug == "dml-json"), mode="server"
+            pg.delete(CatalogArchive).where(CatalogArchive.slug == "dml-json"),
+            mode=pg.enums.JsonMode.SERVER,
         )
     with pytest.raises(pg.QueryBuildError, match="Unknown json mode"):
         await pg_db.json(q, mode="bogus")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
-    # Transaction & ReadPool support mode="server"
+    # Transaction & ReadPool support mode=pg.enums.JsonMode.SERVER
     async with pg_db.transaction() as tx:
-        tx_rows = json.loads(await tx.json(q, mode="server"))
+        tx_rows = json.loads(await tx.json(q, mode=pg.enums.JsonMode.SERVER))
         assert len(tx_rows) == 2
     async with pg_db.read_only() as ro:
-        ro_one = json.loads(await ro.json_one(one_q, mode="server"))
+        ro_one = json.loads(await ro.json_one(one_q, mode=pg.enums.JsonMode.SERVER))
         assert ro_one["slug"] == "rust-pg"
 
     # pg.json_object with <=50 and 60 (>50 auto-chunked) fields

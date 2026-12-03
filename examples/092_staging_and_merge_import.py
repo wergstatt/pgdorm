@@ -9,7 +9,7 @@ from schema import ACT1_TABLES, DATABASE_URL, Guest, LoyaltyTier, Species, StayP
 SCHEMA = "ex_staging_and_merge_import"
 
 
-class StageGuestFeed(pg.Table, temp=True, on_commit="drop"):
+class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     email: pg.Col[str] = pg.col()
     first_name: pg.Col[str] = pg.col()
     last_name: pg.Col[str] = pg.col()

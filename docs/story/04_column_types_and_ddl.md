@@ -129,7 +129,7 @@ Room 302 is closed for floor reinforcement. The `Room` table declares a **partia
 ```python title="examples/schema.py · Room"
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)

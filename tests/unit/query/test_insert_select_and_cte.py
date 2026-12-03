@@ -121,7 +121,7 @@ def test_multi_column_join_cte_and_validation() -> None:
             query=pg.select(SourceItem).join_cte(
                 counts,
                 on=[(SourceItem.code, counts.col("code")), (SourceItem.group_key, "group_key")],
-                kind="left",
+                kind=pg.enums.JoinKind.LEFT,
             ),
         )
     )

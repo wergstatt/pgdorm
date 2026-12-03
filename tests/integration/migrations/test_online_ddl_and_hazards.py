@@ -96,10 +96,10 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             legacy: pg.Col[str | None] = pg.col(default=None)
             tok: pg.Col[UUID] = pg.col(default=pg.uuidv7())
             stored_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
-                pg.generated("price * qty", mode="stored")
+                pg.generated("price * qty", mode=pg.enums.GeneratedMode.STORED)
             )
             virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
-                pg.generated("price * qty", mode="virtual")
+                pg.generated("price * qty", mode=pg.enums.GeneratedMode.VIRTUAL)
             )
 
     ItemVolatile = VVol.Item
@@ -119,7 +119,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             rank: pg.Col[pg.Int4] = pg.col(default=0)
             legacy: pg.Col[str | None] = pg.col(default=None)
             virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
-                pg.generated("price * qty", mode="virtual")
+                pg.generated("price * qty", mode=pg.enums.GeneratedMode.VIRTUAL)
             )
 
     ItemWidened = VWide.Item
@@ -137,7 +137,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             qty: pg.Col[pg.Int4]
             rank: pg.Col[int] = pg.col(default=0)
             virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
-                pg.generated("price * qty", mode="virtual")
+                pg.generated("price * qty", mode=pg.enums.GeneratedMode.VIRTUAL)
             )
 
     ItemDestructive = VDest.Item
@@ -179,13 +179,15 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
         very_long_enterprise_order_fulfillment_audit_record_id: pg.Col[int] = pg.pk(
             default=pg.identity()
         )
-        order_id: pg.Col[int] = pg.fk(ReservedOrder.order_id, on_delete="cascade")
+        order_id: pg.Col[int] = pg.fk(ReservedOrder.order_id, on_delete=pg.enums.OnDelete.CASCADE)
 
     VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
 
     class MetricEvent(
         pg.Table,
-        partition_by=pg.PartitionBy(strategy="range", columns=("occurred_on",)),
+        partition_by=pg.PartitionBy(
+            strategy=pg.enums.PartitionStrategy.RANGE, columns=("occurred_on",)
+        ),
     ):
         metric_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         occurred_on: pg.Col[datetime] = pg.pk()

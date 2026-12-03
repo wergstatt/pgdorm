@@ -52,7 +52,7 @@ class Dormitory(pg.Table):
 
 class Room(pg.Table):
     room_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
@@ -73,7 +73,9 @@ class Guest(pg.Table):
     email: Col[Email] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
+    full_name: Col[str] = pg.generated(
+        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
+    )
     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)

@@ -5,7 +5,7 @@
 
 `savepoint()` · `advisory_xact_lock()` · `retry_transaction()` · `SKIP LOCKED` · `LISTEN/NOTIFY`
 
-▶ Run it yourself: [`examples/144_transactions_locks_queue.py`](../../examples/144_transactions_locks_queue.py)
+▶ Run it yourself: [`examples/146_transactions_locks_queue.py`](../../examples/146_transactions_locks_queue.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -34,7 +34,7 @@ Concurrency is where toy apps break. Before sunrise, Maya has to make two workfl
 Sometimes a business operation touches several statements, one optional sub-step might fail, and you still want the rest of the transaction to commit cleanly:
 
 <!-- dorm:code transactions_locks_queue#savepoints_and_advisory_lock -->
-```python title="examples/144_transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24 38"
+```python title="examples/146_transactions_locks_queue.py · savepoints_and_advisory_lock" hl_lines="24 40"
 async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
     # Serialize loyalty adjustments per guest with a transaction-scoped advisory lock,
     # and recover from a nested error using a PostgreSQL SAVEPOINT.
@@ -70,7 +70,9 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         )
         return updated[0]
 
-    total_pts = await pool.retry_transaction(award_bonus, isolation="serializable")
+    total_pts = await pool.retry_transaction(
+        award_bonus, isolation=pg.enums.IsolationLevel.SERIALIZABLE
+    )
     print(f"after serializable retry_transaction: {total_pts} pts")
     # => after serializable retry_transaction: 250 pts
 ```
@@ -89,7 +91,7 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
 First, a tiny reusable claim helper that grabs the oldest unclaimed task without ever waiting on another worker's lock:
 
 <!-- dorm:code transactions_locks_queue#claim_next_task -->
-```python title="examples/144_transactions_locks_queue.py · claim_next_task"
+```python title="examples/146_transactions_locks_queue.py · claim_next_task"
 async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
     # FOR UPDATE SKIP LOCKED lets multiple housekeepers grab distinct tasks with zero blocking.
     nxt = await tx.one_or_none(
@@ -110,7 +112,7 @@ async def claim_next_task(tx: pg.Transaction, keeper: str) -> Task | None:
 Now pair it with `pool.listen(channel)` and transactional `tx.notify(...)`:
 
 <!-- dorm:code transactions_locks_queue#housekeeping_queue_and_notify -->
-```python title="examples/144_transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53 55"
+```python title="examples/146_transactions_locks_queue.py · housekeeping_queue_and_notify" hl_lines="42 51 53 55"
 async def housekeeping_queue_and_notify(pool: pg.Pool, rooms: list[Room]) -> None:
     channel = f"dorm_tasks_{uuid.uuid4().hex[:8]}"
 

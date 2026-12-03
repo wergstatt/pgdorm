@@ -16,7 +16,7 @@ SCHEMA = "ex_wire_slots_and_json_modes"
 
 class ConciergeNote(pg.Table):
     concierge_note_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     body: Col[str] = pg.col()
     credit_limit: Col[Decimal] = pg.col()
@@ -25,7 +25,7 @@ class ConciergeNote(pg.Table):
 
 class ConciergeArchive(pg.Table):
     concierge_archive_id: Col[int] = pg.pk(default=pg.identity())
-    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete="cascade")
+    guest_id: Col[int] = pg.fk(Guest.guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     title: Col[str] = pg.col()
     credit_limit: Col[Decimal] = pg.col()
 
@@ -56,13 +56,13 @@ async def client_vs_server_json_modes(pool: pg.Pool) -> None:
         .order_by(ConciergeNote.concierge_note_id.asc())
     )
 
-    # Wire JSON Transcoding (mode="client", default): compact binary wire, exact string Decimal.
+    # Wire JSON Transcoding (JsonMode.CLIENT, default): compact binary wire, exact string Decimal.
     async with pool.trace() as tr_client:
-        client_bytes = await pool.json(q, mode="client")
+        client_bytes = await pool.json(q, mode=pg.enums.JsonMode.CLIENT)
 
-    # Server JSON Aggregation (mode="server"): PG emits COALESCE(json_agg(row_to_json(...)), '[]').
+    # Server JSON Aggregation (JsonMode.SERVER): PG emits COALESCE(json_agg(row_to_json(..)), '[]').
     async with pool.trace() as tr_server:
-        server_bytes = await pool.json(q, mode="server")
+        server_bytes = await pool.json(q, mode=pg.enums.JsonMode.SERVER)
 
     client_first = json.loads(client_bytes)[0]
     server_first = json.loads(server_bytes)[0]

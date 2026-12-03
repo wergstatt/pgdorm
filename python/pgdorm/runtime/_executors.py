@@ -15,11 +15,11 @@ from pgdorm._pgdorm import (
     RustSession,
     RustTx,
 )
+from pgdorm.enums import CopyOnError, JsonMode, PoolMode
 from pgdorm.model import (
     ColBase,
     Create,
     Expr,
-    JsonMode,
     MultipleResultsError,
     OptimisticLockError,
     Patch,
@@ -30,10 +30,8 @@ from pgdorm.model import (
 )
 from pgdorm.query import (
     CompiledQuery,
-    CopyOnError,
     Executable,
     HydrationTarget,
-    PoolMode,
     QueryRow,
     ReadQuery,
     Select,
@@ -61,9 +59,6 @@ from pgdorm.runtime._pipeline import Pipeline
 class ArrowStreamExportable(Protocol):
     # typing-boundary: Arrow C Stream PyCapsule protocol uses untyped PyCapsule objects
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
-
-
-type IsolationLevel = Literal["read_committed", "repeatable_read", "serializable"]
 
 
 class _PipelineContext(AbstractAsyncContextManager[Pipeline]):
@@ -180,7 +175,7 @@ class _ReadExecutor:
         return rows[0] if rows else None
 
     async def _exec_json(
-        self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = "client"
+        self, stmt: Executable[object], *, single_object: bool, mode: JsonMode = JsonMode.CLIENT
     ) -> bytes:
         compiled, server_mode = prepare_json_query(
             self._compile(stmt), single_object=single_object, mode=mode
@@ -229,11 +224,11 @@ class _ReadExecutor:
             compiled, batch_size=batch_size, hydrate_cls=hydration_target(stmt)
         )
 
-    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = "client") -> bytes:
+    async def json(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         """Encode query results to UTF-8 JSON bytes (Rust wire encoder or server-side PG JSON)."""
         return await self._exec_json(stmt, single_object=False, mode=mode)
 
-    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = "client") -> bytes:
+    async def json_one(self, stmt: ReadQuery[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         """Encode a single-row query result to UTF-8 JSON bytes."""
         return await self._exec_json(stmt, single_object=True, mode=mode)
 
@@ -264,10 +259,12 @@ class _WriteExecutor(_ReadExecutor):
     async def one_or_none[RetT](self, stmt: Executable[RetT]) -> RetT | None:
         return await self._exec_one_or_none(stmt)
 
-    async def json(self, stmt: Executable[object], *, mode: JsonMode = "client") -> bytes:
+    async def json(self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT) -> bytes:
         return await self._exec_json(stmt, single_object=False, mode=mode)
 
-    async def json_one(self, stmt: Executable[object], *, mode: JsonMode = "client") -> bytes:
+    async def json_one(
+        self, stmt: Executable[object], *, mode: JsonMode = JsonMode.CLIENT
+    ) -> bytes:
         return await self._exec_json(stmt, single_object=True, mode=mode)
 
     async def arrow(self, stmt: Executable[object]) -> ArrowStream:
@@ -324,7 +321,7 @@ class _WriteExecutor(_ReadExecutor):
         source: ArrowStreamExportable,
         *,
         columns: Sequence[ColBase] | None = None,
-        on_error: CopyOnError = "stop",
+        on_error: CopyOnError = CopyOnError.STOP,
     ) -> int:
         copy_sql, col_types, text_format, requires_pg19 = compile_copy_from(
             table, columns=columns, on_error=on_error, search_path=self._search_path
@@ -350,7 +347,7 @@ class ReadTransaction(_ReadExecutor):
         rust_tx: RustTx,
         *,
         search_path: str | None = None,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
     ) -> None:
         self._rust: RustTx = rust_tx
         self._search_path = search_path
@@ -367,7 +364,7 @@ class Transaction(_WriteExecutor, ReadTransaction):
         rust_tx: RustTx,
         *,
         search_path: str | None = None,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
     ) -> None:
         super().__init__(rust_tx, search_path=search_path, pool_mode=pool_mode)
         self._committed = False

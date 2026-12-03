@@ -19,7 +19,7 @@ class Order(pg.Table):
     # PG 18 VIRTUAL generated column (zero disk storage, computed on read, read-only!)
     total: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
         'round("subtotal" * (1 + "tax_rate"), 2)',
-        mode="virtual",
+        mode=pg.enums.GeneratedMode.VIRTUAL,
     )
 
 

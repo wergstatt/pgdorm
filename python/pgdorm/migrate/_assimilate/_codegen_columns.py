@@ -52,7 +52,7 @@ def render_inline_fk_rhs(
     fn, fk_args = _inline_fk_head(tbl, fk, cls_by_target, target=target, projected=projected)
     on_del = ON_DELETE_MAP.get(fk.on_delete or "")
     if on_del and on_del != "no_action":
-        fk_args.append(f"on_delete={on_del!r}")
+        fk_args.append(f"on_delete=pg.enums.OnDelete.{on_del.upper()}")
     if bind_mode and not _is_fk_covered_in_snapshot(tbl, fk.columns):
         fk_args.append("auto_index=False")
     if unique:
@@ -82,8 +82,8 @@ def _render_column_rhs(
     imports: set[str],
 ) -> str | None:
     if col.generated_expr is not None:
-        gen_mode = "stored" if col.generated_stored else "virtual"
-        return f"pg.generated({col.generated_expr!r}, mode={gen_mode!r})"
+        gen_mode = "STORED" if col.generated_stored else "VIRTUAL"
+        return f"pg.generated({col.generated_expr!r}, mode=pg.enums.GeneratedMode.{gen_mode})"
     if is_single_pk:
         def_arg = render_default_arg(
             col,

@@ -13,5 +13,5 @@ async def _check_arrow_types(pool: pg.Pool) -> None:
     stream2 = await pool.copy_to_arrow(Metric, batch_size=1024)
     assert_type(stream2, pg.ArrowStream)
 
-    inserted = await pool.copy_from_arrow(Metric, stream2, on_error="stop")
+    inserted = await pool.copy_from_arrow(Metric, stream2, on_error=pg.enums.CopyOnError.STOP)
     assert_type(inserted, int)

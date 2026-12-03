@@ -39,7 +39,7 @@ class Widget(pg.Table, default_filter=lambda t: t.active == True):  # noqa: E712
     span: pg.Col[pg.Range[int]] = pg.col(default=pg.Range(lower=0, upper=10))
     payload: pg.Col[pg.Json[dict[str, str]]] = pg.col(default_factory=dict)
     custom_tag: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="x")
-    full_label: pg.Col[str] = pg.generated("name", mode="stored")
+    full_label: pg.Col[str] = pg.generated("name", mode=pg.enums.GeneratedMode.STORED)
 
 
 class SingleCol(pg.Table):
@@ -59,7 +59,7 @@ class StiEvent(pg.Table):
 
 class StiAlpha(StiEvent, variant=KindCode.ALPHA):
     payload: pg.Col[str] = pg.col()
-    computed: pg.Col[str] = pg.generated("payload", mode="stored")
+    computed: pg.Col[str] = pg.generated("payload", mode=pg.enums.GeneratedMode.STORED)
 
 
 class CtiBase(pg.Table):

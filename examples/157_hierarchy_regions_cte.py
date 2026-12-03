@@ -78,7 +78,7 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
     parent = Region.alias("parent")
     direct_parents = await pool.all(
         pg.select(Region)
-        .join(parent, kind="left", via=Region.parent_region_id)
+        .join(parent, kind=pg.enums.JoinKind.LEFT, via=Region.parent_region_id)
         .columns(Region.code, parent.code)
         .order_by(Region.region_id.asc())
     )
@@ -98,7 +98,7 @@ async def traverse_regions_and_set_ops(pool: pg.Pool, regions: dict[str, Region]
             .join_cte(self_ref, Region.parent_region_id, self_ref.col("region_id"))
         ),
         columns=("region_id", "code", "name", "parent_region_id"),
-        search=("depth", ("region_id",), "order_col"),
+        search=(pg.enums.SearchOrder.DEPTH, ("region_id",), "order_col"),
         cycle=(("region_id",), "is_cycle", "path"),
     )
     tree_rows = await pool.all(

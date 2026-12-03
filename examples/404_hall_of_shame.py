@@ -35,7 +35,7 @@ class WingNode(pg.Table):
         pg.ForeignKey(
             local_refs=(parent_wing_id,),
             ref_cols=(wing_node_id,),
-            on_delete="set_null",
+            on_delete=pg.enums.OnDelete.SET_NULL,
         ),
     )
 
@@ -64,8 +64,8 @@ class DispatchArchive(pg.Table):
 
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
-    isodow = pg.extract("ISODOW", local_ts)
-    hour = pg.extract("HOUR", local_ts)
+    isodow = pg.extract(pg.enums.ExtractField.ISODOW, local_ts)
+    hour = pg.extract(pg.enums.ExtractField.HOUR, local_ts)
     bucket = (
         pg.case(
             (isodow.in_any([Decimal(6), Decimal(7)]), "weekend"),
@@ -101,7 +101,9 @@ async def exhibit_gap_and_island(pool: pg.Pool) -> None:
             ).alias("is_new"),
         ),
     )
-    frame = pg.rows_between("unbounded_preceding", "current_row")
+    frame = pg.rows_between(
+        pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+    )
     islands = pg.cte(
         "islands",
         pg.select(ordered).columns(
@@ -159,7 +161,7 @@ async def exhibit_recursive_cube(pool: pg.Pool) -> None:
                 WingNode.beds,
             )
         ),
-        search=("depth", ["wing_node_id"], "depth_ord"),
+        search=(pg.enums.SearchOrder.DEPTH, ["wing_node_id"], "depth_ord"),
         cycle=(["wing_node_id"], "is_cycle", "path"),
     )
     async with pool.trace() as tr:
@@ -289,7 +291,7 @@ async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     async with pool.trace() as tr:
         rows = await pool.all(
             pg.select(WingNode)
-            .join_lateral(top_two, kind="left")
+            .join_lateral(top_two, kind=pg.enums.LateralJoinKind.LEFT)
             .columns(
                 WingNode.code,
                 pg.percentile_cont(0.95, order_by=top_two.col("fee", Decimal).asc()).alias(

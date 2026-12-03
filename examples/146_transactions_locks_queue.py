@@ -45,7 +45,9 @@ async def savepoints_and_advisory_lock(pool: pg.Pool, guest: Guest) -> None:
         )
         return updated[0]
 
-    total_pts = await pool.retry_transaction(award_bonus, isolation="serializable")
+    total_pts = await pool.retry_transaction(
+        award_bonus, isolation=pg.enums.IsolationLevel.SERIALIZABLE
+    )
     print(f"after serializable retry_transaction: {total_pts} pts")
     # => after serializable retry_transaction: 250 pts
 

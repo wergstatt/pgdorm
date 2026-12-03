@@ -88,7 +88,7 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
 
     # A transaction-mode pool against any server reproduces the pooler's `"$user", public` path.
     pooled = await pg.Pool.connect(
-        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode="transaction"
+        pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg.enums.PoolMode.TRANSACTION
     )
     try:
         assert await pgm.sync_schema(pooled, (KeeperShift,), schema=pg_db.schema) is not None

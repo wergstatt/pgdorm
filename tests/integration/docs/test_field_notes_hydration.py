@@ -35,13 +35,13 @@ class FnStay(pg.Table):
 
 class FnFolioItem(pg.Table):
     fn_folio_item_id: Col[int] = pg.pk(default=pg.identity())
-    fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete="cascade")
+    fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Decimal] = pg.col()
 
 
 class FnReceipt(pg.Table):
     fn_receipt_id: Col[int] = pg.pk(default=pg.identity())
-    fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete="cascade")
+    fn_stay_id: Col[int] = pg.fk(FnStay.fn_stay_id, on_delete=pg.enums.OnDelete.CASCADE)
     amount: Col[Decimal] = pg.col()
 
 
@@ -134,7 +134,7 @@ async def test_field_note_nested_hydration_and_split_load(pg_db: TestDB) -> None
             pg.select(FnStay)
             .join(FnVisitor)
             .join(FnDorm)
-            .join(FnRegion, kind="left")
+            .join(FnRegion, kind=pg.enums.JoinKind.LEFT)
             .order_by(FnStay.reference_code.asc())
             .into(_StayBoardDto)
         )

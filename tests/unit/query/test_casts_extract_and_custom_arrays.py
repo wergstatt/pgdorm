@@ -69,17 +69,21 @@ def test_custom_type_array_paths_and_cast() -> None:
 
 
 def test_extract_and_common_sql_cast_spellings() -> None:
-    q_col = pg.compile(pg.select(Metric).columns(pg.extract("year", Metric.day)))
+    q_col = pg.compile(
+        pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.YEAR, Metric.day))
+    )
     assert q_col.sql == 'SELECT EXTRACT(YEAR FROM "day")\nFROM "metric"'
 
-    q_expr = pg.compile(pg.select(Metric).columns(pg.extract("month", Metric.day + 1)))
+    q_expr = pg.compile(
+        pg.select(Metric).columns(pg.extract(pg.enums.ExtractField.MONTH, Metric.day + 1))
+    )
     assert q_expr.sql == 'SELECT EXTRACT(MONTH FROM "day" + $1)\nFROM "metric"'
 
-    q_lit = pg.compile(pg.select_expr(pg.extract("day", date(2026, 4, 15))))
+    q_lit = pg.compile(pg.select_expr(pg.extract(pg.enums.ExtractField.DAY, date(2026, 4, 15))))
     assert q_lit.sql == "SELECT EXTRACT(DAY FROM $1)"
 
-    with pytest.raises(ValueError, match="invalid EXTRACT field"):
-        pg.extract("not_a_field", Metric.day)
+    with pytest.raises(TypeError, match="ExtractField"):
+        pg.extract("not_a_field", Metric.day)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
     for spelling, expected_sql in (
         ("integer", "INTEGER"),

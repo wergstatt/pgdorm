@@ -73,9 +73,9 @@ async def test_reverse_arithmetic_extract_and_sql_cast_spellings(pg_db: TestDB) 
 
     years = await pg_db.all(
         pg.select(MetricSample)
-        .columns(pg.extract("year", MetricSample.day))
+        .columns(pg.extract(pg.enums.ExtractField.YEAR, MetricSample.day))
         .distinct()
-        .order_by(pg.extract("year", MetricSample.day).asc())
+        .order_by(pg.extract(pg.enums.ExtractField.YEAR, MetricSample.day).asc())
     )
     assert years == [(Decimal(2025),), (Decimal(2026),)]
 

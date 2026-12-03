@@ -2,11 +2,11 @@ from collections.abc import Callable, Sequence
 from typing import Literal, Protocol, cast, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustPool, RustTx
+from pgdorm.enums import PoolMode
 from pgdorm.model import ColBase, MultipleResultsError, NoResultError, Table
 from pgdorm.query import (
     Executable,
     HydrationTarget,
-    PoolMode,
     ResultRow,
     compile_stage_batch,
     compile_statement,
@@ -61,7 +61,7 @@ class Pipeline:
         rust_exec: RustPool | RustTx,
         *,
         search_path: str | None = None,
-        pool_mode: PoolMode = "direct",
+        pool_mode: PoolMode = PoolMode.DIRECT,
         commit: bool = False,
     ) -> None:
         self._rust_exec = rust_exec

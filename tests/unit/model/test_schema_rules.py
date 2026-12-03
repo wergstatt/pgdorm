@@ -60,7 +60,7 @@ class GoodSti(pg.Table):
     good_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
     good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
     amount: pg.Col[int] = pg.col()
-    doubled: pg.Col[int] = pg.generated("amount * 2", mode="virtual")
+    doubled: pg.Col[int] = pg.generated("amount * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
 
 class UuidSti(pg.Table):
@@ -527,7 +527,7 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     class WithGenPyd(pg.Table):
         with_gen_pyd_id: pg.Col[int] = pg.pk(default=pg.identity())
         a: pg.Col[int] = pg.col()
-        b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
+        b: pg.Col[int] = pg.generated("a * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
     g_inst = TypeAdapter(WithGenPyd).validate_python({"with_gen_pyd_id": 1, "a": 5})
     assert g_inst.a == 5

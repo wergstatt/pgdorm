@@ -31,4 +31,6 @@ class Invoice(pg.Table):
     billing_window: Col[Range[datetime] | None] = pg.col(default=None)
     meta: Col[Jsonb[dict[str, Any]]] = pg.col(default_factory=dict)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-    net_amount: Col[Decimal] = pg.generated("amount - discount", mode="virtual")
+    net_amount: Col[Decimal] = pg.generated(
+        "amount - discount", mode=pg.enums.GeneratedMode.VIRTUAL
+    )

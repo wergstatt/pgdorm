@@ -228,7 +228,7 @@ async def test_savepoints_subxact_guardrail_and_retry_transaction(pg_db: TestDB)
         return f"committed_on_attempt_{attempts}"
 
     outcome = await pg_db.retry_transaction(
-        flaky_serializable_work, max_attempts=3, isolation="serializable"
+        flaky_serializable_work, max_attempts=3, isolation=pg.enums.IsolationLevel.SERIALIZABLE
     )
     assert outcome == "committed_on_attempt_2"
     assert attempts == 2

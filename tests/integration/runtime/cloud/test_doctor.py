@@ -42,12 +42,12 @@ async def test_doctor_api_modes_and_formatting(
         pg_info.dsn,
         max_size=1,
         search_path=pg_db.schema,
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
         prepared_statements=False,
     ) as tx_pool:
         tx_report = await pg.doctor(tx_pool)
         assert tx_report.ok is True
-        assert 'pool_mode="transaction"' in tx_report.recommended_connect_snippet
+        assert "pool_mode=pg.enums.PoolMode.TRANSACTION" in tx_report.recommended_connect_snippet
         assert "prepared_statements=False" in tx_report.recommended_connect_snippet
         assert {c.name: c.status for c in tx_report.checks}["prepared_statements"] == "pass"
 
@@ -100,22 +100,22 @@ def test_pg_container_info_external_dsn_and_doctor_report_dataclasses() -> None:
         password="",
         database="",
         dsn_override="postgresql://u:p@cloud.example:5432/db?sslmode=require",
-        pool_mode_override="transaction",
+        pool_mode_override=pg.enums.PoolMode.TRANSACTION,
     )
     assert ext.is_external is True
     assert ext.dsn == "postgresql://u:p@cloud.example:5432/db?sslmode=require"
-    assert ext.pool_mode == "transaction"
+    assert ext.pool_mode is pg.enums.PoolMode.TRANSACTION
 
     failing = pg.DoctorReport(
         server_version="18.3",
         server_version_num=180_003,
-        pool_mode="direct",
+        pool_mode=pg.enums.PoolMode.DIRECT,
         tls_active=False,
         channel_binding=False,
         checks=(
             pg.DoctorCheck(
                 name="pipeline_1rtt",
-                status="fail",
+                status=pg.enums.CheckStatus.FAIL,
                 detail="pipeline took 2 RTTs",
                 remediation="Check proxy settings.",
             ),

@@ -17,11 +17,11 @@ class Item(pg.Table):
     qty: Col[int] = pg.col(default=0)
     price: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()
     tags: Col[list[str]] = pg.col(default_factory=list)
-    full_label: Col[str] = pg.generated("sku || ': ' || name", mode="virtual")
+    full_label: Col[str] = pg.generated("sku || ': ' || name", mode=pg.enums.GeneratedMode.VIRTUAL)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class StageItem(pg.Table, temp=True, on_commit="drop"):
+class StageItem(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     sku: Col[str] = pg.col()
     name: Col[str] = pg.col()
     country: Col[str | None] = pg.col(default=None)

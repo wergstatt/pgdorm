@@ -8,7 +8,6 @@ from types import UnionType
 from typing import (
     Annotated,
     Any,
-    Literal,
     Protocol,
     TypeAliasType,
     TypeForm,
@@ -74,9 +73,6 @@ class UnsetType:
 
 
 UNSET = UnsetType()
-
-type ReferentialAction = Literal["no_action", "restrict", "cascade", "set_null", "set_default"]
-type JsonMode = Literal["client", "server"]
 
 
 class TableRef(Protocol):

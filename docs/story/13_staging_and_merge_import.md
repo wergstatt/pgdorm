@@ -36,7 +36,7 @@ Temporary staging tables don't need a permanent `<table_name>_id` primary key (`
 
 <!-- dorm:code staging_and_merge_import#StageGuestFeed -->
 ```python title="examples/092_staging_and_merge_import.py · StageGuestFeed"
-class StageGuestFeed(pg.Table, temp=True, on_commit="drop"):
+class StageGuestFeed(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     email: pg.Col[str] = pg.col()
     first_name: pg.Col[str] = pg.col()
     last_name: pg.Col[str] = pg.col()

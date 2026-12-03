@@ -4,7 +4,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any
 
 import pytest
 from filelock import FileLock
@@ -210,7 +210,7 @@ def _start_pg_container(
     return _stop, info
 
 
-async def _probe_external_major(dsn: str, pool_mode: Literal["direct", "transaction"]) -> int:
+async def _probe_external_major(dsn: str, pool_mode: pg.enums.PoolMode) -> int:
     async with await pg.Pool.connect(dsn, max_size=1, pool_mode=pool_mode) as pool:
         return pool.server_version_num // 10_000
 
@@ -224,7 +224,7 @@ def pg_info(
     """Start ONE PG (+ optional PgBouncer) container per major version, or reuse `--dsn`."""
     external_dsn = request.config.getoption("--dsn")
     if external_dsn:
-        pool_mode = cast(Literal["direct", "transaction"], request.config.getoption("--pool-mode"))
+        pool_mode = pg.enums.PoolMode(str(request.config.getoption("--pool-mode")))
         major = asyncio.run(_probe_external_major(str(external_dsn), pool_mode))
         yield PgContainerInfo(
             major_version=major,
@@ -233,7 +233,7 @@ def pg_info(
             user="",
             password="",
             database="",
-            pgbouncer=(pool_mode == "transaction"),
+            pgbouncer=(pool_mode is pg.enums.PoolMode.TRANSACTION),
             dsn_override=str(external_dsn),
             pool_mode_override=pool_mode,
         )

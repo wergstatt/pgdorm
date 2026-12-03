@@ -1,6 +1,7 @@
 from dataclasses import dataclass
-from typing import Literal, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
+from pgdorm.enums import JoinKind
 from pgdorm.model import (
     ColBase,
     Expr,
@@ -10,9 +11,6 @@ from pgdorm.model import (
     Table,
     unwrap_table_alias,
 )
-
-type JoinKind = Literal["inner", "left", "right", "full", "cross"]
-type LateralJoinKind = Literal["inner", "left", "cross"]
 
 
 @runtime_checkable

@@ -23,7 +23,9 @@ class FnGuest(pg.Table):
     email: Col[str] = pg.col(unique=True)
     first_name: Col[str] = pg.col()
     last_name: Col[str] = pg.col()
-    full_name: Col[str] = pg.generated("first_name || ' ' || last_name", mode="virtual")
+    full_name: Col[str] = pg.generated(
+        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
+    )
     phone: Col[str | None] = pg.col(default=None)
     loyalty_level: Col[int] = pg.col(default=1)
     peanut_points: Col[int] = pg.col(default=0)
@@ -31,18 +33,18 @@ class FnGuest(pg.Table):
 
 class FnBooking(pg.Table):
     fn_booking_id: Col[int] = pg.pk(default=pg.identity())
-    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete="cascade")
+    fn_guest_id: Col[int] = pg.fk(FnGuest.fn_guest_id, on_delete=pg.enums.OnDelete.CASCADE)
     reference_code: Col[str] = pg.col(unique=True)
     check_in_on: Col[date] = pg.col()
 
 
 class FnCharge(pg.Table):
     fn_charge_id: Col[int] = pg.pk(default=pg.identity())
-    fn_booking_id: Col[int] = pg.fk(FnBooking.fn_booking_id, on_delete="cascade")
+    fn_booking_id: Col[int] = pg.fk(FnBooking.fn_booking_id, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str] = pg.col()
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Decimal] = pg.col()
-    amount: Col[Decimal] = pg.generated("quantity * unit_price", mode="stored")
+    amount: Col[Decimal] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

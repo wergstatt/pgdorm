@@ -70,8 +70,8 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
     print(f"ingested {copied} keycard scans across 2 monthly partitions")
     # => ingested 5 keycard scans across 2 monthly partitions
 
-    # on_error="ignore" silently drops corrupted sensor rows instead of aborting COPY.
-    # (Servers that support it also accept on_error="set_null" for nullable columns.)
+    # on_error=CopyOnError.IGNORE silently drops corrupted sensor rows instead of aborting COPY.
+    # (Servers that support it also accept CopyOnError.SET_NULL for nullable columns.)
     noisy_feed: Any = pl.DataFrame(
         {
             "scanned_at": ["2026-06-03T08:00:00Z", "not-a-timestamp"],
@@ -85,7 +85,7 @@ async def ingest_door_scans(pool: pg.Pool, dormitory_id: int) -> None:
             "tags": ["{sensor_ok}", "{sensor_bad}"],
         }
     )
-    loaded = await pool.copy_from_arrow(DoorEvent, noisy_feed, on_error="ignore")
+    loaded = await pool.copy_from_arrow(DoorEvent, noisy_feed, on_error=pg.enums.CopyOnError.IGNORE)
     print(f"noisy sensor feed kept {loaded}/2 valid rows")
     # => noisy sensor feed kept 1/2 valid rows
 

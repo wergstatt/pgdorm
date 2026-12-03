@@ -34,7 +34,7 @@ class Account(pg.Table, optimistic_lock=True, default_filter=lambda t: t.active 
     active: pg.Col[bool] = pg.col(default=True)
     badge: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="std")
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    upper_name: pg.Col[str] = pg.generated("upper(name)", mode="stored")
+    upper_name: pg.Col[str] = pg.generated("upper(name)", mode=pg.enums.GeneratedMode.STORED)
 
 
 class Ledger(pg.Table, optimistic_lock=True):
@@ -50,12 +50,12 @@ class UnindexedRef(pg.Table):
     account_id: pg.Col[int] = pg.fk(Account.account_id, auto_index=False)
 
 
-class StageDel(pg.Table, temp=True, on_commit="delete_rows"):
+class StageDel(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
     account_id: pg.Col[int] = pg.col()
     name: pg.Col[str] = pg.col()
 
 
-class StageDrop(pg.Table, temp=True, on_commit="drop"):
+class StageDrop(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     account_id: pg.Col[int] = pg.col()
     name: pg.Col[str] = pg.col()
 
@@ -221,7 +221,7 @@ def test_into_row_models_set_ops_ctes_and_lateral() -> None:
             .columns(Account.account_id)
         ),
         columns=("account_id",),
-        search=("depth", ("account_id",), "order_seq"),
+        search=(pg.enums.SearchOrder.DEPTH, ("account_id",), "order_seq"),
         cycle=(("account_id",), "is_cycle", "path"),
     )
     wq = pg.with_(base_cte, rec, query=pg.select(rec).columns(rec.col("account_id"))).tag("ops.cte")
@@ -263,7 +263,7 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     ins_curr = (
         pg.insert(Ledger)
         .values(Ledger(account_id=pg.currval(Account.account_id), reviewer_id=1, amount=10))
-        .on_conflict_do_select(Ledger.ledger_id, for_lock="update")
+        .on_conflict_do_select(Ledger.ledger_id, for_lock=pg.enums.RowLockMode.UPDATE)
         .returning(Ledger)
         .tag("ops.ins")
     )
@@ -356,16 +356,23 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     batch_drop = compile_stage_batch(
         StageDrop,
         [],
-        pool_mode="transaction",
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
         index_on=(StageDrop.account_id,),
         analyze=False,
     )
     assert len(batch_drop) == 2
-    assert len(compile_stage_batch(StageDrop, [], pool_mode="transaction", analyze=False)) == 1
+    assert (
+        len(
+            compile_stage_batch(
+                StageDrop, [], pool_mode=pg.enums.PoolMode.TRANSACTION, analyze=False
+            )
+        )
+        == 1
+    )
     with pytest.raises(ValueError, match="temp=True"):
         compile_stage_batch(Account, [])
-    with pytest.raises(ValueError, match="pool_mode='transaction'"):
-        compile_stage_batch(StageDel, [], pool_mode="transaction")
+    with pytest.raises(ValueError, match=r"pool_mode=PoolMode\.TRANSACTION"):
+        compile_stage_batch(StageDel, [], pool_mode=pg.enums.PoolMode.TRANSACTION)
 
     seed_sql, _ = compile_type_table_seed(StatusEnumType)
     assert "ON CONFLICT" in seed_sql
@@ -385,7 +392,11 @@ def test_dml_merge_cti_staging_copy_and_prepare() -> None:
     with pytest.raises(ValueError, match="column projections"):
         compile_copy_to(pg.select(Account).unfiltered(reason="x").columns(pg.count()))
 
-    for mode in ("stop", "ignore", "set_null"):
+    for mode in (
+        pg.enums.CopyOnError.STOP,
+        pg.enums.CopyOnError.IGNORE,
+        pg.enums.CopyOnError.SET_NULL,
+    ):
         sql_cf, _, _, _ = compile_copy_from(Account, on_error=mode)
         assert "FROM STDIN" in sql_cf
     sql_cf_cols, _, _, _ = compile_copy_from(Account, columns=(Account.name,))

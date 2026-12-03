@@ -43,7 +43,7 @@ Non-generic runtime base class of `Col[T]`, used in generic helper signatures th
 
 <!-- dorm:sig pgdorm.typing:CopyOnError -->
 ```python title="signature"
-type CopyOnError = Literal["stop", "ignore", "set_null"]
+class CopyOnError(StrEnum): ...
 ```
 <!-- /dorm:sig -->
 
@@ -169,7 +169,11 @@ Row shape returned by `Select[T]` and `RETURNING` projections.
 
 <!-- dorm:sig pgdorm.typing:RowLockMode -->
 ```python title="signature"
-type LockMode = Literal["update", "no_key_update", "share", "key_share"]
+class RowLockMode(StrEnum):
+    UPDATE = "update"
+    NO_KEY_UPDATE = "no_key_update"
+    SHARE = "share"
+    KEY_SHARE = "key_share"
 ```
 <!-- /dorm:sig -->
 
@@ -268,7 +272,7 @@ class PgContainerInfo:
     pgbouncer: bool = False
     container_id: str | None = None
     dsn_override: str | None = None
-    pool_mode_override: PoolMode | None = None
+    pool_mode_override: pgdorm.enums.PoolMode | None = None
 ```
 <!-- /dorm:sig -->
 
@@ -372,3 +376,184 @@ def write_or_check_readme(readme_path: Path, content: str, *, update: bool, chec
 <!-- /dorm:sig -->
 
 Write a generated README when `update=True` (`--update-readmes`) or assert zero drift when `check=True` (`--check-readmes`).
+
+---
+
+## `pgdorm.enums` — Strict `StrEnum` Option Namespace
+
+All discrete ORM choices live under `pg.enums` (`pgdorm.enums`) and are re-exported from `pgdorm.typing`. Bare string literals are rejected both statically and at runtime.
+
+### `enums` {#enums}
+
+<!-- dorm:sig pgdorm:enums -->
+```python title="signature"
+import pgdorm.enums as enums
+```
+<!-- /dorm:sig -->
+
+Submodule namespace exposing all strict ORM `StrEnum` option types (`pg.enums.OnDelete.CASCADE`, `pg.enums.PoolMode.TRANSACTION`, `pg.enums.IsolationLevel.SERIALIZABLE`, etc.).
+
+### `ExtractField` {#ExtractField}
+
+<!-- dorm:sig pgdorm.typing:ExtractField -->
+```python title="signature"
+class ExtractField(StrEnum):
+    CENTURY = "CENTURY"
+    DAY = "DAY"
+    DECADE = "DECADE"
+    DOW = "DOW"
+    DOY = "DOY"
+    EPOCH = "EPOCH"
+    HOUR = "HOUR"
+    ISODOW = "ISODOW"
+    ISOYEAR = "ISOYEAR"
+    JULIAN = "JULIAN"
+    MICROSECONDS = "MICROSECONDS"
+    MILLENNIUM = "MILLENNIUM"
+    MILLISECONDS = "MILLISECONDS"
+    MINUTE = "MINUTE"
+    MONTH = "MONTH"
+    QUARTER = "QUARTER"
+    SECOND = "SECOND"
+    TIMEZONE = "TIMEZONE"
+    TIMEZONE_HOUR = "TIMEZONE_HOUR"
+    TIMEZONE_MINUTE = "TIMEZONE_MINUTE"
+    WEEK = "WEEK"
+    YEAR = "YEAR"
+```
+<!-- /dorm:sig -->
+
+Closed set of PostgreSQL `EXTRACT(field FROM ...)` field names accepted by `pg.extract(...)`.
+
+### `FrameBoundKind` {#FrameBoundKind}
+
+<!-- dorm:sig pgdorm.typing:FrameBoundKind -->
+```python title="signature"
+class FrameBoundKind(StrEnum):
+    UNBOUNDED_PRECEDING = "unbounded_preceding"
+    CURRENT_ROW = "current_row"
+    UNBOUNDED_FOLLOWING = "unbounded_following"
+```
+<!-- /dorm:sig -->
+
+Unbounded/current-row window frame boundary markers (`UNBOUNDED_PRECEDING`, `CURRENT_ROW`, `UNBOUNDED_FOLLOWING`).
+
+### `FrameOffsetDir` {#FrameOffsetDir}
+
+<!-- dorm:sig pgdorm.typing:FrameOffsetDir -->
+```python title="signature"
+class FrameOffsetDir(StrEnum):
+    PRECEDING = "preceding"
+    FOLLOWING = "following"
+```
+<!-- /dorm:sig -->
+
+Offset direction (`PRECEDING`, `FOLLOWING`) used in `(offset, direction)` window frame bounds.
+
+### `GeneratedMode` {#GeneratedMode}
+
+<!-- dorm:sig pgdorm.typing:GeneratedMode -->
+```python title="signature"
+class GeneratedMode(StrEnum):
+    VIRTUAL = "virtual"
+    STORED = "stored"
+```
+<!-- /dorm:sig -->
+
+Generated column storage mode (`VIRTUAL` or `STORED`) accepted by `pg.generated(...)`.
+
+### `GroupByKind` {#GroupByKind}
+
+<!-- dorm:sig pgdorm.typing:GroupByKind -->
+```python title="signature"
+class GroupByKind(StrEnum):
+    EXPR = "expr"
+    ROLLUP = "rollup"
+    CUBE = "cube"
+    GROUPING_SETS = "grouping_sets"
+```
+<!-- /dorm:sig -->
+
+`GROUP BY` clause variant (`EXPR`, `ROLLUP`, `CUBE`, `GROUPING_SETS`).
+
+### `IndexOrder` {#IndexOrder}
+
+<!-- dorm:sig pgdorm.typing:IndexOrder -->
+```python title="signature"
+class IndexOrder(StrEnum):
+    ASC = ""
+    DESC = "DESC"
+    ASC_NULLS_FIRST = "ASC NULLS FIRST"
+    DESC_NULLS_LAST = "DESC NULLS LAST"
+```
+<!-- /dorm:sig -->
+
+Canonical B-tree index column sort direction and `NULLS` ordering.
+
+### `OnCommit` {#OnCommit}
+
+<!-- dorm:sig pgdorm.typing:OnCommit -->
+```python title="signature"
+class OnCommit(StrEnum):
+    DELETE_ROWS = "delete_rows"
+    DROP = "drop"
+```
+<!-- /dorm:sig -->
+
+Temporary staging table `ON COMMIT` behavior (`DELETE_ROWS`, `DROP`).
+
+### `OnDelete` {#OnDelete}
+
+<!-- dorm:sig pgdorm.typing:OnDelete -->
+```python title="signature"
+class OnDelete(StrEnum):
+    NO_ACTION = "no_action"
+    RESTRICT = "restrict"
+    CASCADE = "cascade"
+    SET_NULL = "set_null"
+    SET_DEFAULT = "set_default"
+```
+<!-- /dorm:sig -->
+
+Foreign-key `ON DELETE` referential action (`NO_ACTION`, `RESTRICT`, `CASCADE`, `SET_NULL`, `SET_DEFAULT`).
+
+### `PartitionStrategy` {#PartitionStrategy}
+
+<!-- dorm:sig pgdorm.typing:PartitionStrategy -->
+```python title="signature"
+class PartitionStrategy(StrEnum):
+    RANGE = "range"
+    LIST = "list"
+    HASH = "hash"
+```
+<!-- /dorm:sig -->
+
+Declarative table partitioning strategy (`RANGE`, `LIST`, `HASH`).
+
+### `SearchOrder` {#SearchOrder}
+
+<!-- dorm:sig pgdorm.typing:SearchOrder -->
+```python title="signature"
+class SearchOrder(StrEnum):
+    DEPTH = "depth"
+    BREADTH = "breadth"
+```
+<!-- /dorm:sig -->
+
+Recursive CTE `SEARCH DEPTH/BREADTH FIRST` traversal order.
+
+### `SetOpKind` {#SetOpKind}
+
+<!-- dorm:sig pgdorm.typing:SetOpKind -->
+```python title="signature"
+class SetOpKind(StrEnum):
+    UNION = "union"
+    UNION_ALL = "union_all"
+    INTERSECT = "intersect"
+    INTERSECT_ALL = "intersect_all"
+    EXCEPT = "except"
+    EXCEPT_ALL = "except_all"
+```
+<!-- /dorm:sig -->
+
+SQL set-operation combinator kind (`UNION`, `UNION_ALL`, `INTERSECT`, `INTERSECT_ALL`, `EXCEPT`, `EXCEPT_ALL`).

@@ -33,7 +33,7 @@ class AuthUser(pg.Table, strict_pk=False):
 
 class OAuthAccount(pg.Table, strict_pk=False):
     id: pg.Col[UUID] = pg.pk()
-    user_id: pg.Col[UUID] = pg.fk(AuthUser.id, on_delete="cascade")
+    user_id: pg.Col[UUID] = pg.fk(AuthUser.id, on_delete=pg.enums.OnDelete.CASCADE)
     oauth_name: pg.Col[str] = pg.col()
     access_token: pg.Col[str] = pg.col()
     expires_at: pg.Col[int | None] = pg.col(default=None)

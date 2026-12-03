@@ -1,7 +1,8 @@
 from collections.abc import Callable, Sequence
 from enum import Enum
-from typing import Literal, Protocol
+from typing import Protocol
 
+from pgdorm.enums import IndexOrder, OnCommit, OnDelete
 from pgdorm.model._auto_ident import (
     auto_ck_ident,
     auto_fk_ident,
@@ -45,7 +46,7 @@ class SchemaTableCls(Protocol):
     __name__: str
     __pg_schema__: str | None
     __pg_table__: str
-    __pg_temp_mode__: Literal["delete_rows", "drop"] | None
+    __pg_temp_mode__: OnCommit | None
     __pg_abstract__: bool
     __pg_read_only__: bool
     __pg_is_type_table__: bool
@@ -118,7 +119,7 @@ def _resolve_foreign_key_constraint(
         ref_cols = tuple(resolve_ref(r) for r in fk_ref_cols)
     match constraint.on_delete:
         case SetNull(col_refs=sn_refs):
-            on_del: str | None = "set_null"
+            on_del: OnDelete | None = OnDelete.SET_NULL
             on_del_cols: tuple[str, ...] = tuple(resolve_ref(r) for r in sn_refs)
         case _:
             on_del = constraint.on_delete
@@ -141,7 +142,7 @@ def _resolve_index_col(
     cls: SchemaTableCls,
     item: IndexColArg,
     resolve_ref: Callable[[ColRefArg], str],
-) -> tuple[str, str]:
+) -> tuple[str, IndexOrder]:
     if isinstance(item, _IndexOrder):
         return (
             resolve_ref(item.col_ref),
@@ -160,7 +161,7 @@ def _resolve_index_col(
                 desc=item.descending, nulls_first=item.nulls_first, nulls_last=item.nulls_last
             ),
         )
-    return (resolve_ref(item), "")
+    return (resolve_ref(item), IndexOrder.ASC)
 
 
 def _resolve_index_constraint(

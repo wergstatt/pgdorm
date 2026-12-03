@@ -57,7 +57,7 @@ async def test_serializable_write_skew_raises_40001(pg_db: TestDB) -> None:
     barrier = _AsyncBarrier(2)
 
     async def leave_shift(resident_name: str) -> str:
-        async with pg_db.transaction(isolation="serializable") as tx:
+        async with pg_db.transaction(isolation=pg.enums.IsolationLevel.SERIALIZABLE) as tx:
             active = await tx.all(
                 pg.select(OnCallResident).where(OnCallResident.on_call == True)  # noqa: E712
             )
@@ -118,7 +118,7 @@ async def test_serializable_retry_transaction_converges(pg_db: TestDB) -> None:
 
         return await pg_db.retry_transaction(
             _body,
-            isolation="serializable",
+            isolation=pg.enums.IsolationLevel.SERIALIZABLE,
             max_attempts=5,
             base_delay=0.005,
         )

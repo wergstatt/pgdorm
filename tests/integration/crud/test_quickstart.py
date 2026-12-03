@@ -348,7 +348,7 @@ async def test_insert_stage_and_upsert_by_name_live_single_rtt(pg_db: TestDB) ->
         tier: pg.Col[str] = pg.col(default="standard")
         qty: pg.Col[int] = pg.col(default=0)
 
-    class QuickstartByNameStage(pg.Table, temp=True, on_commit="drop"):
+    class QuickstartByNameStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
         sku: pg.Col[str] = pg.col()
         label: pg.Col[str] = pg.col()
         tier: pg.Col[str] = pg.col(default="standard")

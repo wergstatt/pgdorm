@@ -34,7 +34,7 @@ class Child(pg.Table):
 class WithGen(pg.Table):
     with_gen_id: pg.Col[int] = pg.pk(default=pg.identity())
     a: pg.Col[int] = pg.col()
-    b: pg.Col[int] = pg.generated("a * 2", mode="virtual")
+    b: pg.Col[int] = pg.generated("a * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
 
 class GoodCti(Parent, joined=True):
@@ -45,12 +45,12 @@ class GoodCti(Parent, joined=True):
 class GenCtiParent(pg.Table):
     gen_cti_parent_id: pg.Col[int] = pg.pk(default=pg.identity())
     x: pg.Col[int] = pg.col()
-    x2: pg.Col[int] = pg.generated("x * 2", mode="virtual")
+    x2: pg.Col[int] = pg.generated("x * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
 
 class GenCtiChild(GenCtiParent, joined=True):
     y: pg.Col[int] = pg.col()
-    y2: pg.Col[int] = pg.generated("y * 2", mode="virtual")
+    y2: pg.Col[int] = pg.generated("y * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
 
 class DiscCtiRoot(pg.Table):
@@ -547,7 +547,7 @@ def test_sti_variant_update_is_scoped_to_its_discriminator() -> None:
 
 
 def test_sti_variant_join_and_alias_are_scoped_to_discriminator() -> None:
-    joined = pg.compile(pg.select(_OrderForPayment).join(_CardPayment, kind="left"))
+    joined = pg.compile(pg.select(_OrderForPayment).join(_CardPayment, kind=pg.enums.JoinKind.LEFT))
     assert 'LEFT JOIN "unit_payment" ON' in joined.sql
     assert '"unit_payment"."unit_pay_kind_id" = $1' in joined.sql
     cp_alias = _CardPayment.alias("cp")
@@ -624,19 +624,23 @@ def test_typed_window_frame_and_operator_precedence() -> None:
         pg.sum(Parent.parent_id)
         .over(
             order_by=[Parent.parent_id.asc()],
-            frame=pg.rows_between((2, "preceding"), (1, "following")),
+            frame=pg.rows_between(
+                (2, pg.enums.FrameOffsetDir.PRECEDING), (1, pg.enums.FrameOffsetDir.FOLLOWING)
+            ),
         )
         .alias("s1"),
         pg.sum(Parent.parent_id)
         .over(
             order_by=[Parent.parent_id.asc()],
-            frame=pg.range_between("unbounded_preceding"),
+            frame=pg.range_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING),
         )
         .alias("s2"),
         pg.sum(Parent.parent_id)
         .over(
             order_by=[Parent.parent_id.asc()],
-            frame=pg.groups_between("current_row", "unbounded_following"),
+            frame=pg.groups_between(
+                pg.enums.FrameBoundKind.CURRENT_ROW, pg.enums.FrameBoundKind.UNBOUNDED_FOLLOWING
+            ),
         )
         .alias("s3"),
     )
@@ -651,15 +655,15 @@ def test_typed_window_frame_and_operator_precedence() -> None:
         pg.sum(Parent.parent_id).over(frame=raw_frame)
 
     bad_bound: Any = "raw_sql"
-    with pytest.raises(ValueError, match="Unknown window frame bound"):
+    with pytest.raises(TypeError, match="FrameBoundKind"):
         pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_bound))
 
-    bad_offset: Any = (-1, "preceding")
+    bad_offset: Any = (-1, pg.enums.FrameOffsetDir.PRECEDING)
     with pytest.raises(ValueError, match="non-negative integer"):
         pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_offset))
 
     bad_dir: Any = (1, "sideways")
-    with pytest.raises(ValueError, match="preceding"):
+    with pytest.raises(TypeError, match="FrameOffsetDir"):
         pg.sum(Parent.parent_id).over(frame=pg.WindowFrame(start=bad_dir))
 
     # Non-associative comparison parenthesization (O6)
@@ -740,7 +744,7 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
         sku: pg.Col[str] = pg.col(unique=True)
         label: pg.Col[str] = pg.col()
         qty: pg.Col[int] = pg.col()
-        doubled: pg.Col[int] = pg.generated("qty * 2", mode="virtual")
+        doubled: pg.Col[int] = pg.generated("qty * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
     UpItem = UnitUpItem
 
@@ -777,7 +781,7 @@ def test_on_conflict_do_update_compile_and_guardrails() -> None:
 
     q_many_ds = pg.compile(
         pg.insert_many(UpItem, [UpItem(sku="A", label="L", qty=1)]).on_conflict_do_select(
-            UpItem.sku, for_lock="update"
+            UpItem.sku, for_lock=pg.enums.RowLockMode.UPDATE
         )
     )
     assert 'ON CONFLICT ("sku") DO SELECT FOR UPDATE' in q_many_ds.sql
@@ -883,7 +887,7 @@ def test_merge_target_validation_and_unnest_select_sources() -> None:
         unit_m_target_id: pg.Col[int] = pg.pk(default=pg.identity())
         sku: pg.Col[str] = pg.col(unique=True)
         qty: pg.Col[int] = pg.col()
-        doubled: pg.Col[int] = pg.generated("qty * 2", mode="virtual")
+        doubled: pg.Col[int] = pg.generated("qty * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
 
     MTarget = UnitMTarget
 

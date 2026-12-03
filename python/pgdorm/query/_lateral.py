@@ -3,15 +3,14 @@ from dataclasses import dataclass
 from typing import TypedDict, overload
 
 from pgdorm._pgdorm import RustCompiledQuery, RustExpr
+from pgdorm.enums import JoinKind, LateralJoinKind, _require_enum
 from pgdorm.model import ColBase, Expr, PgValue, QueryBuildError, Table, unwrap_table_alias
 from pgdorm.query._joins import (
     CrossJoin,
     CteTarget,
     FromSource,
-    JoinKind,
     JoinPredicate,
     JoinSpec,
-    LateralJoinKind,
     LateralSource,
     OnExprJoin,
     ScalarSource,
@@ -91,12 +90,13 @@ def build_table_join(
         )
     if isinstance(source, ScalarSource):
         raise TypeError("Cannot join a Table onto a table-less Select")
-    if kind == "cross":
+    _require_enum(kind, JoinKind, param="kind")
+    if kind is JoinKind.CROSS:
         if on is not None or via is not None:
             raise QueryBuildError("CROSS JOIN cannot specify on= or via=")
         base, alias = unwrap_table_alias(target)
         return JoinSpec(
-            kind="cross", target=TableSource(table=base, alias=alias), predicate=CrossJoin()
+            kind=JoinKind.CROSS, target=TableSource(table=base, alias=alias), predicate=CrossJoin()
         )
     if on is not None:
         if via is not None:
@@ -122,17 +122,18 @@ def build_table_join(
 def build_lateral_join(
     target: LateralSubquery,
     *,
-    kind: LateralJoinKind = "left",
+    kind: LateralJoinKind = LateralJoinKind.LEFT,
     on: Expr[bool] | None = None,
 ) -> JoinSpec:
-    if kind == "cross":
+    _require_enum(kind, LateralJoinKind, param="kind")
+    if kind is LateralJoinKind.CROSS:
         if on is not None:
             raise QueryBuildError("CROSS JOIN LATERAL cannot specify on=")
         pred: JoinPredicate = CrossJoin()
     else:
         pred = OnExprJoin(expr=on if on is not None else Expr(RustExpr.param(True, "bool")))
     return JoinSpec(
-        kind=kind,
+        kind=JoinKind(kind.value),
         target=LateralSource(subquery=target.subquery, alias=target.alias),
         predicate=pred,
     )

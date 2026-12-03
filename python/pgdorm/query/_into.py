@@ -4,6 +4,7 @@ import typing
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pgdorm.enums import JoinKind
 from pgdorm.model import QueryBuildError, Table
 from pgdorm.query._joins import JoinSpec, TableSource
 
@@ -210,7 +211,7 @@ def resolve_nested_into(
             table=j.target.table,
             qualifier=j.target.alias or j.target.table.__pg_table__,
             alias=j.target.alias,
-            nullable=j.kind == "left",
+            nullable=j.kind is JoinKind.LEFT,
         )
         for j in joins
         if isinstance(j.target, TableSource)

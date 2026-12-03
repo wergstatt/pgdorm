@@ -465,13 +465,15 @@ async def test_pgbouncer_zero_prepared_statements_proxy(pg_info: PgContainerInfo
             async with await pg.Pool.connect(
                 dsn,
                 max_size=4,
-                pool_mode="transaction",
+                pool_mode=pg.enums.PoolMode.TRANSACTION,
                 prepared_statements=False,
             ) as pool:
                 report = await pg.doctor(pool, write_probe=True)
                 assert report.ok is True
                 assert "prepared_statements=False" in report.recommended_connect_snippet
-                assert 'pool_mode="transaction"' in report.recommended_connect_snippet
+                assert (
+                    "pool_mode=pg.enums.PoolMode.TRANSACTION" in report.recommended_connect_snippet
+                )
 
                 await pool.create_all(CloudTenant)
                 async with (

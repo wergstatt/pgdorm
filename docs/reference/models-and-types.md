@@ -108,7 +108,7 @@ Marks a field as the table's primary key (`<table_name>_id`). Entity `int` PKs d
 def fk(
     target: ColBase | TableRef,
     *,
-    on_delete: ReferentialAction | None = None,
+    on_delete: OnDelete | None = None,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -127,7 +127,7 @@ Declares a single-column foreign key referencing `target` (either a `Table` clas
 def self_fk(
     target_col: str | None = None,
     *,
-    on_delete: ReferentialAction | None = None,
+    on_delete: OnDelete | None = None,
     auto_index: bool = True,
     unique: bool = False,
     deferrable: bool = False,
@@ -176,7 +176,7 @@ Generates a monotonic RFC 9562 UUIDv7 in Rust without a database round-trip.
 def generated(
     expr_sql: str,
     *,
-    mode: Literal["virtual", "stored"] = "virtual",
+    mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
 ) -> Any: ...
 ```
@@ -211,7 +211,7 @@ PostgreSQL `CURRENT_DATE` server-side default for `date` columns.
 def discriminator(
     target: ColBase,
     *,
-    on_delete: ReferentialAction = "restrict",
+    on_delete: OnDelete = OnDelete.RESTRICT,
     auto_index: bool = True,
     init: Literal[False] = False,
 ) -> Any: ...
@@ -254,7 +254,7 @@ Declares a composite table-level `PRIMARY KEY` inside `__constraints__`.
 class ForeignKey:
     local_refs: tuple[ColRefArg, ...]
     ref_cols: tuple[ColRefArg, ...]
-    on_delete: ReferentialAction | SetNull | None = None
+    on_delete: OnDelete | SetNull | None = None
     auto_index: bool = True
     deferrable: bool = False
     initially_deferred: bool = False
@@ -331,7 +331,7 @@ Declares a PostgreSQL `UNIQUE (..., <range_col> WITHOUT OVERLAPS)` constraint.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PartitionBy:
-    strategy: Literal["range", "list", "hash"]
+    strategy: PartitionStrategy
     columns: tuple[str, ...]
 ```
 <!-- /dorm:sig -->
@@ -603,9 +603,11 @@ Maps a `str` field or parameter to PostgreSQL's `jsonpath` type.
 
 ### `JsonMode` {#JsonMode}
 
-<!-- dorm:sig pgdorm:JsonMode -->
+<!-- dorm:sig pgdorm.typing:JsonMode -->
 ```python title="signature"
-type JsonMode = Literal["client", "server"]
+class JsonMode(StrEnum):
+    CLIENT = "client"
+    SERVER = "server"
 ```
 <!-- /dorm:sig -->
 

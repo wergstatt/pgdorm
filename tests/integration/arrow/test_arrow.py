@@ -124,7 +124,7 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
         )
         assert pl.DataFrame(proj_stream)["service"].to_list() == ["billing", "search"]
 
-    # PG 17/18 `on_error="ignore"` skips malformed text rows cleanly
+    # PG 17/18 `on_error=pg.enums.CopyOnError.IGNORE` skips malformed text rows cleanly
     bad_rows: Any = pl.DataFrame(
         {
             "service": ["ok-row", "bad-row"],
@@ -137,7 +137,7 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
             "recorded_at": ["2026-05-01T00:00:00Z", "2026-05-01T00:00:00Z"],
         }
     )
-    loaded = await pg_db.copy_from_arrow(Metric, bad_rows, on_error="ignore")
+    loaded = await pg_db.copy_from_arrow(Metric, bad_rows, on_error=pg.enums.CopyOnError.IGNORE)
     assert loaded == 1
 
     # COPY BINARY error guardrails (parameterized, non-table, expressions, non-temp stage)
@@ -153,10 +153,10 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
         async with pg_db.pipeline() as bad_pipe:
             bad_pipe.stage(Metric, [])
 
-    # PG 19 `on_error="set_null"` is capability-gated on PG 18 and runs live on PG 19
+    # PG 19 `CopyOnError.SET_NULL` is capability-gated on PG 18 and runs live on PG 19
     if not pg_db.is_pg19:
         with pytest.raises(RuntimeError, match="PostgreSQL 19"):
-            await pg_db.copy_from_arrow(Metric, bad_rows, on_error="set_null")
+            await pg_db.copy_from_arrow(Metric, bad_rows, on_error=pg.enums.CopyOnError.SET_NULL)
     else:
         assert pg_info.major_version >= 19
         # Make `code` nullable via typed migration op to verify PG 19 ON_ERROR SET_NULL
@@ -170,7 +170,9 @@ async def test_copy_from_arrow_into_temp_table_and_pg19_on_error(
                 )
             ],
         )
-        loaded_19 = await pg_db.copy_from_arrow(Metric, bad_rows, on_error="set_null")
+        loaded_19 = await pg_db.copy_from_arrow(
+            Metric, bad_rows, on_error=pg.enums.CopyOnError.SET_NULL
+        )
         assert loaded_19 == 2
 
 

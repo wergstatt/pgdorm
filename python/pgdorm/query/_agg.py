@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal, assert_never, overload
+from typing import assert_never, overload
 
 from pgdorm._pgdorm import RustExpr
+from pgdorm.enums import ExtractField, GroupByKind, _require_enum
 from pgdorm.model import (
     Col,
     ColBase,
@@ -17,9 +18,6 @@ from pgdorm.model import (
     make_func_expr,
     make_lit_expr,
 )
-
-type GroupByKind = Literal["expr", "rollup", "cube", "grouping_sets"]
-type RowLockWait = Literal["wait", "nowait", "skip_locked"]
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -70,8 +68,9 @@ def func[R: PgValue](
     return make_func_expr(name, args, pg_type=pg_type, agg_order_by=order_by)
 
 
-def extract(field: str, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
+def extract(field: ExtractField, source: ColBase | ExprBase | PgValue) -> Expr[Decimal]:
     """Emit a typed PostgreSQL `EXTRACT(<FIELD> FROM <source>)` expression."""
+    _require_enum(field, ExtractField, param="field")
     src_rust = (
         source._rust_col()
         if isinstance(source, ColBase)
@@ -240,7 +239,7 @@ def grouping(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> Expr[int]:
 
 def rollup(first: ColBase | ExprBase, *rest: ColBase | ExprBase) -> GroupBySpec:
     return GroupBySpec(
-        kind="rollup", sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),)
+        kind=GroupByKind.ROLLUP, sets=(tuple(_col_or_expr_to_rust(c) for c in (first, *rest)),)
     )
 
 

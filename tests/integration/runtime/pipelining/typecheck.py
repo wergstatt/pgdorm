@@ -10,7 +10,7 @@ async def verify_transaction_and_pipeline_types(pool: pg.Pool) -> None:
     assert_type(ref, int)
 
     async with pool.transaction(
-        isolation="serializable",
+        isolation=pg.enums.IsolationLevel.SERIALIZABLE,
         local_settings={"app.tenant_id": "acme"},
         max_savepoints=64,
     ) as tx:

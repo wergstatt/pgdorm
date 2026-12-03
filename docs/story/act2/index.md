@@ -28,7 +28,7 @@ Six core tables join the building from [`examples/schema.py`](../../../examples/
 ```python title="examples/schema.py · Booking, BookingGuest, Charge, RoomAssignment"
 class Booking(pg.Table):
     booking_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     primary_guest_id: Col[int] = pg.fk(Guest)
     status: Col[BookingStatus] = pg.fk(BookingStatusType, default=BookingStatus.CONFIRMED)
     channel: Col[BookingChannel] = pg.fk(BookingChannelType, default=BookingChannel.DIRECT)
@@ -39,7 +39,7 @@ class Booking(pg.Table):
 
 class BookingGuest(pg.Table):
     booking_guest_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest)
 
     __constraints__ = (pg.Unique(booking_id, guest_id),)
@@ -47,18 +47,18 @@ class BookingGuest(pg.Table):
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     kind: Col[ChargeKind] = pg.fk(ChargeKindType)
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]
-    amount: Col[Money] = pg.generated("quantity * unit_price", mode="stored")
+    amount: Col[Money] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
 
 
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
     __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 ```

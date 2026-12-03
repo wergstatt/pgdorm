@@ -1,70 +1,70 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" role="img" aria-label="pgdorm codebase SLOC breakdown" style="max-width:860px;margin-inline:auto">
 <style>.loc-bg{fill:var(--dorm-d-bg,#ffffff)}.ring{stroke:var(--dorm-d-bg,#ffffff);stroke-width:1.5}.ring-lbl{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:12px;font-weight:700;fill:#ffffff}.kpi-big{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:22px;font-weight:700;fill:var(--dorm-d-ink,#10131f)}.kpi-sub{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:11px;fill:var(--dorm-d-muted,#5d6579)}.cat-lbl{font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:13px;font-weight:700;fill:var(--dorm-d-ink,#10131f)}.sub-lbl{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:11px;fill:var(--dorm-d-muted,#5d6579)}.sub-num{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:11px;fill:var(--dorm-d-ink,#10131f)}</style>
 <rect width="860" height="430" rx="12" class="loc-bg"/>
-<path d="M 210.00 87.00 A 128.00 128.00 0 0 1 337.95 218.57 L 283.97 217.06 A 74.00 74.00 0 0 0 210.00 141.00 Z" fill="#3b4bdb" class="ring"><title>Core: 42,721 SLOC (25.4%)</title></path>
-<text x="282.4" y="144.6" text-anchor="middle" dominant-baseline="central" class="ring-lbl">25%</text>
-<path d="M 210.00 29.00 A 186.00 186.00 0 0 1 325.13 68.92 L 291.71 111.33 A 132.00 132.00 0 0 0 210.00 83.00 Z" fill="#28339e" class="ring"><title>Rust core (crates): 17,836 SLOC (10.6%)</title></path>
-<path d="M 325.13 68.92 A 186.00 186.00 0 0 1 380.67 141.05 L 331.12 162.52 A 132.00 132.00 0 0 0 291.71 111.33 Z" fill="#4f61e8" class="ring"><title>Python ORM (model · query · runtime): 13,214 SLOC (7.9%)</title></path>
-<path d="M 380.67 141.05 A 186.00 186.00 0 0 1 395.93 220.19 L 341.95 218.68 A 132.00 132.00 0 0 0 331.12 162.52 Z" fill="#8b5cf6" class="ring"><title>Python migrations (migrate): 11,671 SLOC (7.0%)</title></path>
-<path d="M 337.95 218.57 A 128.00 128.00 0 0 1 242.02 338.93 L 228.51 286.65 A 74.00 74.00 0 0 0 283.97 217.06 Z" fill="#0c8f78" class="ring"><title>Tests: 34,473 SLOC (20.5%)</title></path>
-<text x="289.0" y="277.9" text-anchor="middle" dominant-baseline="central" class="ring-lbl">21%</text>
-<path d="M 395.93 220.19 A 186.00 186.00 0 0 1 367.59 313.80 L 321.84 285.12 A 132.00 132.00 0 0 0 341.95 218.68 Z" fill="#0a7562" class="ring"><title>ORM tests: 14,220 SLOC (8.5%)</title></path>
-<path d="M 367.59 313.80 A 186.00 186.00 0 0 1 320.92 364.31 L 288.72 320.96 A 132.00 132.00 0 0 0 321.84 285.12 Z" fill="#7c3aed" class="ring"><title>migration tests: 9,937 SLOC (5.9%)</title></path>
-<path d="M 320.92 364.31 A 186.00 186.00 0 0 1 304.08 375.45 L 276.77 328.87 A 132.00 132.00 0 0 0 288.72 320.96 Z" fill="#18b89b" class="ring"><title>real-app cases: 2,902 SLOC (1.7%)</title></path>
-<path d="M 304.08 375.45 A 186.00 186.00 0 0 1 280.59 387.08 L 260.10 337.12 A 132.00 132.00 0 0 0 276.77 328.87 Z" fill="#48d6bc" class="ring"><title>architecture &amp; support: 3,769 SLOC (2.2%)</title></path>
-<path d="M 280.59 387.08 A 186.00 186.00 0 0 1 256.54 395.08 L 243.03 342.80 A 132.00 132.00 0 0 0 260.10 337.12 Z" fill="#075e4f" class="ring"><title>Rust tests: 3,645 SLOC (2.2%)</title></path>
-<path d="M 242.02 338.93 A 128.00 128.00 0 0 1 115.88 128.25 L 155.59 164.85 A 74.00 74.00 0 0 0 228.51 286.65 Z" fill="#d97706" class="ring"><title>Docs &amp; Examples: 68,632 SLOC (40.9%)</title></path>
-<text x="123.3" y="266.9" text-anchor="middle" dominant-baseline="central" class="ring-lbl">41%</text>
-<path d="M 256.54 395.08 A 186.00 186.00 0 0 1 26.15 243.21 L 79.53 235.02 A 132.00 132.00 0 0 0 243.03 342.80 Z" fill="#e68a19" class="ring"><title>docs (.md/.css/.js): 44,664 SLOC (26.6%)</title></path>
-<path d="M 26.15 243.21 A 186.00 186.00 0 0 1 73.23 88.95 L 112.94 125.54 A 132.00 132.00 0 0 0 79.53 235.02 Z" fill="#f59e0b" class="ring"><title>examples (.py/.sql): 23,968 SLOC (14.3%)</title></path>
-<path d="M 115.88 128.25 A 128.00 128.00 0 0 1 210.00 87.00 L 210.00 141.00 A 74.00 74.00 0 0 0 155.59 164.85 Z" fill="#64748b" class="ring"><title>Tools &amp; Bench: 22,077 SLOC (13.1%)</title></path>
-<text x="169.5" y="122.5" text-anchor="middle" dominant-baseline="central" class="ring-lbl">13%</text>
-<path d="M 73.23 88.95 A 186.00 186.00 0 0 1 143.47 41.31 L 162.78 91.73 A 132.00 132.00 0 0 0 112.94 125.54 Z" fill="#7b8ba1" class="ring"><title>tools (.py): 12,302 SLOC (7.3%)</title></path>
-<path d="M 143.47 41.31 A 186.00 186.00 0 0 1 210.00 29.00 L 210.00 83.00 A 132.00 132.00 0 0 0 162.78 91.73 Z" fill="#94a3b8" class="ring"><title>bench (.py): 9,775 SLOC (5.8%)</title></path>
-<text x="210" y="207" text-anchor="middle" class="kpi-big">167.9k</text>
+<path d="M 210.00 87.00 A 128.00 128.00 0 0 1 337.97 217.79 L 283.98 216.62 A 74.00 74.00 0 0 0 210.00 141.00 Z" fill="#3b4bdb" class="ring"><title>Core: 42,901 SLOC (25.3%)</title></path>
+<text x="282.2" y="144.4" text-anchor="middle" dominant-baseline="central" class="ring-lbl">25%</text>
+<path d="M 210.00 29.00 A 186.00 186.00 0 0 1 324.35 68.30 L 291.15 110.89 A 132.00 132.00 0 0 0 210.00 83.00 Z" fill="#28339e" class="ring"><title>Rust core (crates): 17,836 SLOC (10.5%)</title></path>
+<path d="M 324.35 68.30 A 186.00 186.00 0 0 1 380.47 140.60 L 330.98 162.20 A 132.00 132.00 0 0 0 291.15 110.89 Z" fill="#4f61e8" class="ring"><title>Python ORM (model · query · runtime): 13,392 SLOC (7.9%)</title></path>
+<path d="M 380.47 140.60 A 186.00 186.00 0 0 1 395.96 219.06 L 341.97 217.88 A 132.00 132.00 0 0 0 330.98 162.20 Z" fill="#8b5cf6" class="ring"><title>Python migrations (migrate): 11,673 SLOC (6.9%)</title></path>
+<path d="M 337.97 217.79 A 128.00 128.00 0 0 1 243.37 338.57 L 229.29 286.44 A 74.00 74.00 0 0 0 283.98 216.62 Z" fill="#0c8f78" class="ring"><title>Tests: 34,621 SLOC (20.5%)</title></path>
+<text x="289.5" y="277.3" text-anchor="middle" dominant-baseline="central" class="ring-lbl">20%</text>
+<path d="M 395.96 219.06 A 186.00 186.00 0 0 1 368.15 312.90 L 322.24 284.48 A 132.00 132.00 0 0 0 341.97 217.88 Z" fill="#0a7562" class="ring"><title>ORM tests: 14,343 SLOC (8.5%)</title></path>
+<path d="M 368.15 312.90 A 186.00 186.00 0 0 1 322.16 363.38 L 289.60 320.30 A 132.00 132.00 0 0 0 322.24 284.48 Z" fill="#7c3aed" class="ring"><title>migration tests: 9,946 SLOC (5.9%)</title></path>
+<path d="M 322.16 363.38 A 186.00 186.00 0 0 1 305.56 374.58 L 277.81 328.25 A 132.00 132.00 0 0 0 289.60 320.30 Z" fill="#18b89b" class="ring"><title>real-app cases: 2,902 SLOC (1.7%)</title></path>
+<path d="M 305.56 374.58 A 186.00 186.00 0 0 1 282.27 386.39 L 261.29 336.63 A 132.00 132.00 0 0 0 277.81 328.25 Z" fill="#48d6bc" class="ring"><title>architecture &amp; support: 3,785 SLOC (2.2%)</title></path>
+<path d="M 282.27 386.39 A 186.00 186.00 0 0 1 258.49 394.57 L 244.41 342.44 A 132.00 132.00 0 0 0 261.29 336.63 Z" fill="#075e4f" class="ring"><title>Rust tests: 3,645 SLOC (2.2%)</title></path>
+<path d="M 243.37 338.57 A 128.00 128.00 0 0 1 114.49 129.79 L 154.78 165.74 A 74.00 74.00 0 0 0 229.29 286.44 Z" fill="#d97706" class="ring"><title>Docs &amp; Examples: 69,040 SLOC (40.8%)</title></path>
+<text x="124.1" y="268.1" text-anchor="middle" dominant-baseline="central" class="ring-lbl">41%</text>
+<path d="M 258.49 394.57 A 186.00 186.00 0 0 1 26.43 244.99 L 79.73 236.29 A 132.00 132.00 0 0 0 244.41 342.44 Z" fill="#e68a19" class="ring"><title>docs (.md/.css/.js): 45,054 SLOC (26.6%)</title></path>
+<path d="M 26.43 244.99 A 186.00 186.00 0 0 1 71.21 91.17 L 111.50 127.12 A 132.00 132.00 0 0 0 79.73 236.29 Z" fill="#f59e0b" class="ring"><title>examples (.py/.sql): 23,986 SLOC (14.2%)</title></path>
+<path d="M 114.49 129.79 A 128.00 128.00 0 0 1 210.00 87.00 L 210.00 141.00 A 74.00 74.00 0 0 0 154.78 165.74 Z" fill="#64748b" class="ring"><title>Tools &amp; Bench: 22,690 SLOC (13.4%)</title></path>
+<text x="168.7" y="122.8" text-anchor="middle" dominant-baseline="central" class="ring-lbl">13%</text>
+<path d="M 71.21 91.17 A 186.00 186.00 0 0 1 143.98 41.11 L 163.14 91.60 A 132.00 132.00 0 0 0 111.50 127.12 Z" fill="#7b8ba1" class="ring"><title>tools (.py): 12,915 SLOC (7.6%)</title></path>
+<path d="M 143.98 41.11 A 186.00 186.00 0 0 1 210.00 29.00 L 210.00 83.00 A 132.00 132.00 0 0 0 163.14 91.60 Z" fill="#94a3b8" class="ring"><title>bench (.py): 9,775 SLOC (5.8%)</title></path>
+<text x="210" y="207" text-anchor="middle" class="kpi-big">169.3k</text>
 <text x="210" y="227" text-anchor="middle" class="kpi-sub">SLOC total</text>
 <text x="210" y="243" text-anchor="middle" class="kpi-sub">75% tests, docs &amp; tools</text>
 <rect x="435" y="34.0" width="12" height="12" rx="3" fill="#3b4bdb"/>
-<text x="453" y="44.0" class="cat-lbl">Core — 42.7k (25.4%)</text>
+<text x="453" y="44.0" class="cat-lbl">Core — 42.9k (25.3%)</text>
 <rect x="453" y="56.0" width="8" height="8" rx="2" fill="#28339e"/>
 <text x="467" y="64.0" class="sub-lbl">Rust core (crates)</text>
-<text x="825" y="64.0" text-anchor="end" class="sub-num">17,836 (10.6%)</text>
+<text x="825" y="64.0" text-anchor="end" class="sub-num">17,836 (10.5%)</text>
 <rect x="453" y="72.5" width="8" height="8" rx="2" fill="#4f61e8"/>
 <text x="467" y="80.5" class="sub-lbl">Python ORM (model · query · runtime)</text>
-<text x="825" y="80.5" text-anchor="end" class="sub-num">13,214 (7.9%)</text>
+<text x="825" y="80.5" text-anchor="end" class="sub-num">13,392 (7.9%)</text>
 <rect x="453" y="89.0" width="8" height="8" rx="2" fill="#8b5cf6"/>
 <text x="467" y="97.0" class="sub-lbl">Python migrations (migrate)</text>
-<text x="825" y="97.0" text-anchor="end" class="sub-num">11,671 (7.0%)</text>
+<text x="825" y="97.0" text-anchor="end" class="sub-num">11,673 (6.9%)</text>
 <rect x="435" y="111.5" width="12" height="12" rx="3" fill="#0c8f78"/>
-<text x="453" y="121.5" class="cat-lbl">Tests — 34.5k (20.5%)</text>
+<text x="453" y="121.5" class="cat-lbl">Tests — 34.6k (20.5%)</text>
 <rect x="453" y="133.5" width="8" height="8" rx="2" fill="#0a7562"/>
 <text x="467" y="141.5" class="sub-lbl">ORM tests</text>
-<text x="825" y="141.5" text-anchor="end" class="sub-num">14,220 (8.5%)</text>
+<text x="825" y="141.5" text-anchor="end" class="sub-num">14,343 (8.5%)</text>
 <rect x="453" y="150.0" width="8" height="8" rx="2" fill="#7c3aed"/>
 <text x="467" y="158.0" class="sub-lbl">migration tests</text>
-<text x="825" y="158.0" text-anchor="end" class="sub-num">9,937 (5.9%)</text>
+<text x="825" y="158.0" text-anchor="end" class="sub-num">9,946 (5.9%)</text>
 <rect x="453" y="166.5" width="8" height="8" rx="2" fill="#18b89b"/>
 <text x="467" y="174.5" class="sub-lbl">real-app cases</text>
 <text x="825" y="174.5" text-anchor="end" class="sub-num">2,902 (1.7%)</text>
 <rect x="453" y="183.0" width="8" height="8" rx="2" fill="#48d6bc"/>
 <text x="467" y="191.0" class="sub-lbl">architecture &amp; support</text>
-<text x="825" y="191.0" text-anchor="end" class="sub-num">3,769 (2.2%)</text>
+<text x="825" y="191.0" text-anchor="end" class="sub-num">3,785 (2.2%)</text>
 <rect x="453" y="199.5" width="8" height="8" rx="2" fill="#075e4f"/>
 <text x="467" y="207.5" class="sub-lbl">Rust tests</text>
 <text x="825" y="207.5" text-anchor="end" class="sub-num">3,645 (2.2%)</text>
 <rect x="435" y="222.0" width="12" height="12" rx="3" fill="#d97706"/>
-<text x="453" y="232.0" class="cat-lbl">Docs &amp; Examples — 68.6k (40.9%)</text>
+<text x="453" y="232.0" class="cat-lbl">Docs &amp; Examples — 69.0k (40.8%)</text>
 <rect x="453" y="244.0" width="8" height="8" rx="2" fill="#e68a19"/>
 <text x="467" y="252.0" class="sub-lbl">docs (.md/.css/.js)</text>
-<text x="825" y="252.0" text-anchor="end" class="sub-num">44,664 (26.6%)</text>
+<text x="825" y="252.0" text-anchor="end" class="sub-num">45,054 (26.6%)</text>
 <rect x="453" y="260.5" width="8" height="8" rx="2" fill="#f59e0b"/>
 <text x="467" y="268.5" class="sub-lbl">examples (.py/.sql)</text>
-<text x="825" y="268.5" text-anchor="end" class="sub-num">23,968 (14.3%)</text>
+<text x="825" y="268.5" text-anchor="end" class="sub-num">23,986 (14.2%)</text>
 <rect x="435" y="283.0" width="12" height="12" rx="3" fill="#64748b"/>
-<text x="453" y="293.0" class="cat-lbl">Tools &amp; Bench — 22.1k (13.1%)</text>
+<text x="453" y="293.0" class="cat-lbl">Tools &amp; Bench — 22.7k (13.4%)</text>
 <rect x="453" y="305.0" width="8" height="8" rx="2" fill="#7b8ba1"/>
 <text x="467" y="313.0" class="sub-lbl">tools (.py)</text>
-<text x="825" y="313.0" text-anchor="end" class="sub-num">12,302 (7.3%)</text>
+<text x="825" y="313.0" text-anchor="end" class="sub-num">12,915 (7.6%)</text>
 <rect x="453" y="321.5" width="8" height="8" rx="2" fill="#94a3b8"/>
 <text x="467" y="329.5" class="sub-lbl">bench (.py)</text>
 <text x="825" y="329.5" text-anchor="end" class="sub-num">9,775 (5.8%)</text>

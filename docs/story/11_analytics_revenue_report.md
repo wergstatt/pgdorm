@@ -5,7 +5,7 @@
 
 `FILTER (WHERE …)` · `ROLLUP` · `GROUPING()` · `window frames` · `qualify()`
 
-▶ Run it yourself: [`examples/169_analytics_revenue_report.py`](../../examples/169_analytics_revenue_report.py)
+▶ Run it yourself: [`examples/171_analytics_revenue_report.py`](../../examples/171_analytics_revenue_report.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -34,7 +34,7 @@ Pulling raw financial ledgers across the wire just to group, sum, and rank them 
 First, our example adds Porto alongside Lisbon with a mix of room nights, peanut bar tabs, and a Douro river mud bath:
 
 <!-- dorm:code analytics_revenue_report#seed_multi_city_folios -->
-```python title="examples/169_analytics_revenue_report.py · seed_multi_city_folios"
+```python title="examples/171_analytics_revenue_report.py · seed_multi_city_folios"
 async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[Guest]) -> None:
     porto = await pool.one(
         pg.insert(Dormitory)
@@ -112,7 +112,7 @@ async def seed_multi_city_folios(pool: pg.Pool, lisbon: Dormitory, guests: list[
 Now both reports run directly on PostgreSQL in two crisp typed queries — zero raw SQL strings:
 
 <!-- dorm:code analytics_revenue_report#run_revenue_reports -->
-```python title="examples/169_analytics_revenue_report.py · run_revenue_reports" hl_lines="20 24 25 26 60 63 64"
+```python title="examples/171_analytics_revenue_report.py · run_revenue_reports" hl_lines="20 24 25 26 62 65 66"
 async def run_revenue_reports(pool: pg.Pool) -> None:
     # 1. ROLLUP + GROUPING + FILTER (WHERE ...) computes city subtotals and grand total in 1 query.
     peanut_rev = (
@@ -154,7 +154,9 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
         .over(
             partition_by=[Dormitory.city],
             order_by=[Charge.amount.desc(), Charge.charge_id.asc()],
-            frame=pg.rows_between("unbounded_preceding", "current_row"),
+            frame=pg.rows_between(
+                pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW
+            ),
         )
         .alias("running")
     )

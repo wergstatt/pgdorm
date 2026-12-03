@@ -7,7 +7,7 @@ async def test_region_self_join_via_typed_alias(dorm_seeded: DormSeededEnv) -> N
     parent = Region.alias("parent")
     q = (
         pg.select(Region)
-        .join(parent, kind="left", via=Region.parent_region_id)
+        .join(parent, kind=pg.enums.JoinKind.LEFT, via=Region.parent_region_id)
         .columns(Region.name, parent.name)
         .order_by(Region.region_id.asc())
         .tag("analytics.region_parents")

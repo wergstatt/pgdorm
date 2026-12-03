@@ -1,12 +1,10 @@
 from dataclasses import dataclass
-from typing import Literal
 from uuid import UUID
 
+from pgdorm.enums import CheckStatus, OnCommit, PoolMode
 from pgdorm.model import Col, JsonObject, Table, col, pk
-from pgdorm.query import PoolMode, func, lit, new, old, select, select_expr, update
+from pgdorm.query import func, lit, new, old, select, select_expr, update
 from pgdorm.runtime._pool import Pool, ReadPool
-
-type CheckStatus = Literal["pass", "warn", "fail", "skip"]
 
 
 class PgExtension(Table, schema="pg_catalog", read_only=True):
@@ -19,7 +17,7 @@ class PgNamespace(Table, schema="pg_catalog", read_only=True):
     nspname: Col[str] = col()
 
 
-class PgdormDoctorStage(Table, temp=True, on_commit="drop"):
+class PgdormDoctorStage(Table, temp=True, on_commit=OnCommit.DROP):
     code: Col[str] = col()
     val: Col[int] = col()
 
@@ -60,7 +58,7 @@ class DoctorReport:
 
     @property
     def ok(self) -> bool:
-        return all(c.status != "fail" for c in self.checks)
+        return all(c.status is not CheckStatus.FAIL for c in self.checks)
 
     def to_dict(self) -> JsonObject:
         return {
@@ -82,7 +80,7 @@ class DoctorReport:
             f"channel_binding={'on' if self.channel_binding else 'off'})"
         )
         lines = [header, ""]
-        badges = {"pass": "PASS", "warn": "WARN", "fail": "FAIL", "skip": "SKIP"}
+        badges = {s: s.upper() for s in CheckStatus}
         for chk in self.checks:
             lines.append(f"  [{badges[chk.status]}] {chk.name:<28} {chk.detail}")
             if chk.remediation is not None:
@@ -95,8 +93,8 @@ class DoctorReport:
 
 def _build_snippet(pool: ReadPool) -> str:
     args = ['"postgresql://..."']
-    if pool.pool_mode == "transaction":
-        args.append('pool_mode="transaction"')
+    if pool.pool_mode is PoolMode.TRANSACTION:
+        args.append("pool_mode=pg.enums.PoolMode.TRANSACTION")
     if not pool.prepared_statements:
         args.append("prepared_statements=False")
     joined = ",\n    ".join(args)
@@ -108,31 +106,31 @@ def _check_transport_and_version(pool: ReadPool) -> list[DoctorCheck]:
     if pool.channel_binding:
         cb = DoctorCheck(
             name="channel_binding",
-            status="pass",
+            status=CheckStatus.PASS,
             detail="SCRAM-SHA-256-PLUS (tls-server-end-point) verified",
         )
     elif pool.tls_active:
         cb = DoctorCheck(
             name="channel_binding",
-            status="warn",
+            status=CheckStatus.WARN,
             detail="TLS active without SCRAM-SHA-256-PLUS channel binding",
             remediation="Add ?channel_binding=require if your server supports SCRAM-SHA-256-PLUS.",
         )
     else:
         cb = DoctorCheck(
             name="channel_binding",
-            status="skip",
+            status=CheckStatus.SKIP,
             detail="skipped (requires TLS transport)",
         )
     return [
         DoctorCheck(
             name="server_version",
-            status="pass",
+            status=CheckStatus.PASS,
             detail=f"PostgreSQL {pool.server_version} (num={pool.server_version_num}){pg19_note}",
         ),
         DoctorCheck(
             name="transport_tls",
-            status="pass" if pool.tls_active else "warn",
+            status=CheckStatus.PASS if pool.tls_active else CheckStatus.WARN,
             detail="TLS encrypted transport active" if pool.tls_active else "plaintext TCP/Unix",
             remediation=(
                 None
@@ -165,13 +163,13 @@ async def _probe_encoding_and_pipeline(pool: ReadPool) -> list[DoctorCheck]:
     return [
         DoctorCheck(
             name="encoding_timezone",
-            status="pass" if enc_ok else "warn",
+            status=CheckStatus.PASS if enc_ok else CheckStatus.WARN,
             detail=f"client_encoding={enc}, TimeZone={tz}",
             remediation=None if enc_ok else "pgdorm expects client_encoding=UTF8 and TimeZone=UTC.",
         ),
         DoctorCheck(
             name="pipeline_1rtt",
-            status="pass" if pipe_ok else "fail",
+            status=CheckStatus.PASS if pipe_ok else CheckStatus.FAIL,
             detail=f"2-query read transaction pipeline completed in {tr_pipe.rtts} RTT",
             remediation=(
                 None if pipe_ok else "Verify proxy supports PG v3 Extended Query pipelining."
@@ -189,7 +187,7 @@ async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
         hit = bool(tr_prep.statements and tr_prep.statements[-1].prepared_hit)
         prep_chk = DoctorCheck(
             name="prepared_statements",
-            status="pass" if hit else "warn",
+            status=CheckStatus.PASS if hit else CheckStatus.WARN,
             detail=(
                 "protocol-level named prepared statements cached cleanly"
                 if hit
@@ -204,7 +202,7 @@ async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
     else:
         prep_chk = DoctorCheck(
             name="prepared_statements",
-            status="pass",
+            status=CheckStatus.PASS,
             detail="unnamed statement mode active (prepared_statements=False)",
         )
 
@@ -217,7 +215,7 @@ async def _probe_prepared_and_rls(pool: ReadPool) -> list[DoctorCheck]:
         prep_chk,
         DoctorCheck(
             name="rls_local_settings",
-            status="pass" if rls_ok else "fail",
+            status=CheckStatus.PASS if rls_ok else CheckStatus.FAIL,
             detail="transaction-local set_config(..., true) verified",
             remediation=None if rls_ok else "Proxy failed to preserve transaction-local GUCs.",
         ),
@@ -242,13 +240,13 @@ async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
     return [
         DoctorCheck(
             name="pg18_uuidv7",
-            status="pass" if uuid_ok else "fail",
+            status=CheckStatus.PASS if uuid_ok else CheckStatus.FAIL,
             detail=f"native PostgreSQL 18 uuidv7() verified ({generated_uuid})",
             remediation=None if uuid_ok else "Native uuidv7() requires PostgreSQL 18+.",
         ),
         DoctorCheck(
             name="pg_catalog_access",
-            status="pass" if cat_rows else "fail",
+            status=CheckStatus.PASS if cat_rows else CheckStatus.FAIL,
             detail="pg_catalog introspection accessible",
             remediation=(
                 None if cat_rows else "Migration introspection requires pg_catalog read access."
@@ -256,12 +254,12 @@ async def _probe_pg18_and_catalog(pool: ReadPool) -> list[DoctorCheck]:
         ),
         DoctorCheck(
             name="explain_json",
-            status="pass",
+            status=CheckStatus.PASS,
             detail=f"EXPLAIN (FORMAT JSON) verified ({plan.root.node_type})",
         ),
         DoctorCheck(
             name="extensions",
-            status="pass" if has_btree_gist else "warn",
+            status=CheckStatus.PASS if has_btree_gist else CheckStatus.WARN,
             detail=ext_summary,
             remediation=(
                 None
@@ -302,7 +300,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
     return [
         DoctorCheck(
             name="temp_staging_and_returning",
-            status="pass",
+            status=CheckStatus.PASS,
             detail=(
                 "pg_temp (ON COMMIT DROP) + UNNEST WITH ORDINALITY + "
                 f"PG 18 RETURNING OLD/NEW verified {probe_old_new}"
@@ -310,7 +308,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
         ),
         DoctorCheck(
             name="schema_create_privilege",
-            status="pass" if can_create_schema else "warn",
+            status=CheckStatus.PASS if can_create_schema else CheckStatus.WARN,
             detail=(
                 "current role can CREATE SCHEMA (ready for _pgdorm migrations)"
                 if can_create_schema
@@ -343,7 +341,7 @@ async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
             checks.append(
                 DoctorCheck(
                     name="write_probe",
-                    status="skip",
+                    status=CheckStatus.SKIP,
                     detail="skipped on ReadPool (pass a read-write Pool for write_probe=True)",
                 )
             )

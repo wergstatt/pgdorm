@@ -43,16 +43,16 @@ Look at `RoomAssignment` and `Rate` in [`examples/schema.py`](../../examples/sch
 <!-- dorm:schema RoomAssignment, Rate -->
 ```python title="examples/schema.py · RoomAssignment, Rate"
 class RoomAssignment(pg.Table):
-    room_id: Col[int] = pg.fk(Room, on_delete="cascade")
+    room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
-    booking_id: Col[int] = pg.fk(Booking, on_delete="cascade")
+    booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
     __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
 
 
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
-    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete="cascade")
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]

@@ -2,11 +2,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from pgdorm.enums import PoolMode
 from pgdorm.migrate._assimilate import ScaffoldMode, SurrogatePkType
 from pgdorm.migrate._plan import MigrationApp
 from pgdorm.runtime import Pool
 
-type PoolMode = Literal["direct", "transaction"]
 type AdoptOutputFormat = Literal["text", "json", "sql"]
 
 

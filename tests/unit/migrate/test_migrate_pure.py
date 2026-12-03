@@ -251,7 +251,7 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     class NoAct(pg.Table):
         no_act_id: pg.Col[int] = pg.pk()
         plain_base_id: pg.Col[int] = pg.fk(
-            PlainBase.plain_base_id, on_delete="no_action", auto_index=False
+            PlainBase.plain_base_id, on_delete=pg.enums.OnDelete.NO_ACTION, auto_index=False
         )
 
     class RichNorm(pg.Table):
@@ -361,13 +361,13 @@ def test_changed_generated_column_expression_is_detected() -> None:
         class UnitTotals(pg.Table):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
+            gross: pg.Col[int] = pg.generated("net * 2", mode=pg.enums.GeneratedMode.STORED)
 
     class V2:
         class UnitTotals(pg.Table):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
+            gross: pg.Col[int] = pg.generated("net * 3", mode=pg.enums.GeneratedMode.STORED)
 
     ops = _diff_tables((V1.UnitTotals,), (V2.UnitTotals,))
     assert any(
@@ -380,7 +380,7 @@ def test_changed_generated_column_expression_is_detected() -> None:
         class UnitTotals(pg.Table):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 3", mode="virtual")
+            gross: pg.Col[int] = pg.generated("net * 3", mode=pg.enums.GeneratedMode.VIRTUAL)
 
     flip_ops = _diff_tables((V2.UnitTotals,), (V3.UnitTotals,))
     drop_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.DropColumn))

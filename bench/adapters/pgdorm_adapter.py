@@ -46,7 +46,7 @@ class BenchBooking(pg.Table):
 
 class BenchCharge(pg.Table):
     bench_charge_id: Col[int] = pg.pk(default=pg.identity())
-    bench_booking_id: Col[int] = pg.fk(BenchBooking, on_delete="cascade")
+    bench_booking_id: Col[int] = pg.fk(BenchBooking, on_delete=pg.enums.OnDelete.CASCADE)
     description: Col[str]
     quantity: Col[pg.Int4]
     unit_price: Col[Decimal] = pg.col(precision=12, scale=2)
@@ -60,7 +60,7 @@ class BenchFeedItem(pg.Table):
     active: Col[bool]
 
 
-class BenchFeedStage(pg.Table, temp=True, on_commit="drop"):
+class BenchFeedStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     sku: Col[str]
     label: Col[str]
     rate: Col[Decimal] = pg.col(precision=10, scale=2)
@@ -84,7 +84,7 @@ class BenchSkuSummary(pg.Table):
     avg_amount: Col[Decimal] = pg.col(precision=12, scale=2)
 
 
-class BenchSummaryStage(pg.Table, temp=True, on_commit="delete_rows"):
+class BenchSummaryStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DELETE_ROWS):
     bucket_key: Col[str]
     event_count: Col[pg.Int4]
     total_amount: Col[Decimal] = pg.col(precision=14, scale=2)
@@ -297,7 +297,7 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         assert self._pool is not None
         return await self._pool.json(
             pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc()).limit(limit),
-            mode="server",
+            mode=pg.enums.JsonMode.SERVER,
         )
 
     async def api_json_events_pydantic(self, limit: int) -> bytes:

@@ -140,13 +140,17 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     assert "LEFT JOIN LATERAL" in lat_sql
     assert 'AS "top_j"' in lat_sql
 
-    q_cross_lat = pg.select(Worker).join_lateral(top_jobs, kind="cross").columns(Worker.worker_id)
+    q_cross_lat = (
+        pg.select(Worker)
+        .join_lateral(top_jobs, kind=pg.enums.LateralJoinKind.CROSS)
+        .columns(Worker.worker_id)
+    )
     assert "CROSS JOIN LATERAL" in pg.compile(q_cross_lat).sql
 
     q_on = (
         pg.select(Worker)
-        .join(Job, kind="right", on=(Worker.queue == Job.queue))
-        .join(JobArchive, kind="cross")
+        .join(Job, kind=pg.enums.JoinKind.RIGHT, on=(Worker.queue == Job.queue))
+        .join(JobArchive, kind=pg.enums.JoinKind.CROSS)
         .columns(Worker.worker_id, Job.job_id)
     )
     on_sql = pg.compile(q_on).sql
@@ -156,7 +160,7 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     c = pg.cte("c", pg.select(Worker).columns(Worker.queue))
     q_cte_join = (
         pg.select(c)
-        .join(Job, kind="full", on=(c.col("queue", str) == Job.queue))
+        .join(Job, kind=pg.enums.JoinKind.FULL, on=(c.col("queue", str) == Job.queue))
         .columns(Job.job_id)
     )
     assert 'FULL JOIN "job" ON' in pg.compile(q_cte_join).sql
@@ -164,9 +168,11 @@ def test_lateral_explicit_join_on_and_cte_rooted_join() -> None:
     with pytest.raises(pg.QueryBuildError, match="non-empty alias"):
         pg.lateral(pg.select(Job), alias="  ")
     with pytest.raises(pg.QueryBuildError, match="CROSS JOIN LATERAL"):
-        pg.select(Worker).join_lateral(top_jobs, kind="cross", on=pg.lit(True))
+        pg.select(Worker).join_lateral(
+            top_jobs, kind=pg.enums.LateralJoinKind.CROSS, on=pg.lit(True)
+        )
     with pytest.raises(pg.QueryBuildError, match="CROSS JOIN cannot"):
-        pg.select(Worker).join(Job, kind="cross", on=(Worker.queue == Job.queue))
+        pg.select(Worker).join(Job, kind=pg.enums.JoinKind.CROSS, on=(Worker.queue == Job.queue))
     with pytest.raises(pg.QueryBuildError, match="Cannot combine"):
         pg.select(Worker).join(Job, via=Job.job_id, on=(Worker.queue == Job.queue))
     with pytest.raises(TypeError, match="CTE-rooted"):

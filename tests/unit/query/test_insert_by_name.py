@@ -38,19 +38,19 @@ class BnItem(pg.Table):
     qty: Col[int] = pg.col(default=0)
     note: Col[str | None] = pg.col()
     tags: Col[list[str]] = pg.col(default_factory=list)
-    full_label: Col[str] = pg.generated("sku || ':' || name", mode="virtual")
+    full_label: Col[str] = pg.generated("sku || ':' || name", mode=pg.enums.GeneratedMode.VIRTUAL)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
 
-class BnItemStage(pg.Table, temp=True, on_commit="drop"):
+class BnItemStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     sku: Col[str] = pg.col()
     name: Col[str] = pg.col()
     qty: Col[pg.Int4] = pg.col(default=0)
     extra: Col[str | None] = pg.col(default=None)
-    computed: Col[str] = pg.generated("sku || name", mode="virtual")
+    computed: Col[str] = pg.generated("sku || name", mode=pg.enums.GeneratedMode.VIRTUAL)
 
 
-class BnBadStage(pg.Table, temp=True, on_commit="drop"):
+class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     sku: Col[int] = pg.col()
     name: Col[str] = pg.col()
 

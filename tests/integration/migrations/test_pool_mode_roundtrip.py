@@ -1,7 +1,6 @@
 """Live-PG 18 parity test for migration APIs across direct and transaction pool modes."""
 
 import uuid
-from typing import Literal
 
 import pytest
 
@@ -35,11 +34,11 @@ def _load_app(code: str) -> pgm.MigrationApp:
     return app
 
 
-@pytest.mark.parametrize("pool_mode", ["direct", "transaction"])
+@pytest.mark.parametrize("pool_mode", [pg.enums.PoolMode.DIRECT, pg.enums.PoolMode.TRANSACTION])
 async def test_migration_apis_match_across_pool_modes(
     pg_db: TestDB,
     pg_info: PgContainerInfo,
-    pool_mode: Literal["direct", "transaction"],
+    pool_mode: pg.enums.PoolMode,
 ) -> None:
     suffix = uuid.uuid4().hex[:10]
     src_schema = f"t_pm_src_{pool_mode}_{suffix}"

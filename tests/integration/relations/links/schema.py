@@ -38,16 +38,16 @@ class ProjectMembership(pg.Table):
         pg.ForeignKey(
             local_refs=(tenant_id, member_id),
             ref_cols=(Member.tenant_id, Member.member_id),
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
         ),
         pg.ForeignKey(
             local_refs=(tenant_id, project_id),
             ref_cols=(Project.tenant_id, Project.project_id),
-            on_delete="cascade",
+            on_delete=pg.enums.OnDelete.CASCADE,
         ),
         pg.ForeignKey(
             local_refs=(tenant_id, role_id),
             ref_cols=(Role.tenant_id, Role.role_id),
-            on_delete="restrict",
+            on_delete=pg.enums.OnDelete.RESTRICT,
         ),
     )

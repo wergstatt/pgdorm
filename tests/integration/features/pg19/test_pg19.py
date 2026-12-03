@@ -15,7 +15,7 @@ async def test_on_conflict_do_select_or_pg18_capability_guard(
     stmt = (
         pg.insert(Tag)
         .values(Tag(name="postgres"))
-        .on_conflict_do_select(Tag.name, for_lock="update")
+        .on_conflict_do_select(Tag.name, for_lock=pg.enums.RowLockMode.UPDATE)
         .returning(Tag)
         .tag("pg19.get_or_create_tag")
     )

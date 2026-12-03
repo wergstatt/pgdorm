@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from pgdorm.enums import OnDelete
 from pgdorm.migrate._catalog import (
     PGDORM_SCHEMA,
     HazardLevel,
@@ -100,7 +101,7 @@ class MigrationStep(Table, schema=PGDORM_SCHEMA):
     """Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`."""
 
     migration_step_id: Col[int] = pk(default=identity())
-    migration_id: Col[int] = fk(Migration.migration_id, on_delete="cascade")
+    migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
     step_index: Col[int] = col()
     op_kind: Col[str] = col()
     target_table: Col[str | None] = col(default=None)
@@ -118,7 +119,7 @@ class MigrationEvent(Table, schema=PGDORM_SCHEMA):
     """Immutable append-only migration audit event in `_pgdorm.migration_event`."""
 
     migration_event_id: Col[int] = pk(default=identity())
-    migration_id: Col[int] = fk(Migration.migration_id, on_delete="cascade")
+    migration_id: Col[int] = fk(Migration.migration_id, on_delete=OnDelete.CASCADE)
     migration_event_type_id: Col[MigrationEventTypeEnum] = fk(
         MigrationEventType.migration_event_type_id
     )

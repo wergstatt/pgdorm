@@ -18,6 +18,6 @@ class Metric(pg.Table):
     recorded_at: Col[datetime] = pg.col()
 
 
-class StageMetric(pg.Table, temp=True, on_commit="drop"):
+class StageMetric(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     service: Col[str] = pg.col()
     amount: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.col()

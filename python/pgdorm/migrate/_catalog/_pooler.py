@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 
+from pgdorm.enums import PoolMode
 from pgdorm.migrate._catalog._models import quote_ident
 from pgdorm.runtime import Pipeline, Pool, Transaction
 
@@ -14,7 +15,7 @@ def pooler_search_path(pool: Pool) -> dict[str, str]:
     server keeps `"$user", public`: unqualified names in `<schema>` stop resolving, and
     `format_type()` / `pg_get_*def()` schema-qualify them (an enum renders as `t_x.mood`).
     """
-    if pool.pool_mode == "transaction" and pool._search_path:
+    if pool.pool_mode is PoolMode.TRANSACTION and pool._search_path:
         return {"search_path": '"' + pool._search_path.replace('"', '""') + '",public'}
     return {}
 

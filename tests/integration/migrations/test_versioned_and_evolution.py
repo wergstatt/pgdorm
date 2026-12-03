@@ -177,7 +177,9 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 
         class TeamMember(pg.Table):
             team_member_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="restrict")
+            ref_tenant_id: pg.Col[int] = pg.fk(
+                RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.RESTRICT
+            )
             member_code: pg.Col[int] = pg.col()
             __constraints__ = (pg.Unique(ref_tenant_id, member_code),)
 
@@ -187,7 +189,9 @@ async def test_cross_schema_fk_and_on_delete_action_introspection(pg_db: TestDB)
 
         class Ticket(pg.Table):
             ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-            ref_tenant_id: pg.Col[int] = pg.fk(RefTenant.ref_tenant_id, on_delete="cascade")
+            ref_tenant_id: pg.Col[int] = pg.fk(
+                RefTenant.ref_tenant_id, on_delete=pg.enums.OnDelete.CASCADE
+            )
             assignee_code: pg.Col[int | None] = pg.col(default=None)
             fallback_owner_id: pg.Col[int] = pg.col(default=1)
             __constraints__ = (
@@ -251,7 +255,7 @@ async def test_full_schema_evolution_ops_hazards_and_uuid_type_table(pg_db: Test
                 default=Decimal("0.00")
             )
             region_type_id: pg.Col[RegionCode] = pg.fk(
-                RegionType.region_type_id, on_delete="restrict"
+                RegionType.region_type_id, on_delete=pg.enums.OnDelete.RESTRICT
             )
             legacy_tag: pg.Col[str] = pg.col(default="old")
             created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
@@ -487,7 +491,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
                 EvShapeKindType.ev_shape_kind_type_id
             )
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 2", mode="stored")
+            gross: pg.Col[int] = pg.generated("net * 2", mode=pg.enums.GeneratedMode.STORED)
             __constraints__ = (pg.Check(expr_sql="net > 0"),)
 
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
@@ -508,7 +512,7 @@ async def test_live_schema_evolution_convergence_sti_generated_and_cross_table_f
                 EvShapeKindType.ev_shape_kind_type_id
             )
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 3", mode="stored")
+            gross: pg.Col[int] = pg.generated("net * 3", mode=pg.enums.GeneratedMode.STORED)
             __constraints__ = (pg.Check(expr_sql="net > 5"),)
 
         class Circle(EvFig, variant=ShapeKind.CIRCLE):
