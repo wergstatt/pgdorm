@@ -42,6 +42,45 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | Pandas `read_sql` / CSV ETL | `pool.arrow()`, `copy_to_arrow()`, `copy_from_arrow()` | [Ch. 16](../story/16_arrow_polars_analytics.md), [Ch. 17](../story/17_arrow_duckdb_lakehouse.md) |
 
+## Application-Code Translation: Django & SQLAlchemy 2
+
+Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-apps.md)** for async-only bridging, `StrEnum` migration, slotted models, and zero-downtime cutover, then translate queries using the tables below:
+
+### Django ORM → `pgdorm`
+
+| Django Pattern | `pgdorm` Equivalent |
+| :--- | :--- |
+| `Guest.objects.filter(a=1).exclude(b=2)` | `pg.select(Guest).where((Guest.a == 1) & ~(Guest.b == 2))` |
+| `Q(a=1) \| Q(b=2)` | `(Guest.a == 1) \| (Guest.b == 2)` or `pg.or_(...)` |
+| `Guest.objects.filter(id__in=ids)` | `pg.select(Guest).where(Guest.guest_id.in_any(ids))` (`= ANY($1)`) |
+| `F("peanut_points") + 10` | `pg.update(Guest).set(peanut_points=Guest.peanut_points + 10).where(...)` |
+| `.annotate(n=Count("booking")).values(...)` | `pg.select(Guest).join(Booking).columns(Guest.guest_id, pg.count()).group_by(Guest.guest_id)` |
+| `.aggregate(total=Sum("amount"))` | `await pool.one(pg.select(Charge).columns(pg.sum(Charge.amount)))` |
+| `.select_related("dormitory")` | `pg.select(Room).join(Dormitory).into(RoomWithDorm)` (1 RTT) |
+| `.prefetch_related("charges")` | `await pool.split_load(parent_q, relations=(charges_rel,))` (2 RTTs) |
+| `get_or_create(...)` / `update_or_create(...)` | `pg.insert(T).values(row).on_conflict_do_nothing().returning(T)` / `.on_conflict_do_update(...)` |
+| `bulk_create(rows)` | `await pool.execute(pg.insert_many(T, rows))` (`UNNEST WITH ORDINALITY`) |
+| `with transaction.atomic():` | `async with pool.transaction() as tx:` (or `tx.savepoint()` for nested) |
+| Custom `Manager` / `QuerySet` methods | Plain Python functions composed via `query.pipe(active_only)` |
+| Signals (`post_save`) / `save()` overrides | Explicit service functions inside `pool.transaction()` (zero hidden side effects) |
+| `TestCase` transaction rollback | Per-test `t_<hex>` schema isolation ([Ch. 20](../story/20_testing_your_app.md)) |
+
+### SQLAlchemy 2, Tortoise, Piccolo & Peewee → `pgdorm`
+
+| Peer Pattern | `pgdorm` Equivalent |
+| :--- | :--- |
+| `select(User).options(joinedload(User.org))` | `pg.select(User).join(Org).into(UserWithOrg)` (1 RTT) |
+| `select(User).options(selectinload(User.orders))` | `await pool.split_load(pg.select(User), relations=(orders_rel,))` (2 RTTs) |
+| `session.merge(obj)` | `pg.insert(T).values(obj).on_conflict_do_update(target=..., set_=...).returning(T)` |
+| `async with session.begin():` | `async with pool.transaction() as tx:` (or `tx.pipeline(commit=True)` for 1 RTT) |
+| Tortoise `await User.filter(active=True).prefetch_related(...)` | `await pool.split_load(pg.select(User).where(User.active.is_true()), relations=(...))` |
+| Piccolo `await User.select().where(...)` | `await pool.all(pg.select(User).where(...))` |
+| Peewee `User.select().join(Org)` (sync) | `await pool.all(pg.select(User).join(Org))` (async-only) |
+
+### Schema Assimilation Walkthroughs (All 7 Frameworks)
+
+- [Django](../assimilation/frameworks/django.md) · [SQLAlchemy 2](../assimilation/frameworks/sqlalchemy.md) · [SQLModel](../assimilation/frameworks/sqlmodel.md) · [Tortoise ORM](../assimilation/frameworks/tortoise.md) · [Piccolo ORM](../assimilation/frameworks/piccolo.md) · [Peewee](../assimilation/frameworks/peewee.md) · [Pure SQL](../assimilation/frameworks/pure-sql.md)
+
 ## House rules that will surprise you (in a good way)
 
 - **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically — and fail loudly with `JoinLintError` on ambiguous or unindexed joins.

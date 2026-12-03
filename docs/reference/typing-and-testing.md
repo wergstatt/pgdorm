@@ -271,7 +271,7 @@ Typed value expression protocol/base shared by `Col[T]` and `Expr[T]`.
 
 ### Re-exported Symbols in `pgdorm.typing`
 
-All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public types from `pgdorm` (documented in [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), and [Runtime & Pool](runtime-and-pool.md)) and `pgdorm.migrate` (documented in [Migrations & Assimilation](migrations-and-assimilation.md)).
+All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public types from `pgdorm` (documented in [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), and [Runtime & Pool](runtime-and-pool.md)) and `pgdorm.migrate` (documented in [Migrations: Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Operations](migrations-ops.md), and [Assimilation](migrations-assimilation.md)).
 
 ---
 

@@ -10,7 +10,7 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 | :--- | :--- | :--- |
 | `pgdorm` | Core ORM surface: models, types, query/DML builders, expressions, runtime pool, and typed exceptions | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
-| `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Migrations](migrations-and-assimilation.md) |
+| `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Ops](migrations-ops.md), [Assimilation](migrations-assimilation.md) |
 | `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
 | `pgdorm` CLI | Command-line migration runner, schema inspection, and `doctor` diagnostics | [CLI](cli.md) |
 
@@ -33,6 +33,6 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 4. **[Runtime & Pool](runtime-and-pool.md)** — `Pool`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `ArrowStream`, `SplitResult`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
 5. **[Errors & Linters](errors-and-linters.md)** — `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
 6. **[Typing](typing-and-testing.md)** — Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
-7. **[Migrations](migrations-and-assimilation.md)** — `pgdorm.migrate` schema snapshots, diffs, operations, and online migration runner.
+7. **[Migrations: Runner & Ledger](migrations-runner.md)** · **[Snapshots & Diff](migrations-snapshots-and-diff.md)** · **[Operations](migrations-ops.md)** · **[Assimilation](migrations-assimilation.md)** — `pgdorm.migrate` execution lifecycle, `pg_catalog` snapshots, typed `MigrationOp`s, and brownfield assimilation.
 8. **[Testing](typing-and-testing.md)** — `pgdorm.testing` container helpers and database fixtures.
 9. **[CLI](cli.md)** — `pgdorm` command-line subcommands and flags.

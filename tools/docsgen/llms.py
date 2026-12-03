@@ -52,7 +52,7 @@ def _page_url(doc_path: str) -> str:
 
 
 def strip_for_llm(text: str) -> str:
-    """Remove comic strips, nav pagers, dorm markers, site-skip blocks, and SVGs for clean tokens."""
+    """Remove comic strips, nav pagers, dorm markers, site-skip blocks, and SVGs."""
     out = _COMIC_BLOCK_RE.sub("", text)
     out = _SKIP_BLOCK_RE.sub("", out)
     out = _NAV_BLOCK_RE.sub("", out)
@@ -133,11 +133,7 @@ def render_llms_txt() -> str:
             sec_pages = [
                 p
                 for p in PAGES
-                if p.section == section
-                and (
-                    p.path in {"assimilation/index.md", "assimilation/deal-breakers.md"}
-                    or p.path.startswith("assimilation/frameworks/")
-                )
+                if p.path in {"assimilation/index.md", "assimilation/deal-breakers.md"}
             ]
         else:
             sec_pages = [p for p in PAGES if p.section == section and p.kind != "act"]
@@ -165,7 +161,6 @@ def render_llms_full_txt(docs_dir: Path = DOCS_DIR) -> str:
         if p.section in {"Get Started", "Reference"}
         or p.path in {"story/schema_reference.md", "story/hall_of_shame.md"}
         or p.path in {"assimilation/index.md", "assimilation/deal-breakers.md"}
-        or p.path.startswith("assimilation/patterns/")
     ]
     for p in selected:
         src = docs_dir / p.path

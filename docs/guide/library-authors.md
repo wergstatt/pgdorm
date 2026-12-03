@@ -67,7 +67,7 @@ Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool
 
 ## 3. Schema-Scoped Embedded Migrations
 
-Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pg.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations & CLI Reference](../reference/migrations-and-assimilation.md)):
+Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pg.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations Runner Reference](../reference/migrations-runner.md)):
 
 <!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#lib_migrations -->
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py · lib_migrations"
