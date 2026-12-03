@@ -21,7 +21,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 | ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages | Optional Extras |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
 | Tortoise ORM `1.1.9` | asyncpg | 0.27 MiB | 0.66 MiB | 0.26 MiB | **1.19 MiB** | 4.37 MiB | 7 | +1.49 MiB [accel] |
-| **pgdorm** `0.10.3` | built-in Rust wire | 2.58 MiB | 0.00 MiB | 0.00 MiB | **2.58 MiB** | 6.27 MiB | 1 | +38.16 MiB [all] |
+| **pgdorm** `0.10.0` | built-in Rust wire | 2.58 MiB | 0.00 MiB | 0.00 MiB | **2.58 MiB** | 6.27 MiB | 1 | +38.16 MiB [all] |
 | SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 | — |
 | Peewee `4.5.3` | psycopg[binary] | 0.19 MiB | 4.14 MiB | 0.00 MiB | **4.32 MiB** | 11.24 MiB | 3 | — |
 | Piccolo ORM `1.39.0` | asyncpg | 0.42 MiB | 0.66 MiB | 3.85 MiB | **4.93 MiB** | 15.49 MiB | 23 | +1.47 MiB [orjson,uvloop] |
@@ -43,7 +43,7 @@ How much code and how many transitive packages does each ORM pull into a clean P
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-03T10:25:51+00:00` · rev `vsrpxlyrxqqw/de0a55881888`
+- **Snapshot:** `2026-12-03T10:44:04+00:00` · rev `wokxnuppllyx/401e1a3aa593`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -70,11 +70,11 @@ uv run --no-sync python tools/docsgen sync
 | `extras` | `orjson` | `3.13.0` | 120.6 KiB | 343.2 KiB |
 | `extras` | `ciso8601` | `2.4.1` | 15.9 KiB | 78.7 KiB |
 
-### pgdorm `0.10.3` (built-in Rust wire) — 2.58 MiB wheel · 6.27 MiB unpacked · 1 packages
+### pgdorm `0.10.0` (built-in Rust wire) — 2.58 MiB wheel · 6.27 MiB unpacked · 1 package
 
 | Role | Package | Version | Wheel | Unpacked |
 | :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.10.3` | 2.58 MiB | 6.27 MiB |
+| `orm` | `pgdorm` | `0.10.0` | 2.58 MiB | 6.27 MiB |
 | `extras` | `pyarrow` | `26.0.1` | 35.60 MiB | 124.23 MiB |
 | `extras` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |
 | `extras` | `pydantic` | `2.14.4` | 483.3 KiB | 1.90 MiB |

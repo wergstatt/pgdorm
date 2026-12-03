@@ -44,6 +44,10 @@ def _breakdown(info: dict[str, Any], kind: str) -> str:
     return " + ".join(f"{name} {_fmt_mib(int(info[f'{key}_{kind}_bytes']))}" for name, key in parts)
 
 
+def _fmt_pkgs(count: int) -> str:
+    return f"{count} package" if count == 1 else f"{count} packages"
+
+
 def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> list[DualBarRow]:
     rows: list[DualBarRow] = []
     for key, info in contenders:
@@ -51,6 +55,7 @@ def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> l
         extended = base + int(info.get(f"extras_{kind}_bytes", 0))
         label, pkgs = str(info["label"]), int(info["package_count"])
         extra = extras_text(info, kind=kind)
+        total_pkgs = pkgs + int(info.get("extras_package_count", 0))
         rows.append(
             DualBarRow(
                 label=label,
@@ -61,11 +66,11 @@ def _build_rows(contenders: list[tuple[str, dict[str, Any]]], *, kind: str) -> l
                 tone="pgdorm" if key == "pgdorm" else "peer",
                 left_tooltip=(
                     f"{label} ({info['driver']}) base: {_fmt_mib(base)} — "
-                    f"{_breakdown(info, kind)} ({pkgs} packages)"
+                    f"{_breakdown(info, kind)} ({_fmt_pkgs(pkgs)})"
                 ),
                 right_tooltip=(
                     f"{label} extended: {_fmt_mib(extended)} — base {extra}"
-                    f" ({pkgs + int(info.get('extras_package_count', 0))} packages)"
+                    f" ({_fmt_pkgs(total_pkgs)})"
                     if extra
                     else f"{label} extended: {_fmt_mib(extended)} — no opt-in runtime extras"
                 ),
@@ -211,7 +216,7 @@ def _render_packages(loaded: dict[str, Any]) -> str:
             f"### {info['label']} `{info['version']}` ({info['driver']}) — "
             f"{_fmt_mib(info['total_wheel_bytes'])} wheel · "
             f"{_fmt_mib(info['total_unpacked_bytes'])} unpacked · "
-            f"{info['package_count']} packages"
+            f"{_fmt_pkgs(int(info['package_count']))}"
         )
         blocks.append("")
         blocks.append("| Role | Package | Version | Wheel | Unpacked |")

@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-03T10:25:51+00:00",
+  "generated_at": "2026-12-03T10:44:04+00:00",
   "environment": {
     "os": "Darwin 25.6.0",
     "arch": "arm64",
     "python": "3.15.2",
     "wheel_tag": "cp315-cp315-macosx_26_0_arm64",
-    "vcs_revision": "vsrpxlyrxqqw/de0a55881888"
+    "vcs_revision": "wokxnuppllyx/401e1a3aa593"
   },
   "contender_order": [
     "pgdorm",
@@ -21,17 +21,17 @@
     "pgdorm": {
       "key": "pgdorm",
       "label": "pgdorm",
-      "version": "0.10.3",
+      "version": "0.10.0",
       "driver": "built-in Rust wire",
       "package_count": 1,
-      "orm_wheel_bytes": 2706932,
+      "orm_wheel_bytes": 2707381,
       "driver_wheel_bytes": 0,
       "deps_wheel_bytes": 0,
-      "total_wheel_bytes": 2706932,
-      "orm_unpacked_bytes": 6572026,
+      "total_wheel_bytes": 2707381,
+      "orm_unpacked_bytes": 6571890,
       "driver_unpacked_bytes": 0,
       "deps_unpacked_bytes": 0,
-      "total_unpacked_bytes": 6572026,
+      "total_unpacked_bytes": 6571890,
       "extras_label": "all",
       "extras_wheel_bytes": 40014584,
       "extras_unpacked_bytes": 137432013,
@@ -39,11 +39,11 @@
       "packages": [
         {
           "name": "pgdorm",
-          "version": "0.10.3",
+          "version": "0.10.0",
           "bucket": "orm",
-          "wheel_filename": "pgdorm-0.10.3-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
-          "wheel_bytes": 2706932,
-          "unpacked_bytes": 6572026
+          "wheel_filename": "pgdorm-0.10.0-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
+          "wheel_bytes": 2707381,
+          "unpacked_bytes": 6571890
         },
         {
           "name": "pyarrow",
@@ -344,13 +344,13 @@
       "driver_wheel_bytes": 4336201,
       "deps_wheel_bytes": 78793,
       "total_wheel_bytes": 12839604,
-      "orm_unpacked_bytes": 23788883,
+      "orm_unpacked_bytes": 23788875,
       "driver_unpacked_bytes": 10982419,
-      "deps_unpacked_bytes": 246247,
-      "total_unpacked_bytes": 35017549,
+      "deps_unpacked_bytes": 246239,
+      "total_unpacked_bytes": 35017533,
       "extras_label": "argon2,bcrypt",
       "extras_wheel_bytes": 510164,
-      "extras_unpacked_bytes": 1560234,
+      "extras_unpacked_bytes": 1560226,
       "extras_package_count": 5,
       "packages": [
         {
@@ -359,7 +359,7 @@
           "bucket": "orm",
           "wheel_filename": "django-6.1.3-py3-none-any.whl",
           "wheel_bytes": 8424610,
-          "unpacked_bytes": 23788883
+          "unpacked_bytes": 23788875
         },
         {
           "name": "psycopg-binary",
@@ -383,7 +383,7 @@
           "bucket": "deps",
           "wheel_filename": "sqlparse-0.6.1-py3-none-any.whl",
           "wheel_bytes": 51200,
-          "unpacked_bytes": 161626
+          "unpacked_bytes": 161618
         },
         {
           "name": "asgiref",
@@ -407,7 +407,7 @@
           "bucket": "extras",
           "wheel_filename": "cffi-2.1.1-cp315-cp315-macosx_11_0_arm64.whl",
           "wheel_bytes": 185002,
-          "unpacked_bytes": 616253
+          "unpacked_bytes": 616245
         },
         {
           "name": "pycparser",
@@ -445,10 +445,10 @@
       "driver_wheel_bytes": 689708,
       "deps_wheel_bytes": 276990,
       "total_wheel_bytes": 1248863,
-      "orm_unpacked_bytes": 1090638,
+      "orm_unpacked_bytes": 1090630,
       "driver_unpacked_bytes": 2310833,
-      "deps_unpacked_bytes": 1176945,
-      "total_unpacked_bytes": 4578416,
+      "deps_unpacked_bytes": 1176937,
+      "total_unpacked_bytes": 4578400,
       "extras_label": "accel",
       "extras_wheel_bytes": 1557868,
       "extras_unpacked_bytes": 4845749,
@@ -460,7 +460,7 @@
           "bucket": "orm",
           "wheel_filename": "tortoise_orm-1.1.9-py3-none-any.whl",
           "wheel_bytes": 282165,
-          "unpacked_bytes": 1090638
+          "unpacked_bytes": 1090630
         },
         {
           "name": "asyncpg",
@@ -484,7 +484,7 @@
           "bucket": "deps",
           "wheel_filename": "idna-3.20-py3-none-any.whl",
           "wheel_bytes": 69583,
-          "unpacked_bytes": 342645
+          "unpacked_bytes": 342637
         },
         {
           "name": "pypika-tortoise",
@@ -546,10 +546,10 @@
       "driver_wheel_bytes": 689708,
       "deps_wheel_bytes": 4038261,
       "total_wheel_bytes": 5169669,
-      "orm_unpacked_bytes": 1628410,
+      "orm_unpacked_bytes": 1628402,
       "driver_unpacked_bytes": 2310833,
-      "deps_unpacked_bytes": 12305424,
-      "total_unpacked_bytes": 16244667,
+      "deps_unpacked_bytes": 12305392,
+      "total_unpacked_bytes": 16244627,
       "extras_label": "orjson,uvloop",
       "extras_wheel_bytes": 1541610,
       "extras_unpacked_bytes": 4765188,
@@ -561,7 +561,7 @@
           "bucket": "orm",
           "wheel_filename": "piccolo-1.39.0-py3-none-any.whl",
           "wheel_bytes": 441700,
-          "unpacked_bytes": 1628410
+          "unpacked_bytes": 1628402
         },
         {
           "name": "asyncpg",
@@ -601,7 +601,7 @@
           "bucket": "deps",
           "wheel_filename": "black-26.10.1-py3-none-any.whl",
           "wheel_bytes": 239267,
-          "unpacked_bytes": 838773
+          "unpacked_bytes": 838757
         },
         {
           "name": "packaging",
@@ -641,7 +641,7 @@
           "bucket": "deps",
           "wheel_filename": "idna-3.20-py3-none-any.whl",
           "wheel_bytes": 69583,
-          "unpacked_bytes": 342645
+          "unpacked_bytes": 342637
         },
         {
           "name": "pathspec",
@@ -665,7 +665,7 @@
           "bucket": "deps",
           "wheel_filename": "email_validator-2.3.0-py3-none-any.whl",
           "wheel_bytes": 35604,
-          "unpacked_bytes": 101681
+          "unpacked_bytes": 101673
         },
         {
           "name": "colorama",
@@ -767,10 +767,10 @@
       "driver_wheel_bytes": 4336201,
       "deps_wheel_bytes": 0,
       "total_wheel_bytes": 4530733,
-      "orm_unpacked_bytes": 803517,
+      "orm_unpacked_bytes": 803501,
       "driver_unpacked_bytes": 10982419,
       "deps_unpacked_bytes": 0,
-      "total_unpacked_bytes": 11785936,
+      "total_unpacked_bytes": 11785920,
       "extras_label": "",
       "extras_wheel_bytes": 0,
       "extras_unpacked_bytes": 0,
@@ -782,7 +782,7 @@
           "bucket": "orm",
           "wheel_filename": "peewee-4.5.3-py3-none-any.whl",
           "wheel_bytes": 194532,
-          "unpacked_bytes": 803517
+          "unpacked_bytes": 803501
         },
         {
           "name": "psycopg-binary",
