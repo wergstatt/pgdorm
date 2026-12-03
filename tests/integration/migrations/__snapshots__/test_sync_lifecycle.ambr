@@ -8,8 +8,8 @@
     'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_pwthbjez" ON "account" ("full_name", "active")',
     'ALTER TABLE "account" ADD CONSTRAINT "uq_pwthbjez" UNIQUE USING INDEX "uq_pwthbjez"',
     'ALTER TABLE "customer_order" ADD COLUMN "note" TEXT',
-    'ALTER TABLE "customer_order" ADD CONSTRAINT "ck_niwujjfw" CHECK (amount >= 0) NOT VALID',
-    'ALTER TABLE "customer_order" VALIDATE CONSTRAINT "ck_niwujjfw"',
+    'ALTER TABLE "customer_order" ADD CONSTRAINT "ck_ilctpafj" CHECK (amount >= 0) NOT VALID',
+    'ALTER TABLE "customer_order" VALIDATE CONSTRAINT "ck_ilctpafj"',
     '''
       INSERT INTO "order_status_type" ("order_status_type_id", "code")
       VALUES ($1, $2), ($3, $4), ($5, $6)

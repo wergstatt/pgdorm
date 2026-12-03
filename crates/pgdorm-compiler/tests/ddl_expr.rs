@@ -40,7 +40,7 @@ fn compiles_unqualified_predicates_and_arithmetic() {
     };
     assert_eq!(
         compile_ddl_expr(&compound).unwrap(),
-        r#""retries" >= 0 AND "deleted_at" IS NULL"#
+        r#"("retries" >= 0) AND ("deleted_at" IS NULL)"#
     );
 
     let gen = Expr::Binary {

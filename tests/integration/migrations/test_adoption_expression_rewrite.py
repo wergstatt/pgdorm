@@ -46,8 +46,8 @@ async def test_adoption_rewrites_check_partial_index_and_generated_expressions(
 
     scaf = pgm.scaffold_models(live, adoption=adoption)
     class_code = scaf.code.split("ADOPTION_MAP")[0]
-    assert "unit_cents * qty" in class_code
-    assert "unit_cents > 0" in class_code
+    assert "cls.unit_cents * cls.qty" in class_code
+    assert "cls.unit_cents > 0" in class_code
     assert "status_code" in class_code
     assert "legacy_status" not in class_code
 

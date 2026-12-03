@@ -104,8 +104,9 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
                     pg_db,
                     (AccountAdd,),
                     version="0002_blocked",
-                    lock_timeout="100ms",
-                    lock_retries=1,
+                    lock_timeout="50ms",
+                    lock_retries=2,
+                    lock_retry_delay=0.01,
                 )
 
         gate = asyncio.Event()

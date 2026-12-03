@@ -176,6 +176,13 @@ fn write_ddl_predicate(expr: &Expr, parent_prec: u8, out: &mut String) -> Result
     }
 }
 
+fn needs_bool_operand_parens(expr: &Expr) -> bool {
+    !matches!(
+        expr,
+        Expr::Column { .. } | Expr::Param { .. } | Expr::Func { .. }
+    )
+}
+
 fn write_ddl_binary(
     left: &Expr,
     op: BinOp,
@@ -189,8 +196,15 @@ fn write_ddl_binary(
     } else {
         prec
     };
+    let bool_op = matches!(op, BinOp::And | BinOp::Or);
     with_parens(prec < parent_prec, out, |out| {
-        write_ddl_expr(left, left_prec, out)?;
+        if bool_op {
+            with_parens(needs_bool_operand_parens(left), out, |out| {
+                write_ddl_expr(left, 0, out)
+            })?;
+        } else {
+            write_ddl_expr(left, left_prec, out)?;
+        }
         out.push(' ');
         out.push_str(op.as_sql());
         out.push(' ');
@@ -199,6 +213,10 @@ fn write_ddl_binary(
             write_ddl_expr(right, 0, out)?;
             out.push_str(" AS JSONPATH)");
             Ok(())
+        } else if bool_op {
+            with_parens(needs_bool_operand_parens(right), out, |out| {
+                write_ddl_expr(right, 0, out)
+            })
         } else {
             write_ddl_expr(right, prec + 1, out)
         }

@@ -992,25 +992,9 @@ ORDER BY "lock_mode_type_id" ASC
 
 -- flush 33 · 1 RTT
 -- [1]
-DROP INDEX IF EXISTS "_pgdorm"."ix_keivrgpc"
-
--- flush 34 · 1 RTT
--- [1]
-DROP INDEX IF EXISTS "_pgdorm"."ix_nyynhort"
-
--- flush 35 · 1 RTT
--- [1]
-CREATE UNIQUE INDEX IF NOT EXISTS "ix_keivrgpc" ON "_pgdorm"."migration" ("target_schema") WHERE parent_version IS NULL AND migration_status_id = 2
-
--- flush 36 · 1 RTT
--- [1]
-CREATE UNIQUE INDEX IF NOT EXISTS "ix_nyynhort" ON "_pgdorm"."migration" ("target_schema", "parent_version") WHERE parent_version IS NOT NULL AND migration_status_id = 2
-
--- flush 37 · 1 RTT
--- [1]
 COMMIT
 
--- flush 38 · 1 RTT
+-- flush 34 · 1 RTT
 -- [1]
 UPDATE "_pgdorm"."migration"
 SET
@@ -1019,18 +1003,18 @@ SET
   "error_detail" = $3
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6
 
--- flush 39 · 1 RTT
+-- flush 35 · 1 RTT
 -- [1] → 1 row
 INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
--- flush 40 · 1 RTT
+-- flush 36 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 41 · 1 RTT
+-- flush 37 · 1 RTT
 -- [1]
 BEGIN
 -- [2] → 1 row
@@ -1040,25 +1024,45 @@ SELECT set_config($1, $2, true)
 -- [4] → 1 row
 SELECT pg_advisory_xact_lock(hashtext($1))
 
--- flush 42 · 1 RTT
+-- flush 38 · 1 RTT
 -- [1]
 ALTER TABLE "bunks" RENAME TO "bunk"
 
--- flush 43 · 1 RTT
+-- flush 39 · 1 RTT
 -- [1]
 ALTER TABLE "room_kinds" RENAME TO "room_kind"
 
--- flush 44 · 1 RTT
+-- flush 40 · 1 RTT
 -- [1]
 ALTER TABLE "bunk" RENAME COLUMN "id" TO "bunk_id"
 
--- flush 45 · 1 RTT
+-- flush 41 · 1 RTT
 -- [1]
 ALTER TABLE "room_kind" RENAME COLUMN "id" TO "room_kind_id"
 
--- flush 46 · 1 RTT
+-- flush 42 · 1 RTT
 -- [1]
 COMMIT
+
+-- flush 43 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+
+-- flush 44 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
+VALUES ($1, $2, $3, $4, $5)
+
+-- flush 45 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+
+-- flush 46 · 1 RTT
+-- [1] → 1 affected
+INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
+VALUES ($1, $2, $3, $4, $5)
 
 -- flush 47 · 1 RTT
 -- [1] → 1 affected
@@ -1091,26 +1095,6 @@ INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_i
 VALUES ($1, $2, $3, $4, $5)
 
 -- flush 53 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 54 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 55 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-
--- flush 56 · 1 RTT
--- [1] → 1 affected
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5)
-
--- flush 57 · 1 RTT
 -- [1] → 2 rows
 SELECT
   "pg_class"."oid",
@@ -1125,7 +1109,7 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC
 
--- flush 58 · 1 RTT
+-- flush 54 · 1 RTT
 -- [1] → 5 rows
 SELECT
   "attrelid",
@@ -1201,7 +1185,7 @@ SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
 
--- flush 59 · 1 RTT
+-- flush 55 · 1 RTT
 -- [1] → 1 row
 UPDATE "_pgdorm"."migration"
 SET
@@ -1214,18 +1198,18 @@ SET
 WHERE "migration_id" = $7
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail"
 
--- flush 60 · 1 RTT
+-- flush 56 · 1 RTT
 -- [1] → 1 affected
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5)
 
--- flush 61 · 1 RTT
+-- flush 57 · 1 RTT
 -- [1] → 1 row
 SELECT "bunk"."label", "room_kind"."code"
 FROM "bunk"
 INNER JOIN "room_kind" USING ("room_kind_id")
 
--- flush 62 · 1 RTT
+-- flush 58 · 1 RTT
 -- [1] → 2 rows
 SELECT
   "pg_class"."oid",
@@ -1240,7 +1224,7 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC
 
--- flush 63 · 1 RTT
+-- flush 59 · 1 RTT
 -- [1] → 5 rows
 SELECT
   "attrelid",
@@ -1316,14 +1300,14 @@ SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC
 
--- flush 64 · 1 RTT
+-- flush 60 · 1 RTT
 -- [1] → 1 row
 SELECT "pg_class"."relname"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2
 
--- flush 65 · 1 RTT
+-- flush 61 · 1 RTT
 -- [1] → 1 row
 SELECT
   "migration_id",
