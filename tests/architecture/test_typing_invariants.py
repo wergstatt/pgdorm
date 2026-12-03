@@ -142,20 +142,64 @@ def test_pgdorm_any_requires_typing_boundary_comment() -> None:
     )
 
 
-def test_pgdorm_ir_spec_stub_field_parity() -> None:
-    """`_pgdorm.pyi` `_*IrSpecProto` properties must stay in exact parity with `model/*.py`."""
+def test_pgdorm_forbids_internal_typed_dict() -> None:
+    """Forbid `TypedDict` in `python/pgdorm/` outside explicit external JSON boundaries."""
+    allowed_defs = frozenset({("runtime/_trace.py", "RawPlanNodeDict")})
+    allowed_import_files = frozenset({rel for rel, _ in allowed_defs})
+    violations: list[str] = []
+
+    for p in [*sorted(PKG_ROOT.rglob("*.py")), PKG_ROOT / "_pgdorm.pyi"]:
+        rel = p.relative_to(PKG_ROOT).as_posix()
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and node.module == "typing":
+                if (
+                    any(a.name == "TypedDict" for a in node.names)
+                    and rel not in allowed_import_files
+                ):
+                    violations.append(f"{rel}:{node.lineno} (import TypedDict)")
+            elif isinstance(node, ast.ClassDef):
+                uses_td = any(
+                    (isinstance(b, ast.Name) and b.id == "TypedDict")
+                    or (isinstance(b, ast.Attribute) and b.attr == "TypedDict")
+                    for b in node.bases
+                )
+                if uses_td and (rel, node.name) not in allowed_defs:
+                    violations.append(f"{rel}:{node.lineno} (class {node.name}(TypedDict))")
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                fn = node.value.func
+                is_td_call = (isinstance(fn, ast.Name) and fn.id == "TypedDict") or (
+                    isinstance(fn, ast.Attribute) and fn.attr == "TypedDict"
+                )
+                if is_td_call:
+                    for tgt in node.targets:
+                        name = tgt.id if isinstance(tgt, ast.Name) else "<expr>"
+                        if (rel, name) not in allowed_defs:
+                            violations.append(f"{rel}:{node.lineno} ({name} = TypedDict(...))")
+
+    assert not violations, (
+        "Prefer `@dataclass(frozen=True, kw_only=True, slots=True)` or Rust `#[pyclass(frozen, "
+        "get_all)]` over `TypedDict` in python/pgdorm/ (only external JSON payloads are "
+        "allowlisted):\n  " + "\n  ".join(violations)
+    )
+
+
+def test_pgdorm_ffi_spec_stub_field_parity() -> None:
+    """`_pgdorm.pyi` `_*Proto` FFI spec properties must stay in exact parity with dataclasses."""
     stub_tree = ast.parse((PKG_ROOT / "_pgdorm.pyi").read_text(encoding="utf-8"))
 
     dc_fields: dict[str, set[str]] = {}
-    for p in sorted((PKG_ROOT / "model").glob("*.py")):
+    for p in sorted(PKG_ROOT.rglob("*.py")):
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
-                dc_fields[node.name] = {
+                fields = {
                     stmt.target.id
                     for stmt in node.body
                     if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name)
                 }
+                if fields:
+                    dc_fields[node.name] = fields
 
     proto_props: dict[str, set[str]] = {}
     for node in stub_tree.body:
@@ -177,16 +221,33 @@ def test_pgdorm_ir_spec_stub_field_parity() -> None:
         ("ResolvedCheck", "_CheckIrSpecProto"),
         ("PartitionBy", "_PartitionByProto"),
         ("TableIrSpec", "_TableIrSpecProto"),
+        ("WindowCompileSpec", "_WindowCompileSpecProto"),
+        ("CreateTableDdlSpec", "_CreateTableDdlSpecProto"),
+        ("OrderSpec", "_OrderBySpecProto"),
+        ("GroupBySpec", "_GroupBySpecProto"),
+        ("RowLockSpec", "_RowLockSpecProto"),
+        ("ReturningRefBase", "_ReturningSpecProto"),
+        ("JoinCompileSpec", "_JoinCompileSpecProto"),
+        ("SelectCompileSpec", "_SelectCompileSpecProto"),
+        ("InsertCompileSpec", "_InsertCompileSpecProto"),
+        ("InsertManyCompileSpec", "_InsertManyCompileSpecProto"),
+        ("InsertFromSelectCompileSpec", "_InsertFromSelectCompileSpecProto"),
+        ("UpdateCompileSpec", "_UpdateCompileSpecProto"),
+        ("MergeCompileSpec", "_MergeCompileSpecProto"),
+        ("LateralJsonbCompileSpec", "_LateralJsonbCompileSpecProto"),
+        ("CtiInsertCompileSpec", "_CtiInsertCompileSpecProto"),
+        ("InsertSubtypeCompileSpec", "_InsertSubtypeCompileSpecProto"),
+        ("ConnectSpec", "_ConnectSpecProto"),
     )
     mismatches: list[str] = []
     for dc_name, proto_name in pairs:
         expected = dc_fields.get(dc_name, set())
         actual = proto_props.get(proto_name, set())
-        if expected != actual:
+        if not expected or expected != actual:
             missing = sorted(expected - actual)
             extra = sorted(actual - expected)
             mismatches.append(f"{proto_name} vs {dc_name}: missing={missing}, extra={extra}")
-    assert not mismatches, "IR spec stub parity drift detected:\n  " + "\n  ".join(mismatches)
+    assert not mismatches, "FFI spec stub parity drift detected:\n  " + "\n  ".join(mismatches)
 
 
 def test_type_ignore_has_ty_ignore_parity() -> None:
