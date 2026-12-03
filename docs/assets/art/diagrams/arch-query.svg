@@ -1,4 +1,4 @@
-<!-- archmap source sha256=039de8ca890cb15262e72bf2fd83e3473268bcb9dbc11371b9c23db091c48635 -->
+<!-- archmap source sha256=1e622671d7838de5d3fb284c112eaf6fc636a5bebf0a90f30b5019e8938da3d5 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0.00 0.00 392.00 545.00" role="img" aria-label="Module dependencies inside pgdorm.query" style="max-width:523px;margin-inline:auto">
 <style>
 .archmap>polygon{fill:var(--dorm-d-bg,#ffffff);stroke:none}
@@ -22,6 +22,7 @@
 .archmap .e-lazy path{stroke-dasharray:4 3}
 .archmap .e-ext path{stroke:var(--dorm-d-line,#c9c4b8);stroke-dasharray:2 3}
 .archmap .e-ext polygon{fill:var(--dorm-d-line,#c9c4b8);stroke:var(--dorm-d-line,#c9c4b8)}
+@media (prefers-color-scheme: dark){:root{--dorm-d-bg:#121726;--dorm-d-panel:#171d2f;--dorm-d-ink:#f3f4f8;--dorm-d-muted:#8e96ab;--dorm-d-line:#252c41;--dorm-d-primary:#8c98ff;--dorm-d-ok:#3dd6b5;--dorm-d-rust:#ff9a62;--dorm-d-bad:#ff8ba0}}
 </style>
 <g class="graph archmap" transform="scale(1 1) rotate(0) translate(10.8 534)">
 <title>query</title>

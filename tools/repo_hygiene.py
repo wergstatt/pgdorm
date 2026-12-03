@@ -83,6 +83,13 @@ def check_svg_content(path: Path, data: bytes) -> list[str]:
         )
     if "<script" in lowered:
         errors.append(f"{path}: SVG contains a <script> tag (disallowed for docs/Pages safety).")
+    if (
+        path.as_posix().startswith(("docs/assets/art/diagrams/", "docs/assets/erd/"))
+        and "prefers-color-scheme: dark" not in lowered
+    ):
+        errors.append(
+            f"{path}: diagram/ERD SVG must declare `@media (prefers-color-scheme: dark)`."
+        )
 
     try:
         root = ET.fromstring(text)

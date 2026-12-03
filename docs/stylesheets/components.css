@@ -203,6 +203,10 @@
   --dorm-d-ok: var(--dorm-ok);
   --dorm-d-bad: var(--dorm-panda);
   --dorm-d-rust: var(--dorm-rust);
+  --dorm-d-on-accent: #ffffff;
+}
+[data-md-color-scheme="slate"] .md-typeset svg.dorm-diagram {
+  --dorm-d-on-accent: #0b0e17;
 }
 
 /* Cast table */

@@ -24,6 +24,17 @@ _LIGHT = {
     "rust": "#c2410c",
     "bad": "#d4493f",
 }
+_DARK = {
+    "bg": "#121726",
+    "panel": "#171d2f",
+    "ink": "#f3f4f8",
+    "muted": "#8e96ab",
+    "line": "#252c41",
+    "primary": "#8c98ff",
+    "ok": "#3dd6b5",
+    "rust": "#ff9a62",
+    "bad": "#ff8ba0",
+}
 
 
 def _v(name: str) -> str:
@@ -57,7 +68,11 @@ _RULES = {
     " .e-ext path": f"stroke:{_v('line')};stroke-dasharray:2 3",
     " .e-ext polygon": f"fill:{_v('line')};stroke:{_v('line')}",
 }
-CSS = "\n".join(f".archmap{sel}{{{decl}}}" for sel, decl in _RULES.items())
+_DARK_DECLS = ";".join(f"--dorm-d-{k}:{v}" for k, v in _DARK.items())
+CSS = (
+    "\n".join(f".archmap{sel}{{{decl}}}" for sel, decl in _RULES.items())
+    + f"\n@media (prefers-color-scheme: dark){{:root{{{_DARK_DECLS}}}}}"
+)
 
 
 RENDERER_REV = "1"  # bump when `render` post-processing changes
