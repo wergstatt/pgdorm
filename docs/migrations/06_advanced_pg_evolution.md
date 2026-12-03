@@ -1,11 +1,11 @@
 # Chapter 6 — Wings, Policies & Living Lookups
 
 <!-- dorm:hero -->
-**Act III · Chapter 6** · 🕛 Year 2 · Autumn · 10:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
+**Act III · Chapter 6** · 🕛 Year 2 · Autumn · 10:00 · ⏱ 7 min read · 🥜🥜🥜🥜◌
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/170_mig_advanced_pg_evolution.py`](../../examples/170_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/203_mig_advanced_pg_evolution.py`](../../examples/203_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -34,7 +34,7 @@ Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In
 ## 1. Living lookups (`TypeTable`), deferrable FKs, and partitioned tables
 
 <!-- dorm:code mig_advanced_pg_evolution#V1 -->
-```python title="examples/170_mig_advanced_pg_evolution.py · V1"
+```python title="examples/203_mig_advanced_pg_evolution.py · V1"
 class V1:
     class SuiteTierType(pg.TypeTable, enum=SuiteTierV1):
         suite_tier_type_id: pg.Col[SuiteTierV1] = pg.pk()
@@ -42,7 +42,7 @@ class V1:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#V2 -->
-```python title="examples/170_mig_advanced_pg_evolution.py · V2"
+```python title="examples/203_mig_advanced_pg_evolution.py · V2"
 class V2:
     class SuiteTierType(pg.TypeTable, enum=SuiteTierV2):
         suite_tier_type_id: pg.Col[SuiteTierV2] = pg.pk()
@@ -50,7 +50,7 @@ class V2:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#EstateWing -->
-```python title="examples/170_mig_advanced_pg_evolution.py · EstateWing"
+```python title="examples/203_mig_advanced_pg_evolution.py · EstateWing"
 class EstateWing(pg.Table):
     estate_wing_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_wing_id: pg.Col[int | None] = pg.col(default=None)
@@ -70,7 +70,7 @@ class EstateWing(pg.Table):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#WingBadge -->
-```python title="examples/170_mig_advanced_pg_evolution.py · WingBadge"
+```python title="examples/203_mig_advanced_pg_evolution.py · WingBadge"
 class WingBadge(pg.Table):
     wing_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
     estate_wing_id: pg.Col[int] = pg.fk(
@@ -85,7 +85,7 @@ class WingBadge(pg.Table):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#DoorScan -->
-```python title="examples/170_mig_advanced_pg_evolution.py · DoorScan"
+```python title="examples/203_mig_advanced_pg_evolution.py · DoorScan"
 class DoorScan(pg.Table):
     door_scan_id: pg.Col[int] = pg.pk(default=pg.identity())
     scanned_at: pg.Col[datetime] = pg.pk()
@@ -102,7 +102,7 @@ class DoorScan(pg.Table):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/170_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="11 18"
+```python title="examples/203_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="11 18"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds BOTH INT4 and UUID TypeTables + self-FK, deferrable FK & partitioned table.
     v1_tables = (V1.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan)
@@ -129,7 +129,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/170_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="16 45 47"
+```python title="examples/203_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="16 32 34"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # DEFERRABLE INITIALLY DEFERRED lets child insert precede parent within one transaction!
     async with pool.transaction() as tx:
@@ -147,21 +147,8 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     print(f"deferrable FK committed badges: {count[0]}")
     # => deferrable FK committed badges: 1
 
-    # Apply EnableRls + CreatePolicy + CreateSchema/DropSchema inside a versioned Migration!
-    m_rls = pgm.Migration(
-        version="0003_rls_policies",
-        name="enable_badge_rls",
-        ops=(
-            pgm.enable_rls(WingBadge, force=True),
-            pgm.create_policy(
-                WingBadge,
-                name="wing_badge_tenant_iso",
-                using=WingBadge.tenant_code
-                == pg.func("current_setting", "app.tenant", True, returns=str),
-            ),
-        ),
-    )
-    applied = await pgm.upgrade_schema(pool, (m_rls,))
+    # Apply EnableRls + CreatePolicy inside a versioned Migration!
+    applied = await pgm.upgrade_schema(pool, (M_RLS,))
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     badge_rel = await pool.read_only().one(
@@ -180,11 +167,39 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 ```
 <!-- /dorm:code -->
 
+## 4. Extensions: explicit `pgm.CreateExtension` and inferred `btree_gist`
+
+Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
+
+<!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
+```python title="examples/203_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 17"
+async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
+    # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
+    m_ext = pgm.Migration(
+        version="0004_trgm_ext",
+        name="install_pg_trgm",
+        ops=(pgm.CreateExtension(name="pg_trgm"),),
+    )
+    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext))
+    print(f"explicit extension applied={[r.version for r in applied]}")
+    # => explicit extension applied=['0004_trgm_ext']
+
+    # 2. Automatic inference: adding a TemporalPrimaryKey table infers `btree_gist` automatically.
+    v3_tables = (V2.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan, WingStay)
+    plan = await pgm.plan_migration(pool, v3_tables, version="0005_wing_stay", name="wing_stay")
+    op_kinds = [s.op_kind for s in plan.steps]
+    print(f"temporal table plan ops={op_kinds}")
+    # => temporal table plan ops=['create_table', 'create_table']
+    m_stay = pgm.Migration(version="0005_wing_stay", name="wing_stay", ops=plan.ops)
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_stay), tables=v3_tables)
+```
+<!-- /dorm:code -->
+
 ## What PostgreSQL actually received
 
 <!-- dorm:wire mig_advanced_pg_evolution -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 215 statements in 113 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 314 statements in 160 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -462,7 +477,7 @@ CREATE TABLE IF NOT EXISTS "wing_badge" ("wing_badge_id" BIGINT GENERATED BY DEF
 -- ── round trip 25 ──
 CREATE INDEX IF NOT EXISTS "ix_clsbxctb" ON "wing_badge" ("estate_wing_id");
 
--- … 175 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
+-- … 274 more statements in examples/__wire__/mig_advanced_pg_evolution.sql
 ```
 
 </details>

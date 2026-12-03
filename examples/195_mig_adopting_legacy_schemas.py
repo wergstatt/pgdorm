@@ -121,9 +121,63 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     # => applied=['0001_assimilate'] joined=("Bram's Top Bunk", 'top_bunk') in_sync=True
 
 
+class LegacyTariff(pg.Table):
+    """Brownfield escape hatches for legacy SQL predicates that predate typed Expr[bool]."""
+
+    legacy_tariff_id: pg.Col[int] = pg.pk(default=pg.identity())
+    code: pg.Col[str] = pg.col()
+    cents: pg.Col[int] = pg.col()
+    code_upper: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pgm.legacy_generated(cls.code_upper, "upper(code)"),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pgm.legacy_check("cents >= 0 AND length(code) > 0"),
+            pg.Index(cls.code, where=pgm.legacy_where("cents > 0")),
+        )
+
+
+async def brownfield_escape_hatches_and_rename_impacts(pool: pg.Pool) -> None:
+    # 1. Brownfield escape hatches let you adopt existing SQL checks/partials/generated cols
+    #    with zero drift until you rewrite them as typed pg.Check / pg.Index(where=...) Exprs.
+    await pgm.sync_schema(
+        pool,
+        (Assimilated.RoomKind, AssimilatedBunk.Bunk, LegacyTariff),
+        version="0002_legacy_tariff",
+        name="legacy_tariff",
+    )
+    drift = await pgm.check_drift(
+        pool, tables=(Assimilated.RoomKind, AssimilatedBunk.Bunk, LegacyTariff)
+    )
+    print(f"legacy_* escape hatches in_sync={drift.in_sync}")
+    # => legacy_* escape hatches in_sync=True
+
+    # 2. Before renaming a table in AdoptionMap, check downstream views/triggers/routines.
+    (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
+    assert isinstance(schema_name, str)
+    live = await pgm.introspect_schema(pool, schema_name)
+    extras = await pgm.introspect_catalog_extras(pool, schema_name)
+    rename_map = pgm.AdoptionMap(
+        tables={
+            "legacy_tariff": pgm.TableMapping(
+                target="tariff",
+                columns={"legacy_tariff_id": "tariff_id"},
+            )
+        }
+    )
+    warnings = pgm.detect_rename_impacts(rename_map, live, extras)
+    print(f"rename impact warnings={len(warnings)}")
+    # => rename impact warnings=0
+
+
 async def run(pool: pg.Pool) -> None:
     await audit_and_compare_scaffold_modes(pool)
     await plan_and_execute_adoption(pool)
+    await brownfield_escape_hatches_and_rename_impacts(pool)
 
 
 async def main() -> None:

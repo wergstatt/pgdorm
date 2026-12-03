@@ -375,6 +375,7 @@
 /migrations/06_advanced_pg_evolution/#1-living-lookups-typetable-deferrable-fks-and-partitioned-tables
 /migrations/06_advanced_pg_evolution/#2-evolving-typetable-lookups-at-lockmodenone
 /migrations/06_advanced_pg_evolution/#3-deferrable-foreign-keys-rls-policies-and-partitioned-catalog-parity
+/migrations/06_advanced_pg_evolution/#4-extensions-explicit-pgmcreateextension-and-inferred-btree_gist
 /migrations/06_advanced_pg_evolution/#what-postgresql-actually-received
 /migrations/07_cli_and_ci_gates/
 /migrations/07_cli_and_ci_gates/#chapter-7-the-foremans-toolkit-cli-ci
@@ -389,6 +390,7 @@
 /migrations/08_adopting_legacy_schemas/#1-the-legacy-hostel-vs-the-assimilated-pgdorm-models
 /migrations/08_adopting_legacy_schemas/#2-auditing-comparing-mode-bind-vs-mode-assimilate
 /migrations/08_adopting_legacy_schemas/#3-compiling-the-phased-adoptionplan-migrating-in-place
+/migrations/08_adopting_legacy_schemas/#4-brownfield-escape-hatches-legacy_-rename-impact-checks
 /migrations/08_adopting_legacy_schemas/#what-postgresql-actually-received
 /migrations/08_adopting_legacy_schemas/#where-to-go-next-the-assimilation-handbook
 /assimilation/

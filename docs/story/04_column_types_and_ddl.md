@@ -254,7 +254,7 @@ class DirectoryEntry(pg.Table):
 ```
 <!-- /dorm:test-code -->
 
-Pair custom extension types with `pgm.CreateExtension("citext")` / `pgm.CreateExtension("ltree")` in your migration so fresh databases install the extension before creating the table (see [Renovations Chapter 6 — Extensions](../migrations/06_advanced_pg_evolution.md)).
+Pair custom extension types with `pgm.CreateExtension(name="citext")` / `pgm.CreateExtension(name="ltree")` in your migration so fresh databases install the extension before creating the table (see [Renovations Chapter 6 — Extensions](../migrations/06_advanced_pg_evolution.md)).
 
 ## What PostgreSQL actually received
 

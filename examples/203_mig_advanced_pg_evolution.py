@@ -1,7 +1,7 @@
 # Advanced PG evolution: SyncTypeTable, deferrable/self FKs, RLS policies, and partitioned tables.
 
 import asyncio
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum, IntEnum
 from uuid import UUID
 
@@ -81,6 +81,30 @@ class DoorScan(pg.Table):
         return (pg.PartitionBy.range(cls.scanned_at),)
 
 
+class WingStay(pg.Table):
+    estate_wing_id: pg.Col[int] = pg.fk(EstateWing.estate_wing_id)
+    stay: pg.Col[pg.Range[date]] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.estate_wing_id, cls.stay),)
+
+
+M_RLS = pgm.Migration(
+    version="0003_rls_policies",
+    name="enable_badge_rls",
+    ops=(
+        pgm.enable_rls(WingBadge, force=True),
+        pgm.create_policy(
+            WingBadge,
+            name="wing_badge_tenant_iso",
+            using=WingBadge.tenant_code
+            == pg.func("current_setting", "app.tenant", True, returns=str),
+        ),
+    ),
+)
+
+
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds BOTH INT4 and UUID TypeTables + self-FK, deferrable FK & partitioned table.
     v1_tables = (V1.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan)
@@ -118,21 +142,8 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     print(f"deferrable FK committed badges: {count[0]}")
     # => deferrable FK committed badges: 1
 
-    # Apply EnableRls + CreatePolicy + CreateSchema/DropSchema inside a versioned Migration!
-    m_rls = pgm.Migration(
-        version="0003_rls_policies",
-        name="enable_badge_rls",
-        ops=(
-            pgm.enable_rls(WingBadge, force=True),
-            pgm.create_policy(
-                WingBadge,
-                name="wing_badge_tenant_iso",
-                using=WingBadge.tenant_code
-                == pg.func("current_setting", "app.tenant", True, returns=str),
-            ),
-        ),
-    )
-    applied = await pgm.upgrade_schema(pool, (m_rls,))
+    # Apply EnableRls + CreatePolicy inside a versioned Migration!
+    applied = await pgm.upgrade_schema(pool, (M_RLS,))
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     badge_rel = await pool.read_only().one(
@@ -150,9 +161,31 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # => partitioned door_scan=True
 
 
+async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
+    # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
+    m_ext = pgm.Migration(
+        version="0004_trgm_ext",
+        name="install_pg_trgm",
+        ops=(pgm.CreateExtension(name="pg_trgm"),),
+    )
+    applied = await pgm.upgrade_schema(pool, (M_RLS, m_ext))
+    print(f"explicit extension applied={[r.version for r in applied]}")
+    # => explicit extension applied=['0004_trgm_ext']
+
+    # 2. Automatic inference: adding a TemporalPrimaryKey table infers `btree_gist` automatically.
+    v3_tables = (V2.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan, WingStay)
+    plan = await pgm.plan_migration(pool, v3_tables, version="0005_wing_stay", name="wing_stay")
+    op_kinds = [s.op_kind for s in plan.steps]
+    print(f"temporal table plan ops={op_kinds}")
+    # => temporal table plan ops=['create_table', 'create_table']
+    m_stay = pgm.Migration(version="0005_wing_stay", name="wing_stay", ops=plan.ops)
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_stay), tables=v3_tables)
+
+
 async def run(pool: pg.Pool) -> None:
     await evolve_type_tables_lock_free(pool)
     await deferrable_fk_and_rls_migrations(pool)
+    await extensions_explicit_and_inferred(pool)
 
 
 async def main() -> None:
