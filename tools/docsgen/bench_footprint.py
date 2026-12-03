@@ -1,0 +1,236 @@
+"""Render Package & Wheel Footprint SVG charts, tile card, and breakdown tables."""
+
+import json
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from docsgen import bench
+from docsgen.bench_charts import BarRow, render_single_chart
+from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, FOOTPRINT_RESULTS, rel_link
+
+_MIB = 1024 * 1024
+
+
+def load_results(path: Path = FOOTPRINT_RESULTS) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    data: Any = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else None
+
+
+def _contenders(loaded: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    order: list[str] = loaded.get("contender_order", list(loaded.get("contenders", {})))
+    raw: dict[str, dict[str, Any]] = loaded["contenders"]
+    return [(k, raw[k]) for k in order if k in raw]
+
+
+def _mib(n_bytes: int) -> float:
+    return n_bytes / _MIB
+
+
+def _fmt_mib(n_bytes: int) -> str:
+    return f"{_mib(n_bytes):.2f} MiB"
+
+
+def _build_rows(
+    contenders: list[tuple[str, dict[str, Any]]],
+    *,
+    kind: str,
+) -> list[BarRow]:
+    w_key = f"total_{kind}_bytes"
+    o_key = f"orm_{kind}_bytes"
+    d_key = f"driver_{kind}_bytes"
+    dep_key = f"deps_{kind}_bytes"
+    rows: list[BarRow] = []
+    for key, info in contenders:
+        total = int(info[w_key])
+        orm_b = int(info[o_key])
+        drv_b = int(info[d_key])
+        dep_b = int(info[dep_key])
+        pkgs = int(info["package_count"])
+        tip = (
+            f"{info['label']} ({info['driver']}): {_fmt_mib(total)} total — "
+            f"ORM {_fmt_mib(orm_b)} + Driver {_fmt_mib(drv_b)} + Deps {_fmt_mib(dep_b)} "
+            f"({pkgs} packages)"
+        )
+        rows.append(
+            BarRow(
+                label=str(info["label"]),
+                value=_mib(total),
+                value_text=_fmt_mib(total),
+                server_value=_mib(drv_b),
+                network_value=_mib(dep_b),
+                note=f"{pkgs} pkgs",
+                tone="pgdorm" if key == "pgdorm" else "peer",
+                tooltip=tip,
+            )
+        )
+    rows.sort(key=lambda r: r.value)
+    return rows
+
+
+def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
+    loaded = load_results() if data is None else data
+    if loaded is None:
+        return {}
+    contenders = _contenders(loaded)
+    env = loaded["environment"]
+    footer = (
+        f"Metric: MiB (lower is better) · uv.lock wheels + stripped pgdorm release wheel · "
+        f"Python {env['python']} ({env['arch']})"
+    )
+    wheel_rows = _build_rows(contenders, kind="wheel")
+    unpacked_rows = _build_rows(contenders, kind="unpacked")
+    pg = loaded["contenders"]["pgdorm"]
+    return {
+        DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
+            aria_label=(
+                "Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): "
+                f"pgdorm {_fmt_mib(pg['total_wheel_bytes'])} total "
+                f"({_fmt_mib(pg['orm_wheel_bytes'])} ORM + {_fmt_mib(pg['deps_wheel_bytes'])} deps)"
+            ),
+            title="Compressed Wheel Footprint — ORM + Driver + Deps (MiB, lower is better)",
+            subtitle="Transitive install closure (excluding __pycache__ and inactive markers)",
+            rows=wheel_rows,
+            footer=footer,
+            id_prefix="bench-footprint-wheel",
+            legend_labels=("ORM", "PG Driver", "Deps"),
+        ),
+        DIAGRAMS_DIR / "bench-footprint-unpacked.svg": render_single_chart(
+            aria_label=(
+                "Unpacked on-disk install footprint across 8 Python ORMs (MiB, lower is better): "
+                f"pgdorm {_fmt_mib(pg['total_unpacked_bytes'])} total"
+            ),
+            title="Unpacked On-Disk Install Footprint — ORM + Driver + Deps (MiB, lower is better)",
+            subtitle="Installed site-packages bytes (excluding .pyc bytecode cache)",
+            rows=unpacked_rows,
+            footer=footer,
+            id_prefix="bench-footprint-unpacked",
+            legend_labels=("ORM", "PG Driver", "Deps"),
+        ),
+    }
+
+
+def render_tile(src: Path) -> str:
+    loaded = load_results()
+    if loaded is None:
+        return "> *Run `uv run --no-sync python -m bench.footprint` to populate footprint charts.*"
+    contenders = loaded["contenders"]
+    pg = contenders["pgdorm"]
+    smallest_key = min(contenders, key=lambda k: int(contenders[k]["total_wheel_bytes"]))
+    smallest = contenders[smallest_key]
+    detail_href = rel_link(src, DOCS_DIR / "benchmarks" / "package-footprint.md")
+    chart_href = rel_link(src, DIAGRAMS_DIR / "bench-footprint-wheel.svg")
+    pills = [
+        ("Lower MiB is better", "primary"),
+        (
+            f"pgdorm: {_fmt_mib(pg['orm_wheel_bytes'])} wheel / "
+            f"{_fmt_mib(pg['total_wheel_bytes'])} w/ Pydantic",
+            "muted",
+        ),
+        (f"Smallest: {smallest['label']} ({_fmt_mib(smallest['total_wheel_bytes'])})", "ok"),
+    ]
+    pill_html = "".join(
+        f'<span class="dorm-pill dorm-pill--{tone}">{escape(txt)}</span>' for txt, tone in pills
+    )
+    return "\n".join(
+        [
+            '<article class="dorm-tile" markdown="1">',
+            '<div class="dorm-tile__kicker">External Suite · Dependency Hygiene</div>',
+            "",
+            f"### [Package & Wheel Footprint (8 ORMs)]({detail_href}){{ .dorm-tile__link }}",
+            "",
+            f'<div class="dorm-tile__pills">{pill_html}</div>',
+            "",
+            '<div class="dorm-tile__chart" markdown="1">',
+            f"![Package and wheel download footprint across 8 Python ORMs]({chart_href})",
+            "</div>",
+            "",
+            '<p class="dorm-tile__blurb" markdown="span">'
+            "Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive "
+            "package counts across all 8 ORMs + PostgreSQL drivers — including `pgdorm`'s "
+            "lazy-loaded `pydantic` dependency."
+            "</p>",
+            "",
+            '<div class="dorm-tile__cta" aria-hidden="true">'
+            "Open wheel &amp; disk breakdown + full package lists →"
+            "</div>",
+            "</article>",
+        ]
+    )
+
+
+def _render_meta(loaded: dict[str, Any]) -> str:
+    env = loaded["environment"]
+    return "\n".join(
+        [
+            "- **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform "
+            "tags and PEP 508 markers) plus a freshly built stripped release wheel "
+            "(`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed "
+            "package files excluding `__pycache__`/`.pyc`.",
+            f"- **Environment:** {env['os']} ({env['arch']}) · Python `{env['python']}` · "
+            f"wheel tag `{env['wheel_tag']}`",
+            f"- **Snapshot:** `{loaded['generated_at']}` · rev `{env.get('vcs_revision', 'n/a')}`",
+        ]
+    )
+
+
+def _render_summary(loaded: dict[str, Any]) -> str:
+    rows = sorted(
+        _contenders(loaded),
+        key=lambda kv: int(kv[1]["total_wheel_bytes"]),
+    )
+    lines = [
+        "| ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps "
+        "| **Total Wheel** | **Total Unpacked** | Packages |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for key, info in rows:
+        lbl = f"**{info['label']}**" if key == "pgdorm" else str(info["label"])
+        name = f"{lbl} `{info['version']}`"
+        lines.append(
+            f"| {name} | {info['driver']} "
+            f"| {_fmt_mib(info['orm_wheel_bytes'])} "
+            f"| {_fmt_mib(info['driver_wheel_bytes'])} "
+            f"| {_fmt_mib(info['deps_wheel_bytes'])} "
+            f"| **{_fmt_mib(info['total_wheel_bytes'])}** "
+            f"| {_fmt_mib(info['total_unpacked_bytes'])} "
+            f"| {info['package_count']} |"
+        )
+    return "\n".join(lines)
+
+
+def _render_packages(loaded: dict[str, Any]) -> str:
+    blocks: list[str] = []
+    for _, info in sorted(_contenders(loaded), key=lambda kv: int(kv[1]["total_wheel_bytes"])):
+        blocks.append(
+            f"### {info['label']} `{info['version']}` ({info['driver']}) — "
+            f"{_fmt_mib(info['total_wheel_bytes'])} wheel · "
+            f"{_fmt_mib(info['total_unpacked_bytes'])} unpacked · "
+            f"{info['package_count']} packages"
+        )
+        blocks.append("")
+        blocks.append("| Role | Package | Version | Wheel | Unpacked |")
+        blocks.append("| :--- | :--- | :--- | ---: | ---: |")
+        for pkg in info["packages"]:
+            blocks.append(
+                f"| `{pkg['bucket']}` | `{pkg['name']}` | `{pkg['version']}` "
+                f"| {bench.fmt_bytes(pkg['wheel_bytes'])} "
+                f"| {bench.fmt_bytes(pkg['unpacked_bytes'])} |"
+            )
+        blocks.append("")
+    return "\n".join(blocks).rstrip()
+
+
+def render_section(kind: str) -> str:
+    loaded = load_results()
+    if loaded is None:
+        return "> *Run `uv run --no-sync python -m bench.footprint` to populate footprint tables.*"
+    if kind == "meta":
+        return _render_meta(loaded)
+    if kind == "summary":
+        return _render_summary(loaded)
+    if kind == "packages":
+        return _render_packages(loaded)
+    raise ValueError(f"Unknown bench-footprint section {kind!r}")

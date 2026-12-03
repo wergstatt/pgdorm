@@ -61,12 +61,9 @@ def fmt_duration_ms(ms: float) -> str:
     """Adaptive millisecond precision: 3 decimals for <0.1ms, 2 for <10ms, 1 for <100ms."""
     if ms <= 0.0:
         return "0 ms"
-    if ms < 0.1:
-        return f"{ms:.3f} ms"
-    if ms < 10.0:
-        return f"{ms:.2f} ms"
-    if ms < 100.0:
-        return f"{ms:.1f} ms"
+    for bound, fmt in ((0.1, ".3f"), (10.0, ".2f"), (100.0, ".1f")):
+        if ms < bound:
+            return f"{ms:{fmt}} ms"
     return f"{ms:,.0f} ms"
 
 
@@ -103,20 +100,24 @@ def _bar_patterns(id_prefix: str, *, include_dots: bool) -> list[str]:
     return out
 
 
-def _render_legend(id_prefix: str, w: int, *, has_network: bool) -> list[str]:
+_DEFAULT_LEGEND: tuple[str, str, str] = ("Client", "PG Server", "Network")
+
+
+def _render_legend(
+    id_prefix: str, w: int, *, has_network: bool, labels: tuple[str, str, str] = _DEFAULT_LEGEND
+) -> list[str]:
     lx = w - (248 if has_network else 172)
+    h_url, d_url = f"url(#{id_prefix}-hatch-pgdorm)", f"url(#{id_prefix}-dots-pgdorm)"
     out = [
         f'<rect x="{lx}" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>',
-        f'<text x="{lx + 16}" y="48" class="b-s">Client</text>',
-        f'<rect x="{lx + 62}" y="39" width="12" height="10" rx="2" '
-        f'fill="url(#{id_prefix}-hatch-pgdorm)"/>',
-        f'<text x="{lx + 78}" y="48" class="b-s">PG Server</text>',
+        f'<text x="{lx + 16}" y="48" class="b-s">{_esc(labels[0])}</text>',
+        f'<rect x="{lx + 62}" y="39" width="12" height="10" rx="2" fill="{h_url}"/>',
+        f'<text x="{lx + 78}" y="48" class="b-s">{_esc(labels[1])}</text>',
     ]
     if has_network:
         out += [
-            f'<rect x="{lx + 148}" y="39" width="12" height="10" rx="2" '
-            f'fill="url(#{id_prefix}-dots-pgdorm)"/>',
-            f'<text x="{lx + 164}" y="48" class="b-s">Network</text>',
+            f'<rect x="{lx + 148}" y="39" width="12" height="10" rx="2" fill="{d_url}"/>',
+            f'<text x="{lx + 164}" y="48" class="b-s">{_esc(labels[2])}</text>',
         ]
     return out
 
@@ -183,8 +184,15 @@ def _axis_ticks(x: float, width: float, y: float, max_v: float, unit_fmt: str) -
 
 
 def _chart_chrome(
-    w: int, h: int, title: str, subtitle: str, prefix: str, *, has_stacked: bool, has_net: bool
+    w: int,
+    h: int,
+    header_info: tuple[str, str, str],
+    *,
+    has_stacked: bool,
+    has_net: bool,
+    legend_labels: tuple[str, str, str] = _DEFAULT_LEGEND,
 ) -> list[str]:
+    title, subtitle, prefix = header_info
     body = [
         f'<rect width="{w}" height="{h}" class="b-bg"/>',
         f'<text x="20" y="28" class="b-h">{_esc(title)}</text>',
@@ -192,25 +200,28 @@ def _chart_chrome(
         f'<line x1="20" y1="60" x2="{w - 20}" y2="60" class="b-line"/>',
     ]
     if has_stacked:
-        body.extend(_render_legend(prefix, w, has_network=has_net))
+        body.extend(_render_legend(prefix, w, has_network=has_net, labels=legend_labels))
     return body
 
 
 def _assemble_svg(
     w: int, h: int, aria: str, title: str, sub: str, defs: list[str], body: list[str]
 ) -> str:
+    vb = f'viewBox="0 0 {w} {h}" role="img" aria-label="{_esc(aria)}"'
     header = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
-        f'role="img" aria-label="{_esc(aria)}">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" {vb}>',
         f"<title>{_esc(title)}</title>",
         f"<desc>{_esc(sub)}</desc>",
-        "<style>",
-        _SVG_STYLE,
-        "</style>",
+        f"<style>\n{_SVG_STYLE}\n</style>",
     ]
     if defs:
-        header.extend(["<defs>", *defs, "</defs>"])
+        header.append(f"<defs>\n{chr(10).join(defs)}\n</defs>")
     return "\n".join([*header, *body, "</svg>\n"])
+
+
+def _row_label(x: int, mid_y: float, label: str, tone: str) -> str:
+    c = _label_class(tone)
+    return f'<text x="{x}" y="{mid_y:.1f}" text-anchor="end" class="{c}">{escape(label)}</text>'
 
 
 def _val_svg(x: int, mid_y: float, text: str, *, show: bool, note: str = "") -> str:
@@ -261,6 +272,7 @@ def render_single_chart(
     id_prefix: str = "chart",
     show_values: bool = True,
     axis_unit: str = "",
+    legend_labels: tuple[str, str, str] = ("Client", "PG Server", "Network"),
 ) -> str:
     has_net = any(r.network_value > 0.0 for r in rows)
     has_stacked = has_net or any(r.server_value > 0.0 for r in rows)
@@ -269,13 +281,13 @@ def render_single_chart(
     h = top + len(rows) * row_h + 34 + (18 if (not show_values and axis_unit) else 0)
     max_v = max((r.value for r in rows), default=1.0) or 1.0
     defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
-    body = _chart_chrome(w, h, title, subtitle, id_prefix, has_stacked=has_stacked, has_net=has_net)
+    hdr = (title, subtitle, id_prefix)
+    body = _chart_chrome(
+        w, h, hdr, has_stacked=has_stacked, has_net=has_net, legend_labels=legend_labels
+    )
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
-        lbl = (
-            f'<text x="{bar_x - 10}" y="{mid_y:.1f}" text-anchor="end" '
-            f'class="{_label_class(row.tone)}">{escape(row.label)}</text>'
-        )
+        lbl = _row_label(bar_x - 10, mid_y, row.label, row.tone)
         val = _val_svg(bar_x + bar_w + 10, mid_y, row.value_text, show=show_values, note=row.note)
         meta = (row.label, row.tone, row.value_text, row.tooltip, f"{id_prefix}-clip-{idx}")
         vals = (row.value, row.server_value, row.network_value)
@@ -311,17 +323,16 @@ def render_dual_chart(
     max_l = max((r.left_value for r in rows), default=1.0) or 1.0
     max_r = max((r.right_value for r in rows), default=1.0) or 1.0
     defs = _bar_patterns(id_prefix, include_dots=has_net) if has_stacked else []
-    body = _chart_chrome(w, h, title, subtitle, id_prefix, has_stacked=has_stacked, has_net=has_net)
+    body = _chart_chrome(
+        w, h, (title, subtitle, id_prefix), has_stacked=has_stacked, has_net=has_net
+    )
     body += [
         f'<text x="{lx}" y="79" class="b-sh">{_esc(left_heading)}</text>',
         f'<text x="{rx}" y="79" class="b-sh">{_esc(right_heading)}</text>',
     ]
     for idx, row in enumerate(rows):
         y, mid_y = top + idx * row_h, top + idx * row_h + bar_h / 2 + 4
-        body.append(
-            f'<text x="{lx - 10}" y="{mid_y:.1f}" text-anchor="end" '
-            f'class="{_label_class(row.tone)}">{escape(row.label)}</text>'
-        )
+        body.append(_row_label(lx - 10, mid_y, row.label, row.tone))
         lv = (row.left_value, row.left_server_value, row.left_network_value)
         rv = (row.right_value, row.right_server_value, row.right_network_value)
         lm = (row.label, row.tone, row.left_text, row.left_tooltip, f"{id_prefix}-clip-l-{idx}")

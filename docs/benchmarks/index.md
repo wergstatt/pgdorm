@@ -314,9 +314,9 @@ Hover or focus any bar for exact numbers, or click any tile for the full breakdo
 
 ## External Suite
 
-Independent upstream throughput benchmark (`rows/sec`, higher is better) — kept separate from the duration/RTT/instruction toggle above.
+Independent upstream throughput (`rows/sec`, higher is better) and transitive install footprint (`MiB`, lower is better) — kept separate from the duration/RTT/instruction toggle above.
 
-<div class="dorm-mosaic dorm-mosaic--single" markdown="1">
+<div class="dorm-mosaic" markdown="1">
 <!-- dorm:bench-orm-tile -->
 <article class="dorm-tile" markdown="1">
 <div class="dorm-tile__kicker">External Suite · 33 Workloads</div>
@@ -334,6 +334,24 @@ Independent upstream throughput benchmark (`rows/sec`, higher is better) — kep
 <div class="dorm-tile__cta" aria-hidden="true">Open 4 breakdown charts &amp; raw tables →</div>
 </article>
 <!-- /dorm:bench-orm-tile -->
+
+<!-- dorm:bench-footprint-tile -->
+<article class="dorm-tile" markdown="1">
+<div class="dorm-tile__kicker">External Suite · Dependency Hygiene</div>
+
+### [Package & Wheel Footprint (8 ORMs)](package-footprint.md){ .dorm-tile__link }
+
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">Lower MiB is better</span><span class="dorm-pill dorm-pill--muted">pgdorm: 2.58 MiB wheel / 5.14 MiB w/ Pydantic</span><span class="dorm-pill dorm-pill--ok">Smallest: Tortoise ORM (1.19 MiB)</span></div>
+
+<div class="dorm-tile__chart" markdown="1">
+![Package and wheel download footprint across 8 Python ORMs](../assets/art/diagrams/bench-footprint-wheel.svg)
+</div>
+
+<p class="dorm-tile__blurb" markdown="span">Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive package counts across all 8 ORMs + PostgreSQL drivers — including `pgdorm`'s lazy-loaded `pydantic` dependency.</p>
+
+<div class="dorm-tile__cta" aria-hidden="true">Open wheel &amp; disk breakdown + full package lists →</div>
+</article>
+<!-- /dorm:bench-footprint-tile -->
 </div>
 
 ---
@@ -377,12 +395,12 @@ Performance is only half of what single-database specialization unlocks. Many of
 | **1-RTT multi-statement pipelines** (`BEGIN` + DML + `currval` + `COMMIT`) | Native (`tx.pipeline(commit=True)`) | Not exposed by the ORM (driver-level pipeline mode in `psycopg` 3) |
 | **`MERGE … RETURNING OLD/NEW` + `pg_temp` staging** | Native 1-RTT (`pipe.stage()` + `pg.merge()`) | Select + Python diff + bulk write, or raw SQL |
 | **Temporal `PRIMARY KEY (… WITHOUT OVERLAPS)`** | Native (`pg.TemporalPrimaryKey`) | `EXCLUDE USING gist` constraint (no temporal PK/FK) |
-| **`VIRTUAL` generated columns & `uuidv7()`** | Native (`pg.generated(..., virtual=True)`, `pg.uuidv7()`) | Dialect options (`Computed(persisted=False)`) or client-side UUIDs |
+| **`VIRTUAL` generated columns & `uuidv7()`** | Native (`pg.generated()` + `__generated__`, `pg.uuidv7()`) | Dialect options (`Computed(persisted=False)`) or client-side UUIDs |
 | **Zero-hydration wire JSON (`pool.json()`)** | Native (encoded directly from PG binary rows in Rust) | Hydrate rows/dicts + Python serializer |
 | **Arrow C Stream handoff (`COPY BINARY` ↔ Polars/DuckDB)** | Native (`pool.arrow()`, `copy_from_arrow()`, `copy_to_arrow()`) | External drivers (`adbc` / `connectorx`) or ORM row/dict loops |
 | **Constant SQL shapes (`UNNEST` + `= ANY($1)`)** | Enforced by compiler (1 prepared statement per query) | Varies; `IN (...)` defaults to N shapes (opt-in `any_()` in SQLAlchemy) |
 | **Query-build-time guardrails** (`JoinLintError`, `UnsafeDmlError`, zero raw SQL) | Enforced before the wire | Opt-in linters or runtime surprises |
-| **PgBouncer transaction-pooling hygiene** (`local_settings=`, `on_commit="drop"`) | Native, lint-enforced | Manual `SET LOCAL` & session care |
+| **PgBouncer transaction-pooling hygiene** (`local_settings=`, `OnCommit.DROP`) | Native, lint-enforced | Manual `SET LOCAL` & session care |
 
 ---
 

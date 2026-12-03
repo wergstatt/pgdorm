@@ -144,4 +144,12 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         section="Benchmarks",
         group="External Suite",
     ),
+    Page(
+        path="benchmarks/package-footprint.md",
+        title="Package & Wheel Footprint (8 ORMs)",
+        nav="Package & Wheel Footprint",
+        kind="ref",
+        section="Benchmarks",
+        group="External Suite",
+    ),
 )
