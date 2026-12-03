@@ -8,7 +8,7 @@ from docsgen.story import PAGES, Page
 
 LLMS_TXT_PATH = DOCS_DIR / "llms.txt"
 LLMS_FULL_TXT_PATH = DOCS_DIR / "llms-full.txt"
-SITE_URL = "https://wergstatt.gitlab.io/pgdorm"
+SITE_URL = "https://pgdorm.wergstatt.eu"
 
 _COMIC_BLOCK_RE = re.compile(r"<!-- dorm:comic\b.*?<!-- /dorm:comic -->\n?", re.DOTALL)
 _SKIP_BLOCK_RE = re.compile(r"<!-- site:skip -->.*?<!-- /site:skip -->\n?", re.DOTALL)

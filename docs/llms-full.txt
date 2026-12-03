@@ -2,13 +2,13 @@
 
 
 
-Canonical site: https://wergstatt.gitlab.io/pgdorm/
+Canonical site: https://pgdorm.wergstatt.eu/
 
 
 
 ---
 
-<!-- source: guide/first-shift.md | url: https://wergstatt.gitlab.io/pgdorm/guide/first-shift/ -->
+<!-- source: guide/first-shift.md | url: https://pgdorm.wergstatt.eu/guide/first-shift/ -->
 
 # Before Your First Shift
 
@@ -121,7 +121,7 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 ---
 
-<!-- source: guide/house-rules-and-errors.md | url: https://wergstatt.gitlab.io/pgdorm/guide/house-rules-and-errors/ -->
+<!-- source: guide/house-rules-and-errors.md | url: https://pgdorm.wergstatt.eu/guide/house-rules-and-errors/ -->
 
 # House Rules & Error Fixes
 
@@ -393,7 +393,7 @@ For the full exception class hierarchy and SQLSTATE mapping, see [Errors & Linte
 
 ---
 
-<!-- source: guide/coming-from-other-orms.md | url: https://wergstatt.gitlab.io/pgdorm/guide/coming-from-other-orms/ -->
+<!-- source: guide/coming-from-other-orms.md | url: https://pgdorm.wergstatt.eu/guide/coming-from-other-orms/ -->
 
 # Coming From Another ORM?
 
@@ -450,7 +450,7 @@ Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/
 
 ---
 
-<!-- source: guide/library-authors.md | url: https://wergstatt.gitlab.io/pgdorm/guide/library-authors/ -->
+<!-- source: guide/library-authors.md | url: https://pgdorm.wergstatt.eu/guide/library-authors/ -->
 
 # Building a Library on `pgdorm`
 
@@ -620,7 +620,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 
 ---
 
-<!-- source: guide/cloud-postgres.md | url: https://wergstatt.gitlab.io/pgdorm/guide/cloud-postgres/ -->
+<!-- source: guide/cloud-postgres.md | url: https://pgdorm.wergstatt.eu/guide/cloud-postgres/ -->
 
 # Cloud & Managed Postgres
 
@@ -862,7 +862,7 @@ uv run --no-sync pytest -m cloud_smoke \
 
 ---
 
-<!-- source: story/schema_reference.md | url: https://wergstatt.gitlab.io/pgdorm/story/schema_reference/ -->
+<!-- source: story/schema_reference.md | url: https://pgdorm.wergstatt.eu/story/schema_reference/ -->
 
 # Schema Reference
 
@@ -1141,7 +1141,7 @@ class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
 
 ---
 
-<!-- source: story/hall_of_shame.md | url: https://wergstatt.gitlab.io/pgdorm/story/hall_of_shame/ -->
+<!-- source: story/hall_of_shame.md | url: https://pgdorm.wergstatt.eu/story/hall_of_shame/ -->
 
 # The Zero-SQL Hall of Shame
 
@@ -1768,7 +1768,7 @@ When your database owns views, triggers, or PL/pgSQL functions alongside `pgdorm
 
 ---
 
-<!-- source: reference/index.md | url: https://wergstatt.gitlab.io/pgdorm/reference/ -->
+<!-- source: reference/index.md | url: https://pgdorm.wergstatt.eu/reference/ -->
 
 # Reference
 
@@ -1811,7 +1811,7 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ---
 
-<!-- source: reference/models-and-types.md | url: https://wergstatt.gitlab.io/pgdorm/reference/models-and-types/ -->
+<!-- source: reference/models-and-types.md | url: https://pgdorm.wergstatt.eu/reference/models-and-types/ -->
 
 # Models & Types
 
@@ -2526,7 +2526,7 @@ Returns the minimum supported PostgreSQL `server_version_num` (see [Requirements
 
 ---
 
-<!-- source: reference/queries-and-dml.md | url: https://wergstatt.gitlab.io/pgdorm/reference/queries-and-dml/ -->
+<!-- source: reference/queries-and-dml.md | url: https://pgdorm.wergstatt.eu/reference/queries-and-dml/ -->
 
 # Queries & DML
 
@@ -3320,7 +3320,7 @@ Descriptor returned by `currval(...)`.
 
 ---
 
-<!-- source: reference/expressions-and-functions.md | url: https://wergstatt.gitlab.io/pgdorm/reference/expressions-and-functions/ -->
+<!-- source: reference/expressions-and-functions.md | url: https://pgdorm.wergstatt.eu/reference/expressions-and-functions/ -->
 
 # Expressions & Functions
 
@@ -4156,7 +4156,7 @@ Emits SQL/JSON `json_build_object(k1, v1, ...)` from keyword pairs.
 
 ---
 
-<!-- source: reference/runtime-and-pool.md | url: https://wergstatt.gitlab.io/pgdorm/reference/runtime-and-pool/ -->
+<!-- source: reference/runtime-and-pool.md | url: https://pgdorm.wergstatt.eu/reference/runtime-and-pool/ -->
 
 # Runtime & Pool
 
@@ -4815,7 +4815,7 @@ Typed JSON dictionary shape returned by `DoctorReport.to_dict()`.
 
 ---
 
-<!-- source: reference/errors-and-linters.md | url: https://wergstatt.gitlab.io/pgdorm/reference/errors-and-linters/ -->
+<!-- source: reference/errors-and-linters.md | url: https://pgdorm.wergstatt.eu/reference/errors-and-linters/ -->
 
 # Errors & Linters
 
@@ -5093,7 +5093,7 @@ Raised when a transaction exceeds `max_savepoints` (default `64`), protecting Po
 
 ---
 
-<!-- source: reference/migrations-and-assimilation.md | url: https://wergstatt.gitlab.io/pgdorm/reference/migrations-and-assimilation/ -->
+<!-- source: reference/migrations-and-assimilation.md | url: https://pgdorm.wergstatt.eu/reference/migrations-and-assimilation/ -->
 
 # Migrations & Assimilation Reference
 
@@ -8087,7 +8087,7 @@ Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expressio
 
 ---
 
-<!-- source: reference/cli.md | url: https://wergstatt.gitlab.io/pgdorm/reference/cli/ -->
+<!-- source: reference/cli.md | url: https://pgdorm.wergstatt.eu/reference/cli/ -->
 
 # CLI Reference
 
@@ -8223,7 +8223,7 @@ Validate an `AdoptionMap` against live `pg_catalog` and dry-run the phased assim
 
 ---
 
-<!-- source: reference/typing-and-testing.md | url: https://wergstatt.gitlab.io/pgdorm/reference/typing-and-testing/ -->
+<!-- source: reference/typing-and-testing.md | url: https://pgdorm.wergstatt.eu/reference/typing-and-testing/ -->
 
 # Typing & Testing Reference
 
@@ -8819,7 +8819,7 @@ SQL set-operation combinator kind (`UNION`, `UNION_ALL`, `INTERSECT`, `INTERSECT
 
 ---
 
-<!-- source: guide/glossary.md | url: https://wergstatt.gitlab.io/pgdorm/guide/glossary/ -->
+<!-- source: guide/glossary.md | url: https://pgdorm.wergstatt.eu/guide/glossary/ -->
 
 # Glossary
 

@@ -128,7 +128,7 @@ def test_llms_txt_under_10kb_and_strips_comics_and_svgs() -> None:
     assert len(txt.encode("utf-8")) < 10_240
     assert "## The 5 House Rules" in txt
     assert "## Error -> Fix" in txt
-    assert "https://wergstatt.gitlab.io/pgdorm/" in txt
+    assert "https://pgdorm.wergstatt.eu/" in txt
 
     raw = (
         "# Heading\n\n"
