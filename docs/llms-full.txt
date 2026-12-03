@@ -240,7 +240,7 @@ class Payment(pg.Table):
 
 ### 5. Partitioned table primary key missing the partition key
 
-PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `partition_by=...` is set (see [Chapter 15](../story/15_partitioning_door_events.md)).
+PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `pg.PartitionBy` is returned from `@classmethod def __constraints__(cls)` (see [Chapter 15](../story/15_partitioning_door_events.md)).
 
 ---
 
@@ -413,7 +413,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | :--- | :--- | :--- |
 | **SQLModel** | Pydantic + SQLAlchemy `Session` wrapper | Models are zero-`__dict__` `__slots__` classes (no Pydantic overhead on DB reads); `pg.Create[T]` / `pg.Patch[T]` generate API DTOs on demand; Rust wire client replaces Python driver + Session tracking. |
 | **Prisma** | External schema DSL (`.prisma`) + codegen | Pure Python `pg.Table` classes are the single source of truth -- no separate DSL or codegen step, and native PostgreSQL primitives (`MERGE`, `SKIP LOCKED`, `WITHOUT OVERLAPS`, `LATERAL`) work without `$queryRaw`. |
-| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode="transaction"`). |
+| **Supabase SDK (`postgrest-py`)** | HTTP REST calls through PostgREST | Direct binary PostgreSQL v3 wire protocol in Rust: multi-statement transactions (`tx.pipeline(commit=True)`), `FOR UPDATE SKIP LOCKED`, `pg_temp` staging, and `local_settings=` RLS in **1 RTT** (and still works seamlessly against hosted Supabase + Supavisor via `pool_mode=pg.enums.PoolMode.TRANSACTION`). |
 | **SQLAlchemy 2 / Django / Psycopg 3** | Unit-of-work ORM or raw SQL strings | Explicit queries with zero implicit lazy loads, constant-shape prepared statements (`= ANY($1)` / `UNNEST`), compile-time `JoinLintError` / `UnsafeDmlError` guardrails, and 1-RTT pipelining. |
 
 ## Vocabulary map
@@ -444,7 +444,7 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 - **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically -- and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
 - **No accidental full-table wipes:** `pg.delete(Room)` or `pg.update(Room).set(...)` without a `.where(...)` raises `UnsafeDmlError` at query-build time (before anything hits the wire) unless you explicitly pass `.allow_full_table(reason="...")`.
 - **Constant SQL shapes (one prepared statement forever):** `in_any(...)` always compiles to `= ANY($1)` and `insert_many(...)` always compiles to `UNNEST(...)`. Whether you send 3 items or 3,000, PostgreSQL sees **one** SQL text, **one** prepared statement, and **one** cached plan. (Modern PostgreSQL also squashes variable `IN` lists inside `pg_stat_statements`; pgdorm gives you the same stability at the wire protocol level and for bulk inserts too.)
-- **PgBouncer-first:** `Pool.connect(..., pool_mode="transaction")` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit="drop"` keeps temp staging tables collision-free.
+- **PgBouncer-first:** `Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)` handles transaction-pooling constraints cleanly, `local_settings=` uses transaction-scoped `set_config(..., true)`, and `on_commit=pg.enums.OnCommit.DROP` keeps temp staging tables collision-free.
 
 Ready to see how all 20 pieces fit together? Jump into the [Story Map](../story/index.md), migrate an existing schema in the [Assimilation Hub](../assimilation/index.md), compare numbers in [Benchmarks](../benchmarks/index.md), or start with the [Prologue](../story/00_prologue.md).
 
@@ -570,15 +570,15 @@ async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
 
 `pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pg.set_telemetry(hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build -- `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
 
-### `PoolMode` Capability Contract (`"direct"` vs `"transaction"`)
+### `PoolMode` Capability Contract (`DIRECT` vs `TRANSACTION`)
 
-Host applications frequently run behind PgBouncer or Supavisor in transaction-pooling mode (`Pool.connect(..., pool_mode="transaction")`). Design your library against this capability matrix:
+Host applications frequently run behind PgBouncer or Supavisor in transaction-pooling mode (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`). Design your library against this capability matrix:
 
-| Capability | `pool_mode="direct"` | `pool_mode="transaction"` | Library Author Guidance |
+| Capability | `PoolMode.DIRECT` | `PoolMode.TRANSACTION` | Library Author Guidance |
 | :--- | :--- | :--- | :--- |
 | Standard queries & `tx.pipeline()` | Supported | Supported | Safe everywhere |
 | `local_settings=` (`set_config(..., true)`) | Supported | Supported | Always use transaction-scoped settings |
-| `pg_temp` staging (`on_commit="drop"`) | Supported | Supported | Always use `on_commit="drop"` (never `"delete_rows"`) |
+| `pg_temp` staging (`on_commit=pg.enums.OnCommit.DROP`) | Supported | Supported | Always use `OnCommit.DROP` (never `OnCommit.DELETE_ROWS`) |
 | Prepared statements | Enabled by default | Optional (`prepared_statements=False`) | Works transparently with unnamed statements |
 | Session-level `LISTEN / NOTIFY` | Supported | **Not supported** | Require a dedicated direct connection for listeners |
 | Session advisory locks (`pg_advisory_lock`) | Supported | **Not safe** | Use transaction-scoped `pg_advisory_xact_lock` instead |
@@ -629,7 +629,7 @@ async def example_db(example_pg_dsn: str) -> AsyncIterator[TestDB]:
 Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
 
 1. **Engine reality** -- does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
-2. **Transport & auth hygiene** -- TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
+2. **Transport & auth hygiene** -- TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode=pg.enums.PoolMode.TRANSACTION` for cloud poolers.
 
 ---
 
@@ -661,16 +661,16 @@ All of these run genuine upstream PostgreSQL backends (some with decoupled stora
 
 | Provider | Notes & Connection Profile |
 | :--- | :--- |
-| **AWS RDS for PostgreSQL** | Direct (`pool_mode="direct"`), `?sslmode=verify-full&sslrootcert=<rds-ca.pem>`, optional IAM `password=` factory |
+| **AWS RDS for PostgreSQL** | Direct (`pool_mode=pg.enums.PoolMode.DIRECT`), `?sslmode=verify-full&sslrootcert=<rds-ca.pem>`, optional IAM `password=` factory |
 | **Amazon Aurora PostgreSQL** | Same as RDS; multi-host `writer,reader?target_session_attrs=read-write` or `prefer-standby` + `connect_timeout=5` |
-| **AWS RDS Proxy** | `pool_mode="transaction"`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
+| **AWS RDS Proxy** | `pool_mode=pg.enums.PoolMode.TRANSACTION`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
 | **Google Cloud SQL** | Cloud SQL Auth Proxy (Unix socket `?host=/cloudsql/...` or localhost TCP), or direct mTLS (`sslcert`/`sslkey`) + IAM |
 | **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
-| **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode="transaction"`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
-| **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode="transaction"` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
-| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
-| **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
-| **Supabase** | Direct port `5432` (`pool_mode="direct"`) or Supavisor port `6543` (`pool_mode="transaction", prepared_statements=False`) |
+| **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
+| **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode=pg.enums.PoolMode.TRANSACTION` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
+| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode=pg.enums.PoolMode.TRANSACTION` when using pooled endpoint |
+| **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode=pg.enums.PoolMode.TRANSACTION` if pooled |
+| **Supabase** | Direct port `5432` (`pool_mode=pg.enums.PoolMode.DIRECT`) or Supavisor port `6543` (`pool_mode=pg.enums.PoolMode.TRANSACTION, prepared_statements=False`) |
 | **TigerData (formerly Timescale)** | PostgreSQL + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
 | **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
 | **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PostgreSQL DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |
@@ -8858,7 +8858,7 @@ Partial index
 : Time-ordered UUID built natively into PostgreSQL, combining unguessable public identifiers with B-tree index locality. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 Virtual generated column
-: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode="stored"` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
+: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode=pg.enums.GeneratedMode.STORED` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 ## Queries, Joins & Analytics
 
@@ -8900,7 +8900,7 @@ Direct Slot Hydration
 ETL / ELT / EtLT
 : Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars -> `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
-PgBouncer (`pool_mode="transaction"`)
+PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`)
 : A lightweight PostgreSQL connection pooler that assigns a server connection only for the duration of one transaction. Requires transaction-scoped settings (`set_config(..., true)`) and `ON COMMIT DROP` temp tables. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 14](../story/14_multitenancy_rls.md).
 
 Pipeline (`pool.pipeline()` / `tx.pipeline()`)

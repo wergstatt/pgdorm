@@ -21,7 +21,7 @@
 
 Time-series telemetry like `DoorEvent` begs for PostgreSQL's built-in declarative partitioning. Maya configures it cleanly in Python:
 
-1. declare `DoorEvent` with `partition_by=pg.PartitionBy.range("scanned_at")`,
+1. declare `DoorEvent` with `pg.PartitionBy.range(cls.scanned_at)` inside `@classmethod def __constraints__(cls)`,
 2. attach monthly child partitions (`door_event_2026_05`, `door_event_2026_06`) plus a safety-net `default=True` partition so an unexpected future date never fails an insert,
 3. prove with `pool.explain()` that querying June **prunes** May completely and scans only `door_event_2026_06`.
 

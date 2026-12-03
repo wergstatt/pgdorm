@@ -42,7 +42,7 @@ CREATE TABLE categories (
 ```python
 class Category(pg.Table):
     category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete='set_null', default=None)
+    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
 ```
 
@@ -145,11 +145,14 @@ CREATE TABLE user_roles (
 ```python
 class UserRole(pg.Table):
     user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete='cascade')
-    role_id: pg.Col[int] = pg.fk(Role, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('user_id', 'role_id'),
-    )
+    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
+    role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.user_id, cls.role_id),
+        )
 ```
 
 </div>
@@ -167,7 +170,7 @@ import pgdorm.migrate as pgm
 
 class Category(pg.Table):
     category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete='set_null', default=None)
+    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
     title: pg.Col[str]
 
 
@@ -189,20 +192,23 @@ class User(pg.Table):
 
 class UserRole(pg.Table):
     user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete='cascade')
-    role_id: pg.Col[int] = pg.fk(Role, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('user_id', 'role_id'),
-    )
+    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
+    role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.user_id, cls.role_id),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id'}, pk_strategy='rename'),
-        'countries': pgm.TableMapping(target='country', pk_strategy='add_surrogate'),
-        'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy='rename'),
-        'user_roles': pgm.TableMapping(target='user_role', pk_strategy='add_surrogate'),
-        'users': pgm.TableMapping(target='user', columns={'id': 'user_id'}, pk_strategy='rename'),
+        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'countries': pgm.TableMapping(target='country', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'user_roles': pgm.TableMapping(target='user_role', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'users': pgm.TableMapping(target='user', columns={'id': 'user_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 

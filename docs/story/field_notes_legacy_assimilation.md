@@ -13,7 +13,7 @@
 >
 > **👩‍💻 Maya (worried):** Do we have to add `name="..."` overrides and raw SQL escape hatches to `pgdorm` just to adopt Tusk Inn?
 >
-> **🦀 Ferris (smug):** Never. `pgdorm` is opinionated on purpose: `audit_schema()` flags naming and builtin collisions up front, `scaffold_from_db(mode="assimilate", assimilate_enums=True)` generates clean `pg.Table` + `pg.TypeTable` models, and `plan_migration()` hardens the schema online with `CONCURRENTLY` and `NOT VALID` + `VALIDATE CONSTRAINT`.
+> **🦀 Ferris (smug):** Never. `pgdorm` is opinionated on purpose: `audit_schema()` flags naming and builtin collisions up front, `scaffold_from_db(mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` generates clean `pg.Table` + `pg.TypeTable` models, and `plan_migration()` hardens the schema online with `CONCURRENTLY` and `NOT VALID` + `VALIDATE CONSTRAINT`.
 
 ## Opinionated assimilation over fragile overrides
 
@@ -21,7 +21,7 @@ When adopting a legacy PostgreSQL database, ORMs typically offer two paths:
 1. **Override everything** (`__tablename__`, custom column remappers, raw SQL hooks) — which leaks legacy quirks into every future query.
 2. **Audit, scaffold, and harden online** (`pgdorm.migrate`):
    - `pgm.audit_schema(pool)` inspects the live database and reports blockers (non-`snake_case` names, plural/builtin collisions, missing PKs) with concrete remediation steps.
-   - `pgm.scaffold_from_db(pool, mode="assimilate", assimilate_enums=True)` introspects `BIGSERIAL` PKs, `interval(6)` (`timedelta`), indexes, and native `CREATE TYPE ... AS ENUM` types, emitting idiomatic `pg.Table` and `IntEnum` + `pg.TypeTable` definitions.
+   - `pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` introspects `BIGSERIAL` PKs, `interval(6)` (`timedelta`), indexes, and native `CREATE TYPE ... AS ENUM` types, emitting idiomatic `pg.Table` and `IntEnum` + `pg.TypeTable` definitions.
    - `pgm.plan_migration()` expands new `UNIQUE` indexes and `CHECK` constraints into lock-safe phased DDL (`CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, `VALIDATE CONSTRAINT`).
 
 ---
@@ -62,7 +62,7 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `audit_schema()` verified zero blockers on the assimilated `tusk_stay` table, and `scaffold_from_db(mode="assimilate", assimilate_enums=True)` emitted `class TuskStay(pg.Table):` with `timedelta` mapped to PostgreSQL `interval`.
+- `audit_schema()` verified zero blockers on the assimilated `tusk_stay` table, and `scaffold_from_db(mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` emitted `class TuskStay(pg.Table):` with `timedelta` mapped to PostgreSQL `interval`.
 - Hardening `tusk_stay` with a unique `folio_ref` and a positive-duration `CHECK` constraint planned `CREATE UNIQUE INDEX CONCURRENTLY`, `ADD CONSTRAINT ... NOT VALID`, and `VALIDATE CONSTRAINT` — keeping Tusk Inn's check-in desk online throughout the migration.
 
 ---
@@ -134,7 +134,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
         )
     except pg.CheckViolationError as exc:
         print(f"error: sqlstate={exc.sqlstate} table={exc.table_name} ck={exc.constraint_name}")
-        # => error: sqlstate=23514 table=tusk_stay ck=ck_lqvniqby
+        # => error: sqlstate=23514 table=tusk_stay ck=ck_xelggbiu
 ```
 <!-- /dorm:code -->
 
@@ -144,7 +144,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
 
 <!-- dorm:wire assimilating_legacy_hostel -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 138 statements in 63 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 142 statements in 67 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/assimilating_legacy_hostel.sql
@@ -563,7 +563,7 @@ FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
 
--- … 94 more statements in examples/__wire__/assimilating_legacy_hostel.sql
+-- … 98 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```
 
 </details>
@@ -572,7 +572,7 @@ ORDER BY "extname" ASC;
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Audited and scaffolded a live schema with `audit_schema()` and `scaffold_from_db(mode="assimilate", assimilate_enums=True)`
+> - [x] Audited and scaffolded a live schema with `audit_schema()` and `scaffold_from_db(mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)`
 > - [x] Hardened the assimilated table online with `CONCURRENTLY` + `NOT VALID` + `VALIDATE CONSTRAINT`
 > - [x] Deduplicated latest stays per guest in **1 RTT** with PostgreSQL `SELECT DISTINCT ON`
 > - [x] Inspected structured `PostgresError` fields (`sqlstate`, `table_name`, `constraint_name`) on `CheckViolationError`

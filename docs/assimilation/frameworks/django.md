@@ -138,7 +138,7 @@ class Order(models.Model):
 ```python
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete='cascade')
+    account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
     status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
@@ -198,12 +198,15 @@ CREATE INDEX billing_order_tags_tag_id_idx ON billing_order_tags (tag_id);
 ```python
 class BillingOrderTag(pg.Table):
     billing_order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-        pg.Index('order_id'),
-    )
+    order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete=pg.enums.OnDelete.CASCADE)
+    tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.order_id, cls.tag_id),
+            pg.Index(cls.order_id),
+        )
 ```
 
 </div>
@@ -272,7 +275,7 @@ class BillingAccount(pg.Table):
 
 class BillingOrder(pg.Table):
     billing_order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete='cascade')
+    account_id: pg.Col[int] = pg.fk(BillingAccount, on_delete=pg.enums.OnDelete.CASCADE)
     status_id: pg.Col[pg.Int4] = pg.fk(BillingOrderstatusType)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
@@ -285,21 +288,24 @@ class BillingTag(pg.Table):
 
 class BillingOrderTag(pg.Table):
     billing_order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-        pg.Index('order_id'),
-    )
+    order_id: pg.Col[int] = pg.fk(BillingOrder, on_delete=pg.enums.OnDelete.CASCADE)
+    tag_id: pg.Col[int] = pg.fk(BillingTag, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.order_id, cls.tag_id),
+            pg.Index(cls.order_id),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'billing_account': pgm.TableMapping(target='billing_account', columns={'id': 'billing_account_id'}, pk_strategy='rename'),
-        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id'}, pk_strategy='rename'),
-        'billing_order_tags': pgm.TableMapping(target='billing_order_tag', columns={'id': 'billing_order_tag_id'}, pk_strategy='rename'),
-        'billing_orderstatus': pgm.TableMapping(target='billing_orderstatus_type', columns={'id': 'billing_orderstatus_type_id'}, as_type_table=True, pk_strategy='rename'),
-        'billing_tag': pgm.TableMapping(target='billing_tag', columns={'id': 'billing_tag_id'}, pk_strategy='rename'),
+        'billing_account': pgm.TableMapping(target='billing_account', columns={'id': 'billing_account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'billing_order': pgm.TableMapping(target='billing_order', columns={'id': 'billing_order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'billing_order_tags': pgm.TableMapping(target='billing_order_tag', columns={'id': 'billing_order_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'billing_orderstatus': pgm.TableMapping(target='billing_orderstatus_type', columns={'id': 'billing_orderstatus_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'billing_tag': pgm.TableMapping(target='billing_tag', columns={'id': 'billing_tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
     ignore_tables=frozenset({'django_content_type', 'django_migrations'}),
 )

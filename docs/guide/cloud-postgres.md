@@ -5,7 +5,7 @@
 Because `pgdorm-wire` speaks the PostgreSQL v3 binary protocol directly in Rust, cloud compatibility comes down to two things:
 
 1. **Engine reality** — does the service run genuine upstream PostgreSQL underneath (verified automatically by `pgdorm doctor`), or is it a wire-protocol rewrite?
-2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode="transaction"` for cloud poolers.
+2. **Transport & auth hygiene** — TLS (`sslmode=prefer` by default), `SCRAM-SHA-256-PLUS` channel binding, OS root CAs (`sslrootcert=system`), mTLS (`sslcert`/`sslkey`), `options=`, `connect_timeout`, dynamic IAM/OAuth `password=` callbacks, and `pool_mode=pg.enums.PoolMode.TRANSACTION` for cloud poolers.
 
 ---
 
@@ -37,16 +37,16 @@ All of these run genuine upstream PostgreSQL backends (some with decoupled stora
 
 | Provider | Notes & Connection Profile |
 | :--- | :--- |
-| **AWS RDS for PostgreSQL** | Direct (`pool_mode="direct"`), `?sslmode=verify-full&sslrootcert=<rds-ca.pem>`, optional IAM `password=` factory |
+| **AWS RDS for PostgreSQL** | Direct (`pool_mode=pg.enums.PoolMode.DIRECT`), `?sslmode=verify-full&sslrootcert=<rds-ca.pem>`, optional IAM `password=` factory |
 | **Amazon Aurora PostgreSQL** | Same as RDS; multi-host `writer,reader?target_session_attrs=read-write` or `prefer-standby` + `connect_timeout=5` |
-| **AWS RDS Proxy** | `pool_mode="transaction"`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
+| **AWS RDS Proxy** | `pool_mode=pg.enums.PoolMode.TRANSACTION`, `prepared_statements=False` (avoids proxy session pinning), IAM `password=` factory |
 | **Google Cloud SQL** | Cloud SQL Auth Proxy (Unix socket `?host=/cloudsql/...` or localhost TCP), or direct mTLS (`sslcert`/`sslkey`) + IAM |
 | **Google AlloyDB / AlloyDB Omni** | Native PostgreSQL; same transport options as Cloud SQL (`google/alloydbomni` available for local Docker) |
-| **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode="transaction"`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
-| **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode="transaction"` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
-| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` when using pooled endpoint |
-| **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode="transaction"` if pooled |
-| **Supabase** | Direct port `5432` (`pool_mode="direct"`) or Supavisor port `6543` (`pool_mode="transaction", prepared_statements=False`) |
+| **Azure Database for PostgreSQL (Flexible Server)** | Direct or built-in PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), `?sslmode=verify-full&sslrootcert=system`, Entra ID `password=` factory |
+| **Databricks Lakebase / Neon** | Default copy-paste DSN (`?sslmode=require&channel_binding=require`, optional `options=endpoint=...`) works out of the box; use `pool_mode=pg.enums.PoolMode.TRANSACTION` on `-pooler` hostnames and `password=` factory for Databricks OAuth |
+| **Snowflake Postgres (Crunchy Data)** | Upstream PostgreSQL support; `?sslmode=verify-full&sslrootcert=system`, `pool_mode=pg.enums.PoolMode.TRANSACTION` when using pooled endpoint |
+| **ClickHouse Managed Postgres (Ubicloud)** | Genuine Postgres on NVMe/CDC; `?sslmode=verify-full&sslrootcert=system`, `pool_mode=pg.enums.PoolMode.TRANSACTION` if pooled |
+| **Supabase** | Direct port `5432` (`pool_mode=pg.enums.PoolMode.DIRECT`) or Supavisor port `6543` (`pool_mode=pg.enums.PoolMode.TRANSACTION, prepared_statements=False`) |
 | **TigerData (formerly Timescale)** | PostgreSQL + TimescaleDB extensions (`timescale/timescaledb:latest-pg18` Docker image supported via `--pg-image`) |
 | **CloudNativePG / Crunchy PGO (K8s)** | Multi-host `rw,ro?target_session_attrs=read-write` + mTLS (`sslcert`/`sslkey`) + PgBouncer pooler support |
 | **PlanetScale Postgres, Aiven, DigitalOcean, Render, Railway** | Standard PostgreSQL DSNs with `?sslmode=verify-full&sslrootcert=system` (or provider CA PEM) |

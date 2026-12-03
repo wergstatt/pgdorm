@@ -166,7 +166,7 @@ async def retire_category_safely(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦀 Ferris' basement: Migrating off existing PostgreSQL `ENUM`s**
 >
-> Inheriting a legacy database that already uses `CREATE TYPE ... AS ENUM`? Pass `assimilate_enums=True` to `pgm.scaffold_from_db(pool, mode="assimilate", assimilate_enums=True)` (see [Field Note 4](field_notes_legacy_assimilation.md)) to generate `IntEnum` + `pg.TypeTable` definitions automatically.
+> Inheriting a legacy database that already uses `CREATE TYPE ... AS ENUM`? Pass `assimilate_enums=True` to `pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True)` (see [Field Note 4](field_notes_legacy_assimilation.md)) to generate `IntEnum` + `pg.TypeTable` definitions automatically.
 
 ---
 
