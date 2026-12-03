@@ -18,6 +18,7 @@ from pgdorm.migrate._plan._op_base import (
     _TableOp,
     col_spec,
     dep,
+    dep_absent,
     expr_referenced_columns,
     ident_len_hazards,
     is_volatile_default,
@@ -181,7 +182,7 @@ class AddColumn(_TableOp):
         col = self.column
         req = {
             dep("table", schema, self.table),
-            dep("col", schema, self.table, col.name, state="absent"),
+            dep_absent("col", schema, self.table, col.name),
         }
         if col.generated_expr is not None:
             known = known_cols_by_table.get(self.table, set()) - {col.name}
@@ -242,13 +243,13 @@ class DropColumn(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        out = {dep("col", schema, self.table, self.column, state="absent")}
+        out = {dep_absent("col", schema, self.table, self.column)}
         if current is not None and self.table in current.tables:
             cur_col = current.tables[self.table].column_map().get(self.column)
             if cur_col is not None and cur_col.generated_expr is not None:
                 known = set(current.tables[self.table].column_map()) - {self.column}
                 out.update(
-                    dep("gen_dep", schema, self.table, rc, state="absent")
+                    dep_absent("gen_dep", schema, self.table, rc)
                     for rc in expr_referenced_columns(cur_col.generated_expr, known)
                 )
         return frozenset(out)
@@ -259,8 +260,8 @@ class DropColumn(_TableOp):
         return frozenset(
             {
                 dep("table", schema, self.table),
-                dep("col_dep", schema, self.table, self.column, state="absent"),
-                dep("gen_dep", schema, self.table, self.column, state="absent"),
+                dep_absent("col_dep", schema, self.table, self.column),
+                dep_absent("gen_dep", schema, self.table, self.column),
             }
         )
 
@@ -338,7 +339,7 @@ class RenameColumn(_TableOp):
     ) -> frozenset[OperationDependency]:
         return frozenset(
             {
-                dep("col", schema, self.table, self.old_name, state="absent"),
+                dep_absent("col", schema, self.table, self.old_name),
                 dep("col", schema, self.table, self.new_name),
             }
         )

@@ -234,7 +234,9 @@ def validate_type_table_columns(
         raise SchemaLintError(f"TypeTable {cls_name!r} must keep a unique TEXT `code` column.")
 
 
-def validate_default_filters(cls: object, filters: tuple[TableFilter, ...], cls_name: str) -> None:
+def validate_default_filters(
+    cls: TableRef, filters: tuple[TableFilter, ...], cls_name: str
+) -> None:
     for fn in filters:
         sample = fn(cls)
         if not isinstance(sample, Expr):

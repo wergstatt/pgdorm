@@ -82,7 +82,7 @@ async def test_5_assimilate(
     try:
         async with schema_pool(pg_info, schema) as pool:
             live = await pgm.introspect_schema(pool, schema)
-            suggested = pgm.suggest_adoption_map(live, mode="assimilate")
+            suggested = pgm.suggest_adoption_map(live, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
             # Avoid `checkpoints` -> `checkpoint` colliding with existing `checkpoint_id` column.
             updated_tables = dict(suggested.tables)
             if "checkpoints" in updated_tables:
@@ -94,7 +94,7 @@ async def test_5_assimilate(
                 ignore_tables=suggested.ignore_tables,
             )
             scaffold = await pgm.scaffold_from_db(
-                pool, schema=schema, adoption=adoption, mode="assimilate"
+                pool, schema=schema, adoption=adoption, mode=pgm.enums.ScaffoldMode.ASSIMILATE
             )
             ns: dict[str, object] = {}
             exec(compile(scaffold.code, "<assimilate scaffold>", "exec"), ns)

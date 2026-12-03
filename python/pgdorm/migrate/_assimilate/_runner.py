@@ -4,11 +4,10 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
     AdoptionPlan,
-    ScaffoldMode,
-    SurrogatePkType,
     build_adoption_ops,
     detect_rename_impacts,
     suggest_adoption_map,
@@ -39,6 +38,7 @@ from pgdorm.migrate._exec import (
     type_tables,
 )
 from pgdorm.migrate._plan import MigrationPlan, compile_plan
+from pgdorm.migrate.enums import ScaffoldMode, SurrogatePkType
 from pgdorm.model import BigInt, Col, Int2, Int4, Table, col
 from pgdorm.query import func, lit, select
 from pgdorm.runtime import Pool, Transaction
@@ -276,13 +276,15 @@ async def scaffold_from_db(
     adoption: AdoptionMap | None = None,
     type_tables: frozenset[str] = frozenset(),
     ignore_tables: frozenset[str] = frozenset(),
-    mode: ScaffoldMode = "assimilate",
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
     assimilate_enums: bool = False,
     modernize: bool = False,
-    surrogate_pk: SurrogatePkType = "bigint",
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT,
     emit_app: bool = True,
 ) -> ScaffoldResult:
     """Introspect live PostgreSQL and scaffold `pgdorm` models (`assimilate` or `bind`)."""
+    _require_enum(mode, ScaffoldMode, param="mode")
+    _require_enum(surrogate_pk, SurrogatePkType, param="surrogate_pk")
     target_schema = schema or pool._search_path or "public"
     live = await introspect_schema(pool, target_schema)
     extras = await introspect_catalog_extras(pool, target_schema, include_definitions=False)

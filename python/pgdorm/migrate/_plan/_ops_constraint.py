@@ -20,6 +20,7 @@ from pgdorm.migrate._plan._op_base import (
     _TableOp,
     cols_key,
     dep,
+    dep_absent,
     expr_referenced_columns,
     fk_spec,
     ident_len_hazards,
@@ -51,9 +52,9 @@ class AddForeignKey(_TableOp):
         req = {
             dep("table", schema, self.table),
             dep("table", rs, fk.ref_table),
-            dep("constraint", schema, self.table, fk.name, state="absent"),
+            dep_absent("constraint", schema, self.table, fk.name),
             dep("unique", rs, fk.ref_table, cols_key(fk.ref_columns)),
-            dep("pk", rs, fk.ref_table, state="absent"),
+            dep_absent("pk", rs, fk.ref_table),
         }
         req.update(dep("col", schema, self.table, c) for c in fk.columns)
         req.update(dep("col", rs, fk.ref_table, rc) for rc in fk.ref_columns)
@@ -102,7 +103,7 @@ class AddCheck(_TableOp):
     ) -> frozenset[OperationDependency]:
         req = {
             dep("table", schema, self.table),
-            dep("constraint", schema, self.table, self.check.name, state="absent"),
+            dep_absent("constraint", schema, self.table, self.check.name),
         }
         known = known_cols_by_table.get(self.table, set())
         req.update(
@@ -160,7 +161,7 @@ class AddUnique(_TableOp):
     ) -> frozenset[OperationDependency]:
         req = {
             dep("table", schema, self.table),
-            dep("constraint", schema, self.table, self.unique.name, state="absent"),
+            dep_absent("constraint", schema, self.table, self.unique.name),
         }
         req.update(dep("col", schema, self.table, c) for c in self.unique.columns)
         return frozenset(req)
@@ -236,8 +237,8 @@ class AddPrimaryKey(_TableOp):
     ) -> frozenset[OperationDependency]:
         req = {
             dep("table", schema, self.table),
-            dep("pk", schema, self.table, state="absent"),
-            dep("constraint", schema, self.table, self.name, state="absent"),
+            dep_absent("pk", schema, self.table),
+            dep_absent("constraint", schema, self.table, self.name),
         }
         req.update(dep("col", schema, self.table, c) for c in self.columns)
         return frozenset(req)
@@ -274,7 +275,7 @@ class AddTemporalConstraint(_TableOp):
         tc = self.temporal
         req = {
             dep("table", schema, self.table),
-            dep("constraint", schema, self.table, tc.name, state="absent"),
+            dep_absent("constraint", schema, self.table, tc.name),
         }
         req.update(dep("col", schema, self.table, c) for c in (*tc.columns, tc.range_column))
         return frozenset(req)

@@ -14,6 +14,7 @@ ALLOWED_TEST_PGDORM_IMPORTS = frozenset(
         "pgdorm.query",
         "pgdorm.runtime",
         "pgdorm.migrate",
+        "pgdorm.migrate.enums",
         "pgdorm.typing",
         "pgdorm.testing",
     }

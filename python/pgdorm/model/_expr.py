@@ -378,7 +378,7 @@ class _ExprOpsMixin[T]:
     def iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("~*", p)
     def not_regex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~", p)
     def not_iregex(self, p: str | ValueExpr[str]) -> Expr[bool]: return self._cmp("!~*", p)
-    def contained_by(self, other: object) -> Expr[bool]: return self._cmp("<@", other)
+    def contained_by(self, other: ExprArg) -> Expr[bool]: return self._cmp("<@", other)
     def json_path_text(self, *p: str) -> Expr[str | None]:
         return self._jbin("#>>", list(p), "text[]", "text")
     def json_has_any_key(self, ks: Sequence[str]) -> Expr[bool]:

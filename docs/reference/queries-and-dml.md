@@ -436,7 +436,7 @@ Data-modifying `WITH ...` query accepted by `Pool` and `Transaction` (statically
 
 <!-- dorm:sig pgdorm:lateral -->
 ```python title="signature"
-def lateral(subquery: object, *, alias: str) -> LateralSubquery: ...
+def lateral(subquery: SelectSubquery, *, alias: str) -> LateralSubquery: ...
 ```
 <!-- /dorm:sig -->
 
@@ -448,7 +448,7 @@ Wraps a correlated `Select` as a `LATERAL (...) AS <alias>` join source.
 ```python title="signature"
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSubquery:
-    subquery: object
+    subquery: SelectSubquery
     alias: str
 ```
 <!-- /dorm:sig -->

@@ -41,9 +41,17 @@ class CteSource:
     name: str
 
 
+@runtime_checkable
+class SelectSubquery(Protocol):
+    """Structural protocol satisfied by `Select` for typed `LATERAL` subqueries."""
+
+    @property
+    def _source(self) -> FromSource: ...
+
+
 @dataclass(frozen=True, kw_only=True, slots=True)
 class LateralSource:
-    subquery: object
+    subquery: SelectSubquery
     alias: str
 
 

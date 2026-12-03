@@ -22,6 +22,7 @@ from pgdorm.migrate._assimilate._audit_table_checks import (
 )
 from pgdorm.migrate._assimilate._rules import AuditSeverity
 from pgdorm.migrate._catalog import PGDORM_SCHEMA, SchemaSnapshot
+from pgdorm.migrate.enums import OnboardingPhase
 
 __all__ = [
     "CatalogExtras",
@@ -49,7 +50,7 @@ def _build_workflow_steps(
     if any(f.severity is AuditSeverity.BLOCKER for f in findings):
         steps.append(
             OnboardingWorkflowStep(
-                phase="pre_ddl",
+                phase=OnboardingPhase.PRE_DDL,
                 order=order,
                 summary="Resolve unsupported schema blockers",
                 detail=(
@@ -62,7 +63,7 @@ def _build_workflow_steps(
     if extras.views or extras.triggers or extras.routines:
         steps.append(
             OnboardingWorkflowStep(
-                phase="pre_ddl",
+                phase=OnboardingPhase.PRE_DDL,
                 order=order,
                 summary="Inspect unmanaged views, triggers, and routines",
                 detail=(
@@ -75,7 +76,7 @@ def _build_workflow_steps(
         order += 1
     steps.append(
         OnboardingWorkflowStep(
-            phase="ddl",
+            phase=OnboardingPhase.DDL,
             order=order,
             summary="Scaffold models, review AdoptionMap, and execute transactional DDL",
             detail=(
@@ -88,7 +89,7 @@ def _build_workflow_steps(
     if extras.views or extras.routines:
         steps.append(
             OnboardingWorkflowStep(
-                phase="post_ddl",
+                phase=OnboardingPhase.POST_DDL,
                 order=order,
                 summary="Recreate adjusted views, materialized views, and routines",
                 detail=(
@@ -100,7 +101,7 @@ def _build_workflow_steps(
         order += 1
     steps.append(
         OnboardingWorkflowStep(
-            phase="post_commit",
+            phase=OnboardingPhase.POST_COMMIT,
             order=order,
             summary="Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger",
             detail=("Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`."),
@@ -134,16 +135,14 @@ def _check_legacy_migration_tables(
     for tname in sorted(snapshot.tables):
         if tname not in auto_ignored and is_legacy_migration_table(tname):
             auto_ignored.add(tname)
+            msg = f"Detected legacy migration/tool table {tname!r}; auto-added to ignore_tables."
             findings.append(
                 make_finding(
                     "LEGACY_MIGRATION_TABLE",
                     object_kind="table",
                     object_name=tname,
                     table=tname,
-                    message=(
-                        f"Detected legacy migration/tool table {tname!r}; "
-                        "auto-added to ignore_tables."
-                    ),
+                    message=msg,
                 )
             )
 

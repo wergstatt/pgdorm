@@ -44,6 +44,7 @@ from pgdorm.migrate._plan._ops import (
 )
 from pgdorm.migrate._plan._ops_extension import extension_ops
 from pgdorm.migrate._plan._order import expr_referenced_columns, order_ops_by_dependencies
+from pgdorm.migrate.enums import ConstraintKind as _CK
 from pgdorm.model import auto_pk_ident
 
 
@@ -282,7 +283,7 @@ def _diff_table_constraints(
             if cur_pk:
                 pk_name = cur.primary_key_name or clamp_pg_ident(f"{tname}_pkey")
                 if pk_name not in preserved:
-                    ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind="pk"))
+                    ops.append(DropConstraint(table=tname, name=pk_name, constraint_kind=_CK.PK))
             if des_pk:
                 new_pk_name = des.primary_key_name or auto_pk_ident(tname, des_pk)
                 ops.append(AddPrimaryKey(table=tname, name=new_pk_name, columns=des_pk))
@@ -292,7 +293,7 @@ def _diff_table_constraints(
     for fk_sig, fk in cur_fk_by_sig.items():
         if fk_sig not in des_fk_by_sig:
             if fk.name not in preserved:
-                ops.append(DropConstraint(table=tname, name=fk.name, constraint_kind="fk"))
+                ops.append(DropConstraint(table=tname, name=fk.name, constraint_kind=_CK.FK))
         elif not fk.validated:
             ops.append(ValidateConstraint(table=tname, name=fk.name))
     for fk_sig, fk in des_fk_by_sig.items():
@@ -303,7 +304,7 @@ def _diff_table_constraints(
     des_uq_by_sig = {_unique_sig(u): u for u in des.unique_constraints}
     for uq_sig, uq in cur_uq_by_sig.items():
         if uq_sig not in des_uq_by_sig and uq.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=uq.name, constraint_kind="unique"))
+            ops.append(DropConstraint(table=tname, name=uq.name, constraint_kind=_CK.UNIQUE))
     for uq_sig, uq in des_uq_by_sig.items():
         if uq_sig not in cur_uq_by_sig:
             ops.append(AddUnique(table=tname, unique=uq, transactional_only=is_part))
@@ -322,7 +323,7 @@ def _diff_table_constraints(
             matched_cur.add(name)
             matched_des.add(name)
             if _check_sig(cur_chk) not in (_check_sig(des_chk), _check_sig(cmp_chk)):
-                ops.append(DropConstraint(table=tname, name=name, constraint_kind="check"))
+                ops.append(DropConstraint(table=tname, name=name, constraint_kind=_CK.CHECK))
                 ops.append(AddCheck(table=tname, check=des_chk))
             elif not cur_chk.validated:
                 ops.append(ValidateConstraint(table=tname, name=name))
@@ -335,7 +336,7 @@ def _diff_table_constraints(
     for chk in rem_cur:
         if _check_sig(chk) not in rem_des_sigs:
             if chk.name not in preserved:
-                ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind="check"))
+                ops.append(DropConstraint(table=tname, name=chk.name, constraint_kind=_CK.CHECK))
         elif not chk.validated:
             ops.append(ValidateConstraint(table=tname, name=chk.name))
     for chk in rem_des:
@@ -347,7 +348,7 @@ def _diff_table_constraints(
     des_tc_by_sig = {_temporal_sig(t): t for t in des.temporal_constraints}
     for tc_sig, tc in cur_tc_by_sig.items():
         if tc_sig not in des_tc_by_sig and tc.name not in preserved:
-            ops.append(DropConstraint(table=tname, name=tc.name, constraint_kind="temporal"))
+            ops.append(DropConstraint(table=tname, name=tc.name, constraint_kind=_CK.TEMPORAL))
     for tc_sig, tc in des_tc_by_sig.items():
         if tc_sig not in cur_tc_by_sig:
             ops.append(AddTemporalConstraint(table=tname, temporal=tc))
@@ -473,8 +474,7 @@ def detect_potential_renames(
     """Return `(table, old_col, new_col)` hints where a dropped & added column share PG type."""
     hints: list[tuple[str, str, str]] = []
     for tname in sorted(set(current.tables) & set(desired.tables)):
-        cur_cols = current.tables[tname].column_map()
-        des_cols = desired.tables[tname].column_map()
+        cur_cols, des_cols = current.tables[tname].column_map(), desired.tables[tname].column_map()
         dropped = [cur_cols[n] for n in sorted(set(cur_cols) - set(des_cols))]
         added = [des_cols[n] for n in sorted(set(des_cols) - set(cur_cols))]
         used_added: set[str] = set()
@@ -498,9 +498,9 @@ def detect_drift(recorded: SchemaSnapshot, live: SchemaSnapshot) -> DriftReport:
     ops = (*extension_ops(live, recorded), *diff_snapshots(recorded, tables_only))
     items: list[DriftItem] = []
     for op in ops:
-        if isinstance(op, ValidateConstraint):
-            continue
-        if isinstance(op, DropIndex) and (op.table, op.name) in live.invalid_indexes:
+        if isinstance(op, ValidateConstraint) or (
+            isinstance(op, DropIndex) and (op.table, op.name) in live.invalid_indexes
+        ):
             continue
         detail = f"Live DB differs from last recorded snapshot ({op.op_kind})"
         items.append(DriftItem(kind=op.op_kind, table=op_target_table(op) or "", detail=detail))

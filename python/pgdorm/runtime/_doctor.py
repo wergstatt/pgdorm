@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from pgdorm.enums import CheckStatus, OnCommit, PoolMode
-from pgdorm.model import Col, JsonObject, Table, col, pk
+from pgdorm.model import Col, Table, col, pk
 from pgdorm.query import func, lit, new, old, select, select_expr, update
 from pgdorm.runtime._pool import Pool, ReadPool
+from pgdorm.runtime._telemetry import DoctorCheckDict, DoctorReportDict
 
 
 class PgExtension(Table, schema="pg_catalog", read_only=True):
@@ -35,7 +36,7 @@ class DoctorCheck:
     detail: str
     remediation: str | None = None
 
-    def to_dict(self) -> JsonObject:
+    def to_dict(self) -> DoctorCheckDict:
         return {
             "name": self.name,
             "status": self.status,
@@ -60,7 +61,7 @@ class DoctorReport:
     def ok(self) -> bool:
         return all(c.status is not CheckStatus.FAIL for c in self.checks)
 
-    def to_dict(self) -> JsonObject:
+    def to_dict(self) -> DoctorReportDict:
         return {
             "ok": self.ok,
             "server_version": self.server_version,
@@ -324,12 +325,7 @@ async def _run_write_probes(pool: Pool) -> list[DoctorCheck]:
 
 
 async def doctor(pool: ReadPool, *, write_probe: bool = False) -> DoctorReport:
-    """Run live PostgreSQL 18+ compatibility checks against `pool`.
-
-    By default only read-only probes run (zero schema mutations). Pass `write_probe=True`
-    on a read-write `Pool` to also exercise `pg_temp` (`ON COMMIT DROP`), `UNNEST WITH ORDINALITY`,
-    and PG 18 `RETURNING OLD/NEW` inside an immediately rolled-back transaction.
-    """
+    """Run live PostgreSQL 18+ compatibility checks (read-only unless `write_probe=True`)."""
     checks = _check_transport_and_version(pool)
     checks.extend(await _probe_encoding_and_pipeline(pool))
     checks.extend(await _probe_prepared_and_rls(pool))

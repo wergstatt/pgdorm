@@ -1,7 +1,40 @@
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypedDict, runtime_checkable
 
+from pgdorm.enums import CheckStatus, PoolMode
 from pgdorm.runtime._trace import WireFlushInfo
+
+
+class RawPoolStatsDict(TypedDict):
+    max_size: int
+    connections_idle: int
+    connections_in_use: int
+    connections_opened: int
+    connections_closed: int
+    queries_executed: int
+    rtts_total: int
+    prepared_hits: int
+    prepared_misses: int
+    errors_total: int
+    acquire_wait_us_total: int
+
+
+class DoctorCheckDict(TypedDict):
+    name: str
+    status: CheckStatus
+    detail: str
+    remediation: str | None
+
+
+class DoctorReportDict(TypedDict):
+    ok: bool
+    server_version: str
+    server_version_num: int
+    pool_mode: PoolMode
+    tls_active: bool
+    channel_binding: bool
+    checks: list[DoctorCheckDict]
+    recommended_connect_snippet: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -28,7 +61,7 @@ class PoolStats:
         return 0.0 if total == 0 else self.prepared_hits / total
 
     @classmethod
-    def from_raw(cls, raw: dict[str, int]) -> PoolStats:
+    def from_raw(cls, raw: RawPoolStatsDict) -> PoolStats:
         return cls(
             max_size=raw["max_size"],
             connections_idle=raw["connections_idle"],

@@ -42,10 +42,12 @@ class _TuskV2:
 async def test_field_note_legacy_assimilation_invariants(pg_db: TestDB) -> None:
     await pg_db.create_all(_TuskV1.FnTuskStay)
 
-    # 1. audit_schema + scaffold_from_db(mode="assimilate", assimilate_enums=True).
+    # 1. audit_schema + scaffold_from_db(mode=ASSIMILATE, assimilate_enums=True).
     report = await pgm.audit_schema(pg_db)
     assert len(report.blockers) == 0
-    scaf = await pgm.scaffold_from_db(pg_db, mode="assimilate", assimilate_enums=True)
+    scaf = await pgm.scaffold_from_db(
+        pg_db, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True
+    )
     assert "class FnTuskStay(pg.Table):" in scaf.code
     assert "timedelta" in scaf.code
 

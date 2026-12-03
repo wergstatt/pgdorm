@@ -144,7 +144,7 @@ def test_pk_and_scalar_default_validation() -> None:
             )
         },
     )
-    code = pgm.scaffold_models(legacy, mode="bind").code
+    code = pgm.scaffold_models(legacy, mode=pgm.enums.ScaffoldMode.BIND).code
     assert "pg.pk(server_managed=True)" in code
     assert "default={}" in code
     assert "default=[]" in code

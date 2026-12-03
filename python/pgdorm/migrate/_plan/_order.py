@@ -5,7 +5,6 @@ from graphlib import TopologicalSorter
 
 from pgdorm.migrate._catalog import SchemaSnapshot
 from pgdorm.migrate._plan._op_base import (
-    DependencyState,
     OperationDependency,
     expr_referenced_columns,
 )
@@ -16,6 +15,7 @@ from pgdorm.migrate._plan._ops import (
     CreateTable,
     MigrationOp,
 )
+from pgdorm.migrate.enums import DependencyState
 
 __all__ = [
     "DependencyState",

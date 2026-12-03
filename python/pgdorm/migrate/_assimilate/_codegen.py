@@ -1,9 +1,9 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._adoption import (
     AdoptionMap,
-    ScaffoldMode,
     suggest_adoption_map,
 )
 from pgdorm.migrate._assimilate._codegen_columns import render_table_columns
@@ -34,6 +34,7 @@ from pgdorm.migrate._catalog import (
     TableSnapshot,
     normalize_pg_type,
 )
+from pgdorm.migrate.enums import ScaffoldMode
 
 __all__ = ["ScaffoldResult", "scaffold_models", "snake_to_pascal"]
 
@@ -220,11 +221,12 @@ def scaffold_models(
     adoption: AdoptionMap | None = None,
     type_table_rows: Mapping[str, Sequence[tuple[str, str]]] = {},
     enum_types: Mapping[str, Sequence[str]] = frozendict(),
-    mode: ScaffoldMode = "assimilate",
+    mode: ScaffoldMode = ScaffoldMode.ASSIMILATE,
     emit_app: bool = True,
 ) -> ScaffoldResult:
     """Generate `pg.Table` / `pg.TypeTable` code from a schema snapshot."""
-    bind_mode = mode == "bind"
+    _require_enum(mode, ScaffoldMode, param="mode")
+    bind_mode = mode is ScaffoldMode.BIND
     eff_adoption = (
         adoption
         if adoption is not None

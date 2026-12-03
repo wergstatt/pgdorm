@@ -106,8 +106,8 @@ async def audit_and_compare_scaffold_modes(pool: pg.Pool) -> None:
     # => findings: ['PK_NAME_MISMATCH', 'TABLE_NAME_PLURAL', 'TYPE_TABLE_CANDIDATE', 'UNINDEXED_FK']
 
     # 3. Compare Zero-DDL Bind vs Full Assimilation scaffolding.
-    bind_scaf = await pgm.scaffold_from_db(pool, mode="bind")
-    assim_scaf = await pgm.scaffold_from_db(pool, mode="assimilate")
+    bind_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.BIND)
+    assim_scaf = await pgm.scaffold_from_db(pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
     print(
         f"bind has strict_pk=False: {'strict_pk=False' in bind_scaf.code} | "
         f"assimilate suggests Bunk: {'class Bunk(pg.Table):' in assim_scaf.code}"
@@ -130,7 +130,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
     desired = pgm.snapshot_from_tables(
         Assimilated.RoomKind, AssimilatedBunk.Bunk, schema=schema_name
     )
-    adoption = pgm.suggest_adoption_map(live, mode="assimilate")
+    adoption = pgm.suggest_adoption_map(live, mode=pgm.enums.ScaffoldMode.ASSIMILATE)
     pgm.validate_adoption_map(live, desired, adoption)
 
     ap = await pgm.plan_adoption(

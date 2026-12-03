@@ -266,9 +266,15 @@ def test_suggest_validate_and_build_adoption_ops_with_pk_surrogate_and_cycles() 
         tables={
             "a": pgm.TableMapping(target="b", columns={"x": "b_id"}),
             "b": pgm.TableMapping(target="a", columns={"y": "a_id"}),
-            "user_roles": pgm.TableMapping(target="user_role", pk_strategy="add_surrogate"),
-            "heap_log": pgm.TableMapping(target="heap_log", pk_strategy="add_surrogate"),
-            "already_ok": pgm.TableMapping(target="already_ok", pk_strategy="add_surrogate"),
+            "user_roles": pgm.TableMapping(
+                target="user_role", pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE
+            ),
+            "heap_log": pgm.TableMapping(
+                target="heap_log", pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE
+            ),
+            "already_ok": pgm.TableMapping(
+                target="already_ok", pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE
+            ),
         },
         ignore_tables=frozenset({"alembic_version"}),
     )
@@ -397,7 +403,9 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
     adoption = pgm.AdoptionMap(
         tables={
             "users": pgm.TableMapping(target="app_user", columns={"id": "app_user_id"}),
-            "countries": pgm.TableMapping(target="country", pk_strategy="add_surrogate"),
+            "countries": pgm.TableMapping(
+                target="country", pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE
+            ),
             "missing_ok": pgm.TableMapping(target="m", columns={"a": "b"}),
         }
     )
@@ -423,11 +431,13 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
         routines=(
             pgm.RoutineInfo(
                 name="fn_u",
-                kind="function",
+                kind=pgm.enums.RoutineKind.FUNCTION,
                 source="BEGIN SELECT id FROM users; END;",
                 definition="CREATE FUNCTION fn_u() ...",
             ),
-            pgm.RoutineInfo(name="fn_clean", kind="function", source="SELECT 1;"),
+            pgm.RoutineInfo(
+                name="fn_clean", kind=pgm.enums.RoutineKind.FUNCTION, source="SELECT 1;"
+            ),
         ),
     )
     impacts = pgm.detect_rename_impacts(adoption, live, extras)

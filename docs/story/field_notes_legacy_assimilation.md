@@ -5,7 +5,7 @@
 
 `audit_schema()` · `scaffold_from_db()` · `CONCURRENTLY` · `DISTINCT ON` · `PostgresError`
 
-▶ Run it yourself: [`examples/144_assimilating_legacy_hostel.py`](../../examples/144_assimilating_legacy_hostel.py)
+▶ Run it yourself: [`examples/146_assimilating_legacy_hostel.py`](../../examples/146_assimilating_legacy_hostel.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=basement -->
@@ -29,12 +29,14 @@ When adopting a legacy PostgreSQL database, ORMs typically offer two paths:
 ## 1. Auditing, scaffolding, and online hardening
 
 <!-- dorm:code assimilating_legacy_hostel#audit_and_scaffold_hostel -->
-```python title="examples/144_assimilating_legacy_hostel.py · audit_and_scaffold_hostel" hl_lines="11 23"
+```python title="examples/146_assimilating_legacy_hostel.py · audit_and_scaffold_hostel" hl_lines="13 25"
 async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
-    # 1. Create the Tusk Inn schema and audit + scaffold it with mode="assimilate".
+    # 1. Create the Tusk Inn schema and audit + scaffold it in ASSIMILATE mode.
     await pool.create_all(TuskStayV1.TuskStay)
     report = await pgm.audit_schema(pool)
-    scaf = await pgm.scaffold_from_db(pool, mode="assimilate", assimilate_enums=True)
+    scaf = await pgm.scaffold_from_db(
+        pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True
+    )
     has_table = "class TuskStay(pg.Table):" in scaf.code
     has_interval = "timedelta" in scaf.code
     print(
@@ -70,7 +72,7 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
 Tusk Inn's guest history has multiple stays per email. PostgreSQL's `SELECT DISTINCT ON (guest_email)` (via `.distinct(TuskStay.guest_email)`) returns the single latest stay per guest in **1 RTT** — and when a caller tries to insert a zero-second stay, `pgdorm` raises a typed `CheckViolationError` with structured PostgreSQL protocol fields (`sqlstate`, `table_name`, `constraint_name`, `detail`):
 
 <!-- dorm:code assimilating_legacy_hostel#distinct_on_and_structured_errors -->
-```python title="examples/144_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45 62"
+```python title="examples/146_assimilating_legacy_hostel.py · distinct_on_and_structured_errors" hl_lines="45 62"
 async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
     # 1. Seed multiple stays per guest, then deduplicate with PostgreSQL SELECT DISTINCT ON.
     t1 = datetime(2026, 9, 1, 14, 0, tzinfo=UTC)

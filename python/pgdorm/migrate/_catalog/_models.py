@@ -417,8 +417,8 @@ class TableSnapshot:
     def pk_columns(self) -> tuple[str, ...]:
         return self.primary_key_columns or tuple(c.name for c in self.columns if c.primary_key)
 
-    def column_map(self) -> dict[str, ColumnSnapshot]:
-        return {c.name: c for c in self.columns}
+    def column_map(self) -> frozendict[str, ColumnSnapshot]:
+        return frozendict({c.name: c for c in self.columns})
 
     def to_dict(self) -> JsonObject:
         return dataclass_to_json_dict(self)

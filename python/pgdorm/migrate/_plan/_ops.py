@@ -47,7 +47,6 @@ from pgdorm.migrate._plan._ops_misc import (
     CreatePolicy,
     EnableRls,
     GrantSchema,
-    GrantScopeName,
     RunPython,
     SyncTypeTable,
 )
@@ -58,6 +57,7 @@ from pgdorm.migrate._plan._ops_table import (
     DropTable,
     RenameTable,
 )
+from pgdorm.migrate.enums import GrantScope
 from pgdorm.model import (
     ColBase,
     JsonObject,
@@ -95,7 +95,6 @@ __all__ = [
     "DropTable",
     "EnableRls",
     "GrantSchema",
-    "GrantScopeName",
     "Migration",
     "MigrationApp",
     "MigrationOp",
@@ -349,7 +348,9 @@ def create_policy(
     )
 
 
-def grant_schema(schema: str, *, role: str, scope: GrantScopeName = "schema_usage") -> GrantSchema:
+def grant_schema(
+    schema: str, *, role: str, scope: GrantScope = GrantScope.SCHEMA_USAGE
+) -> GrantSchema:
     return GrantSchema(schema=schema, role=role, scope=scope)
 
 
@@ -374,17 +375,12 @@ def sync_type_table(table: type[Table]) -> SyncTypeTable:
 def op_to_dict(op: MigrationOp) -> JsonObject:
     if isinstance(op, RunPython):
         fn = op.fn
-        return {
-            "op": op.op_kind,
-            "name": op.name,
-            "fn": f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}",
-            "target_table": op.target_table,
-        }
+        fn_ref = f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
+        return {"op": op.op_kind, "name": op.name, "fn": fn_ref, "target_table": op.target_table}
     return {"op": op.op_kind, **dataclass_to_json_dict(op)}
 
 
 def compute_checksum(version: str, name: str, ops: Sequence[MigrationOp]) -> str:
-    payload = {"version": version, "name": name, "ops": [op_to_dict(op) for op in ops]}
-    return hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    payload = {"version": version, "name": name, "ops": [op_to_dict(o) for o in ops]}
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()

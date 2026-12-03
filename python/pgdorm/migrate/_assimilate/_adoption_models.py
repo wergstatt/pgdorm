@@ -3,16 +3,13 @@ import keyword
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
 
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._assimilate._audit import is_likely_plural
 from pgdorm.migrate._catalog import TableSnapshot, dataclass_to_json_dict
 from pgdorm.migrate._plan import MigrationPlan
+from pgdorm.migrate.enums import PkStrategy, SurrogatePkType
 from pgdorm.model import JsonObject
-
-type PkStrategy = Literal["rename", "add_surrogate", "keep"]
-type SurrogatePkType = Literal["bigint", "uuidv7"]
-type ScaffoldMode = Literal["assimilate", "bind"]
 
 _SURROGATE_PK_TYPES: frozenset[str] = frozenset({"smallint", "integer", "bigint", "uuid"})
 _LEGACY_UUID_FN_PREFIXES: tuple[str, ...] = (
@@ -128,7 +125,7 @@ def assimilate_column_name(raw: str) -> str:
 
 def choose_pk_strategy(tbl: TableSnapshot, target_name: str) -> PkStrategy:
     if any(tc.is_primary_key for tc in tbl.temporal_constraints):
-        return "keep"
+        return PkStrategy.KEEP
     pk_cols = [c for c in tbl.columns if c.primary_key]
     expected_pk = f"{target_name}_id"
     if tbl.partition_by is not None:
@@ -136,11 +133,11 @@ def choose_pk_strategy(tbl: TableSnapshot, target_name: str) -> PkStrategy:
             expected_pk,
             *tbl.partition_by.columns,
         }:
-            return "keep"
-        return "add_surrogate"
+            return PkStrategy.KEEP
+        return PkStrategy.ADD_SURROGATE
     if len(pk_cols) != 1 or pk_cols[0].pg_type not in _SURROGATE_PK_TYPES:
-        return "add_surrogate"
-    return "rename"
+        return PkStrategy.ADD_SURROGATE
+    return PkStrategy.RENAME
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -150,12 +147,14 @@ class TableMapping:
     target: str
     columns: Mapping[str, str] = frozendict()
     as_type_table: bool = False
-    pk_strategy: PkStrategy = "rename"
+    pk_strategy: PkStrategy = PkStrategy.RENAME
     migrate_serial_to_identity: bool = False
     migrate_uuid_to_uuidv7: bool = False
-    surrogate_pk: SurrogatePkType = "bigint"
+    surrogate_pk: SurrogatePkType = SurrogatePkType.BIGINT
 
     def __post_init__(self) -> None:
+        _require_enum(self.pk_strategy, PkStrategy, param="pk_strategy")
+        _require_enum(self.surrogate_pk, SurrogatePkType, param="surrogate_pk")
         if not isinstance(self.columns, frozendict):
             object.__setattr__(self, "columns", frozendict(self.columns))
 

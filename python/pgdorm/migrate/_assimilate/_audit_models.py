@@ -1,10 +1,10 @@
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
 
-from pgdorm.migrate._assimilate._rules import AuditSeverity, RuleCategory
+from pgdorm.migrate._assimilate._rules import AuditSeverity
 from pgdorm.migrate._catalog import SchemaSnapshot, TableSnapshot, dataclass_to_json_dict
+from pgdorm.migrate.enums import Confidence, OnboardingPhase, RoutineKind, RuleCategory
 from pgdorm.model import JsonObject, JsonValue
 
 SNAKE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -111,7 +111,7 @@ def _is_fk_covered_in_snapshot(tbl: TableSnapshot, fk_cols: tuple[str, ...]) -> 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RoutineInfo:
     name: str
-    kind: Literal["function", "procedure", "aggregate", "window"]
+    kind: RoutineKind
     source: str = ""
     definition: str | None = None
 
@@ -179,7 +179,7 @@ class TypeTableCandidate:
     code_column: str
     code_pg_type: str
     referencing_tables: tuple[str, ...]
-    confidence: Literal["high", "medium"]
+    confidence: Confidence
     reason: str
 
 
@@ -199,7 +199,7 @@ class OnboardingFinding:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class OnboardingWorkflowStep:
-    phase: Literal["pre_ddl", "ddl", "post_ddl", "post_commit"]
+    phase: OnboardingPhase
     order: int
     summary: str
     detail: str

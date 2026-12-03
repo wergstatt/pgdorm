@@ -16,6 +16,7 @@ GROUPS = (
     "pgdorm.model",
     "pgdorm.query",
     "pgdorm.runtime",
+    "pgdorm.migrate.enums",
     "pgdorm.migrate._catalog",
     "pgdorm.migrate._plan",
     "pgdorm.migrate._exec",

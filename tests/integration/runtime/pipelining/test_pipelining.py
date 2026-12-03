@@ -21,9 +21,15 @@ async def test_1rtt_transactional_currval_and_rls_local_settings(
     # `pgdorm_rls_user` (NOLOGIN NOBYPASSRLS) is provisioned once at container bootstrap.
     await pgm.apply_ddl(
         pg_db,
-        pgm.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="schema_usage"),
-        pgm.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_tables"),
-        pgm.grant_schema(pg_db.schema, role="pgdorm_rls_user", scope="all_sequences"),
+        pgm.grant_schema(
+            pg_db.schema, role="pgdorm_rls_user", scope=pgm.enums.GrantScope.SCHEMA_USAGE
+        ),
+        pgm.grant_schema(
+            pg_db.schema, role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_TABLES
+        ),
+        pgm.grant_schema(
+            pg_db.schema, role="pgdorm_rls_user", scope=pgm.enums.GrantScope.ALL_SEQUENCES
+        ),
         pgm.enable_rls(Account, force=True),
         pgm.create_policy(
             Account,

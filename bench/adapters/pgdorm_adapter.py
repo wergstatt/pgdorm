@@ -192,9 +192,9 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
         await self._pool.create_all(BenchTenantItem, BenchSkuSummary, *STAY_TABLES)
         await pgm.apply_ddl(
             self._pool,
-            pgm.grant_schema(self._schema, role=RLS_ROLE, scope="schema_usage"),
-            pgm.grant_schema(self._schema, role=RLS_ROLE, scope="all_tables"),
-            pgm.grant_schema(self._schema, role=RLS_ROLE, scope="all_sequences"),
+            pgm.grant_schema(self._schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.SCHEMA_USAGE),
+            pgm.grant_schema(self._schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_TABLES),
+            pgm.grant_schema(self._schema, role=RLS_ROLE, scope=pgm.enums.GrantScope.ALL_SEQUENCES),
             pgm.enable_rls(BenchTenantItem, force=True),
             pgm.create_policy(
                 BenchTenantItem,

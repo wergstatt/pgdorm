@@ -5,9 +5,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from pgdorm.enums import PoolMode
-from pgdorm.migrate._assimilate import AdoptionMap, ScaffoldMode, SurrogatePkType
+from pgdorm.migrate._assimilate import AdoptionMap
 from pgdorm.migrate._cli._types import (
-    AdoptOutputFormat,
     AdoptPlanCmd,
     AuditSchemaCmd,
     BaselineCmd,
@@ -17,6 +16,7 @@ from pgdorm.migrate._cli._types import (
     DriftCmd,
     HistoryCmd,
     PlanCmd,
+    PyprojectConfig,
     RenderCmd,
     ScaffoldCmd,
     StatusCmd,
@@ -24,17 +24,30 @@ from pgdorm.migrate._cli._types import (
     UpgradeCmd,
 )
 from pgdorm.migrate._plan import MigrationApp
-from pgdorm.model import JsonObject
+from pgdorm.migrate.enums import AdoptOutputFormat, ScaffoldMode, SurrogatePkType
 
 
-def load_pyproject_config(config_path: Path | None = None) -> JsonObject:
+def load_pyproject_config(config_path: Path | None = None) -> PyprojectConfig:
     path = config_path or Path.cwd() / "pyproject.toml"
     if not path.is_file():
-        return {}
+        return PyprojectConfig()
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     tool = data.get("tool", {})
-    pgdorm_cfg = tool.get("pgdorm", {}) if isinstance(tool, dict) else {}
-    return pgdorm_cfg if isinstance(pgdorm_cfg, dict) else {}
+    raw = tool.get("pgdorm", {}) if isinstance(tool, dict) else {}
+    if not isinstance(raw, dict):
+        return PyprojectConfig()
+    raw_app, raw_dsn = raw.get("app"), raw.get("dsn")
+    raw_ign = raw.get("ignore_tables", ())
+    ign = (
+        tuple(str(x) for x in raw_ign)
+        if isinstance(raw_ign, Sequence) and not isinstance(raw_ign, (str, bytes))
+        else ()
+    )
+    return PyprojectConfig(
+        app=str(raw_app) if raw_app else None,
+        dsn=str(raw_dsn) if raw_dsn else None,
+        ignore_tables=ign,
+    )
 
 
 def _import_attr[T](target: str, expected: type[T], *, kind: str, label: str) -> T:
@@ -165,19 +178,19 @@ def _parse_pool_mode(val: str) -> PoolMode:
 
 
 def _parse_scaffold_mode(val: str) -> ScaffoldMode:
-    return "bind" if val == "bind" else "assimilate"
+    return ScaffoldMode.BIND if val == "bind" else ScaffoldMode.ASSIMILATE
 
 
 def _parse_surrogate_pk(val: str) -> SurrogatePkType:
-    return "uuidv7" if val == "uuidv7" else "bigint"
+    return SurrogatePkType.UUIDV7 if val == "uuidv7" else SurrogatePkType.BIGINT
 
 
 def _parse_adopt_format(val: str) -> AdoptOutputFormat:
     if val == "json":
-        return "json"
+        return AdoptOutputFormat.JSON
     if val == "sql":
-        return "sql"
-    return "text"
+        return AdoptOutputFormat.SQL
+    return AdoptOutputFormat.TEXT
 
 
 _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendict(

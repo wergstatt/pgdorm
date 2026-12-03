@@ -19,32 +19,26 @@ from pgdorm.migrate._cli._types import (
     CliCmd,
     CommonOptions,
     DoctorCmd,
+    PyprojectConfig,
     ScaffoldCmd,
     StandaloneCmd,
 )
 from pgdorm.migrate._plan import MigrationApp
-from pgdorm.model import JsonObject
 from pgdorm.runtime import Pool, doctor
 
 
 def _effective_ignore_tables(
-    app: MigrationApp, common: CommonOptions, cfg: JsonObject
+    app: MigrationApp, common: CommonOptions, cfg: PyprojectConfig
 ) -> frozenset[str]:
-    cfg_raw = cfg.get("ignore_tables", ())
-    cfg_items = (
-        tuple(str(x) for x in cfg_raw)
-        if isinstance(cfg_raw, Sequence) and not isinstance(cfg_raw, (str, bytes))
-        else ()
-    )
-    return app.ignore_tables | frozenset(cfg_items) | frozenset(common.ignore_tables)
+    return app.ignore_tables | frozenset(cfg.ignore_tables) | frozenset(common.ignore_tables)
 
 
-def _resolve_dsn(common: CommonOptions, cfg: JsonObject) -> str | None:
-    raw = common.dsn or os.environ.get("DATABASE_URL") or cfg.get("dsn")
+def _resolve_dsn(common: CommonOptions, cfg: PyprojectConfig) -> str | None:
+    raw = common.dsn or os.environ.get("DATABASE_URL") or cfg.dsn
     if not raw:
         print("Error: no DSN configured. Pass --dsn or set DATABASE_URL.", file=sys.stderr)
         return None
-    return str(raw)
+    return raw
 
 
 async def _run_doctor(common: CommonOptions, cmd: DoctorCmd, dsn: str) -> int:
@@ -127,7 +121,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
         dsn = _resolve_dsn(common, cfg)
         return 1 if dsn is None else await _run_standalone(common, cmd, dsn)
 
-    app_target = common.app or cfg.get("app")
+    app_target = common.app or cfg.app
     if not app_target:
         print(
             "Error: no app configured. Pass --app module:attr or set "

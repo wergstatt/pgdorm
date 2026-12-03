@@ -35,10 +35,12 @@ class TuskStayV2:
 
 
 async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
-    # 1. Create the Tusk Inn schema and audit + scaffold it with mode="assimilate".
+    # 1. Create the Tusk Inn schema and audit + scaffold it in ASSIMILATE mode.
     await pool.create_all(TuskStayV1.TuskStay)
     report = await pgm.audit_schema(pool)
-    scaf = await pgm.scaffold_from_db(pool, mode="assimilate", assimilate_enums=True)
+    scaf = await pgm.scaffold_from_db(
+        pool, mode=pgm.enums.ScaffoldMode.ASSIMILATE, assimilate_enums=True
+    )
     has_table = "class TuskStay(pg.Table):" in scaf.code
     has_interval = "timedelta" in scaf.code
     print(

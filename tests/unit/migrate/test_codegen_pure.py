@@ -327,8 +327,12 @@ def test_scaffold_uuid_typetable_self_fk_cycles_partition_temporal_and_custom() 
             "peer": pgm.TableMapping(target="peer"),
             "scan": pgm.TableMapping(target="scan"),
             "stay": pgm.TableMapping(target="stay"),
-            "dup_uq": pgm.TableMapping(target="dup_uq", pk_strategy="add_surrogate"),
-            "audit_log": pgm.TableMapping(target="audit_log", pk_strategy="keep"),
+            "dup_uq": pgm.TableMapping(
+                target="dup_uq", pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE
+            ),
+            "audit_log": pgm.TableMapping(
+                target="audit_log", pk_strategy=pgm.enums.PkStrategy.KEEP
+            ),
         }
     )
     res = pgm.scaffold_models(
@@ -389,7 +393,7 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
     # - TypeTable `order_statuses` (must NOT modernize)
     # - legacy UUIDv4 PK (`public.uuid_generate_v4()`) and `gen_random_uuid()` -> `uuidv7()`
     # - UUID PK without default and UUID PK already on `uuidv7()` (left unchanged)
-    # - composite PK (`user_roles`) promoted with `surrogate_pk="uuidv7"`
+    # - composite PK (`user_roles`) promoted with `surrogate_pk=pgm.enums.SurrogatePkType.UUIDV7`
     snap = pgm.SchemaSnapshot(
         schema="app",
         tables={
@@ -480,7 +484,7 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
         snap,
         type_tables=frozenset({"order_statuses"}),
         modernize=True,
-        surrogate_pk="uuidv7",
+        surrogate_pk=pgm.enums.SurrogatePkType.UUIDV7,
     )
     assert adoption.tables["account"].migrate_serial_to_identity is True
     assert adoption.tables["account"].migrate_uuid_to_uuidv7 is False
@@ -503,7 +507,7 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
     assert "user_role_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
     assert "migrate_serial_to_identity=True" in res.code
     assert "migrate_uuid_to_uuidv7=True" in res.code
-    assert "surrogate_pk='uuidv7'" in res.code
+    assert "surrogate_pk=pgm.enums.SurrogatePkType.UUIDV7" in res.code
 
     ns = _exec_scaffold(res.code)
     app_obj = ns["APP"]
@@ -627,7 +631,7 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     pg.Registry(*app_obj.tables).freeze()
 
     # Bind mode emits auto_index=False on uncovered table-level composite self-FK.
-    bound = pgm.scaffold_models(snap, mode="bind")
+    bound = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.BIND)
     assert (
         "pg.ForeignKey(('parent_tenant_id', 'parent_node_id'), "
         "('tenant_id', 'profile_id'), auto_index=False)"
@@ -653,7 +657,7 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     cov_snap = pgm.SchemaSnapshot(
         schema="app", tables={"account": account, "link_item": covered_tbl}
     )
-    cov_code = pgm.scaffold_models(cov_snap, mode="bind").code
+    cov_code = pgm.scaffold_models(cov_snap, mode=pgm.enums.ScaffoldMode.BIND).code
     assert (
         "account_id: pg.Col[int] = pg.col(index=True)" in cov_code
         or "pg.Index('account_id')" in cov_code

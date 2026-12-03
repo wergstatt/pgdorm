@@ -1,7 +1,8 @@
 from dataclasses import dataclass, replace
-from typing import ClassVar, Literal
+from typing import ClassVar
 
 from pgdorm._pgdorm import RustCompiledDdl
+from pgdorm.enums import _require_enum
 from pgdorm.migrate._catalog import (
     HazardLevel,
     IndexSnapshot,
@@ -20,6 +21,7 @@ from pgdorm.migrate._plan._op_base import (
     require_table,
     with_table,
 )
+from pgdorm.migrate.enums import ConstraintKind, DependencyState
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -27,7 +29,10 @@ class DropConstraint(_TableOp):
     op_kind: ClassVar[str] = "drop_constraint"
     table: str
     name: str
-    constraint_kind: Literal["fk", "pk", "unique", "check", "temporal", "unknown"] = "unknown"
+    constraint_kind: ConstraintKind = ConstraintKind.UNKNOWN
+
+    def __post_init__(self) -> None:
+        _require_enum(self.constraint_kind, ConstraintKind, param="constraint_kind")
 
     def apply(self, snapshot: SchemaSnapshot) -> SchemaSnapshot:
         tbl = require_table(snapshot, self.table, self.op_kind)
@@ -43,7 +48,7 @@ class DropConstraint(_TableOp):
         )
         cols = tbl.columns
         is_pk_drop = (
-            self.constraint_kind == "pk"
+            self.constraint_kind is ConstraintKind.PK
             or tbl.primary_key_name == self.name
             or self.name.endswith("_pkey")
         )
@@ -74,7 +79,12 @@ class DropConstraint(_TableOp):
         )
 
     def hazards(self, *, is_new_table: bool) -> tuple[MigrationHazard, ...]:
-        if self.constraint_kind not in ("fk", "pk", "unique", "temporal"):
+        if self.constraint_kind not in (
+            ConstraintKind.FK,
+            ConstraintKind.PK,
+            ConstraintKind.UNIQUE,
+            ConstraintKind.TEMPORAL,
+        ):
             return ()
         return (
             MigrationHazard(
@@ -94,34 +104,43 @@ class DropConstraint(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        out = {dep("constraint", schema, self.table, self.name, state="absent")}
+        out = {dep("constraint", schema, self.table, self.name, state=DependencyState.ABSENT)}
         if current is None or self.table not in current.tables:
             return frozenset(out)
         tbl = current.tables[self.table]
         for fk in tbl.foreign_keys:
             if fk.name == self.name:
-                out.add(dep("incoming_fk", fk.ref_schema or schema, fk.ref_table, state="absent"))
+                out.add(
+                    dep(
+                        "incoming_fk",
+                        fk.ref_schema or schema,
+                        fk.ref_table,
+                        state=DependencyState.ABSENT,
+                    )
+                )
                 out.update(
-                    dep("col_dep", schema, self.table, c, state="absent") for c in fk.columns
+                    dep("col_dep", schema, self.table, c, state=DependencyState.ABSENT)
+                    for c in fk.columns
                 )
         for uq in tbl.unique_constraints:
             if uq.name == self.name:
                 out.update(
-                    dep("col_dep", schema, self.table, c, state="absent") for c in uq.columns
+                    dep("col_dep", schema, self.table, c, state=DependencyState.ABSENT)
+                    for c in uq.columns
                 )
         if (
-            self.constraint_kind == "pk"
+            self.constraint_kind is ConstraintKind.PK
             or tbl.primary_key_name == self.name
             or self.name.endswith("_pkey")
         ):
-            out.add(dep("pk", schema, self.table, state="absent"))
+            out.add(dep("pk", schema, self.table, state=DependencyState.ABSENT))
         return frozenset(out)
 
     def requires(
         self, schema: str, *, known_cols_by_table: dict[str, set[str]]
     ) -> frozenset[OperationDependency]:
-        if self.constraint_kind == "pk" or self.name.endswith("_pkey"):
-            return frozenset({dep("incoming_fk", schema, self.table, state="absent")})
+        if self.constraint_kind is ConstraintKind.PK or self.name.endswith("_pkey"):
+            return frozenset({dep("incoming_fk", schema, self.table, state=DependencyState.ABSENT)})
         return frozenset()
 
     def compile_steps(self, ctx: CompileContext) -> tuple[MigrationStep, ...]:
@@ -184,7 +203,7 @@ class CreateIndex(_TableOp):
     ) -> frozenset[OperationDependency]:
         req = {
             dep("table", schema, self.table),
-            dep("index", schema, self.table, self.index.name, state="absent"),
+            dep("index", schema, self.table, self.index.name, state=DependencyState.ABSENT),
         }
         req.update(dep("col", schema, self.table, c) for c in self.index.columns)
         return frozenset(req)
@@ -230,12 +249,13 @@ class DropIndex(_TableOp):
     def provides(
         self, schema: str, *, current: SchemaSnapshot | None = None
     ) -> frozenset[OperationDependency]:
-        out = {dep("index", schema, self.table, self.name, state="absent")}
+        out = {dep("index", schema, self.table, self.name, state=DependencyState.ABSENT)}
         if current is not None and self.table in current.tables:
             for idx in current.tables[self.table].indexes:
                 if idx.name == self.name:
                     out.update(
-                        dep("col_dep", schema, self.table, c, state="absent") for c in idx.columns
+                        dep("col_dep", schema, self.table, c, state=DependencyState.ABSENT)
+                        for c in idx.columns
                     )
         return frozenset(out)
 
