@@ -1,4 +1,4 @@
-"""Unit tests for `.dorm-swap`, SVG a11y, zero-raster, `llms`, `urls`, and `reference_check`."""
+"""Unit tests for `.dorm-swap`, SVG a11y, zero-raster, `.md` twins, `urls`, and reference checks."""
 
 import importlib
 from pathlib import Path
@@ -12,7 +12,6 @@ from docsgen import (
     code_fence_check,
     components,
     lint,
-    llms,
     mkdocs_hooks,
     reference_check,
     sync,
@@ -103,8 +102,6 @@ def test_on_post_build_writes_llms_twins_and_removes_favicon_in_tmp_site_dir(
     mkdocs_hooks.on_post_build(config={"site_dir": str(tmp_path)})
 
     assert not favicon.exists()
-    assert (tmp_path / "llms.txt").is_file()
-    assert (tmp_path / "llms-full.txt").is_file()
     assert (tmp_path / "guide" / "library-authors.md").is_file()
 
 
@@ -123,21 +120,17 @@ def test_check_no_rasters_detects_png_in_docs_and_site(tmp_path: Path) -> None:
     assert any("favicon.ico" in e for e in errors)
 
 
-def test_llms_txt_under_10kb_and_strips_comics_and_svgs() -> None:
-    txt = llms.render_llms_txt()
-    assert len(txt.encode("utf-8")) < 10_240
-    assert "## The 5 House Rules" in txt
-    assert "## Error -> Fix" in txt
-    assert "https://pgdorm.wergstatt.eu/" in txt
-
+def test_strip_markdown_twin_strips_comics_markers_and_svgs() -> None:
     raw = (
         "# Heading\n\n"
         "<!-- dorm:comic -->\nJumbo: Hi\n<!-- /dorm:comic -->\n\n"
+        "<!-- dorm:test-code x#y -->\n"
         '<svg viewBox="0 0 10 10"><rect/></svg>\n\n'
         "Real content.\n"
     )
-    cleaned = llms.strip_for_llm(raw)
+    cleaned = mkdocs_hooks.strip_markdown_twin(raw)
     assert "Jumbo" not in cleaned
+    assert "<!-- dorm:" not in cleaned
     assert "<svg" not in cleaned
     assert "Real content." in cleaned
 

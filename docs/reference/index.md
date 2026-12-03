@@ -22,8 +22,7 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 
 ## Machine-Readable Indexes
 
-- [`/llms.txt`](../llms.txt) — Concise site map and API overview for LLM agents
-- [`/llms-full.txt`](../llms-full.txt) — Full concatenated documentation corpus
+Every page on this site also serves a raw Markdown twin by appending `.md` to its URL (for example, `reference/models-and-types.md`).
 
 ## Reference Pages
 

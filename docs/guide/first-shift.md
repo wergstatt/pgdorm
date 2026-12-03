@@ -59,9 +59,9 @@ Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `
 
 ---
 
-## The 5 House Rules (and Feed `/llms.txt` to Your AI Agent)
+## The 5 House Rules
 
-`pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time. If you use Cursor, Claude Code, or Antigravity, feed it **[`/llms.txt`](../llms.txt)** (or **[`/llms-full.txt`](../llms-full.txt)**) so it follows these five rules on the first try:
+`pgdorm` enforces strict PostgreSQL guardrails at class-definition and query-build time:
 
 1. **Singular `snake_case` table names**: `class OrderItem(pg.Table)` maps to `"order_item"`. Passing `name="order_items"` is forbidden (`SchemaLintError`).
 2. **Own-PK `<table_name>_id`**: Every permanent table declares `<table_name>_id` (`guest_id`, not `id`). Binding a legacy database with `id`? Pass `strict_pk=False` (or use `pgdorm scaffold --mode bind`).

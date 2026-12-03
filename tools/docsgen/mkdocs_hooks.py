@@ -1,14 +1,32 @@
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from docsgen import bench_interactive, callouts, comics, components, llms, urls
+from docsgen import bench_interactive, callouts, comics, components, urls
 from docsgen.cast import CAST
 from docsgen.paths import DOCS_DIR
 from docsgen.render import stats
 from docsgen.story import ACTS, PAGES, chapters, page_by_path
+
+_COMIC_BLOCK_RE = re.compile(r"<!-- dorm:comic\b.*?<!-- /dorm:comic -->\n?", re.DOTALL)
+_SKIP_BLOCK_RE = re.compile(r"<!-- site:skip -->.*?<!-- /site:skip -->\n?", re.DOTALL)
+_NAV_BLOCK_RE = re.compile(r"<!-- dorm:nav\b.*?<!-- /dorm:nav -->\n?", re.DOTALL)
+_DORM_MARKER_RE = re.compile(r"<!-- /?dorm:[^>]*-->\n?")
+_SVG_BLOCK_RE = re.compile(r"<svg\b[^>]*>.*?</svg>", re.DOTALL)
+_MULTI_BLANK_RE = re.compile(r"\n{3,}")
+
+
+def strip_markdown_twin(text: str) -> str:
+    """Remove comic strips, nav pagers, dorm markers, site-skip blocks, and inline SVGs."""
+    out = _COMIC_BLOCK_RE.sub("", text)
+    out = _SKIP_BLOCK_RE.sub("", out)
+    out = _NAV_BLOCK_RE.sub("", out)
+    out = _DORM_MARKER_RE.sub("", out)
+    out = _SVG_BLOCK_RE.sub("", out)
+    return _MULTI_BLANK_RE.sub("\n\n", out).strip()
 
 
 def on_page_markdown(markdown: str, *, page: Any, config: Any, files: Any) -> str:
@@ -61,12 +79,8 @@ def on_post_build(*, config: Any) -> None:
             continue
         twin = site_dir / p.path
         twin.parent.mkdir(parents=True, exist_ok=True)
-        cleaned = llms.strip_for_llm(src.read_text(encoding="utf-8")) + "\n"
+        cleaned = strip_markdown_twin(src.read_text(encoding="utf-8")) + "\n"
         twin.write_text(cleaned, encoding="utf-8")
-    for name in ("llms.txt", "llms-full.txt"):
-        src = DOCS_DIR / name
-        if src.is_file():
-            (site_dir / name).write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
     urls.emit_redirects(site_dir)
 
 
