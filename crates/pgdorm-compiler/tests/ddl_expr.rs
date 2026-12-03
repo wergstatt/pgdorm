@@ -1,0 +1,201 @@
+#![allow(clippy::unwrap_used, clippy::too_many_lines)]
+
+use pgdorm_compiler::{compile_ddl_expr, BinOp, Expr, SelectStmt, WindowSpec};
+use pgdorm_ir::{IrError, PgNumeric, PgRange, PgType, RangeSubType, Value};
+
+fn col(table: &str, name: &str) -> Expr {
+    Expr::Column {
+        table: Some(table.to_string()),
+        name: name.to_string(),
+    }
+}
+
+fn int8(n: i64) -> Expr {
+    Expr::Param {
+        value: Value::Int8(n),
+        pg_type: PgType::Int8,
+    }
+}
+
+fn text(s: &str) -> Expr {
+    Expr::Param {
+        value: Value::Text(s.to_string()),
+        pg_type: PgType::Text,
+    }
+}
+
+#[test]
+fn compiles_unqualified_predicates_and_arithmetic() {
+    let check = Expr::Binary {
+        left: Box::new(col("job", "retries")),
+        op: BinOp::Ge,
+        right: Box::new(int8(0)),
+    };
+    assert_eq!(compile_ddl_expr(&check).unwrap(), r#""retries" >= 0"#);
+
+    let compound = Expr::Binary {
+        left: Box::new(check),
+        op: BinOp::And,
+        right: Box::new(Expr::IsNull(Box::new(col("job", "deleted_at")))),
+    };
+    assert_eq!(
+        compile_ddl_expr(&compound).unwrap(),
+        r#""retries" >= 0 AND "deleted_at" IS NULL"#
+    );
+
+    let gen = Expr::Binary {
+        left: Box::new(col("invoice", "subtotal")),
+        op: BinOp::Add,
+        right: Box::new(col("invoice", "tax")),
+    };
+    assert_eq!(compile_ddl_expr(&gen).unwrap(), r#""subtotal" + "tax""#);
+}
+
+#[test]
+fn compiles_text_escaping_and_any_all_and_funcs() {
+    let eq_str = Expr::Binary {
+        left: Box::new(col("room", "label")),
+        op: BinOp::Eq,
+        right: Box::new(text("o'hare")),
+    };
+    assert_eq!(compile_ddl_expr(&eq_str).unwrap(), r#""label" = 'o''hare'"#);
+
+    let eq_any = Expr::EqAny {
+        expr: Box::new(col("room", "status")),
+        elem_type: PgType::Text,
+        values: vec![
+            Value::Text("open".to_string()),
+            Value::Text("closed".to_string()),
+        ],
+    };
+    assert_eq!(
+        compile_ddl_expr(&eq_any).unwrap(),
+        r#""status" = ANY (ARRAY['open', 'closed']::TEXT[])"#
+    );
+
+    let lower = Expr::Func {
+        name: "lower".to_string(),
+        args: vec![col("resident", "email")],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: None,
+    };
+    assert_eq!(compile_ddl_expr(&lower).unwrap(), r#"lower("email")"#);
+}
+
+#[test]
+fn compiles_rich_pg_literals() {
+    let e_num = Expr::Param {
+        value: Value::Numeric("12.50".parse::<PgNumeric>().unwrap()),
+        pg_type: PgType::Numeric {
+            precision: None,
+            scale: None,
+        },
+    };
+    assert_eq!(compile_ddl_expr(&e_num).unwrap(), "12.50");
+
+    let e_date = Expr::Param {
+        value: Value::DateDays(0),
+        pg_type: PgType::Date,
+    };
+    assert_eq!(compile_ddl_expr(&e_date).unwrap(), "'2000-01-01'::date");
+
+    let e_bytes = Expr::Param {
+        value: Value::Bytea(vec![0xde, 0xad]),
+        pg_type: PgType::Bytea,
+    };
+    assert_eq!(compile_ddl_expr(&e_bytes).unwrap(), r"'\xdead'::bytea");
+
+    let e_inet = Expr::Param {
+        value: Value::Inet {
+            family: 2,
+            bits: 24,
+            addr: vec![10, 0, 0, 1],
+        },
+        pg_type: PgType::Inet,
+    };
+    assert_eq!(compile_ddl_expr(&e_inet).unwrap(), "'10.0.0.1/24'::inet");
+
+    let e_range = Expr::Param {
+        value: Value::Range(
+            RangeSubType::Int4,
+            PgRange {
+                empty: false,
+                lower: Some(Box::new(Value::Int4(1))),
+                upper: Some(Box::new(Value::Int4(10))),
+                lower_inc: true,
+                upper_inc: false,
+            },
+        ),
+        pg_type: PgType::Range(RangeSubType::Int4),
+    };
+    assert_eq!(compile_ddl_expr(&e_range).unwrap(), "'[1,10)'::int4range");
+}
+
+#[test]
+fn rejects_non_ddl_expressions() {
+    let slot = Expr::ParamSlot {
+        name: "x".to_string(),
+        pg_type: PgType::Int8,
+    };
+    assert!(matches!(
+        compile_ddl_expr(&slot),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+
+    let excl = Expr::Excluded("retries".to_string());
+    assert!(matches!(
+        compile_ddl_expr(&excl),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+
+    let nul = text("bad\0str");
+    assert!(matches!(
+        compile_ddl_expr(&nul),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+
+    let win = Expr::Func {
+        name: "row_number".to_string(),
+        args: vec![],
+        distinct: false,
+        order_by: vec![],
+        within_group: vec![],
+        filter: None,
+        over: Some(WindowSpec {
+            partition_by: vec![],
+            order_by: vec![],
+            frame: None,
+        }),
+    };
+    assert!(matches!(
+        compile_ddl_expr(&win),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+
+    let sub = Expr::Exists {
+        subquery: Box::new(SelectStmt {
+            schema: None,
+            table: "x".to_string(),
+            table_alias: None,
+            is_cte_ref: false,
+            items: vec![],
+            joins: vec![],
+            filter: None,
+            group_by: vec![],
+            having: None,
+            qualify: None,
+            order_by: vec![],
+            limit: None,
+            for_lock: None,
+            tag: None,
+        }),
+        negated: false,
+    };
+    assert!(matches!(
+        compile_ddl_expr(&sub),
+        Err(IrError::InvalidDdlExpression { .. })
+    ));
+}
