@@ -49,7 +49,7 @@ async def test_bigserial_scaffold_and_sync_to_fresh_schema(
     await apply_ddl(pg_db, CreateSchema(schema=fresh_schema), schema=fresh_schema)
     try:
         async with schema_pool(pg_info, fresh_schema) as fresh_pool:
-            await sync_schema(fresh_pool, app.tables, schema=fresh_schema)
+            await sync_schema(fresh_pool, app.tables, title="init_fresh", schema=fresh_schema)
             assert await residual(fresh_pool, fresh_schema, app) == 0
             snap = await introspect_schema(fresh_pool, schema=fresh_schema)
             assert "legacy_item" in snap.tables

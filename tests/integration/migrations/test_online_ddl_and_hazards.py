@@ -32,10 +32,10 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
     ProfileV1 = V1.Profile
     ProfileV2 = V2.Profile
 
-    await pgm.sync_schema(pg_db, (ProfileV1,), version="0001")
+    await pgm.sync_schema(pg_db, (ProfileV1,), title="init_profile")
     await pg_db.execute(pg.insert(ProfileV1).values(ProfileV1(bio="hello")))
 
-    plan = await pgm.plan_migration(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
+    plan = await pgm.plan_migration(pg_db, (ProfileV2,), title="bio_not_null")
     assert len(plan.steps) == 2
     assert "ADD CONSTRAINT" in (plan.steps[0].sql or "")
     assert "NOT NULL" in (plan.steps[0].sql or "")
@@ -48,7 +48,7 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
         name="pg18_online_not_null"
     )
 
-    await pgm.sync_schema(pg_db, (ProfileV2,), version="0002", name="bio_not_null")
+    await pgm.sync_schema(pg_db, (ProfileV2,), title="bio_not_null")
 
     # Verify PG 18 catalog via our read-only `PgConstraint` ORM model!
     ns = await pg_db.one(pg.select(pgm.PgNamespace).where(pgm.PgNamespace.nspname == pg_db.schema))
@@ -84,7 +84,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             legacy: pg.Col[str | None] = pg.col(default=None)
 
     ItemV1 = V1.Item
-    await pgm.sync_schema(pg_db, (ItemV1,), version="0001")
+    await pgm.sync_schema(pg_db, (ItemV1,), title="init_item")
 
     class VVol:
         class Item(pg.Table):
@@ -115,7 +115,7 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     assert "volatile_column_default_rewrite" in hazard_codes
     assert "stored_generated_column_rewrite" in hazard_codes
     with pytest.raises(pgm.UnsafeMigrationError):
-        await pgm.sync_schema(pg_db, (ItemVolatile,))
+        await pgm.sync_schema(pg_db, (ItemVolatile,), title="volatile_blocked")
 
     class VWide:
         class Item(pg.Table):
@@ -134,10 +134,10 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
                 return (pg.Generated(cls.virt_total, cls.price * cls.qty),)
 
     ItemWidened = VWide.Item
-    p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), version="0002", name="safe_widen")
+    p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), title="safe_widen")
     assert not p_wide.has_destructive
     assert not p_wide.has_breaking
-    await pgm.sync_schema(pg_db, (ItemWidened,), version="0002", name="safe_widen")
+    await pgm.sync_schema(pg_db, (ItemWidened,), title="safe_widen")
     assert (await pgm.plan_migration(pg_db, (ItemWidened,))).ops == ()
 
     class VDest:
@@ -158,17 +158,17 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
     ItemDestructive = VDest.Item
 
     with pytest.raises(pgm.UnsafeMigrationError) as exc_info:
-        await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003")
+        await pgm.sync_schema(pg_db, (ItemDestructive,), title="destructive_blocked")
     codes = {h.code for h in exc_info.value.hazards}
     assert "drop_column" in codes
     assert "alter_column_type_rewrite" in codes
 
-    await pgm.sync_schema(pg_db, (ItemDestructive,), version="0003", allow_destructive=True)
+    await pgm.sync_schema(pg_db, (ItemDestructive,), title="destructive_ok", allow_destructive=True)
     assert (await pgm.plan_migration(pg_db, (ItemDestructive,))).ops == ()
 
     with pytest.raises(pgm.UnsafeMigrationError):
-        await pgm.sync_schema(pg_db, (), version="0004")
-    await pgm.sync_schema(pg_db, (), version="0004", allow_destructive=True)
+        await pgm.sync_schema(pg_db, (), title="drop_all_blocked")
+    await pgm.sync_schema(pg_db, (), title="drop_all_ok", allow_destructive=True)
     assert (await pgm.introspect_schema(pg_db, pg_db.schema)).tables == {}
 
 
@@ -212,7 +212,7 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
     for tsnap in desired.tables.values():
         for idx in tsnap.indexes:
             assert len(idx.name.encode("utf-8")) <= 63
-    await pgm.sync_schema(pg_db, all_tbls, version="0001", name="edge_cases")
+    await pgm.sync_schema(pg_db, all_tbls, title="edge_cases")
     assert (await pgm.plan_migration(pg_db, all_tbls)).ops == ()
 
     team_snap = pgm.TableSnapshot(
@@ -260,8 +260,8 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
     )
 
     m0002 = pgm.Migration(
-        version="0002",
-        name="circular_and_part_idx",
+        version=pgm.new_migration_version(),
+        title="circular_and_part_idx",
         ops=(
             *cyc_ops,
             pgm.AddForeignKey(table="employee", fk=emp_self_fk),
@@ -286,8 +286,8 @@ async def test_chained_ops_new_table_index_and_rename_chain(pg_db: TestDB) -> No
         ),
     )
     m0001 = pgm.Migration(
-        version="0001",
-        name="chained",
+        version=pgm.new_migration_version(),
+        title="chained",
         ops=(
             pgm.CreateTable(table=new_snap),
             pgm.create_index("widget", "old_title", name="idx_widget_title"),

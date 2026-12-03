@@ -59,7 +59,7 @@ async def test_field_note_legacy_assimilation_invariants(pg_db: TestDB) -> None:
     assert any("CONCURRENTLY" in s for s in sqls)
     assert any("NOT VALID" in s for s in sqls)
     assert any("VALIDATE CONSTRAINT" in s for s in sqls)
-    await pgm.sync_schema(pg_db, (_TuskV2.FnTuskStay,), version="0001_fn_harden_tusk")
+    await pgm.sync_schema(pg_db, (_TuskV2.FnTuskStay,), title="fn_harden_tusk")
 
     # 3. SELECT DISTINCT ON deduplicates latest stay per guest in 1 RTT.
     t1 = datetime(2026, 9, 1, 14, 0, tzinfo=UTC)

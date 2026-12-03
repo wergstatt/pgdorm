@@ -5,7 +5,7 @@
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
-▶ Run it yourself: [`examples/232_mig_online_ddl_and_hazards.py`](../../examples/232_mig_online_ddl_and_hazards.py)
+▶ Run it yourself: [`examples/231_mig_online_ddl_and_hazards.py`](../../examples/231_mig_online_ddl_and_hazards.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=lobby -->
@@ -79,7 +79,7 @@ class Room(pg.Table):
 <!-- /dorm:schema -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V2Online -->
-```python title="examples/232_mig_online_ddl_and_hazards.py · V2Online"
+```python title="examples/231_mig_online_ddl_and_hazards.py · V2Online"
 class V2Online:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -113,9 +113,9 @@ class V2Online:
 When `online=True` (the default), `plan_migration()` automatically splits the diff into autocommit and separate-transaction phases:
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
-```python title="examples/232_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
+```python title="examples/231_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_rooms")
+    await pgm.sync_schema(pool, V1_TABLES, title="init_rooms")
     (dorm_id,) = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -145,7 +145,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 
     # Plan V1 -> V2Online: widens VARCHAR(8)->TEXT, adds a VIRTUAL column, adds a UNIQUE
     # index CONCURRENTLY, and enforces CHECK (floor >= 0) online via NOT VALID + VALIDATE.
-    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_online", name="online_hardening")
+    plan = await pgm.plan_migration(pool, V2_TABLES, title="online_hardening")
     print(f"v2 hazards: breaking={plan.has_breaking} destructive={plan.has_destructive}")
     # => v2 hazards: breaking=False destructive=False
 
@@ -167,7 +167,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     )
     # => online steps: concurrent_uniq=True separate_validate=True
 
-    await pgm.sync_schema(pool, V2_TABLES, version="0002_online", name="online_hardening")
+    await pgm.sync_schema(pool, V2_TABLES, title="online_hardening")
     row = await pool.one(pg.select(V2Online.Room).where(V2Online.Room.number == "101"))
     print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
     # => preserved row: number=101 heavy_duty=True
@@ -185,7 +185,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening `INT4 → INT8`, or dropping a column all fail closed until you pass `allow_breaking=True` / `allow_destructive=True`:
 
 <!-- dorm:code mig_online_ddl_and_hazards#V3RewriteBlocked -->
-```python title="examples/232_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
+```python title="examples/231_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
 class V3RewriteBlocked:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -224,7 +224,7 @@ class V3RewriteBlocked:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V4DropLegacy -->
-```python title="examples/232_mig_online_ddl_and_hazards.py · V4DropLegacy"
+```python title="examples/231_mig_online_ddl_and_hazards.py · V4DropLegacy"
 class V4DropLegacy:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -255,11 +255,11 @@ class V4DropLegacy:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#hazard_guardrails_and_opt_ins -->
-```python title="examples/232_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 30"
+```python title="examples/231_mig_online_ddl_and_hazards.py · hazard_guardrails_and_opt_ins" hl_lines="8 16 29"
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
-        await pgm.sync_schema(pool, V3_TABLES, version="0003_rewrite")
+        await pgm.sync_schema(pool, V3_TABLES, title="rewrite_blocked")
     except pgm.UnsafeMigrationError as exc:
         codes = ", ".join(sorted(h.code for h in exc.hazards))
         print(f"rewrite hazards: {codes}")
@@ -267,7 +267,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
     # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
     try:
-        await pgm.sync_schema(pool, V4_TABLES, version="0004_cleanup")
+        await pgm.sync_schema(pool, V4_TABLES, title="cleanup_blocked")
     except pgm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
@@ -277,15 +277,14 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     rec = await pgm.sync_schema(
         pool,
         V4_TABLES,
-        version="0004_cleanup",
-        name="drop_legacy_and_widen_int8",
+        title="drop_legacy_and_widen_int8",
         allow_breaking=True,
         allow_destructive=True,
     )
     assert rec is not None
     drift = await pgm.check_drift(pool, tables=V4_TABLES)
-    print(f"opted-in migration={rec.version} in_sync={drift.in_sync}")
-    # => opted-in migration=0004_cleanup in_sync=True
+    print(f"opted-in migration={rec.slug} in_sync={drift.in_sync}")
+    # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
 ```
 <!-- /dorm:code -->
 
@@ -400,7 +399,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -482,7 +481,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -631,9 +630,9 @@ SET
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
 -- ── round trip 19 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 20 ──

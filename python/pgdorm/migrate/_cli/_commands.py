@@ -2,7 +2,7 @@ import json
 from typing import assert_never
 
 from pgdorm.migrate._assimilate import plan_adoption, render_phased_sql
-from pgdorm.migrate._catalog import PGDORM_SCHEMA
+from pgdorm.migrate._catalog import PGDORM_SCHEMA, HistoryDivergenceError
 from pgdorm.migrate._cli._format import format_drift, format_history, format_plan
 from pgdorm.migrate._cli._parser import import_adoption_map
 from pgdorm.migrate._cli._types import (
@@ -71,7 +71,7 @@ async def _cmd_plan(ctx: AppContext, cmd: PlanCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        name=cmd.name,
+        title=cmd.title,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
@@ -82,8 +82,8 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
     rec = await sync_schema(
         ctx.pool,
         ctx.app.tables,
+        title=cmd.title,
         schema=ctx.schema,
-        name=cmd.name,
         online=ctx.app.online,
         lock_timeout=ctx.app.lock_timeout,
         statement_timeout=ctx.app.statement_timeout,
@@ -100,14 +100,15 @@ async def _cmd_sync(ctx: AppContext, cmd: SyncCmd) -> CmdResult:
         )
     summary: JsonObject = {
         "version": rec.version,
-        "name": rec.name,
+        "title": rec.title,
+        "slug": rec.slug,
         "status": rec.migration_status_id.name,
         "duration_ms": rec.duration_ms,
     }
     output = (
         json.dumps(summary, indent=2)
         if ctx.as_json
-        else f"Synced {rec.version} ({rec.name}) in {rec.duration_ms}ms."
+        else f"Synced {rec.slug} ({rec.title}) in {rec.duration_ms}ms."
     )
     return CmdResult(output=output)
 
@@ -128,7 +129,12 @@ async def _cmd_upgrade(ctx: AppContext, cmd: UpgradeCmd) -> CmdResult:
         ignore_tables=ctx.ignore_tables,
     )
     rows_payload: list[JsonValue] = [
-        {"version": r.version, "name": r.name, "status": r.migration_status_id.name}
+        {
+            "version": r.version,
+            "title": r.title,
+            "slug": r.slug,
+            "status": r.migration_status_id.name,
+        }
         for r in applied
     ]
     output = (
@@ -150,19 +156,24 @@ async def _cmd_drift(ctx: AppContext) -> CmdResult:
 
 
 async def _cmd_baseline(ctx: AppContext, cmd: BaselineCmd) -> CmdResult:
+    target_mig = None
+    if cmd.as_of is not None:
+        target_mig = next((m for m in ctx.app.migrations if m.version == cmd.as_of), None)
+        if target_mig is None:
+            raise HistoryDivergenceError(
+                f"Baseline version {cmd.as_of!r} not found in app.migrations."
+            )
     rec = await baseline_schema(
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        version=cmd.version,
-        name=cmd.name,
+        title=cmd.title,
+        as_of=target_mig,
         ignore_tables=ctx.ignore_tables,
     )
-    summary: JsonObject = {"version": rec.version, "name": rec.name}
+    summary: JsonObject = {"version": rec.version, "title": rec.title, "slug": rec.slug}
     output = (
-        json.dumps(summary, indent=2)
-        if ctx.as_json
-        else f"Baselined {ctx.schema!r} at {rec.version}."
+        json.dumps(summary, indent=2) if ctx.as_json else f"Baselined {ctx.schema!r} at {rec.slug}."
     )
     return CmdResult(output=output)
 
@@ -177,15 +188,17 @@ async def _cmd_render(ctx: AppContext, cmd: RenderCmd) -> CmdResult:
         ctx.pool,
         ctx.app.tables,
         schema=ctx.schema,
-        version=cmd.version,
-        name=cmd.name,
+        title=cmd.title,
         online=ctx.app.online,
         ignore_tables=ctx.ignore_tables,
     )
-    return CmdResult(
-        output=render_python_migration(plan, var_name=cmd.var_name),
-        trailing_newline=False,
-    )
+    rendered = render_python_migration(plan, var_name=cmd.var_name)
+    if cmd.out_dir is not None:
+        cmd.out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = cmd.out_dir / f"{plan.slug}.py"
+        out_path.write_text(rendered, encoding="utf-8")
+        return CmdResult(output=f"Wrote {out_path}")
+    return CmdResult(output=rendered, trailing_newline=False)
 
 
 async def _cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
@@ -195,8 +208,7 @@ async def _cmd_adopt_plan(ctx: AppContext, cmd: AdoptPlanCmd) -> CmdResult:
         ctx.app.tables,
         adoption=adoption,
         schema=ctx.schema,
-        version=cmd.version,
-        name=cmd.name,
+        title=cmd.title,
         online=ctx.app.online,
     )
     fmt = AdoptOutputFormat.JSON if ctx.as_json else cmd.output_format

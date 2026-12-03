@@ -85,7 +85,7 @@ V3_TABLES = replace_tables(V2_TABLES, V3.Booking)
 
 
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_bookings")
+    await pgm.sync_schema(pool, V1_TABLES, title="init_bookings")
     (dorm_id,) = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -166,11 +166,11 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     # => unvalidated_constraints=(('guest', 'guest_phone_not_null'),)
 
     # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
-    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_recover", name="recover")
+    plan = await pgm.plan_migration(pool, V2_TABLES, title="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
-    await pgm.sync_schema(pool, V2_TABLES, version="0002_recover", name="recover", allow_drift=True)
+    await pgm.sync_schema(pool, V2_TABLES, title="recover", allow_drift=True)
     clean = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()
@@ -181,15 +181,16 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     assert isinstance(schema_name, str)
 
     # Another runner behind PgBouncer holds an active RUNNING lease in _pgdorm.migration.
+    lease_ver = pgm.new_migration_version()
     await pool.execute(
         pg.insert(pgm.MigrationRecord).values(
             pgm.MigrationRecord(
                 target_schema=schema_name,
-                version="0003_active_lease",
-                name="other_runner",
+                version=lease_ver,
+                title="other_runner",
                 migration_mode_id=pgm.MigrationModeEnum.SYNC,
                 migration_status_id=pgm.MigrationStatusEnum.RUNNING,
-                checksum="lease-demo",
+                checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},
                 locked_by="porto-pod-2:412",
@@ -199,7 +200,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     )
 
     try:
-        await pgm.sync_schema(pool, V3_TABLES, version="0003_contend")
+        await pgm.sync_schema(pool, V3_TABLES, title="contend")
     except pgm.MigrationLockError:
         print("blocked by active PgBouncer-safe lease: MigrationLockError")
         # => blocked by active PgBouncer-safe lease: MigrationLockError
@@ -210,15 +211,13 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
         .set(lease_expires_at=datetime.now(UTC) - timedelta(minutes=5))
         .where(
             (pgm.MigrationRecord.target_schema == schema_name)
-            & (pgm.MigrationRecord.version == "0003_active_lease")
+            & (pgm.MigrationRecord.version == lease_ver)
         )
     )
-    rec = await pgm.sync_schema(
-        pool, V3_TABLES, version="0003_reclaimed", name="add_confirmation_note"
-    )
+    rec = await pgm.sync_schema(pool, V3_TABLES, title="add_confirmation_note")
     assert rec is not None
-    print(f"lease reclaimed -> {rec.version} status={rec.migration_status_id.name}")
-    # => lease reclaimed -> 0003_reclaimed status=APPLIED
+    print(f"lease reclaimed -> {rec.slug} status={rec.migration_status_id.name}")
+    # => lease reclaimed -> <UTC_VER>_add_confirmation_note status=APPLIED
 
 
 async def run(pool: pg.Pool) -> None:

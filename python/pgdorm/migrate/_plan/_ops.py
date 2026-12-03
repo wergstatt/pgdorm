@@ -1,16 +1,12 @@
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from uuid import UUID
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
     ColumnSnapshot,
-    HazardLevel,
     IndexSnapshot,
-    MigrationHazard,
-    MigrationStep,
-    SchemaSnapshot,
     UniqueSnapshot,
     dataclass_to_json_dict,
     normalize_pg_type,
@@ -78,7 +74,7 @@ __all__ = [
     "AnalyzeTable", "CreateExtension", "CreateIndex", "CreatePolicy", "CreateSchema",
     "CreateTable", "DropColumn", "DropColumnDefault", "DropColumnIdentity", "DropConstraint",
     "DropIndex", "DropNotNull", "DropSchema", "DropTable", "EnableRls", "GrantSchema",
-    "Migration", "MigrationApp", "MigrationOp", "MigrationPlan", "RenameColumn", "RenameTable",
+    "MigrationOp", "RenameColumn", "RenameTable",
     "RestartIdentity", "RunPython", "SetColumnDefault", "SetNotNull", "SyncTypeTable",
     "ValidateConstraint", "add_check", "add_column", "add_primary_key", "add_unique",
     "analyze_table", "compute_checksum", "create_index", "create_policy", "create_schema",
@@ -128,53 +124,6 @@ type MigrationOp = (
 def op_target_table(op: MigrationOp) -> str | None:
     """Return the primary table affected by a `MigrationOp`."""
     return op.target_table
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationPlan:
-    version: str
-    name: str
-    ops: tuple[MigrationOp, ...]
-    steps: tuple[MigrationStep, ...]
-    hazards: tuple[MigrationHazard, ...]
-    checksum: str
-    target_snapshot: SchemaSnapshot | None = None
-
-    @property
-    def is_empty(self) -> bool:
-        return not self.steps
-
-    @property
-    def has_destructive(self) -> bool:
-        return any(h.level is HazardLevel.DESTRUCTIVE for h in self.hazards)
-
-    @property
-    def has_breaking(self) -> bool:
-        return any(h.level is HazardLevel.BREAKING for h in self.hazards)
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class Migration:
-    """Pure immutable migration value (no subclassing ceremony required)."""
-
-    version: str
-    name: str
-    ops: tuple[MigrationOp, ...]
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationApp:
-    """Typed application manifest pointed to by `[tool.pgdorm] app = "module:attr"`."""
-
-    tables: tuple[type[Table], ...]
-    migrations: tuple[Migration, ...] = ()
-    schema: str = "public"
-    ignore_tables: frozenset[str] = frozenset()
-    online: bool = True
-    lock_timeout: str = "2s"
-    statement_timeout: str = "30s"
-    lock_retries: int = 3
-    lock_retry_delay: float = 0.2
 
 
 def _table_name(table: type[Table] | str) -> str:
@@ -358,7 +307,7 @@ def op_to_dict(op: MigrationOp) -> JsonObject:
     return {"op": op.op_kind, **dataclass_to_json_dict(op)}
 
 
-def compute_checksum(version: str, name: str, ops: Sequence[MigrationOp]) -> str:
-    payload = {"version": version, "name": name, "ops": [op_to_dict(o) for o in ops]}
+def compute_checksum(version: str, ops: Sequence[MigrationOp]) -> UUID:
+    payload = {"version": version, "ops": [op_to_dict(o) for o in ops]}
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    return UUID(bytes=hashlib.md5(raw, usedforsecurity=False).digest())

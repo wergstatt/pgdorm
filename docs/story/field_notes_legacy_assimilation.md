@@ -56,7 +56,7 @@ async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
     )
     # => online plan: concurrent=True not_valid=True validate=True
 
-    await pgm.sync_schema(pool, (BunkStayV2.BunkStay,), version="0001_harden_bunk_stay")
+    await pgm.sync_schema(pool, (BunkStayV2.BunkStay,), title="harden_bunk_stay")
 ```
 <!-- /dorm:code -->
 

@@ -59,10 +59,8 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
                 Index(cls.note, where=cls.note.is_not_null()),
             )
 
-    p0001 = await pgm.plan_migration(
-        pg_db, (EntryStatusType, LedgerEntry), version="0001", name="init_ledger"
-    )
-    m0001 = pgm.Migration(version="0001", name="init_ledger", ops=p0001.ops)
+    p0001 = await pgm.plan_migration(pg_db, (EntryStatusType, LedgerEntry), title="init_ledger")
+    m0001 = pgm.Migration(version=p0001.version, title=p0001.title, ops=p0001.ops)
     applied1 = await pgm.upgrade_schema(pg_db, [m0001])
     assert len(applied1) == 1
 
@@ -116,13 +114,14 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
 ) -> None:
     m0001, expected_rows = await _init_and_seed_v1(pg_db)
 
+    v2 = pgm.new_migration_version()
     m0002 = pgm.Migration(
-        version="0002",
-        name="rename_note_to_memo",
+        version=v2,
+        title="rename_note_to_memo",
         ops=(pgm.rename_column("ledger_entry", old="note", new="memo"),),
     )
     applied2 = await pgm.upgrade_schema(pg_db, [m0001, m0002], allow_breaking=True)
-    assert [m.version for m in applied2] == ["0002"]
+    assert [m.version for m in applied2] == [v2]
 
     class EntryStatusType(TypeTable, enum=StatusCodeV2):
         entry_status_type_id: Col[StatusCodeV2] = pg.pk()
@@ -158,15 +157,15 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
             return (Index(cls.ledger_entry_id, cls.tag_key, unique=True),)
 
     v2_tables = (EntryStatusType, LedgerEntry, LedgerTag)
-    p0003 = await pgm.plan_migration(pg_db, v2_tables, version="0003", name="evolve_ledger")
-    m0003 = pgm.Migration(version="0003", name="evolve_ledger", ops=p0003.ops)
+    p0003 = await pgm.plan_migration(pg_db, v2_tables, title="evolve_ledger")
+    m0003 = pgm.Migration(version=p0003.version, title=p0003.title, ops=p0003.ops)
     applied3 = await pgm.upgrade_schema(
         pg_db,
         [m0001, m0002, m0003],
         allow_breaking=True,
         allow_destructive=True,
     )
-    assert [m.version for m in applied3] == ["0003"]
+    assert [m.version for m in applied3] == [p0003.version]
 
     persisted = await pg_db.all(pg.select(LedgerEntry).order_by(LedgerEntry.ledger_entry_id.asc()))
     assert len(persisted) == len(expected_rows)
@@ -214,5 +213,5 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         if not isinstance(op, pgm.SyncTypeTable)
     )
     assert ddl_drift == ()
-    noop_plan = await pgm.plan_migration(pg_db, v2_tables, version="0004", name="noop")
+    noop_plan = await pgm.plan_migration(pg_db, v2_tables, title="noop")
     assert noop_plan.ops == ()

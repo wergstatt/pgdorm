@@ -11,7 +11,8 @@ from pgdorm.migrate._catalog import (
     TemporalSnapshot,
     UniqueSnapshot,
 )
-from pgdorm.migrate._plan._ops import MigrationOp, MigrationPlan, RunPython
+from pgdorm.migrate._plan._manifest import MigrationPlan
+from pgdorm.migrate._plan._ops import MigrationOp, RunPython
 
 _SNAPSHOT_TYPES = (
     TableSnapshot,
@@ -26,15 +27,13 @@ _SNAPSHOT_TYPES = (
 
 def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None) -> str:
     """Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`."""
-    ident = var_name or (
-        "M_" + re.sub(r"[^0-9A-Za-z]+", "_", f"{plan.version}_{plan.name}").strip("_").upper()
-    )
+    ident = var_name or f"M_{re.sub(r'[^0-9A-Za-z]+', '_', plan.slug).strip('_').upper()}"
     lines = [
         "import pgdorm.migrate as pgm",
         "",
         f"{ident} = pgm.Migration(",
         f"    version={plan.version!r},",
-        f"    name={plan.name!r},",
+        f"    title={plan.title!r},",
         "    ops=(",
     ]
     for op in plan.ops:

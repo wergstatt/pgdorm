@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (03_sqlmodel)
--- Checksum: 73b20ec93c44f3ac63c6da28330dcedd728218592181b0ea769a60c63f6e86e4
+-- pgdorm Assimilation Plan: <UTC_VER>_03_sqlmodel (03_sqlmodel)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: alembic_version
 -- Preserved unmanaged objects: 0
 

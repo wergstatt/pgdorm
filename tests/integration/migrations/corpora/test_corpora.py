@@ -240,11 +240,10 @@ async def test_tpcc_derived_composite_pk_order_and_atomic_assimilate(
         app.tables,
         adoption=adoption,
         schema=pg_db.schema,
-        version="0001_tpcc_adopt",
-        name="tpcc_adopt",
+        title="tpcc_adopt",
         online=True,
     )
-    mig = pgm.Migration(version="0001_tpcc_adopt", name="tpcc_adopt", ops=ap.plan.ops)
+    mig = pgm.Migration(version=ap.plan.version, title=ap.plan.title, ops=ap.plan.ops)
     await pgm.upgrade_schema(
         pg_db,
         (mig,),

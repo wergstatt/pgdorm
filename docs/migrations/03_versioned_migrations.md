@@ -1,7 +1,7 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 9 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
@@ -15,7 +15,7 @@
 >
 > **🐼 Panda (smug):** Easy! I'll just edit `0002` in place after we deploy it to staging if I notice a typo!
 >
-> **🦀 Ferris (worried):** Touch an applied migration and `_pgdorm`'s SHA-256 checksum check halts immediately with `ChecksumMismatchError`. Work orders are append-only!
+> **🦀 Ferris (worried):** Touch an applied migration's ops and `_pgdorm`'s MD5 `UUID` checksum check halts immediately with `ChecksumMismatchError`. Work orders are append-only!
 
 ## The mission
 
@@ -94,22 +94,22 @@ class V2:
 
 ## 2. Rendering & applying a code-defined `Migration`
 
-`pgm.render_python_migration(plan, var_name="M_0001_INIT")` formats any `MigrationPlan` into a clean, self-contained Python `pgm.Migration(...)` value you can paste into `migrations.py` and review in a pull request:
+`pgm.render_python_migration(plan)` formats any `MigrationPlan` into a clean, self-contained Python `pgm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) that you can commit into Git and review in a pull request:
 
 <!-- dorm:code mig_versioned_migrations#render_and_apply_versioned -->
 ```python title="examples/160_mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
     # 1. Dry-run V1 and render a reviewable Python Migration constant to commit into Git.
-    plan1 = await pgm.plan_migration(pool, V1_TABLES, version="0001", name="init_guests")
-    rendered = pgm.render_python_migration(plan1, var_name="M_0001_INIT")
-    first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_0001_INIT"))
+    plan1 = await pgm.plan_migration(pool, V1_TABLES, title="init_guests")
+    rendered = pgm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
+    first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_INIT_GUESTS"))
     print(f"rendered: {first_line}")
-    # => rendered: M_0001_INIT = pgm.Migration(
+    # => rendered: M_INIT_GUESTS = pgm.Migration(
 
-    m0001 = pgm.Migration(version="0001", name="init_guests", ops=plan1.ops)
-    applied = await pgm.upgrade_schema(pool, (m0001,))
-    print(f"applied v1: {[(r.version, r.migration_mode_id.name) for r in applied]}")
-    # => applied v1: [('0001', 'VERSIONED')]
+    m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
+    applied = await pgm.upgrade_schema(pool, (m_init,))
+    print(f"applied v1: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
+    # => applied v1: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
     # Seed a live Guest row before renaming `phone` -> `contact_phone`.
     await pool.execute(
@@ -123,7 +123,7 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
             )
         )
     )
-    return [m0001]
+    return [m_init]
 ```
 <!-- /dorm:code -->
 
@@ -146,47 +146,47 @@ async def detect_and_apply_explicit_rename(
     # => rename hints: (('guest', 'phone', 'contact_phone'),)
 
     # Author an explicit RenameColumn migration so zero rows are lost!
-    m0002 = pgm.Migration(
-        version="0002",
-        name="rename_phone_to_contact_phone",
+    m_rename = pgm.Migration(
+        version=pgm.new_migration_version(),
+        title="rename_phone_to_contact_phone",
         ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
     )
     app = pgm.MigrationApp(
         tables=V2_TABLES,
-        migrations=(*migrations, m0002),
+        migrations=(*migrations, m_rename),
     )
     applied = await pgm.upgrade_schema(pool, app.migrations, tables=app.tables, allow_breaking=True)
     guest = await pool.one(pg.select(V2.Guest).where(V2.Guest.email == "pip@borneo.org"))
-    print(f"upgraded={[r.version for r in applied]} preserved={guest.contact_phone!r}")
-    # => upgraded=['0002'] preserved='+60-89-555-010'
+    print(f"upgraded={[r.slug for r in applied]} preserved={guest.contact_phone!r}")
+    # => upgraded=['<UTC_VER>_rename_phone_to_contact_phone'] preserved='+60-89-555-010'
     return list(app.migrations)
 ```
 <!-- /dorm:code -->
 
 ## 4. Checksum & history-divergence guards
 
-Every applied `Migration` stores a deterministic SHA-256 `checksum` of its `ops` in `_pgdorm.migration`. `upgrade_schema()` verifies every previously applied migration before running new ones:
+Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
 ```python title="examples/160_mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="14 21 26"
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
-    m0001, _ = migrations
+    m_init, m_rename = migrations
 
     # Editing an already-applied migration trips ChecksumMismatchError.
     tampered = pgm.Migration(
-        version="0002",
-        name="rename_phone_to_contact_phone",
+        version=m_rename.version,
+        title=m_rename.title,
         ops=(pgm.rename_column(Guest, old="phone", new="primary_phone"),),
     )
     try:
-        await pgm.upgrade_schema(pool, (m0001, tampered), allow_breaking=True)
+        await pgm.upgrade_schema(pool, (m_init, tampered), allow_breaking=True)
     except pgm.ChecksumMismatchError as exc:
         print(f"checksum guard: {type(exc).__name__}")
         # => checksum guard: ChecksumMismatchError
 
     # Dropping an applied migration from the list trips HistoryDivergenceError.
     try:
-        await pgm.upgrade_schema(pool, (m0001,))
+        await pgm.upgrade_schema(pool, (m_init,))
     except pgm.HistoryDivergenceError as exc:
         print(f"divergence guard: {type(exc).__name__}")
         # => divergence guard: HistoryDivergenceError
@@ -199,9 +199,11 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 <!-- /dorm:code -->
 
 > [!TIP]
-> **🦀 Ferris' basement: pre-baseline skips**
+> **🦀 Ferris' basement: pre-baseline skips & opinionated UTC versions**
 >
-> When an existing database was adopted with `pgm.baseline_schema(..., version="0002_baseline")`, `pgm.upgrade_schema()` automatically skips every migration whose version sorts at or before the baseline version — only applying revisions newer than the baseline!
+> When adopting a database that already matches an existing revision, pass `pgm.baseline_schema(..., as_of=M_BASE)` (or `pgdorm baseline --as-of <version>`). `pgm.upgrade_schema()` automatically skips every migration at or before the baseline version and applies only newer revisions.
+>
+> By design, `pgdorm` exposes **no** `timezone`, `file_template`, `truncate_slug_length`, or `down_revision` DAG knobs: every version is UTC (`YYYYMMDD_<6-char base-26 ms>`, lossless bijection to UTC ms), titles slugify cleanly to `<= 40` chars, and `MigrationApp.migrations` keeps history strictly linear.
 
 ## 5. Production project layout, Mode A vs Mode B & deploys
 
@@ -209,18 +211,18 @@ async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Mig
 
 | Situation | Recommended Mode | Why |
 | :--- | :--- | :--- |
-| Local dev, prototypes, test schemas, ephemeral review apps | **Mode A (`pgdorm sync`)** | Zero migration files; diffs live `pg_catalog` against `models.py` directly |
-| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm upgrade`)** | Reviewed, immutable, SHA-256-checksummed `pgm.Migration` history |
+| Local dev, prototypes, test schemas, ephemeral review apps | **Mode A (`pgdorm sync --title ...`)** | Zero migration files; diffs live `pg_catalog` against `models.py` directly |
+| Production services, multi-step expand-contract, data backfills, column renames | **Mode B (`pgdorm upgrade`)** | Reviewed, immutable, MD5-UUID-checksummed `pgm.Migration` history |
 
 ### Recommended directory layout (Mode B)
 
 ```text
 app/
-├── models.py                  # Single live source of truth (current pg.Table classes)
+├── models.py                              # Single live source of truth (current pg.Table classes)
 └── migrations/
-    ├── __init__.py            # Exports `APP = pgm.MigrationApp(tables=..., migrations=(M0001, M0002, ...))`
-    ├── m0001_initial.py       # Generated via `pgdorm render --version 0001 --name initial`
-    └── m0002_add_loyalty.py   # Self-contained ops — never imports mutable classes from app/models.py
+    ├── __init__.py                        # Exports `APP = pgm.MigrationApp(tables=..., migrations=(...))`
+    ├── 20261203_fxkrmq_initial.py         # Generated via `pgdorm render --title initial --out-dir app/migrations`
+    └── 20261204_bkmqpt_add_loyalty.py     # Self-contained ops — never imports mutable classes from app/models.py
 ```
 
 Point `[tool.pgdorm]` in `pyproject.toml` at your app once:
@@ -234,9 +236,9 @@ app = "app.migrations:APP"
 
 > [!IMPORTANT]
 > **Why committed Mode B migrations should be self-contained:**
-> The tutorial examples above use `V1`/`V2` nested namespaces so one short script can show schema evolution in place. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its SHA-256 checksum (`ChecksumMismatchError`).
+> The tutorial examples above use `V1`/`V2` nested namespaces so one short script can show schema evolution in place. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its MD5 `UUID` checksum (`ChecksumMismatchError`).
 >
-> Instead, generate each revision with `pgdorm render --version 0002 --name ...`: it emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
+> Instead, generate each revision with `pgdorm render --title "..." --out-dir app/migrations`: it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
 
 ### Running upgrades in CI / deploy & multi-replica startup
 
@@ -316,7 +318,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -345,7 +347,7 @@ SELECT
   "target_schema",
   "version",
   "parent_version",
-  "name",
+  "title",
   "migration_mode_id",
   "migration_status_id",
   "checksum",
@@ -494,9 +496,9 @@ SET
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
 -- ── round trip 17 ──
-INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
+INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
+RETURNING "migration_id", "target_schema", "version", "parent_version", "title", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
 -- ── round trip 18 ──
@@ -551,7 +553,7 @@ CREATE TABLE IF NOT EXISTS "guest" ("guest_id" BIGINT GENERATED BY DEFAULT AS ID
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Print the full string returned by `pgm.render_python_migration(plan1, var_name="M_0001_INIT")` — notice it emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses with zero raw SQL strings and passes a strict type check.
+> Print the full string returned by `pgm.render_python_migration(plan1)` — notice it stamps an automatic UTC version (`YYYYMMDD_<6-char a-z>`), emits typed `pgm.CreateTable` / `pgm.ColumnSnapshot` dataclasses with zero raw SQL strings, and passes a strict type check.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

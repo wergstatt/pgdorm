@@ -66,11 +66,11 @@ async def test_sync_schema_time_numeric_and_quoted_enum_idempotent(
         fixed_tag: pg.Col[Annotated[str, pg.CustomType(pg_type="character(5)")]] = pg.col()
         role: pg.Col[Annotated[str, pg.CustomType(pg_type='"Role"')]] = pg.col(default="USER")
 
-    rec1 = await pgm.sync_schema(pg_db, (ShiftSlot,), schema=pg_db.schema)
+    rec1 = await pgm.sync_schema(pg_db, (ShiftSlot,), title="init_shift", schema=pg_db.schema)
     assert rec1 is not None
 
     # Second sync with default safety flags (no allow_destructive) must be a clean noop.
-    rec2 = await pgm.sync_schema(pg_db, (ShiftSlot,), schema=pg_db.schema)
+    rec2 = await pgm.sync_schema(pg_db, (ShiftSlot,), title="noop_shift", schema=pg_db.schema)
     assert rec2 is None
 
 
@@ -91,8 +91,14 @@ async def test_transaction_pooled_catalog_and_ddl_resolve_like_direct_mode(
         pg_info.dsn, max_size=1, search_path=pg_db.schema, pool_mode=pg.enums.PoolMode.TRANSACTION
     )
     try:
-        assert await pgm.sync_schema(pooled, (KeeperShift,), schema=pg_db.schema) is not None
-        assert await pgm.sync_schema(pooled, (KeeperShift,), schema=pg_db.schema) is None
+        assert (
+            await pgm.sync_schema(pooled, (KeeperShift,), title="init_keeper", schema=pg_db.schema)
+            is not None
+        )
+        assert (
+            await pgm.sync_schema(pooled, (KeeperShift,), title="noop_keeper", schema=pg_db.schema)
+            is None
+        )
 
         async with pooled.trace() as tr:
             live = await pgm.introspect_schema(pooled, pg_db.schema)

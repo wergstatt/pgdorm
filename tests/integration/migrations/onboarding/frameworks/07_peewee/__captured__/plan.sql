@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (07_peewee)
--- Checksum: de35d595e7d384cf10035968524bb881fd5cdee51062721574b5cd5199f8f5be
+-- pgdorm Assimilation Plan: <UTC_VER>_07_peewee (07_peewee)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: migratehistory
 -- Preserved unmanaged objects: 0
 

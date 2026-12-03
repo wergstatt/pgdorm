@@ -48,12 +48,12 @@ class StatusCmd:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PlanCmd:
-    name: str
+    title: str
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class SyncCmd:
-    name: str
+    title: str
     allow_destructive: bool
     allow_breaking: bool
     allow_drift: bool
@@ -72,8 +72,8 @@ class DriftCmd:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class BaselineCmd:
-    version: str
-    name: str
+    title: str
+    as_of: str | None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -83,16 +83,15 @@ class HistoryCmd:
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class RenderCmd:
-    version: str
-    name: str
+    title: str
+    out_dir: Path | None
     var_name: str | None
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
 class AdoptPlanCmd:
     adoption: str
-    version: str
-    name: str
+    title: str
     output_format: AdoptOutputFormat
 
 

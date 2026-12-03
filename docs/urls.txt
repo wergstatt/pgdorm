@@ -998,6 +998,9 @@
 /reference/migrations-runner/#migration_history-migration_history
 /reference/migrations-runner/#migration_steps-migration_steps
 /reference/migrations-runner/#plan_migration-plan_migration
+/reference/migrations-runner/#format_migration_slug-format_migration_slug
+/reference/migrations-runner/#new_migration_version-new_migration_version
+/reference/migrations-runner/#parse_migration_version-parse_migration_version
 /reference/migrations-runner/#run_cli-run_cli
 /reference/migrations-runner/#sync_schema-sync_schema
 /reference/migrations-runner/#upgrade_schema-upgrade_schema

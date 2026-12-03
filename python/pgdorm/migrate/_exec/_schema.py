@@ -1,4 +1,5 @@
 from datetime import datetime
+from uuid import UUID
 
 from pgdorm.enums import OnDelete
 from pgdorm.migrate._catalog import (
@@ -9,6 +10,7 @@ from pgdorm.migrate._catalog import (
     MigrationModeEnum,
     MigrationStatusEnum,
 )
+from pgdorm.migrate._plan import format_migration_slug
 from pgdorm.model import (
     Col,
     Index,
@@ -52,10 +54,10 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     target_schema: Col[str] = col()
     version: Col[str] = col()
     parent_version: Col[str | None] = col(default=None)
-    name: Col[str] = col()
+    title: Col[str] = col()
     migration_mode_id: Col[MigrationModeEnum] = fk(MigrationModeType.migration_mode_type_id)
     migration_status_id: Col[MigrationStatusEnum] = fk(MigrationStatusType.migration_status_type_id)
-    checksum: Col[str] = col()
+    checksum: Col[UUID] = col()
     ops_json: Col[Jsonb[list[JsonObject]]] = col()
     schema_snapshot: Col[Jsonb[JsonObject]] = col()
     locked_by: Col[str | None] = col(default=None)
@@ -64,6 +66,10 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     finished_at: Col[datetime | None] = col(default=None)
     duration_ms: Col[int | None] = col(default=None)
     error_detail: Col[str | None] = col(default=None)
+
+    @property
+    def slug(self) -> str:
+        return format_migration_slug(self.version, self.title)
 
     # Partial unique indexes enforcing PgBouncer-safe mutual exclusion & linear applied history.
     @classmethod

@@ -90,11 +90,10 @@ async def test_5_assimilate(
                 app.tables,
                 adoption=adoption,
                 schema=schema,
-                version="0001_fu_adopt",
-                name="fu_adopt",
+                title="fu_adopt",
                 online=True,
             )
-            mig = pgm.Migration(version="0001_fu_adopt", name="fu_adopt", ops=ap.plan.ops)
+            mig = pgm.Migration(version=ap.plan.version, title=ap.plan.title, ops=ap.plan.ops)
             await pgm.upgrade_schema(
                 pool,
                 (mig,),

@@ -195,7 +195,7 @@ def test_drop_constraint_and_identity_add_hazards() -> None:
             ),
         ),
     )
-    plan = pgm.compile_plan(ops, schema="public", version="0001", name="hazards")
+    plan = pgm.compile_plan(ops, schema="public", version="20261203_aaaaaa", title="hazards")
     codes = {h.code for h in plan.hazards}
     assert "drop_constraint" in codes
     assert "add_identity_column_rewrite" in codes

@@ -2,6 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
+from uuid import UUID
 
 import pytest
 
@@ -27,7 +28,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
         slug: pg.Col[str]
         label: pg.Col[str | None] = pg.col(default=None)
 
-    await pgm.sync_schema(pg_db, (Tag,), version="0001")
+    await pgm.sync_schema(pg_db, (Tag,), title="init_tag")
     await pg_db.execute(
         pg.insert_many(Tag, [Tag(slug="dup", label="a"), Tag(slug="dup", label="b")])
     )
@@ -60,12 +61,12 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
 
     TagV2 = V2.Tag
 
-    plan = await pgm.plan_migration(pg_db, (TagV2,), version="0002", name="recover")
+    plan = await pgm.plan_migration(pg_db, (TagV2,), title="recover")
     op_kinds = [op.op_kind for op in plan.ops]
     assert "drop_index" in op_kinds
     assert "validate_constraint" in op_kinds
 
-    await pgm.sync_schema(pg_db, (TagV2,), version="0002", name="recover", allow_drift=True)
+    await pgm.sync_schema(pg_db, (TagV2,), title="recover", allow_drift=True)
     final_drift = await pgm.check_drift(pg_db, tables=(TagV2,))
     assert final_drift.in_sync
     assert final_drift.invalid_indexes == ()
@@ -80,7 +81,7 @@ async def test_invalid_concurrent_index_and_unvalidated_constraint_recovery(
 async def test_lock_timeout_fast_fail_and_retry_recovery(
     pg_db: TestDB, pg_info: PgContainerInfo
 ) -> None:
-    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), title="init_account")
 
     class _VAdd:
         class Account(pg.Table):
@@ -103,7 +104,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
                 await pgm.sync_schema(
                     pg_db,
                     (AccountAdd,),
-                    version="0002_blocked",
+                    title="blocked",
                     lock_timeout="50ms",
                     lock_retries=2,
                     lock_retry_delay=0.01,
@@ -129,7 +130,7 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
         rec = await pgm.sync_schema(
             pg_db,
             (AccountAdd,),
-            version="0002_retried",
+            title="retried",
             lock_timeout="50ms",
             lock_retries=5,
             lock_retry_delay=0.08,
@@ -142,18 +143,19 @@ async def test_lock_timeout_fast_fail_and_retry_recovery(
 
 
 async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB) -> None:
-    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), title="init_account")
 
     # Insert an active RUNNING row directly via our typed `MigrationRecord` ORM model!
+    lock_ver = pgm.new_migration_version()
     await pg_db.execute(
         pg.insert(pgm.MigrationRecord).values(
             pgm.MigrationRecord(
                 target_schema=pg_db.schema,
-                version="0002_lock",
-                name="active",
+                version=lock_ver,
+                title="active",
                 migration_mode_id=pgm.MigrationModeEnum.SYNC,
                 migration_status_id=pgm.MigrationStatusEnum.RUNNING,
-                checksum="abc",
+                checksum=UUID(int=1),
                 ops_json=[],
                 schema_snapshot={},
                 locked_by="other:999",
@@ -174,7 +176,7 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
     AccountNext = _VNext.Account
 
     with pytest.raises(pgm.MigrationLockError):
-        await pgm.sync_schema(pg_db, (AccountNext,), version="0002_contend")
+        await pgm.sync_schema(pg_db, (AccountNext,), title="contend")
 
     # Expire the lease via typed ORM update -> sync_schema reclaims it cleanly!
     await pg_db.execute(
@@ -182,16 +184,16 @@ async def test_pgbouncer_safe_lease_lock_and_expired_lease_reclaim(pg_db: TestDB
         .set(lease_expires_at=datetime.now(UTC) - timedelta(minutes=5))
         .where(
             (pgm.MigrationRecord.target_schema == pg_db.schema)
-            & (pgm.MigrationRecord.version == "0002_lock")
+            & (pgm.MigrationRecord.version == lock_ver)
         )
     )
-    rec = await pgm.sync_schema(pg_db, (AccountNext,), version="0002_reclaimed")
+    rec = await pgm.sync_schema(pg_db, (AccountNext,), title="reclaimed")
     assert rec is not None
     assert rec.migration_status_id is pgm.MigrationStatusEnum.APPLIED
 
 
 async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None:
-    await pgm.sync_schema(pg_db, (Account,), version="0001")
+    await pgm.sync_schema(pg_db, (Account,), title="init_account")
     await pg_db.execute(
         pg.insert_many(
             Account,
@@ -202,9 +204,10 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
         )
     )
 
+    fail_ver = pgm.new_migration_version()
     m_fail = pgm.Migration(
-        version="0002",
-        name="partial_fail",
+        version=fail_ver,
+        title="partial_fail",
         ops=(
             pgm.AddColumn(
                 table="account",
@@ -229,8 +232,8 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
     assert any(e.migration_event_type_id is pgm.MigrationEventTypeEnum.STEP_FAIL for e in events)
 
     m_fixed = pgm.Migration(
-        version="0002",
-        name="partial_fail",
+        version=fail_ver,
+        title="partial_fail",
         ops=(pgm.analyze_table(Account),),
     )
     applied = await pgm.upgrade_schema(pg_db, [m_fixed])
@@ -259,11 +262,11 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
     # Runtime ReadPool rejection on write migration function
     ro_any: Any = pg_db.read_only()
     with pytest.raises(TypeError, match="read-write"):
-        await pgm.sync_schema(ro_any, (Account,))
+        await pgm.sync_schema(ro_any, (Account,), title="bad_pool")
 
     # Invalid empty version rejected upfront
     with pytest.raises(ValueError, match="non-empty `version`"):
-        await pgm.upgrade_schema(pg_db, [pgm.Migration(version="", name="bad", ops=())])
+        await pgm.upgrade_schema(pg_db, [pgm.Migration(version="", title="bad", ops=())])
 
     # execute_step handles RunPython actions directly
     ran: list[int] = []
@@ -276,8 +279,7 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
 
     py_plan = pgm.compile_plan(
         (pgm.RunPython(name="record_seven", fn=_py_step),),
-        version="0001_py",
-        name="py",
+        title="py",
         schema=pg_db.schema,
     )
     await pgm.execute_step(pg_db, py_plan.steps[0])
@@ -285,8 +287,8 @@ async def test_ledger_queries_execute_step_and_tx_failure_recording(pg_db: TestD
 
     # A failing transactional migration records a FAILED migration + FAILED step + event in _pgdorm
     bad_mig = pgm.Migration(
-        version="0002_boom",
-        name="boom",
+        version=pgm.new_migration_version(),
+        title="boom",
         ops=(pgm.DropColumn(table="nonexistent_table_xyz", column="x"),),
     )
     with pytest.raises(pg.PostgresError):

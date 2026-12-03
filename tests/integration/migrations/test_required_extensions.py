@@ -55,7 +55,7 @@ async def test_sync_plans_extension_first_and_drift_tracks_it(fresh_pool: pg.Poo
     assert "btree_gist" not in await _installed(fresh_pool)
     plan = await pgm.plan_migration(fresh_pool, tables)
     assert plan.ops[0].op_kind == "create_extension"
-    rec = await pgm.sync_schema(fresh_pool, tables, version="0001_init", name="init")
+    rec = await pgm.sync_schema(fresh_pool, tables, title="init")
     assert rec is not None
     assert (await pgm.plan_migration(fresh_pool, tables)).is_empty
     assert (await pgm.check_drift(fresh_pool, tables=tables)).in_sync

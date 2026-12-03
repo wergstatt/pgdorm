@@ -23,7 +23,7 @@
 `pgdorm.migrate` lets you pick the workflow that matches your project stage without switching tools:
 
 - **Mode A — Zero-file declarative sync (`pgm.sync_schema()` / `pgdorm sync`):** Diff your Python `pg.Table` models directly against live `pg_catalog`, review hazards, execute lock-safe online DDL, and record the resulting snapshot in `_pgdorm`.
-- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm upgrade`):** Commit explicit, code-reviewed, SHA-256-checksummed Python `Migration` values (generated with `pgm.render_python_migration()` / `pgdorm render`) for deterministic staging → production rollouts, explicit renames, and `RunPython` zero-raw-SQL data backfills.
+- **Mode B — Code-defined versioned releases (`pgm.Migration` + `pgm.MigrationApp` / `pgdorm upgrade`):** Commit explicit, code-reviewed, MD5-UUID-checksummed Python `Migration` values (generated with `pgm.render_python_migration()` / `pgdorm render --title ...`, indexed automatically by UTC millisecond) for deterministic staging → production rollouts, explicit renames, and `RunPython` zero-raw-SQL data backfills.
 
 <!-- dorm:chapters migrations -->
 ## [Act I — Blueprints & Guardrails](act1/index.md)
@@ -42,7 +42,7 @@
 
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
-| 3 | [Signed Work Orders](03_versioned_migrations.md) | Ship code-reviewed Python migrations with explicit renames, SHA-256 checksums, and history-divergence guards. | `Migration` `MigrationApp` `upgrade_schema()` |
+| 3 | [Signed Work Orders](03_versioned_migrations.md) | Ship code-reviewed Python migrations with explicit renames, MD5 UUID checksums, and history-divergence guards. | `Migration` `MigrationApp` `upgrade_schema()` |
 | 4 | [Moving Elephants Mid-Renovation](04_backfills_expand_contract.md) | Split columns zero-downtime via Expand -> RunPython Backfill -> Enforce -> Contract and replay ops in memory. | `RunPython` `add_column() / set_not_null()` `Expand-Contract` |
 | 5 | [Hard Hats, Locks & Power Cuts](05_locks_pgbouncer_recovery.md) | Survive lock queues, PgBouncer transaction pooling, and interrupted CONCURRENTLY indexes with self-healing recovery. | `lock_timeout / lock_retries` `MigrationLockError` `PgBouncer leases` |
 

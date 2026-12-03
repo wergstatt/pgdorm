@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (03_unmanaged_functions_triggers_views)
--- Checksum: 84cdb3da521e1b00a6a70af82c0fbe949941fcc3ac5135e01f237e94305e3317
+-- pgdorm Assimilation Plan: <UTC_VER>_03_unmanaged_functions_triggers_views (03_unmanaged_functions_triggers_views)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 8
 

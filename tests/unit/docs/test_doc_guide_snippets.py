@@ -416,12 +416,11 @@ async def assimilate_sqlalchemy(
             app.tables,
             adoption=adoption_map,
             schema=schema,
-            version="0001_assimilate",
-            name="sqlalchemy_billing",
+            title="sqlalchemy_billing",
         )
         mig = pgm.Migration(
-            version="0001_assimilate",
-            name="sqlalchemy_billing",
+            version=ap.plan.version,
+            title=ap.plan.title,
             ops=ap.plan.ops,
         )
         await pgm.upgrade_schema(
@@ -470,8 +469,7 @@ async def assimilate_pure_sql(
             app.tables,
             adoption=adoption_map,
             schema=schema,
-            version="0001_assimilate",
-            name="pure_sql_billing",
+            title="pure_sql_billing",
         )
 
     # Phases 1-3: DROP VIEW + pgdorm transactional DDL + recreated VIEW in ONE atomic TX.
@@ -517,8 +515,7 @@ async def assimilate_via_psql(
             app.tables,
             adoption=adoption_map,
             schema=schema,
-            version="0001_assimilate",
-            name="pure_sql_billing",
+            title="pure_sql_billing",
         )
 
         tx_sql: list[str] = []
@@ -804,17 +801,19 @@ async def apply_adoption(
     adoption: pgm.AdoptionMap,
     *,
     schema: str = "public",
-    version: str = "0001_assimilate",
+    title: str = "assimilate_schema",
 ) -> None:
     """Copy-paste template for Assimilation Playbook Step 5 (zero view-rename impacts)."""
     async with await pg.Pool.connect(dsn, search_path=schema) as pool:
-        ap = await pgm.plan_adoption(pool, app.tables, adoption=adoption, schema=schema)
+        ap = await pgm.plan_adoption(
+            pool, app.tables, adoption=adoption, schema=schema, title=title
+        )
         if ap.impact_warnings:
             raise RuntimeError(
                 f"Found {len(ap.impact_warnings)} view/trigger impact(s); "
                 "use the external-transaction bridge (execute_plan_tx + finalize_external)."
             )
-        mig = pgm.Migration(version=version, name="assimilate_schema", ops=ap.plan.ops)
+        mig = pgm.Migration(version=ap.plan.version, title=ap.plan.title, ops=ap.plan.ops)
         await pgm.upgrade_schema(
             pool,
             (mig,),

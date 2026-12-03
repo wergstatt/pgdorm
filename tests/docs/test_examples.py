@@ -31,6 +31,7 @@ _UUIDV7_RE = re.compile(
     r"\b[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b",
     re.IGNORECASE,
 )
+_UTC_MIG_VER_RE = re.compile(r"\b\d{8}_[a-z]{6}(?=_|\b)")
 
 
 class _WireRecorder:
@@ -77,6 +78,7 @@ def _load_module(path: Path, module_name: str) -> Any:
 def _normalize_output(raw_stdout: str) -> list[str]:
     cleaned = normalize_sql_for_docs(raw_stdout)
     cleaned = _UUIDV7_RE.sub("<UUIDv7>", cleaned)
+    cleaned = _UTC_MIG_VER_RE.sub("<UTC_VER>", cleaned)
     return cleaned.splitlines()
 
 

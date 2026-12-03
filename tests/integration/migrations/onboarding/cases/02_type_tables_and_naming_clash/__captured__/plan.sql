@@ -1,5 +1,5 @@
--- pgdorm Assimilation Plan: 0001_assimilate (02_type_tables_and_naming_clash)
--- Checksum: 66ecfd3fb1e24c3df1449cf9ece7a83b6ba6405e0311e2461642a03ef9f458ef
+-- pgdorm Assimilation Plan: <UTC_VER>_02_type_tables_and_naming_clash (02_type_tables_and_naming_clash)
+-- Checksum: <CHECKSUM>
 -- Ignored tables: (none)
 -- Preserved unmanaged objects: 0
 

@@ -109,7 +109,7 @@ APP = MigrationApp(
 
 
 async def setup_library(pool: pg.Pool, schema: str = "my_lib") -> None:
-    await sync_schema(pool, tables=LIB_REGISTRY.tables, schema=schema)
+    await sync_schema(pool, tables=LIB_REGISTRY.tables, title="init_library", schema=schema)
 
 
 async def ensure_no_drift(pool: pg.Pool, schema: str = "my_lib") -> None:

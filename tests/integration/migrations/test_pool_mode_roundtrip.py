@@ -75,9 +75,13 @@ async def test_migration_apis_match_across_pool_modes(
             )
             assert plan.ops == ()
 
-            first_sync = await pgm.sync_schema(pool, app.tables, schema=dst_schema)
+            first_sync = await pgm.sync_schema(
+                pool, app.tables, title="init_pool_mode", schema=dst_schema
+            )
             assert first_sync is not None
-            second_sync = await pgm.sync_schema(pool, app.tables, schema=dst_schema)
+            second_sync = await pgm.sync_schema(
+                pool, app.tables, title="noop_pool_mode", schema=dst_schema
+            )
             assert second_sync is None
 
             dst_snap = await pgm.introspect_schema(pool, schema=dst_schema)

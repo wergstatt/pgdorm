@@ -104,10 +104,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", help="Show latest applied migration, drift, and pending op count.")
 
     p_plan = sub.add_parser("plan", help="Dry-run schema diff and print PostgreSQL compiled steps.")
-    p_plan.add_argument("--name", default="sync")
+    p_plan.add_argument("--title", default="plan")
 
     p_sync = sub.add_parser("sync", help="Zero-file declarative sync encoded directly in _pgdorm.")
-    p_sync.add_argument("--name", default="sync")
+    p_sync.add_argument("--title", required=True, help="Human title for the migration.")
     p_sync.add_argument("--allow-destructive", action="store_true")
     p_sync.add_argument("--allow-breaking", action="store_true")
     p_sync.add_argument("--allow-drift", action="store_true")
@@ -119,16 +119,25 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("drift", help="Check live pg_catalog against last snapshot (exit 2 on drift).")
 
     p_base = sub.add_parser("baseline", help="Adopt an existing schema into _pgdorm.")
-    p_base.add_argument("--version", default="0000_baseline")
-    p_base.add_argument("--name", default="baseline")
+    p_base.add_argument("--title", default="baseline")
+    p_base.add_argument(
+        "--as-of",
+        default=None,
+        help="Optional existing Migration version in app.migrations to mark as the baseline point.",
+    )
 
     sub.add_parser("history", help="Print DB-stored migration history.")
 
     p_ren = sub.add_parser(
         "render", help="Render a `pgm.Migration` Python value from current diff."
     )
-    p_ren.add_argument("--version", default="0001")
-    p_ren.add_argument("--name", default="auto")
+    p_ren.add_argument("--title", required=True, help="Human title for the rendered migration.")
+    p_ren.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Optional directory to write `<version>_<slug>.py` into instead of stdout.",
+    )
     p_ren.add_argument("--var-name", default=None)
 
     p_doc = sub.add_parser(
@@ -167,8 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_adopt = sub.add_parser("adopt-plan", help="Validate AdoptionMap and dry-run plan + impacts.")
     p_adopt.add_argument("--adoption", required=True)
-    p_adopt.add_argument("--version", default="0001_assimilate")
-    p_adopt.add_argument("--name", default="assimilate")
+    p_adopt.add_argument("--title", default="assimilate")
     p_adopt.add_argument(
         "--format", dest="output_format", choices=("text", "json", "sql"), default="text"
     )
@@ -198,9 +206,9 @@ def _parse_adopt_format(val: str) -> AdoptOutputFormat:
 _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendict(
     {
         "status": lambda _ns: StatusCmd(),
-        "plan": lambda ns: PlanCmd(name=str(ns.name)),
+        "plan": lambda ns: PlanCmd(title=str(ns.title)),
         "sync": lambda ns: SyncCmd(
-            name=str(ns.name),
+            title=str(ns.title),
             allow_destructive=bool(ns.allow_destructive),
             allow_breaking=bool(ns.allow_breaking),
             allow_drift=bool(ns.allow_drift),
@@ -210,11 +218,14 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
             allow_breaking=bool(ns.allow_breaking),
         ),
         "drift": lambda _ns: DriftCmd(),
-        "baseline": lambda ns: BaselineCmd(version=str(ns.version), name=str(ns.name)),
+        "baseline": lambda ns: BaselineCmd(
+            title=str(ns.title),
+            as_of=str(ns.as_of) if ns.as_of is not None else None,
+        ),
         "history": lambda _ns: HistoryCmd(),
         "render": lambda ns: RenderCmd(
-            version=str(ns.version),
-            name=str(ns.name),
+            title=str(ns.title),
+            out_dir=ns.out_dir if isinstance(ns.out_dir, Path) else None,
             var_name=str(ns.var_name) if ns.var_name is not None else None,
         ),
         "doctor": lambda ns: DoctorCmd(
@@ -231,8 +242,7 @@ _CMD_PARSERS: frozendict[str, Callable[[argparse.Namespace], CliCmd]] = frozendi
         ),
         "adopt-plan": lambda ns: AdoptPlanCmd(
             adoption=str(ns.adoption),
-            version=str(ns.version),
-            name=str(ns.name),
+            title=str(ns.title),
             output_format=_parse_adopt_format(str(ns.output_format)),
         ),
     }

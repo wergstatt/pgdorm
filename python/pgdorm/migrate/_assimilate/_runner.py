@@ -1,6 +1,5 @@
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import UTC, datetime
 from uuid import UUID
 
 from pgdorm._pgdorm import RustCompiledDdl
@@ -52,8 +51,7 @@ async def plan_adoption(
     *,
     adoption: AdoptionMap,
     schema: str | None = None,
-    version: str | None = None,
-    name: str = "adopt",
+    title: str = "adopt",
     online: bool = True,
     allow_unmapped_drops: bool = False,
 ) -> AdoptionPlan:
@@ -72,12 +70,10 @@ async def plan_adoption(
         allow_unmapped_drops=allow_unmapped_drops,
     )
     impacts = detect_rename_impacts(adoption, live, extras)
-    ver = version or datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
     plan = compile_plan(
         ops,
         schema=target_schema,
-        version=ver,
-        name=name,
+        title=title,
         online=online,
         target_snapshot=canon_desired,
     )
@@ -137,7 +133,7 @@ async def finalize_external(
         pool,
         migration_id=migration_id,
         event_type=MigrationEventTypeEnum.START,
-        detail=f"Finalizing external migration {plan.version} ({plan.name})",
+        detail=f"Finalizing external migration {plan.slug} ({plan.title})",
     )
     try:
         step_idx = 0

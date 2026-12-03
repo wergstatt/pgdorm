@@ -2,14 +2,15 @@ from collections.abc import Sequence
 
 from pgdorm.migrate._catalog import MigrationHazard, MigrationStep, SchemaSnapshot
 from pgdorm.migrate._plan._hazards import analyze_op_hazards, view_dependency_hazards
+from pgdorm.migrate._plan._manifest import MigrationPlan
 from pgdorm.migrate._plan._op_base import CompileContext
 from pgdorm.migrate._plan._ops import (
     CreateTable,
     MigrationOp,
-    MigrationPlan,
     RenameTable,
     compute_checksum,
 )
+from pgdorm.migrate._plan._version import new_migration_version, validate_migration_title
 
 
 def compile_op_steps(
@@ -31,13 +32,15 @@ def compile_plan(
     ops: Sequence[MigrationOp],
     *,
     schema: str,
-    version: str = "plan",
-    name: str = "adhoc",
+    version: str | None = None,
+    title: str = "plan",
     online: bool = True,
     target_snapshot: SchemaSnapshot | None = None,
     current_snapshot: SchemaSnapshot | None = None,
 ) -> MigrationPlan:
     """Compile typed `MigrationOp`s into online lock-safe `MigrationStep`s + hazards."""
+    ver = version if version is not None else new_migration_version()
+    clean_title = validate_migration_title(title)
     steps: list[MigrationStep] = []
     hazards: list[MigrationHazard] = []
     new_tables: set[str] = set()
@@ -62,11 +65,11 @@ def compile_plan(
             new_tables.add(op.new_name)
 
     return MigrationPlan(
-        version=version,
-        name=name,
+        version=ver,
+        title=clean_title,
         ops=tuple(ops),
         steps=tuple(steps),
         hazards=tuple(hazards),
-        checksum=compute_checksum(version, name, ops),
+        checksum=compute_checksum(ver, ops),
         target_snapshot=target_snapshot,
     )

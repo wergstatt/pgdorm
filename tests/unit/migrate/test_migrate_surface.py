@@ -246,7 +246,9 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
         pgm.DropSchema(schema="app", cascade=True),
     )
 
-    plan_online = pgm.compile_plan(all_ops, schema="app", version="0001", name="all", online=True)
+    plan_online = pgm.compile_plan(
+        all_ops, schema="app", version="20261203_aaaaaa", title="all", online=True
+    )
     assert not plan_online.is_empty
     assert plan_online.has_destructive
     assert plan_online.has_breaking

@@ -226,7 +226,7 @@ def test_detect_drift_suppresses_invalid_index_drop_and_handles_cycles() -> None
     ],
 )
 def test_compile_plan_hazards_and_ops(op: pgm.MigrationOp, expected_hazard: str | None) -> None:
-    plan = pgm.compile_plan((op,), version="0001", name="haz", schema="public")
+    plan = pgm.compile_plan((op,), version="20261203_aaaaaa", title="haz", schema="public")
     codes = {h.code for h in plan.hazards}
     if expected_hazard is None:
         assert not codes
@@ -535,7 +535,7 @@ def test_identity_temporal_check_sig_and_rename_hints() -> None:
             ),
         ),
     )
-    plan = pgm.compile_plan(extra_ops, version="0099", name="extra", schema="public")
+    plan = pgm.compile_plan(extra_ops, version="20261203_aaaadj", title="extra", schema="public")
     assert any(h.code == "stored_generated_column_rewrite" for h in plan.hazards)
     rendered = pgm.render_python_migration(plan)
     assert "AlterColumnExpression" in rendered

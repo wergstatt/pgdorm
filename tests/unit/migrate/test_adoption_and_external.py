@@ -463,8 +463,8 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
             pgm.RunPython(name="backfill", fn=_noop_py),
         ),
         schema="app",
-        version="0001_adopt",
-        name="adopt",
+        version="20261203_aaaaaa",
+        title="adopt",
         online=True,
     )
     phases = pgm.split_plan_phases(plan)
@@ -495,7 +495,7 @@ def test_detect_rename_impacts_and_external_phased_sql() -> None:
     assert "PHASE 3" not in clean_sql
 
     # Empty plan renders clean empty-phase comments.
-    empty_plan = pgm.compile_plan((), schema="app", version="0002", name="empty")
+    empty_plan = pgm.compile_plan((), schema="app", version="20261203_aaaaab", title="empty")
     empty_sql = pgm.render_phased_sql(pgm.AdoptionPlan(plan=empty_plan, adoption=pgm.AdoptionMap()))
     assert "(No transactional DDL steps required)" in empty_sql
     assert "(No post-commit online steps required)" in empty_sql

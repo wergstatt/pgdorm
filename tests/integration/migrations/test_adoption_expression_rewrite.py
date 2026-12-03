@@ -63,7 +63,9 @@ async def test_adoption_rewrites_check_partial_index_and_generated_expressions(
         adoption=adoption,
         schema=pg_db.schema,
     )
-    mig = pgm.Migration(version="0001_adopt", name="adopt", ops=adopt_plan.plan.ops)
+    mig = pgm.Migration(
+        version=adopt_plan.plan.version, title=adopt_plan.plan.title, ops=adopt_plan.plan.ops
+    )
     await pgm.upgrade_schema(
         pg_db,
         (mig,),
