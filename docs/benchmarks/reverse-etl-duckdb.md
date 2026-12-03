@@ -40,30 +40,30 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_SUMMARY_STMT = (
-    pg.merge(BenchSkuSummary)
-    .using(BenchSummaryStage)
-    .on(BenchSkuSummary.bucket_key)
+    pg.merge(RevenueSummary)
+    .using(StageRevenueSummary)
+    .on(RevenueSummary.bucket_key)
     .when_matched_update(by_name=True)
     .when_not_matched_insert(by_name=True)
     .returning(
-        BenchSkuSummary.bucket_key,
-        BenchSkuSummary.event_count,
-        BenchSkuSummary.total_amount,
+        RevenueSummary.bucket_key,
+        RevenueSummary.event_count,
+        RevenueSummary.total_amount,
     )
 )
 
 
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._pool is not None
-    stmt = pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
+    stmt = pg.select(DoorEvent).order_by(DoorEvent.door_event_id.asc())
     events_arrow = pa.table(await self._pool.copy_to_arrow(stmt))
     with duckdb.connect() as con:
         events_rel = con.from_arrow(events_arrow)
         curated = con.sql(reverse_etl_duckdb_sql(buckets_per_cat))
         assert events_rel is not None
         async with self._pool.transaction() as tx:
-            await tx.stage(BenchSummaryStage, [], analyze=False)
-            await tx.copy_from_arrow(BenchSummaryStage, curated)
+            await tx.stage(StageRevenueSummary, [], analyze=False)
+            await tx.copy_from_arrow(StageRevenueSummary, curated)
             async with tx.pipeline(commit=True) as pipe:
                 h_merged = pipe.add(_MERGE_SUMMARY_STMT)
         return [(str(k), int(cnt), Decimal(tot)) for k, cnt, tot in h_merged.all()]

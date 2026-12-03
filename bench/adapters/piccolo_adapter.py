@@ -56,43 +56,43 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
         await self._engine.start_connection_pool(min_size=1, max_size=4)
         engine = self._engine
 
-        class _PEvent(Table, db=engine, tablename="bench_event"):
-            bench_event_id = BigSerial(primary_key=True)
+        class _PEvent(Table, db=engine, tablename="door_event"):
+            door_event_id = BigSerial(primary_key=True)
             category = Text()
             code = Integer()
             amount = Numeric(digits=(12, 2))
             active = Boolean()
             recorded_at = Timestamptz()
 
-        class _PBooking(Table, db=engine, tablename="bench_booking"):
-            bench_booking_id = BigSerial(primary_key=True)
+        class _PBooking(Table, db=engine, tablename="checkout_booking"):
+            checkout_booking_id = BigSerial(primary_key=True)
             reference_code = Text()
             guest_name = Text()
             nights = Integer()
             total_eur = Numeric(digits=(12, 2))
 
-        class _PCharge(Table, db=engine, tablename="bench_charge"):
-            bench_charge_id = BigSerial(primary_key=True)
-            bench_booking_id = ForeignKey(references=_PBooking, index=True)
+        class _PCharge(Table, db=engine, tablename="checkout_charge"):
+            checkout_charge_id = BigSerial(primary_key=True)
+            checkout_booking_id = ForeignKey(references=_PBooking, index=True)
             description = Text()
             quantity = Integer()
             unit_price = Numeric(digits=(12, 2))
 
-        class _PFeedItem(Table, db=engine, tablename="bench_feed_item"):
-            bench_feed_item_id = BigSerial(primary_key=True)
+        class _PFeedItem(Table, db=engine, tablename="rate_feed"):
+            rate_feed_id = BigSerial(primary_key=True)
             sku = Text(unique=True)
             label = Text()
             rate = Numeric(digits=(10, 2))
             active = Boolean()
 
-        class _PTenantItem(Table, db=engine, tablename="bench_tenant_item"):
-            bench_tenant_item_id = BigSerial(primary_key=True)
+        class _PTenantItem(Table, db=engine, tablename="front_desk_note"):
+            front_desk_note_id = BigSerial(primary_key=True)
             tenant_id = Text(index=True)
             code = Text(unique=True)
             balance = Numeric(digits=(12, 2))
 
-        class _PSkuSummary(Table, db=engine, tablename="bench_sku_summary"):
-            bench_sku_summary_id = BigSerial(primary_key=True)
+        class _PSkuSummary(Table, db=engine, tablename="revenue_summary"):
+            revenue_summary_id = BigSerial(primary_key=True)
             bucket_key = Text(unique=True)
             event_count = Integer()
             total_amount = Numeric(digits=(14, 2))
@@ -150,12 +150,12 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
                     nights=booking.nights,
                     total_eur=booking.total_eur,
                 )
-            ).returning(self._Booking.bench_booking_id)
-            bid = int(inserted[0]["bench_booking_id"])
+            ).returning(self._Booking.checkout_booking_id)
+            bid = int(inserted[0]["checkout_booking_id"])
             await self._Charge.insert(
                 *[
                     self._Charge(
-                        bench_booking_id=bid,
+                        checkout_booking_id=bid,
                         description=c.description,
                         quantity=c.quantity,
                         unit_price=c.unit_price,
@@ -187,19 +187,19 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
         return len(rows)
 
     async def bulk_read_events(self) -> Sequence[Any]:
-        return await self._Event.objects().order_by(self._Event.bench_event_id)
+        return await self._Event.objects().order_by(self._Event.door_event_id)
 
     async def api_json_events(self, limit: int) -> bytes:
         rows = (
             await self._Event.select(
-                self._Event.bench_event_id,
+                self._Event.door_event_id,
                 self._Event.category,
                 self._Event.code,
                 self._Event.amount,
                 self._Event.active,
                 self._Event.recorded_at,
             )
-            .order_by(self._Event.bench_event_id)
+            .order_by(self._Event.door_event_id)
             .limit(limit)
         )
         return json.dumps(rows, default=json_default).encode("utf-8")
@@ -219,10 +219,10 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
                     )
                     for b, _ in items
                 ]
-            ).returning(self._Booking.bench_booking_id)
+            ).returning(self._Booking.checkout_booking_id)
             charge_objs = [
                 self._Charge(
-                    bench_booking_id=int(b_row["bench_booking_id"]),
+                    checkout_booking_id=int(b_row["checkout_booking_id"]),
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
@@ -235,23 +235,23 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
 
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         # Piccolo's idiomatic 2-query reverse-FK load (select parents, then children is_in).
-        bookings = await self._Booking.objects().order_by(self._Booking.bench_booking_id)
-        ids = [b.bench_booking_id for b in bookings]
-        charges = await self._Charge.objects().where(self._Charge.bench_booking_id.is_in(ids))
+        bookings = await self._Booking.objects().order_by(self._Booking.checkout_booking_id)
+        ids = [b.checkout_booking_id for b in bookings]
+        charges = await self._Charge.objects().where(self._Charge.checkout_booking_id.is_in(ids))
         by_booking: dict[int, list[Any]] = defaultdict(list)
         for ch in charges:
-            by_booking[ch.bench_booking_id].append(ch)
-        return [(b.reference_code, len(by_booking[b.bench_booking_id])) for b in bookings]
+            by_booking[ch.checkout_booking_id].append(ch)
+        return [(b.reference_code, len(by_booking[b.checkout_booking_id])) for b in bookings]
 
     async def export_events_to_polars(self) -> pl.DataFrame:
         rows = await self._Event.select(
-            self._Event.bench_event_id,
+            self._Event.door_event_id,
             self._Event.category,
             self._Event.code,
             self._Event.amount,
             self._Event.active,
             self._Event.recorded_at,
-        ).order_by(self._Event.bench_event_id)
+        ).order_by(self._Event.door_event_id)
         return pl.DataFrame(rows)
 
     async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
@@ -330,7 +330,7 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
                 RLS_ROLE,
                 tenant_id,
             )
-            rows = await self._TenantItem.objects().order_by(self._TenantItem.bench_tenant_item_id)
+            rows = await self._TenantItem.objects().order_by(self._TenantItem.front_desk_note_id)
             target = next(r for r in rows if r.code == target_code)
             updated = (
                 await self._TenantItem.update(
@@ -343,30 +343,30 @@ class PiccoloAdapter(PiccoloStayMixin, OrmAdapter):
 
     async def nested_json_bookings(self) -> bytes:
         bookings = await self._Booking.select(
-            self._Booking.bench_booking_id,
+            self._Booking.checkout_booking_id,
             self._Booking.reference_code,
             self._Booking.guest_name,
             self._Booking.nights,
             self._Booking.total_eur,
-        ).order_by(self._Booking.bench_booking_id)
-        ids = [b["bench_booking_id"] for b in bookings]
+        ).order_by(self._Booking.checkout_booking_id)
+        ids = [b["checkout_booking_id"] for b in bookings]
         charges = (
             await self._Charge.select(
-                self._Charge.bench_charge_id,
-                self._Charge.bench_booking_id,
+                self._Charge.checkout_charge_id,
+                self._Charge.checkout_booking_id,
                 self._Charge.description,
                 self._Charge.quantity,
                 self._Charge.unit_price,
             )
-            .where(self._Charge.bench_booking_id.is_in(ids))
-            .order_by(self._Charge.bench_charge_id)
+            .where(self._Charge.checkout_booking_id.is_in(ids))
+            .order_by(self._Charge.checkout_charge_id)
         )
         by_booking: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for ch in charges:
-            bid = ch.pop("bench_booking_id")
+            bid = ch.pop("checkout_booking_id")
             by_booking[bid].append(ch)
         for b in bookings:
-            b["charges"] = by_booking[b["bench_booking_id"]]
+            b["charges"] = by_booking[b["checkout_booking_id"]]
         return json.dumps(bookings, default=json_default).encode("utf-8")
 
     async def clear_summaries(self) -> None:

@@ -229,7 +229,7 @@ async def _run_bulk_insert(
         insert_shapes = {
             _normalize_sql_shape(sql)
             for sql in ins_snap.sql_statements
-            if "INSERT" in sql.upper() and "BENCH_EVENT" in sql.upper()
+            if "INSERT" in sql.upper() and "DOOR_EVENT" in sql.upper()
         }
 
         # Seed full event table once, warm up size=1, then run 5 distinct list lengths.
@@ -248,7 +248,7 @@ async def _run_bulk_insert(
         in_shapes = {
             _normalize_sql_shape(sql)
             for sql in in_snap.sql_statements
-            if "SELECT" in sql.upper() and "BENCH_EVENT" in sql.upper()
+            if "SELECT" in sql.upper() and "DOOR_EVENT" in sql.upper()
         }
     finally:
         await adapter.close()

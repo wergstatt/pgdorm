@@ -24,7 +24,7 @@ Load **200 bookings + 2,000 charges** (10 charges per booking) without N+1 queri
 > [!TIP]
 > **🦀 Ferris' basement: Constant SQL shape on the second query too**
 >
-> Unlike `IN ($1, $2, ..., $200)`, `pool.split_load()` passes all parent IDs as a single typed array (`WHERE bench_booking_id = ANY($1)`), keeping the child query's prepared statement identical whether you load 1 parent or 2,000 parents — and avoiding the extra `BEGIN`/`ROLLBACK` or `RESET ALL` round trips seen in 4-RTT peers.
+> Unlike `IN ($1, $2, ..., $200)`, `pool.split_load()` passes all parent IDs as a single typed array (`WHERE checkout_booking_id = ANY($1)`), keeping the child query's prepared statement identical whether you load 1 parent or 2,000 parents — and avoiding the extra `BEGIN`/`ROLLBACK` or `RESET ALL` round trips seen in 4-RTT peers.
 
 ## Contender implementations
 
@@ -39,21 +39,21 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 ```python title="bench/adapters/pgdorm_adapter.py"
 _CHARGES_REL = pg.SplitRelation(
     name="charges",
-    child_table=BenchCharge,
-    child_fk=BenchCharge.bench_booking_id,
-    parent_key=BenchBooking.bench_booking_id,
-    order_by=(BenchCharge.bench_charge_id.asc(),),
+    child_table=CheckoutCharge,
+    child_fk=CheckoutCharge.checkout_booking_id,
+    parent_key=CheckoutBooking.checkout_booking_id,
+    order_by=(CheckoutCharge.checkout_charge_id.asc(),),
 )
 
 
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
     assert self._pool is not None
     res = await self._pool.split_load(
-        pg.select(BenchBooking).order_by(BenchBooking.bench_booking_id.asc()),
+        pg.select(CheckoutBooking).order_by(CheckoutBooking.checkout_booking_id.asc()),
         relations=(_CHARGES_REL,),
     )
     return [
-        (b.reference_code, len(res.for_parent(_CHARGES_REL, b.bench_booking_id)))
+        (b.reference_code, len(res.for_parent(_CHARGES_REL, b.checkout_booking_id)))
         for b in res.parents
     ]
 ```
@@ -73,7 +73,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
             await s.scalars(
                 select(_Booking)
                 .options(selectinload(_Booking.charges))
-                .order_by(_Booking.bench_booking_id)
+                .order_by(_Booking.checkout_booking_id)
             )
         ).all()
     return [(b.reference_code, len(b.charges)) for b in bookings]
@@ -94,7 +94,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
             await s.exec(
                 select(_SMBooking)
                 .options(selectinload(_SMBooking.charges))  # type: ignore[arg-type]
-                .order_by(col(_SMBooking.bench_booking_id))
+                .order_by(col(_SMBooking.checkout_booking_id))
             )
         ).all()
     return [(b.reference_code, len(b.charges)) for b in bookings]
@@ -111,7 +111,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
     assert self._engine is not None
     with self._engine.connect() as conn:
-        bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.bench_booking_id)
+        bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.checkout_booking_id)
     return [(b.reference_code, len(b.charges)) for b in bookings]
 ```
 
@@ -126,7 +126,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
     assert self._Booking is not None
     bookings: Any = list(
-        self._Booking.objects.prefetch_related("charges").order_by("bench_booking_id")
+        self._Booking.objects.prefetch_related("charges").order_by("checkout_booking_id")
     )
     return [(b.reference_code, len(list(b.charges.all()))) for b in bookings]
 ```
@@ -140,7 +140,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
-    bookings = await _TBooking.all().prefetch_related("charges").order_by("bench_booking_id")
+    bookings = await _TBooking.all().prefetch_related("charges").order_by("checkout_booking_id")
     return [(b.reference_code, len(b.charges)) for b in bookings]
 ```
 
@@ -154,13 +154,13 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 ```python title="bench/adapters/piccolo_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
     # Piccolo's idiomatic 2-query reverse-FK load (select parents, then children is_in).
-    bookings = await self._Booking.objects().order_by(self._Booking.bench_booking_id)
-    ids = [b.bench_booking_id for b in bookings]
-    charges = await self._Charge.objects().where(self._Charge.bench_booking_id.is_in(ids))
+    bookings = await self._Booking.objects().order_by(self._Booking.checkout_booking_id)
+    ids = [b.checkout_booking_id for b in bookings]
+    charges = await self._Charge.objects().where(self._Charge.checkout_booking_id.is_in(ids))
     by_booking: dict[int, list[Any]] = defaultdict(list)
     for ch in charges:
-        by_booking[ch.bench_booking_id].append(ch)
-    return [(b.reference_code, len(by_booking[b.bench_booking_id])) for b in bookings]
+        by_booking[ch.checkout_booking_id].append(ch)
+    return [(b.reference_code, len(by_booking[b.checkout_booking_id])) for b in bookings]
 ```
 
 </details>
@@ -173,7 +173,7 @@ async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
 ```python title="bench/adapters/peewee_adapter.py"
 async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
     bookings = pw.prefetch(
-        _PWBooking.select().order_by(_PWBooking.bench_booking_id),
+        _PWBooking.select().order_by(_PWBooking.checkout_booking_id),
         _PWCharge.select(),
     )
     return [(b.reference_code, len(b.charges)) for b in bookings]

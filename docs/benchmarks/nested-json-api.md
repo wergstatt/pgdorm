@@ -38,25 +38,25 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _NESTED_BOOKINGS_STMT = pg.lateral_jsonb(
-    BenchBooking,
-    BenchCharge,
-    on=(BenchBooking.bench_booking_id, BenchCharge.bench_booking_id),
+    CheckoutBooking,
+    CheckoutCharge,
+    on=(CheckoutBooking.checkout_booking_id, CheckoutCharge.checkout_booking_id),
     fields=[
-        BenchCharge.bench_charge_id,
-        BenchCharge.description,
-        BenchCharge.quantity,
-        BenchCharge.unit_price,
+        CheckoutCharge.checkout_charge_id,
+        CheckoutCharge.description,
+        CheckoutCharge.quantity,
+        CheckoutCharge.unit_price,
     ],
     alias="charges",
     parent_cols=(
-        BenchBooking.bench_booking_id,
-        BenchBooking.reference_code,
-        BenchBooking.guest_name,
-        BenchBooking.nights,
-        BenchBooking.total_eur,
+        CheckoutBooking.checkout_booking_id,
+        CheckoutBooking.reference_code,
+        CheckoutBooking.guest_name,
+        CheckoutBooking.nights,
+        CheckoutBooking.total_eur,
     ),
-    child_order_by=(BenchCharge.bench_charge_id.asc(),),
-).order_by(BenchBooking.bench_booking_id.asc())
+    child_order_by=(CheckoutCharge.checkout_charge_id.asc(),),
+).order_by(CheckoutBooking.checkout_booking_id.asc())
 
 
 async def nested_json_bookings(self) -> bytes:
@@ -79,7 +79,7 @@ async def nested_json_bookings(self) -> bytes:
             await s.scalars(
                 select(_Booking)
                 .options(selectinload(_Booking.charges))
-                .order_by(_Booking.bench_booking_id)
+                .order_by(_Booking.checkout_booking_id)
             )
         ).all()
     return TA_BOOKINGS_NESTED.dump_json(bookings)
@@ -100,7 +100,7 @@ async def nested_json_bookings(self) -> bytes:
             await s.exec(
                 select(_SMBooking)
                 .options(selectinload(_SMBooking.charges))  # type: ignore[arg-type]
-                .order_by(col(_SMBooking.bench_booking_id))
+                .order_by(col(_SMBooking.checkout_booking_id))
             )
         ).all()
     return TA_BOOKINGS_NESTED.dump_json(bookings)
@@ -117,7 +117,7 @@ async def nested_json_bookings(self) -> bytes:
 async def nested_json_bookings(self) -> bytes:
     assert self._engine is not None
     with self._engine.connect() as conn:
-        bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.bench_booking_id)
+        bookings = SdBooking.load_all(conn, order_by=SdBooking.__table__.c.checkout_booking_id)
     return _BOOKING_LIST_ADAPTER.dump_json(bookings)
 ```
 
@@ -132,18 +132,18 @@ async def nested_json_bookings(self) -> bytes:
 async def nested_json_bookings(self) -> bytes:
     assert self._Booking is not None
     bookings: Any = list(
-        self._Booking.objects.prefetch_related("charges").order_by("bench_booking_id")
+        self._Booking.objects.prefetch_related("charges").order_by("checkout_booking_id")
     )
     payload = [
         {
-            "bench_booking_id": b.bench_booking_id,
+            "checkout_booking_id": b.checkout_booking_id,
             "reference_code": b.reference_code,
             "guest_name": b.guest_name,
             "nights": b.nights,
             "total_eur": b.total_eur,
             "charges": [
                 {
-                    "bench_charge_id": c.bench_charge_id,
+                    "checkout_charge_id": c.checkout_charge_id,
                     "description": c.description,
                     "quantity": c.quantity,
                     "unit_price": c.unit_price,
@@ -165,17 +165,17 @@ async def nested_json_bookings(self) -> bytes:
 
 ```python title="bench/adapters/tortoise_adapter.py"
 async def nested_json_bookings(self) -> bytes:
-    bookings = await _TBooking.all().prefetch_related("charges").order_by("bench_booking_id")
+    bookings = await _TBooking.all().prefetch_related("charges").order_by("checkout_booking_id")
     payload = [
         {
-            "bench_booking_id": b.bench_booking_id,
+            "checkout_booking_id": b.checkout_booking_id,
             "reference_code": b.reference_code,
             "guest_name": b.guest_name,
             "nights": b.nights,
             "total_eur": b.total_eur,
             "charges": [
                 {
-                    "bench_charge_id": c.bench_charge_id,
+                    "checkout_charge_id": c.checkout_charge_id,
                     "description": c.description,
                     "quantity": c.quantity,
                     "unit_price": c.unit_price,
@@ -198,30 +198,30 @@ async def nested_json_bookings(self) -> bytes:
 ```python title="bench/adapters/piccolo_adapter.py"
 async def nested_json_bookings(self) -> bytes:
     bookings = await self._Booking.select(
-        self._Booking.bench_booking_id,
+        self._Booking.checkout_booking_id,
         self._Booking.reference_code,
         self._Booking.guest_name,
         self._Booking.nights,
         self._Booking.total_eur,
-    ).order_by(self._Booking.bench_booking_id)
-    ids = [b["bench_booking_id"] for b in bookings]
+    ).order_by(self._Booking.checkout_booking_id)
+    ids = [b["checkout_booking_id"] for b in bookings]
     charges = (
         await self._Charge.select(
-            self._Charge.bench_charge_id,
-            self._Charge.bench_booking_id,
+            self._Charge.checkout_charge_id,
+            self._Charge.checkout_booking_id,
             self._Charge.description,
             self._Charge.quantity,
             self._Charge.unit_price,
         )
-        .where(self._Charge.bench_booking_id.is_in(ids))
-        .order_by(self._Charge.bench_charge_id)
+        .where(self._Charge.checkout_booking_id.is_in(ids))
+        .order_by(self._Charge.checkout_charge_id)
     )
     by_booking: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for ch in charges:
-        bid = ch.pop("bench_booking_id")
+        bid = ch.pop("checkout_booking_id")
         by_booking[bid].append(ch)
     for b in bookings:
-        b["charges"] = by_booking[b["bench_booking_id"]]
+        b["charges"] = by_booking[b["checkout_booking_id"]]
     return json.dumps(bookings, default=json_default).encode("utf-8")
 ```
 
@@ -235,19 +235,19 @@ async def nested_json_bookings(self) -> bytes:
 ```python title="bench/adapters/peewee_adapter.py"
 async def nested_json_bookings(self) -> bytes:
     bookings = pw.prefetch(
-        _PWBooking.select().order_by(_PWBooking.bench_booking_id),
-        _PWCharge.select().order_by(_PWCharge.bench_charge_id),
+        _PWBooking.select().order_by(_PWBooking.checkout_booking_id),
+        _PWCharge.select().order_by(_PWCharge.checkout_charge_id),
     )
     payload = [
         {
-            "bench_booking_id": b.bench_booking_id,
+            "checkout_booking_id": b.checkout_booking_id,
             "reference_code": b.reference_code,
             "guest_name": b.guest_name,
             "nights": b.nights,
             "total_eur": b.total_eur,
             "charges": [
                 {
-                    "bench_charge_id": c.bench_charge_id,
+                    "checkout_charge_id": c.checkout_charge_id,
                     "description": c.description,
                     "quantity": c.quantity,
                     "unit_price": c.unit_price,

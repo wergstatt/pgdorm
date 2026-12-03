@@ -11,7 +11,7 @@ from bench.dataset import ScaleConfig
 from bench.metrics import measure_memory, measure_work
 from bench.proxy import PgWireProxy, WireStats
 from bench.server_counters import ServerProbes
-from bench.stay_graph import make_stay_graph_dataset
+from bench.stay_graph import BookingStatus, make_stay_graph_dataset
 
 
 def rewrite_dsn_for_proxy(dsn: str, proxy_port: int) -> str:
@@ -148,13 +148,17 @@ async def run_workflow_escalation(
     """Workload 15: 6-hop strictly data-dependent escalation workflow (honest network floor)."""
     _, _, booking_id = await _ensure_workflow_seeded(adapter, cfg)
 
-    def verify(res: tuple[int, Decimal, str]) -> None:
-        cid, surcharge, status = res
-        if cid <= 0 or surcharge <= Decimal("0.00") or not status.startswith("escalated_"):
+    def verify(res: tuple[int, Decimal, int]) -> None:
+        cid, surcharge, status_id = res
+        valid_statuses = (
+            int(BookingStatus.ESCALATED_STANDARD),
+            int(BookingStatus.ESCALATED_PRIORITY),
+        )
+        if cid <= 0 or surcharge <= Decimal("0.00") or status_id not in valid_statuses:
             msg = f"bad workflow_escalation result: {res!r}"
             raise AssertionError(msg)
 
-    async def op() -> tuple[int, Decimal, str]:
+    async def op() -> tuple[int, Decimal, int]:
         return await adapter.workflow_escalation(booking_id)
 
     work = await measure_work(

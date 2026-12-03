@@ -49,13 +49,13 @@ async def rls_tenant_request(
         tx.pipeline(commit=True) as pipe,
     ):
         h_rows = pipe.add(
-            pg.select(BenchTenantItem).order_by(BenchTenantItem.bench_tenant_item_id.asc())
+            pg.select(FrontDeskNote).order_by(FrontDeskNote.front_desk_note_id.asc())
         )
         h_upd = pipe.add(
-            pg.update(BenchTenantItem)
-            .set(balance=BenchTenantItem.balance + delta)
-            .where(BenchTenantItem.code == target_code)
-            .returning(BenchTenantItem.balance)
+            pg.update(FrontDeskNote)
+            .set(balance=FrontDeskNote.balance + delta)
+            .where(FrontDeskNote.code == target_code)
+            .returning(FrontDeskNote.balance)
         )
     (new_bal,) = h_upd.one()
     return len(h_rows.all()), Decimal(new_bal)
@@ -81,7 +81,7 @@ async def rls_tenant_request(
             )
         )
         rows = (
-            await s.scalars(select(_TenantItem).order_by(_TenantItem.bench_tenant_item_id))
+            await s.scalars(select(_TenantItem).order_by(_TenantItem.front_desk_note_id))
         ).all()
         new_bal = await s.scalar(
             sa.update(_TenantItem)
@@ -113,9 +113,7 @@ async def rls_tenant_request(
             )
         )
         rows = (
-            await s.exec(
-                select(_SMTenantItem).order_by(col(_SMTenantItem.bench_tenant_item_id))
-            )
+            await s.exec(select(_SMTenantItem).order_by(col(_SMTenantItem.front_desk_note_id)))
         ).all()
         new_bal = await s.scalar(
             sa.update(_SMTenantItem)
@@ -143,7 +141,7 @@ async def rls_tenant_request(
     with self._engine.begin() as conn:
         conn.execute(text(f"SET LOCAL ROLE {RLS_ROLE}"))
         conn.execute(text("SELECT set_config('app.tenant_id', :tid, true)"), {"tid": tenant_id})
-        items = load_all(conn, select(tbl).order_by(tbl.c.bench_tenant_item_id), SdTenantItem)
+        items = load_all(conn, select(tbl).order_by(tbl.c.front_desk_note_id), SdTenantItem)
         new_bal = Decimal(
             conn.execute(
                 update(tbl)
@@ -173,7 +171,7 @@ async def rls_tenant_request(
                 "SELECT set_config('role', %s, true), set_config('app.tenant_id', %s, true)",
                 [RLS_ROLE, tenant_id],
             )
-        rows = list(self._TenantItem.objects.order_by("bench_tenant_item_id"))
+        rows = list(self._TenantItem.objects.order_by("front_desk_note_id"))
         self._TenantItem.objects.filter(code=target_code).update(balance=F("balance") + delta)
         updated: Any = self._TenantItem.objects.get(code=target_code)
     return len(rows), Decimal(updated.balance)
@@ -195,7 +193,7 @@ async def rls_tenant_request(
             "SELECT set_config('role', $1, true), set_config('app.tenant_id', $2, true)",
             [RLS_ROLE, tenant_id],
         )
-        rows = await _TTenantItem.all().using_db(conn).order_by("bench_tenant_item_id")
+        rows = await _TTenantItem.all().using_db(conn).order_by("front_desk_note_id")
         await (
             _TTenantItem.filter(code=target_code)
             .using_db(conn)
@@ -223,7 +221,7 @@ async def rls_tenant_request(
             RLS_ROLE,
             tenant_id,
         )
-        rows = await self._TenantItem.objects().order_by(self._TenantItem.bench_tenant_item_id)
+        rows = await self._TenantItem.objects().order_by(self._TenantItem.front_desk_note_id)
         target = next(r for r in rows if r.code == target_code)
         updated = (
             await self._TenantItem.update(
@@ -254,7 +252,7 @@ async def rls_tenant_request(
                 pw.fn.set_config("app.tenant_id", tenant_id, True),
             ]
         ).bind(self._db).execute()
-        rows = list(_PWTenantItem.select().order_by(_PWTenantItem.bench_tenant_item_id))
+        rows = list(_PWTenantItem.select().order_by(_PWTenantItem.front_desk_note_id))
         updated = list(
             _PWTenantItem.update(balance=_PWTenantItem.balance + delta)
             .where(_PWTenantItem.code == target_code)

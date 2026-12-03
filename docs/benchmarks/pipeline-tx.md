@@ -42,25 +42,27 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 ```python title="bench/adapters/pgdorm_adapter.py"
 _PREP_BOOKING = pg.prepare(
     lambda ref, guest, nights, total: (
-        pg.insert(BenchBooking)
-        .values(BenchBooking(reference_code=ref, guest_name=guest, nights=nights, total_eur=total))
-        .returning(BenchBooking)
+        pg.insert(CheckoutBooking)
+        .values(
+            CheckoutBooking(reference_code=ref, guest_name=guest, nights=nights, total_eur=total)
+        )
+        .returning(CheckoutBooking)
     )
 )
 
 
 _PREP_CHARGE = pg.prepare(
     lambda desc, qty, price: (
-        pg.insert(BenchCharge)
+        pg.insert(CheckoutCharge)
         .values(
-            BenchCharge(
-                bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
+            CheckoutCharge(
+                checkout_booking_id=pg.currval(CheckoutBooking.checkout_booking_id),
                 description=desc,
                 quantity=qty,
                 unit_price=price,
             )
         )
-        .returning(BenchCharge)
+        .returning(CheckoutCharge)
     )
 )
 
@@ -72,22 +74,18 @@ async def tx_checkout(
     # BEGIN + INSERT booking + 3x INSERT charge (currval) + COMMIT fused into 1 RTT.
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         h_booking = pipe.add(
-            pg.insert(BenchBooking).values(booking, by_name=True).returning(BenchBooking)
+            pg.insert(CheckoutBooking).values(booking, by_name=True).returning(CheckoutBooking)
         )
+        bid_val = pg.currval(CheckoutBooking.checkout_booking_id)
         charge_handles = [
             pipe.add(
-                pg.insert(BenchCharge)
-                .values(
-                    c,
-                    by_name=True,
-                    bench_booking_id=pg.currval(BenchBooking.bench_booking_id),
-                )
-                .returning(BenchCharge)
+                pg.insert(CheckoutCharge)
+                .values(c, by_name=True, checkout_booking_id=bid_val)
+                .returning(CheckoutCharge)
             )
             for c in charges
         ]
-    created_booking = h_booking.one()
-    return created_booking.bench_booking_id, len(charge_handles)
+    return h_booking.one().checkout_booking_id, len(charge_handles)
 
 
 async def tx_checkout_prepared(
@@ -104,17 +102,11 @@ async def tx_checkout_prepared(
             )
         )
         charge_handles = [
-            pipe.add(
-                _PREP_CHARGE.bind(
-                    desc=c.description,
-                    qty=c.quantity,
-                    price=c.unit_price,
-                )
-            )
+            pipe.add(_PREP_CHARGE.bind(desc=c.description, qty=c.quantity, price=c.unit_price))
             for c in charges
         ]
     created_booking = h_booking.one()
-    return created_booking.bench_booking_id, len(charge_handles)
+    return created_booking.checkout_booking_id, len(charge_handles)
 ```
 
 </details>
@@ -141,13 +133,13 @@ async def tx_checkout(
         for c in charges:
             s.add(
                 _Charge(
-                    bench_booking_id=b.bench_booking_id,
+                    checkout_booking_id=b.checkout_booking_id,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
                 )
             )
-    return b.bench_booking_id, len(charges)
+    return b.checkout_booking_id, len(charges)
 ```
 
 </details>
@@ -171,17 +163,17 @@ async def tx_checkout(
         )
         s.add(b)
         await s.flush()
-        assert b.bench_booking_id is not None
+        assert b.checkout_booking_id is not None
         for c in charges:
             s.add(
                 _SMCharge(
-                    bench_booking_id=b.bench_booking_id,
+                    checkout_booking_id=b.checkout_booking_id,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
                 )
             )
-    return b.bench_booking_id, len(charges)
+    return b.checkout_booking_id, len(charges)
 ```
 
 </details>
@@ -206,7 +198,7 @@ async def tx_checkout(
                     nights=booking.nights,
                     total_eur=booking.total_eur,
                 )
-                .returning(SdBooking.__table__.c.bench_booking_id)
+                .returning(SdBooking.__table__.c.checkout_booking_id)
             ).scalar_one()
         )
         insert_many(
@@ -214,7 +206,7 @@ async def tx_checkout(
             SdCharge,
             [
                 {
-                    "bench_booking_id": bid,
+                    "checkout_booking_id": bid,
                     "description": c.description,
                     "quantity": c.quantity,
                     "unit_price": c.unit_price,
@@ -248,7 +240,7 @@ async def tx_checkout(
         self._Charge.objects.bulk_create(
             [
                 self._Charge(
-                    bench_booking_id=b.bench_booking_id,
+                    checkout_booking_id=b.checkout_booking_id,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
@@ -256,7 +248,7 @@ async def tx_checkout(
                 for c in charges
             ]
         )
-    return int(b.bench_booking_id), len(charges)
+    return int(b.checkout_booking_id), len(charges)
 ```
 
 </details>
@@ -280,7 +272,7 @@ async def tx_checkout(
         await _TCharge.bulk_create(
             [
                 _TCharge(
-                    bench_booking_id=b.bench_booking_id,
+                    checkout_booking_id=b.checkout_booking_id,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
@@ -288,7 +280,7 @@ async def tx_checkout(
                 for c in charges
             ]
         )
-    return int(b.bench_booking_id), len(charges)
+    return int(b.checkout_booking_id), len(charges)
 ```
 
 </details>
@@ -311,12 +303,12 @@ async def tx_checkout(
                 nights=booking.nights,
                 total_eur=booking.total_eur,
             )
-        ).returning(self._Booking.bench_booking_id)
-        bid = int(inserted[0]["bench_booking_id"])
+        ).returning(self._Booking.checkout_booking_id)
+        bid = int(inserted[0]["checkout_booking_id"])
         await self._Charge.insert(
             *[
                 self._Charge(
-                    bench_booking_id=bid,
+                    checkout_booking_id=bid,
                     description=c.description,
                     quantity=c.quantity,
                     unit_price=c.unit_price,
@@ -349,7 +341,7 @@ async def tx_checkout(
         _PWCharge.insert_many(
             [
                 {
-                    "bench_booking": b.bench_booking_id,
+                    "checkout_booking": b.checkout_booking_id,
                     "description": c.description,
                     "quantity": c.quantity,
                     "unit_price": c.unit_price,
@@ -357,7 +349,7 @@ async def tx_checkout(
                 for c in charges
             ]
         ).execute()
-    return int(b.bench_booking_id), len(charges)
+    return int(b.checkout_booking_id), len(charges)
 ```
 
 </details>

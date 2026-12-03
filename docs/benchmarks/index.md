@@ -386,6 +386,21 @@ Wall-clock milliseconds fluctuate with OS load, turbo boost, and Docker networki
 
 ---
 
+## Benchmark Schema Projection
+
+All 8 ORMs execute against the exact same PostgreSQL 18 schema — a simplified **benchmark projection** of the canonical Elephant Dormitory model documented in the [Schema Reference](../story/schema_reference.md).
+
+The 8-table Stay Graph (`region`, `dormitory`, `room`, `guest`, `booking`, `room_assignment`, `charge`, `payment`) and the focused microbenchmark tables (`door_event`, `checkout_booking`, `checkout_charge`, `rate_feed`, `front_desk_note`, `revenue_summary`) use the same table names, primary-key names, foreign-key direction (`room_assignment.booking_id → booking.booking_id`), and column names as the canonical model, while intentionally omitting PostgreSQL-18-specific features that general-purpose peer ORMs cannot express identically:
+
+| Canonical Dormitory feature | Benchmark projection | Why it is omitted in the projection |
+| :--- | :--- | :--- |
+| `TypeTable` + `IntEnum` FK lookups | Plain `INTEGER` lookup codes (`loyalty_tier_id`, `status_id`, `payment_method_id`) | Peer ORMs do not have `TypeTable` catalog sync; integer codes preserve identical row widths and query plans without string enums. |
+| Temporal `PRIMARY KEY (room_id, stay WITHOUT OVERLAPS)` & `Range[date]` | Surrogate `room_assignment_id` + `assigned_label` | PostgreSQL 18 temporal PKs and `daterange` exclusion constraints have no portable equivalent across the 7 peer ORMs. |
+| Single-Table / Class-Table Inheritance (`Payment` STI, `Task` CTI) | Flat `payment` table | Keeps every ORM's hydration and join graph strictly comparable without framework-specific polymorphism overhead. |
+| `VIRTUAL` generated columns (`Guest.full_name`) | Plain `first_name` + `last_name` columns | PostgreSQL 18 `GENERATED ALWAYS AS (...) VIRTUAL` is not uniformly supported by peer DDL generators. |
+
+---
+
 ## Beyond speed: PostgreSQL-native capabilities
 
 Performance is only half of what single-database specialization unlocks. Many of `pgdorm`'s core features are **first-class typed primitives** that general multi-database ORMs either cannot model or must drop down to raw SQL for:

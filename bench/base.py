@@ -173,7 +173,7 @@ class OrmAdapter(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, str]: ...
+    async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]: ...
 
 
 def verify_nested_json_payload(

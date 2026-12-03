@@ -4,80 +4,84 @@ from decimal import Decimal
 
 from tortoise.transactions import in_transaction
 
-from bench.stay_graph import compute_checkin_billing, compute_escalation_decision
+from bench.stay_graph import (
+    BookingStatus,
+    PaymentMethod,
+    compute_checkin_billing,
+    compute_escalation_decision,
+)
 lazy from bench.adapters.stay_tortoise import (
-    TStayBooking,
-    TStayCharge,
-    TStayDormitory,
-    TStayGuest,
-    TStayPayment,
-    TStayRegion,
-    TStayRoom,
-    TStayRoomAssignment,
+    TBooking,
+    TCharge,
+    TDormitory,
+    TGuest,
+    TPayment,
+    TRegion,
+    TRoom,
+    TRoomAssignment,
 )
 
 
 class TortoiseWorkflowMixin:
     async def list_stay_workflow_seeds(self) -> tuple[int, int, int]:
-        g = await TStayGuest.all().order_by("stay_guest_id").first()
-        a = await TStayRoomAssignment.all().order_by("stay_room_assignment_id").first()
-        b = await TStayBooking.all().order_by("stay_booking_id").first()
+        g = await TGuest.all().order_by("guest_id").first()
+        a = await TRoomAssignment.all().order_by("room_assignment_id").first()
+        b = await TBooking.all().order_by("booking_id").first()
         assert g is not None and a is not None and b is not None
-        return int(g.stay_guest_id), int(a.stay_room_assignment_id), int(b.stay_booking_id)
+        return int(g.guest_id), int(a.room_assignment_id), int(b.booking_id)
 
     async def workflow_checkin(
         self, guest_id: int, assignment_id: int, ref_code: str, nights: int
     ) -> tuple[int, Decimal]:
         async with in_transaction():
-            guest = await TStayGuest.get(stay_guest_id=guest_id)
-            asn = await TStayRoomAssignment.get(
-                stay_room_assignment_id=assignment_id
-            ).select_related("room")
+            guest = await TGuest.get(guest_id=guest_id)
+            asn = await TRoomAssignment.get(room_assignment_id=assignment_id).select_related("room")
             prior_ids = (
-                await TStayBooking.filter(guest_id=guest_id)
+                await TBooking.filter(guest_id=guest_id)
                 .limit(10)
-                .values_list("stay_booking_id", flat=True)
+                .values_list("booking_id", flat=True)
             )
             charges, total_eur, new_tier = compute_checkin_billing(
                 floor=asn.room.floor,
-                room_number=asn.room.room_number,
-                tier=guest.tier,
+                room_number=asn.room.number,
+                loyalty_tier_id=guest.loyalty_tier_id,
                 prior_count=len(prior_ids),
                 nights=nights,
             )
-            bk = await TStayBooking.create(
+            bk = await TBooking.create(
                 guest_id=guest_id,
-                room_assignment_id=assignment_id,
                 reference_code=ref_code,
-                status="checked_in",
+                status_id=int(BookingStatus.CHECKED_IN),
                 nights=nights,
             )
-            await TStayCharge.bulk_create(
+            await TCharge.bulk_create(
                 [
-                    TStayCharge(booking_id=bk.stay_booking_id, description=desc, amount_eur=amt)
+                    TCharge(booking_id=bk.booking_id, description=desc, amount=amt)
                     for desc, amt in charges
                 ]
             )
-            await TStayPayment.create(
-                booking_id=bk.stay_booking_id, method="card", paid_eur=total_eur
+            await TPayment.create(
+                booking_id=bk.booking_id,
+                payment_method_id=int(PaymentMethod.CARD),
+                amount=total_eur,
             )
-            await TStayGuest.filter(stay_guest_id=guest_id).update(tier=new_tier)
-            return int(bk.stay_booking_id), total_eur
+            await TGuest.filter(guest_id=guest_id).update(loyalty_tier_id=new_tier)
+            return int(bk.booking_id), total_eur
 
-    async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, str]:
+    async def workflow_escalation(self, booking_id: int) -> tuple[int, Decimal, int]:
         async with in_transaction():
-            bk = await TStayBooking.get(stay_booking_id=booking_id)
-            asn = await TStayRoomAssignment.get(stay_room_assignment_id=bk.room_assignment_id)
-            room = await TStayRoom.get(stay_room_id=asn.room_id)
-            dorm = await TStayDormitory.get(stay_dormitory_id=room.dormitory_id)
-            region = await TStayRegion.get(stay_region_id=dorm.region_id)
+            bk = await TBooking.get(booking_id=booking_id)
+            asn = await TRoomAssignment.get(booking_id=bk.booking_id)
+            room = await TRoom.get(room_id=asn.room_id)
+            dorm = await TDormitory.get(dormitory_id=room.dormitory_id)
+            region = await TRegion.get(region_id=dorm.region_id)
             surcharge, new_status = compute_escalation_decision(
                 region_code=region.code, floor=room.floor, nights=bk.nights
             )
-            ch = await TStayCharge.create(
+            ch = await TCharge.create(
                 booking_id=booking_id,
                 description=f"escalation:{region.code}",
-                amount_eur=surcharge,
+                amount=surcharge,
             )
-            await TStayBooking.filter(stay_booking_id=booking_id).update(status=new_status)
-            return int(ch.stay_charge_id), surcharge, new_status
+            await TBooking.filter(booking_id=booking_id).update(status_id=new_status)
+            return int(ch.charge_id), surcharge, new_status

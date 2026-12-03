@@ -40,7 +40,7 @@ class _PWBase(pw.Model):
 
 
 class _PWEvent(_PWBase):
-    bench_event_id = pw.BigAutoField()
+    door_event_id = pw.BigAutoField()
     category = pw.TextField()
     code = pw.IntegerField()
     amount = pw.DecimalField(max_digits=12, decimal_places=2)
@@ -48,25 +48,25 @@ class _PWEvent(_PWBase):
     recorded_at = pw.DateTimeField()
 
     class Meta:
-        table_name = "bench_event"
+        table_name = "door_event"
 
 
 class _PWBooking(_PWBase):
-    bench_booking_id = pw.BigAutoField()
+    checkout_booking_id = pw.BigAutoField()
     reference_code = pw.TextField()
     guest_name = pw.TextField()
     nights = pw.IntegerField()
     total_eur = pw.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table_name = "bench_booking"
+        table_name = "checkout_booking"
 
 
 class _PWCharge(_PWBase):
-    bench_charge_id = pw.BigAutoField()
-    bench_booking = pw.ForeignKeyField(
+    checkout_charge_id = pw.BigAutoField()
+    checkout_booking = pw.ForeignKeyField(
         _PWBooking,
-        column_name="bench_booking_id",
+        column_name="checkout_booking_id",
         backref="charges",
         on_delete="CASCADE",
         index=True,
@@ -76,40 +76,40 @@ class _PWCharge(_PWBase):
     unit_price = pw.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table_name = "bench_charge"
+        table_name = "checkout_charge"
 
 
 class _PWFeedItem(_PWBase):
-    bench_feed_item_id = pw.BigAutoField()
+    rate_feed_id = pw.BigAutoField()
     sku = pw.TextField(unique=True)
     label = pw.TextField()
     rate = pw.DecimalField(max_digits=10, decimal_places=2)
     active = pw.BooleanField()
 
     class Meta:
-        table_name = "bench_feed_item"
+        table_name = "rate_feed"
 
 
 class _PWTenantItem(_PWBase):
-    bench_tenant_item_id = pw.BigAutoField()
+    front_desk_note_id = pw.BigAutoField()
     tenant_id = pw.TextField()
     code = pw.TextField(unique=True)
     balance = pw.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table_name = "bench_tenant_item"
+        table_name = "front_desk_note"
         indexes = ((("tenant_id", "code"), False),)
 
 
 class _PWSkuSummary(_PWBase):
-    bench_sku_summary_id = pw.BigAutoField()
+    revenue_summary_id = pw.BigAutoField()
     bucket_key = pw.TextField(unique=True)
     event_count = pw.IntegerField()
     total_amount = pw.DecimalField(max_digits=14, decimal_places=2)
     avg_amount = pw.DecimalField(max_digits=12, decimal_places=2)
 
     class Meta:
-        table_name = "bench_sku_summary"
+        table_name = "revenue_summary"
 
 
 class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
@@ -180,7 +180,7 @@ class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
             _PWCharge.insert_many(
                 [
                     {
-                        "bench_booking": b.bench_booking_id,
+                        "checkout_booking": b.checkout_booking_id,
                         "description": c.description,
                         "quantity": c.quantity,
                         "unit_price": c.unit_price,
@@ -188,7 +188,7 @@ class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
                     for c in charges
                 ]
             ).execute()
-        return int(b.bench_booking_id), len(charges)
+        return int(b.checkout_booking_id), len(charges)
 
     async def bulk_insert_events(self, rows: list[EventInput]) -> int:
         assert self._db is not None
@@ -203,10 +203,10 @@ class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
         return len(list(_PWEvent.select().where(_PWEvent.code.in_(codes))))
 
     async def bulk_read_events(self) -> Sequence[Any]:
-        return list(_PWEvent.select().order_by(_PWEvent.bench_event_id))
+        return list(_PWEvent.select().order_by(_PWEvent.door_event_id))
 
     async def api_json_events(self, limit: int) -> bytes:
-        rows = list(_PWEvent.select().order_by(_PWEvent.bench_event_id).limit(limit).dicts())
+        rows = list(_PWEvent.select().order_by(_PWEvent.door_event_id).limit(limit).dicts())
         return json.dumps(rows, default=json_default).encode("utf-8")
 
     async def seed_bookings_with_charges(
@@ -217,22 +217,22 @@ class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
             ids = [
                 row[0]
                 for row in _PWBooking.insert_many(booking_dicts(items))
-                .returning(_PWBooking.bench_booking_id)
+                .returning(_PWBooking.checkout_booking_id)
                 .tuples()
                 .execute()
             ]
-            for batch in pw.chunked(charge_dicts(ids, items, fk_key="bench_booking"), 1000):
+            for batch in pw.chunked(charge_dicts(ids, items, fk_key="checkout_booking"), 1000):
                 _PWCharge.insert_many(batch).execute()
 
     async def load_bookings_with_charges(self) -> list[tuple[str, int]]:
         bookings = pw.prefetch(
-            _PWBooking.select().order_by(_PWBooking.bench_booking_id),
+            _PWBooking.select().order_by(_PWBooking.checkout_booking_id),
             _PWCharge.select(),
         )
         return [(b.reference_code, len(b.charges)) for b in bookings]
 
     async def export_events_to_polars(self) -> pl.DataFrame:
-        rows = list(_PWEvent.select().order_by(_PWEvent.bench_event_id).dicts())
+        rows = list(_PWEvent.select().order_by(_PWEvent.door_event_id).dicts())
         return pl.DataFrame(rows)
 
     async def ingest_events_from_polars(self, df: pl.DataFrame) -> int:
@@ -308,7 +308,7 @@ class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
                     pw.fn.set_config("app.tenant_id", tenant_id, True),
                 ]
             ).bind(self._db).execute()
-            rows = list(_PWTenantItem.select().order_by(_PWTenantItem.bench_tenant_item_id))
+            rows = list(_PWTenantItem.select().order_by(_PWTenantItem.front_desk_note_id))
             updated = list(
                 _PWTenantItem.update(balance=_PWTenantItem.balance + delta)
                 .where(_PWTenantItem.code == target_code)
@@ -320,19 +320,19 @@ class PeeweeAdapter(PeeweeStayMixin, OrmAdapter):
 
     async def nested_json_bookings(self) -> bytes:
         bookings = pw.prefetch(
-            _PWBooking.select().order_by(_PWBooking.bench_booking_id),
-            _PWCharge.select().order_by(_PWCharge.bench_charge_id),
+            _PWBooking.select().order_by(_PWBooking.checkout_booking_id),
+            _PWCharge.select().order_by(_PWCharge.checkout_charge_id),
         )
         payload = [
             {
-                "bench_booking_id": b.bench_booking_id,
+                "checkout_booking_id": b.checkout_booking_id,
                 "reference_code": b.reference_code,
                 "guest_name": b.guest_name,
                 "nights": b.nights,
                 "total_eur": b.total_eur,
                 "charges": [
                     {
-                        "bench_charge_id": c.bench_charge_id,
+                        "checkout_charge_id": c.checkout_charge_id,
                         "description": c.description,
                         "quantity": c.quantity,
                         "unit_price": c.unit_price,

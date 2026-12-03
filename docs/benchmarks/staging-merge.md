@@ -38,16 +38,16 @@ Every tab below is AST-extracted directly from [`bench/adapters/`](../../bench/a
 
 ```python title="bench/adapters/pgdorm_adapter.py"
 _MERGE_FEED_STMT = (
-    pg.merge(BenchFeedItem)
-    .using(BenchFeedStage)
-    .on(BenchFeedItem.sku)
+    pg.merge(RateFeed)
+    .using(StageRateFeed)
+    .on(RateFeed.sku)
     .when_matched_update(by_name=True)
     .when_not_matched_insert(by_name=True)
     .returning(
         pg.merge_action(),
-        BenchFeedItem.sku,
-        pg.old(BenchFeedItem.rate),
-        pg.new(BenchFeedItem.rate),
+        RateFeed.sku,
+        pg.old(RateFeed.rate),
+        pg.new(RateFeed.rate),
     )
 )
 
@@ -58,7 +58,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
     # MERGE ... RETURNING OLD/NEW + COMMIT all execute in 1 single RTT.
     async with self._pool.transaction() as tx, tx.pipeline(commit=True) as pipe:
         pipe.stage(
-            BenchFeedStage, feed, by_name=True, index_on=(BenchFeedStage.sku,), analyze=True
+            StageRateFeed, feed, by_name=True, index_on=(StageRateFeed.sku,), analyze=True
         )
         h_deltas = pipe.add(_MERGE_FEED_STMT)
     return [(str(a), str(sku), old, new) for a, sku, old, new in h_deltas.all()]
@@ -91,7 +91,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
                 deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
                 to_update.append(
                     {
-                        "bench_feed_item_id": prev.bench_feed_item_id,
+                        "rate_feed_id": prev.rate_feed_id,
                         "label": row.label,
                         "rate": row.rate,
                         "active": row.active,
@@ -142,7 +142,7 @@ async def merge_feed_items(self, feed: list[FeedItemInput]) -> list[MergeDelta]:
                 deltas.append(("UPDATE", row.sku, prev.rate, row.rate))
                 to_update.append(
                     {
-                        "bench_feed_item_id": prev.bench_feed_item_id,
+                        "rate_feed_id": prev.rate_feed_id,
                         "label": row.label,
                         "rate": row.rate,
                         "active": row.active,
