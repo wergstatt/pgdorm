@@ -684,7 +684,7 @@ def prepare[RetT](
 ```
 <!-- /dorm:sig -->
 
-Pre-compiles a parameterized statement (using `param(...)` placeholders) once into a reusable `PreparedQuery[RetT]` (or `ReadPreparedQuery[RetT]`). See [Pipelining, Prepared & Streaming](../story/10_pipelining_prepared_stream.md).
+Pre-compiles a parameterized statement (using `param(...)` placeholders) once into a reusable `PreparedQuery[RetT]` (or `ReadPreparedQuery[RetT]`). See the [Prepared Queries Guide](../guide/prepared-queries.md) and [Chapter 10 — Harbour Wi-Fi](../story/10_pipelining_prepared_stream.md).
 
 ### `PreparedQuery` {#PreparedQuery}
 

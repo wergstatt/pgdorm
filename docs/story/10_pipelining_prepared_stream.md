@@ -163,7 +163,7 @@ async def prepared_readonly_and_streaming(pool: pg.Pool) -> None:
 
 **What just happened**
 
-- `FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")` skips Python AST construction and Rust SQL compilation completely — only the bound parameter changes.
+- `FIND_GUEST_BY_EMAIL.bind("jumbo@savanna.org")` skips Python AST construction and Rust SQL compilation completely — only the bound parameter changes. For typed `pg.param()` placeholders, prepared DML pipelines, and PgBouncer transaction-pooler hygiene, see the dedicated [Prepared Queries Guide](../guide/prepared-queries.md).
 - `pool.read_only()` returns a `ReadPool` that enforces `BEGIN READ ONLY` at both the type level (write queries won't typecheck) and the wire layer, fused into **1 RTT**.
 - `ro.stream(..., batch_size=5)` fetches 5 rows at a time from a server-side PostgreSQL portal (`[5, 5, 2]` for 12 rooms). Breaking out early cleanly closes the portal without leaving the connection dirty.
 

@@ -41,4 +41,14 @@ GUIDE_PAGES: tuple[Page, ...] = (
         section="Get Started",
         tech_nav="PgBouncer, Transaction Pooling & Cloud Setup",
     ),
+    Page(
+        path="guide/prepared-queries.md",
+        title="Prepared Queries",
+        nav="Prepared Queries",
+        kind="guide",
+        section="Get Started",
+        example="prepared_queries",
+        wire=True,
+        tech_nav="Compile-Once pg.prepare(), Typed pg.param() & Poolers",
+    ),
 )

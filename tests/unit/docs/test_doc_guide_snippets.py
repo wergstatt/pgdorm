@@ -552,3 +552,60 @@ async def assimilate_via_psql(
 def test_assimilate_pure_sql_defined() -> None:
     assert callable(assimilate_pure_sql)
     assert callable(assimilate_via_psql)
+
+
+# ---------------------------------------------------------------------------
+# Snippets for docs/guide/prepared-queries.md
+# ---------------------------------------------------------------------------
+
+
+# --- doc:prepared_panda_loop ---
+async def panda_kiosk_tap(pool: pg.Pool, email: str) -> Guest:
+    # Rebuilds the Python AST and compiles Rust SQL from scratch on every single tap!
+    return await pool.one(pg.select(Guest).where(Guest.email == email))
+
+
+# --- /doc:prepared_panda_loop ---
+
+
+# --- doc:prepared_rocco_pooler ---
+GUEST_BY_EMAIL = pg.prepare(pg.select(Guest).where(Guest.email == pg.param("email", str)))
+
+
+async def kiosk_behind_rocco(dsn: str, email: str) -> Guest:
+    # Rocco (PgBouncer / RDS Proxy / Supavisor) disables server-side Parse caching,
+    # yet pg.prepare() STILL skips Python AST + Rust SQL compilation on every request.
+    pool = await pg.Pool.connect(
+        dsn,
+        pool_mode=pg.enums.PoolMode.TRANSACTION,
+        prepared_statements=False,
+    )
+    try:
+        return await pool.one(GUEST_BY_EMAIL.bind(email=email))
+    finally:
+        await pool.close()
+
+
+# --- /doc:prepared_rocco_pooler ---
+
+
+# --- doc:prepared_decision_dynamic ---
+def build_optional_guest_search(*, email: str | None = None, limit: int = 50) -> pg.Select[Guest]:
+    # Optional filters change the SQL shape per request — keep dynamic queries ad-hoc.
+    q = pg.select(Guest)
+    if email is not None:
+        q = q.where(Guest.email == email)
+    return q.order_by(Guest.guest_id.asc()).limit(limit)
+
+
+# --- /doc:prepared_decision_dynamic ---
+
+
+def test_prepared_query_guide_snippets() -> None:
+    assert callable(panda_kiosk_tap)
+    assert callable(kiosk_behind_rocco)
+    assert GUEST_BY_EMAIL.param_names == ("email",)
+    assert "$1" in GUEST_BY_EMAIL.sql
+    q_all = build_optional_guest_search()
+    q_one = build_optional_guest_search(email="jumbo@savanna.org", limit=10)
+    assert q_all is not q_one

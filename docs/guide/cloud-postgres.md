@@ -241,5 +241,5 @@ uv run --no-sync pytest -m cloud_smoke \
 
 | Previous | Next |
 | :--- | ---: |
-| [← Building Libraries on pgdorm](library-authors.md) | [Story Map →](../story/index.md) |
+| [← Building Libraries on pgdorm](library-authors.md) | [Prepared Queries →](prepared-queries.md) |
 <!-- /dorm:nav -->
