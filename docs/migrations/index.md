@@ -16,7 +16,7 @@
 > [!TIP]
 > **New to migrations? Start with the internship.**
 >
-> [Chapter 0 — The Internship](00_internship.md) builds the whole Dormitory schema from its first table, one migration per step, with a diagram of where you are after each one. Every later chapter changes that schema.
+> [Chapter 0 — The Internship](00_internship.md) builds the canonical Dormitory schema from its first table, one migration per step, with a diagram of where you are after each one. Chapters 1–7 evolve those real Dormitory tables in place, and Chapter 8 assimilates the legacy hostel next door.
 
 ## Two migration modes, one typed engine
 

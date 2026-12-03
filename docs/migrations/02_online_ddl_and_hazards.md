@@ -1,7 +1,7 @@
 # Chapter 2 — Knocking Down Walls Safely
 
 <!-- dorm:hero -->
-**Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 12 min read · 🥜🥜🥜◌◌
+**Act I · Chapter 2** · 🕛 Year 2 · Spring · 14:10 · ⏱ 13 min read · 🥜🥜🥜◌◌
 
 `LockMode` · `HazardLevel` · `UnsafeMigrationError` · `NOT NULL NOT VALID` · `view_dependency`
 
@@ -54,64 +54,98 @@ Every DDL statement in PostgreSQL acquires a lock — some (`SHARE UPDATE EXCLUS
 
 Compare `V1.Suitcase` with `V2Online.Suitcase`:
 
-<!-- dorm:code mig_online_ddl_and_hazards#V1 -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · V1"
-class V1:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(max_len=16)
-        owner_note: pg.Col[str | None] = pg.col(default=None)
-        fee: pg.Col[Decimal] = pg.col(precision=8, scale=2)
-        weight_kg: pg.Col[pg.Int4]
-        legacy_sticker: pg.Col[str | None] = pg.col(default=None)
+<!-- dorm:schema Room -->
+```python title="examples/schema.py · Room"
+class Room(pg.Table):
+    room_id: Col[int] = pg.pk(default=pg.identity())
+    dormitory_id: Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+    number: Col[Code]
+    floor: Col[pg.Int2]
+    category: Col[RoomCategory] = pg.fk(RoomCategoryType)
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2]
+    amenities: Col[list[str]] = pg.col(default_factory=list)
+    out_of_service: Col[bool] = pg.col(default=False)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.max_weight_kg >= 500),
+            pg.Check(cls.max_guests.between(1, 8)),
+            pg.Unique(cls.dormitory_id, cls.number),
+            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+        )
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 <!-- dorm:code mig_online_ddl_and_hazards#V2Online -->
 ```python title="examples/188_mig_online_ddl_and_hazards.py · V2Online"
 class V2Online:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str]
-        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[pg.Int4]
-        legacy_sticker: pg.Col[str | None] = pg.col(default=None)
-        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: pg.Col[str]
+        floor: pg.Col[pg.Int2]
+        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: pg.Col[pg.Int2]
+        amenities: pg.Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: pg.Col[bool] = pg.col(default=False)
+        heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.weight_kg > 0),)
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            )
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.heavy_flag, cls.weight_kg > 500),)
+            return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 ```
 <!-- /dorm:code -->
 
 When `online=True` (the default), `plan_migration()` automatically splits the diff into autocommit and separate-transaction phases:
 
 <!-- dorm:code mig_online_ddl_and_hazards#online_choreography_and_widenings -->
-```python title="examples/188_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="21 27 42 49"
+```python title="examples/188_mig_online_ddl_and_hazards.py · online_choreography_and_widenings" hl_lines="34 40 52 57"
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, (V1.Suitcase,), version="0001_init", name="init_suitcase")
+    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_rooms")
+    (dorm_id,) = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS-01",
+                name="Tagus House",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory.dormitory_id)
+    )
     await pool.execute(
-        pg.insert(V1.Suitcase).values(
-            V1.Suitcase(
-                tag="BRASS-01",
-                owner_note="Jumbo Kalahari",
-                fee=Decimal("12.50"),
-                weight_kg=620,
-                legacy_sticker="OLD-A",
+        pg.insert(Room).values(
+            Room(
+                dormitory_id=dorm_id,
+                number="101",
+                floor=1,
+                category=RoomCategory.PRIVATE,
+                max_weight_kg=6_500,
+                max_guests=2,
             )
         )
     )
 
-    # Plan V1 -> V2Online: widens VARCHAR(16)->TEXT & NUMERIC(8,2)->NUMERIC(12,2), adds a
-    # VIRTUAL column, adds a UNIQUE index CONCURRENTLY, and enforces NOT NULL + CHECK online.
-    plan = await pgm.plan_migration(
-        pool, (V2Online.Suitcase,), version="0002_online", name="online_hardening"
-    )
+    # Plan V1 -> V2Online: widens VARCHAR(8)->TEXT, adds a VIRTUAL column, adds a UNIQUE
+    # index CONCURRENTLY, and enforces CHECK (floor >= 0) online via NOT VALID + VALIDATE.
+    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_online", name="online_hardening")
     print(f"v2 hazards: breaking={plan.has_breaking} destructive={plan.has_destructive}")
     # => v2 hazards: breaking=False destructive=False
 
@@ -119,10 +153,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
         (s.op_kind, s.lock_mode.name, s.transactional, s.separate_tx) for s in plan.steps
     ]
     print(f"v2 step count={len(step_summary)}")
-    # => v2 step count=9
-    has_nn_not_valid = any(
-        s.sql and "NOT NULL" in s.sql and "NOT VALID" in s.sql for s in plan.steps
-    )
+    # => v2 step count=6
     has_concurrent_uniq = any(
         s.sql and "CREATE UNIQUE INDEX CONCURRENTLY" in s.sql and not s.transactional
         for s in plan.steps
@@ -131,17 +162,15 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
         s.sql and "VALIDATE CONSTRAINT" in s.sql and s.separate_tx for s in plan.steps
     )
     print(
-        f"online steps: nn_not_valid={has_nn_not_valid} "
-        f"concurrent_uniq={has_concurrent_uniq} separate_validate={has_separate_validate}"
+        f"online steps: concurrent_uniq={has_concurrent_uniq} "
+        f"separate_validate={has_separate_validate}"
     )
-    # => online steps: nn_not_valid=True concurrent_uniq=True separate_validate=True
+    # => online steps: concurrent_uniq=True separate_validate=True
 
-    await pgm.sync_schema(
-        pool, (V2Online.Suitcase,), version="0002_online", name="online_hardening"
-    )
-    row = await pool.one(pg.select(V2Online.Suitcase).where(V2Online.Suitcase.tag == "BRASS-01"))
-    print(f"preserved row: tag={row.tag} heavy_flag={row.heavy_flag}")
-    # => preserved row: tag=BRASS-01 heavy_flag=True
+    await pgm.sync_schema(pool, V2_TABLES, version="0002_online", name="online_hardening")
+    row = await pool.one(pg.select(V2Online.Room).where(V2Online.Room.number == "101"))
+    print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
+    # => preserved row: number=101 heavy_duty=True
 ```
 <!-- /dorm:code -->
 
@@ -158,28 +187,38 @@ Adding a volatile default (`pg.uuidv7()`), a `STORED` generated column, widening
 <!-- dorm:code mig_online_ddl_and_hazards#V3RewriteBlocked -->
 ```python title="examples/188_mig_online_ddl_and_hazards.py · V3RewriteBlocked"
 class V3RewriteBlocked:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str]
-        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[pg.Int4]
-        legacy_sticker: pg.Col[str | None] = pg.col(default=None)
-        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: pg.Col[str]
+        floor: pg.Col[pg.Int2]
+        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: pg.Col[pg.Int4] = pg.col(default=6_000)
+        max_guests: pg.Col[pg.Int2]
+        amenities: pg.Col[list[str]] = pg.col(default_factory=list)
+        out_of_service: pg.Col[bool] = pg.col(default=False)
+        heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
         trace_id: pg.Col[UUID] = pg.col(default=pg.uuidv7())
-        stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.generated(
+        stored_load_t: pg.Col[Annotated[Decimal, pg.Numeric(10, 2)]] = pg.generated(
             mode=pg.enums.GeneratedMode.STORED
         )
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.weight_kg > 0),)
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+            )
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
             return (
-                pg.Generated(cls.heavy_flag, cls.weight_kg > 500),
-                pg.Generated(cls.stored_tax, cls.fee * Decimal("0.10")),
+                pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),
+                pg.Generated(cls.stored_load_t, cls.max_weight_kg * Decimal("0.001")),
             )
 ```
 <!-- /dorm:code -->
@@ -187,21 +226,31 @@ class V3RewriteBlocked:
 <!-- dorm:code mig_online_ddl_and_hazards#V4DropLegacy -->
 ```python title="examples/188_mig_online_ddl_and_hazards.py · V4DropLegacy"
 class V4DropLegacy:
-    class Suitcase(pg.Table):
-        suitcase_id: pg.Col[int] = pg.pk(default=pg.identity())
-        tag: pg.Col[str] = pg.col(unique=True)
-        owner_note: pg.Col[str]
-        fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[int]
-        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+    class Room(pg.Table):
+        room_id: pg.Col[int] = pg.pk(default=pg.identity())
+        dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
+        number: pg.Col[str]
+        floor: pg.Col[pg.Int2]
+        category: pg.Col[RoomCategory] = pg.fk(RoomCategoryType)
+        max_weight_kg: pg.Col[int] = pg.col(default=6_000)
+        max_guests: pg.Col[pg.Int2]
+        amenities: pg.Col[list[str]] = pg.col(default_factory=list)
+        heavy_duty: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(cls.weight_kg > 0),)
+            return (
+                pg.Check(cls.max_weight_kg >= 500),
+                pg.Check(cls.max_guests.between(1, 8)),
+                pg.Check(cls.floor >= 0),
+                pg.Unique(cls.dormitory_id, cls.number),
+                pg.Unique(cls.dormitory_id, cls.floor, cls.number),
+                pg.Index(cls.dormitory_id, cls.category),
+            )
 
         @classmethod
         def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.heavy_flag, cls.weight_kg > 500),)
+            return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 ```
 <!-- /dorm:code -->
 
@@ -210,15 +259,15 @@ class V4DropLegacy:
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
-        await pgm.sync_schema(pool, (V3RewriteBlocked.Suitcase,), version="0003_rewrite")
+        await pgm.sync_schema(pool, V3_TABLES, version="0003_rewrite")
     except pgm.UnsafeMigrationError as exc:
         codes = ", ".join(sorted(h.code for h in exc.hazards))
         print(f"rewrite hazards: {codes}")
         # => rewrite hazards: stored_generated_column_rewrite, volatile_column_default_rewrite
 
-    # Dropping a column + INT4->INT8 rewrite both fail closed as DESTRUCTIVE hazards.
+    # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
     try:
-        await pgm.sync_schema(pool, (V4DropLegacy.Suitcase,), version="0004_cleanup")
+        await pgm.sync_schema(pool, V4_TABLES, version="0004_cleanup")
     except pgm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
@@ -227,14 +276,14 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
     rec = await pgm.sync_schema(
         pool,
-        (V4DropLegacy.Suitcase,),
+        V4_TABLES,
         version="0004_cleanup",
         name="drop_legacy_and_widen_int8",
         allow_breaking=True,
         allow_destructive=True,
     )
     assert rec is not None
-    drift = await pgm.check_drift(pool, tables=(V4DropLegacy.Suitcase,))
+    drift = await pgm.check_drift(pool, tables=V4_TABLES)
     print(f"opted-in migration={rec.version} in_sync={drift.in_sync}")
     # => opted-in migration=0004_cleanup in_sync=True
 ```
@@ -321,7 +370,7 @@ async def test_view_and_matview_dependencies_block_drop_and_retype_preflight(
 
 <!-- dorm:wire mig_online_ddl_and_hazards -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 297 statements in 160 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 337 statements in 189 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -382,14 +431,52 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
 
--- ── round trip 5 ──
+-- ── round trip 5 · 2 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "region_id" BIGINT, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "city" TEXT NOT NULL, "country" CHARACTER VARYING(2) NOT NULL, "timezone" TEXT NOT NULL, "check_in" TIME WITHOUT TIME ZONE NOT NULL, "check_out" TIME WITHOUT TIME ZONE NOT NULL, "city_tax" NUMERIC(10,2) NOT NULL DEFAULT 2.50, "opened_on" DATE NOT NULL) ON COMMIT DROP;
+
+-- ── round trip 6 ──
+CREATE TEMP TABLE "_pgdorm_canon_1" ("room_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "number" CHARACTER VARYING(8) NOT NULL, "floor" SMALLINT NOT NULL, "category" INTEGER NOT NULL, "max_weight_kg" INTEGER NOT NULL DEFAULT 6000, "max_guests" SMALLINT NOT NULL, "amenities" TEXT[] NOT NULL, "out_of_service" BOOLEAN NOT NULL DEFAULT false, CONSTRAINT "ck_skqudmpv" CHECK (max_weight_kg >= 500), CONSTRAINT "ck_zzdaverq" CHECK (max_guests BETWEEN 1 AND 8)) ON COMMIT DROP;
+
+-- ── round trip 7 ──
+SELECT
+  "oid",
+  "relname",
+  "relnamespace",
+  "relkind",
+  "relispartition",
+  "relam",
+  "relrowsecurity"
+FROM "pg_catalog"."pg_class"
+WHERE "relnamespace" = pg_catalog.pg_my_temp_schema() AND "relname" = ANY($1);
+-- → 2 rows
+
+-- ── round trip 8 ──
+SELECT "attrelid", "attnum", "attname"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+-- → 20 rows
+
+-- ── round trip 9 ──
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 3 rows
+
+-- ── round trip 10 ──
+SELECT "conrelid", "conname", pg_catalog.pg_get_constraintdef("oid")
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "contype" = $2;
+-- → 2 rows
+
+-- ── round trip 11 ──
 SELECT "pg_class"."relname"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2;
 -- → 1 row
 
--- ── round trip 6 ──
+-- ── round trip 12 ──
 SELECT
   "migration_id",
   "target_schema",
@@ -412,18 +499,18 @@ WHERE "target_schema" = $1 AND "migration_status_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3;
 
--- ── round trip 7 · 2 statements pipelined ──
+-- ── round trip 13 · 2 statements pipelined ──
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 14 ──
 SELECT "oid", "nspname"
 FROM "pg_catalog"."pg_namespace"
 WHERE "nspname" = $1;
 -- → 1 row
 
--- ── round trip 9 ──
+-- ── round trip 15 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -438,7 +525,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 10 · 12 statements pipelined ──
+-- ── round trip 16 · 12 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -532,10 +619,10 @@ FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC;
 -- → 5 rows
 
--- ── round trip 11 ──
+-- ── round trip 17 ──
 COMMIT;
 
--- ── round trip 12 ──
+-- ── round trip 18 ──
 UPDATE "_pgdorm"."migration"
 SET
   "migration_status_id" = $1,
@@ -543,18 +630,18 @@ SET
   "error_detail" = $3
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
--- ── round trip 13 ──
+-- ── round trip 19 ──
 INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
--- ── round trip 14 ──
+-- ── round trip 20 ──
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 15 · 4 statements pipelined ──
+-- ── round trip 21 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -563,110 +650,16 @@ SELECT set_config($1, $2, true);
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 16 ──
-CREATE TABLE IF NOT EXISTS "suitcase" ("suitcase_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "tag" CHARACTER VARYING(16) NOT NULL, "owner_note" TEXT, "fee" NUMERIC(8,2) NOT NULL, "weight_kg" INTEGER NOT NULL, "legacy_sticker" TEXT, CONSTRAINT "pk_bfbnmeiv" PRIMARY KEY ("suitcase_id"));
+-- ── round trip 22 ──
+CREATE TABLE IF NOT EXISTS "region" ("region_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "parent_region_id" BIGINT, CONSTRAINT "pk_rjsydubt" PRIMARY KEY ("region_id"), CONSTRAINT "uq_mkyshoqo" UNIQUE ("code"), CONSTRAINT "fk_czwvplpn" FOREIGN KEY ("parent_region_id") REFERENCES "region" ("region_id") ON DELETE SET NULL);
 
--- ── round trip 17 ──
-COMMIT;
+-- ── round trip 23 ──
+CREATE INDEX IF NOT EXISTS "ix_knrqdjrl" ON "region" ("parent_region_id") WHERE parent_region_id IS NOT NULL;
 
--- ── round trip 18 ──
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
--- → 1 affected
+-- ── round trip 24 ──
+CREATE TABLE IF NOT EXISTS "room_category_type" ("room_category_type_id" INTEGER NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_isqnmxfy" PRIMARY KEY ("room_category_type_id"), CONSTRAINT "uq_wzwrddnw" UNIQUE ("code"));
 
--- ── round trip 19 ──
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
-
--- ── round trip 20 ──
-SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
--- → 1 row
-
--- ── round trip 21 · 7 statements pipelined ──
-SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  pg_catalog.format_type("atttypid", "atttypmod"),
-  "attnotnull",
-  "attidentity",
-  "attgenerated"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
-ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 6 rows
-SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
-FROM "pg_catalog"."pg_attrdef"
-WHERE "adrelid" = ANY($1);
-SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "convalidated",
-  "conkey",
-  "confrelid",
-  "confkey",
-  "confdeltype",
-  "confdelsetcols",
-  "conindid",
-  pg_catalog.pg_get_constraintdef("oid"),
-  "condeferrable",
-  "condeferred"
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
-ORDER BY "conname" ASC;
--- → 5 rows
-SELECT
-  "pg_index"."indrelid",
-  "pg_index"."indexrelid",
-  "idx_cls"."relname",
-  "pg_index"."indkey",
-  "pg_index"."indnatts",
-  "pg_index"."indnkeyatts",
-  "pg_index"."indisunique",
-  "pg_index"."indisprimary",
-  "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
-  "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
-  "pg_index"."indoption"
-FROM "pg_catalog"."pg_index"
-INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
-INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
-WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
-ORDER BY "idx_cls"."relname" ASC;
-SELECT "partrelid", "partstrat", "partattrs"
-FROM "pg_catalog"."pg_partitioned_table"
-WHERE "partrelid" = ANY($1);
-SELECT
-  "view_nsp"."nspname",
-  "view_cls"."relname",
-  "view_cls"."relkind",
-  "pg_depend"."refobjid",
-  "pg_depend"."refobjsubid"
-FROM "pg_catalog"."pg_depend"
-INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
-INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
-INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
-WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
-SELECT "oid", "extname", "extnamespace"
-FROM "pg_catalog"."pg_extension"
-ORDER BY "extname" ASC;
--- → 3 rows
-
--- … 255 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
+-- … 297 more statements in examples/__wire__/mig_online_ddl_and_hazards.sql
 ```
 
 </details>

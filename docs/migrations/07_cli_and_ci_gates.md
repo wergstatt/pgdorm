@@ -36,19 +36,24 @@ Interactive Python helpers are great inside scripts and tests, while production 
 
 Export one `MigrationApp` constant from your database module:
 
-<!-- dorm:code mig_cli_and_ci_gates#ShiftRoster -->
-```python title="examples/103_mig_cli_and_ci_gates.py · ShiftRoster"
-class ShiftRoster(pg.Table):
-    shift_roster_id: pg.Col[int] = pg.pk(default=pg.identity())
-    staff_name: pg.Col[str] = pg.col()
-    wing_code: pg.Col[str] = pg.col()
+<!-- dorm:schema ACT1_TABLES -->
+```python title="examples/schema.py · ACT1_TABLES"
+ACT1_TABLES: tuple[type[pg.Table], ...] = (
+    SpeciesType,
+    RoomCategoryType,
+    LoyaltyTierType,
+    Region,
+    Dormitory,
+    Room,
+    Guest,
+)
 ```
-<!-- /dorm:code -->
+<!-- /dorm:schema -->
 
 <!-- dorm:code mig_cli_and_ci_gates#build_app -->
 ```python title="examples/103_mig_cli_and_ci_gates.py · build_app"
 def build_app() -> pgm.MigrationApp:
-    return pgm.MigrationApp(tables=(ShiftRoster,))
+    return pgm.MigrationApp(tables=ACT1_TABLES)
 ```
 <!-- /dorm:code -->
 
@@ -79,17 +84,17 @@ async def run_cli_lifecycle(pool: pg.Pool) -> None:
     # => doctor rc=0 ok=True major>=18
 
     # 2. Dry-run JSON plan + render a reviewable Python Migration constant.
-    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--name", "init_roster")
+    rc_plan, out_plan = await _cli(*common, "--json", "plan", "--name", "init_act1")
     plan_json = json.loads(out_plan)
     rc_ren, out_ren = await _cli(
-        *common, "render", "--version", "0001", "--name", "init_roster", "--var-name", "M_0001"
+        *common, "render", "--version", "0001", "--name", "init_act1", "--var-name", "M_0001"
     )
     ren_head = next(ln for ln in out_ren.splitlines() if ln.startswith("M_0001"))
     print(f"plan rc={rc_plan} steps={len(plan_json['steps'])} | render rc={rc_ren} ({ren_head})")
-    # => plan rc=0 steps=1 | render rc=0 (M_0001 = pgm.Migration()
+    # => plan rc=0 steps=17 | render rc=0 (M_0001 = pgm.Migration()
 
     # 3. Sync via CLI, then inspect status + history in --json mode.
-    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--name", "init_roster")
+    rc_sync, out_sync = await _cli(*common, "--json", "sync", "--name", "init_act1")
     sync_json = json.loads(out_sync)
     rc_stat, out_stat = await _cli(*common, "--json", "status")
     stat_json = json.loads(out_stat)

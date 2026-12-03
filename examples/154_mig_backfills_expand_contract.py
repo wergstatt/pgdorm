@@ -1,65 +1,132 @@
-# Zero-downtime Expand -> RunPython Backfill -> Enforce -> Contract + in-memory apply_ops.
+# Zero-downtime Expand -> RunPython Backfill -> Enforce -> Contract on canonical Guest.
 
 import asyncio
+from datetime import date, datetime
+from uuid import UUID
 
 import pgdorm as pg
 import pgdorm.migrate as pgm
-from schema import DATABASE_URL
+from _variants import replace_tables
+from schema import (
+    DATABASE_URL,
+    Country,
+    Email,
+    Guest,
+    LoyaltyTier,
+    LoyaltyTierType,
+    Species,
+    SpeciesType,
+    StayPreferences,
+)
 
 SCHEMA = "ex_mig_backfills_expand_contract"
 
-
-class V1:
-    class GuestCard(pg.Table):
-        guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        full_name: pg.Col[str]
+V1_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
 class V2Expanded:
-    class GuestCard(pg.Table):
-        guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        full_name: pg.Col[str]
-        given_name: pg.Col[str | None] = pg.col(default=None)
-        family_name: pg.Col[str | None] = pg.col(default=None)
+    class Guest(pg.Table):
+        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
+        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        email: pg.Col[Email] = pg.col(unique=True)
+        first_name: pg.Col[str]
+        last_name: pg.Col[str]
+        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        phone: pg.Col[str | None] = pg.col(default=None)
+        phone_e164: pg.Col[str | None] = pg.col(default=None)
+        country: pg.Col[Country | None] = pg.col(default=None)
+        birth_date: pg.Col[date | None] = pg.col(default=None)
+        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        peanut_points: pg.Col[int] = pg.col(default=0)
+        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
+        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-
-class V3Final:
-    class GuestCard(pg.Table):
-        guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        given_name: pg.Col[str]
-        family_name: pg.Col[str] = pg.col(index=True)
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
         @classmethod
         def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Check(pg.func("length", cls.given_name, returns=int) > 0),)
+            return (pg.Index(cls.last_name, cls.guest_id),)
 
 
-async def backfill_split_names(tx: pg.Transaction) -> None:
+class V3Final:
+    class Guest(pg.Table):
+        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
+        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
+        email: pg.Col[Email] = pg.col(unique=True)
+        first_name: pg.Col[str]
+        last_name: pg.Col[str]
+        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+        phone_e164: pg.Col[str] = pg.col(index=True)
+        country: pg.Col[Country | None] = pg.col(default=None)
+        birth_date: pg.Col[date | None] = pg.col(default=None)
+        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
+        peanut_points: pg.Col[int] = pg.col(default=0)
+        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
+        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
+        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.last_name, cls.guest_id),
+                pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
+            )
+
+
+V3_TABLES = replace_tables(V1_TABLES, V3Final.Guest)
+
+
+async def backfill_phone_e164(tx: pg.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
-        pg.select(V2Expanded.GuestCard)
-        .where(V2Expanded.GuestCard.given_name.is_null())
-        .order_by(V2Expanded.GuestCard.guest_card_id.asc())
+        pg.select(V2Expanded.Guest)
+        .where(V2Expanded.Guest.phone_e164.is_null())
+        .order_by(V2Expanded.Guest.guest_id.asc())
     )
     for row in pending:
-        given, _, family = row.full_name.partition(" ")
+        raw = (row.phone or "").replace(" ", "").replace("-", "")
+        normalized = raw if raw.startswith("+") else f"+{raw}"
         await tx.execute(
-            pg.update(V2Expanded.GuestCard)
-            .set(given_name=given, family_name=family or given)
-            .where(V2Expanded.GuestCard.guest_card_id == row.guest_card_id)
+            pg.update(V2Expanded.Guest)
+            .set(phone_e164=normalized)
+            .where(V2Expanded.Guest.guest_id == row.guest_id)
         )
 
 
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
-    # Seed V1 live data before starting the 4-stage rollout.
-    await pgm.sync_schema(pool, (V1.GuestCard,), version="0001_init", name="init_cards")
+    # Seed V1 canonical Guest rows before starting the 4-stage rollout.
+    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_guests")
     await pool.execute(
         pg.insert_many(
-            V1.GuestCard,
+            Guest,
             [
-                V1.GuestCard(full_name="Jumbo Kalahari"),
-                V1.GuestCard(full_name="Bram Pleistocene"),
-                V1.GuestCard(full_name="Pip Kinabatangan"),
+                Guest(
+                    email="jumbo@savanna.org",
+                    first_name="Jumbo",
+                    last_name="Kalahari",
+                    phone="+267 71-555-010",
+                ),
+                Guest(
+                    email="bram@mammoth.org",
+                    first_name="Bram",
+                    last_name="Pleistocene",
+                    phone="351 91-555-020",
+                ),
+                Guest(
+                    email="pip@borneo.org",
+                    first_name="Pip",
+                    last_name="Kinabatangan",
+                    phone="+60 89-555-030",
+                ),
             ],
         )
     )
@@ -67,72 +134,68 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Stage 1 (Expand) + Stage 2 (Backfill) + Stage 3 (Enforce) — zero breaking/destructive ops!
     m_expand = pgm.Migration(
         version="0002_expand",
-        name="add_split_name_cols",
-        ops=(
-            pgm.add_column(V2Expanded.GuestCard.given_name),
-            pgm.add_column(V2Expanded.GuestCard.family_name),
-        ),
+        name="add_phone_e164_col",
+        ops=(pgm.add_column(V2Expanded.Guest.phone_e164),),
     )
     m_backfill = pgm.Migration(
         version="0003_backfill",
-        name="backfill_split_names",
-        ops=(pgm.RunPython(name="split_full_name", fn=backfill_split_names),),
+        name="backfill_phone_e164",
+        ops=(pgm.RunPython(name="normalize_phone_e164", fn=backfill_phone_e164),),
     )
     m_enforce = pgm.Migration(
         version="0004_enforce",
-        name="enforce_split_names",
+        name="enforce_phone_e164",
         ops=(
-            pgm.set_not_null(V2Expanded.GuestCard.given_name),
-            pgm.set_not_null(V2Expanded.GuestCard.family_name),
+            pgm.set_not_null(V2Expanded.Guest.phone_e164),
             pgm.add_check(
-                V2Expanded.GuestCard,
-                pg.func("length", V2Expanded.GuestCard.given_name, returns=int) > 0,
-                name="guest_card_given_nonempty",
+                V2Expanded.Guest,
+                pg.func("length", V2Expanded.Guest.phone_e164, returns=int) > 0,
+                name="guest_phone_e164_nonempty",
             ),
             pgm.create_index(
-                V2Expanded.GuestCard,
-                V2Expanded.GuestCard.family_name,
-                name="idx_guest_card_family",
+                V2Expanded.Guest,
+                V2Expanded.Guest.phone_e164,
+                name="idx_guest_phone_e164",
             ),
-            pgm.analyze_table(V2Expanded.GuestCard),
+            pgm.analyze_table(V2Expanded.Guest),
         ),
     )
     applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce))
     print(f"stages 1-3 applied: {[r.version for r in applied]}")
     # => stages 1-3 applied: ['0002_expand', '0003_backfill', '0004_enforce']
 
-    # Stage 4 (Contract): drop legacy column after all app pods read given_name/family_name.
+    # Stage 4 (Contract): drop legacy phone column after all app pods read phone_e164.
     m_contract = pgm.Migration(
         version="0005_contract",
-        name="drop_full_name",
-        ops=(pgm.drop_column(V1.GuestCard, V1.GuestCard.full_name),),
+        name="drop_legacy_phone",
+        ops=(pgm.drop_column(Guest, Guest.phone),),
     )
     contracted = await pgm.upgrade_schema(
         pool,
         (m_expand, m_backfill, m_enforce, m_contract),
-        tables=(V3Final.GuestCard,),
+        tables=V3_TABLES,
         allow_destructive=True,
     )
     rows = await pool.all(
-        pg.select(V3Final.GuestCard)
-        .columns(V3Final.GuestCard.given_name, V3Final.GuestCard.family_name)
-        .order_by(V3Final.GuestCard.guest_card_id.asc())
+        pg.select(V3Final.Guest)
+        .columns(V3Final.Guest.first_name, V3Final.Guest.phone_e164)
+        .order_by(V3Final.Guest.guest_id.asc())
     )
     print(f"stage 4={[r.version for r in contracted]}")
     # => stage 4=['0005_contract']
     print(f"rows={rows}")
-    # => rows=[('Jumbo', 'Kalahari'), ('Bram', 'Pleistocene'), ('Pip', 'Kinabatangan')]
+    # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
-    await pgm.apply_ddl(pool, pgm.analyze_table(V3Final.GuestCard))
+    await pgm.apply_ddl(pool, pgm.analyze_table(V3Final.Guest))
     replayed = pgm.apply_ops(
-        pgm.snapshot_from_tables(V1.GuestCard, schema="public"),
+        pgm.snapshot_from_tables(*V1_TABLES, schema="public"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),
     )
-    final_cols = [c.name for c in replayed.tables["guest_card"].columns]
-    drift = await pgm.check_drift(pool, tables=(V3Final.GuestCard,))
-    print(f"replay cols={final_cols} live in_sync={drift.in_sync}")
-    # => replay cols=['guest_card_id', 'given_name', 'family_name'] live in_sync=True
+    phone_cols = [c.name for c in replayed.tables["guest"].columns if "phone" in c.name]
+    drift = await pgm.check_drift(pool, tables=V3_TABLES)
+    print(f"replay phone cols={phone_cols} live in_sync={drift.in_sync}")
+    # => replay phone cols=['phone_e164'] live in_sync=True
 
 
 async def run(pool: pg.Pool) -> None:

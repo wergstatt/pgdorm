@@ -39,7 +39,7 @@ Notice how `Legacy.RoomKinds` and `Legacy.Bunks` have plural names, bare `id` PK
 <!-- dorm:code mig_adopting_legacy_schemas#Legacy -->
 ```python title="examples/195_mig_adopting_legacy_schemas.py · Legacy"
 class Legacy:
-    # Mimics a legacy PostgreSQL schema: plural names, bare `id` PKs, and an unindexed FK.
+    # LEGACY: Tusk Inn (the acquired hostel next door) — plural names, bare `id` PKs, unindexed FK.
     class RoomKinds(pg.Table, strict_pk=False):
         id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)

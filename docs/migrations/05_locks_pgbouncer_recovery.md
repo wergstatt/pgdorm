@@ -1,7 +1,7 @@
 # Chapter 5 — Hard Hats, Locks & Power Cuts
 
 <!-- dorm:hero -->
-**Act II · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 10 min read · 🥜🥜🥜🥜◌
+**Act II · Chapter 5** · 🕛 Year 2 · Summer · 02:15 · ⏱ 12 min read · 🥜🥜🥜🥜◌
 
 `lock_timeout / lock_retries` · `MigrationLockError` · `PgBouncer leases` · `invalid_indexes` · `unvalidated_constraints`
 
@@ -38,15 +38,51 @@ When `CREATE UNIQUE INDEX CONCURRENTLY` fails on duplicate data, PostgreSQL leav
 `pgm.check_drift()` surfaces both, and `pgm.plan_migration()` automatically schedules `drop_index` + `validate_constraint`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#recover_invalid_index_and_constraint -->
-```python title="examples/151_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="24 39 41 47 54"
+```python title="examples/151_mig_locks_pgbouncer_recovery.py · recover_invalid_index_and_constraint" hl_lines="63 78 80 85 92"
 async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, (V1.DormTag,), version="0001_init", name="init_tags")
+    await pgm.sync_schema(pool, V1_TABLES, version="0001_init", name="init_bookings")
+    (dorm_id,) = await pool.one(
+        pg.insert(Dormitory)
+        .values(
+            Dormitory(
+                code="LIS-01",
+                name="Tagus House",
+                city="Lisbon",
+                country="PT",
+                timezone="Europe/Lisbon",
+                opened_on=date(2024, 5, 1),
+            )
+        )
+        .returning(Dormitory.dormitory_id)
+    )
+    (guest_id,) = await pool.one(
+        pg.insert(Guest)
+        .values(
+            Guest(
+                email="jumbo@savanna.org",
+                first_name="Jumbo",
+                last_name="Kalahari",
+                phone="+26771555010",
+            )
+        )
+        .returning(Guest.guest_id)
+    )
     await pool.execute(
         pg.insert_many(
-            V1.DormTag,
+            Booking,
             [
-                V1.DormTag(slug="quiet", label="Quiet Wing"),
-                V1.DormTag(slug="quiet", label="Duplicate Wing"),
+                Booking(
+                    dormitory_id=dorm_id,
+                    primary_guest_id=guest_id,
+                    stay=pg.Range(lower=date(2026, 6, 1), upper=date(2026, 6, 4)),
+                    reference_code="BK-1001",
+                ),
+                Booking(
+                    dormitory_id=dorm_id,
+                    primary_guest_id=guest_id,
+                    stay=pg.Range(lower=date(2026, 6, 5), upper=date(2026, 6, 8)),
+                    reference_code="BK-1002",
+                ),
             ],
         )
     )
@@ -56,7 +92,10 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
         await pgm.apply_ddl(
             pool,
             pgm.create_index(
-                V1.DormTag, V1.DormTag.slug, name="idx_dorm_tag_slug_bad", unique=True
+                Booking,
+                Booking.primary_guest_id,
+                name="idx_booking_guest_bad",
+                unique=True,
             ),
             online=True,
         )
@@ -68,29 +107,28 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     nn_plan = pgm.compile_plan(
-        [pgm.set_not_null(V1.DormTag.label, constraint_name="dorm_tag_label_not_null")],
+        [pgm.set_not_null(Guest.phone, constraint_name="guest_phone_not_null")],
         schema=schema_name,
         online=True,
     )
     await pgm.execute_step(pool, nn_plan.steps[0])
 
     # check_drift() detects BOTH broken catalog artifacts immediately!
-    drift = await pgm.check_drift(pool, tables=(V1.DormTag,))
+    drift = await pgm.check_drift(pool, tables=V1_TABLES)
     print(f"invalid_indexes={drift.invalid_indexes}")
-    # => invalid_indexes=(('dorm_tag', 'idx_dorm_tag_slug_bad'),)
+    # => invalid_indexes=(('booking', 'idx_booking_guest_bad'),)
     print(f"unvalidated_constraints={drift.unvalidated_constraints}")
-    # => unvalidated_constraints=(('dorm_tag', 'dorm_tag_label_not_null'),)
+    # => unvalidated_constraints=(('guest', 'guest_phone_not_null'),)
 
-    # Fix duplicate data, then plan + sync: pgdorm drops the invalid index and validates NOT NULL!
-    await pool.execute(pg.delete(V1.DormTag).where(V1.DormTag.dorm_tag_id == 2))
-    plan = await pgm.plan_migration(pool, (V2.DormTag,), version="0002_recover", name="recover")
+    # Plan + sync: pgdorm drops the invalid index and validates NOT NULL automatically!
+    plan = await pgm.plan_migration(pool, V2_TABLES, version="0002_recover", name="recover")
     print(f"recovery ops: {[op.op_kind for op in plan.ops]}")
     # => recovery ops: ['drop_index', 'validate_constraint']
 
     await pgm.sync_schema(
-        pool, (V2.DormTag,), version="0002_recover", name="recover", allow_drift=True
+        pool, V2_TABLES, version="0002_recover", name="recover", allow_drift=True
     )
-    clean = await pgm.check_drift(pool, tables=(V2.DormTag,))
+    clean = await pgm.check_drift(pool, tables=V2_TABLES)
     print(f"recovered in_sync={clean.in_sync} invalid={clean.invalid_indexes}")
     # => recovered in_sync=True invalid=()
 ```
@@ -101,7 +139,7 @@ async def recover_invalid_index_and_constraint(pool: pg.Pool) -> None:
 Behind Rocco's PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`), session-scoped advisory locks (`pg_advisory_lock`) are forbidden because backend connections rotate after every transaction. `pgdorm.migrate` combines short transaction-scoped `pg_advisory_xact_lock` checks with a durable **lease row** (`status=RUNNING`, `locked_by`, `lease_expires_at`) inside `_pgdorm.migration`:
 
 <!-- dorm:code mig_locks_pgbouncer_recovery#pgbouncer_lease_lock_and_reclaim -->
-```python title="examples/151_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="27 41"
+```python title="examples/151_mig_locks_pgbouncer_recovery.py · pgbouncer_lease_lock_and_reclaim" hl_lines="27 43"
 async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
@@ -125,7 +163,7 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
     )
 
     try:
-        await pgm.sync_schema(pool, (V3.DormTag,), version="0003_contend")
+        await pgm.sync_schema(pool, V3_TABLES, version="0003_contend")
     except pgm.MigrationLockError:
         print("blocked by active PgBouncer-safe lease: MigrationLockError")
         # => blocked by active PgBouncer-safe lease: MigrationLockError
@@ -139,7 +177,9 @@ async def pgbouncer_lease_lock_and_reclaim(pool: pg.Pool) -> None:
             & (pgm.MigrationRecord.version == "0003_active_lease")
         )
     )
-    rec = await pgm.sync_schema(pool, (V3.DormTag,), version="0003_reclaimed", name="add_color")
+    rec = await pgm.sync_schema(
+        pool, V3_TABLES, version="0003_reclaimed", name="add_confirmation_note"
+    )
     assert rec is not None
     print(f"lease reclaimed -> {rec.version} status={rec.migration_status_id.name}")
     # => lease reclaimed -> 0003_reclaimed status=APPLIED
@@ -274,7 +314,7 @@ async def test_partial_failure_step_audit_and_clean_retry(pg_db: TestDB) -> None
 
 <!-- dorm:wire mig_locks_pgbouncer_recovery -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 225 statements in 102 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 370 statements in 198 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ── round trip 1 ──
@@ -335,14 +375,54 @@ INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namesp
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
 ORDER BY "pg_class"."relname" ASC;
 
--- ── round trip 5 ──
+-- ── round trip 5 · 2 statements pipelined ──
+BEGIN;
+CREATE TEMP TABLE "_pgdorm_canon_0" ("dormitory_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "region_id" BIGINT, "code" CHARACTER VARYING(8) NOT NULL, "name" TEXT NOT NULL, "city" TEXT NOT NULL, "country" CHARACTER VARYING(2) NOT NULL, "timezone" TEXT NOT NULL, "check_in" TIME WITHOUT TIME ZONE NOT NULL, "check_out" TIME WITHOUT TIME ZONE NOT NULL, "city_tax" NUMERIC(10,2) NOT NULL DEFAULT 2.50, "opened_on" DATE NOT NULL) ON COMMIT DROP;
+
+-- ── round trip 6 ──
+CREATE TEMP TABLE "_pgdorm_canon_1" ("guest_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "public_id" UUID NOT NULL DEFAULT uuidv7(), "email" TEXT NOT NULL, "first_name" TEXT NOT NULL, "last_name" TEXT NOT NULL, "full_name" TEXT GENERATED ALWAYS AS (first_name || ' ' || last_name) VIRTUAL NOT NULL, "species" INTEGER NOT NULL DEFAULT 1, "phone" TEXT, "country" CHARACTER VARYING(2), "birth_date" DATE, "loyalty_tier" INTEGER NOT NULL DEFAULT 1, "peanut_points" BIGINT NOT NULL DEFAULT 0, "preferences" JSONB NOT NULL, "marketing_opt_in" BOOLEAN NOT NULL DEFAULT false, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP;
+
+-- ── round trip 7 ──
+CREATE TEMP TABLE "_pgdorm_canon_2" ("booking_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "dormitory_id" BIGINT NOT NULL, "primary_guest_id" BIGINT NOT NULL, "status" INTEGER NOT NULL DEFAULT 2, "channel" INTEGER NOT NULL DEFAULT 1, "stay" DATERANGE NOT NULL, "reference_code" TEXT NOT NULL, "created_at" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()) ON COMMIT DROP;
+
+-- ── round trip 8 ──
+SELECT
+  "oid",
+  "relname",
+  "relnamespace",
+  "relkind",
+  "relispartition",
+  "relam",
+  "relrowsecurity"
+FROM "pg_catalog"."pg_class"
+WHERE "relnamespace" = pg_catalog.pg_my_temp_schema() AND "relname" = ANY($1);
+-- → 3 rows
+
+-- ── round trip 9 ──
+SELECT "attrelid", "attnum", "attname"
+FROM "pg_catalog"."pg_attribute"
+WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3;
+-- → 34 rows
+
+-- ── round trip 10 ──
+SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
+FROM "pg_catalog"."pg_attrdef"
+WHERE "adrelid" = ANY($1);
+-- → 11 rows
+
+-- ── round trip 11 ──
+SELECT "conrelid", "conname", pg_catalog.pg_get_constraintdef("oid")
+FROM "pg_catalog"."pg_constraint"
+WHERE "conrelid" = ANY($1) AND "contype" = $2;
+
+-- ── round trip 12 ──
 SELECT "pg_class"."relname"
 FROM "pg_catalog"."pg_class"
 INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
 WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relname" = $2;
 -- → 1 row
 
--- ── round trip 6 ──
+-- ── round trip 13 ──
 SELECT
   "migration_id",
   "target_schema",
@@ -365,18 +445,18 @@ WHERE "target_schema" = $1 AND "migration_status_id" = $2
 ORDER BY "migration_id" DESC
 LIMIT $3;
 
--- ── round trip 7 · 2 statements pipelined ──
+-- ── round trip 14 · 2 statements pipelined ──
 BEGIN;
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 8 ──
+-- ── round trip 15 ──
 SELECT "oid", "nspname"
 FROM "pg_catalog"."pg_namespace"
 WHERE "nspname" = $1;
 -- → 1 row
 
--- ── round trip 9 ──
+-- ── round trip 16 ──
 SELECT
   "pg_class"."oid",
   "pg_class"."relname",
@@ -391,7 +471,7 @@ WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_c
 ORDER BY "pg_class"."relname" ASC;
 -- → 8 rows
 
--- ── round trip 10 · 12 statements pipelined ──
+-- ── round trip 17 · 12 statements pipelined ──
 SELECT
   "attrelid",
   "attnum",
@@ -485,10 +565,10 @@ FROM "_pgdorm"."lock_mode_type"
 ORDER BY "lock_mode_type_id" ASC;
 -- → 5 rows
 
--- ── round trip 11 ──
+-- ── round trip 18 ──
 COMMIT;
 
--- ── round trip 12 ──
+-- ── round trip 19 ──
 UPDATE "_pgdorm"."migration"
 SET
   "migration_status_id" = $1,
@@ -496,18 +576,18 @@ SET
   "error_detail" = $3
 WHERE "target_schema" = $4 AND "migration_status_id" = $5 AND "lease_expires_at" < $6;
 
--- ── round trip 13 ──
+-- ── round trip 20 ──
 INSERT INTO "_pgdorm"."migration" ("target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "finished_at", "duration_ms", "error_detail")
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING "migration_id", "target_schema", "version", "parent_version", "name", "migration_mode_id", "migration_status_id", "checksum", "ops_json", "schema_snapshot", "locked_by", "lease_expires_at", "started_at", "finished_at", "duration_ms", "error_detail";
 -- → 1 row
 
--- ── round trip 14 ──
+-- ── round trip 21 ──
 INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
 VALUES ($1, $2, $3, $4, $5);
 -- → 1 affected
 
--- ── round trip 15 · 4 statements pipelined ──
+-- ── round trip 22 · 4 statements pipelined ──
 BEGIN;
 SELECT set_config($1, $2, true);
 -- → 1 row
@@ -516,110 +596,16 @@ SELECT set_config($1, $2, true);
 SELECT pg_advisory_xact_lock(hashtext($1));
 -- → 1 row
 
--- ── round trip 16 ──
-CREATE TABLE IF NOT EXISTS "dorm_tag" ("dorm_tag_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL, "slug" TEXT NOT NULL, "label" TEXT, CONSTRAINT "pk_gnicqzuu" PRIMARY KEY ("dorm_tag_id"));
+-- ── round trip 23 ──
+CREATE TABLE IF NOT EXISTS "booking_channel_type" ("booking_channel_type_id" INTEGER NOT NULL, "code" TEXT NOT NULL, CONSTRAINT "pk_syomxykx" PRIMARY KEY ("booking_channel_type_id"), CONSTRAINT "uq_ejhlwkrw" UNIQUE ("code"));
 
--- ── round trip 17 ──
-COMMIT;
+-- ── round trip 24 ──
+INSERT INTO "booking_channel_type" ("booking_channel_type_id", "code")
+VALUES ($1, $2), ($3, $4), ($5, $6)
+ON CONFLICT ("booking_channel_type_id") DO UPDATE SET "code" = EXCLUDED."code";
+-- → 3 affected
 
--- ── round trip 18 ──
-INSERT INTO "_pgdorm"."migration_step" ("migration_id", "step_index", "op_kind", "target_table", "sql_text", "lock_mode_id", "hazard_level_id", "transactional", "migration_status_id", "duration_ms", "error_detail")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
--- → 1 affected
-
--- ── round trip 19 ──
-INSERT INTO "_pgdorm"."migration_event" ("migration_id", "migration_event_type_id", "step_index", "duration_ms", "detail")
-VALUES ($1, $2, $3, $4, $5);
--- → 1 affected
-
--- ── round trip 20 ──
-SELECT
-  "pg_class"."oid",
-  "pg_class"."relname",
-  "pg_class"."relnamespace",
-  "pg_class"."relkind",
-  "pg_class"."relispartition",
-  "pg_class"."relam",
-  "pg_class"."relrowsecurity"
-FROM "pg_catalog"."pg_class"
-INNER JOIN "pg_catalog"."pg_namespace" ON "pg_class"."relnamespace" = "pg_namespace"."oid"
-WHERE "pg_namespace"."nspname" = $1 AND "pg_class"."relkind" = ANY($2) AND "pg_class"."relispartition" = $3
-ORDER BY "pg_class"."relname" ASC;
--- → 1 row
-
--- ── round trip 21 · 7 statements pipelined ──
-SELECT
-  "attrelid",
-  "attnum",
-  "attname",
-  pg_catalog.format_type("atttypid", "atttypmod"),
-  "attnotnull",
-  "attidentity",
-  "attgenerated"
-FROM "pg_catalog"."pg_attribute"
-WHERE "attrelid" = ANY($1) AND "attnum" > $2 AND "attisdropped" = $3
-ORDER BY "attrelid" ASC, "attnum" ASC;
--- → 3 rows
-SELECT "adrelid", "adnum", pg_catalog.pg_get_expr("adbin", "adrelid")
-FROM "pg_catalog"."pg_attrdef"
-WHERE "adrelid" = ANY($1);
-SELECT
-  "conrelid",
-  "conname",
-  "contype",
-  "convalidated",
-  "conkey",
-  "confrelid",
-  "confkey",
-  "confdeltype",
-  "confdelsetcols",
-  "conindid",
-  pg_catalog.pg_get_constraintdef("oid"),
-  "condeferrable",
-  "condeferred"
-FROM "pg_catalog"."pg_constraint"
-WHERE "conrelid" = ANY($1) AND "conparentid" = $2 AND "contype" = ANY($3)
-ORDER BY "conname" ASC;
--- → 3 rows
-SELECT
-  "pg_index"."indrelid",
-  "pg_index"."indexrelid",
-  "idx_cls"."relname",
-  "pg_index"."indkey",
-  "pg_index"."indnatts",
-  "pg_index"."indnkeyatts",
-  "pg_index"."indisunique",
-  "pg_index"."indisprimary",
-  "pg_index"."indisvalid",
-  pg_catalog.pg_get_expr("pg_index"."indpred", "pg_index"."indrelid"),
-  "pg_am"."amname",
-  pg_catalog.pg_get_indexdef("pg_index"."indexrelid"),
-  "pg_index"."indoption"
-FROM "pg_catalog"."pg_index"
-INNER JOIN "pg_catalog"."pg_class" AS "idx_cls" ON "pg_index"."indexrelid" = "idx_cls"."oid"
-INNER JOIN "pg_catalog"."pg_am" ON "idx_cls"."relam" = "pg_am"."oid"
-WHERE "pg_index"."indrelid" = ANY($1) AND "pg_index"."indisprimary" = $2
-ORDER BY "idx_cls"."relname" ASC;
-SELECT "partrelid", "partstrat", "partattrs"
-FROM "pg_catalog"."pg_partitioned_table"
-WHERE "partrelid" = ANY($1);
-SELECT
-  "view_nsp"."nspname",
-  "view_cls"."relname",
-  "view_cls"."relkind",
-  "pg_depend"."refobjid",
-  "pg_depend"."refobjsubid"
-FROM "pg_catalog"."pg_depend"
-INNER JOIN "pg_catalog"."pg_rewrite" ON "pg_depend"."objid" = "pg_rewrite"."oid"
-INNER JOIN "pg_catalog"."pg_class" AS "view_cls" ON "pg_rewrite"."ev_class" = "view_cls"."oid"
-INNER JOIN "pg_catalog"."pg_namespace" AS "view_nsp" ON "view_cls"."relnamespace" = "view_nsp"."oid"
-WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_cls"."relkind" = ANY($3) AND NOT ("view_nsp"."nspname" = ANY($4));
-SELECT "oid", "extname", "extnamespace"
-FROM "pg_catalog"."pg_extension"
-ORDER BY "extname" ASC;
--- → 3 rows
-
--- … 183 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
+-- … 330 more statements in examples/__wire__/mig_locks_pgbouncer_recovery.sql
 ```
 
 </details>
