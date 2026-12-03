@@ -128,7 +128,9 @@ def render_examples_readme() -> str:
         "prefixed with its **exact zero-padded line count (`<NNN>_<slug>.py`)** so the folder "
         "reads naturally from trivial CRUD up to partitioned Arrow/Polars pipelines.",
         "",
-        "All examples share one canonical schema in [schema.py](./schema.py) and each one is a "
+        "Examples share the canonical Dormitory schema in [schema.py](./schema.py) — with "
+        "explicitly registered companion tables (migration states, legacy schemas, "
+        "counter-examples) tracked in [_companions.py](./_companions.py) — and each one is a "
         f"chapter of the illustrated tutorial, [The Elephant Dormitory]"
         f"({rel_link(EXAMPLES_README, DOCS_DIR / 'index.md')}).",
         "",

@@ -74,10 +74,20 @@ def render_schema(ctx: Ctx, region: Region) -> str:
     return _python_block(f"examples/schema.py · {', '.join(symbols)}", body)
 
 
+_ERD_LABELS: frozendict[str, str] = frozendict(
+    {
+        "full": "the full schema",
+        "renovated": "the renovated Dormitory schema",
+        "bench": "the benchmark Dormitory projection",
+        "shop": "the assimilated legacy shop corpus",
+    }
+)
+
+
 def render_erd(ctx: Ctx, region: Region) -> str:
     name = region.positional[0]
-    if name == "full":
-        label = "the full schema"
+    if name in _ERD_LABELS:
+        label = _ERD_LABELS[name]
     elif name.startswith("intern_"):
         label = f"the schema after internship step {name.removeprefix('intern_')}"
     else:
