@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Unpacked on-disk install footprint across 8 Python ORMs (MiB, lower is better): pgdorm 6.27 MiB total">
-<title>Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)</title>
-<desc>Installed site-packages bytes (no .pyc); optional extras noted per bar</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 366" role="img" aria-label="Unpacked on-disk install footprint across 8 Python ORMs, base and extended (MiB, lower is better): pgdorm 6.27 MiB base, +131.07 MiB [all] extended">
+<title>Unpacked On-Disk Footprint — Base vs Extended (MiB, lower is better)</title>
+<desc>Installed bytes without .pyc; each panel has its own scale</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
@@ -18,125 +18,115 @@
 .b-sub{font:500 10.5px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 .b-axis{font:500 10px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:var(--dorm-d-muted,#5d6579)}
 </style>
-<defs>
-<pattern id="bench-footprint-unpacked-hatch-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-primary,#3b4bdb)" stroke-width="2" stroke-opacity="0.85"/></pattern>
-<pattern id="bench-footprint-unpacked-dots-pgdorm" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-primary,#3b4bdb)" fill-opacity="0.62"/></pattern>
-<pattern id="bench-footprint-unpacked-hatch-fast" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-ok,#0c8f78)" stroke-width="2" stroke-opacity="0.85"/></pattern>
-<pattern id="bench-footprint-unpacked-dots-fast" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-ok,#0c8f78)" fill-opacity="0.62"/></pattern>
-<pattern id="bench-footprint-unpacked-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
-<pattern id="bench-footprint-unpacked-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
-<clipPath id="bench-footprint-unpacked-clip-0"><rect x="162" y="72" width="34.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-unpacked-clip-2"><rect x="162" y="132" width="89.5" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-unpacked-clip-3"><rect x="162" y="162" width="104.0" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-unpacked-clip-4"><rect x="162" y="192" width="123.4" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-unpacked-clip-5"><rect x="162" y="222" width="157.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-unpacked-clip-6"><rect x="162" y="252" width="216.6" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-unpacked-clip-7"><rect x="162" y="282" width="266.0" height="18" rx="4"/></clipPath>
-</defs>
-<rect width="760" height="346" class="b-bg"/>
-<text x="20" y="28" class="b-h">Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)</text>
-<text x="20" y="48" class="b-s">Installed site-packages bytes (no .pyc); optional extras noted per bar</text>
+<rect width="760" height="366" class="b-bg"/>
+<text x="20" y="28" class="b-h">Unpacked On-Disk Footprint — Base vs Extended (MiB, lower is better)</text>
+<text x="20" y="48" class="b-s">Installed bytes without .pyc; each panel has its own scale</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
-<rect x="512" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
-<text x="528" y="48" class="b-s">ORM</text>
-<rect x="574" y="39" width="12" height="10" rx="2" fill="url(#bench-footprint-unpacked-hatch-pgdorm)"/>
-<text x="590" y="48" class="b-s">PG Driver</text>
-<rect x="660" y="39" width="12" height="10" rx="2" fill="url(#bench-footprint-unpacked-dots-pgdorm)"/>
-<text x="676" y="48" class="b-s">Deps</text>
+<text x="152" y="79" class="b-sh">Base: ORM + PG driver + required deps</text>
+<text x="468" y="79" class="b-sh">Extended: + opt-in runtime extras</text>
+<text x="142" y="105.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
 <g class="b-row">
-<title>Tortoise ORM (asyncpg): 4.37 MiB total — ORM 1.04 MiB + Driver 2.20 MiB + Deps 1.12 MiB (7 packages)</title>
-<text x="152" y="85.0" text-anchor="end" class="b-lbl">Tortoise ORM</text>
-<rect x="162" y="72" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-0)">
-<rect x="162.0" y="72" width="8.3" height="18" class="b-peer"/>
-<line x1="170.3" y1="72" x2="170.3" y2="90" class="b-div"/>
-<rect x="170.3" y="72" width="17.6" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
-<line x1="187.8" y1="72" x2="187.8" y2="90" class="b-div"/>
-<rect x="187.8" y="72" width="8.9" height="18" fill="url(#bench-footprint-unpacked-dots-peer)"/>
-</g>
-<text x="438" y="85.0" class="b-val">4.37 MiB<tspan class="b-sub">  (7 pkgs)</tspan></text>
+<title>Tortoise ORM (asyncpg) base: 4.37 MiB — ORM 1.04 MiB + Driver 2.20 MiB + Deps 1.12 MiB (7 packages)</title>
+<rect x="152" y="92" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="92" width="26.1" height="18" rx="4" class="b-peer"/>
+<text x="358" y="105.0" class="b-val">4.37 MiB</text>
 </g>
 <g class="b-row">
-<title>pgdorm (built-in Rust wire): 6.27 MiB total — ORM 6.27 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 packages); optional +6.83 MiB [pydantic]</title>
-<text x="152" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
-<rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
-<rect x="162" y="102" width="49.9" height="18" rx="4" class="b-pgdorm"/>
-<text x="438" y="115.0" class="b-val">6.27 MiB<tspan class="b-sub">  (1 pkg · +6.83 MiB [pydantic] opt.)</tspan></text>
+<title>Tortoise ORM extended: 8.99 MiB — base +4.62 MiB [accel] (10 packages)</title>
+<rect x="468" y="92" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="92" width="13.1" height="18" rx="4" class="b-peer"/>
+<text x="674" y="105.0" class="b-val">8.99 MiB</text>
+</g>
+<text x="142" y="135.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
+<g class="b-row">
+<title>pgdorm (built-in Rust wire) base: 6.27 MiB — ORM 6.27 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 packages)</title>
+<rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="122" width="37.5" height="18" rx="4" class="b-pgdorm"/>
+<text x="358" y="135.0" class="b-val">6.27 MiB</text>
 </g>
 <g class="b-row">
-<title>Peewee (psycopg[binary]): 11.24 MiB total — ORM 0.77 MiB + Driver 10.47 MiB + Deps 0.00 MiB (3 packages)</title>
-<text x="152" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-2)">
-<rect x="162.0" y="132" width="6.1" height="18" class="b-peer"/>
-<line x1="168.1" y1="132" x2="168.1" y2="150" class="b-div"/>
-<rect x="168.1" y="132" width="83.4" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
+<title>pgdorm extended: 137.33 MiB — base +131.07 MiB [all] (7 packages)</title>
+<rect x="468" y="122" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="122" width="200.0" height="18" rx="4" class="b-pgdorm"/>
+<text x="674" y="135.0" class="b-val">137.33 MiB</text>
 </g>
-<text x="438" y="145.0" class="b-val">11.24 MiB<tspan class="b-sub">  (3 pkgs)</tspan></text>
+<text x="142" y="165.0" text-anchor="end" class="b-lbl">Peewee</text>
+<g class="b-row">
+<title>Peewee (psycopg[binary]) base: 11.24 MiB — ORM 0.77 MiB + Driver 10.47 MiB + Deps 0.00 MiB (3 packages)</title>
+<rect x="152" y="152" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="152" width="67.3" height="18" rx="4" class="b-peer"/>
+<text x="358" y="165.0" class="b-val">11.24 MiB</text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2 (asyncpg): 13.06 MiB total — ORM 9.69 MiB + Driver 2.20 MiB + Deps 1.17 MiB (4 packages)</title>
-<text x="152" y="175.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
-<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-3)">
-<rect x="162.0" y="162" width="77.2" height="18" class="b-peer"/>
-<line x1="239.2" y1="162" x2="239.2" y2="180" class="b-div"/>
-<rect x="239.2" y="162" width="17.6" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
-<line x1="256.7" y1="162" x2="256.7" y2="180" class="b-div"/>
-<rect x="256.7" y="162" width="9.3" height="18" fill="url(#bench-footprint-unpacked-dots-peer)"/>
+<title>Peewee extended: 11.24 MiB — no opt-in runtime extras</title>
+<rect x="468" y="152" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="152" width="16.4" height="18" rx="4" class="b-peer"/>
+<text x="674" y="165.0" class="b-val">11.24 MiB</text>
 </g>
-<text x="438" y="175.0" class="b-val">13.06 MiB<tspan class="b-sub">  (4 pkgs)</tspan></text>
+<text x="142" y="195.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<g class="b-row">
+<title>SQLAlchemy 2 (asyncpg) base: 13.06 MiB — ORM 9.69 MiB + Driver 2.20 MiB + Deps 1.17 MiB (4 packages)</title>
+<rect x="152" y="182" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="182" width="78.2" height="18" rx="4" class="b-peer"/>
+<text x="358" y="195.0" class="b-val">13.06 MiB</text>
 </g>
 <g class="b-row">
-<title>Piccolo ORM (asyncpg): 15.49 MiB total — ORM 1.55 MiB + Driver 2.20 MiB + Deps 11.74 MiB (23 packages)</title>
-<text x="152" y="205.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-4)">
-<rect x="162.0" y="192" width="12.4" height="18" class="b-peer"/>
-<line x1="174.4" y1="192" x2="174.4" y2="210" class="b-div"/>
-<rect x="174.4" y="192" width="17.6" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
-<line x1="191.9" y1="192" x2="191.9" y2="210" class="b-div"/>
-<rect x="191.9" y="192" width="93.5" height="18" fill="url(#bench-footprint-unpacked-dots-peer)"/>
+<title>SQLAlchemy 2 extended: 13.06 MiB — no opt-in runtime extras</title>
+<rect x="468" y="182" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="182" width="19.0" height="18" rx="4" class="b-peer"/>
+<text x="674" y="195.0" class="b-val">13.06 MiB</text>
 </g>
-<text x="438" y="205.0" class="b-val">15.49 MiB<tspan class="b-sub">  (23 pkgs)</tspan></text>
+<text x="142" y="225.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
+<g class="b-row">
+<title>Piccolo ORM (asyncpg) base: 15.49 MiB — ORM 1.55 MiB + Driver 2.20 MiB + Deps 11.74 MiB (23 packages)</title>
+<rect x="152" y="212" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="212" width="92.8" height="18" rx="4" class="b-peer"/>
+<text x="358" y="225.0" class="b-val">15.49 MiB</text>
 </g>
 <g class="b-row">
-<title>SQLModel (asyncpg): 19.82 MiB total — ORM 0.10 MiB + Driver 2.20 MiB + Deps 17.51 MiB (9 packages)</title>
-<text x="152" y="235.0" text-anchor="end" class="b-lbl">SQLModel</text>
-<rect x="162" y="222" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-5)">
-<rect x="162.0" y="222" width="0.8" height="18" class="b-peer"/>
-<rect x="162.8" y="222" width="17.6" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
-<line x1="180.4" y1="222" x2="180.4" y2="240" class="b-div"/>
-<rect x="180.4" y="222" width="139.5" height="18" fill="url(#bench-footprint-unpacked-dots-peer)"/>
+<title>Piccolo ORM extended: 20.04 MiB — base +4.54 MiB [orjson,uvloop] (25 packages)</title>
+<rect x="468" y="212" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="212" width="29.2" height="18" rx="4" class="b-peer"/>
+<text x="674" y="225.0" class="b-val">20.04 MiB</text>
 </g>
-<text x="438" y="235.0" class="b-val">19.82 MiB<tspan class="b-sub">  (9 pkgs)</tspan></text>
+<text x="142" y="255.0" text-anchor="end" class="b-lbl">SQLModel</text>
+<g class="b-row">
+<title>SQLModel (asyncpg) base: 19.82 MiB — ORM 0.10 MiB + Driver 2.20 MiB + Deps 17.51 MiB (9 packages)</title>
+<rect x="152" y="242" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="242" width="118.7" height="18" rx="4" class="b-peer"/>
+<text x="358" y="255.0" class="b-val">19.82 MiB</text>
 </g>
 <g class="b-row">
-<title>SQLDataclass (psycopg[binary]): 27.20 MiB total — ORM 0.20 MiB + Driver 10.47 MiB + Deps 16.52 MiB (9 packages)</title>
-<text x="152" y="265.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
-<rect x="162" y="252" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-6)">
-<rect x="162.0" y="252" width="1.6" height="18" class="b-peer"/>
-<line x1="163.6" y1="252" x2="163.6" y2="270" class="b-div"/>
-<rect x="163.6" y="252" width="83.4" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
-<line x1="247.0" y1="252" x2="247.0" y2="270" class="b-div"/>
-<rect x="247.0" y="252" width="131.6" height="18" fill="url(#bench-footprint-unpacked-dots-peer)"/>
+<title>SQLModel extended: 19.82 MiB — no opt-in runtime extras</title>
+<rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="242" width="28.9" height="18" rx="4" class="b-peer"/>
+<text x="674" y="255.0" class="b-val">19.82 MiB</text>
 </g>
-<text x="438" y="265.0" class="b-val">27.20 MiB<tspan class="b-sub">  (9 pkgs)</tspan></text>
+<text x="142" y="285.0" text-anchor="end" class="b-lbl">SQLDataclass</text>
+<g class="b-row">
+<title>SQLDataclass (psycopg[binary]) base: 27.20 MiB — ORM 0.20 MiB + Driver 10.47 MiB + Deps 16.52 MiB (9 packages)</title>
+<rect x="152" y="272" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="272" width="162.9" height="18" rx="4" class="b-peer"/>
+<text x="358" y="285.0" class="b-val">27.20 MiB</text>
 </g>
 <g class="b-row">
-<title>Django ORM (psycopg[binary]): 33.40 MiB total — ORM 22.69 MiB + Driver 10.47 MiB + Deps 0.23 MiB (5 packages)</title>
-<text x="152" y="295.0" text-anchor="end" class="b-lbl">Django ORM</text>
-<rect x="162" y="282" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-unpacked-clip-7)">
-<rect x="162.0" y="282" width="180.7" height="18" class="b-peer"/>
-<line x1="342.7" y1="282" x2="342.7" y2="300" class="b-div"/>
-<rect x="342.7" y="282" width="83.4" height="18" fill="url(#bench-footprint-unpacked-hatch-peer)"/>
-<line x1="426.1" y1="282" x2="426.1" y2="300" class="b-div"/>
-<rect x="426.1" y="282" width="1.9" height="18" fill="url(#bench-footprint-unpacked-dots-peer)"/>
+<title>SQLDataclass extended: 27.20 MiB — no opt-in runtime extras</title>
+<rect x="468" y="272" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="272" width="39.6" height="18" rx="4" class="b-peer"/>
+<text x="674" y="285.0" class="b-val">27.20 MiB</text>
 </g>
-<text x="438" y="295.0" class="b-val">33.40 MiB<tspan class="b-sub">  (5 pkgs)</tspan></text>
+<text x="142" y="315.0" text-anchor="end" class="b-lbl">Django ORM</text>
+<g class="b-row">
+<title>Django ORM (psycopg[binary]) base: 33.40 MiB — ORM 22.69 MiB + Driver 10.47 MiB + Deps 0.23 MiB (5 packages)</title>
+<rect x="152" y="302" width="200" height="18" rx="4" class="b-track"/>
+<rect x="152" y="302" width="200.0" height="18" rx="4" class="b-peer"/>
+<text x="358" y="315.0" class="b-val">33.40 MiB</text>
 </g>
-<text x="20" y="336" class="b-s">Metric: MiB (lower is better) · uv.lock wheels + stripped pgdorm release wheel · Python 3.15.2 (arm64)</text>
+<g class="b-row">
+<title>Django ORM extended: 34.88 MiB — base +1.49 MiB [argon2,bcrypt] (10 packages)</title>
+<rect x="468" y="302" width="200" height="18" rx="4" class="b-track"/>
+<rect x="468" y="302" width="50.8" height="18" rx="4" class="b-peer"/>
+<text x="674" y="315.0" class="b-val">34.88 MiB</text>
+</g>
+<text x="20" y="356" class="b-s">Metric: MiB (lower is better) · uv.lock wheels + stripped pgdorm release wheel · Python 3.15.2 (arm64)</text>
 </svg>

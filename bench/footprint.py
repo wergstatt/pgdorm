@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+import urllib.request
 import zipfile
 from collections import deque
 from dataclasses import asdict, dataclass
@@ -24,83 +25,14 @@ from packaging.markers import Marker, default_environment
 from packaging.tags import sys_tags
 from packaging.utils import canonicalize_name, parse_wheel_filename
 
+from bench.footprint_contenders import CONTENDERS, ContenderSpec
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCK_PATH = REPO_ROOT / "uv.lock"
 DEFAULT_OUT = REPO_ROOT / "bench" / "footprint_results.json"
+WHEEL_CACHE = REPO_ROOT / "target" / "footprint-wheels"
 
 DRIVER_PACKAGES = frozenset({"asyncpg", "psycopg", "psycopg-binary", "psycopg-c"})
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ContenderSpec:
-    key: str
-    label: str
-    orm_pkg: str
-    driver_label: str
-    roots: tuple[tuple[str, tuple[str, ...]], ...]
-    # Opt-in integrations: measured, shown separately, never counted in the required install.
-    extras: tuple[tuple[str, tuple[str, ...]], ...] = ()
-
-
-CONTENDERS: tuple[ContenderSpec, ...] = (
-    ContenderSpec(
-        key="pgdorm",
-        label="pgdorm",
-        orm_pkg="pgdorm",
-        driver_label="built-in Rust wire",
-        roots=(("pgdorm", ()),),
-        extras=(("pgdorm", ("pydantic",)),),
-    ),
-    ContenderSpec(
-        key="sqlalchemy",
-        label="SQLAlchemy 2",
-        orm_pkg="sqlalchemy",
-        driver_label="asyncpg",
-        roots=(("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
-    ),
-    ContenderSpec(
-        key="sqlmodel",
-        label="SQLModel",
-        orm_pkg="sqlmodel",
-        driver_label="asyncpg",
-        roots=(("sqlmodel", ()), ("sqlalchemy", ("asyncio",)), ("asyncpg", ())),
-    ),
-    ContenderSpec(
-        key="sqldataclass",
-        label="SQLDataclass",
-        orm_pkg="sqldataclass",
-        driver_label="psycopg[binary]",
-        roots=(("sqldataclass", ()), ("psycopg", ("binary",))),
-    ),
-    ContenderSpec(
-        key="django",
-        label="Django ORM",
-        orm_pkg="django",
-        driver_label="psycopg[binary]",
-        roots=(("django", ()), ("psycopg", ("binary",))),
-    ),
-    ContenderSpec(
-        key="tortoise",
-        label="Tortoise ORM",
-        orm_pkg="tortoise-orm",
-        driver_label="asyncpg",
-        roots=(("tortoise-orm", ()), ("asyncpg", ())),
-    ),
-    ContenderSpec(
-        key="piccolo",
-        label="Piccolo ORM",
-        orm_pkg="piccolo",
-        driver_label="asyncpg",
-        roots=(("piccolo", ()), ("asyncpg", ())),
-    ),
-    ContenderSpec(
-        key="peewee",
-        label="Peewee",
-        orm_pkg="peewee",
-        driver_label="psycopg[binary]",
-        roots=(("peewee", ()), ("psycopg", ("binary",))),
-    ),
-)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -131,6 +63,7 @@ class OrmFootprint:
     extras_label: str
     extras_wheel_bytes: int
     extras_unpacked_bytes: int
+    extras_package_count: int
     packages: tuple[PackageSize, ...]
 
 
@@ -149,8 +82,8 @@ def _marker_matches(dep: dict[str, Any], env: dict[str, str]) -> bool:
     return Marker(str(marker_str)).evaluate(env)
 
 
-def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, int]:
-    best: tuple[int, str, int] | None = None
+def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, int, str]:
+    best: tuple[int, str, int, str] | None = None
     for wheel in pkg.get("wheels", []):
         url = str(wheel["url"])
         filename = url.rsplit("/", 1)[-1]
@@ -161,10 +94,21 @@ def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, i
         rank = min(ranks)
         size = int(wheel.get("size", 0))
         if best is None or rank < best[0]:
-            best = (rank, filename, size)
+            best = (rank, filename, size, url)
     if best is None:
         raise RuntimeError(f"No compatible wheel in uv.lock for {pkg.get('name')!r}")
-    return best[1], best[2]
+    return best[1], best[2], best[3]
+
+
+def _wheel_unpacked_bytes(url: str) -> int:
+    # Locked-only extras are never installed; their wheel's contents are the install.
+    cached = WHEEL_CACHE / url.rsplit("/", 1)[-1]
+    if not cached.is_file():
+        WHEEL_CACHE.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=120) as resp:
+            cached.write_bytes(resp.read())
+    with zipfile.ZipFile(cached) as zf:
+        return sum(info.file_size for info in zf.infolist())
 
 
 def _installed_unpacked_bytes(dist_name: str) -> int:
@@ -264,8 +208,11 @@ def _measure_contender(
         else:
             entry = lock[name]
             ver = str(entry["version"])
-            fname, w_bytes = _select_wheel(entry, tag_rank)
-            u_bytes = _installed_unpacked_bytes(name)
+            fname, w_bytes, url = _select_wheel(entry, tag_rank)
+            try:
+                u_bytes = _installed_unpacked_bytes(name)
+            except importlib_metadata.PackageNotFoundError:
+                u_bytes = _wheel_unpacked_bytes(url)
         pkgs.append(
             PackageSize(
                 name=name,
@@ -298,6 +245,7 @@ def _measure_contender(
         extras_label=",".join(e for _, extras in spec.extras for e in extras),
         extras_wheel_bytes=extras_w,
         extras_unpacked_bytes=extras_u,
+        extras_package_count=len(full) - len(required),
         packages=tuple(pkgs),
     )
 
