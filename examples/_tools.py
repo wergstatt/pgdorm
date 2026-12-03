@@ -53,6 +53,13 @@ def gen_erds() -> None:
         out = ERD_DIR / filename
         out.write_text(pg.to_svg_erd(*tables), encoding="utf-8")
         print(f"wrote {out.relative_to(REPO_ROOT)} ({len(tables)} tables)")
+    # Internship excerpts: each step's new tables in focus, their neighbours faded.
+    so_far: tuple[type[pg.Table], ...] = ()
+    for n, (_, new_tables) in enumerate(dorm_schema.INTERNSHIP_STEPS, start=1):
+        so_far = (*so_far, *new_tables)
+        out = ERD_DIR / f"schema_intern_{n}.svg"
+        out.write_text(pg.to_svg_erd(*so_far, focus=new_tables), encoding="utf-8")
+        print(f"wrote {out.relative_to(REPO_ROOT)} (focus: {len(new_tables)} tables)")
 
 
 def _check_public_api_imports() -> list[str]:

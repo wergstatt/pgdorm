@@ -100,6 +100,28 @@ RENOVATION_PAGES: tuple[Page, ...] = (
     ),
     _mact(1),
     _mch(
+        0,
+        "00_internship.md",
+        "The Internship",
+        act=1,
+        clock="Year 2 · Spring · 07:45",
+        example="mig_internship",
+        difficulty=1,
+        features=(
+            "plan_migration()",
+            "sync_schema()",
+            "migration_history()",
+            "to_svg_erd(focus=…)",
+        ),
+        pitch=(
+            "Build the Dormitory schema from its first table, one reviewed migration per "
+            "step, with a diagram of where you are after each one."
+        ),
+        scene="office",
+        tech_nav="Schema From Scratch, Step by Step",
+        deep_dives=("tests/integration/migrations/test_sync_lifecycle.py",),
+    ),
+    _mch(
         1,
         "01_blueprints_and_sync.md",
         "Opening the Blueprints",

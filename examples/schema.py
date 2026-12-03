@@ -347,3 +347,20 @@ ALL_TABLES: tuple[type[pg.Table], ...] = (
     *ACT2_TABLES,
     DoorEvent,
 )
+
+# ── The Internship: the Dormitory schema grown one migration at a time ─────────────────────
+# Each step adds tables on top of everything before it (dependencies first), so the
+# Renovations tutorial can sync, inspect and draw the schema exactly as it grows.
+
+INTERNSHIP_STEPS: tuple[tuple[str, tuple[type[pg.Table], ...]], ...] = (
+    ("first_table", (Region,)),
+    ("lookups", (SpeciesType, RoomCategoryType, LoyaltyTierType)),
+    ("buildings", (Dormitory, Room)),
+    ("guests", (Guest,)),
+    (
+        "bookings",
+        (BookingStatusType, BookingChannelType, Booking, BookingGuest, RoomAssignment, Rate),
+    ),
+    ("money", (ChargeKindType, PaymentMethodType, Charge, Payment)),
+    ("operations", (TaskKindType, Task, CleaningTask, MaintenanceTask, DoorEvent)),
+)

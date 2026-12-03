@@ -161,6 +161,7 @@ nav:
       - migrations/index.md
       - "Act I · Blueprints & Guardrails":
           - migrations/act1/index.md
+          - "0 · The Internship": migrations/00_internship.md
           - "1 · Opening the Blueprints": migrations/01_blueprints_and_sync.md
           - "2 · Knocking Down Walls Safely": migrations/02_online_ddl_and_hazards.md
       - "Act II · Planned Renovations":

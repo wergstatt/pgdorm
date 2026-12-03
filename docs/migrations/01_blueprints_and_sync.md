@@ -600,5 +600,5 @@ ORDER BY "extname" ASC;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Act I · Blueprints & Guardrails](act1/index.md) | [Chapter 2 · Knocking Down Walls Safely →](02_online_ddl_and_hazards.md) |
+| [← Chapter 0 · The Internship](00_internship.md) | [Chapter 2 · Knocking Down Walls Safely →](02_online_ddl_and_hazards.md) |
 <!-- /dorm:nav -->

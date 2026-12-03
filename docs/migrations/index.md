@@ -11,7 +11,12 @@
 
 **The Renovations** is the companion narrative to [The Story](../story/index.md), guiding you through every corner of `pgdorm.migrate` and the `pgdorm` CLI in learning-graph order. Every chapter is backed by a standalone runnable script in [`examples/`](../../examples/README.md) executed against live PostgreSQL with verified `# =>` outputs and captured wire SQL.
 
-<div class="dorm-progress" data-track="renovations" data-chapters="8"></div>
+<div class="dorm-progress" data-track="renovations" data-chapters="9"></div>
+
+> [!TIP]
+> **New to migrations? Start with the internship.**
+>
+> [Chapter 0 — The Internship](00_internship.md) builds the whole Dormitory schema from its first table, one migration per step, with a diagram of where you are after each one. Every later chapter changes that schema.
 
 ## Two migration modes, one typed engine
 
@@ -27,6 +32,7 @@
 
 | Ch. | Renovation | What you'll get | Superpowers |
 | :---: | :--- | :--- | :--- |
+| 0 | [The Internship](00_internship.md) | Build the Dormitory schema from its first table, one reviewed migration per step, with a diagram of where you are after each one. | `plan_migration()` `sync_schema()` `migration_history()` |
 | 1 | [Opening the Blueprints](01_blueprints_and_sync.md) | Query pg_catalog with typed models, baseline an existing schema, sync declaratively, and catch out-of-band drift. | `baseline_schema()` `plan_migration()` `sync_schema()` |
 | 2 | [Knocking Down Walls Safely](02_online_ddl_and_hazards.md) | Expand DDL into CONCURRENTLY and NOT VALID steps, block table rewrites and drops, and guard dependent views. | `LockMode` `HazardLevel` `UnsafeMigrationError` |
 
