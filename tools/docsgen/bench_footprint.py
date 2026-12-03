@@ -33,6 +33,12 @@ def _fmt_mib(n_bytes: int) -> str:
     return f"{_mib(n_bytes):.2f} MiB"
 
 
+def extras_text(info: dict[str, Any], *, kind: str = "wheel") -> str:
+    """`+2.56 MiB [pydantic]` for opt-in extras, which never count toward the required install."""
+    extra_b = int(info.get(f"extras_{kind}_bytes", 0))
+    return f"+{_fmt_mib(extra_b)} [{info['extras_label']}]" if extra_b else ""
+
+
 def _build_rows(
     contenders: list[tuple[str, dict[str, Any]]],
     *,
@@ -49,11 +55,13 @@ def _build_rows(
         drv_b = int(info[d_key])
         dep_b = int(info[dep_key])
         pkgs = int(info["package_count"])
+        extra = extras_text(info, kind=kind)
         tip = (
             f"{info['label']} ({info['driver']}): {_fmt_mib(total)} total — "
             f"ORM {_fmt_mib(orm_b)} + Driver {_fmt_mib(drv_b)} + Deps {_fmt_mib(dep_b)} "
-            f"({pkgs} packages)"
+            f"({pkgs} packages)" + (f"; optional {extra}" if extra else "")
         )
+        note = f"{pkgs} pkg{'s' if pkgs != 1 else ''}" + (f" · {extra} opt." if extra else "")
         rows.append(
             BarRow(
                 label=str(info["label"]),
@@ -61,7 +69,7 @@ def _build_rows(
                 value_text=_fmt_mib(total),
                 server_value=_mib(drv_b),
                 network_value=_mib(dep_b),
-                note=f"{pkgs} pkgs",
+                note=note,
                 tone="pgdorm" if key == "pgdorm" else "peer",
                 tooltip=tip,
             )
@@ -87,11 +95,11 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
         DIAGRAMS_DIR / "bench-footprint-wheel.svg": render_single_chart(
             aria_label=(
                 "Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): "
-                f"pgdorm {_fmt_mib(pg['total_wheel_bytes'])} total "
-                f"({_fmt_mib(pg['orm_wheel_bytes'])} ORM + {_fmt_mib(pg['deps_wheel_bytes'])} deps)"
+                f"pgdorm {_fmt_mib(pg['total_wheel_bytes'])} required install "
+                f"(ORM with built-in driver), {extras_text(pg)} optional"
             ),
-            title="Compressed Wheel Footprint — ORM + Driver + Deps (MiB, lower is better)",
-            subtitle="Transitive install closure (excluding __pycache__ and inactive markers)",
+            title="Compressed Wheel Footprint — Required Install (MiB, lower is better)",
+            subtitle="ORM + PG driver + required deps (pgdorm's driver is built into its wheel)",
             rows=wheel_rows,
             footer=footer,
             id_prefix="bench-footprint-wheel",
@@ -102,8 +110,8 @@ def chart_files(data: dict[str, Any] | None = None) -> dict[Path, str]:
                 "Unpacked on-disk install footprint across 8 Python ORMs (MiB, lower is better): "
                 f"pgdorm {_fmt_mib(pg['total_unpacked_bytes'])} total"
             ),
-            title="Unpacked On-Disk Install Footprint — ORM + Driver + Deps (MiB, lower is better)",
-            subtitle="Installed site-packages bytes (excluding .pyc bytecode cache)",
+            title="Unpacked On-Disk Install Footprint — Required Install (MiB, lower is better)",
+            subtitle="Installed site-packages bytes (no .pyc); optional extras noted per bar",
             rows=unpacked_rows,
             footer=footer,
             id_prefix="bench-footprint-unpacked",
@@ -124,11 +132,7 @@ def render_tile(src: Path) -> str:
     chart_href = rel_link(src, DIAGRAMS_DIR / "bench-footprint-wheel.svg")
     pills = [
         ("Lower MiB is better", "primary"),
-        (
-            f"pgdorm: {_fmt_mib(pg['orm_wheel_bytes'])} wheel / "
-            f"{_fmt_mib(pg['total_wheel_bytes'])} w/ Pydantic",
-            "muted",
-        ),
+        (f"pgdorm: {_fmt_mib(pg['total_wheel_bytes'])} · {extras_text(pg)} optional", "muted"),
         (f"Smallest: {smallest['label']} ({_fmt_mib(smallest['total_wheel_bytes'])})", "ok"),
     ]
     pill_html = "".join(
@@ -149,8 +153,8 @@ def render_tile(src: Path) -> str:
             "",
             '<p class="dorm-tile__blurb" markdown="span">'
             "Compares compressed `.whl` downloads, unpacked site-packages bytes, and transitive "
-            "package counts across all 8 ORMs + PostgreSQL drivers — including `pgdorm`'s "
-            "lazy-loaded `pydantic` dependency."
+            "package counts across all 8 ORMs + PostgreSQL drivers, with `pgdorm`'s optional "
+            "`[pydantic]` extra shown separately."
             "</p>",
             "",
             '<div class="dorm-tile__cta" aria-hidden="true">'
@@ -183,8 +187,8 @@ def _render_summary(loaded: dict[str, Any]) -> str:
     )
     lines = [
         "| ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps "
-        "| **Total Wheel** | **Total Unpacked** | Packages |",
-        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| **Total Wheel** | **Total Unpacked** | Packages | Optional Extras |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
     ]
     for key, info in rows:
         lbl = f"**{info['label']}**" if key == "pgdorm" else str(info["label"])
@@ -196,7 +200,7 @@ def _render_summary(loaded: dict[str, Any]) -> str:
             f"| {_fmt_mib(info['deps_wheel_bytes'])} "
             f"| **{_fmt_mib(info['total_wheel_bytes'])}** "
             f"| {_fmt_mib(info['total_unpacked_bytes'])} "
-            f"| {info['package_count']} |"
+            f"| {info['package_count']} | {extras_text(info) or '—'} |"
         )
     return "\n".join(lines)
 
@@ -223,8 +227,8 @@ def _render_packages(loaded: dict[str, Any]) -> str:
     return "\n".join(blocks).rstrip()
 
 
-def render_section(kind: str) -> str:
-    loaded = load_results()
+def render_section(kind: str, data: dict[str, Any] | None = None) -> str:
+    loaded = load_results() if data is None else data
     if loaded is None:
         return "> *Run `uv run --no-sync python -m bench.footprint` to populate footprint tables.*"
     if kind == "meta":

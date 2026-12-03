@@ -38,6 +38,8 @@ class ContenderSpec:
     orm_pkg: str
     driver_label: str
     roots: tuple[tuple[str, tuple[str, ...]], ...]
+    # Opt-in integrations: measured, shown separately, never counted in the required install.
+    extras: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 CONTENDERS: tuple[ContenderSpec, ...] = (
@@ -47,6 +49,7 @@ CONTENDERS: tuple[ContenderSpec, ...] = (
         orm_pkg="pgdorm",
         driver_label="built-in Rust wire",
         roots=(("pgdorm", ()),),
+        extras=(("pgdorm", ("pydantic",)),),
     ),
     ContenderSpec(
         key="sqlalchemy",
@@ -125,6 +128,9 @@ class OrmFootprint:
     driver_unpacked_bytes: int
     deps_unpacked_bytes: int
     total_unpacked_bytes: int
+    extras_label: str
+    extras_wheel_bytes: int
+    extras_unpacked_bytes: int
     packages: tuple[PackageSize, ...]
 
 
@@ -163,18 +169,12 @@ def _select_wheel(pkg: dict[str, Any], tag_rank: dict[str, int]) -> tuple[str, i
 
 def _installed_unpacked_bytes(dist_name: str) -> int:
     dist = importlib_metadata.distribution(dist_name)
-    files = dist.files or ()
-    total = 0
-    for rel in files:
-        if "__pycache__" in rel.parts or rel.suffix in (".pyc", ".pyo"):
-            continue
-        located = dist.locate_file(rel)
-        try:
-            st = os.stat(str(located))
-        except OSError:
-            continue
-        total += st.st_size
-    return total
+    paths = [
+        Path(str(dist.locate_file(rel)))
+        for rel in dist.files or ()
+        if "__pycache__" not in rel.parts and rel.suffix not in (".pyc", ".pyo")
+    ]
+    return sum(path.stat().st_size for path in paths if path.is_file())
 
 
 def _build_pgdorm_release_wheel() -> tuple[str, str, int, int]:
@@ -212,14 +212,14 @@ def _enqueue_deps(
 
 
 def _resolve_closure(
-    spec: ContenderSpec,
+    roots: tuple[tuple[str, tuple[str, ...]], ...],
     lock: dict[str, dict[str, Any]],
     env: dict[str, str],
 ) -> list[str]:
     visited_pkgs: set[str] = set()
     visited_extras: set[tuple[str, str]] = set()
     queue: deque[tuple[str, tuple[str, ...]]] = deque(
-        (canonicalize_name(name), extras) for name, extras in spec.roots
+        (canonicalize_name(name), extras) for name, extras in roots
     )
     order: list[str] = []
     while queue:
@@ -254,10 +254,11 @@ def _measure_contender(
     tag_rank: dict[str, int],
     pgdorm_whl: tuple[str, str, int, int],
 ) -> OrmFootprint:
-    closure = _resolve_closure(spec, lock, env)
+    required = _resolve_closure(spec.roots, lock, env)
+    full = _resolve_closure(spec.roots + spec.extras, lock, env)
     pkgs: list[PackageSize] = []
-    for name in closure:
-        bucket = _bucket_for(name, spec)
+    for name in full:
+        bucket = _bucket_for(name, spec) if name in required else "extras"
         if name == "pgdorm":
             ver, fname, w_bytes, u_bytes = pgdorm_whl
         else:
@@ -275,17 +276,17 @@ def _measure_contender(
                 unpacked_bytes=u_bytes,
             )
         )
-    pkgs.sort(key=lambda p: ({"orm": 0, "driver": 1, "deps": 2}[p.bucket], -p.wheel_bytes, p.name))
-    w_by = {b: sum(p.wheel_bytes for p in pkgs if p.bucket == b) for b in ("orm", "driver", "deps")}
-    u_by = {
-        b: sum(p.unpacked_bytes for p in pkgs if p.bucket == b) for b in ("orm", "driver", "deps")
-    }
+    order = {"orm": 0, "driver": 1, "deps": 2, "extras": 3}
+    pkgs.sort(key=lambda p: (order[p.bucket], -p.wheel_bytes, p.name))
+    w_by = {b: sum(p.wheel_bytes for p in pkgs if p.bucket == b) for b in order}
+    u_by = {b: sum(p.unpacked_bytes for p in pkgs if p.bucket == b) for b in order}
+    extras_w, extras_u = w_by.pop("extras"), u_by.pop("extras")
     return OrmFootprint(
         key=spec.key,
         label=spec.label,
         version=next(p.version for p in pkgs if p.bucket == "orm"),
         driver=spec.driver_label,
-        package_count=len(pkgs),
+        package_count=len(required),
         orm_wheel_bytes=w_by["orm"],
         driver_wheel_bytes=w_by["driver"],
         deps_wheel_bytes=w_by["deps"],
@@ -294,6 +295,9 @@ def _measure_contender(
         driver_unpacked_bytes=u_by["driver"],
         deps_unpacked_bytes=u_by["deps"],
         total_unpacked_bytes=sum(u_by.values()),
+        extras_label=",".join(e for _, extras in spec.extras for e in extras),
+        extras_wheel_bytes=extras_w,
+        extras_unpacked_bytes=extras_u,
         packages=tuple(pkgs),
     )
 
@@ -334,10 +338,8 @@ def main() -> None:
     data = collect_footprint()
     out_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {out_path} ({len(data['contenders'])} ORMs):")
-    for key in data["contender_order"]:
-        c = data["contenders"][key]
-        w_mib = c["total_wheel_bytes"] / (1024 * 1024)
-        u_mib = c["total_unpacked_bytes"] / (1024 * 1024)
+    for c in (data["contenders"][key] for key in data["contender_order"]):
+        w_mib, u_mib = c["total_wheel_bytes"] / 2**20, c["total_unpacked_bytes"] / 2**20
         print(
             f"  {c['label']:14s} ({c['driver']:18s}): "
             f"{w_mib:5.2f} MiB wheel · {u_mib:5.2f} MiB unpacked · {c['package_count']:2d} pkgs"

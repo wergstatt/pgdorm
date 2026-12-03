@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): pgdorm 5.14 MiB total (2.58 MiB ORM + 2.56 MiB deps)">
-<title>Compressed Wheel Footprint — ORM + Driver + Deps (MiB, lower is better)</title>
-<desc>Transitive install closure (excluding __pycache__ and inactive markers)</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 346" role="img" aria-label="Compressed wheel download footprint across 8 Python ORMs (MiB, lower is better): pgdorm 2.58 MiB required install (ORM with built-in driver), +2.56 MiB [pydantic] optional">
+<title>Compressed Wheel Footprint — Required Install (MiB, lower is better)</title>
+<desc>ORM + PG driver + required deps (pgdorm&#x27;s driver is built into its wheel)</desc>
 <style>
 .b-bg{fill:var(--dorm-d-bg,#ffffff)}.b-track{fill:var(--dorm-d-panel,#f4f2ec)}
 .b-line{stroke:var(--dorm-d-line,#e7e3da);stroke-width:1}
@@ -26,17 +26,16 @@
 <pattern id="bench-footprint-wheel-hatch-peer" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.16"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--dorm-d-muted,#5d6579)" stroke-width="2" stroke-opacity="0.65"/></pattern>
 <pattern id="bench-footprint-wheel-dots-peer" patternUnits="userSpaceOnUse" width="6" height="6"><rect width="6" height="6" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.10"/><circle cx="2" cy="2" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/><circle cx="5" cy="5" r="1.15" fill="var(--dorm-d-muted,#5d6579)" fill-opacity="0.62"/></pattern>
 <clipPath id="bench-footprint-wheel-clip-0"><rect x="162" y="72" width="25.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-wheel-clip-1"><rect x="162" y="102" width="72.8" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-wheel-clip-2"><rect x="162" y="132" width="93.9" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-wheel-clip-3"><rect x="162" y="162" width="107.1" height="18" rx="4"/></clipPath>
-<clipPath id="bench-footprint-wheel-clip-4"><rect x="162" y="192" width="111.7" height="18" rx="4"/></clipPath>
+<clipPath id="bench-footprint-wheel-clip-2"><rect x="162" y="132" width="72.8" height="18" rx="4"/></clipPath>
+<clipPath id="bench-footprint-wheel-clip-3"><rect x="162" y="162" width="93.9" height="18" rx="4"/></clipPath>
+<clipPath id="bench-footprint-wheel-clip-4"><rect x="162" y="192" width="107.1" height="18" rx="4"/></clipPath>
 <clipPath id="bench-footprint-wheel-clip-5"><rect x="162" y="222" width="128.1" height="18" rx="4"/></clipPath>
 <clipPath id="bench-footprint-wheel-clip-6"><rect x="162" y="252" width="198.1" height="18" rx="4"/></clipPath>
 <clipPath id="bench-footprint-wheel-clip-7"><rect x="162" y="282" width="266.0" height="18" rx="4"/></clipPath>
 </defs>
 <rect width="760" height="346" class="b-bg"/>
-<text x="20" y="28" class="b-h">Compressed Wheel Footprint — ORM + Driver + Deps (MiB, lower is better)</text>
-<text x="20" y="48" class="b-s">Transitive install closure (excluding __pycache__ and inactive markers)</text>
+<text x="20" y="28" class="b-h">Compressed Wheel Footprint — Required Install (MiB, lower is better)</text>
+<text x="20" y="48" class="b-s">ORM + PG driver + required deps (pgdorm&#x27;s driver is built into its wheel)</text>
 <line x1="20" y1="60" x2="740" y2="60" class="b-line"/>
 <rect x="512" y="39" width="12" height="10" rx="2" class="b-pgdorm"/>
 <text x="528" y="48" class="b-s">ORM</text>
@@ -58,52 +57,48 @@
 <text x="438" y="85.0" class="b-val">1.19 MiB<tspan class="b-sub">  (7 pkgs)</tspan></text>
 </g>
 <g class="b-row">
-<title>SQLAlchemy 2 (asyncpg): 3.35 MiB total — ORM 2.37 MiB + Driver 0.66 MiB + Deps 0.33 MiB (4 packages)</title>
-<text x="152" y="115.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<title>pgdorm (built-in Rust wire): 2.58 MiB total — ORM 2.58 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 packages); optional +2.56 MiB [pydantic]</title>
+<text x="152" y="115.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <rect x="162" y="102" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-wheel-clip-1)">
-<rect x="162.0" y="102" width="51.4" height="18" class="b-peer"/>
-<line x1="213.4" y1="102" x2="213.4" y2="120" class="b-div"/>
-<rect x="213.4" y="102" width="14.3" height="18" fill="url(#bench-footprint-wheel-hatch-peer)"/>
-<line x1="227.7" y1="102" x2="227.7" y2="120" class="b-div"/>
-<rect x="227.7" y="102" width="7.1" height="18" fill="url(#bench-footprint-wheel-dots-peer)"/>
+<rect x="162" y="102" width="56.1" height="18" rx="4" class="b-pgdorm"/>
+<text x="438" y="115.0" class="b-val">2.58 MiB<tspan class="b-sub">  (1 pkg · +2.56 MiB [pydantic] opt.)</tspan></text>
 </g>
-<text x="438" y="115.0" class="b-val">3.35 MiB<tspan class="b-sub">  (4 pkgs)</tspan></text>
+<g class="b-row">
+<title>SQLAlchemy 2 (asyncpg): 3.35 MiB total — ORM 2.37 MiB + Driver 0.66 MiB + Deps 0.33 MiB (4 packages)</title>
+<text x="152" y="145.0" text-anchor="end" class="b-lbl">SQLAlchemy 2</text>
+<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-footprint-wheel-clip-2)">
+<rect x="162.0" y="132" width="51.4" height="18" class="b-peer"/>
+<line x1="213.4" y1="132" x2="213.4" y2="150" class="b-div"/>
+<rect x="213.4" y="132" width="14.3" height="18" fill="url(#bench-footprint-wheel-hatch-peer)"/>
+<line x1="227.7" y1="132" x2="227.7" y2="150" class="b-div"/>
+<rect x="227.7" y="132" width="7.1" height="18" fill="url(#bench-footprint-wheel-dots-peer)"/>
+</g>
+<text x="438" y="145.0" class="b-val">3.35 MiB<tspan class="b-sub">  (4 pkgs)</tspan></text>
 </g>
 <g class="b-row">
 <title>Peewee (psycopg[binary]): 4.32 MiB total — ORM 0.19 MiB + Driver 4.14 MiB + Deps 0.00 MiB (3 packages)</title>
-<text x="152" y="145.0" text-anchor="end" class="b-lbl">Peewee</text>
-<rect x="162" y="132" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-wheel-clip-2)">
-<rect x="162.0" y="132" width="4.0" height="18" class="b-peer"/>
-<line x1="166.0" y1="132" x2="166.0" y2="150" class="b-div"/>
-<rect x="166.0" y="132" width="89.8" height="18" fill="url(#bench-footprint-wheel-hatch-peer)"/>
+<text x="152" y="175.0" text-anchor="end" class="b-lbl">Peewee</text>
+<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
+<g clip-path="url(#bench-footprint-wheel-clip-3)">
+<rect x="162.0" y="162" width="4.0" height="18" class="b-peer"/>
+<line x1="166.0" y1="162" x2="166.0" y2="180" class="b-div"/>
+<rect x="166.0" y="162" width="89.8" height="18" fill="url(#bench-footprint-wheel-hatch-peer)"/>
 </g>
-<text x="438" y="145.0" class="b-val">4.32 MiB<tspan class="b-sub">  (3 pkgs)</tspan></text>
+<text x="438" y="175.0" class="b-val">4.32 MiB<tspan class="b-sub">  (3 pkgs)</tspan></text>
 </g>
 <g class="b-row">
 <title>Piccolo ORM (asyncpg): 4.93 MiB total — ORM 0.42 MiB + Driver 0.66 MiB + Deps 3.85 MiB (23 packages)</title>
-<text x="152" y="175.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
-<rect x="162" y="162" width="266" height="18" rx="4" class="b-track"/>
-<g clip-path="url(#bench-footprint-wheel-clip-3)">
-<rect x="162.0" y="162" width="9.2" height="18" class="b-peer"/>
-<line x1="171.2" y1="162" x2="171.2" y2="180" class="b-div"/>
-<rect x="171.2" y="162" width="14.3" height="18" fill="url(#bench-footprint-wheel-hatch-peer)"/>
-<line x1="185.4" y1="162" x2="185.4" y2="180" class="b-div"/>
-<rect x="185.4" y="162" width="83.7" height="18" fill="url(#bench-footprint-wheel-dots-peer)"/>
-</g>
-<text x="438" y="175.0" class="b-val">4.93 MiB<tspan class="b-sub">  (23 pkgs)</tspan></text>
-</g>
-<g class="b-row">
-<title>pgdorm (built-in Rust wire): 5.14 MiB total — ORM 2.58 MiB + Driver 0.00 MiB + Deps 2.56 MiB (6 packages)</title>
-<text x="152" y="205.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
+<text x="152" y="205.0" text-anchor="end" class="b-lbl">Piccolo ORM</text>
 <rect x="162" y="192" width="266" height="18" rx="4" class="b-track"/>
 <g clip-path="url(#bench-footprint-wheel-clip-4)">
-<rect x="162.0" y="192" width="56.1" height="18" class="b-pgdorm"/>
-<line x1="218.1" y1="192" x2="218.1" y2="210" class="b-div"/>
-<rect x="218.1" y="192" width="55.6" height="18" fill="url(#bench-footprint-wheel-dots-pgdorm)"/>
+<rect x="162.0" y="192" width="9.2" height="18" class="b-peer"/>
+<line x1="171.2" y1="192" x2="171.2" y2="210" class="b-div"/>
+<rect x="171.2" y="192" width="14.3" height="18" fill="url(#bench-footprint-wheel-hatch-peer)"/>
+<line x1="185.4" y1="192" x2="185.4" y2="210" class="b-div"/>
+<rect x="185.4" y="192" width="83.7" height="18" fill="url(#bench-footprint-wheel-dots-peer)"/>
 </g>
-<text x="438" y="205.0" class="b-val">5.14 MiB<tspan class="b-sub">  (6 pkgs)</tspan></text>
+<text x="438" y="205.0" class="b-val">4.93 MiB<tspan class="b-sub">  (23 pkgs)</tspan></text>
 </g>
 <g class="b-row">
 <title>SQLModel (asyncpg): 5.90 MiB total — ORM 0.03 MiB + Driver 0.66 MiB + Deps 5.21 MiB (9 packages)</title>

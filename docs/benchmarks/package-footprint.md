@@ -3,7 +3,7 @@
 How much code and how many transitive packages does each ORM pull into a clean PostgreSQL application environment?
 
 > [!NOTE]
-> **Honest accounting:** `pgdorm` bundles its entire compiled Rust PostgreSQL wire protocol, TLS (`rustls`), SQL compiler, Arrow C Stream bridge, and migration engine inside one wheel (`0.00 MiB` external PG driver), and declares a single runtime dependency (`pydantic`, kept lazy-loaded at import time via PEP 810). Every peer ORM is measured with its full PostgreSQL driver and active transitive closure from `uv.lock` — no optional extras beyond what PostgreSQL execution requires (`sqlalchemy[asyncio]`, `psycopg[binary]`).
+> **Honest accounting:** `pgdorm` bundles its entire compiled Rust PostgreSQL wire protocol, TLS (`rustls`), SQL compiler, Arrow C Stream bridge, and migration engine inside one wheel (`0.00 MiB` external PG driver), so its *ORM* bar is really *ORM + driver*. It declares no runtime dependencies; the optional `pgdorm[pydantic]` extra (FastAPI validation of `pg.Create` / `pg.Patch`, dataclass JSON columns) is measured but listed separately, never added to the required install. Every peer ORM is measured with its full PostgreSQL driver and active transitive closure from `uv.lock` — no optional extras beyond what PostgreSQL execution requires (`sqlalchemy[asyncio]`, `psycopg[binary]`).
 
 ## Compressed Wheel Download Size
 
@@ -16,31 +16,32 @@ How much code and how many transitive packages does each ORM pull into a clean P
 ## Summary Comparison
 
 <!-- dorm:bench-footprint summary -->
-| ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Tortoise ORM `1.1.9` | asyncpg | 0.27 MiB | 0.66 MiB | 0.26 MiB | **1.19 MiB** | 4.37 MiB | 7 |
-| SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 |
-| Peewee `4.5.3` | psycopg[binary] | 0.19 MiB | 4.14 MiB | 0.00 MiB | **4.32 MiB** | 11.24 MiB | 3 |
-| Piccolo ORM `1.39.0` | asyncpg | 0.42 MiB | 0.66 MiB | 3.85 MiB | **4.93 MiB** | 15.49 MiB | 23 |
-| **pgdorm** `0.10.0` | built-in Rust wire | 2.58 MiB | 0.00 MiB | 2.56 MiB | **5.14 MiB** | 13.10 MiB | 6 |
-| SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.82 MiB | 9 |
-| SQLDataclass `0.4.3` | psycopg[binary] | 0.06 MiB | 4.14 MiB | 4.93 MiB | **9.12 MiB** | 27.20 MiB | 9 |
-| Django ORM `6.1.3` | psycopg[binary] | 8.03 MiB | 4.14 MiB | 0.08 MiB | **12.24 MiB** | 33.40 MiB | 5 |
+| ORM | PG Driver | ORM Wheel | Driver Wheel | Transitive Deps | **Total Wheel** | **Total Unpacked** | Packages | Optional Extras |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- |
+| Tortoise ORM `1.1.9` | asyncpg | 0.27 MiB | 0.66 MiB | 0.26 MiB | **1.19 MiB** | 4.37 MiB | 7 | — |
+| **pgdorm** `0.10.2` | built-in Rust wire | 2.58 MiB | 0.00 MiB | 0.00 MiB | **2.58 MiB** | 6.27 MiB | 1 | +2.56 MiB [pydantic] |
+| SQLAlchemy 2 `2.1.9` | asyncpg | 2.37 MiB | 0.66 MiB | 0.33 MiB | **3.35 MiB** | 13.06 MiB | 4 | — |
+| Peewee `4.5.3` | psycopg[binary] | 0.19 MiB | 4.14 MiB | 0.00 MiB | **4.32 MiB** | 11.24 MiB | 3 | — |
+| Piccolo ORM `1.39.0` | asyncpg | 0.42 MiB | 0.66 MiB | 3.85 MiB | **4.93 MiB** | 15.49 MiB | 23 | — |
+| SQLModel `0.0.50` | asyncpg | 0.03 MiB | 0.66 MiB | 5.21 MiB | **5.90 MiB** | 19.82 MiB | 9 | — |
+| SQLDataclass `0.4.3` | psycopg[binary] | 0.06 MiB | 4.14 MiB | 4.93 MiB | **9.12 MiB** | 27.20 MiB | 9 | — |
+| Django ORM `6.1.3` | psycopg[binary] | 8.03 MiB | 4.14 MiB | 0.08 MiB | **12.24 MiB** | 33.40 MiB | 5 | — |
 <!-- /dorm:bench-footprint -->
 
 ### Key Observations
 
 - **Smallest overall install:** **Tortoise ORM + asyncpg** stays tiny (`1.19 MiB` wheel / `4.37 MiB` unpacked) because both Tortoise and `asyncpg` avoid `pydantic` and `libpq`.
-- **Single-wheel Rust core vs `pydantic`:** `pgdorm`'s own stripped wheel (`2.58 MiB`) includes the entire PostgreSQL binary wire client and compiler (`0.00 MiB` external driver), while the remaining `2.56 MiB` (`5` packages) comes from `pydantic` + `pydantic-core` for zero-friction FastAPI / `TypeAdapter` integration.
-- **Unpacked parity with SQLAlchemy 2:** On disk, `pgdorm` (`13.10 MiB`, 6 packages) sits within `0.04 MiB` of **SQLAlchemy 2 + asyncpg** (`13.06 MiB`, 4 packages), and is substantially smaller than **SQLModel** (`19.82 MiB`), **SQLDataclass** (`27.20 MiB`), and **Django ORM** (`33.40 MiB`).
-- **Dependency-graph breadth:** **Peewee** (`3` packages), **SQLAlchemy 2** (`4`), **Django** (`5`), and **pgdorm** (`6`) keep small, auditable dependency trees, whereas **Piccolo ORM** pulls `23` transitive packages (`pydantic[email]`, `black`, `jinja2`, `dnspython`, `click`, ...).
+- **One wheel, driver included:** `pgdorm`'s required install is its own stripped wheel (`2.58 MiB`, `1` package) — PostgreSQL wire client, TLS, and compiler included. That is smaller than **SQLAlchemy 2 + asyncpg** (`3.35 MiB`), and only `0.21 MiB` above the bare SQLAlchemy wheel alone.
+- **Pydantic is opt-in:** `pgdorm[pydantic]` adds `2.56 MiB` (`5` packages, mostly the compiled `pydantic-core`). Applications that already use FastAPI or pydantic pay nothing extra; **SQLModel** and **SQLDataclass** carry the same packages as required dependencies.
+- **Unpacked on disk:** `pgdorm` (`6.27 MiB`) is second only to Tortoise (`4.37 MiB`), and about half of **SQLAlchemy 2 + asyncpg** (`13.06 MiB`) or **Peewee + psycopg[binary]** (`11.24 MiB`).
+- **Dependency-graph breadth:** **pgdorm** (`1` package), **Peewee** (`3`), **SQLAlchemy 2** (`4`), and **Django** (`5`) keep small, auditable dependency trees, whereas **Piccolo ORM** pulls `23` transitive packages (`pydantic[email]`, `black`, `jinja2`, `dnspython`, `click`, ...).
 
 ## Measurement Methodology
 
 <!-- dorm:bench-footprint meta -->
 - **Method:** Compressed wheel sizes come from `uv.lock` (matching active platform tags and PEP 508 markers) plus a freshly built stripped release wheel (`maturin build --release --strip`) for `pgdorm`; unpacked sizes sum installed package files excluding `__pycache__`/`.pyc`.
 - **Environment:** Darwin 25.6.0 (arm64) · Python `3.15.2` · wheel tag `cp315-cp315-macosx_26_0_arm64`
-- **Snapshot:** `2026-12-03T09:39:31+00:00` · rev `kqzlnqnwmnun/f9c14d8ef2e8`
+- **Snapshot:** `2026-12-03T10:15:27+00:00` · rev `xtlrrqsxzuzr/f80bd14f7ce6`
 <!-- /dorm:bench-footprint -->
 
 ```bash
@@ -63,6 +64,17 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `pypika-tortoise` | `0.6.5` | 46.8 KiB | 199.0 KiB |
 | `deps` | `aiosqlite` | `0.22.1` | 17.0 KiB | 54.7 KiB |
 | `deps` | `iso8601` | `2.1.0` | 7.4 KiB | 20.8 KiB |
+
+### pgdorm `0.10.2` (built-in Rust wire) — 2.58 MiB wheel · 6.27 MiB unpacked · 1 packages
+
+| Role | Package | Version | Wheel | Unpacked |
+| :--- | :--- | :--- | ---: | ---: |
+| `orm` | `pgdorm` | `0.10.2` | 2.58 MiB | 6.27 MiB |
+| `extras` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |
+| `extras` | `pydantic` | `2.14.4` | 483.3 KiB | 1.90 MiB |
+| `extras` | `typing-extensions` | `4.16.0` | 44.5 KiB | 178.7 KiB |
+| `extras` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
+| `extras` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
 
 ### SQLAlchemy 2 `2.1.9` (asyncpg) — 3.35 MiB wheel · 13.06 MiB unpacked · 4 packages
 
@@ -108,17 +120,6 @@ uv run --no-sync python tools/docsgen sync
 | `deps` | `inflection` | `0.5.1` | 9.2 KiB | 26.0 KiB |
 | `deps` | `targ` | `0.7.0` | 7.2 KiB | 19.2 KiB |
 | `deps` | `mypy-extensions` | `1.2.0` | 5.0 KiB | 11.5 KiB |
-
-### pgdorm `0.10.0` (built-in Rust wire) — 5.14 MiB wheel · 13.10 MiB unpacked · 6 packages
-
-| Role | Package | Version | Wheel | Unpacked |
-| :--- | :--- | :--- | ---: | ---: |
-| `orm` | `pgdorm` | `0.10.0` | 2.58 MiB | 6.27 MiB |
-| `deps` | `pydantic-core` | `2.50.5` | 2.02 MiB | 4.67 MiB |
-| `deps` | `pydantic` | `2.14.4` | 483.3 KiB | 1.90 MiB |
-| `deps` | `typing-extensions` | `4.16.0` | 44.5 KiB | 178.7 KiB |
-| `deps` | `typing-inspection` | `0.4.5` | 14.5 KiB | 54.2 KiB |
-| `deps` | `annotated-types` | `0.8.0` | 13.1 KiB | 35.7 KiB |
 
 ### SQLModel `0.0.50` (asyncpg) — 5.90 MiB wheel · 19.82 MiB unpacked · 9 packages
 
