@@ -74,8 +74,7 @@ from pgdorm.model import (
     and_,
     case,
     col,
-    default_expr,
-    default_literal,
+    current_date,
     discriminator,
     fk,
     generated,
@@ -102,6 +101,7 @@ from pgdorm.model import (
     to_tsvector,
     ts_rank,
     ts_rank_cd,
+    uuidv4,
     uuidv7,
     websearch_to_tsquery,
     xmin,
@@ -259,7 +259,7 @@ __all__ = [
     "TypeDecorator", "TypeTable", "Unique", "UniqueViolationError", "UnsafeDmlError", "UnsetType",
     "Update", "WindowFrame", "WireFlushInfo", "WithQuery", "WriteCte", "WriteWithQuery", "and_",
     "array_agg", "avg", "bool_and", "bool_or", "case", "cast", "coalesce", "col", "col_ref",
-    "compile", "count", "cte", "cube", "currval", "default_expr", "default_literal", "delete",
+    "compile", "count", "cte", "cube", "current_date", "currval", "delete",
     "dense_rank", "discriminator", "doctor", "engine_version", "except_", "excluded", "exists",
     "extract", "first_value", "fk", "func", "generated", "greatest", "grouping", "grouping_sets",
     "groups_between", "identity", "in_subquery", "insert", "insert_many", "insert_subtype",
@@ -271,7 +271,8 @@ __all__ = [
     "plainto_tsquery", "prepare", "range_between", "rank", "recursive_cte", "rollup", "row_number",
     "row_to_json", "rows_between", "select", "select_expr", "string_agg", "subquery", "sum",
     "table_row", "to_jsonb", "to_svg_erd", "to_tsquery", "to_tsvector", "ts_rank", "ts_rank_cd",
-    "tuple_", "union", "union_all", "update", "uuidv7", "websearch_to_tsquery", "with_", "xmin",
+    "tuple_", "union", "union_all", "update", "uuidv4", "uuidv7", "websearch_to_tsquery", "with_",
+    "xmin",
 ]
 # fmt: on
 __version__ = engine_version()

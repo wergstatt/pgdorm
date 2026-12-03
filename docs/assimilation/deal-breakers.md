@@ -214,7 +214,7 @@ Handled natively by `pgdorm` models and `pgdorm scaffold` without schema rewrite
 
 | Rule code | Severity | Feature / pattern | Recommended action |
 | :--- | :---: | :--- | :--- |
-| `SERIAL_COLUMN` | `info` | **Legacy SERIAL / sequence `nextval(...)` default** — SMALLSERIAL/SERIAL/BIGSERIAL and custom sequences work via `pg.default_expr()`. | Preserved safely by default; set `migrate_serial_to_identity=True` to upgrade to PostgreSQL IDENTITY. |
+| `SERIAL_COLUMN` | `info` | **Legacy SERIAL / sequence `nextval(...)` default** — SERIAL PKs auto-upgrade to `pg.identity()` (or `server_managed=True` in bind). | Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`. |
 | `CUSTOM_OR_EXTENSION_TYPE` | `info` | **Extension, domain, or custom column type** — Types like `citext`, `ltree`, `vector`, or PG domains bind via `pg.CustomType`. | Scaffold emits `Annotated[str, pg.CustomType(pg_type=...)]` for review. |
 | `TIMESTAMP_WITHOUT_TZ` | `info` | **`TIMESTAMP WITHOUT TIME ZONE` column** — Supported natively via `pg.Timestamp` (plain `datetime` maps to `TIMESTAMPTZ`). | Scaffold emits `pg.Col[pg.Timestamp]` automatically. |
 

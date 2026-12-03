@@ -497,9 +497,7 @@ def test_modernize_and_uuidv7_surrogate_pure() -> None:
         type_table_rows={"order_statuses": (("1", "open"),)},
     )
     assert "account_id: pg.Col[int] = pg.pk(default=pg.identity())" in res.code
-    assert (
-        "ext_token: pg.Col[UUID] = pg.col(default=pg.default_expr('gen_random_uuid()'))" in res.code
-    )
+    assert "ext_token: pg.Col[UUID] = pg.col(default=pg.uuidv4())" in res.code
     assert "session_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
     assert "token_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code
     assert "user_role_id: pg.Col[UUID] = pg.pk(default=pg.uuidv7())" in res.code

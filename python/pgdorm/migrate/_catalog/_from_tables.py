@@ -53,7 +53,9 @@ def _canonical_on_delete(action: str | None, cols: tuple[str, ...]) -> str | Non
 
 
 def _build_columns_and_uniques(
-    tbl: TableIrSpec, pk_cols: tuple[str, ...]
+    tbl: TableIrSpec,
+    pk_cols: tuple[str, ...],
+    server_managed_cols: frozenset[str],
 ) -> tuple[tuple[ColumnSnapshot, ...], tuple[UniqueSnapshot, ...], list[tuple[str, ...]]]:
     cols: list[ColumnSnapshot] = []
     uniques: list[UniqueSnapshot] = []
@@ -72,6 +74,7 @@ def _build_columns_and_uniques(
                 default_sql=normalize_sql_expr(c.default_sql),
                 generated_expr=normalize_sql_expr(c.generated.expr_sql) if c.generated else None,
                 generated_stored=bool(c.generated.stored) if c.generated else False,
+                server_managed=c.name in server_managed_cols,
             )
         )
         if c.unique and not (len(pk_cols) == 1 and pk_cols[0] == c.name):
@@ -166,7 +169,10 @@ def _maybe_add_fk_index(
 def _snapshot_one_table(tbl: type[Table], schema: str) -> TableSnapshot:
     spec = tbl._to_ir_spec()
     pk_cols = spec.pk_order or tuple(c.name for c in spec.columns if c.primary_key)
-    cols, uniques, covered = _build_columns_and_uniques(spec, pk_cols)
+    server_managed_cols = frozenset(
+        name for name, col_desc in tbl.__pg_columns__.items() if col_desc.server_managed
+    )
+    cols, uniques, covered = _build_columns_and_uniques(spec, pk_cols, server_managed_cols)
     fks, indexes = _build_fks_and_indexes(spec, schema, {c.name: c for c in cols}, covered)
     temporals = tuple(
         sorted(

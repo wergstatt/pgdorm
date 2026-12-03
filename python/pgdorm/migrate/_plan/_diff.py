@@ -3,6 +3,7 @@ from graphlib import CycleError, TopologicalSorter
 
 from pgdorm.migrate._catalog import (
     CheckSnapshot,
+    ColumnSnapshot,
     DriftItem,
     DriftReport,
     FkSnapshot,
@@ -145,6 +146,28 @@ def _diff_new_tables(new_map: dict[str, TableSnapshot], *, schema: str) -> list[
     return ops
 
 
+def _diff_column_identity_and_default(
+    tname: str, old: ColumnSnapshot, col: ColumnSnapshot, cmp_col: ColumnSnapshot
+) -> list[MigrationOp]:
+    if col.server_managed and not col.identity and col.default_sql is None:
+        return []
+    ops: list[MigrationOp] = []
+    if not old.identity and col.identity:
+        if old.default_sql is not None:
+            ops.append(DropColumnDefault(table=tname, column=col.name))
+        ops.append(AddColumnIdentity(table=tname, column=col.name))
+    elif old.identity and not col.identity:
+        ops.append(DropColumnIdentity(table=tname, column=col.name))
+    if old.default_sql != cmp_col.default_sql and not col.identity and col.generated_expr is None:
+        op: MigrationOp = (
+            DropColumnDefault(table=tname, column=col.name)
+            if col.default_sql is None
+            else SetColumnDefault(table=tname, column=col.name, default_sql=col.default_sql)
+        )
+        ops.append(op)
+    return ops
+
+
 def _diff_table_columns(
     tname: str,
     cur: TableSnapshot,
@@ -213,36 +236,13 @@ def _diff_table_columns(
         if old.pg_type != col.pg_type:
             ops.append(
                 AlterColumnType(
-                    table=tname,
-                    column=col.name,
-                    old_type=old.pg_type,
-                    new_type=col.pg_type,
+                    table=tname, column=col.name, old_type=old.pg_type, new_type=col.pg_type
                 )
             )
-        if not old.identity and col.identity:
-            if old.default_sql is not None:
-                ops.append(DropColumnDefault(table=tname, column=col.name))
-            ops.append(AddColumnIdentity(table=tname, column=col.name))
-        elif old.identity and not col.identity:
-            ops.append(DropColumnIdentity(table=tname, column=col.name))
-        if (
-            old.default_sql != cmp_col.default_sql
-            and not col.identity
-            and col.generated_expr is None
-        ):
-            if col.default_sql is None:
-                ops.append(DropColumnDefault(table=tname, column=col.name))
-            else:
-                ops.append(
-                    SetColumnDefault(table=tname, column=col.name, default_sql=col.default_sql)
-                )
+        ops.extend(_diff_column_identity_and_default(tname, old, col, cmp_col))
         if old.nullable and not col.nullable:
             ops.append(
-                SetNotNull(
-                    table=tname,
-                    column=col.name,
-                    constraint_name=col.not_null_constraint,
-                )
+                SetNotNull(table=tname, column=col.name, constraint_name=col.not_null_constraint)
             )
         elif not old.nullable and col.nullable:
             ops.append(DropNotNull(table=tname, column=col.name))

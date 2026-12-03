@@ -4,7 +4,13 @@ from typing import ClassVar, Protocol
 
 from pgdorm.model import JsonObject, JsonValue
 
-_SPARSE_DEFAULTS = ("column_orders", "view_dependencies", "deferrable", "initially_deferred")
+_SPARSE_DEFAULTS = (
+    "column_orders",
+    "view_dependencies",
+    "deferrable",
+    "initially_deferred",
+    "server_managed",
+)
 
 
 class _DataclassProto(Protocol):

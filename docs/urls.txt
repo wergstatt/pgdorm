@@ -657,8 +657,8 @@
 /reference/models-and-types/#uuidv7-uuidv7
 /reference/models-and-types/#new_uuidv7-new_uuidv7
 /reference/models-and-types/#generated-generated
-/reference/models-and-types/#default_literal-default_literal
-/reference/models-and-types/#default_expr-default_expr
+/reference/models-and-types/#uuidv4-uuidv4
+/reference/models-and-types/#current_date-current_date
 /reference/models-and-types/#discriminator-discriminator
 /reference/models-and-types/#xmin-xmin
 /reference/models-and-types/#table-constraints-partitioning

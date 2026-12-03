@@ -4,30 +4,20 @@ from dataclasses import dataclass
 from enum import IntEnum
 from typing import assert_never
 
+import pgdorm.migrate._catalog._json_serde as _js
 from pgdorm._pgdorm import RustCompiledDdl, RustCompiledQuery
 from pgdorm._pgdorm import clamp_pg_ident as _rust_clamp_pg_ident
 from pgdorm.migrate._catalog._ident_norm import unquote_simple_idents
-from pgdorm.migrate._catalog._json_serde import (
-    as_mapping as _as_mapping,
-)
-from pgdorm.migrate._catalog._json_serde import (
-    as_mapping_seq as _as_mapping_seq,
-)
-from pgdorm.migrate._catalog._json_serde import (
-    as_str_pairs as _as_str_pairs,
-)
-from pgdorm.migrate._catalog._json_serde import (
-    dataclass_to_json_dict,
-)
-from pgdorm.migrate._catalog._json_serde import (
-    opt_str as _opt_str,
-)
-from pgdorm.migrate._catalog._json_serde import (
-    str_tuple as _str_tuple,
-)
+from pgdorm.migrate._catalog._json_serde import dataclass_to_json_dict
 from pgdorm.migrate._catalog._view_deps import ViewDependencySnapshot
 from pgdorm.model import JsonObject, JsonValue, PgdormError
 from pgdorm.runtime import Transaction
+
+_as_mapping = _js.as_mapping
+_as_mapping_seq = _js.as_mapping_seq
+_as_str_pairs = _js.as_str_pairs
+_opt_str = _js.opt_str
+_str_tuple = _js.str_tuple
 
 PGDORM_SCHEMA = "_pgdorm"
 PG_MAX_IDENT_BYTES = 63
@@ -205,6 +195,8 @@ def normalize_sql_expr(expr: str | None) -> str | None:
     low = s.lower()
     if low in ("current_timestamp", "now()"):
         return "now()"
+    if low == "current_date":
+        return "CURRENT_DATE"
     if low in ("true", "false"):
         return low
     return s
@@ -247,6 +239,7 @@ class ColumnSnapshot:
     default_sql: str | None = None
     generated_expr: str | None = None
     generated_stored: bool = False
+    server_managed: bool = False
 
     def to_dict(self) -> JsonObject:
         return dataclass_to_json_dict(self)
@@ -264,6 +257,7 @@ class ColumnSnapshot:
             default_sql=_opt_str(data.get("default_sql")),
             generated_expr=_opt_str(data.get("generated_expr")),
             generated_stored=bool(data.get("generated_stored", False)),
+            server_managed=bool(data.get("server_managed", False)),
         )
 
 

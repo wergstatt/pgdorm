@@ -108,7 +108,7 @@ def _build_table_mapping(
     modernize: bool,
     surrogate_pk: SurrogatePkType,
 ) -> TableMapping | None:
-    mig_serial = modernize and not is_tt and strat == "rename" and is_serial_pk(tbl)
+    mig_serial = not is_tt and strat == "rename" and is_serial_pk(tbl)
     mig_uuid = modernize and not is_tt and strat == "rename" and is_legacy_uuid_pk(tbl)
     eff_surrogate: SurrogatePkType = surrogate_pk if strat == "add_surrogate" else "bigint"
     if not (target != src or cmap or is_tt or strat == "add_surrogate" or mig_serial or mig_uuid):

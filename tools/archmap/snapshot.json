@@ -83,7 +83,7 @@
     "fan_out": [
       [
         "pgdorm.model",
-        15
+        16
       ],
       [
         "pgdorm.migrate._assimilate._runner",
@@ -98,7 +98,7 @@
         12
       ],
       [
-        "pgdorm.query._compile_dml",
+        "pgdorm.model._table",
         10
       ]
     ],
@@ -353,7 +353,7 @@
       "pgdorm.migrate._cli": 6,
       "pgdorm.migrate._exec": 4,
       "pgdorm.migrate._plan": 17,
-      "pgdorm.model": 21,
+      "pgdorm.model": 22,
       "pgdorm.query": 20,
       "pgdorm.runtime": 10,
       "pgdorm.testing": 1,
