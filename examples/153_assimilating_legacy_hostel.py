@@ -131,7 +131,7 @@ async def distinct_on_and_structured_errors(pool: pg.Pool) -> None:
         )
     except pg.CheckViolationError as exc:
         print(f"error: sqlstate={exc.sqlstate} table={exc.table_name} ck={exc.constraint_name}")
-        # => error: sqlstate=23514 table=tusk_stay ck=ck_lqvniqby
+        # => error: sqlstate=23514 table=tusk_stay ck=ck_xelggbiu
 
 
 async def run(pool: pg.Pool) -> None:

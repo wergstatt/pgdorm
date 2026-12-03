@@ -122,15 +122,15 @@ async def claim_idempotent(pool: pg.Pool, job_id: int) -> bool:
 
 `pgdorm` ships zero built-in OpenTelemetry or logging adapters. Instead, host applications register a lightweight `TelemetryHook` via `pg.set_telemetry(hook)` (see [Runtime & Pool Reference](../reference/runtime-and-pool.md)). As a library author, attach `.tag("my_lib.<operation>")` to every query you build — `pgdorm` emits `/* op:my_lib.<operation> */` and forwards the tag to the host's telemetry hook automatically.
 
-### `PoolMode` Capability Contract (`"direct"` vs `"transaction"`)
+### `PoolMode` Capability Contract (`DIRECT` vs `TRANSACTION`)
 
-Host applications frequently run behind PgBouncer or Supavisor in transaction-pooling mode (`Pool.connect(..., pool_mode="transaction")`). Design your library against this capability matrix:
+Host applications frequently run behind PgBouncer or Supavisor in transaction-pooling mode (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`). Design your library against this capability matrix:
 
-| Capability | `pool_mode="direct"` | `pool_mode="transaction"` | Library Author Guidance |
+| Capability | `PoolMode.DIRECT` | `PoolMode.TRANSACTION` | Library Author Guidance |
 | :--- | :--- | :--- | :--- |
 | Standard queries & `tx.pipeline()` | Supported | Supported | Safe everywhere |
 | `local_settings=` (`set_config(..., true)`) | Supported | Supported | Always use transaction-scoped settings |
-| `pg_temp` staging (`on_commit="drop"`) | Supported | Supported | Always use `on_commit="drop"` (never `"delete_rows"`) |
+| `pg_temp` staging (`on_commit=pg.enums.OnCommit.DROP`) | Supported | Supported | Always use `OnCommit.DROP` (never `OnCommit.DELETE_ROWS`) |
 | Prepared statements | Enabled by default | Optional (`prepared_statements=False`) | Works transparently with unnamed statements |
 | Session-level `LISTEN / NOTIFY` | Supported | **Not supported** | Require a dedicated direct connection for listeners |
 | Session advisory locks (`pg_advisory_lock`) | Supported | **Not safe** | Use transaction-scoped `pg_advisory_xact_lock` instead |

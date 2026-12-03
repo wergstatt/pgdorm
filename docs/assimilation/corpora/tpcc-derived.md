@@ -516,10 +516,13 @@ class District(pg.Table, strict_pk=False):
     d_tax: pg.Col[Decimal | None] = pg.col(precision=4, scale=4, default=None)
     d_ytd: pg.Col[Decimal | None] = pg.col(precision=12, scale=2, default=None)
     d_next_o_id: pg.Col[pg.Int4 | None] = pg.col(default=None)
-    __constraints__ = (
-        pg.PrimaryKey('d_w_id', 'd_id'),
-        pg.ForeignKey(('d_w_id',), (Warehouse.w_id,)),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.d_w_id, cls.d_id),
+            pg.ForeignKey((cls.d_w_id,), (Warehouse.w_id,)),
+        )
 
 
 class Customer(pg.Table, strict_pk=False):
@@ -544,11 +547,14 @@ class Customer(pg.Table, strict_pk=False):
     c_payment_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     c_delivery_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     c_data: pg.Col[str | None] = pg.col(max_len=500, default=None)
-    __constraints__ = (
-        pg.PrimaryKey('c_w_id', 'c_d_id', 'c_id'),
-        pg.ForeignKey(('c_w_id', 'c_d_id'), (District.d_w_id, District.d_id)),
-        pg.Index('c_w_id', 'c_d_id', 'c_last', 'c_first'),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.c_w_id, cls.c_d_id, cls.c_id),
+            pg.ForeignKey((cls.c_w_id, cls.c_d_id), (District.d_w_id, District.d_id)),
+            pg.Index(cls.c_w_id, cls.c_d_id, cls.c_last, cls.c_first),
+        )
 
 
 class History(pg.Table, strict_pk=False):
@@ -560,10 +566,13 @@ class History(pg.Table, strict_pk=False):
     h_date: pg.Col[pg.Timestamp | None] = pg.col(default=None)
     h_amount: pg.Col[Decimal | None] = pg.col(precision=6, scale=2, default=None)
     h_data: pg.Col[str | None] = pg.col(max_len=24, default=None)
-    __constraints__ = (
-        pg.ForeignKey(('h_c_w_id', 'h_c_d_id', 'h_c_id'), (Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False),
-        pg.ForeignKey(('h_w_id', 'h_d_id'), (District.d_w_id, District.d_id), auto_index=False),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey((cls.h_c_w_id, cls.h_c_d_id, cls.h_c_id), (Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False),
+            pg.ForeignKey((cls.h_w_id, cls.h_d_id), (District.d_w_id, District.d_id), auto_index=False),
+        )
 
 
 class Orders(pg.Table, strict_pk=False):
@@ -575,20 +584,26 @@ class Orders(pg.Table, strict_pk=False):
     o_carrier_id: pg.Col[pg.Int2 | None] = pg.col(default=None)
     o_ol_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     o_all_local: pg.Col[pg.Int2 | None] = pg.col(default=None)
-    __constraints__ = (
-        pg.PrimaryKey('o_w_id', 'o_d_id', 'o_id'),
-        pg.ForeignKey(('o_w_id', 'o_d_id', 'o_c_id'), (Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.o_w_id, cls.o_d_id, cls.o_id),
+            pg.ForeignKey((cls.o_w_id, cls.o_d_id, cls.o_c_id), (Customer.c_w_id, Customer.c_d_id, Customer.c_id), auto_index=False),
+        )
 
 
 class NewOrder(pg.Table, strict_pk=False):
     no_o_id: pg.Col[pg.Int4]
     no_d_id: pg.Col[pg.Int2]
     no_w_id: pg.Col[pg.Int2]
-    __constraints__ = (
-        pg.PrimaryKey('no_w_id', 'no_d_id', 'no_o_id'),
-        pg.ForeignKey(('no_w_id', 'no_d_id', 'no_o_id'), (Orders.o_w_id, Orders.o_d_id, Orders.o_id)),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.no_w_id, cls.no_d_id, cls.no_o_id),
+            pg.ForeignKey((cls.no_w_id, cls.no_d_id, cls.no_o_id), (Orders.o_w_id, Orders.o_d_id, Orders.o_id)),
+        )
 
 
 class Stock(pg.Table, strict_pk=False):
@@ -609,11 +624,14 @@ class Stock(pg.Table, strict_pk=False):
     s_order_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     s_remote_cnt: pg.Col[pg.Int2 | None] = pg.col(default=None)
     s_data: pg.Col[str | None] = pg.col(max_len=50, default=None)
-    __constraints__ = (
-        pg.PrimaryKey('s_w_id', 's_i_id'),
-        pg.ForeignKey(('s_i_id',), (Item.i_id,), auto_index=False),
-        pg.ForeignKey(('s_w_id',), (Warehouse.w_id,)),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.s_w_id, cls.s_i_id),
+            pg.ForeignKey((cls.s_i_id,), (Item.i_id,), auto_index=False),
+            pg.ForeignKey((cls.s_w_id,), (Warehouse.w_id,)),
+        )
 
 
 class OrderLine(pg.Table, strict_pk=False):
@@ -627,11 +645,14 @@ class OrderLine(pg.Table, strict_pk=False):
     ol_quantity: pg.Col[pg.Int2 | None] = pg.col(default=None)
     ol_amount: pg.Col[Decimal | None] = pg.col(precision=6, scale=2, default=None)
     ol_dist_info: pg.Col[Annotated[str, pg.CustomType(pg_type='character(24)')] | None] = pg.col(default=None)
-    __constraints__ = (
-        pg.PrimaryKey('ol_w_id', 'ol_d_id', 'ol_o_id', 'ol_number'),
-        pg.ForeignKey(('ol_supply_w_id', 'ol_i_id'), (Stock.s_w_id, Stock.s_i_id), auto_index=False),
-        pg.ForeignKey(('ol_w_id', 'ol_d_id', 'ol_o_id'), (Orders.o_w_id, Orders.o_d_id, Orders.o_id)),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.ol_w_id, cls.ol_d_id, cls.ol_o_id, cls.ol_number),
+            pg.ForeignKey((cls.ol_supply_w_id, cls.ol_i_id), (Stock.s_w_id, Stock.s_i_id), auto_index=False),
+            pg.ForeignKey((cls.ol_w_id, cls.ol_d_id, cls.ol_o_id), (Orders.o_w_id, Orders.o_d_id, Orders.o_id)),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(

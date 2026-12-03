@@ -297,9 +297,12 @@ class Employee(pg.Table):
     phone: pg.Col[str | None] = pg.col(max_len=24, default=None)
     fax: pg.Col[str | None] = pg.col(max_len=24, default=None)
     email: pg.Col[str | None] = pg.col(max_len=60, default=None)
-    __constraints__ = (
-        pg.Index('reports_to'),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.reports_to),
+        )
 
 
 class Customer(pg.Table):
@@ -316,9 +319,12 @@ class Customer(pg.Table):
     fax: pg.Col[str | None] = pg.col(max_len=24, default=None)
     email: pg.Col[str] = pg.col(max_len=60)
     support_rep_id: pg.Col[pg.Int4 | None] = pg.fk(Employee, default=None)
-    __constraints__ = (
-        pg.Index('support_rep_id'),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.support_rep_id),
+        )
 
 
 class Genre(pg.Table):
@@ -358,10 +364,13 @@ class Track(pg.Table):
     milliseconds: pg.Col[pg.Int4]
     bytes: pg.Col[pg.Int4 | None] = pg.col(default=None)
     unit_price: pg.Col[Decimal] = pg.col(precision=10, scale=2)
-    __constraints__ = (
-        pg.Index('album_id'),
-        pg.Index('genre_id'),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Index(cls.album_id),
+            pg.Index(cls.genre_id),
+        )
 
 
 class InvoiceLine(pg.Table):
@@ -375,11 +384,14 @@ class InvoiceLine(pg.Table):
 class PlaylistTrack(pg.Table, strict_pk=False):
     playlist_id: pg.Col[pg.Int4]
     track_id: pg.Col[pg.Int4]
-    __constraints__ = (
-        pg.PrimaryKey('playlist_id', 'track_id'),
-        pg.ForeignKey(('playlist_id',), (Playlist.playlist_id,)),
-        pg.ForeignKey(('track_id',), (Track.track_id,)),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.PrimaryKey(cls.playlist_id, cls.track_id),
+            pg.ForeignKey((cls.playlist_id,), (Playlist.playlist_id,)),
+            pg.ForeignKey((cls.track_id,), (Track.track_id,)),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(

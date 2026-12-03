@@ -122,7 +122,7 @@ async def reject_bad_writes(pool: pg.Pool, dorm: Dormitory) -> None:
         pg.compile(pg.delete(Room))
     except pg.UnsafeDmlError:
         print("full-table delete refused by UnsafeDmlError")
-        # => overcrowded room blocked: ck_pudrvrvh
+        # => overcrowded room blocked: ck_zzdaverq
 
 
 async def run(pool: pg.Pool) -> None:

@@ -140,8 +140,8 @@ class Order(Model):
 ```python
 class Order(pg.Table):
     order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType, on_delete='restrict')
+    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 ```
@@ -196,11 +196,14 @@ CREATE TABLE orders_tags (
 ```python
 class OrdersTag(pg.Table):
     orders_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete='cascade')
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-    )
+    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.order_id, cls.tag_id),
+        )
 ```
 
 </div>
@@ -262,8 +265,8 @@ class Account(pg.Table):
 
 class Order(pg.Table):
     order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete='cascade')
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType, on_delete='restrict')
+    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
+    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType, on_delete=pg.enums.OnDelete.RESTRICT)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     placed_at: pg.Col[datetime] = pg.col(default=pg.now())
 
@@ -275,20 +278,23 @@ class Tag(pg.Table):
 
 class OrdersTag(pg.Table):
     orders_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete='cascade')
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-    )
+    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.order_id, cls.tag_id),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
-        'orders_tags': pgm.TableMapping(target='orders_tag', pk_strategy='add_surrogate'),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'orders_tags': pgm.TableMapping(target='orders_tag', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
     ignore_tables=frozenset({'aerich'}),
 )

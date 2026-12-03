@@ -112,7 +112,7 @@ class Account(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
 )
 

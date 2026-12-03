@@ -35,7 +35,7 @@ Partial index
 : Time-ordered UUID built natively into PostgreSQL, combining unguessable public identifiers with B-tree index locality. See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 Virtual generated column
-: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode="stored"` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
+: Default mode for `GENERATED ALWAYS AS (...) VIRTUAL` in PostgreSQL, computed on read with zero disk storage (`Guest.full_name`). Contrast with `mode=pg.enums.GeneratedMode.STORED` (`Charge.amount`). See [Chapter 4](../story/04_column_types_and_ddl.md).
 
 ## Queries, Joins & Analytics
 
@@ -77,7 +77,7 @@ Direct Slot Hydration
 ETL / ELT / EtLT
 : Three patterns for moving data into a database or warehouse: **ETL** transforms data before loading (e.g., Polars → `copy_from_arrow()`), **ELT** loads raw data first and transforms inside PostgreSQL SQL (`pipe.stage()` + `pg.merge()`), and **EtLT** runs lightweight pre-load cleanup/typing (`on_error="ignore"` or Polars) before heavy SQL transforms. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 17](../story/17_arrow_duckdb_lakehouse.md).
 
-PgBouncer (`pool_mode="transaction"`)
+PgBouncer (`pool_mode=pg.enums.PoolMode.TRANSACTION`)
 : A lightweight PostgreSQL connection pooler that assigns a server connection only for the duration of one transaction. Requires transaction-scoped settings (`set_config(..., true)`) and `ON COMMIT DROP` temp tables. See [Chapter 13](../story/13_staging_and_merge_import.md) and [Chapter 14](../story/14_multitenancy_rls.md).
 
 Pipeline (`pool.pipeline()` / `tx.pipeline()`)

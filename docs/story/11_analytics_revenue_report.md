@@ -186,7 +186,7 @@ async def run_revenue_reports(pool: pg.Pool) -> None:
 
 - `pg.sum(Charge.amount).filter(Charge.kind == ChargeKind.PEANUT_BAR)` compiles to PostgreSQL's crisp SQL-standard `SUM("charge"."amount") FILTER (WHERE "charge"."kind" = $1)` — no ugly `SUM(CASE WHEN ...)` boilerplate.
 - `.group_by(pg.rollup(Dormitory.city))` computes per-city rows **plus** the `ALL CITIES` grand total in a single scan. `pg.grouping(Dormitory.city)` returns `1` on the rollup subtotal row and `0` on real cities, so you never confuse a grand total with a `NULL` city!
-- In the second query, `pg.row_number().over(partition_by=[Dormitory.city], ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between("unbounded_preceding", "current_row"))` maintains a running city total.
+- In the second query, `pg.row_number().over(partition_by=[Dormitory.city], ...)` ranks charges within each city, while `pg.sum(Charge.amount).over(..., frame=pg.rows_between(pg.enums.FrameBoundKind.UNBOUNDED_PRECEDING, pg.enums.FrameBoundKind.CURRENT_ROW))` maintains a running city total.
 - `.qualify(rn == 1)` keeps only the top charge per city! Because PostgreSQL does not have native `QUALIFY` syntax yet, pgdorm's Rust compiler automatically wraps the window query in a clean subquery (`SELECT * FROM (...) AS _q WHERE "rn" = $1`) so your Python stays flat and readable.
 
 Look at the actual `ROLLUP` SQL PostgreSQL received:

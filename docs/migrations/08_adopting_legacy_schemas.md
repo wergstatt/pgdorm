@@ -23,8 +23,8 @@ Greenfield databases are easy — real teams inherit production PostgreSQL schem
 
 1. **Audit first (`pgm.audit_schema()`)**: scan live `pg_catalog` against `pgm.ONBOARDING_RULES`, surface `TABLE_NAME_PLURAL`, `PK_NAME_MISMATCH`, `UNINDEXED_FK`, `TYPE_TABLE_CANDIDATE`, unmanaged views/triggers (`CatalogExtras`), legacy migration tables (`LEGACY_MIGRATION_TABLES`), and hard `BLOCKER`s (CLI exit code `3`),
 2. **Choose your mode (`pgm.scaffold_from_db()`)**:
-   - **Zero-DDL Bind (`mode="bind"`)**: bind directly to existing physical names with `strict_pk=False` and zero DDL (`plan_migration().ops == ()` on day one!),
-   - **Full Assimilation (`mode="assimilate"`)**: normalize tables to singular `snake_case`, `<table_name>_id` PKs, and online FK indexes so `JOIN ... USING` works everywhere,
+   - **Zero-DDL Bind (`mode=pgm.enums.ScaffoldMode.BIND`)**: bind directly to existing physical names with `strict_pk=False` and zero DDL (`plan_migration().ops == ()` on day one!),
+   - **Full Assimilation (`mode=pgm.enums.ScaffoldMode.ASSIMILATE`)**: normalize tables to singular `snake_case`, `<table_name>_id` PKs, and online FK indexes so `JOIN ... USING` works everywhere,
 3. **Plan & execute safely**: build/validate an `AdoptionMap` (`suggest_adoption_map`, `validate_adoption_map`), compile with `plan_adoption()`, inspect `split_plan_phases()` & `render_phased_sql()`, apply with `upgrade_schema(..., allow_breaking=True)`, and verify live `JOIN ... USING` + zero drift!
 
 > [!WARNING]
@@ -176,7 +176,7 @@ async def plan_and_execute_adoption(pool: pg.Pool) -> None:
 
 <!-- dorm:wire mig_adopting_legacy_schemas -->
 <details class="wire" markdown="1">
-<summary>🔭 What PostgreSQL received: 147 statements in 58 round trips (captured live on PostgreSQL)</summary>
+<summary>🔭 What PostgreSQL received: 151 statements in 62 round trips (captured live on PostgreSQL)</summary>
 
 ```sql
 -- ⚙ schema setup (create_all): 4 statements omitted · full transcript in examples/__wire__/mig_adopting_legacy_schemas.sql
@@ -606,7 +606,7 @@ FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
 -- → 3 rows
 
--- … 101 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
+-- … 105 more statements in examples/__wire__/mig_adopting_legacy_schemas.sql
 ```
 
 </details>
@@ -616,7 +616,7 @@ ORDER BY "extname" ASC;
 > **📋 Shift report**
 >
 > - [x] Audited a legacy PostgreSQL schema with `pgm.audit_schema()` (`PK_NAME_MISMATCH`, `TABLE_NAME_PLURAL`, `UNINDEXED_FK`, `TYPE_TABLE_CANDIDATE`)
-> - [x] Compared Zero-DDL Bind (`mode="bind"`) vs. Full Assimilation (`mode="assimilate"`) via `pgm.scaffold_from_db()`
+> - [x] Compared Zero-DDL Bind (`mode=pgm.enums.ScaffoldMode.BIND`) vs. Full Assimilation (`mode=pgm.enums.ScaffoldMode.ASSIMILATE`) via `pgm.scaffold_from_db()`
 > - [x] Planned and executed an in-place `AdoptionMap` migration (`suggest_adoption_map`, `validate_adoption_map`, `plan_adoption`, `split_plan_phases`, `render_phased_sql`)
 > - [x] Preserved live rows, enabled automatic `JOIN ... USING`, and reached `check_drift().in_sync == True`
 

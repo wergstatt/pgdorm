@@ -99,7 +99,7 @@ CREATE INDEX idx_orders_meta_gin ON orders USING gin (meta);
 ```python
 class Order(pg.Table):
     order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account, on_delete='cascade')
+    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
     status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default={})
@@ -154,11 +154,14 @@ CREATE TABLE order_tags (
 ```python
 class OrderTag(pg.Table):
     order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(Order, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(Tag, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-    )
+    order_id: pg.Col[int] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    tag_id: pg.Col[int] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.order_id, cls.tag_id),
+        )
 ```
 
 </div>
@@ -220,7 +223,7 @@ class Account(pg.Table):
 
 class Order(pg.Table):
     order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account, on_delete='cascade')
+    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
     status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
     total_eur: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
     meta: pg.Col[pg.Jsonb[pg.JsonValue]] = pg.col(default={})
@@ -234,20 +237,23 @@ class Tag(pg.Table):
 
 class OrderTag(pg.Table):
     order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[int] = pg.fk(Order, on_delete='cascade')
-    tag_id: pg.Col[int] = pg.fk(Tag, on_delete='cascade')
-    __constraints__ = (
-        pg.Unique('order_id', 'tag_id'),
-    )
+    order_id: pg.Col[int] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
+    tag_id: pg.Col[int] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Unique(cls.order_id, cls.tag_id),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy='rename'),
-        'order_tags': pgm.TableMapping(target='order_tag', pk_strategy='add_surrogate'),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
-        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy='rename', migrate_serial_to_identity=True),
+        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'order_tags': pgm.TableMapping(target='order_tag', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
+        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
+        'tags': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
     },
 )
 

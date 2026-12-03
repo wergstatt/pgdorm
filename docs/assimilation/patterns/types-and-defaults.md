@@ -53,9 +53,12 @@ class Ticket(pg.Table):
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
     retries: pg.Col[pg.Int4] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default='none')
-    __constraints__ = (
-        pg.Check('retries >= 0'),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.retries >= 0),
+        )
 ```
 
 </div>
@@ -80,14 +83,17 @@ class Ticket(pg.Table):
     created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
     retries: pg.Col[pg.Int4] = pg.col(default=0)
     note: pg.Col[str | None] = pg.col(default='none')
-    __constraints__ = (
-        pg.Check('retries >= 0'),
-    )
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.retries >= 0),
+        )
 
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'tickets': pgm.TableMapping(target='ticket', columns={'id': 'ticket_id'}, pk_strategy='rename'),
+        'tickets': pgm.TableMapping(target='ticket', columns={'id': 'ticket_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 

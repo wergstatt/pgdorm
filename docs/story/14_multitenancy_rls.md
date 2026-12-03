@@ -160,7 +160,7 @@ async def exercise_tenant_isolation(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦀 Ferris' basement: PgBouncer transaction-pooling hygiene**
 >
-> When connecting through PgBouncer (`Pool.connect(..., pool_mode="transaction")`), pgdorm automatically omits startup `options` (which would otherwise trigger `08P01` protocol errors), supports `prepared_statements=False` when proxies disable prepared statements, and ensures `local_settings=` always uses `set_config(..., true)` inside the transaction so no session state ever leaks between pooled tenants.
+> When connecting through PgBouncer (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), pgdorm automatically omits startup `options` (which would otherwise trigger `08P01` protocol errors), supports `prepared_statements=False` when proxies disable prepared statements, and ensures `local_settings=` always uses `set_config(..., true)` inside the transaction so no session state ever leaks between pooled tenants.
 
 ## What PostgreSQL actually received
 

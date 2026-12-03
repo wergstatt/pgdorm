@@ -115,7 +115,7 @@ class Payment(pg.Table):
 
 ### 5. Partitioned table primary key missing the partition key
 
-PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `partition_by=...` is set (see [Chapter 15](../story/15_partitioning_door_events.md)).
+PostgreSQL requires every `PRIMARY KEY` / `UNIQUE` constraint on a partitioned table to include all partition-key columns. Declare a composite primary key (e.g., `(door_event_id, scanned_at)`) when `pg.PartitionBy` is returned from `@classmethod def __constraints__(cls)` (see [Chapter 15](../story/15_partitioning_door_events.md)).
 
 ---
 

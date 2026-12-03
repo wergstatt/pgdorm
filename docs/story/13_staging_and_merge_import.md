@@ -1,7 +1,7 @@
 # Chapter 13 — The Nightly Feed
 
 <!-- dorm:hero -->
-**Act IV · Chapter 13** · 🕛 Month 6 · 00:00 · ⏱ 5 min read · 🥜🥜🥜🥜◌
+**Act IV · Chapter 13** · 🕛 Month 6 · 00:00 · ⏱ 6 min read · 🥜🥜🥜🥜◌
 
 `temp=True tables` · `pipe.stage()` · `pg.merge()` · `merge_action()` · `MERGE … RETURNING`
 
@@ -21,7 +21,7 @@
 
 Nightly batch syncs are the classic place where `for`-loops turn into 30-minute lock storms. Maya needs a feed importer that:
 
-1. declares a typed ephemeral staging table (`temp=True, on_commit="drop"`) that is safe even behind PgBouncer transaction pooling,
+1. declares a typed ephemeral staging table (`temp=True, on_commit=pg.enums.OnCommit.DROP`) that is safe even behind PgBouncer transaction pooling,
 2. creates, populates (via `UNNEST`), indexes, and `ANALYZE`s the staging table inside a pipelined transaction,
 3. reconciles the staged rows into `Guest` with `pg.merge(...)`, reporting every `INSERT` / `UPDATE` action and `OLD → NEW` change in the **same 1 RTT**.
 
@@ -32,7 +32,7 @@ Nightly batch syncs are the classic place where `for`-loops turn into 30-minute 
 
 ## 1. Define a typed `pg_temp` staging table
 
-Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=True` is an explicit exemption). Setting `on_commit="drop"` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
+Temporary staging tables don't need a permanent `<table_name>_id` primary key (`temp=True` is an explicit exemption). Setting `on_commit=pg.enums.OnCommit.DROP` ensures PostgreSQL drops the table automatically when the transaction finishes — required whenever you sit behind a transaction pooler like PgBouncer:
 
 <!-- dorm:code staging_and_merge_import#StageGuestFeed -->
 ```python title="examples/092_staging_and_merge_import.py · StageGuestFeed"
@@ -109,9 +109,9 @@ RETURNING merge_action(), t."email", OLD."last_name", NEW."last_name"
 <!-- /dorm:sql -->
 
 > [!TIP]
-> **🦀 Ferris' basement: `on_commit="drop"` vs `on_commit="delete_rows"`**
+> **🦀 Ferris' basement: `OnCommit.DROP` vs `OnCommit.DELETE_ROWS`**
 >
-> On a direct connection pool, `on_commit="delete_rows"` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode="transaction")`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `on_commit="delete_rows"` loudly at runtime and steers you to `on_commit="drop"`, which leaves every connection spotless at `COMMIT`.
+> On a direct connection pool, `on_commit=pg.enums.OnCommit.DELETE_ROWS` lets pgdorm create a temp table once per backend connection and reuse it across transactions. Behind a transaction pooler (`Pool.connect(..., pool_mode=pg.enums.PoolMode.TRANSACTION)`), every transaction might land on a different PostgreSQL backend — so pgdorm refuses `OnCommit.DELETE_ROWS` loudly at runtime and steers you to `OnCommit.DROP`, which leaves every connection spotless at `COMMIT`.
 
 ## What PostgreSQL actually received
 
@@ -195,7 +195,7 @@ FROM "guest";
 > [!NOTE]
 > **📋 Shift report**
 >
-> - [x] Declared a typed `pg_temp` staging table with `on_commit="drop"`
+> - [x] Declared a typed `pg_temp` staging table with `on_commit=pg.enums.OnCommit.DROP`
 > - [x] Staged, indexed, and analyzed partner rows inside a 1-RTT pipeline with `pipe.stage()`
 > - [x] Reconciled inserts and updates atomically with `pg.merge()`
 > - [x] Audited exact actions (`merge_action()`) and before/after deltas (`OLD`/`NEW`)

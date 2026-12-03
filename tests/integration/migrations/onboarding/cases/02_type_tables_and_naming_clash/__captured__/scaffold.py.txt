@@ -27,9 +27,9 @@ class Invoice(pg.Table):
 
 ADOPTION_MAP = pgm.AdoptionMap(
     tables={
-        'content_type': pgm.TableMapping(target='content_kind', columns={'id': 'content_kind_id'}, pk_strategy='rename'),
-        'invoices': pgm.TableMapping(target='invoice', columns={'content_type_id': 'content_kind_id', 'id': 'invoice_id'}, pk_strategy='rename'),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy='rename'),
+        'content_type': pgm.TableMapping(target='content_kind', columns={'id': 'content_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'invoices': pgm.TableMapping(target='invoice', columns={'content_type_id': 'content_kind_id', 'id': 'invoice_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
+        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
     },
 )
 
