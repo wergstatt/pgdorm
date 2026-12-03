@@ -83,7 +83,7 @@ def _render_column_rhs(
 ) -> str | None:
     if col.generated_expr is not None:
         gen_mode = "STORED" if col.generated_stored else "VIRTUAL"
-        return f"pg.generated({col.generated_expr!r}, mode=pg.enums.GeneratedMode.{gen_mode})"
+        return f"pg.generated(mode=pg.enums.GeneratedMode.{gen_mode})"
     if is_single_pk:
         def_arg = render_default_arg(
             col,

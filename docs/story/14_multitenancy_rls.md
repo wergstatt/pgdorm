@@ -5,7 +5,7 @@
 
 `enable_rls()` · `create_policy()` · `local_settings=` · `PgBouncer-safe`
 
-▶ Run it yourself: [`examples/114_multitenancy_rls.py`](../../examples/114_multitenancy_rls.py)
+▶ Run it yourself: [`examples/118_multitenancy_rls.py`](../../examples/118_multitenancy_rls.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=office -->
@@ -44,19 +44,21 @@ Application-level `WHERE tenant_id = ...` filters fail open: forget it once and 
 Notice we use `pgdorm.migrate` (`pgm`) for DDL operations — zero raw SQL strings even when granting permissions or creating RLS policies:
 
 <!-- dorm:code multitenancy_rls#DeskNote -->
-```python title="examples/114_multitenancy_rls.py · DeskNote"
+```python title="examples/118_multitenancy_rls.py · DeskNote"
 class DeskNote(pg.Table):
     desk_note_id: pg.Col[int] = pg.pk(default=pg.identity())
     dorm_code: pg.Col[str] = pg.col()
     room_number: pg.Col[str] = pg.col()
     message: pg.Col[str] = pg.col()
 
-    __constraints__ = (pg.Index(dorm_code, room_number),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.dorm_code, cls.room_number),)
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code multitenancy_rls#configure_rls -->
-```python title="examples/114_multitenancy_rls.py · configure_rls"
+```python title="examples/118_multitenancy_rls.py · configure_rls"
 async def configure_rls(pool: pg.Pool) -> None:
     await pool.create_all(DeskNote)
     schema_name = str((await pool.one(pg.select_expr(pg.func("current_schema"))))[0])
@@ -71,8 +73,10 @@ async def configure_rls(pool: pg.Pool) -> None:
         pgm.create_policy(
             DeskNote,
             name="dorm_isolation",
-            using_sql="dorm_code = current_setting('app.dorm_code', true)",
-            with_check_sql="dorm_code = current_setting('app.dorm_code', true)",
+            using=DeskNote.dorm_code
+            == pg.func("current_setting", "app.dorm_code", True, returns=str),
+            with_check=DeskNote.dorm_code
+            == pg.func("current_setting", "app.dorm_code", True, returns=str),
         ),
     )
 ```
@@ -89,7 +93,7 @@ async def configure_rls(pool: pg.Pool) -> None:
 Now Lisbon and Porto run the **exact same unfiltered `pg.select(DeskNote)`** — and PostgreSQL guarantees each city only ever sees and writes its own rows:
 
 <!-- dorm:code multitenancy_rls#exercise_tenant_isolation -->
-```python title="examples/114_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 31 39 53"
+```python title="examples/118_multitenancy_rls.py · exercise_tenant_isolation" hl_lines="15 31 39 53"
 async def exercise_tenant_isolation(pool: pg.Pool) -> None:
     # `local_settings` fuses `BEGIN` + `set_config(..., true)` + DML + `COMMIT` in 1 RTT
     # and stays 100% safe under PgBouncer transaction pooling (settings reset at COMMIT).

@@ -17,7 +17,7 @@ SAMPLE_MIGRATION = pgm.Migration(
         pgm.rename_column(Account, old="full_name", new="display_name"),
         pgm.create_index(Order, Order.account_id, Order.amount),
         pgm.add_unique(Account, Account.email),
-        pgm.add_check(Order, name="chk_amt", expr_sql="amount >= 0"),
+        pgm.add_check(Order, Order.amount >= 0, name="chk_amt"),
         pgm.sync_type_table(OrderStatusType),
         pgm.analyze_table(Account),
         pgm.RunPython(name="backfill_nickname", fn=_backfill_nickname),

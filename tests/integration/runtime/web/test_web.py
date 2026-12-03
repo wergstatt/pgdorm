@@ -366,7 +366,11 @@ def test_pydantic_range_sti_and_single_column_table_round_trip() -> None:
         pay_base_id: pg.Col[int] = pg.pk(default=pg.identity())
         pay_kind_id: pg.Col[PayKind] = pg.discriminator(PayKindType.pay_kind_type_id)
         amount: pg.Col[Decimal] = pg.col()
-        fee: pg.Col[Decimal] = pg.generated("amount * 0.02", mode=pg.enums.GeneratedMode.VIRTUAL)
+        fee: pg.Col[Decimal] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.fee, cls.amount * Decimal("0.02")),)
 
     class CardPay(PayBase, variant=PayKind.CARD):
         last4: pg.Col[str | None] = pg.col(default=None)

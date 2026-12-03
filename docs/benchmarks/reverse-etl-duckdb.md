@@ -53,14 +53,11 @@ _MERGE_SUMMARY_STMT = (
 
 async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
     assert self._pool is not None
-    pg_stream = await self._pool.copy_to_arrow(
-        pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
-    )
-    events_arrow = pa.table(pg_stream)
+    stmt = pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
+    events_arrow = pa.table(await self._pool.copy_to_arrow(stmt))
     con = duckdb.connect()
     try:
-        events_rel = con.from_arrow(events_arrow)
-        _ = events_rel
+        _ = con.from_arrow(events_arrow)
         curated = con.sql(reverse_etl_duckdb_sql(buckets_per_cat))
         async with self._pool.transaction() as tx:
             await tx.stage(BenchSummaryStage, [], analyze=False)

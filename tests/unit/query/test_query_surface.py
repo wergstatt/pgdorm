@@ -28,13 +28,21 @@ class StatusEnumType(pg.TypeTable, enum=StatusEnum):
     status_enum_type_id: pg.Col[StatusEnum] = pg.pk()
 
 
-class Account(pg.Table, optimistic_lock=True, default_filter=lambda t: t.active == True):  # noqa: E712
+class Account(pg.Table, optimistic_lock=True):
     account_id: pg.Col[int] = pg.pk(default=pg.identity())
     name: pg.Col[str] = pg.col()
     active: pg.Col[bool] = pg.col(default=True)
     badge: pg.Col[Annotated[str, CustomType(pg_type="citext")]] = pg.col(default="std")
     created_at: pg.Col[datetime] = pg.col(default=pg.now())
-    upper_name: pg.Col[str] = pg.generated("upper(name)", mode=pg.enums.GeneratedMode.STORED)
+    upper_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.upper_name, pg.func("upper", cls.name, returns=str)),)
+
+    @classmethod
+    def __default_filter__(cls) -> pg.Expr[bool]:
+        return cls.active == True  # noqa: E712
 
 
 class Ledger(pg.Table, optimistic_lock=True):
@@ -78,9 +86,13 @@ class SubItem(BaseItem, joined=True):
     detail: pg.Col[str] = pg.col()
 
 
-class EventPart(pg.Table, partition_by=pg.PartitionBy.range("day_key")):
+class EventPart(pg.Table):
     event_part_id: pg.Col[int] = pg.pk(default=pg.identity())
     day_key: pg.Col[int] = pg.pk()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.day_key),)
 
 
 @dataclass

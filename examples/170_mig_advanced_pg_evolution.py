@@ -48,13 +48,15 @@ class EstateWing(pg.Table):
     hub_region_type_id: pg.Col[HubRegion] = pg.fk(HubRegionType.hub_region_type_id)
     code: pg.Col[str] = pg.col(unique=True)
 
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(parent_wing_id,),
-            ref_cols=(estate_wing_id,),
-            on_delete=pg.enums.OnDelete.SET_NULL,
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_wing_id,),
+                ref_cols=(cls.estate_wing_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+            ),
+        )
 
 
 class WingBadge(pg.Table):
@@ -69,10 +71,14 @@ class WingBadge(pg.Table):
     label: pg.Col[str] = pg.col()
 
 
-class DoorScan(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
+class DoorScan(pg.Table):
     door_scan_id: pg.Col[int] = pg.pk(default=pg.identity())
     scanned_at: pg.Col[datetime] = pg.pk()
     badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.scanned_at),)
 
 
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
@@ -121,7 +127,8 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
             pgm.create_policy(
                 WingBadge,
                 name="wing_badge_tenant_iso",
-                using_sql="tenant_code = current_setting('app.tenant', true)",
+                using=WingBadge.tenant_code
+                == pg.func("current_setting", "app.tenant", True, returns=str),
             ),
         ),
     )

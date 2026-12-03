@@ -80,6 +80,38 @@ type DmlStatement[T: Table = Table, S: Table = Table] = (
 ```
 <!-- /dorm:sig -->
 
+### `Generated` {#Generated}
+
+<!-- dorm:sig pgdorm.typing:Generated -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Generated:
+    col: ColBase
+    expr_sql: str
+```
+<!-- /dorm:sig -->
+
+Typed binding returned from `@classmethod def __generated__(cls) -> tuple[Generated, ...]`.
+
+### `TableConstraint` {#TableConstraint}
+
+<!-- dorm:sig pgdorm.typing:TableConstraint -->
+```python title="signature"
+type TableConstraint = (
+    PrimaryKey
+    | Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalPrimaryKey
+    | TemporalUnique
+    | PartitionBy
+)
+```
+<!-- /dorm:sig -->
+
+Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[TableConstraint, ...]`.
+
 Union of all write DML statement builders.
 
 ### `ExprArg` {#ExprArg}

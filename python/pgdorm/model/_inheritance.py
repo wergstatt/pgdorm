@@ -20,6 +20,7 @@ from pgdorm.model._rules import (
     camel_to_snake,
     format_sql_literal,
     resolve_constraints,
+    resolve_generated,
     validate_table_naming,
     validate_variant_member,
 )
@@ -201,10 +202,7 @@ def init_cti_subclass[TableClsT: TableRef](
         )
 
     columns, order, own_order = _populate_cti_inherited_columns(cls, parent, pk_name, disjoint)
-    spec_id_to_name: dict[int, str] = {}
-    for field_name, ann, spec in iter_own_field_specs(
-        cls.__dict__, own_anns, all_hints, spec_id_to_name
-    ):
+    for field_name, ann, spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
         if field_name in columns:
             raise SchemaLintError(
                 f"CTI subtype {cls.__name__!r} cannot re-declare inherited column "
@@ -229,7 +227,8 @@ def init_cti_subclass[TableClsT: TableRef](
     cls.__pg_columns__ = columns
     cls.__pg_column_order__ = tuple(order)
     cls.__pg_own_columns__ = tuple(own_order)
-    resolve_constraints(cls, columns, own_order, spec_id_to_name)
+    resolve_generated(cls, columns)
+    resolve_constraints(cls, columns, own_order)
     _attach_cti_parent_fk(cls, parent, pk_name, disjoint)
     return pk_name, disjoint, (disjoint.variant if disjoint is not None else None)
 

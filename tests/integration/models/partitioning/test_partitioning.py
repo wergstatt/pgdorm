@@ -66,27 +66,32 @@ async def test_declarative_range_partitioning_and_pg18_partition_pruning(
 
 
 async def test_list_hash_partitioning_and_temporal_unique(pg_db: TestDB) -> None:
-    class RegionEvent(
-        pg.Table,
-        partition_by=pg.PartitionBy.list("region"),
-    ):
+    class RegionEvent(pg.Table):
         region_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         region: pg.Col[str] = pg.pk()
         payload: pg.Col[str] = pg.col()
 
-    class ShardedEvent(
-        pg.Table,
-        partition_by=pg.PartitionBy.hash("shard_key"),
-    ):
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.PartitionBy.list(cls.region),)
+
+    class ShardedEvent(pg.Table):
         sharded_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         shard_key: pg.Col[int] = pg.pk()
         label: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.PartitionBy.hash(cls.shard_key),)
 
     class SlotReservation(pg.Table):
         slot_reservation_id: pg.Col[int] = pg.pk(default=pg.identity())
         resource_id: pg.Col[int] = pg.col()
         span: pg.Col[pg.Range[int]] = pg.col()
-        __constraints__ = (pg.TemporalUnique(resource_id, span),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.TemporalUnique(cls.resource_id, cls.span),)
 
     await pg_db.create_all(RegionEvent, ShardedEvent, SlotReservation)
     await pg_db.create_partition(RegionEvent, name="region_event_eu", for_values="IN ('eu')")

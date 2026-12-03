@@ -25,12 +25,9 @@ class StoredEventRow(pg.Table):
     topic: pg.Col[str]
     state: pg.Col[bytes]
 
-    __constraints__ = (
-        pg.Unique(
-            "originator_id",
-            "originator_version",
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.originator_id, cls.originator_version),)
 
 
 class PgdormApplicationRecorder(ApplicationRecorder):

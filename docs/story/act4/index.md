@@ -29,7 +29,7 @@ Act IV adds the monthly range-partitioned `DoorEvent` table (and ephemeral `temp
 
 <!-- dorm:schema DoorEvent -->
 ```python title="examples/schema.py · DoorEvent"
-class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
+class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
@@ -40,6 +40,10 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     weight_kg: Col[float]
     tariff_eur: Col[Money]
     tags: Col[list[str]] = pg.col(default_factory=list)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.scanned_at),)
 ```
 <!-- /dorm:schema -->
 

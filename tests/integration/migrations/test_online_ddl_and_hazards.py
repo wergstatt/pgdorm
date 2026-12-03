@@ -96,11 +96,18 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             legacy: pg.Col[str | None] = pg.col(default=None)
             tok: pg.Col[UUID] = pg.col(default=pg.uuidv7())
             stored_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
-                pg.generated("price * qty", mode=pg.enums.GeneratedMode.STORED)
+                pg.generated(mode=pg.enums.GeneratedMode.STORED)
             )
             virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = (
-                pg.generated("price * qty", mode=pg.enums.GeneratedMode.VIRTUAL)
+                pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
             )
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (
+                    pg.Generated(cls.stored_total, cls.price * cls.qty),
+                    pg.Generated(cls.virt_total, cls.price * cls.qty),
+                )
 
     ItemVolatile = VVol.Item
     p_vol = await pgm.plan_migration(pg_db, (ItemVolatile,))
@@ -119,8 +126,12 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             rank: pg.Col[pg.Int4] = pg.col(default=0)
             legacy: pg.Col[str | None] = pg.col(default=None)
             virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
-                pg.generated("price * qty", mode=pg.enums.GeneratedMode.VIRTUAL)
+                pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
             )
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.virt_total, cls.price * cls.qty),)
 
     ItemWidened = VWide.Item
     p_wide = await pgm.plan_migration(pg_db, (ItemWidened,), version="0002", name="safe_widen")
@@ -137,8 +148,12 @@ async def test_hazards_volatile_defaults_stored_generated_widenings_and_guards(
             qty: pg.Col[pg.Int4]
             rank: pg.Col[int] = pg.col(default=0)
             virt_total: pg.Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = (
-                pg.generated("price * qty", mode=pg.enums.GeneratedMode.VIRTUAL)
+                pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
             )
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.virt_total, cls.price * cls.qty),)
 
     ItemDestructive = VDest.Item
 
@@ -183,15 +198,14 @@ async def test_circular_fks_self_fks_long_idents_and_partitioned_tables(pg_db: T
 
     VeryLongChildTable = VeryLongEnterpriseOrderFulfillmentAuditRecord
 
-    class MetricEvent(
-        pg.Table,
-        partition_by=pg.PartitionBy(
-            strategy=pg.enums.PartitionStrategy.RANGE, columns=("occurred_on",)
-        ),
-    ):
+    class MetricEvent(pg.Table):
         metric_event_id: pg.Col[int] = pg.pk(default=pg.identity())
         occurred_on: pg.Col[datetime] = pg.pk()
         value: pg.Col[int]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.PartitionBy.range(cls.occurred_on),)
 
     all_tbls = (ReservedOrder, Employee, VeryLongChildTable, MetricEvent)
     desired = pgm.snapshot_from_tables(*all_tbls, schema=pg_db.schema)

@@ -38,7 +38,7 @@ ORDER BY dorm_event_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_business_hours -->
-```python title="examples/404_hall_of_shame.py · exhibit_business_hours" hl_lines="21"
+```python title="examples/406_hall_of_shame.py · exhibit_business_hours" hl_lines="21"
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
     isodow = pg.extract(pg.enums.ExtractField.ISODOW, local_ts)
@@ -107,7 +107,7 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_gap_and_island -->
-```python title="examples/404_hall_of_shame.py · exhibit_gap_and_island" hl_lines="53"
+```python title="examples/406_hall_of_shame.py · exhibit_gap_and_island" hl_lines="53"
 async def exhibit_gap_and_island(pool: pg.Pool) -> None:
     prev_day = pg.lag(StayCheckin.stay_day).over(
         partition_by=[StayCheckin.guest_name],
@@ -222,7 +222,7 @@ ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_recursive_cube -->
-```python title="examples/404_hall_of_shame.py · exhibit_recursive_cube" hl_lines="49"
+```python title="examples/406_hall_of_shame.py · exhibit_recursive_cube" hl_lines="49"
 async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     tree = pg.recursive_cte(
         "wing_tree",
@@ -336,7 +336,7 @@ ORDER BY score DESC, concierge_item_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_hybrid_fts_jsonpath -->
-```python title="examples/404_hall_of_shame.py · exhibit_hybrid_fts_jsonpath" hl_lines="24"
+```python title="examples/406_hall_of_shame.py · exhibit_hybrid_fts_jsonpath" hl_lines="24"
 async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(ConciergeItem.body, config="english")
     q_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -419,7 +419,7 @@ RETURNING wing_code, priority;
 **The zero-SQL `pgdorm` AST (1+1 RTTs, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_queue_claim_and_archive -->
-```python title="examples/404_hall_of_shame.py · exhibit_queue_claim_and_archive" hl_lines="51"
+```python title="examples/406_hall_of_shame.py · exhibit_queue_claim_and_archive" hl_lines="51"
 async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
     # 1. Single-statement lock-free queue claim: FOR UPDATE SKIP LOCKED + UPDATE ... FROM.
     candidate = pg.cte(
@@ -539,7 +539,7 @@ ORDER BY w.code ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_lateral_percentiles_jsonb -->
-```python title="examples/404_hall_of_shame.py · exhibit_lateral_percentiles_jsonb" hl_lines="40"
+```python title="examples/406_hall_of_shame.py · exhibit_lateral_percentiles_jsonb" hl_lines="40"
 async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     top_two = pg.lateral(
         pg.select(ConciergeItem)

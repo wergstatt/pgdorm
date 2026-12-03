@@ -468,10 +468,8 @@ This guide covers the exact contracts for embedding `pgdorm` inside a downstream
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py | lib_registry"
 class Job(pg.Table):
     job_id: pg.Col[int] = pg.pk(default=pg.identity())
-    queue: pg.Col[str] = pg.col()
+    queue: pg.Col[str] = pg.col(index=True)
     payload: pg.Col[pg.Jsonb[dict[str, object]]] = pg.col()
-
-    __indexes__ = (pg.Index("queue"),)
 
 class JobAttempt(pg.Table):
     job_attempt_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -976,15 +974,19 @@ class Room(pg.Table):
     number: Col[Code]
     floor: Col[pg.Int2]
     category: Col[RoomCategory] = pg.fk(RoomCategoryType)
-    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000, check="max_weight_kg >= 500")
-    max_guests: Col[pg.Int2] = pg.col(check="max_guests BETWEEN 1 AND 8")
+    max_weight_kg: Col[pg.Int4] = pg.col(default=6_000)
+    max_guests: Col[pg.Int2]
     amenities: Col[list[str]] = pg.col(default_factory=list)
     out_of_service: Col[bool] = pg.col(default=False)
 
-    __constraints__ = (
-        pg.Unique("dormitory_id", "number"),
-        pg.Index("dormitory_id", "category", where="out_of_service IS FALSE"),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.Check(cls.max_weight_kg >= 500),
+            pg.Check(cls.max_guests.between(1, 8)),
+            pg.Unique(cls.dormitory_id, cls.number),
+            pg.Index(cls.dormitory_id, cls.category, where=cls.out_of_service.is_false()),
+        )
 
 class Guest(pg.Table):
     guest_id: Col[int] = pg.pk(default=pg.identity())
@@ -992,9 +994,7 @@ class Guest(pg.Table):
     email: Col[Email] = pg.col(unique=True)
     first_name: Col[str]
     last_name: Col[str]
-    full_name: Col[str] = pg.generated(
-        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
-    )
+    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
     phone: Col[str | None] = pg.col(default=None)
     country: Col[Country | None] = pg.col(default=None)
@@ -1005,7 +1005,13 @@ class Guest(pg.Table):
     marketing_opt_in: Col[bool] = pg.col(default=False)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
 
-    __constraints__ = (pg.Index("last_name", "guest_id"),)
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.last_name, cls.guest_id),)
 ```
 <!-- /dorm:schema -->
 
@@ -1028,7 +1034,9 @@ class BookingGuest(pg.Table):
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
     guest_id: Col[int] = pg.fk(Guest)
 
-    __constraints__ = (pg.Unique(booking_id, guest_id),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Unique(cls.booking_id, cls.guest_id),)
 
 class Charge(pg.Table):
     charge_id: Col[int] = pg.pk(default=pg.identity())
@@ -1037,14 +1045,20 @@ class Charge(pg.Table):
     description: Col[str]
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Money]
-    amount: Col[Money] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
+    amount: Col[Money] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 class RoomAssignment(pg.Table):
     room_id: Col[int] = pg.fk(Room, on_delete=pg.enums.OnDelete.CASCADE)
     stay: Col[Range[date]]
     booking_id: Col[int] = pg.fk(Booking, on_delete=pg.enums.OnDelete.CASCADE)
 
-    __constraints__ = (pg.TemporalPrimaryKey("room_id", "stay"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.room_id, cls.stay),)
 
 class Rate(pg.Table):
     rate_id: Col[int] = pg.pk(default=pg.identity())
@@ -1053,7 +1067,9 @@ class Rate(pg.Table):
     valid_during: Col[Range[date]]
     nightly_price: Col[Money]
 
-    __constraints__ = (pg.TemporalUnique("dormitory_id", "category", "valid_during"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalUnique(cls.dormitory_id, cls.category, cls.valid_during),)
 ```
 <!-- /dorm:schema -->
 
@@ -1099,7 +1115,7 @@ class MaintenanceTask(Task, joined=True, variant=TaskKind.MAINTENANCE):
 
 <!-- dorm:schema DoorEvent, StageBookingImport -->
 ```python title="examples/schema.py | DoorEvent, StageBookingImport"
-class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
+class DoorEvent(pg.Table):
     door_event_id: Col[int] = pg.pk(default=pg.identity())
     scanned_at: Col[datetime] = pg.pk()
     dormitory_id: Col[int] = pg.fk(Dormitory)
@@ -1110,6 +1126,10 @@ class DoorEvent(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
     weight_kg: Col[float]
     tariff_eur: Col[Money]
     tags: Col[list[str]] = pg.col(default_factory=list)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.scanned_at),)
 
 class StageBookingImport(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     reference_code: Col[str]
@@ -1163,7 +1183,7 @@ ORDER BY dorm_event_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_business_hours -->
-```python title="examples/404_hall_of_shame.py | exhibit_business_hours" hl_lines="21"
+```python title="examples/406_hall_of_shame.py | exhibit_business_hours" hl_lines="21"
 async def exhibit_business_hours(pool: pg.Pool) -> None:
     local_ts = DormEvent.occurred_at.at_time_zone("Europe/Lisbon")
     isodow = pg.extract(pg.enums.ExtractField.ISODOW, local_ts)
@@ -1232,7 +1252,7 @@ ORDER BY guest_name ASC, MIN(stay_day) ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_gap_and_island -->
-```python title="examples/404_hall_of_shame.py | exhibit_gap_and_island" hl_lines="53"
+```python title="examples/406_hall_of_shame.py | exhibit_gap_and_island" hl_lines="53"
 async def exhibit_gap_and_island(pool: pg.Pool) -> None:
     prev_day = pg.lag(StayCheckin.stay_day).over(
         partition_by=[StayCheckin.guest_name],
@@ -1347,7 +1367,7 @@ ORDER BY GROUPING(region_code, tier) ASC, region_code ASC, tier ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_recursive_cube -->
-```python title="examples/404_hall_of_shame.py | exhibit_recursive_cube" hl_lines="49"
+```python title="examples/406_hall_of_shame.py | exhibit_recursive_cube" hl_lines="49"
 async def exhibit_recursive_cube(pool: pg.Pool) -> None:
     tree = pg.recursive_cte(
         "wing_tree",
@@ -1461,7 +1481,7 @@ ORDER BY score DESC, concierge_item_id ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_hybrid_fts_jsonpath -->
-```python title="examples/404_hall_of_shame.py | exhibit_hybrid_fts_jsonpath" hl_lines="24"
+```python title="examples/406_hall_of_shame.py | exhibit_hybrid_fts_jsonpath" hl_lines="24"
 async def exhibit_hybrid_fts_jsonpath(pool: pg.Pool) -> None:
     vec = pg.to_tsvector(ConciergeItem.body, config="english")
     q_ts = pg.websearch_to_tsquery("mud spa OR peanuts", config="english")
@@ -1544,7 +1564,7 @@ RETURNING wing_code, priority;
 **The zero-SQL `pgdorm` AST (1+1 RTTs, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_queue_claim_and_archive -->
-```python title="examples/404_hall_of_shame.py | exhibit_queue_claim_and_archive" hl_lines="51"
+```python title="examples/406_hall_of_shame.py | exhibit_queue_claim_and_archive" hl_lines="51"
 async def exhibit_queue_claim_and_archive(pool: pg.Pool) -> None:
     # 1. Single-statement lock-free queue claim: FOR UPDATE SKIP LOCKED + UPDATE ... FROM.
     candidate = pg.cte(
@@ -1664,7 +1684,7 @@ ORDER BY w.code ASC;
 **The zero-SQL `pgdorm` AST (1 RTT, statically typed):**
 
 <!-- dorm:code hall_of_shame#exhibit_lateral_percentiles_jsonb -->
-```python title="examples/404_hall_of_shame.py | exhibit_lateral_percentiles_jsonb" hl_lines="40"
+```python title="examples/406_hall_of_shame.py | exhibit_lateral_percentiles_jsonb" hl_lines="40"
 async def exhibit_lateral_percentiles_jsonb(pool: pg.Pool) -> None:
     top_two = pg.lateral(
         pg.select(ConciergeItem)
@@ -1868,7 +1888,6 @@ def col(
     *,
     unique: bool = False,
     index: bool = False,
-    check: str | None = None,
     max_len: int | None = None,
     precision: int | None = None,
     scale: int | None = None,
@@ -1969,7 +1988,6 @@ Generates a monotonic RFC 9562 UUIDv7 in Rust without a database round-trip.
 <!-- dorm:sig pgdorm:generated -->
 ```python title="signature"
 def generated(
-    expr_sql: str,
     *,
     mode: GeneratedMode = GeneratedMode.VIRTUAL,
     init: Literal[False] = False,
@@ -1977,7 +1995,39 @@ def generated(
 ```
 <!-- /dorm:sig -->
 
-Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`). Excluded from `__init__` and `INSERT` payloads.
+Declares a generated column (`GENERATED ALWAYS AS (...) VIRTUAL` by default, or `STORED`), paired with a `pg.Generated(cls.<col>, <expr>)` entry inside `@classmethod def __generated__(cls)`. Excluded from `__init__` and `INSERT` payloads.
+
+### `Generated` {#Generated}
+
+<!-- dorm:sig pgdorm:Generated -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Generated:
+    col: ColBase
+    expr_sql: str
+```
+<!-- /dorm:sig -->
+
+Typed binding between a `pg.generated()` column descriptor and its typed `pg.Expr[T]` expression, returned from `@classmethod def __generated__(cls) -> tuple[pg.Generated, ...]`.
+
+### `TableConstraint` {#TableConstraint}
+
+<!-- dorm:sig pgdorm:TableConstraint -->
+```python title="signature"
+type TableConstraint = (
+    PrimaryKey
+    | Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalPrimaryKey
+    | TemporalUnique
+    | PartitionBy
+)
+```
+<!-- /dorm:sig -->
+
+Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[pg.TableConstraint, ...]`.
 
 ### `uuidv4` {#uuidv4}
 
@@ -6384,7 +6434,9 @@ ValidateConstraint(*, table: str, name: str)
 
 <!-- dorm:sig pgdorm.migrate:add_check -->
 ```python title="signature"
-def add_check(table: type[Table] | str, *, expr_sql: str, name: str | None = None) -> AddCheck: ...
+def add_check(
+    table: type[Table] | str, predicate: Expr[bool], *, name: str | None = None
+) -> AddCheck: ...
 ```
 <!-- /dorm:sig -->
 
@@ -6443,7 +6495,7 @@ def create_index(
     *columns: ColBase | str,
     name: str | None = None,
     unique: bool = False,
-    where_sql: str | None = None,
+    where: Expr[bool] | None = None,
 ) -> CreateIndex: ...
 ```
 <!-- /dorm:sig -->
@@ -6455,7 +6507,11 @@ Public `create_index` export from `pgdorm.migrate`.
 <!-- dorm:sig pgdorm.migrate:create_policy -->
 ```python title="signature"
 def create_policy(
-    table: type[Table] | str, *, name: str, using_sql: str, with_check_sql: str | None = None
+    table: type[Table] | str,
+    *,
+    name: str,
+    using: Expr[bool],
+    with_check: Expr[bool] | None = None,
 ) -> CreatePolicy: ...
 ```
 <!-- /dorm:sig -->
@@ -7995,6 +8051,40 @@ class RoutineKind(StrEnum):
 
 PostgreSQL routine kind from `pg_proc.prokind` (`FUNCTION`, `PROCEDURE`, `AGGREGATE`, `WINDOW`).
 
+## Legacy Brownfield Expression Escape Hatches
+
+Emitted by `scaffold_models()` only when an existing database `CHECK`, partial index `WHERE`, or `GENERATED ALWAYS AS (...)` expression cannot be represented as a typed `pg.Expr`.
+
+### `legacy_check` {#legacy_check}
+
+<!-- dorm:sig pgdorm.migrate:legacy_check -->
+```python title="signature"
+def legacy_check(expr_sql: str) -> Check: ...
+```
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL `CHECK` expression inside `@classmethod def __constraints__(cls)`.
+
+### `legacy_where` {#legacy_where}
+
+<!-- dorm:sig pgdorm.migrate:legacy_where -->
+```python title="signature"
+def legacy_where(expr_sql: str) -> LegacyWhere: ...
+```
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `pg.Index(..., where=pgm.legacy_where(...))`.
+
+### `legacy_generated` {#legacy_generated}
+
+<!-- dorm:sig pgdorm.migrate:legacy_generated -->
+```python title="signature"
+def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated: ...
+```
+<!-- /dorm:sig -->
+
+Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expression inside `@classmethod def __generated__(cls)`.
+
 ---
 
 <!-- source: reference/cli.md | url: https://wergstatt.gitlab.io/pgdorm/reference/cli/ -->
@@ -8216,6 +8306,38 @@ type DmlStatement[T: Table = Table, S: Table = Table] = (
 )
 ```
 <!-- /dorm:sig -->
+
+### `Generated` {#Generated}
+
+<!-- dorm:sig pgdorm.typing:Generated -->
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class Generated:
+    col: ColBase
+    expr_sql: str
+```
+<!-- /dorm:sig -->
+
+Typed binding returned from `@classmethod def __generated__(cls) -> tuple[Generated, ...]`.
+
+### `TableConstraint` {#TableConstraint}
+
+<!-- dorm:sig pgdorm.typing:TableConstraint -->
+```python title="signature"
+type TableConstraint = (
+    PrimaryKey
+    | Unique
+    | Index
+    | Check
+    | ForeignKey
+    | TemporalPrimaryKey
+    | TemporalUnique
+    | PartitionBy
+)
+```
+<!-- /dorm:sig -->
+
+Union of all table-level constraint and partitioning descriptors returned from `@classmethod def __constraints__(cls) -> tuple[TableConstraint, ...]`.
 
 Union of all write DML statement builders.
 

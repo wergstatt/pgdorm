@@ -1,6 +1,5 @@
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from enum import Enum
-from typing import Any
 
 from pgdorm.enums import OnCommit
 from pgdorm.model._columns import Col, ColBase
@@ -28,36 +27,41 @@ from pgdorm.model._types import (
     resolve_pg_type,
 )
 
-# typing-boundary: class-header default_filter lambda receives cls before the Table class exists
-type TableFilter = Callable[[Any], Expr[bool]]
+type TableFilter = Callable[[TableRef], Expr[bool] | None]
+
+
+def _bind_default_filter(fn: Callable[..., object]) -> TableFilter:
+    def _call(target: TableRef) -> Expr[bool] | None:
+        res = fn(target)
+        if res is not None and not isinstance(res, Expr):
+            raise SchemaLintError(
+                f"{target.__name__}: __default_filter__ must return pg.Expr[bool] | None, "
+                f"got {type(res).__name__}"
+            )
+        return res
+
+    return _call
 
 
 def collect_default_filters(
     cls_name: str,
-    mro_bases: tuple[type, ...],
+    mro: tuple[type, ...],
     table_base: type,
-    default_filter: TableFilter | Sequence[TableFilter] | None,
 ) -> tuple[TableFilter, ...]:
-    inherited: list[TableFilter] = list(
-        dict.fromkeys(
-            fn
-            for base in reversed(mro_bases)
-            if issubclass(base, table_base) and base is not table_base
-            for fn in getattr(base, "__pg_filters__", ())
-        )
-    )
-    if default_filter is not None:
-        extras: tuple[TableFilter, ...] = (
-            tuple(default_filter) if isinstance(default_filter, Sequence) else (default_filter,)
-        )
-        for fn in extras:
-            if not callable(fn):
-                raise SchemaLintError(
-                    f"{cls_name}: default_filter must be a callable returning pg.Expr"
-                )
-            if fn not in inherited:
-                inherited.append(fn)
-    return tuple(inherited)
+    collected: list[TableFilter] = []
+    for base in reversed(mro):
+        if not issubclass(base, table_base) or base is table_base:
+            continue
+        if "__default_filter__" not in base.__dict__:
+            continue
+        raw = base.__dict__["__default_filter__"]
+        if not isinstance(raw, classmethod):
+            raise SchemaLintError(
+                f"{cls_name}: `__default_filter__` must be a "
+                "`@classmethod def __default_filter__(cls) -> pg.Expr[bool]`."
+            )
+        collected.append(_bind_default_filter(raw.__func__))
+    return tuple(collected)
 
 
 def configure_type_table[TableClsT: TableRef, E: Enum](
@@ -181,14 +185,11 @@ def collect_table_own_columns[TableClsT: TableRef](
     all_hints: Mapping[str, TypeFormLike],
     columns: dict[str, ColBase],
     order: list[str],
-    spec_id_to_name: dict[int, str],
     sti_root: InheritanceTableCls[TableClsT] | None,
 ) -> tuple[list[str], list[str]]:
     own_variant_cols: list[str] = []
     own_variant_required_cols: list[str] = []
-    for field_name, ann, spec in iter_own_field_specs(
-        cls.__dict__, own_anns, all_hints, spec_id_to_name
-    ):
+    for field_name, ann, spec in iter_own_field_specs(cls.__dict__, own_anns, all_hints):
         resolved = resolve_pg_type(ann, col_origin=Col)
         pg_ty, enum_ty, py_ty = resolved.pg_type, resolved.enum_type, resolved.py_type
         if spec.discriminator is not None:
@@ -234,12 +235,6 @@ def validate_type_table_columns(
         raise SchemaLintError(f"TypeTable {cls_name!r} must keep a unique TEXT `code` column.")
 
 
-def validate_default_filters(
-    cls: TableRef, filters: tuple[TableFilter, ...], cls_name: str
-) -> None:
+def validate_default_filters(cls: TableRef, filters: tuple[TableFilter, ...]) -> None:
     for fn in filters:
-        sample = fn(cls)
-        if not isinstance(sample, Expr):
-            raise SchemaLintError(
-                f"{cls_name}: default_filter must return a pg.Expr, got {type(sample).__name__}"
-            )
+        fn(cls)

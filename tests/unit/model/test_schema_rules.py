@@ -60,7 +60,11 @@ class GoodSti(pg.Table):
     good_sti_id: pg.Col[int] = pg.pk(default=pg.identity())
     good_type_id: pg.Col[Kind] = pg.discriminator(GoodType.good_type_id)
     amount: pg.Col[int] = pg.col()
-    doubled: pg.Col[int] = pg.generated("amount * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+    doubled: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.doubled, cls.amount * 2),)
 
 
 class UuidSti(pg.Table):
@@ -85,7 +89,10 @@ class UuidVarC(UuidSti, variant=UuidKind.C):
 class CompositePkParent(pg.Table, strict_pk=False):
     a_id: pg.Col[int] = pg.col()
     b_id: pg.Col[int] = pg.col()
-    __constraints__ = (pg.PrimaryKey(a_id, b_id),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PrimaryKey(cls.a_id, cls.b_id),)
 
 
 class AbsMixin(pg.Table, abstract=True):
@@ -306,8 +313,10 @@ def test_discriminator_and_variant_lint_errors(decl: Callable[[], Any], match: s
                 (pg.Table,),
                 {
                     "__annotations__": {"bad_fk_empty_id": pg.Col[int]},
-                    "bad_fk_empty_id": (pk_spec := pg.pk()),
-                    "__constraints__": (pg.ForeignKey(local_refs=(pk_spec,), ref_cols=()),),
+                    "bad_fk_empty_id": pg.pk(),
+                    "__constraints__": classmethod(
+                        lambda cls: (pg.ForeignKey(local_refs=(cls.bad_fk_empty_id,), ref_cols=()),)
+                    ),
                 },
             ),
             ValueError,
@@ -320,10 +329,14 @@ def test_discriminator_and_variant_lint_errors(decl: Callable[[], Any], match: s
                 (pg.Table,),
                 {
                     "__annotations__": {"bad_fk_len_id": pg.Col[int], "a": pg.Col[int]},
-                    "bad_fk_len_id": (pk_spec := pg.pk()),
-                    "a": (a_spec := pg.col()),
-                    "__constraints__": (
-                        pg.ForeignKey(local_refs=(pk_spec, a_spec), ref_cols=(Plain.plain_id,)),
+                    "bad_fk_len_id": pg.pk(),
+                    "a": pg.col(),
+                    "__constraints__": classmethod(
+                        lambda cls: (
+                            pg.ForeignKey(
+                                local_refs=(cls.bad_fk_len_id, cls.a), ref_cols=(Plain.plain_id,)
+                            ),
+                        )
                     ),
                 },
             ),
@@ -358,15 +371,18 @@ def test_sti_uuid_empty_variant_cti_defaults_and_table_pk_refs() -> None:
         pgm.snapshot_from_tables(IntKindType, EmptySti, schema="public").tables["empty_sti"].checks
     )
 
-    class StrRefPk(pg.Table, strict_pk=False):
+    class TypedRefPk(pg.Table, strict_pk=False):
         k_id: pg.Col[int] = pg.col()
         a_id: pg.Col[int] = pg.col()
-        __constraints__ = (
-            pg.PrimaryKey("k_id"),
-            pg.Unique(CompositePkParent.a_id),
-        )
 
-    assert StrRefPk.k_id.primary_key
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.PrimaryKey(cls.k_id),
+                pg.Unique(cls.a_id),
+            )
+
+    assert TypedRefPk.k_id.primary_key
     assert CompositePkParent.a_id.primary_key
     assert CompositePkParent.b_id.primary_key
 
@@ -527,7 +543,11 @@ def test_pydantic_sti_client_uuid_and_generated_models() -> None:
     class WithGenPyd(pg.Table):
         with_gen_pyd_id: pg.Col[int] = pg.pk(default=pg.identity())
         a: pg.Col[int] = pg.col()
-        b: pg.Col[int] = pg.generated("a * 2", mode=pg.enums.GeneratedMode.VIRTUAL)
+        b: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.b, cls.a * 2),)
 
     g_inst = TypeAdapter(WithGenPyd).validate_python({"with_gen_pyd_id": 1, "a": 5})
     assert g_inst.a == 5
@@ -574,16 +594,115 @@ def test_unsupported_constraint_object_is_named_in_the_error() -> None:
         class UnitBrokenConstraint(pg.Table):
             unit_broken_constraint_id: pg.Col[int] = pg.pk(default=pg.identity())
             label: pg.Col[str] = pg.col()
-            __constraints__ = cast(tuple[pg.Unique, ...], ("not-a-constraint",))
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return cast(tuple[pg.Unique, ...], ("not-a-constraint",))
+
+    with pytest.raises(pg.SchemaLintError, match="must be declared as a `@classmethod`"):
+        type(
+            "ClassAttrConstraint",
+            (pg.Table,),
+            {
+                "__annotations__": {
+                    "class_attr_constraint_id": pg.Col[int],
+                    "label": pg.Col[str],
+                },
+                "class_attr_constraint_id": pg.pk(default=pg.identity()),
+                "label": pg.col(),
+                "__constraints__": (),
+            },
+        )
 
 
-def test_constraint_referencing_unknown_column_fails_at_class_definition() -> None:
-    with pytest.raises(pg.SchemaLintError, match="emial"):
+def test_constraint_referencing_foreign_or_string_column_fails() -> None:
+    with pytest.raises(pg.SchemaLintError, match="does not belong"):
 
         class UnitBadConstraintCol(pg.Table):
             unit_bad_constraint_col_id: pg.Col[int] = pg.pk(default=pg.identity())
             email: pg.Col[str] = pg.col()
-            __constraints__ = (pg.Unique("emial"),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Unique(CompositePkParent.a_id),)
+
+    bad_ref: Any = "email"
+    with pytest.raises(TypeError, match="expects Col descriptors"):
+
+        class UnitStrConstraintCol(pg.Table):
+            unit_str_constraint_col_id: pg.Col[int] = pg.pk(default=pg.identity())
+            email: pg.Col[str] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Unique(bad_ref),)
+
+    with pytest.raises(TypeError, match="referenced columns must be Col"):
+
+        class UnitStrFkRef(pg.Table):
+            unit_str_fk_ref_id: pg.Col[int] = pg.pk(default=pg.identity())
+            email: pg.Col[str] = pg.col()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.ForeignKey((cls.email,), (bad_ref,)),)
+
+    with pytest.raises(pg.SchemaLintError, match="duplicate PartitionBy"):
+
+        class UnitDupPart(pg.Table):
+            unit_dup_part_id: pg.Col[int] = pg.pk()
+            ts: pg.Col[int] = pg.pk()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.PartitionBy.range(cls.ts), pg.PartitionBy.range(cls.ts))
+
+    with pytest.raises(pg.SchemaLintError, match="unknown column"):
+
+        class UnitBadPartCol(pg.Table):
+            unit_bad_part_col_id: pg.Col[int] = pg.pk()
+            ts: pg.Col[int] = pg.pk()
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.PartitionBy.range(CompositePkParent.a_id),)
+
+    with pytest.raises(TypeError, match=r"pg\.Generated"):
+
+        class UnitBadGenItem(pg.Table):
+            unit_bad_gen_item_id: pg.Col[int] = pg.pk()
+            x: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return cast(tuple[pg.Generated, ...], ("bad",))
+
+    with pytest.raises(pg.SchemaLintError, match="not declared with"):
+
+        class UnitGenNonGenCol(pg.Table):
+            unit_gen_non_gen_col_id: pg.Col[int] = pg.pk()
+            x: pg.Col[int] = pg.col()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.x, cls.x + 1),)
+
+    with pytest.raises(pg.SchemaLintError, match="duplicate expression"):
+
+        class UnitDupGen(pg.Table):
+            unit_dup_gen_id: pg.Col[int] = pg.pk()
+            a: pg.Col[int] = pg.col()
+            x: pg.Col[int] = pg.generated()
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.x, cls.a + 1), pg.Generated(cls.x, cls.a + 2))
+
+    with pytest.raises(pg.SchemaLintError, match="has no entry"):
+
+        class UnitMissingGen(pg.Table):
+            unit_missing_gen_id: pg.Col[int] = pg.pk()
+            x: pg.Col[int] = pg.generated()
 
 
 def test_dump_json_custom_type_and_literal_type_inference() -> None:
@@ -775,31 +894,37 @@ def test_strict_naming_and_anti_duplication_guardrails() -> None:
         class DupIdxTbl(pg.Table):
             dup_idx_tbl_id: pg.Col[int] = pg.pk()
             a: pg.Col[str] = pg.col()
-            __constraints__ = (
-                pg.Index(a),
-                pg.Index(a),
-            )
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Index(cls.a), pg.Index(cls.a))
 
     with pytest.raises(pg.SchemaLintError, match="Duplicate constraint name"):
 
         class DupConTbl(pg.Table):
             dup_con_tbl_id: pg.Col[int] = pg.pk()
             a: pg.Col[str] = pg.col()
-            __constraints__ = (
-                pg.Unique(a),
-                pg.Unique(a),
-            )
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Unique(cls.a), pg.Unique(cls.a))
 
     # Same column names on different tables receive distinct auto-hashed index names
     class IdxTableOne(pg.Table):
         idx_table_one_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col()
-        __constraints__ = (pg.Index(code),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.code),)
 
     class IdxTableTwo(pg.Table):
         idx_table_two_id: pg.Col[int] = pg.pk()
         code: pg.Col[str] = pg.col()
-        __constraints__ = (pg.Index(code),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.code),)
 
     assert (
         IdxTableOne.__pg_resolved_indexes__[0].name != IdxTableTwo.__pg_resolved_indexes__[0].name

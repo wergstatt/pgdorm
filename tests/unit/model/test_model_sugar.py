@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 import pytest
 
@@ -12,11 +12,15 @@ def test_column_first_sugar_and_positional_constraints() -> None:
         account_id: pg.Col[int] = pg.pk(default=pg.identity())
         email: pg.Col[str] = pg.col(max_len=120, unique=True)
         display_name: pg.Col[str]
-        score: pg.Col[int] = pg.col(index=True, check="score >= 0", default=0)
+        score: pg.Col[int] = pg.col(index=True, default=0)
         balance: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal("0.00"))
         ratio: pg.Col[Decimal] = pg.col(precision=6)
         short_alias: pg.Col[Annotated[str, pg.MaxLen(32)]]
         num_alias: pg.Col[Annotated[Decimal, pg.Numeric(8, 2)]]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.score >= 0),)
 
     class Profile(pg.Table):
         profile_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -36,20 +40,26 @@ def test_column_first_sugar_and_positional_constraints() -> None:
     class CompositeParent(pg.Table, strict_pk=False):
         a: pg.Col[int]
         b: pg.Col[int]
-        __constraints__ = (pg.PrimaryKey("a", "b"),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.PrimaryKey(cls.a, cls.b),)
 
     class CompositeChild(pg.Table):
         composite_child_id: pg.Col[int] = pg.pk(default=pg.identity())
         a: pg.Col[int]
         b: pg.Col[int]
-        __constraints__ = (
-            pg.ForeignKey(
-                ("a", "b"),
-                (CompositeParent.a, CompositeParent.b),
-                on_delete=pg.enums.OnDelete.CASCADE,
-            ),
-            pg.Check("a > 0"),
-        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    (cls.a, cls.b),
+                    (CompositeParent.a, CompositeParent.b),
+                    on_delete=pg.enums.OnDelete.CASCADE,
+                ),
+                pg.Check(cls.a > 0),
+            )
 
     assert Account.email.pg_type == "varchar(120)"
     assert Account.email.max_length == 120
@@ -107,12 +117,19 @@ def test_column_first_sugar_validation_errors() -> None:
         pg.col(scale=2)
     with pytest.raises(pg.SchemaLintError, match="cannot combine"):
         pg.col(max_len=10, precision=5)
-    with pytest.raises(pg.SchemaLintError, match="non-empty SQL predicate"):
-        pg.col(check="   ")
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
         pg.self_fk(initially_deferred=True)
+
+    class MultiPk(pg.Table, strict_pk=False):
+        a: pg.Col[int]
+        b: pg.Col[int]
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.PrimaryKey(cls.a, cls.b),)
+
     with pytest.raises(pg.SchemaLintError, match="deferrable=True"):
-        pg.ForeignKey(("a",), ("b",), initially_deferred=True)
+        pg.ForeignKey((MultiPk.a,), (MultiPk.b,), initially_deferred=True)
 
     with pytest.raises(pg.SchemaLintError, match="max_len= only applies"):
 
@@ -125,11 +142,6 @@ def test_column_first_sugar_validation_errors() -> None:
         class BadPrecision(pg.Table):
             bad_precision_id: pg.Col[int] = pg.pk()
             s: pg.Col[str] = pg.col(precision=10, scale=2)
-
-    class MultiPk(pg.Table, strict_pk=False):
-        a: pg.Col[int]
-        b: pg.Col[int]
-        __constraints__ = (pg.PrimaryKey("a", "b"),)
 
     with pytest.raises(pg.SchemaLintError, match="single-column primary key"):
         pg.fk(MultiPk)
@@ -146,4 +158,27 @@ def test_column_first_sugar_validation_errors() -> None:
             a: pg.Col[int]
             b: pg.Col[int]
             parent_id: pg.Col[int | None] = pg.self_fk(default=None)
-            __constraints__ = (pg.PrimaryKey("a", "b"),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.PrimaryKey(cls.a, cls.b),)
+
+    bad_str: Any = "a > 0"
+    with pytest.raises(TypeError, match=r"pg\.Check"):
+        pg.Check(bad_str)
+    with pytest.raises(TypeError, match=r"pg\.Index"):
+        pg.Index(MultiPk.a, where=bad_str)
+    with pytest.raises(TypeError, match=r"pg\.PartitionBy"):
+        pg.PartitionBy.range(bad_str)
+    with pytest.raises(TypeError, match=r"pg\.Generated"):
+        pg.Generated(bad_str, MultiPk.a)
+    with pytest.raises(TypeError, match=r"pg\.Generated"):
+        pg.Generated(MultiPk.a, bad_str)
+    with pytest.raises(ValueError, match="non-empty"):
+        pgm.legacy_check("   ")
+    with pytest.raises(ValueError, match="non-empty"):
+        pgm.legacy_where("   ")
+    with pytest.raises(ValueError, match="non-empty"):
+        pgm.legacy_generated(MultiPk.a, "   ")
+    with pytest.raises(TypeError, match="Col descriptor"):
+        pgm.legacy_generated(bad_str, "a + 1")

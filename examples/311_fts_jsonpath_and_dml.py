@@ -38,14 +38,16 @@ class HerdPair(pg.Table):
     code: Col[str] = pg.col(unique=True)
     partner_id: Col[int | None] = pg.col(default=None)
 
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(partner_id,),
-            ref_cols=(herd_pair_id,),
-            deferrable=True,
-            initially_deferred=True,
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.partner_id,),
+                ref_cols=(cls.herd_pair_id,),
+                deferrable=True,
+                initially_deferred=True,
+            ),
+        )
 
 
 async def full_text_search(pool: pg.Pool) -> None:

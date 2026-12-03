@@ -3,7 +3,7 @@ from collections.abc import Iterator, Mapping
 from typing import Annotated, Any, ClassVar, cast, get_args
 
 from pgdorm.model._columns import Col
-from pgdorm.model._constraints import _FieldSpec
+from pgdorm.model._field_specs import _FieldSpec
 from pgdorm.model._types import UNSET, TypeFormLike, get_type_origin
 
 
@@ -36,7 +36,6 @@ def iter_own_field_specs(
     cls_dict: Mapping[str, Any],
     own_anns: Mapping[str, TypeFormLike],
     all_hints: Mapping[str, TypeFormLike],
-    spec_id_to_name: dict[int, str] | None = None,
 ) -> Iterator[tuple[str, TypeFormLike, _FieldSpec]]:
     """Yield `(field_name, resolved_hint, _FieldSpec)` for every non-ClassVar column on a class."""
     for field_name in own_anns:
@@ -44,12 +43,7 @@ def iter_own_field_specs(
         if not is_column_annotation(field_name, ann):
             continue
         raw_spec = cls_dict.get(field_name, UNSET)
-        if isinstance(raw_spec, _FieldSpec):
-            if spec_id_to_name is not None:
-                spec_id_to_name[id(raw_spec)] = field_name
-            spec = raw_spec
-        else:
-            spec = _FieldSpec(default=raw_spec)
+        spec = raw_spec if isinstance(raw_spec, _FieldSpec) else _FieldSpec(default=raw_spec)
         yield field_name, ann, spec
 
 

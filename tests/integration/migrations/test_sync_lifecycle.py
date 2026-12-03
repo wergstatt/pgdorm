@@ -261,7 +261,12 @@ async def test_create_all_qualifies_fks_with_the_referenced_tables_schema(
 
         class MigAtomicBad(pg.Table):
             mig_atomic_bad_id: pg.Col[int] = pg.pk(default=pg.identity())
-            __constraints__ = (pg.Check(expr_sql="nonexistent_col > 0"),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (
+                    pg.Check(pg.func("nonexistent_fn", cls.mig_atomic_bad_id, returns=int) > 0),
+                )
 
         with pytest.raises(pg.PostgresError):
             await pg_db.create_all(MigAtomicGood, MigAtomicBad)

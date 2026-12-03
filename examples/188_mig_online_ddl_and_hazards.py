@@ -28,11 +28,17 @@ class V2Online:
         tag: pg.Col[str] = pg.col(unique=True)
         owner_note: pg.Col[str]
         fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[pg.Int4] = pg.col(check="weight_kg > 0")
+        weight_kg: pg.Col[pg.Int4]
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
-        heavy_flag: pg.Col[bool] = pg.generated(
-            "weight_kg > 500", mode=pg.enums.GeneratedMode.VIRTUAL
-        )
+        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.weight_kg > 0),)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.heavy_flag, cls.weight_kg > 500),)
 
 
 class V3RewriteBlocked:
@@ -41,15 +47,24 @@ class V3RewriteBlocked:
         tag: pg.Col[str] = pg.col(unique=True)
         owner_note: pg.Col[str]
         fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[pg.Int4] = pg.col(check="weight_kg > 0")
+        weight_kg: pg.Col[pg.Int4]
         legacy_sticker: pg.Col[str | None] = pg.col(default=None)
-        heavy_flag: pg.Col[bool] = pg.generated(
-            "weight_kg > 500", mode=pg.enums.GeneratedMode.VIRTUAL
-        )
+        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
         trace_id: pg.Col[UUID] = pg.col(default=pg.uuidv7())
         stored_tax: pg.Col[Annotated[Decimal, pg.Numeric(12, 2)]] = pg.generated(
-            "fee * 0.10", mode=pg.enums.GeneratedMode.STORED
+            mode=pg.enums.GeneratedMode.STORED
         )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.weight_kg > 0),)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (
+                pg.Generated(cls.heavy_flag, cls.weight_kg > 500),
+                pg.Generated(cls.stored_tax, cls.fee * Decimal("0.10")),
+            )
 
 
 class V4DropLegacy:
@@ -58,10 +73,16 @@ class V4DropLegacy:
         tag: pg.Col[str] = pg.col(unique=True)
         owner_note: pg.Col[str]
         fee: pg.Col[Decimal] = pg.col(precision=12, scale=2)
-        weight_kg: pg.Col[int] = pg.col(check="weight_kg > 0")
-        heavy_flag: pg.Col[bool] = pg.generated(
-            "weight_kg > 500", mode=pg.enums.GeneratedMode.VIRTUAL
-        )
+        weight_kg: pg.Col[int]
+        heavy_flag: pg.Col[bool] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.weight_kg > 0),)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.heavy_flag, cls.weight_kg > 500),)
 
 
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:

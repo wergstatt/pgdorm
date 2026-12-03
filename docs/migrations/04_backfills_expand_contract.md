@@ -5,7 +5,7 @@
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
 
-▶ Run it yourself: [`examples/150_mig_backfills_expand_contract.py`](../../examples/150_mig_backfills_expand_contract.py)
+▶ Run it yourself: [`examples/154_mig_backfills_expand_contract.py`](../../examples/154_mig_backfills_expand_contract.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=closet -->
@@ -35,7 +35,7 @@ Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instea
 ## 1. Three schema milestones (`V1` → `V2Expanded` → `V3Final`)
 
 <!-- dorm:code mig_backfills_expand_contract#V1 -->
-```python title="examples/150_mig_backfills_expand_contract.py · V1"
+```python title="examples/154_mig_backfills_expand_contract.py · V1"
 class V1:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -44,7 +44,7 @@ class V1:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_backfills_expand_contract#V2Expanded -->
-```python title="examples/150_mig_backfills_expand_contract.py · V2Expanded"
+```python title="examples/154_mig_backfills_expand_contract.py · V2Expanded"
 class V2Expanded:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
@@ -55,12 +55,16 @@ class V2Expanded:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_backfills_expand_contract#V3Final -->
-```python title="examples/150_mig_backfills_expand_contract.py · V3Final"
+```python title="examples/154_mig_backfills_expand_contract.py · V3Final"
 class V3Final:
     class GuestCard(pg.Table):
         guest_card_id: pg.Col[int] = pg.pk(default=pg.identity())
-        given_name: pg.Col[str] = pg.col(check="length(given_name) > 0")
+        given_name: pg.Col[str]
         family_name: pg.Col[str] = pg.col(index=True)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(pg.func("length", cls.given_name, returns=int) > 0),)
 ```
 <!-- /dorm:code -->
 
@@ -69,7 +73,7 @@ class V3Final:
 A `pgm.RunPython` step receives a live `pg.Transaction` (`tx`), so your backfill uses the exact same typed `pg.select`, `pg.update`, `pg.insert_many`, and `pg.merge` builders as the rest of your app:
 
 <!-- dorm:code mig_backfills_expand_contract#backfill_split_names -->
-```python title="examples/150_mig_backfills_expand_contract.py · backfill_split_names"
+```python title="examples/154_mig_backfills_expand_contract.py · backfill_split_names"
 async def backfill_split_names(tx: pg.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
@@ -92,7 +96,7 @@ async def backfill_split_names(tx: pg.Transaction) -> None:
 Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destructive` — every DDL step expands cleanly into online-safe PostgreSQL statements. Only Stage 4 (`drop_column`) requires `allow_destructive=True`:
 
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
-```python title="examples/150_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="50 70 72 83"
+```python title="examples/154_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="50 70 72 83"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # Seed V1 live data before starting the 4-stage rollout.
     await pgm.sync_schema(pool, (V1.GuestCard,), version="0001_init", name="init_cards")
@@ -129,8 +133,8 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
             pgm.set_not_null(V2Expanded.GuestCard.family_name),
             pgm.add_check(
                 V2Expanded.GuestCard,
+                pg.func("length", V2Expanded.GuestCard.given_name, returns=int) > 0,
                 name="guest_card_given_nonempty",
-                expr_sql="length(given_name) > 0",
             ),
             pgm.create_index(
                 V2Expanded.GuestCard,

@@ -23,12 +23,14 @@ class FnGuest(pg.Table):
     email: Col[str] = pg.col(unique=True)
     first_name: Col[str] = pg.col()
     last_name: Col[str] = pg.col()
-    full_name: Col[str] = pg.generated(
-        "first_name || ' ' || last_name", mode=pg.enums.GeneratedMode.VIRTUAL
-    )
+    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
     phone: Col[str | None] = pg.col(default=None)
     loyalty_level: Col[int] = pg.col(default=1)
     peanut_points: Col[int] = pg.col(default=0)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
 
 
 class FnBooking(pg.Table):
@@ -44,7 +46,11 @@ class FnCharge(pg.Table):
     description: Col[str] = pg.col()
     quantity: Col[pg.Int2] = pg.col(default=1)
     unit_price: Col[Decimal] = pg.col()
-    amount: Col[Decimal] = pg.generated("quantity * unit_price", mode=pg.enums.GeneratedMode.STORED)
+    amount: Col[Decimal] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.amount, cls.quantity * cls.unit_price),)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

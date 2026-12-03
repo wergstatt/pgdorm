@@ -38,8 +38,12 @@ class CustomerOrder(pg.Table):
     )
     amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
     tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
-        "amount * 0.1", mode=pg.enums.GeneratedMode.VIRTUAL
+        mode=pg.enums.GeneratedMode.VIRTUAL
     )
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.tax, cls.amount * Decimal("0.1")),)
 
 
 Order = CustomerOrder
@@ -48,7 +52,10 @@ Order = CustomerOrder
 class RoomBooking(pg.Table):
     room_id: pg.Col[int] = pg.col()
     during: pg.Col[pg.Range[datetime]] = pg.col()
-    __constraints__ = (pg.TemporalPrimaryKey(room_id, during),)
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.room_id, cls.during),)
 
 
 class V2:
@@ -63,7 +70,10 @@ class V2:
         created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
         nickname: pg.Col[str | None] = pg.col(default=None)
         updated_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-        __constraints__ = (pg.Unique(full_name, active),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Unique(cls.full_name, cls.active),)
 
 
 class _V2OrderScope:
@@ -75,10 +85,17 @@ class _V2OrderScope:
         )
         amount: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.col()
         tax: pg.Col[Annotated[Decimal, pg.Numeric(precision=10, scale=2)]] = pg.generated(
-            "amount * 0.1", mode=pg.enums.GeneratedMode.VIRTUAL
+            mode=pg.enums.GeneratedMode.VIRTUAL
         )
         note: pg.Col[str | None] = pg.col(default=None)
-        __constraints__ = (pg.Check(expr_sql="amount >= 0"),)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pg.Generated(cls.tax, cls.amount * Decimal("0.1")),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Check(cls.amount >= Decimal(0)),)
 
 
 OrderStatusTypeV2 = V2.OrderStatusType

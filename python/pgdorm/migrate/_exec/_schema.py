@@ -15,6 +15,7 @@ from pgdorm.model import (
     Jsonb,
     JsonObject,
     Table,
+    TableConstraint,
     TypeTable,
     col,
     fk,
@@ -65,36 +66,38 @@ class Migration(Table, schema=PGDORM_SCHEMA):
     error_detail: Col[str | None] = col(default=None)
 
     # Partial unique indexes enforcing PgBouncer-safe mutual exclusion & linear applied history.
-    __constraints__ = (
-        Index(
-            "target_schema",
-            unique=True,
-            where=f"migration_status_id = {int(MigrationStatusEnum.RUNNING)}",
-        ),
-        Index(
-            "target_schema",
-            unique=True,
-            where=(
-                f"(parent_version IS NULL) AND "
-                f"(migration_status_id = {int(MigrationStatusEnum.APPLIED)})"
+    @classmethod
+    def __constraints__(cls) -> tuple[TableConstraint, ...]:
+        return (
+            Index(
+                cls.target_schema,
+                unique=True,
+                where=cls.migration_status_id == MigrationStatusEnum.RUNNING,
             ),
-        ),
-        Index(
-            "target_schema",
-            "parent_version",
-            unique=True,
-            where=(
-                f"(parent_version IS NOT NULL) AND "
-                f"(migration_status_id = {int(MigrationStatusEnum.APPLIED)})"
+            Index(
+                cls.target_schema,
+                unique=True,
+                where=(
+                    cls.parent_version.is_null()
+                    & (cls.migration_status_id == MigrationStatusEnum.APPLIED)
+                ),
             ),
-        ),
-        Index(
-            "target_schema",
-            "version",
-            unique=True,
-            where=f"migration_status_id = {int(MigrationStatusEnum.APPLIED)}",
-        ),
-    )
+            Index(
+                cls.target_schema,
+                cls.parent_version,
+                unique=True,
+                where=(
+                    cls.parent_version.is_not_null()
+                    & (cls.migration_status_id == MigrationStatusEnum.APPLIED)
+                ),
+            ),
+            Index(
+                cls.target_schema,
+                cls.version,
+                unique=True,
+                where=cls.migration_status_id == MigrationStatusEnum.APPLIED,
+            ),
+        )
 
 
 class MigrationStep(Table, schema=PGDORM_SCHEMA):

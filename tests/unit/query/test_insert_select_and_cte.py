@@ -21,7 +21,11 @@ class TargetItem(pg.Table):
     code: pg.Col[str] = pg.col(unique=True)
     name: pg.Col[str] = pg.col()
     qty: pg.Col[int] = pg.col()
-    upper_code: pg.Col[str] = pg.generated("upper(code)")
+    upper_code: pg.Col[str] = pg.generated()
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.upper_code, pg.func("upper", cls.code, returns=str)),)
 
 
 class IdentityOnly(pg.Table):

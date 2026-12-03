@@ -5,7 +5,7 @@
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/163_mig_advanced_pg_evolution.py`](../../examples/163_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/170_mig_advanced_pg_evolution.py`](../../examples/170_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
@@ -34,7 +34,7 @@ Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In
 ## 1. Living lookups (`TypeTable`), deferrable FKs, and partitioned tables
 
 <!-- dorm:code mig_advanced_pg_evolution#V1 -->
-```python title="examples/163_mig_advanced_pg_evolution.py · V1"
+```python title="examples/170_mig_advanced_pg_evolution.py · V1"
 class V1:
     class SuiteTierType(pg.TypeTable, enum=SuiteTierV1):
         suite_tier_type_id: pg.Col[SuiteTierV1] = pg.pk()
@@ -42,7 +42,7 @@ class V1:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#V2 -->
-```python title="examples/163_mig_advanced_pg_evolution.py · V2"
+```python title="examples/170_mig_advanced_pg_evolution.py · V2"
 class V2:
     class SuiteTierType(pg.TypeTable, enum=SuiteTierV2):
         suite_tier_type_id: pg.Col[SuiteTierV2] = pg.pk()
@@ -50,25 +50,27 @@ class V2:
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#EstateWing -->
-```python title="examples/163_mig_advanced_pg_evolution.py · EstateWing"
+```python title="examples/170_mig_advanced_pg_evolution.py · EstateWing"
 class EstateWing(pg.Table):
     estate_wing_id: pg.Col[int] = pg.pk(default=pg.identity())
     parent_wing_id: pg.Col[int | None] = pg.col(default=None)
     hub_region_type_id: pg.Col[HubRegion] = pg.fk(HubRegionType.hub_region_type_id)
     code: pg.Col[str] = pg.col(unique=True)
 
-    __constraints__ = (
-        pg.ForeignKey(
-            local_refs=(parent_wing_id,),
-            ref_cols=(estate_wing_id,),
-            on_delete=pg.enums.OnDelete.SET_NULL,
-        ),
-    )
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (
+            pg.ForeignKey(
+                local_refs=(cls.parent_wing_id,),
+                ref_cols=(cls.estate_wing_id,),
+                on_delete=pg.enums.OnDelete.SET_NULL,
+            ),
+        )
 ```
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#WingBadge -->
-```python title="examples/163_mig_advanced_pg_evolution.py · WingBadge"
+```python title="examples/170_mig_advanced_pg_evolution.py · WingBadge"
 class WingBadge(pg.Table):
     wing_badge_id: pg.Col[int] = pg.pk(default=pg.identity())
     estate_wing_id: pg.Col[int] = pg.fk(
@@ -83,11 +85,15 @@ class WingBadge(pg.Table):
 <!-- /dorm:code -->
 
 <!-- dorm:code mig_advanced_pg_evolution#DoorScan -->
-```python title="examples/163_mig_advanced_pg_evolution.py · DoorScan"
-class DoorScan(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
+```python title="examples/170_mig_advanced_pg_evolution.py · DoorScan"
+class DoorScan(pg.Table):
     door_scan_id: pg.Col[int] = pg.pk(default=pg.identity())
     scanned_at: pg.Col[datetime] = pg.pk()
     badge_code: pg.Col[str] = pg.col()
+
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.PartitionBy.range(cls.scanned_at),)
 ```
 <!-- /dorm:code -->
 
@@ -96,7 +102,7 @@ class DoorScan(pg.Table, partition_by=pg.PartitionBy.range("scanned_at")):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/163_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="11 18"
+```python title="examples/170_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="11 18"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds BOTH INT4 and UUID TypeTables + self-FK, deferrable FK & partitioned table.
     v1_tables = (V1.SuiteTierType, HubRegionType, EstateWing, WingBadge, DoorScan)
@@ -123,7 +129,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/163_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="16 44 46"
+```python title="examples/170_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="16 45 47"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # DEFERRABLE INITIALLY DEFERRED lets child insert precede parent within one transaction!
     async with pool.transaction() as tx:
@@ -150,7 +156,8 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
             pgm.create_policy(
                 WingBadge,
                 name="wing_badge_tenant_iso",
-                using_sql="tenant_code = current_setting('app.tenant', true)",
+                using=WingBadge.tenant_code
+                == pg.func("current_setting", "app.tenant", True, returns=str),
             ),
         ),
     )

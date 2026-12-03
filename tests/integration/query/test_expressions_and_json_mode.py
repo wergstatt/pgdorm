@@ -26,7 +26,11 @@ class CatalogArchive(pg.Table):
     slug: pg.Col[str] = pg.col(unique=True)
     title: pg.Col[str] = pg.col()
     qty: pg.Col[int] = pg.col()
-    upper_slug: pg.Col[str] = pg.generated("upper(slug)")
+    upper_slug: pg.Col[str] = pg.generated()
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.upper_slug, pg.func("upper", cls.slug, returns=str)),)
 
 
 async def _seed_docs(pg_db: pg.Pool) -> None:

@@ -26,7 +26,7 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
     with pytest.raises(TypeError, match="OnDelete"):
         pg.self_fk(on_delete=bad)
     with pytest.raises(TypeError, match="OnDelete"):
-        pg.ForeignKey(("a",), (EnumParent.enum_parent_id,), on_delete=bad)
+        pg.ForeignKey((EnumParent.code,), (EnumParent.enum_parent_id,), on_delete=bad)
 
     bad_commit: Any = "drop"
     with pytest.raises(TypeError, match="OnCommit"):
@@ -36,7 +36,7 @@ def test_runtime_rejects_bare_strings_for_orm_enums() -> None:
 
     bad_gen: Any = "stored"
     with pytest.raises(TypeError, match="GeneratedMode"):
-        pg.generated("code || 'x'", mode=bad_gen)
+        pg.generated(mode=bad_gen)
 
     bad_part: Any = "range"
     with pytest.raises(TypeError, match="PartitionStrategy"):

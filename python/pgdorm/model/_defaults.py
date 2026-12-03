@@ -9,8 +9,8 @@ from enum import Enum
 from uuid import uuid4
 
 from pgdorm._pgdorm import RustExpr, new_uuidv7
-from pgdorm.model._constraints import _FieldSpec
 from pgdorm.model._expr import Expr
+from pgdorm.model._field_specs import _FieldSpec
 from pgdorm.model._types import (
     UNSET,
     PgValue,

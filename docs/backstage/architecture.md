@@ -87,19 +87,19 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `typing` | 1 | `migrate`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 0 | 1.00 |
 | `migrate` | 2 | `migrate._cli`, `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums` | 1 | 0.86 |
 | `migrate._cli` | 6 | `migrate._assimilate`, `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums` | 1 | 0.89 |
-| `migrate._assimilate` | 18 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
+| `migrate._assimilate` | 20 | `migrate._exec`, `migrate._plan`, `migrate._catalog`, `migrate.enums`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 2 | 0.82 |
 | `migrate._exec` | 4 | `migrate._plan`, `migrate._catalog`, `runtime`, `query`, `model`, `enums`, `_pgdorm` | 3 | 0.70 |
 | `migrate._plan` | 18 | `migrate._catalog`, `migrate.enums`, `runtime`, `model`, `enums`, `_pgdorm` | 4 | 0.60 |
 | `migrate._catalog` | 10 | `runtime`, `query`, `model`, `enums`, `_pgdorm` | 5 | 0.50 |
 | `migrate.enums` | 1 | — | 5 | 0.00 |
 | `runtime` | 11 | `query`, `model`, `enums`, `_pgdorm` | 7 | 0.36 |
 | `query` | 20 | `model`, `enums`, `_pgdorm` | 6 | 0.33 |
-| `model` | 27 | `enums`, `_pgdorm` | 9 | 0.18 |
+| `model` | 28 | `enums`, `_pgdorm` | 9 | 0.18 |
 | `enums` | 1 | — | 10 | 0.00 |
 
-**Most imported from other packages:** `pgdorm.model` (46), `pgdorm._pgdorm` (43), `pgdorm.enums` (39), `pgdorm.migrate._catalog` (39), `pgdorm.migrate.enums` (24).
+**Most imported from other packages:** `pgdorm.model` (47), `pgdorm._pgdorm` (43), `pgdorm.enums` (40), `pgdorm.migrate._catalog` (40), `pgdorm.migrate.enums` (24).
 
-**Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.query._compile` (13), `pgdorm.model._table` (12), `pgdorm.query` (12).
+**Widest importers:** `pgdorm.model` (19), `pgdorm.migrate._assimilate._runner` (14), `pgdorm.model._table` (13), `pgdorm.query._compile` (13), `pgdorm.query` (12).
 <!-- /dorm:arch -->
 
 ## Rust crates
@@ -218,8 +218,8 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `python/pgdorm/model/_expr.py` | 566 |
 | `crates/pgdorm-compiler/src/compose.rs` | 546 |
 | `python/pgdorm/migrate/_plan/_diff.py` | 512 |
-| `python/pgdorm/model/_table.py` | 510 |
 | `tools/docsgen/assimilation.py` | 510 |
+| `python/pgdorm/model/_table.py` | 507 |
 | `crates/pgdorm-py/src/query/compose.rs` | 499 |
 | `crates/pgdorm-wire/src/conn/pipeline.rs` | 488 |
 | `python/pgdorm/runtime/_executors.py` | 483 |
@@ -229,25 +229,25 @@ Afferent coupling (Ca) counts the packages that import a package, and efferent c
 | `crates/pgdorm-py/src/ddl.rs` | 463 |
 | `crates/pgdorm-wire/src/arrow/copy_in.rs` | 459 |
 | `python/pgdorm/migrate/_catalog/_from_pg.py` | 445 |
-| `bench/adapters/pgdorm_adapter.py` | 434 |
+| `bench/adapters/pgdorm_adapter.py` | 433 |
 | `crates/pgdorm-wire/src/tx.rs` | 425 |
 | `bench/adapters/piccolo_adapter.py` | 414 |
-| `bench/orm_benchmarks/pgdorm_bench.py` | 405 |
 | `python/pgdorm/migrate/_assimilate/_audit_pg.py` | 404 |
 | `crates/pgdorm-wire/src/pool.rs` | 396 |
+| `bench/orm_benchmarks/pgdorm_bench.py` | 389 |
 | `crates/pgdorm-wire/src/codec/mod.rs` | 386 |
-| `python/pgdorm/migrate/_plan/_ops.py` | 386 |
 | `bench/adapters/tortoise_adapter.py` | 385 |
 | `bench/orm_benchmarks/run.py` | 381 |
 | `bench/adapters/peewee_adapter.py` | 378 |
 | `crates/pgdorm-wire/src/copy.rs` | 378 |
 | `python/pgdorm/migrate/_assimilate/_rules.py` | 377 |
-| `python/pgdorm/model/_columns.py` | 374 |
 | `tools/docsgen/bench_orm.py` | 374 |
+| `python/pgdorm/model/_columns.py` | 372 |
 | `crates/pgdorm-wire/src/arrow/mod.rs` | 371 |
 | `python/pgdorm/model/_types.py` | 371 |
 | `crates/pgdorm-py/src/convert.rs` | 367 |
 | `tools/docsgen/bench_code.py` | 366 |
+| `python/pgdorm/migrate/_plan/_ops.py` | 364 |
 | `crates/pgdorm-ir/src/numeric.rs` | 363 |
 | `python/pgdorm/migrate/_exec/_ledger.py` | 359 |
 | `crates/pgdorm-py/src/query/mod.rs` | 354 |

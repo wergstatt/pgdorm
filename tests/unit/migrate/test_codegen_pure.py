@@ -346,8 +346,8 @@ def test_scaffold_uuid_typetable_self_fk_cycles_partition_temporal_and_custom() 
     assert any("placeholder enum member UNKNOWN" in w for w in res.warnings)
     assert "pg.TemporalPrimaryKey" in res.code
     assert "pg.TemporalUnique" in res.code
-    assert "pg.PartitionBy.range" in res.code
-    assert "pg.PrimaryKey('scan_id', 'day')" in res.code
+    assert "pg.PartitionBy.range(cls.day)" in res.code
+    assert "pg.PrimaryKey(cls.scan_id, cls.day)" in res.code
 
     ns = _exec_scaffold(res.code)
     app_obj = ns["APP"]
@@ -621,7 +621,7 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     ) in res.code
     assert "tag: pg.Col[str] = pg.col(index=True)" in res.code
     assert (
-        "pg.ForeignKey(('parent_tenant_id', 'parent_node_id'), ('tenant_id', 'profile_id'))"
+        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_id), (cls.tenant_id, cls.profile_id))"
         in res.code
     )
 
@@ -633,8 +633,8 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     # Bind mode emits auto_index=False on uncovered table-level composite self-FK.
     bound = pgm.scaffold_models(snap, mode=pgm.enums.ScaffoldMode.BIND)
     assert (
-        "pg.ForeignKey(('parent_tenant_id', 'parent_node_id'), "
-        "('tenant_id', 'profile_id'), auto_index=False)"
+        "pg.ForeignKey((cls.parent_tenant_id, cls.parent_node_id), "
+        "(cls.tenant_id, cls.profile_id), auto_index=False)"
     ) in bound.code
     # FK covered by PK/UNIQUE leftmost prefix does NOT suppress explicit indexes in bind mode.
     covered_tbl = pgm.TableSnapshot(
@@ -660,5 +660,71 @@ def test_scaffold_opinionated_sugar_inlining_and_edge_cases() -> None:
     cov_code = pgm.scaffold_models(cov_snap, mode=pgm.enums.ScaffoldMode.BIND).code
     assert (
         "account_id: pg.Col[int] = pg.col(index=True)" in cov_code
-        or "pg.Index('account_id')" in cov_code
+        or "pg.Index(cls.account_id)" in cov_code
     )
+
+
+def test_scaffold_expr_translator_and_legacy_fallbacks() -> None:
+    """Cover every branch of SQL->typed AST translation and pgm.legacy_* fallbacks."""
+    tbl = pgm.TableSnapshot(
+        name="expr_probe",
+        columns=(
+            pgm.ColumnSnapshot(name="expr_probe_id", pg_type="bigint", primary_key=True),
+            pgm.ColumnSnapshot(name="a", pg_type="integer"),
+            pgm.ColumnSnapshot(name="b", pg_type="integer"),
+            pgm.ColumnSnapshot(name="big_c", pg_type="bigint"),
+            pgm.ColumnSnapshot(name="price", pg_type="numeric(10,2)"),
+            pgm.ColumnSnapshot(name="flag", pg_type="boolean"),
+            pgm.ColumnSnapshot(name="tag", pg_type="character varying(32)"),
+            pgm.ColumnSnapshot(name="note", pg_type="text", nullable=True),
+            pgm.ColumnSnapshot(
+                name="sum_ab", pg_type="integer", generated_expr="(a + b)", generated_stored=True
+            ),
+            pgm.ColumnSnapshot(
+                name="mixed_gen",
+                pg_type="numeric(10,2)",
+                generated_expr="(a + price)",
+                generated_stored=True,
+            ),
+        ),
+        checks=(
+            pgm.CheckSnapshot(name="ck_and", expr_sql="((a > 0) AND (b < 10))"),
+            pgm.CheckSnapshot(name="ck_or_str", expr_sql="(tag = 'x''y') OR (flag = true)"),
+            pgm.CheckSnapshot(name="ck_col_eq", expr_sql="a = b"),
+            pgm.CheckSnapshot(name="ck_col_mismatch", expr_sql="a = big_c"),
+            pgm.CheckSnapshot(name="ck_dec", expr_sql="price >= 1.50"),
+            pgm.CheckSnapshot(name="ck_bool_false", expr_sql="flag = false"),
+            pgm.CheckSnapshot(
+                name="ck_any_str", expr_sql="tag = ANY (ARRAY['a'::text, 'b'::text])"
+            ),
+            pgm.CheckSnapshot(name="ck_any_bad_lit", expr_sql="tag = ANY (ARRAY[1, 2])"),
+            pgm.CheckSnapshot(name="ck_is_not_null", expr_sql="note IS NOT NULL"),
+            pgm.CheckSnapshot(name="ck_unknown_is", expr_sql="ghost IS NULL"),
+            pgm.CheckSnapshot(name="ck_non_col_lhs", expr_sql="length(tag) > 0"),
+            pgm.CheckSnapshot(name="ck_partial_and", expr_sql="(a > 0) AND (length(tag) > 0)"),
+            pgm.CheckSnapshot(name="ck_parens_str", expr_sql="('a(b') = tag"),
+        ),
+        indexes=(
+            pgm.IndexSnapshot(name="ix_flag_true", columns=("tag",), where_sql="flag IS TRUE"),
+            pgm.IndexSnapshot(
+                name="ix_legacy_where", columns=("note",), where_sql="length(note) > 0"
+            ),
+        ),
+    )
+    snap = pgm.SchemaSnapshot(schema="app", tables={"expr_probe": tbl})
+    res = pgm.scaffold_models(snap, emit_app=False)
+    assert "from decimal import Decimal" in res.code
+    assert "import pgdorm.migrate as pgm" in res.code
+    assert "pg.Check((cls.a > 0) & (cls.b < 10))" in res.code
+    assert 'pg.Check((cls.tag == "x\'y") | (cls.flag == True))' in res.code
+    assert "pg.Check(cls.a == cls.b)" in res.code
+    assert "pg.Check(cls.price >= Decimal('1.50'))" in res.code
+    assert "pg.Check(cls.flag == False)" in res.code
+    assert "pg.Check(cls.tag.in_any(['a', 'b']))" in res.code
+    assert "pg.Check(cls.note.is_not_null())" in res.code
+    assert "pgm.legacy_check(" in res.code
+    assert "where=cls.flag.is_true()" in res.code
+    assert "where=pgm.legacy_where('length(note) > 0')" in res.code
+    assert "pg.Generated(cls.sum_ab, cls.a + cls.b)" in res.code
+    assert "pgm.legacy_generated(cls.mixed_gen, '(a + price)')" in res.code
+    _exec_scaffold(res.code)

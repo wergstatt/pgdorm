@@ -1,6 +1,6 @@
 from datetime import date
 from enum import Enum, IntEnum
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -95,22 +95,40 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert schema_snap.unvalidated_constraints == (("bad", "bad_x_not_null"),)
     assert pgm.HazardLevel.DESTRUCTIVE.label == "destructive"
     assert pgm.LockMode.SHARE_UPDATE_EXCLUSIVE.label == "SHARE UPDATE EXCLUSIVE"
-    # Exercise normalize_sql_expr and quote_ident via public snapshot_from_tables / create_index
-    ci_now = pgm.create_index(SampleEntity, SampleEntity.label, where_sql="((CURRENT_TIMESTAMP))")
-    assert ci_now.index.where_sql == "now()"
-    ci_and = pgm.create_index(SampleEntity, SampleEntity.label, where_sql="(a = 1) AND (b = 2)")
-    assert ci_and.index.where_sql == "(a = 1) AND (b = 2)"
+
+    # Exercise normalize_sql_expr via legacy_where / snapshot_from_tables and typed create_index
+    class NormWhere(pg.Table):
+        norm_where_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.label, where=pgm.legacy_where("((CURRENT_TIMESTAMP))")),
+                pg.Index(cls.label, unique=True, where=pgm.legacy_where("(a = 1) AND (b = 2)")),
+            )
+
+    nw_snap = pgm.snapshot_from_tables(NormWhere, schema="app").tables["norm_where"]
+    assert nw_snap.indexes[0].where_sql == "now()"
+    assert nw_snap.indexes[1].where_sql == "(a = 1) AND (b = 2)"
+    ci_typed = pgm.create_index(SampleEntity, SampleEntity.label, where=SampleEntity.label != "")
+    assert ci_typed.index.where_sql is not None
+    with pytest.raises(TypeError, match=r"pg\.Expr\[bool\]"):
+        pgm.create_index(SampleEntity, SampleEntity.label, where=cast(Any, "label <> ''"))
 
     class ChildSetNull(pg.Table):
         child_set_null_id: pg.Col[int] = pg.pk(default=pg.identity())
         sample_entity_id: pg.Col[int | None] = pg.col(default=None)
-        __constraints__ = (
-            pg.ForeignKey(
-                local_refs=(sample_entity_id,),
-                ref_cols=(SampleEntity.sample_entity_id,),
-                on_delete=pg.SetNull(sample_entity_id),
-            ),
-        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.ForeignKey(
+                    local_refs=(cls.sample_entity_id,),
+                    ref_cols=(SampleEntity.sample_entity_id,),
+                    on_delete=pg.SetNull(cls.sample_entity_id),
+                ),
+            )
 
     sn = pgm.snapshot_from_tables(SampleEntity, ChildSetNull, schema="app")
     assert "child_set_null" in sn.tables
@@ -129,12 +147,21 @@ def test_compile_plan_render_and_op_helpers_exhaustive() -> None:
     assert pgm.drop_not_null(SampleEntity.label).column == "label"
     assert pgm.add_unique(SampleEntity, SampleEntity.label).unique.columns == ("label",)
     assert (
-        pgm.add_check(SampleEntity, name="chk_lbl", expr_sql="label <> ''").table == "sample_entity"
+        pgm.add_check(SampleEntity, SampleEntity.label != "", name="chk_lbl").table
+        == "sample_entity"
     )
     assert pgm.create_schema("s1").schema == "s1"
     assert pgm.drop_schema("s1", cascade=True).cascade is True
     assert pgm.enable_rls(SampleEntity, force=True).force is True
-    assert pgm.create_policy(SampleEntity, name="p1", using_sql="true").name == "p1"
+    assert (
+        pgm.create_policy(
+            SampleEntity,
+            name="p1",
+            using=pg.lit(True),
+            with_check=SampleEntity.label != "",
+        ).name
+        == "p1"
+    )
     assert pgm.grant_schema("s1", role="app_role").role == "app_role"
     assert pgm.analyze_table(SampleEntity).table == "sample_entity"
     assert pgm.sync_type_table(TagEnumType).seeds == (("1", "one"), ("2", "two"))
@@ -412,12 +439,15 @@ def test_snapshot_from_tables_covers_all_table_shapes() -> None:
         parent_no_idx_id: pg.Col[int] = pg.fk(
             SampleEntity.sample_entity_id, on_delete=pg.enums.OnDelete.CASCADE, auto_index=False
         )
-        __constraints__ = (
-            pg.Unique("code", "parent_covered_id"),
-            pg.TemporalPrimaryKey("full_features_id", "span"),
-            pg.Index("parent_covered_id"),
-            pg.Index("code", where="code <> ''"),
-        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Unique(cls.code, cls.parent_covered_id),
+                pg.TemporalPrimaryKey(cls.full_features_id, cls.span),
+                pg.Index(cls.parent_covered_id),
+                pg.Index(cls.code, where=cls.code != ""),
+            )
 
     snap = pgm.snapshot_from_tables(
         MixinSkip,

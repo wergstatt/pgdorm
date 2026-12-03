@@ -6,6 +6,7 @@ If a type constraint ever regresses to accept an invalid expression, both checke
 """
 
 import pgdorm as pg
+import pgdorm.migrate as pgm
 from tests.test_support.dorm import Guest
 
 
@@ -53,3 +54,25 @@ async def check_compile_fail_guardrails(
     # Writable CTEs cannot be passed to ReadQuery / ReadPool
     w_cte = pg.cte("del_g", pg.delete(Guest).where(Guest.guest_id == 1).returning(Guest.guest_id))
     _bad_read_with: pg.ReadQuery[Guest] = pg.with_(w_cte, query=pg.select(Guest))  # type: ignore[assignment]  # ty: ignore[invalid-assignment]
+
+    # 13. Anti-string guardrails: bare strings rejected by DDL constraints, enums, and migrate ops
+    _bad_chk = pg.Check("peanut_points >= 0")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_uq = pg.Unique("email")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_idx_col = pg.Index("email")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_idx_where = pg.Index(Guest.email, where="email <> ''")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_part = pg.PartitionBy.range("guest_id")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_fk_action = pg.fk(Guest, on_delete="cascade")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_gen_type = pg.Generated(Guest.peanut_points, Guest.first_name)  # type: ignore[misc]  # ty: ignore[invalid-argument-type]
+    _bad_pgm_chk = pgm.add_check(Guest, "peanut_points >= 0")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _bad_pgm_pol = pgm.create_policy(Guest, name="p", using="true")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    _empty_snap = pgm.SchemaSnapshot(schema="public", tables={})
+    _bad_scaf_mode = pgm.scaffold_models(_empty_snap, mode="bind")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+
+    # 14. Typo in cls.<col> inside @classmethod __constraints__ caught statically
+    class _TypoTable(pg.Table):
+        _typo_table_id: pg.Col[int] = pg.pk(default=pg.identity())
+        label: pg.Col[str] = pg.col()
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Unique(cls.lable),)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]

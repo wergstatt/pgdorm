@@ -258,10 +258,14 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
         rich_norm_id: pg.Col[int] = pg.pk()
         tags: pg.Col[list[str]] = pg.col()
         score: pg.Col[Annotated[Decimal, pg.Numeric(precision=12)]] = pg.col()
-        __constraints__ = (
-            pg.Index(tags, where="TRUE"),
-            pg.Check(expr_sql="(('a)b'))::text = 'a)b'"),
-        )
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Index(cls.tags, where=pgm.legacy_where("TRUE")),
+                pg.Index(cls.score, where=pgm.legacy_where("(('a)b'))::text")),
+                pgm.legacy_check("(('a)b'))::text = 'a)b'"),
+            )
 
     snap = pgm.snapshot_from_tables(
         MixBase, TmpTbl, RoTbl, PlainBase, NoAct, RichNorm, schema="public"
@@ -269,8 +273,13 @@ def test_snapshot_from_tables_filtering_and_normalization() -> None:
     assert set(snap.tables) == {"plain_base", "no_act", "rich_norm"}
     assert snap.tables["rich_norm"].column_map()["tags"].pg_type == "text[]"
     assert snap.tables["rich_norm"].column_map()["score"].pg_type == "numeric(12,0)"
-    assert snap.tables["rich_norm"].indexes[0].where_sql == "true"
-    assert pgm.create_index("t", "c", where_sql="(('a)b'))::text").index.where_sql == "'a)b'"
+    by_cols = {ix.columns: ix.where_sql for ix in snap.tables["rich_norm"].indexes}
+    assert by_cols[("tags",)] == "true"
+    assert by_cols[("score",)] == "'a)b'"
+    assert (
+        pgm.create_index(RichNorm, RichNorm.tags, where=RichNorm.score > Decimal(0)).index.where_sql
+        == "score > 0"
+    )
     assert pgm.add_column(PlainBase.label).column.pg_type == "text"
 
 
@@ -288,13 +297,19 @@ def test_changed_check_expression_with_stable_name_is_migrated() -> None:
         class UnitWidget(pg.Table):
             unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
             qty: pg.Col[int] = pg.col()
-            __constraints__ = (pg.Check(expr_sql="qty > 0"),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Check(cls.qty > 0),)
 
     class V2:
         class UnitWidget(pg.Table):
             unit_widget_id: pg.Col[int] = pg.pk(default=pg.identity())
             qty: pg.Col[int] = pg.col()
-            __constraints__ = (pg.Check(expr_sql="qty > 10"),)
+
+            @classmethod
+            def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+                return (pg.Check(cls.qty > 10),)
 
     ops = _diff_tables((V1.UnitWidget,), (V2.UnitWidget,))
     old_name = V1.UnitWidget.__pg_resolved_checks__[0].name
@@ -361,13 +376,21 @@ def test_changed_generated_column_expression_is_detected() -> None:
         class UnitTotals(pg.Table):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 2", mode=pg.enums.GeneratedMode.STORED)
+            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.gross, cls.net * 2),)
 
     class V2:
         class UnitTotals(pg.Table):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 3", mode=pg.enums.GeneratedMode.STORED)
+            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.gross, cls.net * 3),)
 
     ops = _diff_tables((V1.UnitTotals,), (V2.UnitTotals,))
     assert any(
@@ -380,7 +403,11 @@ def test_changed_generated_column_expression_is_detected() -> None:
         class UnitTotals(pg.Table):
             unit_totals_id: pg.Col[int] = pg.pk(default=pg.identity())
             net: pg.Col[int] = pg.col()
-            gross: pg.Col[int] = pg.generated("net * 3", mode=pg.enums.GeneratedMode.VIRTUAL)
+            gross: pg.Col[int] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+            @classmethod
+            def __generated__(cls) -> tuple[pg.Generated, ...]:
+                return (pg.Generated(cls.gross, cls.net * 3),)
 
     flip_ops = _diff_tables((V2.UnitTotals,), (V3.UnitTotals,))
     drop_i = next(i for i, o in enumerate(flip_ops) if isinstance(o, pgm.DropColumn))

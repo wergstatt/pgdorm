@@ -18,9 +18,17 @@ class Order(pg.Table):
     )
     # PG 18 VIRTUAL generated column (zero disk storage, computed on read, read-only!)
     total: Col[Annotated[Decimal, pg.Numeric(precision=12, scale=2)]] = pg.generated(
-        'round("subtotal" * (1 + "tax_rate"), 2)',
         mode=pg.enums.GeneratedMode.VIRTUAL,
     )
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (
+            pg.Generated(
+                cls.total,
+                pg.func("round", cls.subtotal * (Decimal(1) + cls.tax_rate), 2, returns=Decimal),
+            ),
+        )
 
 
 class Reservation(pg.Table):
@@ -28,4 +36,6 @@ class Reservation(pg.Table):
     during: Col[Range[datetime]] = pg.col()
     guest: Col[str] = pg.col()
 
-    __constraints__ = (pg.TemporalPrimaryKey(room_id, during),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.TemporalPrimaryKey(cls.room_id, cls.during),)

@@ -52,13 +52,12 @@ async def _init_and_seed_v1(pg_db: TestDB) -> tuple[pgm.Migration, list[_SeedExp
         note: Col[str | None] = pg.col(default=None)
         created_at: Col[datetime]
 
-        __constraints__ = (Check(expr_sql="qty >= 0"),)
-        __indexes__ = (
-            Index(
-                "note",
-                where="note IS NOT NULL",
-            ),
-        )
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                Check(cls.qty >= 0),
+                Index(cls.note, where=cls.note.is_not_null()),
+            )
 
     p0001 = await pgm.plan_migration(
         pg_db, (EntryStatusType, LedgerEntry), version="0001", name="init_ledger"
@@ -141,13 +140,12 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         reviewer: Col[str | None] = pg.col(default=None)
         priority: Col[int] = pg.col(default=1)
 
-        __constraints__ = (Check(expr_sql="qty >= 0"),)
-        __indexes__ = (
-            Index(
-                "memo",
-                where="memo IS NOT NULL",
-            ),
-        )
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                Check(cls.qty >= 0),
+                Index(cls.memo, where=cls.memo.is_not_null()),
+            )
 
     class LedgerTag(Table):
         ledger_tag_id: Col[int] = pg.pk(default=pg.identity())
@@ -155,13 +153,9 @@ async def test_multi_step_migration_preserves_boundary_data_and_reaches_zero_dri
         tag_key: Col[str]
         tag_val: Col[str]
 
-        __indexes__ = (
-            Index(
-                "ledger_entry_id",
-                "tag_key",
-                unique=True,
-            ),
-        )
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (Index(cls.ledger_entry_id, cls.tag_key, unique=True),)
 
     v2_tables = (EntryStatusType, LedgerEntry, LedgerTag)
     p0003 = await pgm.plan_migration(pg_db, v2_tables, version="0003", name="evolve_ledger")

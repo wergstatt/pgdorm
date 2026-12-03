@@ -17,12 +17,15 @@ def test_unquote_simple_idents_preserves_sql_types_and_keywords() -> None:
     class SearchDoc(pg.Table):
         search_doc_id: pg.Col[int] = pg.pk()
         title: pg.Col[str]
-        search_vec: pg.Col[str] = pg.generated(expr, mode=pg.enums.GeneratedMode.STORED)
-        __constraints__ = (
-            pg.Check(
-                expr_sql='"user" = current_user AND "order" > 0',
-            ),
-        )
+        search_vec: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.STORED)
+
+        @classmethod
+        def __generated__(cls) -> tuple[pg.Generated, ...]:
+            return (pgm.legacy_generated(cls.search_vec, expr),)
+
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pgm.legacy_check('"user" = current_user AND "order" > 0'),)
 
     snap = pgm.snapshot_from_tables(SearchDoc, schema="public")
     tbl = snap.tables["search_doc"]

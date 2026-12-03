@@ -73,7 +73,9 @@ class BenchTenantItem(pg.Table):
     code: Col[str] = pg.col(unique=True)
     balance: Col[Decimal] = pg.col(precision=12, scale=2)
 
-    __constraints__ = (pg.Index("tenant_id", "code"),)
+    @classmethod
+    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+        return (pg.Index(cls.tenant_id, cls.code),)
 
 
 class BenchSkuSummary(pg.Table):
@@ -199,8 +201,10 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
             pgm.create_policy(
                 BenchTenantItem,
                 name="tenant_isolation",
-                using_sql="tenant_id = current_setting('app.tenant_id', true)",
-                with_check_sql="tenant_id = current_setting('app.tenant_id', true)",
+                using=BenchTenantItem.tenant_id
+                == pg.func("current_setting", "app.tenant_id", True, returns=str),
+                with_check=BenchTenantItem.tenant_id
+                == pg.func("current_setting", "app.tenant_id", True, returns=str),
             ),
         )
 
@@ -405,9 +409,7 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
 
     async def clear_summaries(self) -> None:
         assert self._pool is not None
-        await self._pool.execute(
-            pg.delete(BenchSkuSummary).allow_full_table(reason="benchmark reset")
-        )
+        await self._pool.execute(pg.delete(BenchSkuSummary).allow_full_table(reason="bench reset"))
 
     async def seed_summaries(self, rows: list[SummaryInput]) -> None:
         assert self._pool is not None
@@ -415,14 +417,11 @@ class PgdormAdapter(PgdormWorkflowMixin, PgdormStayMixin, OrmAdapter):
 
     async def reverse_etl_duckdb(self, buckets_per_cat: int) -> list[SummaryRow]:
         assert self._pool is not None
-        pg_stream = await self._pool.copy_to_arrow(
-            pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
-        )
-        events_arrow = pa.table(pg_stream)
+        stmt = pg.select(BenchEvent).order_by(BenchEvent.bench_event_id.asc())
+        events_arrow = pa.table(await self._pool.copy_to_arrow(stmt))
         con = duckdb.connect()
         try:
-            events_rel = con.from_arrow(events_arrow)
-            _ = events_rel
+            _ = con.from_arrow(events_arrow)
             curated = con.sql(reverse_etl_duckdb_sql(buckets_per_cat))
             async with self._pool.transaction() as tx:
                 await tx.stage(BenchSummaryStage, [], analyze=False)

@@ -38,8 +38,12 @@ class BnItem(pg.Table):
     qty: Col[int] = pg.col(default=0)
     note: Col[str | None] = pg.col()
     tags: Col[list[str]] = pg.col(default_factory=list)
-    full_label: Col[str] = pg.generated("sku || ':' || name", mode=pg.enums.GeneratedMode.VIRTUAL)
+    full_label: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
     created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.full_label, cls.sku.concat(":").concat(cls.name)),)
 
 
 class BnItemStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
@@ -47,7 +51,11 @@ class BnItemStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):
     name: Col[str] = pg.col()
     qty: Col[pg.Int4] = pg.col(default=0)
     extra: Col[str | None] = pg.col(default=None)
-    computed: Col[str] = pg.generated("sku || name", mode=pg.enums.GeneratedMode.VIRTUAL)
+    computed: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+
+    @classmethod
+    def __generated__(cls) -> tuple[pg.Generated, ...]:
+        return (pg.Generated(cls.computed, cls.sku.concat(cls.name)),)
 
 
 class BnBadStage(pg.Table, temp=True, on_commit=pg.enums.OnCommit.DROP):

@@ -19,7 +19,9 @@ class TuskStayV1:
         stay_duration: Col[timedelta]
         checked_in_at: Col[datetime]
 
-        __constraints__ = (pg.Index("guest_email", "checked_in_at"),)
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (pg.Index(cls.guest_email, cls.checked_in_at),)
 
 
 class TuskStayV2:
@@ -27,11 +29,16 @@ class TuskStayV2:
         tusk_stay_id: Col[int] = pg.pk(default=pg.identity())
         guest_email: Col[str]
         room_code: Col[str]
-        stay_duration: Col[timedelta] = pg.col(check="stay_duration > INTERVAL '0 seconds'")
+        stay_duration: Col[timedelta]
         checked_in_at: Col[datetime]
         folio_ref: Col[str | None] = pg.col(default=None, unique=True)
 
-        __constraints__ = (pg.Index("guest_email", "checked_in_at"),)
+        @classmethod
+        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+            return (
+                pg.Check(cls.stay_duration > timedelta(0)),
+                pg.Index(cls.guest_email, cls.checked_in_at),
+            )
 
 
 async def audit_and_scaffold_hostel(pool: pg.Pool) -> None:
