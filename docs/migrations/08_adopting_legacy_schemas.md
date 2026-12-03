@@ -689,7 +689,7 @@ ORDER BY "extname" ASC;
 
 You've finished **The Renovations**! Ready to assimilate a real production database from Pure SQL, SQLAlchemy 2, SQLModel, Django, Tortoise, Piccolo, or Peewee — including hard patterns (`SERIAL → IDENTITY`, `_type` clashes, unmanaged views/GIN indexes, composite PKs) and real-world corpora (`pgbench`, TPC-C, Pagila, Chinook)?
 
-Continue straight into the **[Assimilation Handbook](../assimilation/index.md)** — or look up any of the 172 migration exports in the **[Migrations & Assimilation Reference](../reference/migrations-and-assimilation.md)**.
+Continue straight into the **[Assimilation Handbook](../assimilation/index.md)** — or look up any migration export in the **[Migrations Reference](../reference/migrations-runner.md)** and **[Assimilation Reference](../reference/migrations-assimilation.md)**.
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_adoption_atomicity.py`](../../tests/integration/migrations/test_adoption_atomicity.py) · [`tests/integration/migrations/test_brownfield_bind_roundtrip.py`](../../tests/integration/migrations/test_brownfield_bind_roundtrip.py) (live PostgreSQL test suites & snapshots)

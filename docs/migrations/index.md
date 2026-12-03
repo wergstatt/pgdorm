@@ -57,7 +57,7 @@
 | 8 | [Buying the Building Next Door](08_adopting_legacy_schemas.md) | Audit legacy schemas, compare Zero-DDL Bind vs Full Assimilation, and migrate in place with zero data loss. | `audit_schema()` `scaffold_from_db()` `AdoptionMap` |
 <!-- /dorm:chapters -->
 
-Ready for brownfield onboarding after the Renovations? Continue straight into **[Assimilation](../assimilation/index.md)** for side-by-side migrations from Pure SQL, SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, and Peewee — or look up any export signature in the **[Migrations & Assimilation Reference](../reference/migrations-and-assimilation.md)** and **[CLI Reference](../reference/cli.md)**.
+Ready for brownfield onboarding after the Renovations? Continue straight into **[Assimilation](../assimilation/index.md)** for side-by-side migrations from Pure SQL, SQLAlchemy, SQLModel, Django, Tortoise, Piccolo, and Peewee — or look up any export signature in the **[Migrations Reference](../reference/migrations-runner.md)** and **[CLI Reference](../reference/cli.md)**.
 
 <!-- dorm:nav -->
 ---

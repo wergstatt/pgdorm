@@ -241,7 +241,10 @@ nav:
       - "Expressions & Functions": reference/expressions-and-functions.md
       - "Runtime, Pool & Wire": reference/runtime-and-pool.md
       - "Errors & Linters": reference/errors-and-linters.md
-      - "Migrations & Assimilation": reference/migrations-and-assimilation.md
+      - "Migrations: Runner & Ledger": reference/migrations-runner.md
+      - "Migrations: Snapshots & Diff": reference/migrations-snapshots-and-diff.md
+      - "Migrations: Operations": reference/migrations-ops.md
+      - "Migrations: Assimilation": reference/migrations-assimilation.md
       - "CLI Reference": reference/cli.md
       - "Typing & Testing": reference/typing-and-testing.md
       - "Glossary": guide/glossary.md

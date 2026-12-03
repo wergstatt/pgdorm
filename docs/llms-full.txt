@@ -410,6 +410,45 @@ Skeptical that you can build production PostgreSQL apps with **zero raw SQL**? R
 | `BaseModel` Create/Patch DTOs | `pg.Create[T]` and `pg.Patch[T]` | [Ch. 18](../story/18_web_api_and_telemetry.md) |
 | Pandas `read_sql` / CSV ETL | `pool.arrow()`, `copy_to_arrow()`, `copy_from_arrow()` | [Ch. 16](../story/16_arrow_polars_analytics.md), [Ch. 17](../story/17_arrow_duckdb_lakehouse.md) |
 
+## Application-Code Translation: Django & SQLAlchemy 2
+
+Moving an existing codebase? Read **[Porting Existing Apps](porting-existing-apps.md)** for async-only bridging, `StrEnum` migration, slotted models, and zero-downtime cutover, then translate queries using the tables below:
+
+### Django ORM -> `pgdorm`
+
+| Django Pattern | `pgdorm` Equivalent |
+| :--- | :--- |
+| `Guest.objects.filter(a=1).exclude(b=2)` | `pg.select(Guest).where((Guest.a == 1) & ~(Guest.b == 2))` |
+| `Q(a=1) \| Q(b=2)` | `(Guest.a == 1) \| (Guest.b == 2)` or `pg.or_(...)` |
+| `Guest.objects.filter(id__in=ids)` | `pg.select(Guest).where(Guest.guest_id.in_any(ids))` (`= ANY($1)`) |
+| `F("peanut_points") + 10` | `pg.update(Guest).set(peanut_points=Guest.peanut_points + 10).where(...)` |
+| `.annotate(n=Count("booking")).values(...)` | `pg.select(Guest).join(Booking).columns(Guest.guest_id, pg.count()).group_by(Guest.guest_id)` |
+| `.aggregate(total=Sum("amount"))` | `await pool.one(pg.select(Charge).columns(pg.sum(Charge.amount)))` |
+| `.select_related("dormitory")` | `pg.select(Room).join(Dormitory).into(RoomWithDorm)` (1 RTT) |
+| `.prefetch_related("charges")` | `await pool.split_load(parent_q, relations=(charges_rel,))` (2 RTTs) |
+| `get_or_create(...)` / `update_or_create(...)` | `pg.insert(T).values(row).on_conflict_do_nothing().returning(T)` / `.on_conflict_do_update(...)` |
+| `bulk_create(rows)` | `await pool.execute(pg.insert_many(T, rows))` (`UNNEST WITH ORDINALITY`) |
+| `with transaction.atomic():` | `async with pool.transaction() as tx:` (or `tx.savepoint()` for nested) |
+| Custom `Manager` / `QuerySet` methods | Plain Python functions composed via `query.pipe(active_only)` |
+| Signals (`post_save`) / `save()` overrides | Explicit service functions inside `pool.transaction()` (zero hidden side effects) |
+| `TestCase` transaction rollback | Per-test `t_<hex>` schema isolation ([Ch. 20](../story/20_testing_your_app.md)) |
+
+### SQLAlchemy 2, Tortoise, Piccolo & Peewee -> `pgdorm`
+
+| Peer Pattern | `pgdorm` Equivalent |
+| :--- | :--- |
+| `select(User).options(joinedload(User.org))` | `pg.select(User).join(Org).into(UserWithOrg)` (1 RTT) |
+| `select(User).options(selectinload(User.orders))` | `await pool.split_load(pg.select(User), relations=(orders_rel,))` (2 RTTs) |
+| `session.merge(obj)` | `pg.insert(T).values(obj).on_conflict_do_update(target=..., set_=...).returning(T)` |
+| `async with session.begin():` | `async with pool.transaction() as tx:` (or `tx.pipeline(commit=True)` for 1 RTT) |
+| Tortoise `await User.filter(active=True).prefetch_related(...)` | `await pool.split_load(pg.select(User).where(User.active.is_true()), relations=(...))` |
+| Piccolo `await User.select().where(...)` | `await pool.all(pg.select(User).where(...))` |
+| Peewee `User.select().join(Org)` (sync) | `await pool.all(pg.select(User).join(Org))` (async-only) |
+
+### Schema Assimilation Walkthroughs (All 7 Frameworks)
+
+- [Django](../assimilation/frameworks/django.md) | [SQLAlchemy 2](../assimilation/frameworks/sqlalchemy.md) | [SQLModel](../assimilation/frameworks/sqlmodel.md) | [Tortoise ORM](../assimilation/frameworks/tortoise.md) | [Piccolo ORM](../assimilation/frameworks/piccolo.md) | [Peewee](../assimilation/frameworks/peewee.md) | [Pure SQL](../assimilation/frameworks/pure-sql.md)
+
 ## House rules that will surprise you (in a good way)
 
 - **Strict `<table_name>_id` PKs:** Permanent tables declare `<table_name>_id` (for instance `guest_id`, `booking_id`). That lets `.join(Booking)` emit `JOIN "booking" USING ("booking_id")` automatically -- and fail loudly with `JoinLintError` on ambiguous or unindexed joins.
@@ -484,7 +523,7 @@ Because `Transaction` satisfies `ReadPool`, `get_job(tx, ...)` and `get_job(pool
 
 ## 3. Schema-Scoped Embedded Migrations
 
-Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pg.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations & CLI Reference](../reference/migrations-and-assimilation.md)):
+Isolate your library's tables into a dedicated PostgreSQL schema (`schema="my_lib"`) and run migrations programmatically inside your library's `async def setup(pool: pg.Pool)` lifecycle hook using `pgdorm.migrate` (see [Migrations Runner Reference](../reference/migrations-runner.md)):
 
 ```python title="tests/integration/docs/test_doc_quickstart_and_library.py | lib_migrations"
 APP = MigrationApp(
@@ -2646,2852 +2685,6 @@ Real databases don't look like toy tutorials. Every schema below is audited and 
 
 ---
 
-<!-- source: assimilation/patterns/serial-to-identity.md | url: https://pgdorm.wergstatt.eu/assimilation/patterns/serial-to-identity/ -->
-
-# Pattern 1 -- Serials, Plural Tables & Primary Keys
-
-[ Assimilation hub](../index.md) | **Live test fixture:** [`cases/01_rails_django_plural_id/`](../../../tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/schema.sql)
-
-The most common brownfield pattern across Rails, Django, Laravel, and hand-written PostgreSQL schemas: plural table names (`accounts`, `orders`), bare `id BIGSERIAL PRIMARY KEY` columns, an unindexed foreign key, and a framework migration ledger (`django_migrations`).
-
-## What this pattern demonstrates
-
-- **Automatic `SERIAL` -> `IDENTITY` modernization**: In `assimilate` mode, legacy `BIGSERIAL` / `SERIAL` / `SMALLSERIAL` primary keys automatically modernize to PostgreSQL `GENERATED BY DEFAULT AS IDENTITY` (`pg.identity()`) -- followed by `await pgm.sync_identity_from_max(pool, Account, "account_id")` so the next insert starts at `MAX(account_id) + 1`. In zero-DDL `bind` mode, untouched serial defaults stay bound via `pg.pk(server_managed=True)`.
-- **Automatic `JOIN ... USING` alignment**: Renaming `accounts.id` -> `account_id` aligns it with `orders.account_id`.
-
-## Before & After -- Table-by-Table Comparison
-
-<div class="dorm-compare" markdown="1">
-<div class="dorm-compare__head" aria-hidden="true">
-<div class="dorm-compare__col-head dorm-compare__col-head--before">Before | Pure SQL DDL</div>
-<div class="dorm-compare__col-head dorm-compare__col-head--after">After | pgdorm (scaffolded)</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> -> <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> account_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE accounts (
-    id BIGSERIAL PRIMARY KEY,
-    email VARCHAR(120) NOT NULL UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[str] = pg.col(max_len=120, unique=True)
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orders</code> -> <code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> order_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE orders (
-    id BIGSERIAL PRIMARY KEY,
-    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    total NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-    paid BOOLEAN NOT NULL DEFAULT false
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    total: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
-    paid: pg.Col[bool] = pg.col(default=False)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title">Ignored framework tables</span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">--ignore-table</span><span class="dorm-pill dorm-pill--ok">Preserved untouched</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | PostgreSQL DDL</div>
-
-```sql
-CREATE TABLE django_migrations (
-    id BIGSERIAL PRIMARY KEY,
-    app TEXT NOT NULL,
-    name TEXT NOT NULL
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-<div class="dorm-compare__note"><p><strong>Left completely untouched</strong> via <code>ignore_tables</code> (<code>django_migrations</code>). Never audited, renamed, or dropped by <code>pgdorm.migrate</code> -- even when a legacy table name ends in <code>_type</code>.</p></div>
-
-</div>
-</div>
-
-</div>
-
-<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
-<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
-
-```python title="Generated by pgdorm scaffold | tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/__captured__/scaffold.py.txt"
-from datetime import datetime
-from decimal import Decimal
-
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[str] = pg.col(max_len=120, unique=True)
-    created_at: pg.Col[datetime] = pg.col(default=pg.now())
-
-class Order(pg.Table):
-    order_id: pg.Col[int] = pg.pk(default=pg.identity())
-    account_id: pg.Col[int] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    total: pg.Col[Decimal] = pg.col(precision=10, scale=2, default=Decimal('0.00'))
-    paid: pg.Col[bool] = pg.col(default=False)
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'orders': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-    },
-    ignore_tables=frozenset({'django_migrations'}),
-)
-
-APP = pgm.MigrationApp(tables=(Account, Order), ignore_tables=frozenset({'django_migrations'}))
-```
-
-</details>
-
-<details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
-<summary>PostgreSQL DDL (schema.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/schema.sql"
-CREATE TABLE django_migrations (
-    id BIGSERIAL PRIMARY KEY,
-    app TEXT NOT NULL,
-    name TEXT NOT NULL
-);
-
-CREATE TABLE accounts (
-    id BIGSERIAL PRIMARY KEY,
-    email VARCHAR(120) NOT NULL UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE orders (
-    id BIGSERIAL PRIMARY KEY,
-    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-    total NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
-    paid BOOLEAN NOT NULL DEFAULT false
-);
-```
-
-</details>
-
-<details class="contender" data-label="Live Seed Data (seed.sql)" markdown="1">
-<summary>Live Seed Data (seed.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/seed.sql"
-INSERT INTO django_migrations (app, name) VALUES ('core', '0001_initial');
-INSERT INTO accounts (email) VALUES ('ada@example.org'), ('grace@example.org');
-INSERT INTO orders (account_id, total, paid) VALUES (1, 42.50, true), (2, 19.99, false);
-```
-
-</details>
-
-## Live audit
-
-<div class="dorm-audit">
-<div class="dorm-audit__head">
-<div><span class="dorm-pill dorm-pill--ok">migratable | exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">5 migration</span><span class="dorm-pill dorm-pill--muted">3 info</span></div>
-</div>
-<ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">orders | orders_account_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;orders_account_id_fkey&#x27; on orders(account_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">orders</span></div><div class="dorm-audit__detail">Table &#x27;orders&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">accounts | id</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; PK is &#x27;id&#x27; instead of &#x27;accounts_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">orders | id</span></div><div class="dorm-audit__detail">Table &#x27;orders&#x27; PK is &#x27;id&#x27; instead of &#x27;orders_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">accounts | id</span></div><div class="dorm-audit__detail">Column accounts.id uses owned SERIAL sequence default (nextval(&#x27;accounts_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">orders | id</span></div><div class="dorm-audit__detail">Column orders.id uses owned SERIAL sequence default (nextval(&#x27;orders_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; looks like a lookup table (Single bigint PK + unique character varying(120) <code>email</code>, referenced by orders.)</div></li>
-</ul>
-</div>
-
-<details class="wire" markdown="1">
-<summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/__captured__/audit.json)</summary>
-
-```json
-{
-  "counts": {
-    "blocker": 0,
-    "info": 3,
-    "migration_required": 5,
-    "unmanaged": 0
-  },
-  "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'orders_account_id_fkey' on orders(account_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "orders_account_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "orders"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'accounts' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "accounts",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'orders' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "orders",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "orders"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'accounts' PK is 'id' instead of 'accounts_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'orders' PK is 'id' instead of 'orders_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "orders"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column orders.id uses owned SERIAL sequence default (nextval('orders_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "orders"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'accounts' looks like a lookup table (Single bigint PK + unique character varying(120) `email`, referenced by orders.)",
-      "object_kind": "table",
-      "object_name": "accounts",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "accounts"
-    }
-  ],
-  "ignored_tables": [
-    "django_migrations"
-  ],
-  "migratable": true,
-  "schema": "public",
-  "table_count": 2,
-  "type_table_candidates": [
-    {
-      "code_column": "email",
-      "code_pg_type": "character varying(120)",
-      "confidence": "medium",
-      "pk_column": "id",
-      "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique character varying(120) `email`, referenced by orders.",
-      "referencing_tables": [
-        "orders"
-      ],
-      "table": "accounts"
-    }
-  ],
-  "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [],
-    "rls_policies": [],
-    "routines": [],
-    "triggers": [],
-    "views": []
-  },
-  "workflow_steps": [
-    {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
-      "order": 1,
-      "phase": "ddl",
-      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
-    },
-    {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
-      "order": 2,
-      "phase": "post_commit",
-      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
-    }
-  ]
-}
-```
-
-</details>
-
-## Compiled assimilation SQL
-
-```sql title="Generated by pgdorm adopt-plan --format sql | tests/integration/migrations/onboarding/cases/01_rails_django_plural_id/__captured__/plan.sql"
--- pgdorm Assimilation Plan: 0001_assimilate (01_rails_django_plural_id)
--- Checksum: 2feb78c83c35166d2c6924f04d8fe6caeea0a26f01abfd2e6c3f5bae5f4ee40a
--- Ignored tables: django_migrations
--- Preserved unmanaged objects: 0
-
--- ===========================================================================
--- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
--- ===========================================================================
-BEGIN;
-
--- (Optional PRE-DDL hook: DROP blocking views/matviews here)
-
--- [1] (ACCESS EXCLUSIVE) Rename table accounts -> account
-ALTER TABLE "public"."accounts" RENAME TO "account";
--- [2] (ACCESS EXCLUSIVE) Rename table orders -> order
-ALTER TABLE "public"."orders" RENAME TO "order";
--- [3] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
-ALTER TABLE "public"."account" RENAME COLUMN "id" TO "account_id";
--- [4] (ACCESS EXCLUSIVE) Rename column order.id -> order_id
-ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
--- [5] (ACCESS EXCLUSIVE) Drop default on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" DROP DEFAULT;
--- [6] (ACCESS EXCLUSIVE) Add identity on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [7] (ACCESS EXCLUSIVE) Drop default on order.order_id
-ALTER TABLE "public"."order" ALTER COLUMN "order_id" DROP DEFAULT;
--- [8] (ACCESS EXCLUSIVE) Add identity on order.order_id
-ALTER TABLE "public"."order" ALTER COLUMN "order_id" ADD GENERATED BY DEFAULT AS IDENTITY;
-
-COMMIT;
-
--- ===========================================================================
--- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
--- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
--- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_hltnpbgg on order
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_hltnpbgg" ON "public"."order" ("account_id");
-```
-
----
-
-<!-- source: assimilation/patterns/type-tables.md | url: https://pgdorm.wergstatt.eu/assimilation/patterns/type-tables/ -->
-
-# Pattern 2 -- `TypeTable`s & `_type` Naming Clashes
-
-[ Assimilation hub](../index.md) | **Live test fixture:** [`cases/02_type_tables_and_naming_clash/`](../../../tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/schema.sql)
-
-`pgdorm` enforces a **disjoint `TypeTable` namespace**: every `pg.TypeTable` enum-backed lookup table must end with `_type`, while ordinary `pg.Table` entities are forbidden from ending in `_type`. Existing databases often break both halves of that rule at once:
-
-1. A lookup table like `order_statuses` (with `slug VARCHAR(32)`) does **not** end in `_type`.
-2. An ordinary entity table like `content_type` **does** end in `_type` (and is referenced by `invoices.content_type_id`).
-
-## What this pattern demonstrates
-
-- `audit-schema` flags `order_statuses` as `TYPE_TABLE_CANDIDATE` and `content_type` as `NON_TYPE_TABLE_ENDS_WITH_TYPE`.
-- Passing `--type-table order_statuses` promotes `order_statuses` -> `order_status_type` (`OrderStatusType` + `IntEnum`), renames `slug` -> `code`, and widens `VARCHAR(32)` -> `TEXT` (metadata-only in PostgreSQL!).
-- Simultaneously, `content_type` auto-renames to `content_kind` (PK `content_kind_id`), and `invoices.content_type_id` aligns to `content_kind_id` so foreign keys stay symmetric.
-
-## Before & After -- Table-by-Table Comparison
-
-<div class="dorm-compare" markdown="1">
-<div class="dorm-compare__head" aria-hidden="true">
-<div class="dorm-compare__col-head dorm-compare__col-head--before">Before | Pure SQL DDL</div>
-<div class="dorm-compare__col-head dorm-compare__col-head--after">After | pgdorm (scaffolded)</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order_statuses</code> -> <code>order_status_type</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">TypeTable + IntEnum</span><span class="dorm-pill dorm-pill--primary">id -> order_status_type_id</span><span class="dorm-pill dorm-pill--primary">slug -> code</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE order_statuses (
-    id INTEGER PRIMARY KEY,
-    slug VARCHAR(32) NOT NULL UNIQUE
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class OrderStatusKind(IntEnum):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
-    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>content_type</code> -> <code>content_kind</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--warn">_type clash resolved</span><span class="dorm-pill dorm-pill--primary">id -> content_kind_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE content_type (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    title TEXT NOT NULL
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class ContentKind(pg.Table):
-    content_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[str]
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>invoices</code> -> <code>invoice</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">content_type_id -> content_kind_id</span><span class="dorm-pill dorm-pill--primary">id -> invoice_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE invoices (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    status_id INTEGER NOT NULL REFERENCES order_statuses(id),
-    content_type_id BIGINT REFERENCES content_type(id)
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Invoice(pg.Table):
-    invoice_id: pg.Col[int] = pg.pk(default=pg.identity())
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
-    content_kind_id: pg.Col[int | None] = pg.fk(ContentKind, default=None)
-```
-
-</div>
-</div>
-
-</div>
-
-<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
-<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
-
-```python title="Generated by pgdorm scaffold | tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/__captured__/scaffold.py.txt"
-from enum import IntEnum
-
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-class OrderStatusKind(IntEnum):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
-    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
-
-class ContentKind(pg.Table):
-    content_kind_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[str]
-
-class Invoice(pg.Table):
-    invoice_id: pg.Col[int] = pg.pk(default=pg.identity())
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
-    content_kind_id: pg.Col[int | None] = pg.fk(ContentKind, default=None)
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'content_type': pgm.TableMapping(target='content_kind', columns={'id': 'content_kind_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'invoices': pgm.TableMapping(target='invoice', columns={'content_type_id': 'content_kind_id', 'id': 'invoice_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'order_statuses': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id', 'slug': 'code'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-    },
-)
-
-APP = pgm.MigrationApp(tables=(OrderStatusType, ContentKind, Invoice))
-```
-
-</details>
-
-<details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
-<summary>PostgreSQL DDL (schema.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/schema.sql"
-CREATE TABLE order_statuses (
-    id INTEGER PRIMARY KEY,
-    slug VARCHAR(32) NOT NULL UNIQUE
-);
-
-CREATE TABLE content_type (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    title TEXT NOT NULL
-);
-
-CREATE TABLE invoices (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    status_id INTEGER NOT NULL REFERENCES order_statuses(id),
-    content_type_id BIGINT REFERENCES content_type(id)
-);
-```
-
-</details>
-
-<details class="contender" data-label="Live Seed Data (seed.sql)" markdown="1">
-<summary>Live Seed Data (seed.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/seed.sql"
-INSERT INTO order_statuses (id, slug) VALUES (1, 'pending'), (2, 'paid'), (3, 'cancelled');
-INSERT INTO content_type (title) VALUES ('article'), ('video');
-INSERT INTO invoices (status_id, content_type_id) VALUES (1, 1), (2, 2);
-```
-
-</details>
-
-## Live audit
-
-<div class="dorm-audit">
-<div class="dorm-audit__head">
-<div><span class="dorm-pill dorm-pill--ok">migratable | exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">8 migration</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
-</div>
-<ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">invoices | invoices_content_type_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;invoices_content_type_id_fkey&#x27; on invoices(content_type_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">invoices | invoices_status_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;invoices_status_id_fkey&#x27; on invoices(status_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">NON_TYPE_TABLE_ENDS_WITH_TYPE</span></div><span class="dorm-audit__target">content_type</span></div><div class="dorm-audit__detail">Table &#x27;content_type&#x27; ends with <code>_type</code> (reserved for pg.TypeTable).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">invoices</span></div><div class="dorm-audit__detail">Table &#x27;invoices&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">order_statuses</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">content_type | id</span></div><div class="dorm-audit__detail">Table &#x27;content_type&#x27; PK is &#x27;id&#x27; instead of &#x27;content_type_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">invoices | id</span></div><div class="dorm-audit__detail">Table &#x27;invoices&#x27; PK is &#x27;id&#x27; instead of &#x27;invoices_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">order_statuses | id</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; PK is &#x27;id&#x27; instead of &#x27;order_statuses_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">order_statuses</span></div><div class="dorm-audit__detail">Table &#x27;order_statuses&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>slug</code>, referenced by invoices.)</div></li>
-</ul>
-</div>
-
-<details class="wire" markdown="1">
-<summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/__captured__/audit.json)</summary>
-
-```json
-{
-  "counts": {
-    "blocker": 0,
-    "info": 1,
-    "migration_required": 8,
-    "unmanaged": 0
-  },
-  "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'invoices_content_type_id_fkey' on invoices(content_type_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "invoices_content_type_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "invoices"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'invoices_status_id_fkey' on invoices(status_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "invoices_status_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "invoices"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "NON_TYPE_TABLE_ENDS_WITH_TYPE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'content_type' ends with `_type` (reserved for pg.TypeTable).",
-      "object_kind": "table",
-      "object_name": "content_type",
-      "severity": "migration_required",
-      "suggestion": "Either promote to `pg.TypeTable` or rename the entity table (e.g. `*_kind`).",
-      "table": "content_type"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'invoices' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "invoices",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "invoices"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'order_statuses' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "order_statuses",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "order_statuses"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'content_type' PK is 'id' instead of 'content_type_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "content_type"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'invoices' PK is 'id' instead of 'invoices_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "invoices"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order_statuses' PK is 'id' instead of 'order_statuses_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order_statuses"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'order_statuses' looks like a lookup table (Single integer PK + unique character varying(32) `slug`, referenced by invoices.)",
-      "object_kind": "table",
-      "object_name": "order_statuses",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "order_statuses"
-    }
-  ],
-  "ignored_tables": [],
-  "migratable": true,
-  "schema": "public",
-  "table_count": 3,
-  "type_table_candidates": [
-    {
-      "code_column": "slug",
-      "code_pg_type": "character varying(32)",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(32) `slug`, referenced by invoices.",
-      "referencing_tables": [
-        "invoices"
-      ],
-      "table": "order_statuses"
-    }
-  ],
-  "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [],
-    "rls_policies": [],
-    "routines": [],
-    "triggers": [],
-    "views": []
-  },
-  "workflow_steps": [
-    {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
-      "order": 1,
-      "phase": "ddl",
-      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
-    },
-    {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
-      "order": 2,
-      "phase": "post_commit",
-      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
-    }
-  ]
-}
-```
-
-</details>
-
-## Compiled assimilation SQL
-
-```sql title="Generated by pgdorm adopt-plan --format sql | tests/integration/migrations/onboarding/cases/02_type_tables_and_naming_clash/__captured__/plan.sql"
--- pgdorm Assimilation Plan: 0001_assimilate (02_type_tables_and_naming_clash)
--- Checksum: 940c48200b8178c955742ff1281b897d85de1b09918ffa72b9b2e6ec326b0135
--- Ignored tables: (none)
--- Preserved unmanaged objects: 0
-
--- ===========================================================================
--- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
--- ===========================================================================
-BEGIN;
-
--- (Optional PRE-DDL hook: DROP blocking views/matviews here)
-
--- [1] (ACCESS EXCLUSIVE) Rename table content_type -> content_kind
-ALTER TABLE "public"."content_type" RENAME TO "content_kind";
--- [2] (ACCESS EXCLUSIVE) Rename table invoices -> invoice
-ALTER TABLE "public"."invoices" RENAME TO "invoice";
--- [3] (ACCESS EXCLUSIVE) Rename table order_statuses -> order_status_type
-ALTER TABLE "public"."order_statuses" RENAME TO "order_status_type";
--- [4] (ACCESS EXCLUSIVE) Rename column content_kind.id -> content_kind_id
-ALTER TABLE "public"."content_kind" RENAME COLUMN "id" TO "content_kind_id";
--- [5] (ACCESS EXCLUSIVE) Rename column invoice.content_type_id -> content_kind_id
-ALTER TABLE "public"."invoice" RENAME COLUMN "content_type_id" TO "content_kind_id";
--- [6] (ACCESS EXCLUSIVE) Rename column invoice.id -> invoice_id
-ALTER TABLE "public"."invoice" RENAME COLUMN "id" TO "invoice_id";
--- [7] (ACCESS EXCLUSIVE) Rename column order_status_type.id -> order_status_type_id
-ALTER TABLE "public"."order_status_type" RENAME COLUMN "id" TO "order_status_type_id";
--- [8] (ACCESS EXCLUSIVE) Rename column order_status_type.slug -> code
-ALTER TABLE "public"."order_status_type" RENAME COLUMN "slug" TO "code";
--- [9] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
-ALTER TABLE "public"."order_status_type" ALTER COLUMN "code" TYPE TEXT;
-
-COMMIT;
-
--- ===========================================================================
--- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
--- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
--- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_aqhitvoe on invoice
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_aqhitvoe" ON "public"."invoice" ("status_id");
--- [post-2] (SHARE UPDATE EXCLUSIVE) Create index ix_guzlyydt on invoice
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_guzlyydt" ON "public"."invoice" ("content_kind_id") WHERE content_kind_id IS NOT NULL;
--- [post-3] (NONE) Sync TypeTable seeds for order_status_type
--- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO "public"."order_status_type" ("order_status_type_id", "code")
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("order_status_type_id") DO UPDATE SET "code" = EXCLUDED."code";
-```
-
----
-
-<!-- source: assimilation/patterns/unmanaged-objects.md | url: https://pgdorm.wergstatt.eu/assimilation/patterns/unmanaged-objects/ -->
-
-# Pattern 3 -- Views, Triggers, Functions & Specialized Indexes
-
-[ Assimilation hub](../index.md) | **Live test fixture:** [`cases/03_unmanaged_functions_triggers_views/`](../../../tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/schema.sql)
-
-Real PostgreSQL databases are more than tables: they hold `GIN` indexes on array/JSONB columns, expression indexes (`lower(email)`), covering `INCLUDE (...)` indexes, `PL/pgSQL` functions and stored procedures, `BEFORE INSERT` triggers, views, and materialized views.
-
-## What this pattern demonstrates
-
-- **Never dropped or versioned**: `pgdorm` classifies `GIN`, expression, and `INCLUDE` indexes as unmanaged indexes, and leaves functions, procedures, triggers, views, and materialized views outside `_pgdorm`.
-- **Full agentic visibility**: `audit-schema --json` exports live `pg_get_viewdef`, `pg_get_triggerdef`, and `pg_get_functiondef` definitions so an agent or DBA can inspect every dependency before touching DDL.
-- **Exact rename impact analysis**: `plan_adoption()` flags every view, materialized view, trigger, and routine referencing `accounts` so you can drop and recreate them inside one atomic external transaction via `execute_plan_tx()` + `finalize_external()`.
-
-## Before & After -- Table-by-Table Comparison
-
-<div class="dorm-compare" markdown="1">
-<div class="dorm-compare__head" aria-hidden="true">
-<div class="dorm-compare__col-head dorm-compare__col-head--before">Before | Pure SQL DDL</div>
-<div class="dorm-compare__col-head dorm-compare__col-head--after">After | pgdorm (scaffolded)</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>accounts</code> -> <code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> account_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE accounts (
-    id BIGSERIAL PRIMARY KEY,
-    email TEXT NOT NULL,
-    tags TEXT[] NOT NULL DEFAULT '{}',
-    active BOOLEAN NOT NULL DEFAULT true
-);
-
-CREATE INDEX idx_accounts_tags_gin ON accounts USING gin (tags);
-
-CREATE INDEX idx_accounts_lower_email ON accounts (lower(email));
-
-CREATE INDEX idx_accounts_active_inc ON accounts (active) INCLUDE (email);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[str]
-    tags: pg.Col[list[str]] = pg.col(default=[])
-    active: pg.Col[bool] = pg.col(default=True)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title">Unmanaged PostgreSQL objects</span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--warn">Preserved outside pgdorm</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | PostgreSQL DDL</div>
-
-```sql
-CREATE FUNCTION touch_account_fn() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    NEW.email := trim(NEW.email);
-    RETURN NEW;
-END;
-$$;
-
-CREATE PROCEDURE noop_account_proc()
-LANGUAGE sql AS $$
-    SELECT 1;
-$$;
-
-CREATE TRIGGER trg_accounts_touch
-BEFORE INSERT OR UPDATE ON accounts
-FOR EACH ROW EXECUTE FUNCTION touch_account_fn();
-
-CREATE VIEW v_active_accounts AS
-SELECT id, email FROM accounts WHERE active;
-
-CREATE MATERIALIZED VIEW mv_account_counts AS
-SELECT count(*) AS total FROM accounts;
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-<div class="dorm-compare__note dorm-compare__note--warn"><p><strong>Preserved untouched</strong> outside <code>_pgdorm</code>. Live definitions are exported in <code>audit-schema --json</code>; views referencing renamed tables are dropped and recreated atomically inside Phase 3 via <code>execute_plan_tx()</code>.</p></div>
-
-</div>
-</div>
-
-</div>
-
-<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
-<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
-
-```python title="Generated by pgdorm scaffold | tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/__captured__/scaffold.py.txt"
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-class Account(pg.Table):
-    account_id: pg.Col[int] = pg.pk(default=pg.identity())
-    email: pg.Col[str]
-    tags: pg.Col[list[str]] = pg.col(default=[])
-    active: pg.Col[bool] = pg.col(default=True)
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'accounts': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-    },
-)
-
-APP = pgm.MigrationApp(tables=(Account,))
-```
-
-</details>
-
-<details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
-<summary>PostgreSQL DDL (schema.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/schema.sql"
-CREATE TABLE accounts (
-    id BIGSERIAL PRIMARY KEY,
-    email TEXT NOT NULL,
-    tags TEXT[] NOT NULL DEFAULT '{}',
-    active BOOLEAN NOT NULL DEFAULT true
-);
-
-CREATE INDEX idx_accounts_tags_gin ON accounts USING gin (tags);
-CREATE INDEX idx_accounts_lower_email ON accounts (lower(email));
-CREATE INDEX idx_accounts_active_inc ON accounts (active) INCLUDE (email);
-
-CREATE FUNCTION touch_account_fn() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    NEW.email := trim(NEW.email);
-    RETURN NEW;
-END;
-$$;
-
-CREATE PROCEDURE noop_account_proc()
-LANGUAGE sql AS $$
-    SELECT 1;
-$$;
-
-CREATE TRIGGER trg_accounts_touch
-BEFORE INSERT OR UPDATE ON accounts
-FOR EACH ROW EXECUTE FUNCTION touch_account_fn();
-
-CREATE VIEW v_active_accounts AS
-SELECT id, email FROM accounts WHERE active;
-
-CREATE MATERIALIZED VIEW mv_account_counts AS
-SELECT count(*) AS total FROM accounts;
-```
-
-</details>
-
-<details class="contender" data-label="Live Seed Data (seed.sql)" markdown="1">
-<summary>Live Seed Data (seed.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/seed.sql"
-INSERT INTO accounts (email, tags, active) VALUES
-    ('alice@example.org', ARRAY['vip', 'beta'], true),
-    ('bob@example.org', ARRAY['beta'], false);
-REFRESH MATERIALIZED VIEW mv_account_counts;
-```
-
-</details>
-
-## Live audit
-
-<div class="dorm-audit">
-<div class="dorm-audit__head">
-<div><span class="dorm-pill dorm-pill--ok">migratable | exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">2 migration</span><span class="dorm-pill dorm-pill--warn">8 unmanaged</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
-</div>
-<ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">accounts</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">accounts | id</span></div><div class="dorm-audit__detail">Table &#x27;accounts&#x27; PK is &#x27;id&#x27; instead of &#x27;accounts_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">mv_account_counts</span></div><div class="dorm-audit__detail">Materialized view &#x27;mv_account_counts&#x27; (depends on: accounts) is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">noop_account_proc</span></div><div class="dorm-audit__detail">Procedure &#x27;noop_account_proc&#x27; is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">FUNCTION_OR_PROC_PRESENT</span></div><span class="dorm-audit__target">touch_account_fn</span></div><div class="dorm-audit__detail">Function &#x27;touch_account_fn&#x27; is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">VIEW_PRESENT</span></div><span class="dorm-audit__target">v_active_accounts</span></div><div class="dorm-audit__detail">View &#x27;v_active_accounts&#x27; (depends on: accounts) is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts | idx_accounts_active_inc</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_active_inc&#x27; on &#x27;accounts&#x27; (btree, include_columns) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts | idx_accounts_lower_email</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_lower_email&#x27; on &#x27;accounts&#x27; (btree, expression_index) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">UNMANAGED_INDEX_PRESENT</span></div><span class="dorm-audit__target">accounts | idx_accounts_tags_gin</span></div><div class="dorm-audit__detail">Index &#x27;idx_accounts_tags_gin&#x27; on &#x27;accounts&#x27; (gin, non_btree:gin) will be preserved untouched.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--warn">UNMANAGED</span><span class="dorm-audit__code">TRIGGER_PRESENT</span></div><span class="dorm-audit__target">accounts | trg_accounts_touch</span></div><div class="dorm-audit__detail">Trigger &#x27;trg_accounts_touch&#x27; on &#x27;accounts&#x27; -&gt; touch_account_fn() is unmanaged by pgdorm.migrate.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">accounts | id</span></div><div class="dorm-audit__detail">Column accounts.id uses owned SERIAL sequence default (nextval(&#x27;accounts_id_seq&#x27;::regclass)).</div></li>
-</ul>
-</div>
-
-<details class="wire" markdown="1">
-<summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/__captured__/audit.json)</summary>
-
-```json
-{
-  "counts": {
-    "blocker": 0,
-    "info": 1,
-    "migration_required": 2,
-    "unmanaged": 8
-  },
-  "findings": [
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'accounts' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "accounts",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'accounts' PK is 'id' instead of 'accounts_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "VIEW_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Materialized view 'mv_account_counts' (depends on: accounts) is unmanaged by pgdorm.migrate.",
-      "object_kind": "materialized_view",
-      "object_name": "mv_account_counts",
-      "severity": "unmanaged",
-      "suggestion": "Use the external-TX bridge (`psycopg3`) to recreate impacted views atomically.",
-      "table": null
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "FUNCTION_OR_PROC_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Procedure 'noop_account_proc' is unmanaged by pgdorm.migrate.",
-      "object_kind": "procedure",
-      "object_name": "noop_account_proc",
-      "severity": "unmanaged",
-      "suggestion": "Preserved untouched; review any routine referencing renamed tables or columns.",
-      "table": null
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "FUNCTION_OR_PROC_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Function 'touch_account_fn' is unmanaged by pgdorm.migrate.",
-      "object_kind": "function",
-      "object_name": "touch_account_fn",
-      "severity": "unmanaged",
-      "suggestion": "Preserved untouched; review any routine referencing renamed tables or columns.",
-      "table": null
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "VIEW_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "View 'v_active_accounts' (depends on: accounts) is unmanaged by pgdorm.migrate.",
-      "object_kind": "view",
-      "object_name": "v_active_accounts",
-      "severity": "unmanaged",
-      "suggestion": "Use the external-TX bridge (`psycopg3`) to recreate impacted views atomically.",
-      "table": null
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_accounts_active_inc' on 'accounts' (btree, include_columns) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_accounts_active_inc",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_accounts_lower_email' on 'accounts' (btree, expression_index) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_accounts_lower_email",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "UNMANAGED_INDEX_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Index 'idx_accounts_tags_gin' on 'accounts' (gin, non_btree:gin) will be preserved untouched.",
-      "object_kind": "index",
-      "object_name": "idx_accounts_tags_gin",
-      "severity": "unmanaged",
-      "suggestion": "Preserved automatically; verify expression predicates if columns are renamed.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": false,
-      "category": "unmanaged",
-      "code": "TRIGGER_PRESENT",
-      "doc_anchor": "unmanaged-objects",
-      "message": "Trigger 'trg_accounts_touch' on 'accounts' -> touch_account_fn() is unmanaged by pgdorm.migrate.",
-      "object_kind": "trigger",
-      "object_name": "trg_accounts_touch",
-      "severity": "unmanaged",
-      "suggestion": "Preserved untouched; verify trigger function bodies after table/column renames.",
-      "table": "accounts"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column accounts.id uses owned SERIAL sequence default (nextval('accounts_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "accounts"
-    }
-  ],
-  "ignored_tables": [],
-  "migratable": true,
-  "schema": "public",
-  "table_count": 1,
-  "type_table_candidates": [],
-  "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [
-      {
-        "access_method": "btree",
-        "indexdef": "CREATE INDEX idx_accounts_active_inc ON public.accounts USING btree (active) INCLUDE (email)",
-        "name": "idx_accounts_active_inc",
-        "reason": "include_columns",
-        "table": "accounts"
-      },
-      {
-        "access_method": "btree",
-        "indexdef": "CREATE INDEX idx_accounts_lower_email ON public.accounts USING btree (lower(email))",
-        "name": "idx_accounts_lower_email",
-        "reason": "expression_index",
-        "table": "accounts"
-      },
-      {
-        "access_method": "gin",
-        "indexdef": "CREATE INDEX idx_accounts_tags_gin ON public.accounts USING gin (tags)",
-        "name": "idx_accounts_tags_gin",
-        "reason": "non_btree:gin",
-        "table": "accounts"
-      }
-    ],
-    "rls_policies": [],
-    "routines": [
-      {
-        "definition": "CREATE OR REPLACE PROCEDURE public.noop_account_proc()\n LANGUAGE sql\nAS $procedure$\n    SELECT 1;\n$procedure$\n",
-        "kind": "procedure",
-        "name": "noop_account_proc"
-      },
-      {
-        "definition": "CREATE OR REPLACE FUNCTION public.touch_account_fn()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$\nBEGIN\n    NEW.email := trim(NEW.email);\n    RETURN NEW;\nEND;\n$function$\n",
-        "kind": "function",
-        "name": "touch_account_fn"
-      }
-    ],
-    "triggers": [
-      {
-        "definition": "CREATE TRIGGER trg_accounts_touch BEFORE INSERT OR UPDATE ON public.accounts FOR EACH ROW EXECUTE FUNCTION touch_account_fn()",
-        "function_name": "touch_account_fn",
-        "name": "trg_accounts_touch",
-        "table": "accounts"
-      }
-    ],
-    "views": [
-      {
-        "definition": " SELECT count(*) AS total\n   FROM accounts;",
-        "depends_on_tables": [
-          "accounts"
-        ],
-        "materialized": true,
-        "name": "mv_account_counts"
-      },
-      {
-        "definition": " SELECT id,\n    email\n   FROM accounts\n  WHERE active;",
-        "depends_on_tables": [
-          "accounts"
-        ],
-        "materialized": false,
-        "name": "v_active_accounts"
-      }
-    ]
-  },
-  "workflow_steps": [
-    {
-      "detail": "Review 2 view(s), 1 trigger(s), and 2 routine(s); drop blocking views inside an external TX if altering columns.",
-      "order": 1,
-      "phase": "pre_ddl",
-      "summary": "Inspect unmanaged views, triggers, and routines"
-    },
-    {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
-      "order": 2,
-      "phase": "ddl",
-      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
-    },
-    {
-      "detail": "Update SQL bodies to target assimilated table/column names before committing the external TX.",
-      "order": 3,
-      "phase": "post_ddl",
-      "summary": "Recreate adjusted views, materialized views, and routines"
-    },
-    {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
-      "order": 4,
-      "phase": "post_commit",
-      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
-    }
-  ]
-}
-```
-
-</details>
-
-## Compiled 4-phase assimilation SQL
-
-Notice that `idx_accounts_tags_gin`, `idx_accounts_lower_email`, and `idx_accounts_active_inc` are completely preserved -- zero `DROP INDEX` statements are emitted!
-
-```sql title="Generated by pgdorm adopt-plan --format sql | tests/integration/migrations/onboarding/cases/03_unmanaged_functions_triggers_views/__captured__/plan.sql"
--- pgdorm Assimilation Plan: 0001_assimilate (03_unmanaged_functions_triggers_views)
--- Checksum: 84cdb3da521e1b00a6a70af82c0fbe949941fcc3ac5135e01f237e94305e3317
--- Ignored tables: (none)
--- Preserved unmanaged objects: 8
-
--- ===========================================================================
--- PHASE 1 (PRE-DDL): Review impacted unmanaged views, triggers, and routines
--- Drop any blocking views/matviews inside the transaction below before DDL.
--- ===========================================================================
--- [TRIGGER] trg_accounts_touch: Trigger 'trg_accounts_touch' on 'accounts' calls touch_account_fn(); verify trigger body against renamed table/columns.
---   CREATE TRIGGER trg_accounts_touch BEFORE INSERT OR UPDATE ON public.accounts FOR EACH ROW EXECUTE FUNCTION touch_account_fn()
--- [MATERIALIZED_VIEW] mv_account_counts: Materialized View 'mv_account_counts' depends on renamed table(s) accounts; recreate in external TX if column types or definitions change.
---   SELECT count(*) AS total
---      FROM accounts;
--- [VIEW] v_active_accounts: View 'v_active_accounts' depends on renamed table(s) accounts; recreate in external TX if column types or definitions change.
---   SELECT id,
---       email
---      FROM accounts
---     WHERE active;
-
--- ===========================================================================
--- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
--- ===========================================================================
-BEGIN;
-
--- (Optional PRE-DDL hook: DROP blocking views/matviews here)
-
--- [1] (ACCESS EXCLUSIVE) Rename table accounts -> account
-ALTER TABLE "public"."accounts" RENAME TO "account";
--- [2] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
-ALTER TABLE "public"."account" RENAME COLUMN "id" TO "account_id";
--- [3] (ACCESS EXCLUSIVE) Drop default on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" DROP DEFAULT;
--- [4] (ACCESS EXCLUSIVE) Add identity on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" ADD GENERATED BY DEFAULT AS IDENTITY;
-
--- ===========================================================================
--- PHASE 3 (POST-DDL): Recreate adjusted views, matviews, and routines here
--- ===========================================================================
--- TODO: Verify/recreate trigger trg_accounts_touch
--- TODO: Verify/recreate materialized_view mv_account_counts
--- TODO: Verify/recreate view v_active_accounts
-
-COMMIT;
-
--- ===========================================================================
--- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
--- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
--- ===========================================================================
--- (No post-commit online steps required)
-```
-
----
-
-<!-- source: assimilation/patterns/types-and-defaults.md | url: https://pgdorm.wergstatt.eu/assimilation/patterns/types-and-defaults/ -->
-
-# Pattern 4 -- Native Enums, Timestamps & Declarative Defaults
-
-[ Assimilation hub](../index.md) | **Live test fixture:** [`cases/04_types_defaults_and_constraints/`](../../../tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/schema.sql)
-
-Legacy PostgreSQL tables frequently mix native `CREATE TYPE ... AS ENUM`, timezone-naive `TIMESTAMP WITHOUT TIME ZONE`, literal server defaults (`DEFAULT 0`, `DEFAULT 'none'`), and unvalidated (`NOT VALID`) check constraints.
-
-## What this pattern demonstrates
-
-- **Native PostgreSQL `ENUM`s**: Bound cleanly via `Annotated[str, pg.CustomType(pg_type="ticket_priority")]` with zero forced column rewrites (if you later want to migrate a native `ENUM` to a `pg.TypeTable`, you can do it as a separate, controlled migration).
-- **Naive vs. aware timestamps**: `TIMESTAMP WITHOUT TIME ZONE` maps to `pg.Timestamp`, keeping `TIMESTAMPTZ` reserved for plain `datetime`.
-- **Declarative server defaults**: `DEFAULT 0` and `DEFAULT 'none'` scaffold directly to bare Python defaults (`pg.col(default=0)` and `pg.col(default="none")`), emitting both the Python dataclass default and the PostgreSQL `DEFAULT` clause -- never raw SQL strings.
-- **Unvalidated constraints**: `CHECK (retries >= 0) NOT VALID` is automatically scheduled for online `VALIDATE CONSTRAINT` in Phase 4 (`SHARE UPDATE EXCLUSIVE` lock, non-blocking for reads/writes).
-
-## Before & After -- Table-by-Table Comparison
-
-<div class="dorm-compare" markdown="1">
-<div class="dorm-compare__head" aria-hidden="true">
-<div class="dorm-compare__col-head dorm-compare__col-head--before">Before | Pure SQL DDL</div>
-<div class="dorm-compare__col-head dorm-compare__col-head--after">After | pgdorm (scaffolded)</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tickets</code> -> <code>ticket</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id -> ticket_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TYPE ticket_priority AS ENUM ('low', 'high');
-
-CREATE TABLE tickets (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    title VARCHAR(120) NOT NULL,
-    priority ticket_priority NOT NULL,
-    created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now(),
-    retries INTEGER NOT NULL DEFAULT 0,
-    note TEXT DEFAULT 'none'
-);
-
-ALTER TABLE tickets
-    ADD CONSTRAINT chk_retries CHECK (retries >= 0) NOT VALID;
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Ticket(pg.Table):
-    ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[str] = pg.col(max_len=120)
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]]
-    created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    retries: pg.Col[pg.Int4] = pg.col(default=0)
-    note: pg.Col[str | None] = pg.col(default='none')
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Check(cls.retries >= 0),
-        )
-```
-
-</div>
-</div>
-
-</div>
-
-<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
-<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
-
-```python title="Generated by pgdorm scaffold | tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/__captured__/scaffold.py.txt"
-from typing import Annotated
-
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-class Ticket(pg.Table):
-    ticket_id: pg.Col[int] = pg.pk(default=pg.identity())
-    title: pg.Col[str] = pg.col(max_len=120)
-    priority: pg.Col[Annotated[str, pg.CustomType(pg_type='ticket_priority')]]
-    created_at: pg.Col[pg.Timestamp] = pg.col(default=pg.now())
-    retries: pg.Col[pg.Int4] = pg.col(default=0)
-    note: pg.Col[str | None] = pg.col(default='none')
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Check(cls.retries >= 0),
-        )
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'tickets': pgm.TableMapping(target='ticket', columns={'id': 'ticket_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-    },
-)
-
-APP = pgm.MigrationApp(tables=(Ticket,))
-```
-
-</details>
-
-<details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
-<summary>PostgreSQL DDL (schema.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/schema.sql"
-CREATE TYPE ticket_priority AS ENUM ('low', 'high');
-
-CREATE TABLE tickets (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    title VARCHAR(120) NOT NULL,
-    priority ticket_priority NOT NULL,
-    created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now(),
-    retries INTEGER NOT NULL DEFAULT 0,
-    note TEXT DEFAULT 'none'
-);
-
-ALTER TABLE tickets
-    ADD CONSTRAINT chk_retries CHECK (retries >= 0) NOT VALID;
-```
-
-</details>
-
-<details class="contender" data-label="Live Seed Data (seed.sql)" markdown="1">
-<summary>Live Seed Data (seed.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/seed.sql"
-INSERT INTO tickets (title, priority, retries) VALUES ('Fix login', 'high', 1), ('Docs', 'low', 0);
-```
-
-</details>
-
-## Live audit
-
-<div class="dorm-audit">
-<div class="dorm-audit__head">
-<div><span class="dorm-pill dorm-pill--ok">migratable | exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">3 migration</span><span class="dorm-pill dorm-pill--muted">2 info</span></div>
-</div>
-<ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNVALIDATED_CONSTRAINT</span></div><span class="dorm-audit__target">tickets | chk_retries</span></div><div class="dorm-audit__detail">CHECK &#x27;chk_retries&#x27; on &#x27;tickets&#x27; is NOT VALID.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">tickets</span></div><div class="dorm-audit__detail">Table &#x27;tickets&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">tickets | id</span></div><div class="dorm-audit__detail">Table &#x27;tickets&#x27; PK is &#x27;id&#x27; instead of &#x27;tickets_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TIMESTAMP_WITHOUT_TZ</span></div><span class="dorm-audit__target">tickets | created_at</span></div><div class="dorm-audit__detail">Column tickets.created_at uses TIMESTAMP WITHOUT TIME ZONE.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">PG_NATIVE_ENUM</span></div><span class="dorm-audit__target">tickets | priority</span></div><div class="dorm-audit__detail">Column tickets.priority uses native PG enum &#x27;ticket_priority&#x27; (low, high).</div></li>
-</ul>
-</div>
-
-<details class="wire" markdown="1">
-<summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/__captured__/audit.json)</summary>
-
-```json
-{
-  "counts": {
-    "blocker": 0,
-    "info": 2,
-    "migration_required": 3,
-    "unmanaged": 0
-  },
-  "findings": [
-    {
-      "auto_fixable": true,
-      "category": "constraints",
-      "code": "UNVALIDATED_CONSTRAINT",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "CHECK 'chk_retries' on 'tickets' is NOT VALID.",
-      "object_kind": "constraint",
-      "object_name": "chk_retries",
-      "severity": "migration_required",
-      "suggestion": "Assimilation schedules online `VALIDATE CONSTRAINT` under SHARE UPDATE EXCLUSIVE.",
-      "table": "tickets"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'tickets' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "tickets",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "tickets"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'tickets' PK is 'id' instead of 'tickets_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "tickets"
-    },
-    {
-      "auto_fixable": false,
-      "category": "types",
-      "code": "TIMESTAMP_WITHOUT_TZ",
-      "doc_anchor": "column-types",
-      "message": "Column tickets.created_at uses TIMESTAMP WITHOUT TIME ZONE.",
-      "object_kind": "column",
-      "object_name": "created_at",
-      "severity": "info",
-      "suggestion": "Scaffold emits `pg.Col[pg.Timestamp]` automatically.",
-      "table": "tickets"
-    },
-    {
-      "auto_fixable": true,
-      "category": "types",
-      "code": "PG_NATIVE_ENUM",
-      "doc_anchor": "column-types",
-      "message": "Column tickets.priority uses native PG enum 'ticket_priority' (low, high).",
-      "object_kind": "column",
-      "object_name": "priority",
-      "severity": "info",
-      "suggestion": "Use `mode='assimilate'` to migrate PG enums into seeded `IntEnum` `pg.TypeTable`s.",
-      "table": "tickets"
-    }
-  ],
-  "ignored_tables": [],
-  "migratable": true,
-  "schema": "public",
-  "table_count": 1,
-  "type_table_candidates": [],
-  "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [],
-    "rls_policies": [],
-    "routines": [],
-    "triggers": [],
-    "views": []
-  },
-  "workflow_steps": [
-    {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
-      "order": 1,
-      "phase": "ddl",
-      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
-    },
-    {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
-      "order": 2,
-      "phase": "post_commit",
-      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
-    }
-  ]
-}
-```
-
-</details>
-
-## Compiled assimilation SQL
-
-```sql title="Generated by pgdorm adopt-plan --format sql | tests/integration/migrations/onboarding/cases/04_types_defaults_and_constraints/__captured__/plan.sql"
--- pgdorm Assimilation Plan: 0001_assimilate (04_types_defaults_and_constraints)
--- Checksum: 0f204a390dc4e0c50fcc182e713f0291f9e98f9f05e9a197edcf0f0bfcb2129c
--- Ignored tables: (none)
--- Preserved unmanaged objects: 0
-
--- ===========================================================================
--- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
--- ===========================================================================
-BEGIN;
-
--- (Optional PRE-DDL hook: DROP blocking views/matviews here)
-
--- [1] (ACCESS EXCLUSIVE) Rename table tickets -> ticket
-ALTER TABLE "public"."tickets" RENAME TO "ticket";
--- [2] (ACCESS EXCLUSIVE) Rename column ticket.id -> ticket_id
-ALTER TABLE "public"."ticket" RENAME COLUMN "id" TO "ticket_id";
-
-COMMIT;
-
--- ===========================================================================
--- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
--- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
--- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Validate constraint chk_retries on ticket
-ALTER TABLE "public"."ticket" VALIDATE CONSTRAINT "chk_retries";
-```
-
----
-
-<!-- source: assimilation/patterns/composite-and-natural-pks.md | url: https://pgdorm.wergstatt.eu/assimilation/patterns/composite-and-natural-pks/ -->
-
-# Pattern 5 -- Composite PKs, Natural Keys & Self-Cycles
-
-[ Assimilation hub](../index.md) | **Live test fixture:** [`cases/05_composite_pk_and_cycles/`](../../../tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/schema.sql)
-
-In `pgdorm`, every permanent table -- including many-to-many junction tables and lookup-by-code tables -- declares its own `<table_name>_id` primary key while expressing composite or natural uniqueness via `pg.Unique(...)`. Existing schemas often have:
-
-1. Composite-PK join tables (`user_roles` with `PRIMARY KEY (user_id, role_id)`).
-2. Natural text primary keys (`countries` with `iso_code TEXT PRIMARY KEY`).
-3. Self-referential hierarchies (`categories.parent_id REFERENCES categories(id)`).
-
-## What this pattern demonstrates
-
-- **Automatic surrogate PK promotion (`pk_strategy="add_surrogate"`)**: Both `user_roles` -> `user_role` and `countries` -> `country` receive a backfilled `BIGINT GENERATED BY DEFAULT AS IDENTITY` surrogate PK (`user_role_id`, `country_id`), while `(user_id, role_id)` and `(iso_code)` are demoted to online `UNIQUE` constraints (`CREATE UNIQUE INDEX CONCURRENTLY` + metadata-only `UNIQUE USING INDEX`).
-- **Self-referential FKs**: `categories.parent_id` preserves its role name (`parent_id`) while its FK target updates cleanly to `category(category_id)` and receives an online FK index.
-
-## Before & After -- Table-by-Table Comparison
-
-<div class="dorm-compare" markdown="1">
-<div class="dorm-compare__head" aria-hidden="true">
-<div class="dorm-compare__col-head dorm-compare__col-head--before">Before | Pure SQL DDL</div>
-<div class="dorm-compare__col-head dorm-compare__col-head--after">After | pgdorm (scaffolded)</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>categories</code> -> <code>category</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id -> category_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE categories (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    parent_id BIGINT REFERENCES categories(id) ON DELETE SET NULL,
-    title TEXT NOT NULL
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Category(pg.Table):
-    category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
-    title: pg.Col[str]
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>countries</code> -> <code>country</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ country_id IDENTITY</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE countries (
-    iso_code TEXT PRIMARY KEY,
-    title TEXT NOT NULL
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Country(pg.Table):
-    country_id: pg.Col[int] = pg.pk(default=pg.identity())
-    iso_code: pg.Col[str] = pg.col(unique=True)
-    title: pg.Col[str]
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>roles</code> -> <code>role</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id -> role_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE roles (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    label TEXT NOT NULL UNIQUE
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Role(pg.Table):
-    role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    label: pg.Col[str] = pg.col(unique=True)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>users</code> -> <code>user</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">id -> user_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE users (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    name TEXT NOT NULL
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class User(pg.Table):
-    user_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str]
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>user_roles</code> -> <code>user_role</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ user_role_id IDENTITY</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE user_roles (
-    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-    PRIMARY KEY (user_id, role_id)
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class UserRole(pg.Table):
-    user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
-    role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Unique(cls.user_id, cls.role_id),
-        )
-```
-
-</div>
-</div>
-
-</div>
-
-<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
-<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
-
-```python title="Generated by pgdorm scaffold | tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/__captured__/scaffold.py.txt"
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-class Category(pg.Table):
-    category_id: pg.Col[int] = pg.pk(default=pg.identity())
-    parent_id: pg.Col[int | None] = pg.self_fk(on_delete=pg.enums.OnDelete.SET_NULL, default=None)
-    title: pg.Col[str]
-
-class Country(pg.Table):
-    country_id: pg.Col[int] = pg.pk(default=pg.identity())
-    iso_code: pg.Col[str] = pg.col(unique=True)
-    title: pg.Col[str]
-
-class Role(pg.Table):
-    role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    label: pg.Col[str] = pg.col(unique=True)
-
-class User(pg.Table):
-    user_id: pg.Col[int] = pg.pk(default=pg.identity())
-    name: pg.Col[str]
-
-class UserRole(pg.Table):
-    user_role_id: pg.Col[int] = pg.pk(default=pg.identity())
-    user_id: pg.Col[int] = pg.fk(User, on_delete=pg.enums.OnDelete.CASCADE)
-    role_id: pg.Col[int] = pg.fk(Role, on_delete=pg.enums.OnDelete.CASCADE)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Unique(cls.user_id, cls.role_id),
-        )
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'categories': pgm.TableMapping(target='category', columns={'id': 'category_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'countries': pgm.TableMapping(target='country', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'roles': pgm.TableMapping(target='role', columns={'id': 'role_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'user_roles': pgm.TableMapping(target='user_role', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'users': pgm.TableMapping(target='user', columns={'id': 'user_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME),
-    },
-)
-
-APP = pgm.MigrationApp(tables=(Category, Country, Role, User, UserRole))
-```
-
-</details>
-
-<details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
-<summary>PostgreSQL DDL (schema.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/schema.sql"
-CREATE TABLE users (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    name TEXT NOT NULL
-);
-
-CREATE TABLE roles (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    label TEXT NOT NULL UNIQUE
-);
-
-CREATE TABLE user_roles (
-    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role_id BIGINT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
-    PRIMARY KEY (user_id, role_id)
-);
-
-CREATE TABLE countries (
-    iso_code TEXT PRIMARY KEY,
-    title TEXT NOT NULL
-);
-
-CREATE TABLE categories (
-    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-    parent_id BIGINT REFERENCES categories(id) ON DELETE SET NULL,
-    title TEXT NOT NULL
-);
-```
-
-</details>
-
-<details class="contender" data-label="Live Seed Data (seed.sql)" markdown="1">
-<summary>Live Seed Data (seed.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/seed.sql"
-INSERT INTO users (name) VALUES ('Ada'), ('Grace');
-INSERT INTO roles (label) VALUES ('admin'), ('editor');
-INSERT INTO user_roles (user_id, role_id) VALUES (1, 1), (1, 2), (2, 2);
-INSERT INTO countries (iso_code, title) VALUES ('DE', 'Germany'), ('US', 'United States');
-INSERT INTO categories (id, parent_id, title) VALUES (1, NULL, 'Root'), (2, 1, 'Child');
-```
-
-</details>
-
-## Live audit
-
-<div class="dorm-audit">
-<div class="dorm-audit__head">
-<div><span class="dorm-pill dorm-pill--ok">migratable | exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">12 migration</span><span class="dorm-pill dorm-pill--muted">1 info</span></div>
-</div>
-<ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">categories | categories_parent_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;categories_parent_id_fkey&#x27; on categories(parent_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">UNINDEXED_FK</span></div><span class="dorm-audit__target">user_roles | user_roles_role_id_fkey</span></div><div class="dorm-audit__detail">FK &#x27;user_roles_role_id_fkey&#x27; on user_roles(role_id) has no covering B-tree index.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">categories</span></div><div class="dorm-audit__detail">Table &#x27;categories&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">countries</span></div><div class="dorm-audit__detail">Table &#x27;countries&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">roles</span></div><div class="dorm-audit__detail">Table &#x27;roles&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">user_roles</span></div><div class="dorm-audit__detail">Table &#x27;user_roles&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">TABLE_NAME_PLURAL</span></div><span class="dorm-audit__target">users</span></div><div class="dorm-audit__detail">Table &#x27;users&#x27; appears plural; assimilate to singular snake_case.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">categories | id</span></div><div class="dorm-audit__detail">Table &#x27;categories&#x27; PK is &#x27;id&#x27; instead of &#x27;categories_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">countries | iso_code</span></div><div class="dorm-audit__detail">Table &#x27;countries&#x27; PK is &#x27;iso_code&#x27; instead of &#x27;countries_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">roles | id</span></div><div class="dorm-audit__detail">Table &#x27;roles&#x27; PK is &#x27;id&#x27; instead of &#x27;roles_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">user_roles | user_id,role_id</span></div><div class="dorm-audit__detail">Table &#x27;user_roles&#x27; uses composite PK (user_id, role_id).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">users | id</span></div><div class="dorm-audit__detail">Table &#x27;users&#x27; PK is &#x27;id&#x27; instead of &#x27;users_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">roles</span></div><div class="dorm-audit__detail">Table &#x27;roles&#x27; looks like a lookup table (Single bigint PK + unique text <code>label</code>, referenced by user_roles.)</div></li>
-</ul>
-</div>
-
-<details class="wire" markdown="1">
-<summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/__captured__/audit.json)</summary>
-
-```json
-{
-  "counts": {
-    "blocker": 0,
-    "info": 1,
-    "migration_required": 12,
-    "unmanaged": 0
-  },
-  "findings": [
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'categories_parent_id_fkey' on categories(parent_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "categories_parent_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "categories"
-    },
-    {
-      "auto_fixable": true,
-      "category": "indexes",
-      "code": "UNINDEXED_FK",
-      "doc_anchor": "constraints-and-indexes",
-      "message": "FK 'user_roles_role_id_fkey' on user_roles(role_id) has no covering B-tree index.",
-      "object_kind": "foreign_key",
-      "object_name": "user_roles_role_id_fkey",
-      "severity": "migration_required",
-      "suggestion": "Assimilation plans online `CREATE INDEX CONCURRENTLY` for uncovered FKs.",
-      "table": "user_roles"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'categories' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "categories",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "categories"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'countries' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "countries",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "countries"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'roles' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "roles",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "roles"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'user_roles' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "user_roles",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "user_roles"
-    },
-    {
-      "auto_fixable": true,
-      "category": "naming",
-      "code": "TABLE_NAME_PLURAL",
-      "doc_anchor": "table-naming",
-      "message": "Table 'users' appears plural; assimilate to singular snake_case.",
-      "object_kind": "table",
-      "object_name": "users",
-      "severity": "migration_required",
-      "suggestion": "Rename table to singular snake_case via AdoptionMap.",
-      "table": "users"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'categories' PK is 'id' instead of 'categories_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "categories"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'countries' PK is 'iso_code' instead of 'countries_id'.",
-      "object_kind": "primary_key",
-      "object_name": "iso_code",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "countries"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'roles' PK is 'id' instead of 'roles_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "roles"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_COMPOSITE",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'user_roles' uses composite PK (user_id, role_id).",
-      "object_kind": "primary_key",
-      "object_name": "user_id,role_id",
-      "severity": "migration_required",
-      "suggestion": "Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
-      "table": "user_roles"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'users' PK is 'id' instead of 'users_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "users"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'roles' looks like a lookup table (Single bigint PK + unique text `label`, referenced by user_roles.)",
-      "object_kind": "table",
-      "object_name": "roles",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "roles"
-    }
-  ],
-  "ignored_tables": [],
-  "migratable": true,
-  "schema": "public",
-  "table_count": 5,
-  "type_table_candidates": [
-    {
-      "code_column": "label",
-      "code_pg_type": "text",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "bigint",
-      "reason": "Single bigint PK + unique text `label`, referenced by user_roles.",
-      "referencing_tables": [
-        "user_roles"
-      ],
-      "table": "roles"
-    }
-  ],
-  "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [],
-    "rls_policies": [],
-    "routines": [],
-    "triggers": [],
-    "views": []
-  },
-  "workflow_steps": [
-    {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
-      "order": 1,
-      "phase": "ddl",
-      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
-    },
-    {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
-      "order": 2,
-      "phase": "post_commit",
-      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
-    }
-  ]
-}
-```
-
-</details>
-
-## Compiled assimilation SQL
-
-```sql title="Generated by pgdorm adopt-plan --format sql | tests/integration/migrations/onboarding/cases/05_composite_pk_and_cycles/__captured__/plan.sql"
--- pgdorm Assimilation Plan: 0001_assimilate (05_composite_pk_and_cycles)
--- Checksum: 207fd486ddafc4e8649ba9e0d3350b6c2716961a86327c22476e342eda8c0f6c
--- Ignored tables: (none)
--- Preserved unmanaged objects: 0
-
--- ===========================================================================
--- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
--- ===========================================================================
-BEGIN;
-
--- (Optional PRE-DDL hook: DROP blocking views/matviews here)
-
--- [1] (ACCESS EXCLUSIVE) Rename table categories -> category
-ALTER TABLE "public"."categories" RENAME TO "category";
--- [2] (ACCESS EXCLUSIVE) Rename table countries -> country
-ALTER TABLE "public"."countries" RENAME TO "country";
--- [3] (ACCESS EXCLUSIVE) Rename table roles -> role
-ALTER TABLE "public"."roles" RENAME TO "role";
--- [4] (ACCESS EXCLUSIVE) Rename table user_roles -> user_role
-ALTER TABLE "public"."user_roles" RENAME TO "user_role";
--- [5] (ACCESS EXCLUSIVE) Rename table users -> user
-ALTER TABLE "public"."users" RENAME TO "user";
--- [6] (ACCESS EXCLUSIVE) Rename column category.id -> category_id
-ALTER TABLE "public"."category" RENAME COLUMN "id" TO "category_id";
--- [7] (ACCESS EXCLUSIVE) Rename column role.id -> role_id
-ALTER TABLE "public"."role" RENAME COLUMN "id" TO "role_id";
--- [8] (ACCESS EXCLUSIVE) Rename column user.id -> user_id
-ALTER TABLE "public"."user" RENAME COLUMN "id" TO "user_id";
--- [9] (ACCESS EXCLUSIVE) Add column country.country_id
-ALTER TABLE "public"."country" ADD COLUMN "country_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [10] (ACCESS EXCLUSIVE) Drop constraint countries_pkey on country
-ALTER TABLE "public"."country" DROP CONSTRAINT IF EXISTS "countries_pkey";
--- [11] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_bwnktuqj on country
-ALTER TABLE "public"."country" ADD CONSTRAINT "pk_bwnktuqj" PRIMARY KEY ("country_id");
--- [12] (ACCESS EXCLUSIVE) Add column user_role.user_role_id
-ALTER TABLE "public"."user_role" ADD COLUMN "user_role_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [13] (ACCESS EXCLUSIVE) Drop constraint user_roles_pkey on user_role
-ALTER TABLE "public"."user_role" DROP CONSTRAINT IF EXISTS "user_roles_pkey";
--- [14] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_tqmelnbx on user_role
-ALTER TABLE "public"."user_role" ADD CONSTRAINT "pk_tqmelnbx" PRIMARY KEY ("user_role_id");
-
-COMMIT;
-
--- ===========================================================================
--- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
--- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
--- ===========================================================================
--- [post-1] (SHARE UPDATE EXCLUSIVE) Create index ix_tilfkgrm on category
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_tilfkgrm" ON "public"."category" ("parent_id") WHERE parent_id IS NOT NULL;
--- [post-2] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_inixjchm
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_inixjchm" ON "public"."country" ("iso_code");
--- [post-3] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_inixjchm via index
-ALTER TABLE "public"."country" ADD CONSTRAINT "uq_inixjchm" UNIQUE USING INDEX "uq_inixjchm";
--- [post-4] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_aremkgpy
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_aremkgpy" ON "public"."user_role" ("user_id", "role_id");
--- [post-5] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_aremkgpy via index
-ALTER TABLE "public"."user_role" ADD CONSTRAINT "uq_aremkgpy" UNIQUE USING INDEX "uq_aremkgpy";
--- [post-6] (SHARE UPDATE EXCLUSIVE) Create index ix_vabejtly on user_role
-CREATE INDEX CONCURRENTLY IF NOT EXISTS "ix_vabejtly" ON "public"."user_role" ("role_id");
-```
-
----
-
-<!-- source: assimilation/patterns/table-renames.md | url: https://pgdorm.wergstatt.eu/assimilation/patterns/table-renames/ -->
-
-# Pattern 6 -- Renaming Concatenated Table Names
-
-[ Assimilation hub](../index.md) | **Live test fixture:** [`cases/07_concatenated_table_names/`](../../../tests/integration/migrations/onboarding/cases/07_concatenated_table_names/schema.sql)
-
-Some frameworks derive a table name by lowercasing the model class and dropping the word boundaries. Peewee is the best-known case: `class OrderTag` becomes the table `ordertag`, and `ShippingAddress` becomes `shippingaddress`. `pgdorm` derives the table name from the class name instead (`OrderTag` <-> `order_tag`), so a scaffold taken as-is gives you classes called `Ordertag` and `Shippingaddress`.
-
-`pgdorm` cannot guess where the words were: `ordertag` could just as well be `orderta_g`. The scaffold therefore keeps the name it finds, and **you name the target once, in the `AdoptionMap`**. Everything else follows from that one edit.
-
-## What this pattern demonstrates
-
-- **One edit per table**: set `TableMapping(target="order_tag", ...)` for each concatenated source table. For a renamed lookup table, rename its primary-key column along with it (`columns={"id": "order_status_type_id"}`), because a table's own key is always `<table_name>_id`.
-- **Scaffold again with your map**: `pgm.scaffold_from_db(pool, adoption=my_map, ...)` emits the matching classes (`OrderTag`, `ShippingAddress`, `OrderStatusType`) and keeps your targets in its `ADOPTION_MAP`.
-- **Renames are plain `ALTER TABLE ... RENAME TO`**: they run in the transactional phase with the rest of the assimilation, rewrite no data, and keep every foreign key, index, and sequence attached. Existing index names such as `ordertag_order_id` are left as they are.
-- **Re-plan is empty afterwards**: the live fixture checks for drift and re-plans after the cutover, so the renamed schema and the models agree exactly.
-
-> [!TIP]
-> Applications that still talk to the old table names (a Peewee app running next to `pgdorm` during the cutover) break at the moment of the rename. Rename in the same deployment that switches those code paths over, or keep the old names until then -- leaving `target` equal to the source name is always valid; only the class name looks unusual.
-
-## Before & After -- Table-by-Table Comparison
-
-<div class="dorm-compare" markdown="1">
-<div class="dorm-compare__head" aria-hidden="true">
-<div class="dorm-compare__col-head dorm-compare__col-head--before">Before | Pure SQL DDL</div>
-<div class="dorm-compare__col-head dorm-compare__col-head--after">After | pgdorm (scaffolded)</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>orderstatus</code> -> <code>order_status_type</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">TypeTable + IntEnum</span><span class="dorm-pill dorm-pill--primary">id -> order_status_type_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE orderstatus (
-    id SERIAL NOT NULL PRIMARY KEY,
-    code VARCHAR(32) NOT NULL UNIQUE
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class OrderStatusKind(IntEnum):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
-    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>account</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> account_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE account (
-    id SERIAL NOT NULL PRIMARY KEY,
-    email VARCHAR(120) NOT NULL UNIQUE
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    email: pg.Col[str] = pg.col(max_len=120, unique=True)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>order</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> order_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE "order" (
-    id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    status_id INTEGER NOT NULL REFERENCES orderstatus(id)
-);
-
-CREATE INDEX order_account_id ON "order" (account_id);
-
-CREATE INDEX order_status_id ON "order" (status_id);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>shippingaddress</code> -> <code>shipping_address</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> shipping_address_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE shippingaddress (
-    id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    city VARCHAR(80) NOT NULL
-);
-
-CREATE INDEX shippingaddress_account_id ON shippingaddress (account_id);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class ShippingAddress(pg.Table):
-    shipping_address_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    city: pg.Col[str] = pg.col(max_len=80)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--ok">SERIAL -> IDENTITY</span><span class="dorm-pill dorm-pill--primary">id -> tag_id</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE tag (
-    id SERIAL NOT NULL PRIMARY KEY,
-    name VARCHAR(64) NOT NULL UNIQUE
-);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(max_len=64, unique=True)
-```
-
-</div>
-</div>
-
-<div class="dorm-compare__row" markdown="1">
-<div class="dorm-compare__bar"><span class="dorm-compare__title"><code>ordertag</code> -> <code>order_tag</code></span><div class="dorm-compare__pills"><span class="dorm-pill dorm-pill--primary">+ order_tag_id IDENTITY</span></div></div>
-<div class="dorm-compare__pane dorm-compare__pane--before" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">Before | Pure SQL DDL</div>
-
-```sql
-CREATE TABLE ordertag (
-    order_id INTEGER NOT NULL REFERENCES "order"(id) ON DELETE CASCADE,
-    tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
-    PRIMARY KEY (order_id, tag_id)
-);
-
-CREATE INDEX ordertag_order_id ON ordertag (order_id);
-
-CREATE INDEX ordertag_tag_id ON ordertag (tag_id);
-```
-
-</div>
-<div class="dorm-compare__pane dorm-compare__pane--after" markdown="1">
-<div class="dorm-compare__pane-label" aria-hidden="true">After | pgdorm (scaffolded)</div>
-
-```python
-class OrderTag(pg.Table):
-    order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Unique(cls.order_id, cls.tag_id),
-        )
-```
-
-</div>
-</div>
-
-</div>
-
-<details class="contender" data-label="Complete app/models.py (with ADOPTION_MAP & APP)" markdown="1">
-<summary>Complete app/models.py (with ADOPTION_MAP & APP)</summary>
-
-```python title="Generated by pgdorm scaffold | tests/integration/migrations/onboarding/cases/07_concatenated_table_names/__captured__/scaffold.py.txt"
-from enum import IntEnum
-
-import pgdorm as pg
-import pgdorm.migrate as pgm
-
-class OrderStatusKind(IntEnum):
-    PENDING = 1
-    PAID = 2
-    CANCELLED = 3
-
-class OrderStatusType(pg.TypeTable, enum=OrderStatusKind):
-    order_status_type_id: pg.Col[OrderStatusKind] = pg.pk()
-
-class Account(pg.Table):
-    account_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    email: pg.Col[str] = pg.col(max_len=120, unique=True)
-
-class Order(pg.Table):
-    order_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    status_id: pg.Col[pg.Int4] = pg.fk(OrderStatusType)
-
-class ShippingAddress(pg.Table):
-    shipping_address_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    account_id: pg.Col[pg.Int4] = pg.fk(Account, on_delete=pg.enums.OnDelete.CASCADE)
-    city: pg.Col[str] = pg.col(max_len=80)
-
-class Tag(pg.Table):
-    tag_id: pg.Col[pg.Int4] = pg.pk(default=pg.identity())
-    name: pg.Col[str] = pg.col(max_len=64, unique=True)
-
-class OrderTag(pg.Table):
-    order_tag_id: pg.Col[int] = pg.pk(default=pg.identity())
-    order_id: pg.Col[pg.Int4] = pg.fk(Order, on_delete=pg.enums.OnDelete.CASCADE)
-    tag_id: pg.Col[pg.Int4] = pg.fk(Tag, on_delete=pg.enums.OnDelete.CASCADE)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (
-            pg.Unique(cls.order_id, cls.tag_id),
-        )
-
-ADOPTION_MAP = pgm.AdoptionMap(
-    tables={
-        'account': pgm.TableMapping(target='account', columns={'id': 'account_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'order': pgm.TableMapping(target='order', columns={'id': 'order_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'orderstatus': pgm.TableMapping(target='order_status_type', columns={'id': 'order_status_type_id'}, as_type_table=True, pk_strategy=pgm.enums.PkStrategy.RENAME),
-        'ordertag': pgm.TableMapping(target='order_tag', pk_strategy=pgm.enums.PkStrategy.ADD_SURROGATE),
-        'shippingaddress': pgm.TableMapping(target='shipping_address', columns={'id': 'shipping_address_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-        'tag': pgm.TableMapping(target='tag', columns={'id': 'tag_id'}, pk_strategy=pgm.enums.PkStrategy.RENAME, migrate_serial_to_identity=True),
-    },
-)
-
-APP = pgm.MigrationApp(tables=(OrderStatusType, Account, Order, ShippingAddress, Tag, OrderTag))
-```
-
-</details>
-
-<details class="contender" data-label="PostgreSQL DDL (schema.sql)" markdown="1">
-<summary>PostgreSQL DDL (schema.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/07_concatenated_table_names/schema.sql"
-CREATE TABLE orderstatus (
-    id SERIAL NOT NULL PRIMARY KEY,
-    code VARCHAR(32) NOT NULL UNIQUE
-);
-
-CREATE TABLE account (
-    id SERIAL NOT NULL PRIMARY KEY,
-    email VARCHAR(120) NOT NULL UNIQUE
-);
-
-CREATE TABLE shippingaddress (
-    id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    city VARCHAR(80) NOT NULL
-);
-CREATE INDEX shippingaddress_account_id ON shippingaddress (account_id);
-
-CREATE TABLE tag (
-    id SERIAL NOT NULL PRIMARY KEY,
-    name VARCHAR(64) NOT NULL UNIQUE
-);
-
-CREATE TABLE "order" (
-    id SERIAL NOT NULL PRIMARY KEY,
-    account_id INTEGER NOT NULL REFERENCES account(id) ON DELETE CASCADE,
-    status_id INTEGER NOT NULL REFERENCES orderstatus(id)
-);
-CREATE INDEX order_account_id ON "order" (account_id);
-CREATE INDEX order_status_id ON "order" (status_id);
-
-CREATE TABLE ordertag (
-    order_id INTEGER NOT NULL REFERENCES "order"(id) ON DELETE CASCADE,
-    tag_id INTEGER NOT NULL REFERENCES tag(id) ON DELETE CASCADE,
-    PRIMARY KEY (order_id, tag_id)
-);
-CREATE INDEX ordertag_order_id ON ordertag (order_id);
-CREATE INDEX ordertag_tag_id ON ordertag (tag_id);
-```
-
-</details>
-
-<details class="contender" data-label="Live Seed Data (seed.sql)" markdown="1">
-<summary>Live Seed Data (seed.sql)</summary>
-
-```sql title="tests/integration/migrations/onboarding/cases/07_concatenated_table_names/seed.sql"
-INSERT INTO orderstatus (id, code) VALUES (1, 'pending'), (2, 'paid'), (3, 'cancelled');
-INSERT INTO account (email) VALUES ('gus@example.com');
-INSERT INTO shippingaddress (account_id, city) VALUES (1, 'Leipzig');
-INSERT INTO tag (name) VALUES ('sync');
-INSERT INTO "order" (account_id, status_id) VALUES (1, 2);
-INSERT INTO ordertag (order_id, tag_id) VALUES (1, 1);
-```
-
-</details>
-
-## Live Audit Report
-
-<div class="dorm-audit">
-<div class="dorm-audit__head">
-<div><span class="dorm-pill dorm-pill--ok">migratable | exit 0</span></div>
-<div class="dorm-audit__summary"><span class="dorm-pill dorm-pill--primary">6 migration</span><span class="dorm-pill dorm-pill--muted">8 info</span></div>
-</div>
-<ul class="dorm-audit__list">
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">account | id</span></div><div class="dorm-audit__detail">Table &#x27;account&#x27; PK is &#x27;id&#x27; instead of &#x27;account_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">order | id</span></div><div class="dorm-audit__detail">Table &#x27;order&#x27; PK is &#x27;id&#x27; instead of &#x27;order_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">orderstatus | id</span></div><div class="dorm-audit__detail">Table &#x27;orderstatus&#x27; PK is &#x27;id&#x27; instead of &#x27;orderstatus_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_COMPOSITE</span></div><span class="dorm-audit__target">ordertag | order_id,tag_id</span></div><div class="dorm-audit__detail">Table &#x27;ordertag&#x27; uses composite PK (order_id, tag_id).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">shippingaddress | id</span></div><div class="dorm-audit__detail">Table &#x27;shippingaddress&#x27; PK is &#x27;id&#x27; instead of &#x27;shippingaddress_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--primary">MIGRATION</span><span class="dorm-audit__code">PK_NAME_MISMATCH</span></div><span class="dorm-audit__target">tag | id</span></div><div class="dorm-audit__detail">Table &#x27;tag&#x27; PK is &#x27;id&#x27; instead of &#x27;tag_id&#x27;.</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">account | id</span></div><div class="dorm-audit__detail">Column account.id uses owned SERIAL sequence default (nextval(&#x27;account_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">order | id</span></div><div class="dorm-audit__detail">Column order.id uses owned SERIAL sequence default (nextval(&#x27;order_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">orderstatus | id</span></div><div class="dorm-audit__detail">Column orderstatus.id uses owned SERIAL sequence default (nextval(&#x27;orderstatus_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">shippingaddress | id</span></div><div class="dorm-audit__detail">Column shippingaddress.id uses owned SERIAL sequence default (nextval(&#x27;shippingaddress_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">SERIAL_COLUMN</span></div><span class="dorm-audit__target">tag | id</span></div><div class="dorm-audit__detail">Column tag.id uses owned SERIAL sequence default (nextval(&#x27;tag_id_seq&#x27;::regclass)).</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">account</span></div><div class="dorm-audit__detail">Table &#x27;account&#x27; looks like a lookup table (Single integer PK + unique character varying(120) <code>email</code>, referenced by order, shippingaddress.)</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">orderstatus</span></div><div class="dorm-audit__detail">Table &#x27;orderstatus&#x27; looks like a lookup table (Single integer PK + unique character varying(32) <code>code</code>, referenced by order.)</div></li>
-<li class="dorm-audit__item"><div class="dorm-audit__meta"><div class="dorm-audit__rule-line"><span class="dorm-pill dorm-pill--muted">INFO</span><span class="dorm-audit__code">TYPE_TABLE_CANDIDATE</span></div><span class="dorm-audit__target">tag</span></div><div class="dorm-audit__detail">Table &#x27;tag&#x27; looks like a lookup table (Single integer PK + unique character varying(64) <code>name</code>, referenced by ordertag.)</div></li>
-</ul>
-</div>
-
-<details class="wire" markdown="1">
-<summary>Inspect raw machine-readable audit JSON (tests/integration/migrations/onboarding/cases/07_concatenated_table_names/__captured__/audit.json)</summary>
-
-```json
-{
-  "counts": {
-    "blocker": 0,
-    "info": 8,
-    "migration_required": 6,
-    "unmanaged": 0
-  },
-  "findings": [
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'account' PK is 'id' instead of 'account_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "account"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'order' PK is 'id' instead of 'order_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "order"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'orderstatus' PK is 'id' instead of 'orderstatus_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "orderstatus"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_COMPOSITE",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'ordertag' uses composite PK (order_id, tag_id).",
-      "object_kind": "primary_key",
-      "object_name": "order_id,tag_id",
-      "severity": "migration_required",
-      "suggestion": "Add surrogate `<table_name>_id` PK and demote composite PK to `pg.Unique(...)`.",
-      "table": "ordertag"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'shippingaddress' PK is 'id' instead of 'shippingaddress_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "shippingaddress"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "PK_NAME_MISMATCH",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Table 'tag' PK is 'id' instead of 'tag_id'.",
-      "object_kind": "primary_key",
-      "object_name": "id",
-      "severity": "migration_required",
-      "suggestion": "Rename single int/UUID PK to `<table_name>_id`, or add surrogate PK.",
-      "table": "tag"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column account.id uses owned SERIAL sequence default (nextval('account_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "account"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column order.id uses owned SERIAL sequence default (nextval('order_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "order"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column orderstatus.id uses owned SERIAL sequence default (nextval('orderstatus_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "orderstatus"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column shippingaddress.id uses owned SERIAL sequence default (nextval('shippingaddress_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "shippingaddress"
-    },
-    {
-      "auto_fixable": true,
-      "category": "primary_key",
-      "code": "SERIAL_COLUMN",
-      "doc_anchor": "primary-keys-and-serials",
-      "message": "Column tag.id uses owned SERIAL sequence default (nextval('tag_id_seq'::regclass)).",
-      "object_kind": "column",
-      "object_name": "id",
-      "severity": "info",
-      "suggestion": "Assimilate upgrades SERIAL PKs to IDENTITY; bind uses `server_managed=True`.",
-      "table": "tag"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'account' looks like a lookup table (Single integer PK + unique character varying(120) `email`, referenced by order, shippingaddress.)",
-      "object_kind": "table",
-      "object_name": "account",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "account"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'orderstatus' looks like a lookup table (Single integer PK + unique character varying(32) `code`, referenced by order.)",
-      "object_kind": "table",
-      "object_name": "orderstatus",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "orderstatus"
-    },
-    {
-      "auto_fixable": true,
-      "category": "type_table",
-      "code": "TYPE_TABLE_CANDIDATE",
-      "doc_anchor": "type-table-namespace",
-      "message": "Table 'tag' looks like a lookup table (Single integer PK + unique character varying(64) `name`, referenced by ordertag.)",
-      "object_kind": "table",
-      "object_name": "tag",
-      "severity": "info",
-      "suggestion": "Review candidate; pass `--type-table <table>` or `as_type_table=True` to promote.",
-      "table": "tag"
-    }
-  ],
-  "ignored_tables": [],
-  "migratable": true,
-  "schema": "public",
-  "table_count": 6,
-  "type_table_candidates": [
-    {
-      "code_column": "email",
-      "code_pg_type": "character varying(120)",
-      "confidence": "medium",
-      "pk_column": "id",
-      "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(120) `email`, referenced by order, shippingaddress.",
-      "referencing_tables": [
-        "order",
-        "shippingaddress"
-      ],
-      "table": "account"
-    },
-    {
-      "code_column": "code",
-      "code_pg_type": "character varying(32)",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(32) `code`, referenced by order.",
-      "referencing_tables": [
-        "order"
-      ],
-      "table": "orderstatus"
-    },
-    {
-      "code_column": "name",
-      "code_pg_type": "character varying(64)",
-      "confidence": "high",
-      "pk_column": "id",
-      "pk_pg_type": "integer",
-      "reason": "Single integer PK + unique character varying(64) `name`, referenced by ordertag.",
-      "referencing_tables": [
-        "ordertag"
-      ],
-      "table": "tag"
-    }
-  ],
-  "unmanaged_objects": {
-    "extensions": [],
-    "indexes": [],
-    "rls_policies": [],
-    "routines": [],
-    "triggers": [],
-    "views": []
-  },
-  "workflow_steps": [
-    {
-      "detail": "Run `pgdorm scaffold` and `pgdorm adopt-plan` (use `execute_plan_tx` inside a psycopg3 transaction when recreating views/functions atomically).",
-      "order": 1,
-      "phase": "ddl",
-      "summary": "Scaffold models, review AdoptionMap, and execute transactional DDL"
-    },
-    {
-      "detail": "Run `finalize_external()` or `pgdorm upgrade`, then verify `pgdorm drift`.",
-      "order": 2,
-      "phase": "post_commit",
-      "summary": "Run CONCURRENTLY indexes, VALIDATE constraints, and record ledger"
-    }
-  ]
-}
-```
-
-</details>
-
-## Phased Assimilation Plan
-
-```sql title="Generated by pgdorm adopt-plan --format sql | tests/integration/migrations/onboarding/cases/07_concatenated_table_names/__captured__/plan.sql"
--- pgdorm Assimilation Plan: 0001_assimilate (07_concatenated_table_names)
--- Checksum: 11a7c14acaa01f96ede674cde62406e81fade11b9e31995caffcd29355410817
--- Ignored tables: (none)
--- Preserved unmanaged objects: 0
-
--- ===========================================================================
--- PHASE 2 (TRANSACTIONAL DDL): Atomic pgdorm compiled schema assimilation
--- ===========================================================================
-BEGIN;
-
--- (Optional PRE-DDL hook: DROP blocking views/matviews here)
-
--- [1] (ACCESS EXCLUSIVE) Rename table orderstatus -> order_status_type
-ALTER TABLE "public"."orderstatus" RENAME TO "order_status_type";
--- [2] (ACCESS EXCLUSIVE) Rename table ordertag -> order_tag
-ALTER TABLE "public"."ordertag" RENAME TO "order_tag";
--- [3] (ACCESS EXCLUSIVE) Rename table shippingaddress -> shipping_address
-ALTER TABLE "public"."shippingaddress" RENAME TO "shipping_address";
--- [4] (ACCESS EXCLUSIVE) Rename column account.id -> account_id
-ALTER TABLE "public"."account" RENAME COLUMN "id" TO "account_id";
--- [5] (ACCESS EXCLUSIVE) Rename column order.id -> order_id
-ALTER TABLE "public"."order" RENAME COLUMN "id" TO "order_id";
--- [6] (ACCESS EXCLUSIVE) Rename column order_status_type.id -> order_status_type_id
-ALTER TABLE "public"."order_status_type" RENAME COLUMN "id" TO "order_status_type_id";
--- [7] (ACCESS EXCLUSIVE) Rename column shipping_address.id -> shipping_address_id
-ALTER TABLE "public"."shipping_address" RENAME COLUMN "id" TO "shipping_address_id";
--- [8] (ACCESS EXCLUSIVE) Rename column tag.id -> tag_id
-ALTER TABLE "public"."tag" RENAME COLUMN "id" TO "tag_id";
--- [9] (ACCESS EXCLUSIVE) Drop default on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" DROP DEFAULT;
--- [10] (ACCESS EXCLUSIVE) Add identity on account.account_id
-ALTER TABLE "public"."account" ALTER COLUMN "account_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [11] (ACCESS EXCLUSIVE) Drop default on order.order_id
-ALTER TABLE "public"."order" ALTER COLUMN "order_id" DROP DEFAULT;
--- [12] (ACCESS EXCLUSIVE) Add identity on order.order_id
-ALTER TABLE "public"."order" ALTER COLUMN "order_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [13] (ACCESS EXCLUSIVE) Drop default on order_status_type.order_status_type_id
-ALTER TABLE "public"."order_status_type" ALTER COLUMN "order_status_type_id" DROP DEFAULT;
--- [14] (ACCESS EXCLUSIVE) Alter column type order_status_type.code -> text
-ALTER TABLE "public"."order_status_type" ALTER COLUMN "code" TYPE TEXT;
--- [15] (ACCESS EXCLUSIVE) Add column order_tag.order_tag_id
-ALTER TABLE "public"."order_tag" ADD COLUMN "order_tag_id" BIGINT GENERATED BY DEFAULT AS IDENTITY NOT NULL;
--- [16] (ACCESS EXCLUSIVE) Drop constraint ordertag_pkey on order_tag
-ALTER TABLE "public"."order_tag" DROP CONSTRAINT IF EXISTS "ordertag_pkey";
--- [17] (ACCESS EXCLUSIVE) Add PRIMARY KEY pk_czstclug on order_tag
-ALTER TABLE "public"."order_tag" ADD CONSTRAINT "pk_czstclug" PRIMARY KEY ("order_tag_id");
--- [18] (ACCESS EXCLUSIVE) Drop default on shipping_address.shipping_address_id
-ALTER TABLE "public"."shipping_address" ALTER COLUMN "shipping_address_id" DROP DEFAULT;
--- [19] (ACCESS EXCLUSIVE) Add identity on shipping_address.shipping_address_id
-ALTER TABLE "public"."shipping_address" ALTER COLUMN "shipping_address_id" ADD GENERATED BY DEFAULT AS IDENTITY;
--- [20] (ACCESS EXCLUSIVE) Drop default on tag.tag_id
-ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" DROP DEFAULT;
--- [21] (ACCESS EXCLUSIVE) Add identity on tag.tag_id
-ALTER TABLE "public"."tag" ALTER COLUMN "tag_id" ADD GENERATED BY DEFAULT AS IDENTITY;
-
-COMMIT;
-
--- ===========================================================================
--- PHASE 4 (POST-COMMIT ONLINE / AUTOCOMMIT): CONCURRENTLY & VALIDATE steps
--- Run outside any BEGIN ... COMMIT block (or call pgm.finalize_external()).
--- ===========================================================================
--- [post-1] (NONE) Sync TypeTable seeds for order_status_type
--- (Parameterized query executed automatically by pgm.finalize_external())
-INSERT INTO "public"."order_status_type" ("order_status_type_id", "code")
-VALUES ($1, $2), ($3, $4), ($5, $6)
-ON CONFLICT ("order_status_type_id") DO UPDATE SET "code" = EXCLUDED."code";
--- [post-2] (SHARE UPDATE EXCLUSIVE) Build unique index CONCURRENTLY uq_ebwjdgfd
-CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "uq_ebwjdgfd" ON "public"."order_tag" ("order_id", "tag_id");
--- [post-3] (ACCESS EXCLUSIVE) Attach UNIQUE constraint uq_ebwjdgfd via index
-ALTER TABLE "public"."order_tag" ADD CONSTRAINT "uq_ebwjdgfd" UNIQUE USING INDEX "uq_ebwjdgfd";
--- [post-4] (SHARE UPDATE EXCLUSIVE) Drop index ordertag_order_id
-DROP INDEX CONCURRENTLY IF EXISTS "public"."ordertag_order_id";
-```
-
----
-
 <!-- source: assimilation/deal-breakers.md | url: https://pgdorm.wergstatt.eu/assimilation/deal-breakers/ -->
 
 # Deal Breakers & Full Compatibility Matrix
@@ -5803,7 +2996,7 @@ For concepts, tutorials, and end-to-end walkthroughs, start with [First Shift](.
 | :--- | :--- | :--- |
 | `pgdorm` | Core ORM surface: models, types, query/DML builders, expressions, runtime pool, and typed exceptions | [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), [Runtime & Pool](runtime-and-pool.md), [Errors & Linters](errors-and-linters.md) |
 | `pgdorm.typing` | Strictly typed protocols, type aliases, and helper types (zero runtime helper functions) | [Typing](typing-and-testing.md) |
-| `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Migrations](migrations-and-assimilation.md) |
+| `pgdorm.migrate` | Online schema migrations, AST diffing, lock-timeout guards, and rollback planning | [Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Ops](migrations-ops.md), [Assimilation](migrations-assimilation.md) |
 | `pgdorm.testing` | Zero-mock test helpers, PostgreSQL container factories, and schema isolation fixtures | [Testing](typing-and-testing.md) |
 | `pgdorm` CLI | Command-line migration runner, schema inspection, and `doctor` diagnostics | [CLI](cli.md) |
 
@@ -5826,7 +3019,7 @@ All `Table` subclasses are slot-backed (`__slots__`, zero `__dict__`), query bui
 4. **[Runtime & Pool](runtime-and-pool.md)** -- `Pool`, `ReadPool`, `Connection`, `Transaction`, `Pipeline`, `RowStream`, `ArrowStream`, `SplitResult`, `Listener`, `ExplainPlan`, `Trace`, `TelemetryHook`, and `doctor`.
 5. **[Errors & Linters](errors-and-linters.md)** -- `PgdormError` hierarchy, schema/join/DML linters, and typed PostgreSQL SQLSTATE exceptions with retryability rules.
 6. **[Typing](typing-and-testing.md)** -- Public protocols, type aliases, and generic bounds in `pgdorm.typing`.
-7. **[Migrations](migrations-and-assimilation.md)** -- `pgdorm.migrate` schema snapshots, diffs, operations, and online migration runner.
+7. **[Migrations: Runner & Ledger](migrations-runner.md)** | **[Snapshots & Diff](migrations-snapshots-and-diff.md)** | **[Operations](migrations-ops.md)** | **[Assimilation](migrations-assimilation.md)** -- `pgdorm.migrate` execution lifecycle, `pg_catalog` snapshots, typed `MigrationOp`s, and brownfield assimilation.
 8. **[Testing](typing-and-testing.md)** -- `pgdorm.testing` container helpers and database fixtures.
 9. **[CLI](cli.md)** -- `pgdorm` command-line subcommands and flags.
 
@@ -8841,13 +6034,13 @@ Raised when a transaction exceeds `max_savepoints` (default `64`), protecting Po
 
 ---
 
-<!-- source: reference/migrations-and-assimilation.md | url: https://pgdorm.wergstatt.eu/reference/migrations-and-assimilation/ -->
+<!-- source: reference/migrations-runner.md | url: https://pgdorm.wergstatt.eu/reference/migrations-runner/ -->
 
-# Migrations & Assimilation Reference
+# Migrations: Runner, Ledger & Exceptions
 
-Complete API reference for all 172 public exports of `pgdorm.migrate` -- online PostgreSQL schema migrations, catalog introspection, AST diffing, lock-timeout guards, and legacy schema assimilation.
+Core execution lifecycle (`sync_schema`, `upgrade_schema`, `baseline_schema`), `_pgdorm` ledger records, structured migration exceptions, and `pgdorm.migrate.enums`. See [Renovations Ch. 3 -- Versioned Migrations](../migrations/03_versioned_migrations.md), [Chapter 19](../story/19_online_migrations.md), and sibling references: [Snapshots & Diff](migrations-snapshots-and-diff.md), [Operations](migrations-ops.md), and [Assimilation](migrations-assimilation.md).
 
-For conceptual walkthroughs and operational playbooks, see **[The Renovations -- Migrations Story](../migrations/index.md)** (8 live-verified chapters), [Online Migrations (Launch Day)](../story/19_online_migrations.md), [Schema Assimilation](../assimilation/index.md), and [Library Authors](../guide/library-authors.md).
+---
 
 ## Execution & Lifecycle
 
@@ -9025,6 +6218,234 @@ async def upgrade_schema(
 ```
 
 Mode B: apply ordered `pgm.Migration` values with checksum & baseline verification.
+
+---
+
+## Migration Ledger & Constants
+
+### `HazardLevelType` {#HazardLevelType}
+
+```python title="signature"
+class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA, enum=HazardLevel):
+    hazard_level_type_id: Col[HazardLevel] = pk()
+```
+
+Lookup table base class backed by a Python Enum (enforces unique `code` column).
+
+### `LockModeType` {#LockModeType}
+
+```python title="signature"
+class LockModeType(TypeTable, schema=PGDORM_SCHEMA, enum=LockMode):
+    lock_mode_type_id: Col[LockMode] = pk()
+```
+
+Lookup table base class backed by a Python Enum (enforces unique `code` column).
+
+### `MigrationEventRecord` {#MigrationEventRecord}
+
+```python title="signature"
+MigrationEventRecord = MigrationEvent
+```
+
+Immutable append-only migration audit event in `_pgdorm.migration_event`.
+
+### `MigrationEventType` {#MigrationEventType}
+
+```python title="signature"
+class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA, enum=MigrationEventTypeEnum):
+    migration_event_type_id: Col[MigrationEventTypeEnum] = pk()
+```
+
+Lookup table base class backed by a Python Enum (enforces unique `code` column).
+
+### `MigrationMode` {#MigrationMode}
+
+```python title="signature"
+MigrationMode = MigrationModeType
+```
+
+Lookup table base class backed by a Python Enum (enforces unique `code` column).
+
+### `MigrationRecord` {#MigrationRecord}
+
+```python title="signature"
+MigrationRecord = Migration
+```
+
+Persisted migration execution record in `_pgdorm.migration`.
+
+### `MigrationStatus` {#MigrationStatus}
+
+```python title="signature"
+MigrationStatus = MigrationStatusType
+```
+
+Lookup table base class backed by a Python Enum (enforces unique `code` column).
+
+### `MigrationStepRecord` {#MigrationStepRecord}
+
+```python title="signature"
+MigrationStepRecord = MigrationStep
+```
+
+Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`.
+
+---
+
+## Migration Exceptions
+
+### `AdoptionTargetError` {#AdoptionTargetError}
+
+```python title="signature"
+class AdoptionTargetError(MigrationError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+### `ChecksumMismatchError` {#ChecksumMismatchError}
+
+```python title="signature"
+class ChecksumMismatchError(MigrationError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+### `DriftError` {#DriftError}
+
+```python title="signature"
+class DriftError(MigrationError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+### `HistoryDivergenceError` {#HistoryDivergenceError}
+
+```python title="signature"
+class HistoryDivergenceError(MigrationError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+### `MigrationError` {#MigrationError}
+
+```python title="signature"
+class MigrationError(PgdormError, RuntimeError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+### `MigrationLockError` {#MigrationLockError}
+
+```python title="signature"
+class MigrationLockError(MigrationError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+### `UnsafeMigrationError` {#UnsafeMigrationError}
+
+```python title="signature"
+class UnsafeMigrationError(MigrationError): ...
+```
+
+Base exception for all Python-side pgdorm errors.
+
+---
+
+---
+
+## Migration Enums (`pgdorm.migrate.enums`)
+
+Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as types from `pgdorm.typing`.
+
+### `enums` {#enums}
+
+```python title="signature"
+import pgdorm.migrate.enums as enums
+```
+
+Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).
+
+### `AdoptOutputFormat` {#AdoptOutputFormat}
+
+```python title="signature"
+class AdoptOutputFormat(StrEnum):
+    TEXT = "text"
+    JSON = "json"
+    SQL = "sql"
+```
+
+CLI output format for `adopt-plan` (`TEXT`, `JSON`, `SQL`).
+
+### `Confidence` {#Confidence}
+
+```python title="signature"
+class Confidence(StrEnum):
+    HIGH = "high"
+    MEDIUM = "medium"
+```
+
+Heuristic confidence level for detected `TypeTable` candidates (`HIGH`, `MEDIUM`).
+
+### `ConstraintKind` {#ConstraintKind}
+
+```python title="signature"
+class ConstraintKind(StrEnum):
+    FK = "fk"
+    PK = "pk"
+    UNIQUE = "unique"
+    CHECK = "check"
+    TEMPORAL = "temporal"
+    UNKNOWN = "unknown"
+```
+
+Constraint classification accepted by `DropConstraint` (`FK`, `PK`, `UNIQUE`, `CHECK`, `TEMPORAL`, `UNKNOWN`).
+
+### `DependencyState` {#DependencyState}
+
+```python title="signature"
+class DependencyState(StrEnum):
+    PRESENT = "present"
+    ABSENT = "absent"
+```
+
+Dependency graph edge target state (`PRESENT`, `ABSENT`).
+
+### `OnboardingPhase` {#OnboardingPhase}
+
+```python title="signature"
+class OnboardingPhase(StrEnum):
+    PRE_DDL = "pre_ddl"
+    DDL = "ddl"
+    POST_DDL = "post_ddl"
+    POST_COMMIT = "post_commit"
+```
+
+Assimilation workflow phase (`PRE_DDL`, `DDL`, `POST_DDL`, `POST_COMMIT`).
+
+### `RoutineKind` {#RoutineKind}
+
+```python title="signature"
+class RoutineKind(StrEnum):
+    FUNCTION = "function"
+    PROCEDURE = "procedure"
+    AGGREGATE = "aggregate"
+    WINDOW = "window"
+```
+
+PostgreSQL routine kind from `pg_proc.prokind` (`FUNCTION`, `PROCEDURE`, `AGGREGATE`, `WINDOW`).
+
+---
+
+---
+
+<!-- source: reference/migrations-snapshots-and-diff.md | url: https://pgdorm.wergstatt.eu/reference/migrations-snapshots-and-diff/ -->
+
+# Migrations: Snapshots, Diff & Introspection
+
+Schema snapshots, `pg_catalog` introspection models, structural diffing, drift detection, and lock/hazard analysis. See [Renovations Ch. 1 -- Blueprints & Sync](../migrations/01_blueprints_and_sync.md) and [Chapter 19](../story/19_online_migrations.md).
+
+---
 
 ## Planning, Drift & Snapshots
 
@@ -9529,6 +6950,464 @@ def render_python_migration(plan: MigrationPlan, *, var_name: str | None = None)
 ```
 
 Render a self-contained, type-check-clean `pgm.Migration` data value from `plan`.
+
+---
+
+## Catalog Introspection Models
+
+### `CheckSnapshot` {#CheckSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CheckSnapshot:
+    name: str
+    expr_sql: str
+    validated: bool = True
+```
+
+CheckSnapshot(*, name: str, expr_sql: str, validated: bool = True)
+
+### `ColumnSnapshot` {#ColumnSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class ColumnSnapshot:
+    name: str
+    pg_type: str
+    nullable: bool = False
+    not_null_constraint: str | None = None
+    not_null_validated: bool = True
+    primary_key: bool = False
+    identity: bool = False
+    default_sql: str | None = None
+    generated_expr: str | None = None
+    generated_stored: bool = False
+    server_managed: bool = False
+```
+
+ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_constraint: str | None = None, not_null_validated: bool = True, primary_key: bool = False, identity: bool = False, default_sql: str | None = None, generated_expr: str | None = None, generated_stored: bool = False)
+
+### `DriftItem` {#DriftItem}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DriftItem:
+    kind: str
+    table: str
+    detail: str
+```
+
+DriftItem(*, kind: str, table: str, detail: str)
+
+### `DriftReport` {#DriftReport}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class DriftReport:
+    schema: str
+    items: tuple[DriftItem, ...]
+    invalid_indexes: tuple[tuple[str, str], ...] = ()
+    unvalidated_constraints: tuple[tuple[str, str], ...] = ()
+```
+
+DriftReport(*, schema: str, items: tuple[pgdorm.migrate._catalog._models.DriftItem, ...], invalid_indexes: tuple[tuple[str, str], ...] = (), unvalidated_constraints: tuple[tuple[str, str], ...] = ())
+
+### `FkSnapshot` {#FkSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class FkSnapshot:
+    name: str
+    columns: tuple[str, ...]
+    ref_schema: str | None = None
+    ref_table: str
+    ref_columns: tuple[str, ...]
+    on_delete: str | None = None
+    validated: bool = True
+    deferrable: bool = False
+    initially_deferred: bool = False
+```
+
+FkSnapshot(*, name: str, columns: tuple[str, ...], ref_schema: str | None = None, ref_table: str, ref_columns: tuple[str, ...], on_delete: str | None = None, validated: bool = True, deferrable: bool = False, initially_deferred: bool = False)
+
+### `HazardLevel` {#HazardLevel}
+
+```python title="signature"
+class HazardLevel(IntEnum):
+    SAFE = 1
+    LOCK_SENSITIVE = 2
+    BREAKING = 3
+    DESTRUCTIVE = 4
+```
+
+Enum where members are also (and must be) ints
+
+### `IndexSnapshot` {#IndexSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class IndexSnapshot:
+    name: str
+    columns: tuple[str, ...]
+    column_orders: tuple[str, ...] = ()
+    unique: bool = False
+    where_sql: str | None = None
+    valid: bool = True
+```
+
+IndexSnapshot(*, name: str, columns: tuple[str, ...], column_orders: tuple[str, ...] = (), unique: bool = False, where_sql: str | None = None, valid: bool = True)
+
+### `LockMode` {#LockMode}
+
+```python title="signature"
+class LockMode(IntEnum):
+    NONE = 1
+    SHARE_UPDATE_EXCLUSIVE = 2
+    SHARE = 3
+    SHARE_ROW_EXCLUSIVE = 4
+    ACCESS_EXCLUSIVE = 5
+```
+
+Enum where members are also (and must be) ints
+
+### `MigrationEventTypeEnum` {#MigrationEventTypeEnum}
+
+```python title="signature"
+class MigrationEventTypeEnum(IntEnum):
+    START = 1
+    STEP_OK = 2
+    STEP_FAIL = 3
+    COMPLETE = 4
+    ROLLBACK = 5
+    BASELINE = 6
+    DRIFT = 7
+```
+
+Enum where members are also (and must be) ints
+
+### `MigrationHazard` {#MigrationHazard}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationHazard:
+    level: HazardLevel
+    code: str
+    table: str | None = None
+    message: str
+    suggestion: str | None = None
+```
+
+MigrationHazard(*, level: pgdorm.migrate._catalog._models.HazardLevel, code: str, table: str | None = None, message: str, suggestion: str | None = None)
+
+### `MigrationModeEnum` {#MigrationModeEnum}
+
+```python title="signature"
+class MigrationModeEnum(IntEnum):
+    SYNC = 1
+    VERSIONED = 2
+    BASELINE = 3
+```
+
+Enum where members are also (and must be) ints
+
+### `MigrationStatusEnum` {#MigrationStatusEnum}
+
+```python title="signature"
+class MigrationStatusEnum(IntEnum):
+    RUNNING = 1
+    APPLIED = 2
+    FAILED = 3
+    ROLLED_BACK = 4
+```
+
+Enum where members are also (and must be) ints
+
+### `MigrationStep` {#MigrationStep}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class MigrationStep:
+    action: StepAction
+    description: str
+    op_kind: str
+    target_table: str | None = None
+    transactional: bool = True
+    separate_tx: bool = False
+    lock_mode: LockMode = LockMode.NONE
+    hazard_level: HazardLevel = HazardLevel.SAFE
+    retry_on_lock_timeout: bool = False
+```
+
+MigrationStep(*, action: StepAction, description: str, op_kind: str, target_table: str | None = None, transactional: bool = True, separate_tx: bool = False, lock_mode: pgdorm.migrate._catalog._models.LockMode = <LockMode.NONE: 1>, hazard_level: pgdorm.migrate._catalog._models.HazardLevel = <HazardLevel.SAFE: 1>, retry_on_lock_timeout: bool = False)
+
+### `PartitionSnapshot` {#PartitionSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class PartitionSnapshot:
+    strategy: str
+    columns: tuple[str, ...]
+```
+
+PartitionSnapshot(*, strategy: str, columns: tuple[str, ...])
+
+### `PgAttrdef` {#PgAttrdef}
+
+```python title="signature"
+class PgAttrdef(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    adrelid: Col[int] = fk(PgClass.oid)
+    adnum: Col[Int2] = col()
+    adbin: Col[str] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_attrdef`.
+
+### `PgAttribute` {#PgAttribute}
+
+```python title="signature"
+class PgAttribute(Table, schema="pg_catalog", read_only=True):
+    attrelid: Col[int] = fk(PgClass.oid)
+    attname: Col[str] = col()
+    atttypid: Col[int] = col()
+    atttypmod: Col[Int4] = col()
+    attnum: Col[Int2] = col()
+    attndims: Col[Int2] = col()
+    attnotnull: Col[bool] = col()
+    attisdropped: Col[bool] = col()
+    attidentity: Col[str] = col()
+    attgenerated: Col[str] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_attribute`.
+
+### `PgClass` {#PgClass}
+
+```python title="signature"
+class PgClass(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    relname: Col[str] = col()
+    relnamespace: Col[int] = fk(PgNamespace.oid)
+    relkind: Col[str] = col()
+    relispartition: Col[bool] = col()
+    relam: Col[int] = fk(PgAm.oid)
+    relrowsecurity: Col[bool] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_class`.
+
+### `PgConstraint` {#PgConstraint}
+
+```python title="signature"
+class PgConstraint(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    conname: Col[str] = col()
+    conrelid: Col[int] = fk(PgClass.oid)
+    confrelid: Col[int] = col()
+    conparentid: Col[int] = col()
+    contype: Col[str] = col()
+    convalidated: Col[bool] = col()
+    conindid: Col[int] = col()
+    conkey: Col[list[Int2] | None] = col(default=None)
+    confkey: Col[list[Int2] | None] = col(default=None)
+    confdeltype: Col[str] = col()
+    confupdtype: Col[str] = col()
+    condeferrable: Col[bool] = col()
+    condeferred: Col[bool] = col()
+    confdelsetcols: Col[list[Int2] | None] = col(default=None)
+```
+
+Read-only ORM model for `pg_catalog.pg_constraint`.
+
+### `PgExtension` {#PgExtension}
+
+```python title="signature"
+class PgExtension(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    extname: Col[str] = col()
+    extnamespace: Col[int] = fk(PgNamespace.oid)
+```
+
+Read-only ORM model for `pg_catalog.pg_extension`.
+
+### `PgIndex` {#PgIndex}
+
+```python title="signature"
+class PgIndex(Table, schema="pg_catalog", read_only=True):
+    indexrelid: Col[int] = fk(PgClass.oid)
+    indrelid: Col[int] = fk(PgClass.oid)
+    indnatts: Col[Int2] = col()
+    indnkeyatts: Col[Int2] = col()
+    indisunique: Col[bool] = col()
+    indisprimary: Col[bool] = col()
+    indisvalid: Col[bool] = col()
+    indkey: Col[list[Int2]] = col()
+    indoption: Col[list[Int2]] = col()
+    indpred: Col[str | None] = col(default=None)
+```
+
+Read-only ORM model for `pg_catalog.pg_index`.
+
+### `PgIndexes` {#PgIndexes}
+
+```python title="signature"
+class PgIndexes(Table, schema="pg_catalog", read_only=True):
+    schemaname: Col[str] = col()
+    tablename: Col[str] = col()
+    indexname: Col[str] = col()
+    indexdef: Col[str] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_indexes`.
+
+### `PgNamespace` {#PgNamespace}
+
+```python title="signature"
+class PgNamespace(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    nspname: Col[str] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_namespace`.
+
+### `PgTables` {#PgTables}
+
+```python title="signature"
+class PgTables(Table, schema="pg_catalog", read_only=True):
+    schemaname: Col[str] = col()
+    tablename: Col[str] = col()
+    tableowner: Col[str] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_tables`.
+
+### `PgType` {#PgType}
+
+```python title="signature"
+class PgType(Table, schema="pg_catalog", read_only=True):
+    oid: Col[int] = pk()
+    typname: Col[str] = col()
+    typnamespace: Col[int] = fk(PgNamespace.oid)
+    typtype: Col[str] = col()
+    typbasetype: Col[int] = col()
+```
+
+Read-only ORM model for `pg_catalog.pg_type`.
+
+### `SchemaSnapshot` {#SchemaSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class SchemaSnapshot:
+    schema: str
+    tables: Mapping[str, TableSnapshot]
+    view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
+    extensions: tuple[str, ...] = ()
+```
+
+SchemaSnapshot(*, schema: str, tables: collections.abc.Mapping[str, pgdorm.migrate._catalog._models.TableSnapshot], view_dependencies: tuple[pgdorm.migrate._catalog._view_deps.ViewDependencySnapshot, ...] = ())
+
+### `TableSnapshot` {#TableSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TableSnapshot:
+    name: str
+    schema: str | None = None
+    columns: tuple[ColumnSnapshot, ...]
+    primary_key_columns: tuple[str, ...] = ()
+    primary_key_name: str | None = None
+    foreign_keys: tuple[FkSnapshot, ...] = ()
+    unique_constraints: tuple[UniqueSnapshot, ...] = ()
+    checks: tuple[CheckSnapshot, ...] = ()
+    temporal_constraints: tuple[TemporalSnapshot, ...] = ()
+    indexes: tuple[IndexSnapshot, ...] = ()
+    unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
+    preserved_constraints: tuple[str, ...] = ()
+    partition_by: PartitionSnapshot | None = None
+    type_seeds: tuple[tuple[str, str], ...] = ()
+```
+
+TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.migrate._catalog._models.ColumnSnapshot, ...], primary_key_columns: tuple[str, ...] = (), primary_key_name: str | None = None, foreign_keys: tuple[pgdorm.migrate._catalog._models.FkSnapshot, ...] = (), unique_constraints: tuple[pgdorm.migrate._catalog._models.UniqueSnapshot, ...] = (), checks: tuple[pgdorm.migrate._catalog._models.CheckSnapshot, ...] = (), temporal_constraints: tuple[pgdorm.migrate._catalog._models.TemporalSnapshot, ...] = (), indexes: tuple[pgdorm.migrate._catalog._models.IndexSnapshot, ...] = (), unmanaged_indexes: tuple[pgdorm.migrate._catalog._models.UnmanagedIndexSnapshot, ...] = (), preserved_constraints: tuple[str, ...] = (), partition_by: pgdorm.migrate._catalog._models.PartitionSnapshot | None = None, type_seeds: tuple[tuple[str, str], ...] = ())
+
+### `TemporalSnapshot` {#TemporalSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class TemporalSnapshot:
+    name: str
+    columns: tuple[str, ...]
+    range_column: str
+    is_primary_key: bool
+```
+
+TemporalSnapshot(*, name: str, columns: tuple[str, ...], range_column: str, is_primary_key: bool)
+
+### `UniqueSnapshot` {#UniqueSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UniqueSnapshot:
+    name: str
+    columns: tuple[str, ...]
+```
+
+UniqueSnapshot(*, name: str, columns: tuple[str, ...])
+
+### `UnmanagedIndexSnapshot` {#UnmanagedIndexSnapshot}
+
+```python title="signature"
+@dataclass(frozen=True, kw_only=True, slots=True)
+class UnmanagedIndexSnapshot:
+    name: str
+    access_method: str
+    indexdef: str
+    reason: str
+```
+
+Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUDE).
+
+### `canonicalize_snapshot_with_pg` {#canonicalize_snapshot_with_pg}
+
+```python title="signature"
+async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> SchemaSnapshot: ...
+```
+
+Canonicalize CHECK/DEFAULT/generated expressions via PostgreSQL inside a rolled-back temp tx.
+
+### `introspect_schema` {#introspect_schema}
+
+```python title="signature"
+async def introspect_schema(
+    conn: Pool | Transaction,
+    schema: str,
+    *,
+    ignore_tables: frozenset[str] = frozenset(),
+    type_tables: Sequence[type[Table]] = (),
+) -> SchemaSnapshot: ...
+```
+
+Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
+
+### `snapshot_from_tables` {#snapshot_from_tables}
+
+```python title="signature"
+def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot: ...
+```
+
+Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
+
+---
+
+---
+
+<!-- source: reference/migrations-ops.md | url: https://pgdorm.wergstatt.eu/reference/migrations-ops/ -->
+
+# Migrations: Operations & Escape Hatches
+
+All typed `MigrationOp` dataclasses, helper constructors, and brownfield `legacy_*` SQL expression escape hatches. See [Renovations Ch. 2 -- Online DDL & Hazards](../migrations/02_online_ddl_and_hazards.md) and [Porting Existing Apps](../guide/porting-existing-apps.md).
+
+---
 
 ## Migration Operations (`MigrationOp`)
 
@@ -10216,6 +8095,48 @@ def sync_type_table(table: type[Table]) -> SyncTypeTable: ...
 
 Public `sync_type_table` export from `pgdorm.migrate`.
 
+---
+
+## Legacy Brownfield Expression Escape Hatches
+
+Emitted by `scaffold_models()` only when an existing database `CHECK`, partial index `WHERE`, or `GENERATED ALWAYS AS (...)` expression cannot be represented as a typed `pg.Expr`.
+
+### `legacy_check` {#legacy_check}
+
+```python title="signature"
+def legacy_check(expr_sql: str) -> Check: ...
+```
+
+Wraps a pre-existing brownfield PostgreSQL `CHECK` expression inside `@classmethod def __constraints__(cls)`.
+
+### `legacy_where` {#legacy_where}
+
+```python title="signature"
+def legacy_where(expr_sql: str) -> LegacyWhere: ...
+```
+
+Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `pg.Index(..., where=pgm.legacy_where(...))`.
+
+### `legacy_generated` {#legacy_generated}
+
+```python title="signature"
+def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated: ...
+```
+
+Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expression inside `@classmethod def __generated__(cls)`.
+
+---
+
+---
+
+<!-- source: reference/migrations-assimilation.md | url: https://pgdorm.wergstatt.eu/reference/migrations-assimilation/ -->
+
+# Migrations: Schema Onboarding & Assimilation
+
+Brownfield schema auditing (`audit_schema`), scaffolding (`scaffold_from_db`), `AdoptionMap`, phased adoption planning, and rename impact warnings. See the [Assimilation Hub](../assimilation/index.md), [Renovations Ch. 8](../migrations/08_adopting_legacy_schemas.md), and [Porting Existing Apps](../guide/porting-existing-apps.md).
+
+---
+
 ## Schema Onboarding & Assimilation
 
 ### `AdoptionImpactWarning` {#AdoptionImpactWarning}
@@ -10785,687 +8706,7 @@ def validate_adoption_map(
 
 Strictly verify bijection, live existence, and zero-implicit-drop invariants.
 
-## Catalog Introspection Models
-
-### `CheckSnapshot` {#CheckSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class CheckSnapshot:
-    name: str
-    expr_sql: str
-    validated: bool = True
-```
-
-CheckSnapshot(*, name: str, expr_sql: str, validated: bool = True)
-
-### `ColumnSnapshot` {#ColumnSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ColumnSnapshot:
-    name: str
-    pg_type: str
-    nullable: bool = False
-    not_null_constraint: str | None = None
-    not_null_validated: bool = True
-    primary_key: bool = False
-    identity: bool = False
-    default_sql: str | None = None
-    generated_expr: str | None = None
-    generated_stored: bool = False
-    server_managed: bool = False
-```
-
-ColumnSnapshot(*, name: str, pg_type: str, nullable: bool = False, not_null_constraint: str | None = None, not_null_validated: bool = True, primary_key: bool = False, identity: bool = False, default_sql: str | None = None, generated_expr: str | None = None, generated_stored: bool = False)
-
-### `DriftItem` {#DriftItem}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DriftItem:
-    kind: str
-    table: str
-    detail: str
-```
-
-DriftItem(*, kind: str, table: str, detail: str)
-
-### `DriftReport` {#DriftReport}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DriftReport:
-    schema: str
-    items: tuple[DriftItem, ...]
-    invalid_indexes: tuple[tuple[str, str], ...] = ()
-    unvalidated_constraints: tuple[tuple[str, str], ...] = ()
-```
-
-DriftReport(*, schema: str, items: tuple[pgdorm.migrate._catalog._models.DriftItem, ...], invalid_indexes: tuple[tuple[str, str], ...] = (), unvalidated_constraints: tuple[tuple[str, str], ...] = ())
-
-### `FkSnapshot` {#FkSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class FkSnapshot:
-    name: str
-    columns: tuple[str, ...]
-    ref_schema: str | None = None
-    ref_table: str
-    ref_columns: tuple[str, ...]
-    on_delete: str | None = None
-    validated: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
-```
-
-FkSnapshot(*, name: str, columns: tuple[str, ...], ref_schema: str | None = None, ref_table: str, ref_columns: tuple[str, ...], on_delete: str | None = None, validated: bool = True, deferrable: bool = False, initially_deferred: bool = False)
-
-### `HazardLevel` {#HazardLevel}
-
-```python title="signature"
-class HazardLevel(IntEnum):
-    SAFE = 1
-    LOCK_SENSITIVE = 2
-    BREAKING = 3
-    DESTRUCTIVE = 4
-```
-
-Enum where members are also (and must be) ints
-
-### `IndexSnapshot` {#IndexSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class IndexSnapshot:
-    name: str
-    columns: tuple[str, ...]
-    column_orders: tuple[str, ...] = ()
-    unique: bool = False
-    where_sql: str | None = None
-    valid: bool = True
-```
-
-IndexSnapshot(*, name: str, columns: tuple[str, ...], column_orders: tuple[str, ...] = (), unique: bool = False, where_sql: str | None = None, valid: bool = True)
-
-### `LockMode` {#LockMode}
-
-```python title="signature"
-class LockMode(IntEnum):
-    NONE = 1
-    SHARE_UPDATE_EXCLUSIVE = 2
-    SHARE = 3
-    SHARE_ROW_EXCLUSIVE = 4
-    ACCESS_EXCLUSIVE = 5
-```
-
-Enum where members are also (and must be) ints
-
-### `MigrationEventTypeEnum` {#MigrationEventTypeEnum}
-
-```python title="signature"
-class MigrationEventTypeEnum(IntEnum):
-    START = 1
-    STEP_OK = 2
-    STEP_FAIL = 3
-    COMPLETE = 4
-    ROLLBACK = 5
-    BASELINE = 6
-    DRIFT = 7
-```
-
-Enum where members are also (and must be) ints
-
-### `MigrationHazard` {#MigrationHazard}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationHazard:
-    level: HazardLevel
-    code: str
-    table: str | None = None
-    message: str
-    suggestion: str | None = None
-```
-
-MigrationHazard(*, level: pgdorm.migrate._catalog._models.HazardLevel, code: str, table: str | None = None, message: str, suggestion: str | None = None)
-
-### `MigrationModeEnum` {#MigrationModeEnum}
-
-```python title="signature"
-class MigrationModeEnum(IntEnum):
-    SYNC = 1
-    VERSIONED = 2
-    BASELINE = 3
-```
-
-Enum where members are also (and must be) ints
-
-### `MigrationStatusEnum` {#MigrationStatusEnum}
-
-```python title="signature"
-class MigrationStatusEnum(IntEnum):
-    RUNNING = 1
-    APPLIED = 2
-    FAILED = 3
-    ROLLED_BACK = 4
-```
-
-Enum where members are also (and must be) ints
-
-### `MigrationStep` {#MigrationStep}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class MigrationStep:
-    action: StepAction
-    description: str
-    op_kind: str
-    target_table: str | None = None
-    transactional: bool = True
-    separate_tx: bool = False
-    lock_mode: LockMode = LockMode.NONE
-    hazard_level: HazardLevel = HazardLevel.SAFE
-    retry_on_lock_timeout: bool = False
-```
-
-MigrationStep(*, action: StepAction, description: str, op_kind: str, target_table: str | None = None, transactional: bool = True, separate_tx: bool = False, lock_mode: pgdorm.migrate._catalog._models.LockMode = <LockMode.NONE: 1>, hazard_level: pgdorm.migrate._catalog._models.HazardLevel = <HazardLevel.SAFE: 1>, retry_on_lock_timeout: bool = False)
-
-### `PartitionSnapshot` {#PartitionSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class PartitionSnapshot:
-    strategy: str
-    columns: tuple[str, ...]
-```
-
-PartitionSnapshot(*, strategy: str, columns: tuple[str, ...])
-
-### `PgAttrdef` {#PgAttrdef}
-
-```python title="signature"
-class PgAttrdef(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    adrelid: Col[int] = fk(PgClass.oid)
-    adnum: Col[Int2] = col()
-    adbin: Col[str] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_attrdef`.
-
-### `PgAttribute` {#PgAttribute}
-
-```python title="signature"
-class PgAttribute(Table, schema="pg_catalog", read_only=True):
-    attrelid: Col[int] = fk(PgClass.oid)
-    attname: Col[str] = col()
-    atttypid: Col[int] = col()
-    atttypmod: Col[Int4] = col()
-    attnum: Col[Int2] = col()
-    attndims: Col[Int2] = col()
-    attnotnull: Col[bool] = col()
-    attisdropped: Col[bool] = col()
-    attidentity: Col[str] = col()
-    attgenerated: Col[str] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_attribute`.
-
-### `PgClass` {#PgClass}
-
-```python title="signature"
-class PgClass(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    relname: Col[str] = col()
-    relnamespace: Col[int] = fk(PgNamespace.oid)
-    relkind: Col[str] = col()
-    relispartition: Col[bool] = col()
-    relam: Col[int] = fk(PgAm.oid)
-    relrowsecurity: Col[bool] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_class`.
-
-### `PgConstraint` {#PgConstraint}
-
-```python title="signature"
-class PgConstraint(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    conname: Col[str] = col()
-    conrelid: Col[int] = fk(PgClass.oid)
-    confrelid: Col[int] = col()
-    conparentid: Col[int] = col()
-    contype: Col[str] = col()
-    convalidated: Col[bool] = col()
-    conindid: Col[int] = col()
-    conkey: Col[list[Int2] | None] = col(default=None)
-    confkey: Col[list[Int2] | None] = col(default=None)
-    confdeltype: Col[str] = col()
-    confupdtype: Col[str] = col()
-    condeferrable: Col[bool] = col()
-    condeferred: Col[bool] = col()
-    confdelsetcols: Col[list[Int2] | None] = col(default=None)
-```
-
-Read-only ORM model for `pg_catalog.pg_constraint`.
-
-### `PgExtension` {#PgExtension}
-
-```python title="signature"
-class PgExtension(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    extname: Col[str] = col()
-    extnamespace: Col[int] = fk(PgNamespace.oid)
-```
-
-Read-only ORM model for `pg_catalog.pg_extension`.
-
-### `PgIndex` {#PgIndex}
-
-```python title="signature"
-class PgIndex(Table, schema="pg_catalog", read_only=True):
-    indexrelid: Col[int] = fk(PgClass.oid)
-    indrelid: Col[int] = fk(PgClass.oid)
-    indnatts: Col[Int2] = col()
-    indnkeyatts: Col[Int2] = col()
-    indisunique: Col[bool] = col()
-    indisprimary: Col[bool] = col()
-    indisvalid: Col[bool] = col()
-    indkey: Col[list[Int2]] = col()
-    indoption: Col[list[Int2]] = col()
-    indpred: Col[str | None] = col(default=None)
-```
-
-Read-only ORM model for `pg_catalog.pg_index`.
-
-### `PgIndexes` {#PgIndexes}
-
-```python title="signature"
-class PgIndexes(Table, schema="pg_catalog", read_only=True):
-    schemaname: Col[str] = col()
-    tablename: Col[str] = col()
-    indexname: Col[str] = col()
-    indexdef: Col[str] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_indexes`.
-
-### `PgNamespace` {#PgNamespace}
-
-```python title="signature"
-class PgNamespace(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    nspname: Col[str] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_namespace`.
-
-### `PgTables` {#PgTables}
-
-```python title="signature"
-class PgTables(Table, schema="pg_catalog", read_only=True):
-    schemaname: Col[str] = col()
-    tablename: Col[str] = col()
-    tableowner: Col[str] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_tables`.
-
-### `PgType` {#PgType}
-
-```python title="signature"
-class PgType(Table, schema="pg_catalog", read_only=True):
-    oid: Col[int] = pk()
-    typname: Col[str] = col()
-    typnamespace: Col[int] = fk(PgNamespace.oid)
-    typtype: Col[str] = col()
-    typbasetype: Col[int] = col()
-```
-
-Read-only ORM model for `pg_catalog.pg_type`.
-
-### `SchemaSnapshot` {#SchemaSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class SchemaSnapshot:
-    schema: str
-    tables: Mapping[str, TableSnapshot]
-    view_dependencies: tuple[ViewDependencySnapshot, ...] = ()
-    extensions: tuple[str, ...] = ()
-```
-
-SchemaSnapshot(*, schema: str, tables: collections.abc.Mapping[str, pgdorm.migrate._catalog._models.TableSnapshot], view_dependencies: tuple[pgdorm.migrate._catalog._view_deps.ViewDependencySnapshot, ...] = ())
-
-### `TableSnapshot` {#TableSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TableSnapshot:
-    name: str
-    schema: str | None = None
-    columns: tuple[ColumnSnapshot, ...]
-    primary_key_columns: tuple[str, ...] = ()
-    primary_key_name: str | None = None
-    foreign_keys: tuple[FkSnapshot, ...] = ()
-    unique_constraints: tuple[UniqueSnapshot, ...] = ()
-    checks: tuple[CheckSnapshot, ...] = ()
-    temporal_constraints: tuple[TemporalSnapshot, ...] = ()
-    indexes: tuple[IndexSnapshot, ...] = ()
-    unmanaged_indexes: tuple[UnmanagedIndexSnapshot, ...] = ()
-    preserved_constraints: tuple[str, ...] = ()
-    partition_by: PartitionSnapshot | None = None
-    type_seeds: tuple[tuple[str, str], ...] = ()
-```
-
-TableSnapshot(*, name: str, schema: str | None = None, columns: tuple[pgdorm.migrate._catalog._models.ColumnSnapshot, ...], primary_key_columns: tuple[str, ...] = (), primary_key_name: str | None = None, foreign_keys: tuple[pgdorm.migrate._catalog._models.FkSnapshot, ...] = (), unique_constraints: tuple[pgdorm.migrate._catalog._models.UniqueSnapshot, ...] = (), checks: tuple[pgdorm.migrate._catalog._models.CheckSnapshot, ...] = (), temporal_constraints: tuple[pgdorm.migrate._catalog._models.TemporalSnapshot, ...] = (), indexes: tuple[pgdorm.migrate._catalog._models.IndexSnapshot, ...] = (), unmanaged_indexes: tuple[pgdorm.migrate._catalog._models.UnmanagedIndexSnapshot, ...] = (), preserved_constraints: tuple[str, ...] = (), partition_by: pgdorm.migrate._catalog._models.PartitionSnapshot | None = None, type_seeds: tuple[tuple[str, str], ...] = ())
-
-### `TemporalSnapshot` {#TemporalSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class TemporalSnapshot:
-    name: str
-    columns: tuple[str, ...]
-    range_column: str
-    is_primary_key: bool
-```
-
-TemporalSnapshot(*, name: str, columns: tuple[str, ...], range_column: str, is_primary_key: bool)
-
-### `UniqueSnapshot` {#UniqueSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class UniqueSnapshot:
-    name: str
-    columns: tuple[str, ...]
-```
-
-UniqueSnapshot(*, name: str, columns: tuple[str, ...])
-
-### `UnmanagedIndexSnapshot` {#UnmanagedIndexSnapshot}
-
-```python title="signature"
-@dataclass(frozen=True, kw_only=True, slots=True)
-class UnmanagedIndexSnapshot:
-    name: str
-    access_method: str
-    indexdef: str
-    reason: str
-```
-
-Index preserved untouched by `pgdorm.migrate` (non-B-tree, expression, or INCLUDE).
-
-### `canonicalize_snapshot_with_pg` {#canonicalize_snapshot_with_pg}
-
-```python title="signature"
-async def canonicalize_snapshot_with_pg(pool: Pool, desired: SchemaSnapshot) -> SchemaSnapshot: ...
-```
-
-Canonicalize CHECK/DEFAULT/generated expressions via PostgreSQL inside a rolled-back temp tx.
-
-### `introspect_schema` {#introspect_schema}
-
-```python title="signature"
-async def introspect_schema(
-    conn: Pool | Transaction,
-    schema: str,
-    *,
-    ignore_tables: frozenset[str] = frozenset(),
-    type_tables: Sequence[type[Table]] = (),
-) -> SchemaSnapshot: ...
-```
-
-Introspect live `pg_catalog` via 100% pure pipelined `pgdorm` ORM queries.
-
-### `snapshot_from_tables` {#snapshot_from_tables}
-
-```python title="signature"
-def snapshot_from_tables(*tables: type[Table], schema: str) -> SchemaSnapshot: ...
-```
-
-Convert `pg.Table` classes into a canonical `SchemaSnapshot` matching live introspection.
-
-## Migration Ledger & Constants
-
-### `HazardLevelType` {#HazardLevelType}
-
-```python title="signature"
-class HazardLevelType(TypeTable, schema=PGDORM_SCHEMA, enum=HazardLevel):
-    hazard_level_type_id: Col[HazardLevel] = pk()
-```
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `LockModeType` {#LockModeType}
-
-```python title="signature"
-class LockModeType(TypeTable, schema=PGDORM_SCHEMA, enum=LockMode):
-    lock_mode_type_id: Col[LockMode] = pk()
-```
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `MigrationEventRecord` {#MigrationEventRecord}
-
-```python title="signature"
-MigrationEventRecord = MigrationEvent
-```
-
-Immutable append-only migration audit event in `_pgdorm.migration_event`.
-
-### `MigrationEventType` {#MigrationEventType}
-
-```python title="signature"
-class MigrationEventType(TypeTable, schema=PGDORM_SCHEMA, enum=MigrationEventTypeEnum):
-    migration_event_type_id: Col[MigrationEventTypeEnum] = pk()
-```
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `MigrationMode` {#MigrationMode}
-
-```python title="signature"
-MigrationMode = MigrationModeType
-```
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `MigrationRecord` {#MigrationRecord}
-
-```python title="signature"
-MigrationRecord = Migration
-```
-
-Persisted migration execution record in `_pgdorm.migration`.
-
-### `MigrationStatus` {#MigrationStatus}
-
-```python title="signature"
-MigrationStatus = MigrationStatusType
-```
-
-Lookup table base class backed by a Python Enum (enforces unique `code` column).
-
-### `MigrationStepRecord` {#MigrationStepRecord}
-
-```python title="signature"
-MigrationStepRecord = MigrationStep
-```
-
-Persisted per-step DDL/Python execution row in `_pgdorm.migration_step`.
-
-## Migration Exceptions
-
-### `AdoptionTargetError` {#AdoptionTargetError}
-
-```python title="signature"
-class AdoptionTargetError(MigrationError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
-### `ChecksumMismatchError` {#ChecksumMismatchError}
-
-```python title="signature"
-class ChecksumMismatchError(MigrationError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
-### `DriftError` {#DriftError}
-
-```python title="signature"
-class DriftError(MigrationError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
-### `HistoryDivergenceError` {#HistoryDivergenceError}
-
-```python title="signature"
-class HistoryDivergenceError(MigrationError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
-### `MigrationError` {#MigrationError}
-
-```python title="signature"
-class MigrationError(PgdormError, RuntimeError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
-### `MigrationLockError` {#MigrationLockError}
-
-```python title="signature"
-class MigrationLockError(MigrationError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
-### `UnsafeMigrationError` {#UnsafeMigrationError}
-
-```python title="signature"
-class UnsafeMigrationError(MigrationError): ...
-```
-
-Base exception for all Python-side pgdorm errors.
-
 ---
-
-## Migration Enums (`pgdorm.migrate.enums`)
-
-Strict `StrEnum` option namespaces exposed as `pgm.enums.*` and re-exported as types from `pgdorm.typing`.
-
-### `enums` {#enums}
-
-```python title="signature"
-import pgdorm.migrate.enums as enums
-```
-
-Submodule namespace holding all migration `StrEnum` option types (`pgm.enums.*`).
-
-### `AdoptOutputFormat` {#AdoptOutputFormat}
-
-```python title="signature"
-class AdoptOutputFormat(StrEnum):
-    TEXT = "text"
-    JSON = "json"
-    SQL = "sql"
-```
-
-CLI output format for `adopt-plan` (`TEXT`, `JSON`, `SQL`).
-
-### `Confidence` {#Confidence}
-
-```python title="signature"
-class Confidence(StrEnum):
-    HIGH = "high"
-    MEDIUM = "medium"
-```
-
-Heuristic confidence level for detected `TypeTable` candidates (`HIGH`, `MEDIUM`).
-
-### `ConstraintKind` {#ConstraintKind}
-
-```python title="signature"
-class ConstraintKind(StrEnum):
-    FK = "fk"
-    PK = "pk"
-    UNIQUE = "unique"
-    CHECK = "check"
-    TEMPORAL = "temporal"
-    UNKNOWN = "unknown"
-```
-
-Constraint classification accepted by `DropConstraint` (`FK`, `PK`, `UNIQUE`, `CHECK`, `TEMPORAL`, `UNKNOWN`).
-
-### `DependencyState` {#DependencyState}
-
-```python title="signature"
-class DependencyState(StrEnum):
-    PRESENT = "present"
-    ABSENT = "absent"
-```
-
-Dependency graph edge target state (`PRESENT`, `ABSENT`).
-
-### `OnboardingPhase` {#OnboardingPhase}
-
-```python title="signature"
-class OnboardingPhase(StrEnum):
-    PRE_DDL = "pre_ddl"
-    DDL = "ddl"
-    POST_DDL = "post_ddl"
-    POST_COMMIT = "post_commit"
-```
-
-Assimilation workflow phase (`PRE_DDL`, `DDL`, `POST_DDL`, `POST_COMMIT`).
-
-### `RoutineKind` {#RoutineKind}
-
-```python title="signature"
-class RoutineKind(StrEnum):
-    FUNCTION = "function"
-    PROCEDURE = "procedure"
-    AGGREGATE = "aggregate"
-    WINDOW = "window"
-```
-
-PostgreSQL routine kind from `pg_proc.prokind` (`FUNCTION`, `PROCEDURE`, `AGGREGATE`, `WINDOW`).
-
-## Legacy Brownfield Expression Escape Hatches
-
-Emitted by `scaffold_models()` only when an existing database `CHECK`, partial index `WHERE`, or `GENERATED ALWAYS AS (...)` expression cannot be represented as a typed `pg.Expr`.
-
-### `legacy_check` {#legacy_check}
-
-```python title="signature"
-def legacy_check(expr_sql: str) -> Check: ...
-```
-
-Wraps a pre-existing brownfield PostgreSQL `CHECK` expression inside `@classmethod def __constraints__(cls)`.
-
-### `legacy_where` {#legacy_where}
-
-```python title="signature"
-def legacy_where(expr_sql: str) -> LegacyWhere: ...
-```
-
-Wraps a pre-existing brownfield PostgreSQL partial-index `WHERE` predicate for `pg.Index(..., where=pgm.legacy_where(...))`.
-
-### `legacy_generated` {#legacy_generated}
-
-```python title="signature"
-def legacy_generated[T: PgValue](col: Col[T], expr_sql: str) -> Generated: ...
-```
-
-Wraps a pre-existing brownfield PostgreSQL `GENERATED ALWAYS AS (...)` expression inside `@classmethod def __generated__(cls)`.
 
 ---
 
@@ -11840,7 +9081,7 @@ Typed value expression protocol/base shared by `Col[T]` and `Expr[T]`.
 
 ### Re-exported Symbols in `pgdorm.typing`
 
-All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public types from `pgdorm` (documented in [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), and [Runtime & Pool](runtime-and-pool.md)) and `pgdorm.migrate` (documented in [Migrations & Assimilation](migrations-and-assimilation.md)).
+All remaining symbols in `pgdorm.typing.__all__` are direct re-exports of public types from `pgdorm` (documented in [Models & Types](models-and-types.md), [Queries & DML](queries-and-dml.md), [Expressions & Functions](expressions-and-functions.md), and [Runtime & Pool](runtime-and-pool.md)) and `pgdorm.migrate` (documented in [Migrations: Runner](migrations-runner.md), [Snapshots & Diff](migrations-snapshots-and-diff.md), [Operations](migrations-ops.md), and [Assimilation](migrations-assimilation.md)).
 
 ---
 

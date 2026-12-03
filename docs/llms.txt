@@ -93,7 +93,10 @@
 - [Expressions & Functions](https://pgdorm.wergstatt.eu/reference/expressions-and-functions/): pg.func, Windows, Aggregates, JSONB, FTS & Ranges
 - [Runtime, Pool & Wire](https://pgdorm.wergstatt.eu/reference/runtime-and-pool/): Pool, Transactions, Pipelines, COPY, Arrow & Telemetry
 - [Errors & Linters](https://pgdorm.wergstatt.eu/reference/errors-and-linters/): Structured PostgresError & Static Lint Exceptions
-- [Migrations & Assimilation](https://pgdorm.wergstatt.eu/reference/migrations-and-assimilation/): pgdorm.migrate Diff, Sync, Online DDL & Legacy Assimilation
+- [Migrations: Runner & Ledger](https://pgdorm.wergstatt.eu/reference/migrations-runner/): sync_schema, upgrade_schema, Ledger, Exceptions & Enums
+- [Migrations: Snapshots & Diff](https://pgdorm.wergstatt.eu/reference/migrations-snapshots-and-diff/): SchemaSnapshot, pg_catalog Introspection, Diff & Drift
+- [Migrations: Operations](https://pgdorm.wergstatt.eu/reference/migrations-ops/): MigrationOp Dataclasses, Constructors & legacy_* Hatches
+- [Migrations: Assimilation](https://pgdorm.wergstatt.eu/reference/migrations-assimilation/): audit_schema, scaffold_from_db, AdoptionMap & Rename Impacts
 - [CLI Reference](https://pgdorm.wergstatt.eu/reference/cli/): All 12 pgdorm CLI Subcommands, Flags & Exit Codes
 - [Typing & Testing](https://pgdorm.wergstatt.eu/reference/typing-and-testing/): pgdorm.typing Protocols & pgdorm.testing Helpers
 - [Glossary](https://pgdorm.wergstatt.eu/guide/glossary/): Domain Terms & PostgreSQL Wire/ORM Vocabulary
@@ -101,13 +104,6 @@
 ## Assimilation
 
 - [Assimilation](https://pgdorm.wergstatt.eu/assimilation/)
-- [Pure SQL](https://pgdorm.wergstatt.eu/assimilation/frameworks/pure-sql/)
-- [SQLAlchemy 2](https://pgdorm.wergstatt.eu/assimilation/frameworks/sqlalchemy/)
-- [SQLModel](https://pgdorm.wergstatt.eu/assimilation/frameworks/sqlmodel/)
-- [Django ORM](https://pgdorm.wergstatt.eu/assimilation/frameworks/django/)
-- [Tortoise ORM](https://pgdorm.wergstatt.eu/assimilation/frameworks/tortoise/)
-- [Piccolo ORM](https://pgdorm.wergstatt.eu/assimilation/frameworks/piccolo/)
-- [Peewee](https://pgdorm.wergstatt.eu/assimilation/frameworks/peewee/)
 - [Deal Breakers & Matrix](https://pgdorm.wergstatt.eu/assimilation/deal-breakers/)
 
 ## Benchmarks
