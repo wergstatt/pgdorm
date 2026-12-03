@@ -17,27 +17,36 @@ docker run -d --name dorm-pg -e POSTGRES_PASSWORD=dorm -p 5432:5432 postgres:18-
 export DATABASE_URL="postgresql://postgres:dorm@localhost:5432/postgres"
 ```
 
-### 2. Define a `pg.Table` model and run your first query
+### 2. Save `app.py` and run your first query
 
-<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#quickstart_model title="app.py · model" -->
-```python title="app.py · model"
+<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#quickstart_app title="app.py" -->
+```python title="app.py"
+import asyncio
+import os
+
+import pgdorm as pg
+
+
 class Guest(pg.Table):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
     full_name: pg.Col[str] = pg.col()
-```
-<!-- /dorm:test-code -->
 
-<!-- dorm:test-code tests/integration/docs/test_doc_quickstart_and_library.py#quickstart_run title="app.py · create_all + insert + select" -->
-```python title="app.py · create_all + insert + select"
-await pool.create_all(Guest)
 
-jumbo = await pool.one(
-    pg.insert(Guest)
-    .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
-    .returning(Guest)
-)
-found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+async def main() -> None:
+    async with await pg.Pool.connect(os.environ["DATABASE_URL"]) as pool:
+        await pool.create_all(Guest)
+        jumbo = await pool.one(
+            pg.insert(Guest)
+            .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
+            .returning(Guest)
+        )
+        found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+        print(f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
 <!-- /dorm:test-code -->
 
@@ -45,6 +54,8 @@ found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
 uv run python app.py
 # => Checked in #1: Jumbo Kalahari <jumbo@dorm.example>
 ```
+
+Need the full column type table (`int → BIGINT`, `datetime → TIMESTAMPTZ`, `Range`, `Jsonb`, `IntEnum`, `CustomType`)? See the **[Python → PostgreSQL Type Map](../reference/models-and-types.md#python-to-postgresql-type-map)**.
 
 ---
 

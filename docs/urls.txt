@@ -8,7 +8,7 @@
 /guide/first-shift/#before-your-first-shift
 /guide/first-shift/#60-second-single-file-quickstart
 /guide/first-shift/#1-install-python-315-pgdorm-and-start-postgresql
-/guide/first-shift/#2-define-a-pgtable-model-and-run-your-first-query
+/guide/first-shift/#2-save-apppy-and-run-your-first-query
 /guide/first-shift/#the-5-house-rules-and-feed-llmstxt-to-your-ai-agent
 /guide/first-shift/#optional-clone-the-dormitory-repo-to-run-the-20-chapter-book
 /guide/first-shift/#requirements
@@ -708,6 +708,7 @@
 /reference/#reference-pages
 /reference/models-and-types/
 /reference/models-and-types/#models-types
+/reference/models-and-types/#python-postgresql-type-map-python-to-postgresql-type-map
 /reference/models-and-types/#tables-columns
 /reference/models-and-types/#table-table
 /reference/models-and-types/#typetable-typetable

@@ -1,48 +1,59 @@
 """Live PostgreSQL 18 integration tests for quickstart and library-author doc snippets."""
 
-from collections.abc import AsyncIterator, Iterator
-from uuid import uuid4
-
-import pytest
+# --- doc:quickstart_app ---
+import asyncio
+import os
 
 import pgdorm as pg
-from pgdorm.migrate import MigrationApp, check_drift, sync_schema
-from pgdorm.testing import PG18_IMAGE, TestDB, postgres_container
-from pgdorm.typing import ReadPool, Transaction
-
-pytestmark = pytest.mark.integration
 
 
-# ---------------------------------------------------------------------------
-# docs/guide/first-shift.md — 60-Second Single-File Quickstart
-# ---------------------------------------------------------------------------
-
-
-# --- doc:quickstart_model ---
 class Guest(pg.Table):
     guest_id: pg.Col[int] = pg.pk(default=pg.identity())
     email: pg.Col[str] = pg.col(unique=True)
     full_name: pg.Col[str] = pg.col()
 
 
-# --- /doc:quickstart_model ---
+async def main() -> None:
+    async with await pg.Pool.connect(os.environ["DATABASE_URL"]) as pool:
+        await pool.create_all(Guest)
+        jumbo = await pool.one(
+            pg.insert(Guest)
+            .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
+            .returning(Guest)
+        )
+        found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
+        print(f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+# --- /doc:quickstart_app ---
+
+from collections.abc import AsyncIterator, Iterator  # noqa: E402
+from uuid import uuid4  # noqa: E402
+
+import pytest  # noqa: E402
+
+from pgdorm.migrate import MigrationApp, check_drift, sync_schema  # noqa: E402
+from pgdorm.testing import PG18_IMAGE, TestDB, postgres_container  # noqa: E402
+from pgdorm.typing import ReadPool, Transaction  # noqa: E402
+
+pytestmark = pytest.mark.integration
 
 
 async def test_first_shift_quickstart(pg_db: TestDB) -> None:
     pool: pg.Pool = pg_db
-    # --- doc:quickstart_run ---
     await pool.create_all(Guest)
-
     jumbo = await pool.one(
         pg.insert(Guest)
         .values(Guest(email="jumbo@dorm.example", full_name="Jumbo Kalahari"))
         .returning(Guest)
     )
     found = await pool.one(pg.select(Guest).where(Guest.guest_id == jumbo.guest_id))
-    # --- /doc:quickstart_run ---
-    assert found.guest_id == jumbo.guest_id
-    assert found.full_name == "Jumbo Kalahari"
-    assert found.email == "jumbo@dorm.example"
+    assert (
+        f"Checked in #{found.guest_id}: {found.full_name} <{found.email}>"
+        == f"Checked in #{jumbo.guest_id}: Jumbo Kalahari <jumbo@dorm.example>"
+    )
 
 
 # ---------------------------------------------------------------------------
