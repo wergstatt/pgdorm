@@ -5,48 +5,44 @@
 
 `SyncTypeTable` · `DEFERRABLE FKs` · `enable_rls() / create_policy()` · `PartitionBy.range()` · `order_ops_by_dependencies()`
 
-▶ Run it yourself: [`examples/150_mig_advanced_pg_evolution.py`](../../examples/150_mig_advanced_pg_evolution.py)
+▶ Run it yourself: [`examples/154_mig_advanced_pg_evolution.py`](../../examples/154_mig_advanced_pg_evolution.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=arctic -->
 > *Year 2 · Autumn, 10:00. The estate expands across Lisbon and Porto: new suite tiers, multi-tenant Row-Level Security policies, deferrable foreign-key graphs, and partitioned door-scan tables.*
 >
-> **🐻‍❄️ Polar Bear (neutral):** We need to rename `STANDARD` to `CLASSIC` and add `PENTHOUSE` to our room tiers without taking an `ACCESS EXCLUSIVE` lock on a native PostgreSQL `ENUM`!
+> **🐻‍❄️ Polar Bear (neutral):** We need to rename `POD` to `CAPSULE` and add `LOFT` to our room categories without taking an `ACCESS EXCLUSIVE` lock on a native PostgreSQL `ENUM`!
 >
-> **🦏 Rocco (smug):** And every `wing_badge` row needs Row-Level Security enabled in a tracked migration — not pasted manually in `psql`.
+> **🦏 Rocco (smug):** And every `front_desk_note` row needs Row-Level Security enabled in a tracked migration — not pasted manually in `psql`.
 >
-> **🦀 Ferris (happy):** `SyncTypeTable` runs at `LockMode.NONE`, `DEFERRABLE INITIALLY DEFERRED` FKs round-trip cleanly through `pg_constraint`, and `enable_rls` + `create_policy` are first-class `MigrationOp`s!
+> **🦀 Ferris (happy):** `SyncTypeTable` runs at `LockMode.NONE`, self-FKs and `DEFERRABLE INITIALLY DEFERRED` FKs round-trip cleanly through `pg_constraint`, and `enable_rls` + `create_policy` are first-class `MigrationOp`s!
 
 ## The mission
 
 Real PostgreSQL schemas go far beyond plain columns and single-table indexes. In this renovation, Maya exercises `pgdorm.migrate`'s advanced PostgreSQL-native primitives:
 
-1. **Lock-free `TypeTable` evolution (`SyncTypeTable`)**: rename `STANDARD → CLASSIC` and add `PENTHOUSE` on an `IntEnum` `TypeTable` (alongside a `UUID`-PK `HubRegionType`) at `LockMode.NONE` — zero DDL table locks,
-2. **Self-referential & `DEFERRABLE INITIALLY DEFERRED` foreign keys**: order dependencies cleanly (`order_ops_by_dependencies`) and prove child-before-parent inserts inside a single transaction,
-3. **Security in migrations (`EnableRls`, `CreatePolicy`, `GrantSchema`, `CreateSchema`)**: enable forced Row-Level Security and tenant policies as checksummed, versioned `Migration` ops,
-4. **Partitioned tables**: sync and introspect `PartitionBy.range(...)` parent tables idempotently.
+1. **Lock-free `TypeTable` evolution (`SyncTypeTable`)**: rename `POD → CAPSULE` and add `LOFT` on the `RoomCategory` `IntEnum` `TypeTable` at `LockMode.NONE` — zero DDL table locks,
+2. **Self-referential & `DEFERRABLE INITIALLY DEFERRED` foreign keys**: order dependencies cleanly (`order_ops_by_dependencies`) and commit nested `Region` rows in a single transaction,
+3. **Security in migrations (`EnableRls`, `CreatePolicy`, `GrantSchema`, `CreateSchema`)**: enable forced Row-Level Security and tenant policies on `FrontDeskNote` as checksummed, versioned `Migration` ops,
+4. **Partitioned tables**: sync and introspect `PartitionBy.range(...)` parent tables (`DoorEvent`) idempotently.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Use PostgreSQL `CREATE TYPE suite_tier AS ENUM (...)`, discover you can never remove an enum value without rewriting the table, and configure Row-Level Security by hand in production so staging and Lisbon silently disagree.
+> Use PostgreSQL `CREATE TYPE room_category AS ENUM (...)`, discover you can never remove an enum value without rewriting the table, and configure Row-Level Security by hand in production so staging and Lisbon silently disagree.
 
-## 1. Living lookups (`TypeTable`), deferrable FKs, and partitioned tables
+## 1. Living lookups (`TypeTable`), self-FKs, and partitioned tables
 
-<!-- dorm:schema RoomCategoryType -->
-```python title="examples/schema.py · RoomCategoryType"
-class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
-    room_category_type_id: Col[RoomCategory] = pg.pk()
+Edit `RoomCategory` and `RoomCategoryType` in place to rename `POD` → `CAPSULE` and add `LOFT`:
+
+<!-- dorm:schema-diff mig_advanced_pg_evolution#EvolvedCategories.RoomCategoryType -->
+```diff title="models.py · RoomCategoryType"
+-class RoomCategoryType(pg.TypeTable, enum=RoomCategory):
+-    room_category_type_id: Col[RoomCategory] = pg.pk()
++class RoomCategoryType(pg.TypeTable, enum=RoomCategoryEvolved):
++    room_category_type_id: Col[RoomCategoryEvolved] = pg.pk()
 ```
-<!-- /dorm:schema -->
-
-<!-- dorm:code mig_advanced_pg_evolution#V2 -->
-```python title="examples/150_mig_advanced_pg_evolution.py · V2"
-class V2:
-    class RoomCategoryType(pg.TypeTable, enum=RoomCategoryV2):
-        room_category_type_id: pg.Col[RoomCategoryV2] = pg.pk()
-```
-<!-- /dorm:code -->
+<!-- /dorm:schema-diff -->
 
 <!-- dorm:schema Region -->
 ```python title="examples/schema.py · Region"
@@ -99,20 +95,22 @@ class DoorEvent(pg.Table):
 Because `pg.TypeTable` stores enum codes as real indexed rows (with foreign keys pointing to integer or UUID PKs), renaming a code or adding a new tier compiles to pure idempotent `INSERT ... ON CONFLICT DO UPDATE` DML — **`LockMode.NONE`**, never touching a table lock:
 
 <!-- dorm:code mig_advanced_pg_evolution#evolve_type_tables_lock_free -->
-```python title="examples/150_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 16"
+```python title="examples/154_mig_advanced_pg_evolution.py · evolve_type_tables_lock_free" hl_lines="9 18"
 async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
     # Initial sync seeds canonical RoomCategoryType + Region (self-FK), FrontDeskNote & DoorEvent.
-    await pgm.sync_schema(pool, V1_TABLES, title="estate_v1")
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_estate")
 
-    # Evolve RoomCategoryType V1 -> V2: rename POD->CAPSULE & add LOFT with LockMode.NONE!
-    plan = await pgm.plan_migration(pool, V2_TABLES, title="cats_v2")
+    # Evolve RoomCategoryType in place: rename POD->CAPSULE & add LOFT at LockMode.NONE!
+    plan = await pgm.plan_migration(pool, EVOLVED_TABLES, title="evolve_categories")
     locks = [(s.op_kind, s.lock_mode.name) for s in plan.steps]
     print(f"type_table evolution locks: {locks}")
     # => type_table evolution locks: [('sync_type_table', 'NONE')]
 
-    await pgm.sync_schema(pool, V2_TABLES, title="cats_v2")
+    await pgm.sync_schema(pool, EVOLVED_TABLES, title="evolve_categories")
     cats = await pool.all(
-        pg.select(V2.RoomCategoryType).order_by(V2.RoomCategoryType.room_category_type_id.asc())
+        pg.select(EvolvedCategories.RoomCategoryType).order_by(
+            EvolvedCategories.RoomCategoryType.room_category_type_id.asc()
+        )
     )
     print(f"synced: {[(c.room_category_type_id.value, c.code) for c in cats]}")
     # => synced: [(1, 'bunk'), (2, 'capsule'), (3, 'private'), (4, 'penthouse'), (5, 'loft')]
@@ -124,7 +122,7 @@ async def evolve_type_tables_lock_free(pool: pg.Pool) -> None:
 `pgdorm.migrate` captures `condeferrable`, `condeferred`, `relrowsecurity`, and `pg_partitioned_table` directly from PostgreSQL's catalog so deferrable FKs, RLS enablement, and range partitions stay 100% in sync:
 
 <!-- dorm:code mig_advanced_pg_evolution#deferrable_fk_and_rls_migrations -->
-```python title="examples/150_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 27 29"
+```python title="examples/154_mig_advanced_pg_evolution.py · deferrable_fk_and_rls_migrations" hl_lines="11 29 31"
 async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
     # Canonical Region uses a self-FK (parent_region_id -> region_id) for nested regions.
     (eu_id,) = await pool.one(
@@ -148,7 +146,9 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
             (pgm.PgNamespace.nspname == schema_name) & (pgm.PgClass.relname == "front_desk_note")
         )
     )
-    live = await pgm.introspect_schema(pool, schema_name, type_tables=(V2.RoomCategoryType,))
+    live = await pgm.introspect_schema(
+        pool, schema_name, type_tables=(EvolvedCategories.RoomCategoryType,)
+    )
     door_snap = live.tables["door_event"]
     print(f"rls applied={[r.slug for r in applied]} relrowsecurity={note_rel.relrowsecurity}")
     # => rls applied=['<UTC_VER>_enable_front_desk_note_rls'] relrowsecurity=True
@@ -162,7 +162,7 @@ async def deferrable_fk_and_rls_migrations(pool: pg.Pool) -> None:
 Extensions are tracked as first-class `MigrationOp`s (`pgm.CreateExtension(name="pg_trgm")`) and are **inferred automatically** whenever a table requires one — for example, adding a `TemporalPrimaryKey` (`WITHOUT OVERLAPS` over a scalar FK + range) emits `CREATE EXTENSION IF NOT EXISTS "btree_gist"` before creating the table:
 
 <!-- dorm:code mig_advanced_pg_evolution#extensions_explicit_and_inferred -->
-```python title="examples/150_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
+```python title="examples/154_mig_advanced_pg_evolution.py · extensions_explicit_and_inferred" hl_lines="10 16"
 async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # 1. Explicit extension op in a versioned migration (e.g. pg_trgm, citext, ltree).
     m_ext = pgm.Migration(
@@ -175,12 +175,12 @@ async def extensions_explicit_and_inferred(pool: pg.Pool) -> None:
     # => explicit extension applied=['<UTC_VER>_install_pg_trgm']
 
     # 2. Automatic inference: adding canonical Rate (TemporalUnique) infers `btree_gist`.
-    plan = await pgm.plan_migration(pool, V3_TABLES, title="add_rates")
+    plan = await pgm.plan_migration(pool, WITH_RATE_TABLES, title="add_rates")
     op_kinds = [s.op_kind for s in plan.steps]
     print(f"temporal table plan ops={op_kinds}")
     # => temporal table plan ops=['create_table', 'create_table', 'create_table']
     m_rates = pgm.Migration(version=plan.version, title=plan.title, ops=plan.ops)
-    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=V3_TABLES)
+    await pgm.upgrade_schema(pool, (M_RLS, m_ext, m_rates), tables=WITH_RATE_TABLES)
 ```
 <!-- /dorm:code -->
 

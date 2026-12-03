@@ -20,6 +20,7 @@ from docsgen.paths import (
 from docsgen.proving_cases import RENDERERS as CASE_RENDERERS
 from docsgen.regions import REGION_KINDS, Region, replace_regions
 from docsgen.render import RENDERERS, Ctx
+from docsgen.schema_diff import render_schema_diff
 from docsgen.sig_sync import render_sig
 from docsgen.story import PAGES, SECTIONS, Page, chapter_for_example, chapters, page_by_path
 from docsgen.test_code_sync import RENDERERS as TEST_CODE_RENDERERS
@@ -51,6 +52,7 @@ _ALL_RENDERERS: frozendict[str, Callable[[Ctx, Region], str | None]] = frozendic
         **RENDERERS,
         **LADDER_RENDERERS,
         **CASE_RENDERERS,
+        "schema-diff": render_schema_diff,
         "sig": render_sig,
         **TEST_CODE_RENDERERS,
     }

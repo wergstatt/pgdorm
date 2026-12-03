@@ -235,7 +235,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 4 rows
+-- → 3 rows
 
 -- ── round trip 3 · 4 statements pipelined ──
 SELECT
@@ -398,7 +398,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 4 rows
+-- → 3 rows
 
 -- ── round trip 7 · 4 statements pipelined ──
 SELECT
@@ -561,7 +561,7 @@ WHERE "pg_depend"."refobjid" = ANY($1) AND "pg_depend"."deptype" = $2 AND "view_
 SELECT "oid", "extname", "extnamespace"
 FROM "pg_catalog"."pg_extension"
 ORDER BY "extname" ASC;
--- → 4 rows
+-- → 3 rows
 
 -- … 94 more statements in examples/__wire__/assimilating_legacy_hostel.sql
 ```

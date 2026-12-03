@@ -1,17 +1,17 @@
 # Chapter 3 — Signed Work Orders
 
 <!-- dorm:hero -->
-**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 3** · 🕛 Year 2 · Summer · 09:00 · ⏱ 8 min read · 🥜🥜🥜◌◌
 
 `Migration` · `MigrationApp` · `upgrade_schema()` · `render_python_migration()` · `ChecksumMismatchError`
 
-▶ Run it yourself: [`examples/160_mig_versioned_migrations.py`](../../examples/160_mig_versioned_migrations.py)
+▶ Run it yourself: [`examples/162_mig_versioned_migrations.py`](../../examples/162_mig_versioned_migrations.py)
 <!-- /dorm:hero -->
 
 <!-- dorm:comic scene=desk -->
 > *Year 2 · Summer, 09:00. The hostel now runs staging, Lisbon production, and Porto production. Management pins a red folder to the check-in desk.*
 >
-> **📝 Management:** "NO MORE AD-HOC SYNCS IN PRODUCTION! EVERY SCHEMA CHANGE MUST BE A SIGNED, REVIEWED WORK ORDER IN GIT — AND DON'T LOSE PIP'S NAME WHEN YOU RENAME `nick_name` TO `display_name`!"
+> **📝 Management:** "NO MORE AD-HOC SYNCS IN PRODUCTION! EVERY SCHEMA CHANGE MUST BE A SIGNED, REVIEWED WORK ORDER IN GIT — AND DON'T LOSE PIP'S NUMBER WHEN YOU RENAME `phone` TO `contact_phone`!"
 >
 > **🐼 Panda (smug):** Easy! I'll just edit `0002` in place after we deploy it to staging if I notice a typo!
 >
@@ -21,86 +21,42 @@
 
 Declarative `sync_schema()` (Mode A) is unbeatable for local development and simple services, but multi-environment production teams want **immutable, code-reviewed releases** committed to version control. Mode B gives you plain typed Python `pgm.Migration` dataclasses bundled in a `pgm.MigrationApp` — no magic folder scanner, no template files, no raw SQL:
 
-1. render a Python `pgm.Migration` constant straight from a live plan with `pgm.render_python_migration()`,
-2. apply versioned releases with `pgm.upgrade_schema()` (`mode=VERSIONED`),
+1. render a Python `pgm.Migration` constant straight from a live plan with `pgm.render_python_migration()` (`pgdorm render --title ...`),
+2. apply versioned releases with `pgm.upgrade_schema()` (`pgdorm upgrade`, `mode=VERSIONED`),
 3. catch an accidental drop+recreate rename with `pgm.detect_potential_renames()` and author an explicit `pgm.rename_column()` inside `MigrationApp` so live data survives untouched,
 4. verify tamper-proof history via `pgm.ChecksumMismatchError` and `pgm.HistoryDivergenceError`.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Let an auto-differ blindly emit `DROP COLUMN nick_name` + `ADD COLUMN display_name`, wiping every guest's name — or silently rewrite an already-deployed migration file so staging and production diverge forever.
+> Let an auto-differ blindly emit `DROP COLUMN phone` + `ADD COLUMN contact_phone`, wiping every guest's phone number — or silently rewrite an already-deployed migration file so staging and production diverge forever.
 
-## 1. V1 and V2 models (a column rename)
+## 1. Editing `Guest` in place (a column rename)
 
-<!-- dorm:schema Guest -->
-```python title="examples/schema.py · Guest"
-class Guest(pg.Table):
-    guest_id: Col[int] = pg.pk(default=pg.identity())
-    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-    email: Col[Email] = pg.col(unique=True)
-    first_name: Col[str]
-    last_name: Col[str]
-    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
-    phone: Col[str | None] = pg.col(default=None)
-    country: Col[Country | None] = pg.col(default=None)
-    birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
-    peanut_points: Col[int] = pg.col(default=0)
-    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-    marketing_opt_in: Col[bool] = pg.col(default=False)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+Rename `phone` to `contact_phone` on `Guest` in `models.py`:
 
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.last_name, cls.guest_id),)
+<!-- dorm:schema-diff mig_versioned_migrations#RenamedPhone.Guest -->
+```diff title="models.py · Guest"
+ class Guest(pg.Table):
+     ...
+     full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+-    phone: Col[str | None] = pg.col(default=None)
++    contact_phone: Col[str | None] = pg.col(default=None)
+     country: Col[Country | None] = pg.col(default=None)
+     birth_date: Col[date | None] = pg.col(default=None)
 ```
-<!-- /dorm:schema -->
-
-<!-- dorm:code mig_versioned_migrations#V2 -->
-```python title="examples/160_mig_versioned_migrations.py · V2"
-class V2:
-    class Guest(pg.Table):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-        email: pg.Col[Email] = pg.col(unique=True)
-        first_name: pg.Col[str]
-        last_name: pg.Col[str]
-        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
-        contact_phone: pg.Col[str | None] = pg.col(default=None)
-        country: pg.Col[Country | None] = pg.col(default=None)
-        birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
-        peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
-```
-<!-- /dorm:code -->
+<!-- /dorm:schema-diff -->
 
 ## 2. Rendering & applying a code-defined `Migration`
 
 `pgm.render_python_migration(plan)` formats any `MigrationPlan` into a clean, self-contained Python `pgm.Migration(...)` value indexed automatically by UTC millisecond (`YYYYMMDD_<6-char a-z>`, paired with a bounded 40-char title slug `YYYYMMDD_<6-char>_<slug>`) that you can commit into Git and review in a pull request:
 
 <!-- dorm:code mig_versioned_migrations#render_and_apply_versioned -->
-```python title="examples/160_mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
+```python title="examples/162_mig_versioned_migrations.py · render_and_apply_versioned" hl_lines="7 12"
 async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
-    # 1. Dry-run V1 and render a reviewable Python Migration constant to commit into Git.
-    plan1 = await pgm.plan_migration(pool, V1_TABLES, title="init_guests")
+    # 1. Dry-run the initial schema and render a reviewable Python Migration constant for Git.
+    plan1 = await pgm.plan_migration(pool, BASE_TABLES, title="init_guests")
     rendered = pgm.render_python_migration(plan1, var_name="M_INIT_GUESTS")
     first_line = next(ln for ln in rendered.splitlines() if ln.startswith("M_INIT_GUESTS"))
     print(f"rendered: {first_line}")
@@ -108,8 +64,8 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 
     m_init = pgm.Migration(version=plan1.version, title=plan1.title, ops=plan1.ops)
     applied = await pgm.upgrade_schema(pool, (m_init,))
-    print(f"applied v1: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
-    # => applied v1: [('<UTC_VER>_init_guests', 'VERSIONED')]
+    print(f"applied init: {[(r.slug, r.migration_mode_id.name) for r in applied]}")
+    # => applied init: [('<UTC_VER>_init_guests', 'VERSIONED')]
 
     # Seed a live Guest row before renaming `phone` -> `contact_phone`.
     await pool.execute(
@@ -129,10 +85,10 @@ async def render_and_apply_versioned(pool: pg.Pool) -> list[pgm.Migration]:
 
 ## 3. Detecting renames & bundling a `MigrationApp`
 
-A pure structural diff cannot know whether removing `nick_name` and adding `display_name` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.rename_column()` (or `pgm.rename_table()`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
+A pure structural diff cannot know whether removing `phone` and adding `contact_phone` is a drop+add or a rename. `pgm.detect_potential_renames()` flags same-table drop/add pairs of compatible types so you can write an explicit `pgm.rename_column()` (or `pgm.rename_table()`) inside `Migration` and bundle it into your `pgm.MigrationApp`:
 
 <!-- dorm:code mig_versioned_migrations#detect_and_apply_explicit_rename -->
-```python title="examples/160_mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 26"
+```python title="examples/162_mig_versioned_migrations.py · detect_and_apply_explicit_rename" hl_lines="11 28"
 async def detect_and_apply_explicit_rename(
     pool: pg.Pool, migrations: list[pgm.Migration]
 ) -> list[pgm.Migration]:
@@ -140,7 +96,7 @@ async def detect_and_apply_explicit_rename(
     (schema_name,) = await pool.one(pg.select_expr(pg.func("current_schema")))
     assert isinstance(schema_name, str)
     live = await pgm.introspect_schema(pool, schema_name)
-    desired = pgm.snapshot_from_tables(*V2_TABLES, schema=schema_name)
+    desired = pgm.snapshot_from_tables(*RENAMED_TABLES, schema=schema_name)
     candidates = pgm.detect_potential_renames(live, desired)
     print(f"rename hints: {candidates}")
     # => rename hints: (('guest', 'phone', 'contact_phone'),)
@@ -152,11 +108,13 @@ async def detect_and_apply_explicit_rename(
         ops=(pgm.rename_column(Guest, old="phone", new="contact_phone"),),
     )
     app = pgm.MigrationApp(
-        tables=V2_TABLES,
+        tables=RENAMED_TABLES,
         migrations=(*migrations, m_rename),
     )
     applied = await pgm.upgrade_schema(pool, app.migrations, tables=app.tables, allow_breaking=True)
-    guest = await pool.one(pg.select(V2.Guest).where(V2.Guest.email == "pip@borneo.org"))
+    guest = await pool.one(
+        pg.select(RenamedPhone.Guest).where(RenamedPhone.Guest.email == "pip@borneo.org")
+    )
     print(f"upgraded={[r.slug for r in applied]} preserved={guest.contact_phone!r}")
     # => upgraded=['<UTC_VER>_rename_phone_to_contact_phone'] preserved='+60-89-555-010'
     return list(app.migrations)
@@ -168,7 +126,7 @@ async def detect_and_apply_explicit_rename(
 Every applied `Migration` stores a deterministic 128-bit MD5 `UUID` `checksum` of `(version, ops)` in `_pgdorm.migration` (so fixing a typo in `title` never breaks deploys, while tampering with `ops` halts immediately). `MigrationApp` and `upgrade_schema()` also enforce strictly increasing UTC version order with zero duplicate or retroactive insertions:
 
 <!-- dorm:code mig_versioned_migrations#checksum_and_divergence_guards -->
-```python title="examples/160_mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="14 21 26"
+```python title="examples/162_mig_versioned_migrations.py · checksum_and_divergence_guards" hl_lines="14 21 26"
 async def checksum_and_divergence_guards(pool: pg.Pool, migrations: list[pgm.Migration]) -> None:
     m_init, m_rename = migrations
 
@@ -236,7 +194,7 @@ app = "app.migrations:APP"
 
 > [!IMPORTANT]
 > **Why committed Mode B migrations should be self-contained:**
-> The tutorial examples above use `V1`/`V2` nested namespaces so one short script can show schema evolution in place. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its MD5 `UUID` checksum (`ChecksumMismatchError`).
+> The runnable script keeps stage snapshots in memory only so one short script can run end-to-end. In a real repository with a single `app/models.py`, **never** reference live `models.py` classes inside old migrations — if a later PR renames or drops a column on `models.py`, every historical migration referencing that class would break or change its MD5 `UUID` checksum (`ChecksumMismatchError`).
 >
 > Instead, generate each revision with `pgdorm render --title "..." --out-dir app/migrations`: it stamps a monotonic UTC version automatically and emits **self-contained** ops (`pgm.TableSnapshot.from_dict(...)`, literal table/column names) whose checksum never drifts when `app/models.py` moves on.
 
@@ -562,7 +520,7 @@ CREATE TABLE IF NOT EXISTS "guest" ("guest_id" BIGINT GENERATED BY DEFAULT AS ID
 > [!NOTE]
 > **📝 Sticky note from Management**
 >
-> *"Love the signed work orders! Next renovation: split `full_name` into `given_name` + `family_name` and backfill every existing guest without downtime or raw SQL!"*
+> *"Love the signed work orders! Next renovation: normalize `phone` into a `NOT NULL`, indexed `phone_e164` column and backfill every existing guest without downtime or raw SQL!"*
 
 <!-- dorm:nav -->
 ---

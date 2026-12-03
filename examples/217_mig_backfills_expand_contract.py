@@ -21,10 +21,10 @@ from schema import (
 
 SCHEMA = "ex_mig_backfills_expand_contract"
 
-V1_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
+BASE_TABLES: tuple[type[pg.Table], ...] = (SpeciesType, LoyaltyTierType, Guest)
 
 
-class V2Expanded:
+class AfterExpand:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
@@ -52,7 +52,7 @@ class V2Expanded:
             return (pg.Index(cls.last_name, cls.guest_id),)
 
 
-class V3Final:
+class AfterContract:
     class Guest(pg.Table):
         guest_id: pg.Col[int] = pg.pk(default=pg.identity())
         public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
@@ -82,29 +82,29 @@ class V3Final:
             )
 
 
-V3_TABLES = replace_tables(V1_TABLES, V3Final.Guest)
+FINAL_TABLES = replace_tables(BASE_TABLES, AfterContract.Guest)
 
 
 async def backfill_phone_e164(tx: pg.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
-        pg.select(V2Expanded.Guest)
-        .where(V2Expanded.Guest.phone_e164.is_null())
-        .order_by(V2Expanded.Guest.guest_id.asc())
+        pg.select(AfterExpand.Guest)
+        .where(AfterExpand.Guest.phone_e164.is_null())
+        .order_by(AfterExpand.Guest.guest_id.asc())
     )
     for row in pending:
         raw = (row.phone or "").replace(" ", "").replace("-", "")
         normalized = raw if raw.startswith("+") else f"+{raw}"
         await tx.execute(
-            pg.update(V2Expanded.Guest)
+            pg.update(AfterExpand.Guest)
             .set(phone_e164=normalized)
-            .where(V2Expanded.Guest.guest_id == row.guest_id)
+            .where(AfterExpand.Guest.guest_id == row.guest_id)
         )
 
 
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
-    # Seed V1 canonical Guest rows before starting the 4-stage rollout.
-    await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
+    # Seed canonical Guest rows before starting the 4-stage rollout.
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_guests")
     await pool.execute(
         pg.insert_many(
             Guest,
@@ -135,7 +135,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     m_expand = pgm.Migration(
         version=pgm.new_migration_version(),
         title="add_phone_e164_col",
-        ops=(pgm.add_column(V2Expanded.Guest.phone_e164),),
+        ops=(pgm.add_column(AfterExpand.Guest.phone_e164),),
     )
     m_backfill = pgm.Migration(
         version=pgm.new_migration_version(),
@@ -146,18 +146,18 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         version=pgm.new_migration_version(),
         title="enforce_phone_e164",
         ops=(
-            pgm.set_not_null(V2Expanded.Guest.phone_e164),
+            pgm.set_not_null(AfterExpand.Guest.phone_e164),
             pgm.add_check(
-                V2Expanded.Guest,
-                pg.func("length", V2Expanded.Guest.phone_e164, returns=int) > 0,
+                AfterExpand.Guest,
+                pg.func("length", AfterExpand.Guest.phone_e164, returns=int) > 0,
                 name="guest_phone_e164_nonempty",
             ),
             pgm.create_index(
-                V2Expanded.Guest,
-                V2Expanded.Guest.phone_e164,
+                AfterExpand.Guest,
+                AfterExpand.Guest.phone_e164,
                 name="idx_guest_phone_e164",
             ),
-            pgm.analyze_table(V2Expanded.Guest),
+            pgm.analyze_table(AfterExpand.Guest),
         ),
     )
     applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce))
@@ -173,13 +173,13 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     contracted = await pgm.upgrade_schema(
         pool,
         (m_expand, m_backfill, m_enforce, m_contract),
-        tables=V3_TABLES,
+        tables=FINAL_TABLES,
         allow_destructive=True,
     )
     rows = await pool.all(
-        pg.select(V3Final.Guest)
-        .columns(V3Final.Guest.first_name, V3Final.Guest.phone_e164)
-        .order_by(V3Final.Guest.guest_id.asc())
+        pg.select(AfterContract.Guest)
+        .columns(AfterContract.Guest.first_name, AfterContract.Guest.phone_e164)
+        .order_by(AfterContract.Guest.guest_id.asc())
     )
     print(f"stage 4={[r.slug for r in contracted]}")
     # => stage 4=['<UTC_VER>_drop_legacy_phone']
@@ -187,13 +187,13 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
-    await pgm.apply_ddl(pool, pgm.analyze_table(V3Final.Guest))
+    await pgm.apply_ddl(pool, pgm.analyze_table(AfterContract.Guest))
     replayed = pgm.apply_ops(
-        pgm.snapshot_from_tables(*V1_TABLES, schema="public"),
+        pgm.snapshot_from_tables(*BASE_TABLES, schema="public"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),
     )
     phone_cols = [c.name for c in replayed.tables["guest"].columns if "phone" in c.name]
-    drift = await pgm.check_drift(pool, tables=V3_TABLES)
+    drift = await pgm.check_drift(pool, tables=FINAL_TABLES)
     print(f"replay phone cols={phone_cols} live in_sync={drift.in_sync}")
     # => replay phone cols=['phone_e164'] live in_sync=True
 

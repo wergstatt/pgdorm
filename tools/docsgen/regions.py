@@ -19,6 +19,7 @@ REGION_KINDS = frozenset(
         "arch",
         "code",
         "schema",
+        "schema-diff",
         "erd",
         "hero",
         "nav",

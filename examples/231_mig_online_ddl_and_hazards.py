@@ -20,10 +20,10 @@ from schema import (
 
 SCHEMA = "ex_mig_online_ddl_and_hazards"
 
-V1_TABLES: tuple[type[pg.Table], ...] = (Region, RoomCategoryType, Dormitory, Room)
+BASE_TABLES: tuple[type[pg.Table], ...] = (Region, RoomCategoryType, Dormitory, Room)
 
 
-class V2Online:
+class OnlineHardened:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
@@ -52,7 +52,7 @@ class V2Online:
             return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 
 
-class V3RewriteBlocked:
+class RewriteBlocked:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
@@ -88,7 +88,7 @@ class V3RewriteBlocked:
             )
 
 
-class V4DropLegacy:
+class DropOutOfService:
     class Room(pg.Table):
         room_id: pg.Col[int] = pg.pk(default=pg.identity())
         dormitory_id: pg.Col[int] = pg.fk(Dormitory, on_delete=pg.enums.OnDelete.CASCADE)
@@ -116,13 +116,13 @@ class V4DropLegacy:
             return (pg.Generated(cls.heavy_duty, cls.max_weight_kg >= 6000),)
 
 
-V2_TABLES = replace_tables(V1_TABLES, V2Online.Room)
-V3_TABLES = replace_tables(V1_TABLES, V3RewriteBlocked.Room)
-V4_TABLES = replace_tables(V1_TABLES, V4DropLegacy.Room)
+ONLINE_TABLES = replace_tables(BASE_TABLES, OnlineHardened.Room)
+REWRITE_TABLES = replace_tables(BASE_TABLES, RewriteBlocked.Room)
+DROP_TABLES = replace_tables(BASE_TABLES, DropOutOfService.Room)
 
 
 async def online_choreography_and_widenings(pool: pg.Pool) -> None:
-    await pgm.sync_schema(pool, V1_TABLES, title="init_rooms")
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_rooms")
     (dorm_id,) = await pool.one(
         pg.insert(Dormitory)
         .values(
@@ -150,17 +150,17 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
         )
     )
 
-    # Plan V1 -> V2Online: widens VARCHAR(8)->TEXT, adds a VIRTUAL column, adds a UNIQUE
-    # index CONCURRENTLY, and enforces CHECK (floor >= 0) online via NOT VALID + VALIDATE.
-    plan = await pgm.plan_migration(pool, V2_TABLES, title="online_hardening")
-    print(f"v2 hazards: breaking={plan.has_breaking} destructive={plan.has_destructive}")
-    # => v2 hazards: breaking=False destructive=False
+    # Plan online changes: widen VARCHAR(8)->TEXT, add VIRTUAL column, add UNIQUE index
+    # CONCURRENTLY, and enforce CHECK (floor >= 0) online via NOT VALID + VALIDATE.
+    plan = await pgm.plan_migration(pool, ONLINE_TABLES, title="online_hardening")
+    print(f"online hazards: breaking={plan.has_breaking} destructive={plan.has_destructive}")
+    # => online hazards: breaking=False destructive=False
 
     step_summary = [
         (s.op_kind, s.lock_mode.name, s.transactional, s.separate_tx) for s in plan.steps
     ]
-    print(f"v2 step count={len(step_summary)}")
-    # => v2 step count=6
+    print(f"online step count={len(step_summary)}")
+    # => online step count=6
     has_concurrent_uniq = any(
         s.sql and "CREATE UNIQUE INDEX CONCURRENTLY" in s.sql and not s.transactional
         for s in plan.steps
@@ -174,8 +174,8 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
     )
     # => online steps: concurrent_uniq=True separate_validate=True
 
-    await pgm.sync_schema(pool, V2_TABLES, title="online_hardening")
-    row = await pool.one(pg.select(V2Online.Room).where(V2Online.Room.number == "101"))
+    await pgm.sync_schema(pool, ONLINE_TABLES, title="online_hardening")
+    row = await pool.one(pg.select(OnlineHardened.Room).where(OnlineHardened.Room.number == "101"))
     print(f"preserved row: number={row.number} heavy_duty={row.heavy_duty}")
     # => preserved row: number=101 heavy_duty=True
 
@@ -183,7 +183,7 @@ async def online_choreography_and_widenings(pool: pg.Pool) -> None:
 async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Volatile defaults (uuidv7) and STORED generated columns force a full table rewrite.
     try:
-        await pgm.sync_schema(pool, V3_TABLES, title="rewrite_blocked")
+        await pgm.sync_schema(pool, REWRITE_TABLES, title="rewrite_blocked")
     except pgm.UnsafeMigrationError as exc:
         codes = ", ".join(sorted(h.code for h in exc.hazards))
         print(f"rewrite hazards: {codes}")
@@ -191,7 +191,7 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
 
     # Dropping out_of_service + INT4->INT8 rewrite on max_weight_kg both fail closed.
     try:
-        await pgm.sync_schema(pool, V4_TABLES, title="cleanup_blocked")
+        await pgm.sync_schema(pool, DROP_TABLES, title="cleanup_blocked")
     except pgm.UnsafeMigrationError as exc:
         pairs = ", ".join(sorted({f"{h.level.name}:{h.code}" for h in exc.hazards}))
         print(f"drop+rewrite: {pairs}")
@@ -200,13 +200,13 @@ async def hazard_guardrails_and_opt_ins(pool: pg.Pool) -> None:
     # Once reviewed for a maintenance window, explicit opt-in flags allow execution.
     rec = await pgm.sync_schema(
         pool,
-        V4_TABLES,
+        DROP_TABLES,
         title="drop_legacy_and_widen_int8",
         allow_breaking=True,
         allow_destructive=True,
     )
     assert rec is not None
-    drift = await pgm.check_drift(pool, tables=V4_TABLES)
+    drift = await pgm.check_drift(pool, tables=DROP_TABLES)
     print(f"opted-in migration={rec.slug} in_sync={drift.in_sync}")
     # => opted-in migration=<UTC_VER>_drop_legacy_and_widen_int8 in_sync=True
 

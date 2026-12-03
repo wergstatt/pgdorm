@@ -1,7 +1,7 @@
 # Chapter 4 — Moving Elephants Mid-Renovation
 
 <!-- dorm:hero -->
-**Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 10 min read · 🥜🥜🥜◌◌
+**Act II · Chapter 4** · 🕛 Year 2 · Summer · 11:30 · ⏱ 8 min read · 🥜🥜🥜◌◌
 
 `RunPython` · `add_column() / set_not_null()` · `Expand-Contract` · `apply_ddl()` · `apply_ops()`
 
@@ -11,9 +11,9 @@
 <!-- dorm:comic scene=closet -->
 > *Year 2 · Summer, 11:30. Pip and Bram are sorting room cards in the linen closet when Management drops off a breaking data redesign.*
 >
-> **📝 Management:** "SPLIT `full_name` INTO `given_name` AND `family_name` — MAKE BOTH `NOT NULL` — AND KEEP OLD APP SERVERS WORKING DURING THE ROLLOUT!"
+> **📝 Management:** "NORMALIZE `phone` INTO A `NOT NULL`, INDEXED `phone_e164` COLUMN — AND KEEP OLD APP SERVERS WORKING DURING THE ROLLOUT!"
 >
-> **🐼 Panda (smug):** Easy! Drop `full_name`, add `given_name NOT NULL`, and apologize to everyone who tries to check in during the deploy!
+> **🐼 Panda (smug):** Easy! Drop `phone`, add `phone_e164 NOT NULL`, and apologize to everyone who tries to check in during the deploy!
 >
 > **👩‍💻 Maya (happy):** No way — we run **Expand → Backfill → Enforce → Contract** with `RunPython` using 100% typed `pgdorm` queries!
 
@@ -21,111 +21,56 @@
 
 Zero-downtime data restructures cannot happen in one giant `ALTER TABLE`. Instead, production PostgreSQL teams ship four small, backward-compatible stages — and `pgdorm.migrate` expresses every single stage with typed Python ops and zero raw SQL:
 
-1. **Expand (`0002_expand`)**: add nullable `given_name` and `family_name` with `pgm.add_column()`,
-2. **Backfill (`0003_backfill`)**: split existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE given_name IS NULL`),
-3. **Enforce (`0004_enforce`)**: lock down `pgm.set_not_null()` (`NOT VALID` + `VALIDATE`), `pgm.add_check()`, `pgm.create_index()` (`CONCURRENTLY`), and `pgm.analyze_table()`,
-4. **Contract (`0005_contract`)**: drop `full_name` with `pgm.drop_column(..., allow_destructive=True)` once every app instance reads the new columns,
+1. **Expand (`add_phone_e164_col`)**: add nullable `phone_e164` with `pgm.add_column()`,
+2. **Backfill (`backfill_phone_e164`)**: normalize existing rows inside `pgm.RunPython` using typed `pg.select` / `pg.update` (idempotent via `WHERE phone_e164 IS NULL`),
+3. **Enforce (`enforce_phone_e164`)**: lock down `pgm.set_not_null()` (`NOT VALID` + `VALIDATE`), `pgm.add_check()`, `pgm.create_index()` (`CONCURRENTLY`), and `pgm.analyze_table()`,
+4. **Contract (`drop_legacy_phone`)**: drop `phone` with `pgm.drop_column(..., allow_destructive=True)` once every app instance reads `phone_e164`,
 5. **Test in 0 ms**: replay ops purely in memory with `pgm.apply_ops()` (no database required!) and run targeted untracked ops like `ANALYZE` with `pgm.apply_ddl()`.
 
 > [!WARNING]
 > **🐼 The Panda's plan**
 >
-> Add a `NOT NULL` column with a dummy default, drop the old column in the same deploy, and crash every running app pod still reading `full_name` during rolling restarts.
+> Add a `NOT NULL` column with a dummy default, drop the old `phone` column in the same deploy, and crash every running app pod still reading `phone` during rolling restarts.
 
-## 1. Three schema milestones (`V1` → `V2Expanded` → `V3Final`)
+## 1. Editing `Guest` across two milestones (Expand → Contract)
 
-<!-- dorm:schema Guest -->
-```python title="examples/schema.py · Guest"
-class Guest(pg.Table):
-    guest_id: Col[int] = pg.pk(default=pg.identity())
-    public_id: Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-    email: Col[Email] = pg.col(unique=True)
-    first_name: Col[str]
-    last_name: Col[str]
-    full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-    species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
-    phone: Col[str | None] = pg.col(default=None)
-    country: Col[Country | None] = pg.col(default=None)
-    birth_date: Col[date | None] = pg.col(default=None)
-    loyalty_tier: Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
-    peanut_points: Col[int] = pg.col(default=0)
-    preferences: Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-    marketing_opt_in: Col[bool] = pg.col(default=False)
-    created_at: Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+First, expand `Guest` with a nullable `phone_e164` column while keeping `phone` alive for older app instances:
 
-    @classmethod
-    def __generated__(cls) -> tuple[pg.Generated, ...]:
-        return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-    @classmethod
-    def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-        return (pg.Index(cls.last_name, cls.guest_id),)
+<!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest title="models.py · Guest (Stage 1: Expand)" -->
+```diff title="models.py · Guest (Stage 1: Expand)"
+ class Guest(pg.Table):
+     ...
+     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+     phone: Col[str | None] = pg.col(default=None)
++    phone_e164: Col[str | None] = pg.col(default=None)
+     country: Col[Country | None] = pg.col(default=None)
+     birth_date: Col[date | None] = pg.col(default=None)
 ```
-<!-- /dorm:schema -->
+<!-- /dorm:schema-diff -->
 
-<!-- dorm:code mig_backfills_expand_contract#V2Expanded -->
-```python title="examples/217_mig_backfills_expand_contract.py · V2Expanded"
-class V2Expanded:
-    class Guest(pg.Table):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-        email: pg.Col[Email] = pg.col(unique=True)
-        first_name: pg.Col[str]
-        last_name: pg.Col[str]
-        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
-        phone: pg.Col[str | None] = pg.col(default=None)
-        phone_e164: pg.Col[str | None] = pg.col(default=None)
-        country: pg.Col[Country | None] = pg.col(default=None)
-        birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
-        peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
+Once backfilled and enforced, contract `Guest` by dropping `phone` and locking down `phone_e164`:
 
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (pg.Index(cls.last_name, cls.guest_id),)
+<!-- dorm:schema-diff mig_backfills_expand_contract#AfterExpand.Guest mig_backfills_expand_contract#AfterContract.Guest title="models.py · Guest (Stages 3–4: Enforce & Contract)" -->
+```diff title="models.py · Guest (Stages 3–4: Enforce & Contract)"
+ class Guest(pg.Table):
+     ...
+     full_name: Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
+     species: Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
+-    phone: Col[str | None] = pg.col(default=None)
+-    phone_e164: Col[str | None] = pg.col(default=None)
++    phone_e164: Col[str] = pg.col(index=True)
+     country: Col[Country | None] = pg.col(default=None)
+     birth_date: Col[date | None] = pg.col(default=None)
+     ...
+     @classmethod
+     def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
+-        return (pg.Index(cls.last_name, cls.guest_id),)
++        return (
++            pg.Index(cls.last_name, cls.guest_id),
++            pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
++        )
 ```
-<!-- /dorm:code -->
-
-<!-- dorm:code mig_backfills_expand_contract#V3Final -->
-```python title="examples/217_mig_backfills_expand_contract.py · V3Final"
-class V3Final:
-    class Guest(pg.Table):
-        guest_id: pg.Col[int] = pg.pk(default=pg.identity())
-        public_id: pg.Col[UUID] = pg.col(default=pg.uuidv7(), unique=True)
-        email: pg.Col[Email] = pg.col(unique=True)
-        first_name: pg.Col[str]
-        last_name: pg.Col[str]
-        full_name: pg.Col[str] = pg.generated(mode=pg.enums.GeneratedMode.VIRTUAL)
-        species: pg.Col[Species] = pg.fk(SpeciesType, default=Species.SAVANNA)
-        phone_e164: pg.Col[str] = pg.col(index=True)
-        country: pg.Col[Country | None] = pg.col(default=None)
-        birth_date: pg.Col[date | None] = pg.col(default=None)
-        loyalty_tier: pg.Col[LoyaltyTier] = pg.fk(LoyaltyTierType, default=LoyaltyTier.CALF)
-        peanut_points: pg.Col[int] = pg.col(default=0)
-        preferences: pg.Col[pg.Jsonb[StayPreferences]] = pg.col(default_factory=StayPreferences)
-        marketing_opt_in: pg.Col[bool] = pg.col(default=False)
-        created_at: pg.Col[datetime] = pg.col(default=pg.now(), server_managed=True)
-
-        @classmethod
-        def __generated__(cls) -> tuple[pg.Generated, ...]:
-            return (pg.Generated(cls.full_name, cls.first_name.concat(" ").concat(cls.last_name)),)
-
-        @classmethod
-        def __constraints__(cls) -> tuple[pg.TableConstraint, ...]:
-            return (
-                pg.Index(cls.last_name, cls.guest_id),
-                pg.Check(pg.func("length", cls.phone_e164, returns=int) > 0),
-            )
-```
-<!-- /dorm:code -->
+<!-- /dorm:schema-diff -->
 
 ## 2. Zero-raw-SQL data backfills with `RunPython`
 
@@ -136,17 +81,17 @@ A `pgm.RunPython` step receives a live `pg.Transaction` (`tx`), so your backfill
 async def backfill_phone_e164(tx: pg.Transaction) -> None:
     # 100% typed pgdorm queries inside RunPython — zero raw SQL strings, idempotent on re-run!
     pending = await tx.all(
-        pg.select(V2Expanded.Guest)
-        .where(V2Expanded.Guest.phone_e164.is_null())
-        .order_by(V2Expanded.Guest.guest_id.asc())
+        pg.select(AfterExpand.Guest)
+        .where(AfterExpand.Guest.phone_e164.is_null())
+        .order_by(AfterExpand.Guest.guest_id.asc())
     )
     for row in pending:
         raw = (row.phone or "").replace(" ", "").replace("-", "")
         normalized = raw if raw.startswith("+") else f"+{raw}"
         await tx.execute(
-            pg.update(V2Expanded.Guest)
+            pg.update(AfterExpand.Guest)
             .set(phone_e164=normalized)
-            .where(V2Expanded.Guest.guest_id == row.guest_id)
+            .where(AfterExpand.Guest.guest_id == row.guest_id)
         )
 ```
 <!-- /dorm:code -->
@@ -158,8 +103,8 @@ Notice how Stages 1–3 require **neither** `allow_breaking` nor `allow_destruct
 <!-- dorm:code mig_backfills_expand_contract#expand_backfill_enforce_contract -->
 ```python title="examples/217_mig_backfills_expand_contract.py · expand_backfill_enforce_contract" hl_lines="61 81 83 94"
 async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
-    # Seed V1 canonical Guest rows before starting the 4-stage rollout.
-    await pgm.sync_schema(pool, V1_TABLES, title="init_guests")
+    # Seed canonical Guest rows before starting the 4-stage rollout.
+    await pgm.sync_schema(pool, BASE_TABLES, title="init_guests")
     await pool.execute(
         pg.insert_many(
             Guest,
@@ -190,7 +135,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     m_expand = pgm.Migration(
         version=pgm.new_migration_version(),
         title="add_phone_e164_col",
-        ops=(pgm.add_column(V2Expanded.Guest.phone_e164),),
+        ops=(pgm.add_column(AfterExpand.Guest.phone_e164),),
     )
     m_backfill = pgm.Migration(
         version=pgm.new_migration_version(),
@@ -201,18 +146,18 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
         version=pgm.new_migration_version(),
         title="enforce_phone_e164",
         ops=(
-            pgm.set_not_null(V2Expanded.Guest.phone_e164),
+            pgm.set_not_null(AfterExpand.Guest.phone_e164),
             pgm.add_check(
-                V2Expanded.Guest,
-                pg.func("length", V2Expanded.Guest.phone_e164, returns=int) > 0,
+                AfterExpand.Guest,
+                pg.func("length", AfterExpand.Guest.phone_e164, returns=int) > 0,
                 name="guest_phone_e164_nonempty",
             ),
             pgm.create_index(
-                V2Expanded.Guest,
-                V2Expanded.Guest.phone_e164,
+                AfterExpand.Guest,
+                AfterExpand.Guest.phone_e164,
                 name="idx_guest_phone_e164",
             ),
-            pgm.analyze_table(V2Expanded.Guest),
+            pgm.analyze_table(AfterExpand.Guest),
         ),
     )
     applied = await pgm.upgrade_schema(pool, (m_expand, m_backfill, m_enforce))
@@ -228,13 +173,13 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     contracted = await pgm.upgrade_schema(
         pool,
         (m_expand, m_backfill, m_enforce, m_contract),
-        tables=V3_TABLES,
+        tables=FINAL_TABLES,
         allow_destructive=True,
     )
     rows = await pool.all(
-        pg.select(V3Final.Guest)
-        .columns(V3Final.Guest.first_name, V3Final.Guest.phone_e164)
-        .order_by(V3Final.Guest.guest_id.asc())
+        pg.select(AfterContract.Guest)
+        .columns(AfterContract.Guest.first_name, AfterContract.Guest.phone_e164)
+        .order_by(AfterContract.Guest.guest_id.asc())
     )
     print(f"stage 4={[r.slug for r in contracted]}")
     # => stage 4=['<UTC_VER>_drop_legacy_phone']
@@ -242,13 +187,13 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
     # => rows=[('Jumbo', '+26771555010'), ('Bram', '+35191555020'), ('Pip', '+6089555030')]
 
     # Untracked targeted DDL helper (does not write a ledger revision) + 0-ms snapshot replay!
-    await pgm.apply_ddl(pool, pgm.analyze_table(V3Final.Guest))
+    await pgm.apply_ddl(pool, pgm.analyze_table(AfterContract.Guest))
     replayed = pgm.apply_ops(
-        pgm.snapshot_from_tables(*V1_TABLES, schema="public"),
+        pgm.snapshot_from_tables(*BASE_TABLES, schema="public"),
         (*m_expand.ops, *m_enforce.ops, *m_contract.ops),
     )
     phone_cols = [c.name for c in replayed.tables["guest"].columns if "phone" in c.name]
-    drift = await pgm.check_drift(pool, tables=V3_TABLES)
+    drift = await pgm.check_drift(pool, tables=FINAL_TABLES)
     print(f"replay phone cols={phone_cols} live in_sync={drift.in_sync}")
     # => replay phone cols=['phone_e164'] live in_sync=True
 ```
@@ -257,7 +202,7 @@ async def expand_backfill_enforce_contract(pool: pg.Pool) -> None:
 > [!TIP]
 > **🦀 Ferris' basement: 0-ms migration unit tests with `apply_ops()`**
 >
-> `pgm.apply_ops(snapshot, ops)` applies your `MigrationOp` sequence directly to an in-memory `SchemaSnapshot` in microseconds — letting you unit-test that your `V1` snapshot + versioned migrations converge to `V3Final` before Docker even starts!
+> `pgm.apply_ops(snapshot, ops)` applies your `MigrationOp` sequence directly to an in-memory `SchemaSnapshot` in microseconds — letting you unit-test that your starting snapshot + versioned migrations converge to your target `Guest` model before Docker even starts!
 
 ## What PostgreSQL actually received
 
@@ -574,7 +519,7 @@ ON CONFLICT ("species_type_id") DO UPDATE SET "code" = EXCLUDED."code";
 > [!TIP]
 > **🧪 Try it yourself**
 >
-> Run `pgm.diff_snapshots(replayed, pgm.snapshot_from_tables(V3Final.GuestCard, schema="public"))` at the end of the script — verify that your pure in-memory replay converges to zero diff against `V3Final.GuestCard`!
+> Run `pgm.diff_snapshots(replayed, pgm.snapshot_from_tables(*FINAL_TABLES, schema="public"))` at the end of the script — verify that your pure in-memory replay converges to zero diff against the final `Guest` schema!
 
 <!-- dorm:dives -->
 **Go deeper:** [`tests/integration/migrations/test_data_preservation.py`](../../tests/integration/migrations/test_data_preservation.py) · [`tests/integration/migrations/test_versioned_and_evolution.py`](../../tests/integration/migrations/test_versioned_and_evolution.py) (live PostgreSQL test suites & snapshots)

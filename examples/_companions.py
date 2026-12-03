@@ -119,7 +119,7 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         example_slug="mig_backfills_expand_contract",
         class_name="Guest",
         category=CompanionCategory.MIGRATION_STATE,
-        reason="Expand/contract Guest states (V2Expanded, V3Final).",
+        reason="Expand/contract Guest states (AfterExpand, AfterContract).",
     ),
     CompanionEntry(
         example_slug="mig_blueprints_and_sync",
@@ -161,7 +161,7 @@ COMPANIONS: tuple[CompanionEntry, ...] = (
         example_slug="mig_online_ddl_and_hazards",
         class_name="Room",
         category=CompanionCategory.MIGRATION_STATE,
-        reason="Online DDL hazard states (V2Online, V3RewriteBlocked, V4DropLegacy).",
+        reason="Online DDL hazard states (OnlineHardened, RewriteBlocked, DropOutOfService).",
     ),
     CompanionEntry(
         example_slug="mig_versioned_migrations",
