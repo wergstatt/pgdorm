@@ -59,7 +59,7 @@ All seven walkthroughs below assimilate the **same Billing & Orders domain** (`o
 
 ### [Django ORM](frameworks/django.md){ .dorm-tile__link }
 
-<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">9 TX + 2 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
+<div class="dorm-tile__pills"><span class="dorm-pill dorm-pill--primary">9 audit findings</span><span class="dorm-pill dorm-pill--ok">9 TX + 1 online steps</span><span class="dorm-pill dorm-pill--ok">django_content_type safe</span></div>
 
 <p class="dorm-tile__blurb" markdown="span">billing_* app-prefixed tables, django_migrations + django_content_type (_type!) isolated safely, existing FK indexes kept, and M2M table normalized.</p>
 

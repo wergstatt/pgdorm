@@ -118,4 +118,4 @@ async def test_field_note_legacy_assimilation_invariants(pg_db: TestDB) -> None:
         )
     assert exc_info.value.sqlstate == "23514"
     assert exc_info.value.table_name == "fn_tusk_stay"
-    assert exc_info.value.constraint_name == "ck_fn_tusk_stay_positive_duration"
+    assert exc_info.value.constraint_name == _TuskV2.FnTuskStay.__pg_resolved_checks__[0].name

@@ -212,7 +212,9 @@ async def test_auto_fk_index_created_and_container_ready(
         .columns(pgm.PgIndexes.indexname)
         .where((pgm.PgIndexes.schemaname == pg_db.schema) & (pgm.PgIndexes.tablename == "post"))
     )
-    assert "idx_post_author_id" in {r[0] for r in idx_rows}
+    post_snap = pgm.snapshot_from_tables(User, Post, schema=pg_db.schema).tables["post"]
+    expected_fk_idx = next(i.name for i in post_snap.indexes if i.columns == ("author_id",))
+    assert expected_fk_idx in {r[0] for r in idx_rows}
 
 
 async def test_insert_many_uses_server_default_for_rows_that_omit_a_defaulted_column(

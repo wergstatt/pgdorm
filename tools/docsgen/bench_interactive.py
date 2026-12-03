@@ -30,6 +30,8 @@ CHART_FILE_TO_SCENARIO: frozendict[str, str] = frozendict(
         "bench-deep-join-graph.svg": "deep_join_graph",
         "bench-point-lookup.svg": "point_lookup",
         "bench-identity-map.svg": "identity_map_read",
+        "bench-workflow-checkin.svg": "workflow_checkin",
+        "bench-workflow-escalation.svg": "workflow_escalation",
     }
 )
 SCENARIO_TO_CHART_PREFIX: frozendict[str, str] = frozendict(
@@ -50,6 +52,8 @@ _SCENARIO_TITLES: frozendict[str, tuple[str, str]] = frozendict(
         "deep_join_graph": ("11. Deep 7-Table Stay Graph", "200 stays across 7 linked tables"),
         "point_lookup": ("12. Single-Row Ad-Hoc Point Lookup", "1 PK lookup (no batching)"),
         "identity_map_read": ("13. Repeated-PK Service Lookups", "3 layers x 30 PKs in 1 tx"),
+        "workflow_checkin": ("14. Check-In & Billing Workflow", "3 reads -> billing -> 6 writes"),
+        "workflow_escalation": ("15. Sequential Chain Escalation", "5 dependent hops -> write"),
     }
 )
 
@@ -77,7 +81,7 @@ def _entry(
 
 
 def _pgdorm_rows(key: str, sc: dict[str, Any], label: str) -> list[dict[str, Any]]:
-    if key in {"pipeline_tx", "point_lookup"}:
+    if key in {"pipeline_tx", "point_lookup", "workflow_checkin"}:
         out = [_entry("pgdorm (ad-hoc)", "pgdorm", sc, is_pgdorm=True, is_primary=True)]
         if pv := sc.get("prepared_variant"):
             out.append(_entry("pgdorm (pg.prepare())", "fast", pv, is_pgdorm=True))

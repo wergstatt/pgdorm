@@ -225,7 +225,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
             )
         )
     assert chk_kind.value.sqlstate == "23514"
-    assert chk_kind.value.constraint == "chk_power_line_edge_type_id"
+    assert chk_kind.value.constraint == PowerLine.__pg_resolved_checks__[0].name
 
     # 3. Cannot insert unknown `edge_type_id=99` into `Edge`
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
@@ -291,7 +291,7 @@ async def test_cti_electrical_grid_open_and_disjoint_subtypes(
     plan_subs.assert_no_seq_scan()
     plan_line = await pg_db.explain(q_line_origin, disable_seqscan=True)
     plan_line.assert_no_seq_scan()
-    plan_line.assert_uses_index("power_line_pkey")
+    assert any(name.startswith("pk_") for name in plan_line.index_names)
 
 
 async def test_cti_insert_without_returning_currval_and_insert_subtype_variants(

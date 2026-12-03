@@ -37,9 +37,12 @@ async def test_keyset_pagination_uses_guest_directory_index(
         .order_by(Guest.last_name.asc(), Guest.guest_id.asc())
         .limit(10)
     )
+    dir_idx = next(
+        i.name for i in Guest.__pg_resolved_indexes__ if i.columns == ("last_name", "guest_id")
+    )
     plan = await dorm_seeded.pool.explain(q, disable_seqscan=True)
     plan.assert_no_seq_scan()
-    plan.assert_uses_index("idx_guest_directory")
+    plan.assert_uses_index(dir_idx)
     assert plan == pg_snapshot
 
 
@@ -53,9 +56,10 @@ async def test_partial_index_used_for_available_rooms(
         & (Room.category == RoomCategory.PRIVATE)
         & Room.out_of_service.is_false()
     )
+    partial_idx = next(i.name for i in Room.__pg_resolved_indexes__ if i.where_sql is not None)
     plan = await dorm_seeded.pool.explain(q, disable_seqscan=True)
     plan.assert_no_seq_scan()
-    plan.assert_uses_index("idx_room_available_by_category")
+    plan.assert_uses_index(partial_idx)
     assert plan == pg_snapshot
 
 

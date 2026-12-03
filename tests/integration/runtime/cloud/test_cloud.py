@@ -581,8 +581,16 @@ async def test_cloud_conformance_smoke(
     assert report.ok is True
 
     if pg_info.major_version == 18 and not pg_info.is_external:
+        from pgdorm.migrate import snapshot_from_tables
+
         plan_lookup = await pg_db.explain(q_lookup, disable_seqscan=True)
-        plan_lookup.assert_uses_index("cloud_tenant_slug_key")
+        slug_uq = (
+            snapshot_from_tables(CloudTenant, schema=pg_db.schema)
+            .tables["cloud_tenant"]
+            .unique_constraints[0]
+            .name
+        )
+        plan_lookup.assert_uses_index(slug_uq)
 
 
 def test_postgres_container_defaults_and_overrides(pg_info: PgContainerInfo) -> None:

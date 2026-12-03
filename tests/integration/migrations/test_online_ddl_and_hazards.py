@@ -59,7 +59,7 @@ async def test_pg18_online_not_null_and_separate_tx_boundary(
             (pgm.PgClass.relnamespace == ns.oid)
             & (pgm.PgClass.relname == "profile")
             & (pgm.PgConstraint.contype == "n")
-            & (pgm.PgConstraint.conname == "profile_bio_not_null")
+            & pgm.PgConstraint.conname.like("nn_%")
         )
     )
     assert nn.convalidated is True

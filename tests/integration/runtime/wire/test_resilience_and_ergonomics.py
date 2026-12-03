@@ -180,7 +180,15 @@ async def test_simulate_scale_and_oid_drift_and_n_plus_1(pg_db: TestDB) -> None:
         pg.select(Account).where(Account.code == "S-1"),
         disable_seqscan=False,
     )
-    plan.assert_uses_index("account_code_key")
+    from pgdorm.migrate import snapshot_from_tables
+
+    acc_uq = (
+        snapshot_from_tables(Account, schema=pg_db.schema)
+        .tables["account"]
+        .unique_constraints[0]
+        .name
+    )
+    plan.assert_uses_index(acc_uq)
 
     # 2. Live Trace N+1 detection catches 3 sequential point queries
     async with pg_db.trace() as tr:
@@ -214,7 +222,14 @@ async def test_postgres_error_structured_diagnostics(pg_db: TestDB) -> None:
     assert "dup" in err.detail
     assert err.schema_name == pg_db.schema
     assert err.table_name == "account"
-    assert err.constraint_name is not None
-    assert "code" in err.constraint_name
+    from pgdorm.migrate import snapshot_from_tables
+
+    acc_uq = (
+        snapshot_from_tables(Account, schema=pg_db.schema)
+        .tables["account"]
+        .unique_constraints[0]
+        .name
+    )
+    assert err.constraint_name == acc_uq
     assert err.hint is None
     assert err.column_name is None

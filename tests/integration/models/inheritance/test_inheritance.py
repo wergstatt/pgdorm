@@ -254,8 +254,12 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
                 RawPayment(payment_type_id=1, amount=Decimal("10.00"), card_last4=None)
             )
         )
+    from pgdorm.migrate import snapshot_from_tables
+
+    pay_snap = snapshot_from_tables(PaymentType, Payment, schema=pg_db.schema).tables["payment"]
+    card_chk = next(c.name for c in pay_snap.checks if "card_last4 IS NOT NULL" in c.expr_sql)
     assert chk_card.value.sqlstate == "23514"
-    assert chk_card.value.constraint == "chk_payment_card"
+    assert chk_card.value.constraint == card_chk
 
     # Strict disjointness: a CARD row cannot also populate wire's exclusive `iban` column!
     with pytest.raises(pg.CheckViolationError) as chk_disjoint:
@@ -270,7 +274,7 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
             )
         )
     assert chk_disjoint.value.sqlstate == "23514"
-    assert chk_disjoint.value.constraint == "chk_payment_card"
+    assert chk_disjoint.value.constraint == card_chk
 
     # Unknown numeric type ID rejected by CHECK / FK before hitting the table
     with pytest.raises((pg.CheckViolationError, pg.ForeignKeyViolationError)):
@@ -285,7 +289,8 @@ async def test_discriminated_sti_auto_check_and_polymorphic_hydration(
     )
     plan_pk = await pg_db.explain(q_pk, disable_seqscan=True)
     plan_pk.assert_no_seq_scan()
-    plan_pk.assert_uses_index("payment_pkey")
+    assert pay_snap.primary_key_name is not None
+    plan_pk.assert_uses_index(pay_snap.primary_key_name)
 
     # F2 live verification: STI UPDATE & DELETE on CardPayment never touch WirePayment rows!
     updated_cards = await pg_db.execute(

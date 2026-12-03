@@ -33,12 +33,18 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
         .order_by(pgm.PgIndexes.indexname.asc())
     )
     idx_names = [r[0] for r in idx_rows]
-    assert idx_names == [
-        "idx_project_membership_tenant_id_project_id",
-        "idx_project_membership_tenant_id_role_id",
-        "project_membership_pkey",
-        "project_membership_tenant_id_member_id_project_id_role_id_key",
-    ]
+    pm_snap = pgm.snapshot_from_tables(
+        Member, Project, Role, ProjectMembership, schema=pg_db.schema
+    ).tables["project_membership"]
+    assert pm_snap.primary_key_name is not None
+    expected_idx_names = sorted(
+        [
+            pm_snap.primary_key_name,
+            *(u.name for u in pm_snap.unique_constraints),
+            *(i.name for i in pm_snap.indexes),
+        ]
+    )
+    assert idx_names == expected_idx_names
 
     members = await pg_db.all(
         pg.insert_many(
@@ -100,9 +106,10 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     plan_roster = await pg_db.explain(q_roster, disable_seqscan=True)
     plan_roster.assert_no_seq_scan()
     # Every table in the 4-way USING join uses an index (zero Seq Scans!)
-    plan_roster.assert_uses_index("member_tenant_id_member_id_key")
-    plan_roster.assert_uses_index("project_tenant_id_project_id_key")
-    plan_roster.assert_uses_index("role_tenant_id_role_id_key")
+    for tbl_cls in (Member, Project, Role):
+        uq_name = tbl_cls.__pg_resolved_uniques__[0].name
+        assert uq_name is not None
+        plan_roster.assert_uses_index(uq_name)
 
     # Querying by the non-prefix composite FK `(tenant_id, project_id)` directly:
     q_by_project = (
@@ -114,7 +121,8 @@ async def test_ternary_link_auto_index_dedup_and_chained_using_joins(
     )
     plan_by_project = await pg_db.explain(q_by_project, disable_seqscan=True)
     plan_by_project.assert_no_seq_scan()
-    plan_by_project.assert_uses_index("idx_project_membership_tenant_id_project_id")
+    proj_fk_idx = next(i.name for i in pm_snap.indexes if i.columns == ("tenant_id", "project_id"))
+    plan_by_project.assert_uses_index(proj_fk_idx)
 
 
 async def test_typed_projections_and_xmin_optimistic_locking(

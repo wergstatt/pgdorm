@@ -116,10 +116,12 @@ async def test_sync_lifecycle_idempotency_and_online_v2_evolution(
         for i, s in enumerate(plan_v2.steps)
         if s.sql and "CHECK (" in s.sql and "NOT VALID" in s.sql
     ]
+    chk_name = OrderV2.__pg_resolved_checks__[0].name
+    assert chk_name is not None
     chk_val = [
         i
         for i, s in enumerate(plan_v2.steps)
-        if s.sql and "VALIDATE CONSTRAINT" in s.sql and "chk_order_amount_nonneg" in s.sql
+        if s.sql and "VALIDATE CONSTRAINT" in s.sql and chk_name in s.sql
     ]
     assert len(chk_add) == 1
     assert len(chk_val) == 1

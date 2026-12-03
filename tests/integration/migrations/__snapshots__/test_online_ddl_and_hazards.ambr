@@ -1,7 +1,7 @@
 # serializer version: 1
 # name: test_pg18_online_not_null_and_separate_tx_boundary[pg18_online_not_null]
   list([
-    'ALTER TABLE "profile" ADD CONSTRAINT "profile_bio_not_null" NOT NULL "bio" NOT VALID',
-    'ALTER TABLE "profile" VALIDATE CONSTRAINT "profile_bio_not_null"',
+    'ALTER TABLE "profile" ADD CONSTRAINT "nn_mxgghnvi" NOT NULL "bio" NOT VALID',
+    'ALTER TABLE "profile" VALIDATE CONSTRAINT "nn_mxgghnvi"',
   ])
 # ---

@@ -103,7 +103,9 @@ async def test_using_joins_and_join_lint(
 
     plan_using = await pg_db.explain(q_using, disable_seqscan=True)
     plan_using.assert_no_seq_scan()
-    plan_using.assert_uses_index("order_item_tenant_id_order_id_line_no_key")
+    oi_uq = OrderItem.__pg_resolved_uniques__[0].name
+    assert oi_uq is not None
+    plan_using.assert_uses_index(oi_uq)
 
     # Role-named asymmetric FK (`assignee_id` -> `member_id`):
     # `require_using=True` fails loudly via JoinLintError; default emits clean `LEFT JOIN ... ON`.

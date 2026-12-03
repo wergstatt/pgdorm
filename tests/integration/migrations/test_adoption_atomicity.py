@@ -199,12 +199,16 @@ async def test_schema_override_partitioned_unique_and_pk_drift(
         code: pg.Col[str] = pg.col(unique=True)
 
     await pgm.sync_schema(pg_db, (reading_v2, Widget), schema=pg_db.schema)
+    widget_pk = (
+        pgm.snapshot_from_tables(Widget, schema=pg_db.schema).tables["widget"].primary_key_name
+    )
+    assert widget_pk is not None
     load_sql_schema(
         pg_db,
         pg_info,
-        """
-        ALTER TABLE widget DROP CONSTRAINT widget_pkey;
-        ALTER TABLE widget ADD CONSTRAINT widget_pkey PRIMARY KEY (code);
+        f"""
+        ALTER TABLE widget DROP CONSTRAINT {widget_pk};
+        ALTER TABLE widget ADD CONSTRAINT {widget_pk} PRIMARY KEY (code);
         """,
     )
     drift = await pgm.check_drift(pg_db, schema=pg_db.schema, tables=(reading_v2, Widget))

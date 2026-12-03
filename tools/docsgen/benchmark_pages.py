@@ -97,6 +97,22 @@ BENCHMARK_PAGES: tuple[Page, ...] = (
         group="PG Native & Data Pipelines",
     ),
     Page(
+        path="benchmarks/workflow-checkin.md",
+        title="14 · Check-In & Billing Workflow",
+        nav="14 · Check-In Workflow",
+        kind="ref",
+        section="Benchmarks",
+        group="The Multi-Step Workflow",
+    ),
+    Page(
+        path="benchmarks/workflow-escalation.md",
+        title="15 · Sequential Chain Escalation",
+        nav="15 · Escalation Chain",
+        kind="ref",
+        section="Benchmarks",
+        group="The Multi-Step Workflow",
+    ),
+    Page(
         path="benchmarks/point-lookup.md",
         title="12 · Single-Row Ad-Hoc Point Lookup",
         nav="12 · Single-Row Lookup",

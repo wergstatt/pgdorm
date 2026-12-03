@@ -91,8 +91,10 @@ async def test_temporal_without_overlaps_and_range_codec(
             .values(Reservation(room_id=101, during=overlapping_slot, guest="Eve"))
             .returning(Reservation)
         )
+    tpk_name = Reservation.__pg_resolved_temporal__[0].name
+    assert tpk_name is not None
     assert exc_info.value.sqlstate == "23P01"
-    assert exc_info.value.constraint == "reservation_pkey"
+    assert exc_info.value.constraint == tpk_name
 
     # Range overlap query (`&&`) hits the PG 18 temporal GiST PK index!
     q_overlap = (
@@ -105,7 +107,7 @@ async def test_temporal_without_overlaps_and_range_codec(
 
     plan_overlap = await pg_db.explain(q_overlap, disable_seqscan=True)
     plan_overlap.assert_no_seq_scan()
-    plan_overlap.assert_uses_index("reservation_pkey")
+    plan_overlap.assert_uses_index(tpk_name)
 
     q_upd_old_new = (
         pg.update(Order)

@@ -12,30 +12,8 @@ from docsgen.bench_stay import (
     adapter_path_for,
     render_tradeoffs_tile,
 )
+from docsgen.bench_workflows import BENCH_GROUPS
 from docsgen.paths import DIAGRAMS_DIR, DOCS_DIR, rel_link
-
-BENCH_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    (
-        "Everyday OLTP & CRUD",
-        "Transactions, bulk writes, and slotted row hydration.",
-        ("pipeline_tx", "bulk_insert", "bulk_read_oltp"),
-    ),
-    (
-        "Graphs & APIs",
-        "Relational graphs, nested JSON endpoints, and zero-hydration wire encoding.",
-        ("split_load", "deep_join_graph", "api_json", "nested_json_api"),
-    ),
-    (
-        "PG Native & Data Pipelines",
-        "Temp-staged MERGE, multi-tenant RLS, and Arrow COPY bridges to Polars & DuckDB.",
-        ("staging_merge", "rls_tenant_query", "arrow_polars", "reverse_etl_duckdb"),
-    ),
-    (
-        "Honest Trade-Offs",
-        "Everyday cases where stateless architecture or ad-hoc AST compilation costs more.",
-        ("point_lookup", "identity_map_read"),
-    ),
-)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

@@ -31,7 +31,7 @@ return [int(r[0]) for r in inserted]
 | ✅ | Audit the live schema | 1 tables; left untouched: nothing | — |
 | ✅ | Bind models to the live schema, zero DDL | 0 planned DDL operations | — |
 | ✅ | Build a fresh database from the models alone | 1 DDL ops applied cleanly | — |
-| ✅ | Assimilate the upstream schema into idiomatic pgdorm | 2 assimilation ops applied cleanly, 0 blockers, 0 residual ops | — |
+| ✅ | Assimilate the upstream schema into idiomatic pgdorm | 4 assimilation ops applied cleanly, 0 blockers, 0 residual ops | — |
 | ✅ | Run core ApplicationRecorder operations (UNNEST insert_events, select_events, notifications) | 5 of 5 named queries, each graded upstream | — |
 | ✅ | Run real eventsourcing Application aggregate lifecycle on pgdorm | Live eventsourcing Application + 1-RTT UNNEST multi-event append + 1-RTT keyset notification log | — |
 <!-- /dorm:case-ladder -->

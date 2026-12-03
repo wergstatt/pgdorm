@@ -47,9 +47,17 @@ async def test_mid_pipeline_failure_recovers_on_single_connection(
 
         with pytest.raises(pg.UniqueViolationError) as exc_info:
             await _run_failing_pipeline()
+        from pgdorm.migrate import snapshot_from_tables
+
+        acc_uq = (
+            snapshot_from_tables(Account, schema=pg_db.schema)
+            .tables["account"]
+            .unique_constraints[0]
+            .name
+        )
         assert exc_info.value.sqlstate == "23505"
         assert exc_info.value.table == "account"
-        assert exc_info.value.constraint == "account_code_key"
+        assert exc_info.value.constraint == acc_uq
         assert exc_info.value.detail is not None
         assert "A1" in exc_info.value.detail
 

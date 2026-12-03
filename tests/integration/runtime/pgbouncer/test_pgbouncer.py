@@ -97,8 +97,16 @@ async def test_transaction_pool_mode_guards_and_drop_staging(
         )
         assert (await pool.one(q_select)).amount == 150
 
+        from pgdorm.migrate import snapshot_from_tables
+
         plan_select = await pool.explain(q_select, disable_seqscan=True)
-        plan_select.assert_uses_index("ledger_entry_code_key")
+        code_uq = (
+            snapshot_from_tables(LedgerEntry, schema=pg_db.schema)
+            .tables["ledger_entry"]
+            .unique_constraints[0]
+            .name
+        )
+        plan_select.assert_uses_index(code_uq)
     finally:
         await pool.close()
 
