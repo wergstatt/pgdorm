@@ -10,7 +10,6 @@ LOC_CHART_SVG = DIAGRAMS_DIR / "codebase_loc.svg"
 
 _SKIP_DIRS = frozenset(
     {
-        ".agents",
         ".git",
         ".jj",
         ".research",

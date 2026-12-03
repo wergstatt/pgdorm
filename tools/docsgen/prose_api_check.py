@@ -120,8 +120,6 @@ def _check_snippet(
 def check_prose_api_names(src: Path, text: str) -> list[str]:
     """Verify inline-code `pg.*`, `pgm.*`, `pool.*(`, `tx.*(`, `.allow_*(` mentions in prose."""
     rel = src.relative_to(REPO_ROOT).as_posix()
-    if rel.startswith("docs/adr/"):
-        return []
     prose = _FENCED_RE.sub("", text)
     surface = _public_surface()
     seen: set[str] = set()
