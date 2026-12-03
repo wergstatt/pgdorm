@@ -39,7 +39,7 @@
 </g>
 <text x="142" y="135.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <g class="b-row">
-<title>pgdorm (built-in Rust wire) base: 2.58 MiB — ORM 2.58 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 packages)</title>
+<title>pgdorm (built-in Rust wire) base: 2.58 MiB — ORM 2.58 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
 <rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="122" width="42.2" height="18" rx="4" class="b-pgdorm"/>
 <text x="358" y="135.0" class="b-val">2.58 MiB</text>
@@ -99,7 +99,7 @@
 <g class="b-row">
 <title>SQLModel extended: 5.90 MiB — no opt-in runtime extras</title>
 <rect x="468" y="242" width="200" height="18" rx="4" class="b-track"/>
-<rect x="468" y="242" width="29.0" height="18" rx="4" class="b-peer"/>
+<rect x="468" y="242" width="28.9" height="18" rx="4" class="b-peer"/>
 <text x="674" y="255.0" class="b-val">5.90 MiB</text>
 </g>
 <text x="142" y="285.0" text-anchor="end" class="b-lbl">SQLDataclass</text>

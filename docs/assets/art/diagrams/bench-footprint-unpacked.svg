@@ -39,7 +39,7 @@
 </g>
 <text x="142" y="135.0" text-anchor="end" class="b-lbl-b">pgdorm</text>
 <g class="b-row">
-<title>pgdorm (built-in Rust wire) base: 6.27 MiB — ORM 6.27 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 packages)</title>
+<title>pgdorm (built-in Rust wire) base: 6.27 MiB — ORM 6.27 MiB + Driver 0.00 MiB + Deps 0.00 MiB (1 package)</title>
 <rect x="152" y="122" width="200" height="18" rx="4" class="b-track"/>
 <rect x="152" y="122" width="37.5" height="18" rx="4" class="b-pgdorm"/>
 <text x="358" y="135.0" class="b-val">6.27 MiB</text>
