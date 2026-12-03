@@ -4,6 +4,7 @@ from pgdorm.migrate._plan._diff import (
     detect_potential_renames,
     diff_snapshots,
 )
+from pgdorm.migrate._plan._discover import discover_migrations
 from pgdorm.migrate._plan._expr_rewrite import rewrite_table_column_refs
 from pgdorm.migrate._plan._manifest import Migration, MigrationApp, MigrationPlan
 from pgdorm.migrate._plan._ops import (
@@ -136,6 +137,7 @@ __all__ = [
     "detect_drift",
     "detect_potential_renames",
     "diff_snapshots",
+    "discover_migrations",
     "drop_column",
     "drop_not_null",
     "drop_schema",

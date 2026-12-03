@@ -49,6 +49,7 @@ class StatusCmd:
 @dataclass(frozen=True, kw_only=True, slots=True)
 class PlanCmd:
     title: str
+    offline: bool = False
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -86,6 +87,21 @@ class RenderCmd:
     title: str
     out_dir: Path | None
     var_name: str | None
+    offline: bool = False
+    renames: tuple[str, ...] = ()
+    rename_tables: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class NewCmd:
+    title: str
+    out_dir: Path | None
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class InitCmd:
+    package: str
+    directory: Path
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -115,6 +131,7 @@ class ScaffoldCmd:
     out: Path | None
 
 
+type LocalCmd = NewCmd | InitCmd
 type StandaloneCmd = DoctorCmd | AuditSchemaCmd | ScaffoldCmd
 type AppCmd = (
     StatusCmd
@@ -127,4 +144,4 @@ type AppCmd = (
     | RenderCmd
     | AdoptPlanCmd
 )
-type CliCmd = StandaloneCmd | AppCmd
+type CliCmd = LocalCmd | StandaloneCmd | AppCmd

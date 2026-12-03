@@ -233,6 +233,16 @@ Mode B: apply ordered `pgm.Migration` values with checksum & baseline verificati
 
 ## Migration Ledger & Constants
 
+### `discover_migrations` {#discover_migrations}
+
+<!-- dorm:sig pgdorm.migrate:discover_migrations -->
+```python title="signature"
+def discover_migrations(package: str) -> tuple[Migration, ...]: ...
+```
+<!-- /dorm:sig -->
+
+Import every non-private module in `package`, collect `Migration` values sorted by UTC version, and validate strictly increasing versions.
+
 ### `HazardLevelType` {#HazardLevelType}
 
 <!-- dorm:sig pgdorm.migrate:HazardLevelType -->

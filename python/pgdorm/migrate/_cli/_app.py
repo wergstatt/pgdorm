@@ -8,22 +8,30 @@ from typing import assert_never
 from pgdorm.migrate._assimilate import audit_schema, scaffold_from_db
 from pgdorm.migrate._catalog import MigrationError
 from pgdorm.migrate._cli._commands import run_app_command
+from pgdorm.migrate._cli._format import format_plan
+from pgdorm.migrate._cli._offline import format_rename_hints, plan_offline
 from pgdorm.migrate._cli._parser import (
     import_migration_app,
     load_pyproject_config,
     parse_cli_args,
 )
+from pgdorm.migrate._cli._scaffold import run_init_command, run_new_command
 from pgdorm.migrate._cli._types import (
     AppContext,
     AuditSchemaCmd,
     CliCmd,
+    CmdResult,
     CommonOptions,
     DoctorCmd,
+    InitCmd,
+    NewCmd,
+    PlanCmd,
     PyprojectConfig,
+    RenderCmd,
     ScaffoldCmd,
     StandaloneCmd,
 )
-from pgdorm.migrate._plan import MigrationApp
+from pgdorm.migrate._plan import MigrationApp, render_python_migration
 from pgdorm.runtime import Pool, doctor
 
 
@@ -115,7 +123,51 @@ async def _run_standalone(common: CommonOptions, cmd: StandaloneCmd, dsn: str) -
             assert_never(cmd)
 
 
+def _emit_result(res: CmdResult) -> int:
+    if res.trailing_newline:
+        if res.output:  # pragma: no branch - formatted text/JSON output
+            print(res.output)
+    else:
+        print(res.output, end="")
+    return res.exit_code
+
+
+def _run_offline_app(
+    app: MigrationApp,
+    common: CommonOptions,
+    cfg: PyprojectConfig,
+    cmd: PlanCmd | RenderCmd,
+) -> int:
+    target_schema = common.schema or app.schema
+    ignore_tables = _effective_ignore_tables(app, common, cfg)
+    if isinstance(cmd, PlanCmd):
+        plan = plan_offline(app, schema=target_schema, title=cmd.title, ignore_tables=ignore_tables)
+        out = format_plan(plan, as_json=common.as_json)
+        if not common.as_json:
+            out += format_rename_hints(plan.ops)
+        return _emit_result(CmdResult(output=out))
+    plan = plan_offline(
+        app,
+        schema=target_schema,
+        title=cmd.title,
+        ignore_tables=ignore_tables,
+        renames=cmd.renames,
+        rename_tables=cmd.rename_tables,
+    )
+    rendered = render_python_migration(plan, var_name=cmd.var_name)
+    if cmd.out_dir is not None:
+        cmd.out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = cmd.out_dir / f"{plan.slug}.py"
+        out_path.write_text(rendered, encoding="utf-8")
+        return _emit_result(CmdResult(output=f"Wrote {out_path}{format_rename_hints(plan.ops)}"))
+    return _emit_result(CmdResult(output=rendered, trailing_newline=False))
+
+
 async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
+    if isinstance(cmd, NewCmd):
+        return _emit_result(run_new_command(cmd))
+    if isinstance(cmd, InitCmd):
+        return _emit_result(run_init_command(cmd))
     cfg = load_pyproject_config(common.config)
     if isinstance(cmd, (DoctorCmd, AuditSchemaCmd, ScaffoldCmd)):
         dsn = _resolve_dsn(common, cfg)
@@ -129,6 +181,9 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
             file=sys.stderr,
         )
         return 1
+    if isinstance(cmd, (PlanCmd, RenderCmd)) and cmd.offline:
+        app = import_migration_app(str(app_target))
+        return _run_offline_app(app, common, cfg, cmd)
     dsn = _resolve_dsn(common, cfg)
     if dsn is None:
         return 1
@@ -146,13 +201,7 @@ async def _dispatch(common: CommonOptions, cmd: CliCmd) -> int:
             as_json=common.as_json,
         )
         try:
-            res = await run_app_command(ctx, cmd)
-            if res.trailing_newline:
-                if res.output:  # pragma: no branch - formatted text/JSON output
-                    print(res.output)
-            else:
-                print(res.output, end="")
-            return res.exit_code
+            return _emit_result(await run_app_command(ctx, cmd))
         except MigrationError as exc:
             print(f"MigrationError: {exc}", file=sys.stderr)
             return 1

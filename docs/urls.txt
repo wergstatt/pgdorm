@@ -1008,6 +1008,7 @@
 /reference/migrations-runner/#sync_schema-sync_schema
 /reference/migrations-runner/#upgrade_schema-upgrade_schema
 /reference/migrations-runner/#migration-ledger-constants
+/reference/migrations-runner/#discover_migrations-discover_migrations
 /reference/migrations-runner/#hazardleveltype-hazardleveltype
 /reference/migrations-runner/#lockmodetype-lockmodetype
 /reference/migrations-runner/#migrationeventrecord-migrationeventrecord
@@ -1206,6 +1207,8 @@
 /reference/cli/#drift
 /reference/cli/#history
 /reference/cli/#render
+/reference/cli/#new
+/reference/cli/#init
 /reference/cli/#audit-schema
 /reference/cli/#scaffold
 /reference/cli/#adopt-plan
