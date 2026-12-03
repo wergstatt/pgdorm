@@ -23,88 +23,132 @@ pub(super) struct FooterEntry {
     pub(super) full: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BadgeKind {
+    Pk,
+    Fk,
+    Dsc,
+    Gen,
+    Tmp,
+    Uk,
+}
+
+impl BadgeKind {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Pk => "PK",
+            Self::Fk => "FK",
+            Self::Dsc => "DSC",
+            Self::Gen => "GEN",
+            Self::Tmp => "TMP",
+            Self::Uk => "UK",
+        }
+    }
+
+    pub(super) fn bg_cls(self) -> &'static str {
+        match self {
+            Self::Pk => "b-pk-bg",
+            Self::Fk => "b-fk-bg",
+            Self::Dsc => "b-dsc-bg",
+            Self::Gen => "b-gen-bg",
+            Self::Tmp => "b-tmp-bg",
+            Self::Uk => "b-uk-bg",
+        }
+    }
+
+    pub(super) fn fg_cls(self) -> &'static str {
+        match self {
+            Self::Pk => "b-pk-fg",
+            Self::Fk => "b-fk-fg",
+            Self::Dsc => "b-dsc-fg",
+            Self::Gen => "b-gen-fg",
+            Self::Tmp => "b-tmp-fg",
+            Self::Uk => "b-uk-fg",
+        }
+    }
+}
+
 pub(super) const EMPTY_ERD_SVG: &str = "\
-<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"40\" \
+<svg class=\"pgdorm-erd\" xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"40\" \
 role=\"img\" aria-label=\"Empty PostgreSQL Schema ERD\">\
 <title>Empty PostgreSQL Schema ERD</title></svg>\n";
 
 pub(super) const SVG_STYLE: &str = r##"    <style>
-      :root {
-        --erd-bg: #f8fafc;
-        --erd-card: #ffffff;
-        --erd-stroke: #cbd5e1;
-        --erd-header: #1e293b;
-        --erd-header-lookup: #334155;
-        --erd-title: #f8fafc;
-        --erd-schema: #94a3b8;
-        --erd-row-alt: #f8fafc;
-        --erd-col: #0f172a;
-        --erd-type: #475569;
-        --erd-footer-bg: #f1f5f9;
-        --erd-footer-line: #e2e8f0;
-        --erd-footer-text: #334155;
-        --erd-fk: #0284c7;
-        --erd-fk-pill: #f0f9ff;
-        --erd-fk-pill-stroke: #bae6fd;
-        --erd-fk-label: #0369a1;
-        --erd-ref-bg: #ede9fe;
-        --erd-ref-fg: #5b21b6;
-        --erd-strip-text: #475569;
-        --erd-focus: #d97706;
+      .pgdorm-erd {
+        --erd-bg: #f6f8fa; --erd-card: #ffffff; --erd-stroke: #cfd7e2;
+        --erd-header: #eef2f7; --erd-header-lookup: #f1effb; --erd-header-focus: #fef6e6;
+        --erd-accent: #3574f0; --erd-accent-lookup: #7c3aed; --erd-focus: #d97706;
+        --erd-title: #0f172a; --erd-icon: #475569; --erd-tag-bg: #dde5ef; --erd-schema: #334155;
+        --erd-row-alt: #f8fafc; --erd-col: #0f172a; --erd-col-null: #334155; --erd-type: #475569;
+        --erd-footer-bg: #f3f6f9; --erd-footer-line: #dce3ec; --erd-footer-text: #334155;
+        --erd-fk: #3b6ea5; --erd-fk-pill: #eff6ff; --erd-fk-pill-stroke: #93c5fd; --erd-fk-label: #1e40af;
+        --erd-ref-bg: #ede9fe; --erd-ref-fg: #4c1d95; --erd-strip-text: #334155;
+        --erd-pk-bg: #fef3c7; --erd-pk-fg: #78350f;
+        --erd-fkb-bg: #e0f2fe; --erd-fkb-fg: #0c4a6e;
+        --erd-dsc-bg: #e0e7ff; --erd-dsc-fg: #312e81;
+        --erd-gen-bg: #dcfce7; --erd-gen-fg: #14532d;
+        --erd-tmp-bg: #fce7f3; --erd-tmp-fg: #831843;
+        --erd-uk-bg: #f3e8ff; --erd-uk-fg: #581c87;
       }
       @media (prefers-color-scheme: dark) {
-        :root {
-          --erd-bg: #0f172a;
-          --erd-card: #1e293b;
-          --erd-stroke: #334155;
-          --erd-header: #0b1120;
-          --erd-header-lookup: #172554;
-          --erd-title: #f1f5f9;
-          --erd-schema: #94a3b8;
-          --erd-row-alt: #162032;
-          --erd-col: #f1f5f9;
-          --erd-type: #94a3b8;
-          --erd-footer-bg: #0f172a;
-          --erd-footer-line: #334155;
-          --erd-footer-text: #cbd5e1;
-          --erd-fk: #38bdf8;
-          --erd-fk-pill: #0c2340;
-          --erd-fk-pill-stroke: #0369a1;
-          --erd-fk-label: #7dd3fc;
-          --erd-ref-bg: #2e1065;
-          --erd-ref-fg: #ddd6fe;
-          --erd-strip-text: #94a3b8;
-          --erd-focus: #fbbf24;
+        .pgdorm-erd {
+          --erd-bg: #161922; --erd-card: #1e222d; --erd-stroke: #343b4d;
+          --erd-header: #262c3a; --erd-header-lookup: #2b2740; --erd-header-focus: #362b18;
+          --erd-accent: #548af7; --erd-accent-lookup: #a78bfa; --erd-focus: #f59e0b;
+          --erd-title: #f1f5f9; --erd-icon: #94a3b8; --erd-tag-bg: #333b4f; --erd-schema: #cbd5e1;
+          --erd-row-alt: #232836; --erd-col: #f1f5f9; --erd-col-null: #cbd5e1; --erd-type: #94a3b8;
+          --erd-footer-bg: #191d27; --erd-footer-line: #2e3545; --erd-footer-text: #cbd5e1;
+          --erd-fk: #6ea1f7; --erd-fk-pill: #172554; --erd-fk-pill-stroke: #256eb8; --erd-fk-label: #bfdbfe;
+          --erd-ref-bg: #2e1065; --erd-ref-fg: #e9d5ff; --erd-strip-text: #cbd5e1;
+          --erd-pk-bg: #422006; --erd-pk-fg: #fde68a;
+          --erd-fkb-bg: #082f49; --erd-fkb-fg: #bae6fd;
+          --erd-dsc-bg: #1e1b4b; --erd-dsc-fg: #c7d2fe;
+          --erd-gen-bg: #052e16; --erd-gen-fg: #bbf7d0;
+          --erd-tmp-bg: #500724; --erd-tmp-fg: #fbcfe8;
+          --erd-uk-bg: #3b0764; --erd-uk-fg: #e9d5ff;
         }
       }
-      .bg { fill: var(--erd-bg, #f8fafc); }
-      .card-fill { fill: var(--erd-card, #ffffff); }
-      .card-stroke { fill: none; stroke: var(--erd-stroke, #cbd5e1); stroke-width: 1.25; }
-      .card-focus { fill: none; stroke: var(--erd-focus, #d97706); stroke-width: 2.5; }
-      .ghost { opacity: 0.5; }
-      .ghost .card-stroke { stroke-dasharray: 5 4; }
-      .header { fill: var(--erd-header, #1e293b); }
-      .header-lookup { fill: var(--erd-header-lookup, #334155); }
-      .title { font: 600 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #f8fafc); }
-      .schema-tag { font: 500 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #94a3b8); }
-      .row-alt { fill: var(--erd-row-alt, #f8fafc); }
-      .col-name { font: 500 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #0f172a); }
-      .col-type { font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #475569); }
-      .badge-text { font: 700 9px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      .ref-pill { fill: var(--erd-ref-bg, #ede9fe); }
-      .ref-text { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #5b21b6); }
-      .footer-bg { fill: var(--erd-footer-bg, #f1f5f9); }
-      .footer-line { stroke: var(--erd-footer-line, #e2e8f0); stroke-width: 1; }
-      .footer-text { font: 400 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #334155); }
-      .fk-halo { fill: none; stroke: var(--erd-bg, #f8fafc); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
-      .fk-line { fill: none; stroke: var(--erd-fk, #0284c7); stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
-      .fk-line--nullable { stroke-dasharray: 5 3.5; }
-      .fk-opt { fill: var(--erd-bg, #f8fafc); stroke: var(--erd-fk, #0284c7); stroke-width: 1.65; }
-      .fk-pill { fill: var(--erd-fk-pill, #f0f9ff); stroke: var(--erd-fk-pill-stroke, #bae6fd); stroke-width: 1; }
-      .fk-label { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #0369a1); }
-      .strip-title { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #475569); }
-      .legend-bg { fill: var(--erd-footer-bg, #f1f5f9); stroke: var(--erd-stroke, #cbd5e1); stroke-width: 1; }
-      .legend-text { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
+      .pgdorm-erd .bg { fill: var(--erd-bg, #f6f8fa); }
+      .pgdorm-erd .card-fill { fill: var(--erd-card, #ffffff); }
+      .pgdorm-erd .card-stroke { fill: none; stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1.15; }
+      .pgdorm-erd .card-focus { fill: none; stroke: var(--erd-focus, #d97706); stroke-width: 2.2; }
+      .pgdorm-erd .ghost { opacity: 0.52; }
+      .pgdorm-erd .ghost .card-stroke { stroke-dasharray: 5 4; }
+      .pgdorm-erd .header { fill: var(--erd-header, #eef2f7); }
+      .pgdorm-erd .header-lookup { fill: var(--erd-header-lookup, #f1effb); }
+      .pgdorm-erd .header-focus { fill: var(--erd-header-focus, #fef6e6); }
+      .pgdorm-erd .accent { fill: var(--erd-accent, #3574f0); }
+      .pgdorm-erd .accent-lookup { fill: var(--erd-accent-lookup, #7c3aed); }
+      .pgdorm-erd .accent-focus { fill: var(--erd-focus, #d97706); }
+      .pgdorm-erd .tbl-icon { fill: none; stroke: var(--erd-icon, #475569); stroke-width: 1.25; }
+      .pgdorm-erd .title { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: var(--erd-title, #0f172a); }
+      .pgdorm-erd .tag-pill { fill: var(--erd-tag-bg, #dde5ef); }
+      .pgdorm-erd .schema-tag { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-schema, #334155); }
+      .pgdorm-erd .row-alt { fill: var(--erd-row-alt, #f8fafc); }
+      .pgdorm-erd .col-name { font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col, #0f172a); }
+      .pgdorm-erd .col-name-null { font: 400 12px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-col-null, #334155); }
+      .pgdorm-erd .col-type { font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-type, #475569); }
+      .pgdorm-erd .badge-text { font: 700 8.5px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .pgdorm-erd .b-pk-bg { fill: var(--erd-pk-bg, #fef3c7); } .pgdorm-erd .b-pk-fg { fill: var(--erd-pk-fg, #78350f); }
+      .pgdorm-erd .b-fk-bg { fill: var(--erd-fkb-bg, #e0f2fe); } .pgdorm-erd .b-fk-fg { fill: var(--erd-fkb-fg, #0c4a6e); }
+      .pgdorm-erd .b-dsc-bg { fill: var(--erd-dsc-bg, #e0e7ff); } .pgdorm-erd .b-dsc-fg { fill: var(--erd-dsc-fg, #312e81); }
+      .pgdorm-erd .b-gen-bg { fill: var(--erd-gen-bg, #dcfce7); } .pgdorm-erd .b-gen-fg { fill: var(--erd-gen-fg, #14532d); }
+      .pgdorm-erd .b-tmp-bg { fill: var(--erd-tmp-bg, #fce7f3); } .pgdorm-erd .b-tmp-fg { fill: var(--erd-tmp-fg, #831843); }
+      .pgdorm-erd .b-uk-bg { fill: var(--erd-uk-bg, #f3e8ff); } .pgdorm-erd .b-uk-fg { fill: var(--erd-uk-fg, #581c87); }
+      .pgdorm-erd .ref-pill { fill: var(--erd-ref-bg, #ede9fe); }
+      .pgdorm-erd .ref-text { font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-ref-fg, #4c1d95); }
+      .pgdorm-erd .footer-bg { fill: var(--erd-footer-bg, #f3f6f9); }
+      .pgdorm-erd .footer-line { stroke: var(--erd-footer-line, #dce3ec); stroke-width: 1; }
+      .pgdorm-erd .footer-text { font: 400 10px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-footer-text, #334155); }
+      .pgdorm-erd .fk-halo { fill: none; stroke: var(--erd-bg, #f6f8fa); stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+      .pgdorm-erd .fk-line { fill: none; stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+      .pgdorm-erd .fk-line--nullable { stroke-dasharray: 5 3.5; }
+      .pgdorm-erd .fk-opt { fill: var(--erd-bg, #f6f8fa); stroke: var(--erd-fk, #3b6ea5); stroke-width: 1.6; }
+      .pgdorm-erd .fk-pill { fill: var(--erd-fk-pill, #eff6ff); stroke: var(--erd-fk-pill-stroke, #93c5fd); stroke-width: 1; }
+      .pgdorm-erd .fk-label { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--erd-fk-label, #1e40af); }
+      .pgdorm-erd .strip-title { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--erd-strip-text, #334155); }
+      .pgdorm-erd .legend-bg { fill: var(--erd-footer-bg, #f3f6f9); stroke: var(--erd-stroke, #cfd7e2); stroke-width: 1; }
+      .pgdorm-erd .legend-text { font: 500 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: var(--erd-footer-text, #334155); }
     </style>
 "##;
 
@@ -138,6 +182,39 @@ pub(super) fn is_fk_col(t: &TableDef, col: &ColumnDef) -> bool {
     t.foreign_keys
         .iter()
         .any(|fk| fk.columns.iter().any(|c| c == &col.name))
+}
+
+pub(super) fn column_badges(t: &TableDef, col: &ColumnDef) -> Vec<BadgeKind> {
+    let is_pk = is_pk_like_col(t, col);
+    let is_fk = is_fk_col(t, col);
+    let is_tmp = t
+        .temporal_constraints
+        .iter()
+        .any(|tc| tc.range_column == col.name);
+    let mut out = Vec::with_capacity(2);
+    if is_pk {
+        out.push(BadgeKind::Pk);
+    } else if col.is_discriminator {
+        out.push(BadgeKind::Dsc);
+    } else if col.generated.is_some() {
+        out.push(BadgeKind::Gen);
+    } else if is_tmp {
+        out.push(BadgeKind::Tmp);
+    } else if col.unique {
+        out.push(BadgeKind::Uk);
+    }
+    if is_fk {
+        out.push(BadgeKind::Fk);
+    }
+    out
+}
+
+pub(super) fn card_col_x_offset(t: &TableDef) -> i32 {
+    if t.columns.iter().any(|c| column_badges(t, c).len() >= 2) {
+        70
+    } else {
+        46
+    }
 }
 
 pub(super) fn pk_split_index(t: &TableDef) -> Option<usize> {
@@ -218,17 +295,13 @@ pub(super) fn collect_footers(t: &TableDef, card_w: i32) -> Vec<FooterEntry> {
 }
 
 pub(super) fn estimate_card_width(t: &TableDef, lookup_badges: &HashMap<&str, &str>) -> i32 {
-    let mut col_max = MIN_CARD_W.max((t.name.len() as i32) * 8 + 84);
+    let gutter = card_col_x_offset(t);
+    let mut col_max = MIN_CARD_W.max((t.name.len() as i32) * 8 + 92);
     for c in &t.columns {
         let ty_len = c.pg_type.sql_name().len() + usize::from(c.nullable);
         let lookup_extra = lookup_badges
             .get(c.name.as_str())
             .map_or(0, |target| (target.len() as i32) * 6 + 26);
-        let gutter = if is_pk_like_col(t, c) && is_fk_col(t, c) {
-            66
-        } else {
-            48
-        };
         let row_w =
             gutter + (c.name.len() as i32) * 7 + 20 + (ty_len as i32) * 7 + lookup_extra + 16;
         col_max = col_max.max(row_w);
