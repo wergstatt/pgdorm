@@ -57,6 +57,7 @@ from pgdorm.model._fields import (
     fk,
     generated,
     pk,
+    self_fk,
 )
 from pgdorm.model._fts_json import (
     case,
@@ -82,7 +83,8 @@ from pgdorm.model._fts_json import (
 from pgdorm.model._meta import TableMeta
 from pgdorm.model._registry import FrozenRegistry, Registry
 from pgdorm.model._rules import validate_schema_set
-from pgdorm.model._table import Table, TypeTable, to_svg_erd, unwrap_table_alias
+from pgdorm.model._table import Table, TypeTable, to_svg_erd
+from pgdorm.model._table_alias import unwrap_table_alias
 from pgdorm.model._types import (
     UNSET,
     BigInt,
@@ -227,6 +229,7 @@ __all__ = [
     "range_between",
     "row_to_json",
     "rows_between",
+    "self_fk",
     "table_row",
     "to_jsonb",
     "to_svg_erd",

@@ -1,15 +1,24 @@
+import copy
 import json
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 from uuid import uuid4
 
 from pgdorm._pgdorm import RustExpr, new_uuidv7
+from pgdorm.model._constraints import _FieldSpec
 from pgdorm.model._expr import Expr
-from pgdorm.model._types import PgValue, is_plain_int
+from pgdorm.model._types import (
+    UNSET,
+    PgValue,
+    ResolvedColType,
+    SchemaLintError,
+    UnsetType,
+    is_plain_int,
+)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -118,3 +127,51 @@ def scalar_default_sql(value: PgValue, pg_type: str) -> str | None:
     if isinstance(value, str):
         return _quote_sql_str(value)
     return _collection_default_sql(value, pg_type)
+
+
+def _copy_default_factory(template: PgValue) -> Callable[[], PgValue]:
+    def _make() -> PgValue:
+        return copy.deepcopy(template)
+
+    return _make
+
+
+def apply_spec_type_modifiers(
+    name: str, pg_ty: str, resolved: ResolvedColType, spec: _FieldSpec
+) -> tuple[str, int | None, int | None, int | None]:
+    max_len, prec, scale = resolved.max_length, resolved.numeric_precision, resolved.numeric_scale
+    if spec.max_length is not None:
+        if pg_ty != "text":
+            raise SchemaLintError(
+                f"Column {name!r}: max_len= only applies to str/TEXT columns, got {pg_ty!r}"
+            )
+        pg_ty, max_len = f"varchar({spec.max_length})", spec.max_length
+    if spec.numeric_precision is not None:
+        if pg_ty != "numeric":
+            raise SchemaLintError(
+                f"Column {name!r}: precision=/scale= only apply to Decimal/NUMERIC columns, "
+                f"got {pg_ty!r}"
+            )
+        prec, scale = spec.numeric_precision, spec.numeric_scale
+        pg_ty = f"numeric({prec},{scale})" if scale is not None else f"numeric({prec})"
+    return pg_ty, max_len, prec, scale
+
+
+def finalize_field_defaults(spec: _FieldSpec, pg_ty: str) -> _FieldSpec:
+    if (
+        isinstance(spec.default, UnsetType)
+        or spec.default_sql is not None
+        or spec.identity
+        or spec.generated is not None
+        or spec.primary_key
+    ):
+        return spec
+    sql_def = scalar_default_sql(spec.default, pg_ty)
+    if isinstance(spec.default, (dict, list)):
+        return replace(
+            spec,
+            default=UNSET,
+            default_factory=_copy_default_factory(copy.deepcopy(spec.default)),
+            default_sql=sql_def,
+        )
+    return replace(spec, default_sql=sql_def) if sql_def is not None else spec

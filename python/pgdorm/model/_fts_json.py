@@ -19,7 +19,8 @@ from pgdorm.model._expr_ops import (
     _infer_scalar_pg_type,
     _to_rust_arg,
 )
-from pgdorm.model._table import Table, TableAlias
+from pgdorm.model._table import Table
+from pgdorm.model._table_alias import TableAlias
 from pgdorm.model._types import (
     UNSET,
     JsonObject,

@@ -33,6 +33,11 @@ from pgdorm.model._constraints import (
     canonical_index_order,
 )
 from pgdorm.model._expr_ops import OrderSpec
+from pgdorm.model._rules_inline import (
+    collect_inline_col_constraints,
+    register_constraint_name,
+    resolve_self_fks,
+)
 from pgdorm.model._types import SchemaLintError, TableRef
 
 
@@ -90,11 +95,7 @@ def _resolve_col_ref(
 
 
 def _register_constraint_name(cls: SchemaTableCls, cname: str, seen: set[str]) -> None:
-    if cname in seen:
-        raise SchemaLintError(
-            f"Duplicate constraint name {cname!r} on table {cls.__name__!r} ({cls.__pg_table__!r})."
-        )
-    seen.add(cname)
+    register_constraint_name(cls.__name__, cls.__pg_table__, cname, seen)
 
 
 def _resolve_foreign_key_constraint(
@@ -225,7 +226,6 @@ def resolve_constraints(
 
     resolved_fks = _collect_inline_fks(cls.__pg_table__, columns, order)
     resolved_uniques: list[ResolvedUnique] = []
-    resolved_indexes: list[ResolvedIndex] = []
     resolved_temporal: list[ResolvedTemporal] = []
     seen_constraint_names: set[str] = set()
     seen_index_names: set[str] = set()
@@ -233,6 +233,16 @@ def resolve_constraints(
     for chk in cls.__pg_resolved_checks__:
         if chk.name is not None:  # pragma: no branch
             _register_constraint_name(cls, chk.name, seen_constraint_names)
+
+    resolved_indexes = collect_inline_col_constraints(
+        cls.__name__,
+        cls.__pg_table__,
+        columns,
+        order,
+        cls.__pg_resolved_checks__,
+        seen_constraint_names,
+        seen_index_names,
+    )
 
     explicit_pk_order: list[str] = []
     raw_constraints: Sequence[TableConstraint] = cls.__dict__.get("__constraints__", ())
@@ -278,11 +288,23 @@ def resolve_constraints(
             case _:
                 raise TypeError(f"Unsupported constraint: {constraint!r}")
 
-    cls.__pg_pk_order__ = (
+    pk_order = (
         tuple(explicit_pk_order)
         if explicit_pk_order
         else tuple(n for n in order if columns[n].primary_key)
     )
+    resolved_fks.extend(
+        resolve_self_fks(
+            cls.__name__,
+            cls.__pg_table__,
+            cls.__pg_schema__,
+            columns,
+            order,
+            pk_order,
+            seen_constraint_names,
+        )
+    )
+    cls.__pg_pk_order__ = pk_order
     cls.__pg_resolved_fks__ = tuple(resolved_fks)
     cls.__pg_resolved_uniques__ = tuple(resolved_uniques)
     cls.__pg_resolved_indexes__ = tuple(resolved_indexes)

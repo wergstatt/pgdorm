@@ -51,29 +51,13 @@ class _DataclassLike(Protocol):
     def __dataclass_fields__(self) -> Mapping[str, object]: ...
 
 
+# fmt: off
 type PgScalar = (
-    bool
-    | int
-    | float
-    | str
-    | bytes
-    | bytearray
-    | UUID
-    | date
-    | time
-    | datetime
-    | timedelta
-    | Decimal
-    | IPv4Address
-    | IPv6Address
-    | IPv4Interface
-    | IPv6Interface
-    | Enum
-    | _RangeLike
-    | _ModelDumpable
-    | _DataclassLike
-    | None
+    bool | int | float | str | bytes | bytearray | UUID | date | time | datetime | timedelta
+    | Decimal | IPv4Address | IPv6Address | IPv4Interface | IPv6Interface | Enum
+    | _RangeLike | _ModelDumpable | _DataclassLike | None
 )
+# fmt: on
 type PgValue = PgScalar | Sequence[PgValue] | Mapping[str, PgValue]
 
 
@@ -205,6 +189,9 @@ class TypeDecorator[PyT, WireT: PgValue]:
 class MaxLen:
     length: int
 
+    def __init__(self, length: int) -> None:
+        object.__setattr__(self, "length", length)
+
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         return replace(inner, pg_type=f"varchar({self.length})", max_length=self.length)
 
@@ -213,6 +200,10 @@ class MaxLen:
 class Numeric:
     precision: int
     scale: int | None = None
+
+    def __init__(self, precision: int, scale: int | None = None) -> None:
+        object.__setattr__(self, "precision", precision)
+        object.__setattr__(self, "scale", scale)
 
     def apply_pg_type(self, inner: ResolvedColType) -> ResolvedColType:
         pg_ty = (

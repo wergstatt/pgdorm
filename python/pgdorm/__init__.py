@@ -94,6 +94,7 @@ from pgdorm.model import (
     range_between,
     row_to_json,
     rows_between,
+    self_fk,
     table_row,
     to_jsonb,
     to_svg_erd,
@@ -269,10 +270,10 @@ __all__ = [
     "min_postgres_version", "new", "new_uuidv7", "not_exists", "not_in_subquery", "now", "nullif",
     "old", "or_", "param", "percentile_cont", "percentile_disc", "phraseto_tsquery", "pk",
     "plainto_tsquery", "prepare", "range_between", "rank", "recursive_cte", "rollup", "row_number",
-    "row_to_json", "rows_between", "select", "select_expr", "string_agg", "subquery", "sum",
-    "table_row", "to_jsonb", "to_svg_erd", "to_tsquery", "to_tsvector", "ts_rank", "ts_rank_cd",
-    "tuple_", "union", "union_all", "update", "uuidv4", "uuidv7", "websearch_to_tsquery", "with_",
-    "xmin",
+    "row_to_json", "rows_between", "select", "select_expr", "self_fk", "string_agg", "subquery",
+    "sum", "table_row", "to_jsonb", "to_svg_erd", "to_tsquery", "to_tsvector", "ts_rank",
+    "ts_rank_cd", "tuple_", "union", "union_all", "update", "uuidv4", "uuidv7",
+    "websearch_to_tsquery", "with_", "xmin",
 ]
 # fmt: on
 __version__ = engine_version()

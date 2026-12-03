@@ -1,17 +1,53 @@
-from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Protocol
 
 from pgdorm.model._expr_ops import OrderSpec
-from pgdorm.model._types import (
-    UNSET,
-    PgValue,
-    ReferentialAction,
-    SchemaLintError,
-    TableRef,
-    UnsetType,
+from pgdorm.model._field_specs import (
+    DiscriminatorSpec,
+    ForeignKeySpec,
+    GeneratedSpec,
+    SelfForeignKeySpec,
+    _FieldSpec,
 )
+from pgdorm.model._types import ReferentialAction, SchemaLintError
+
+__all__ = [
+    "PLAIN_INHERITANCE",
+    "Check",
+    "ColRefArg",
+    "ColumnIrSpec",
+    "CtiDisjointSpec",
+    "CtiSubtypeInfo",
+    "DiscriminatedRootInfo",
+    "DiscriminatorSpec",
+    "ForeignKey",
+    "ForeignKeySpec",
+    "GeneratedSpec",
+    "Index",
+    "IndexColArg",
+    "InheritanceInfo",
+    "PartitionBy",
+    "PlainInheritance",
+    "PrimaryKey",
+    "ResolvedCheck",
+    "ResolvedForeignKey",
+    "ResolvedIndex",
+    "ResolvedTemporal",
+    "ResolvedUnique",
+    "SelfForeignKeySpec",
+    "SetNull",
+    "StiVariantInfo",
+    "TableConstraint",
+    "TableIrSpec",
+    "TemporalPrimaryKey",
+    "TemporalUnique",
+    "Unique",
+    "_FieldSpec",
+    "_IndexOrder",
+    "canonical_index_order",
+    "fixed_variant",
+]
 
 
 class _NamedCol(Protocol):
@@ -24,14 +60,11 @@ def _col_names(columns: tuple[str | _NamedCol, ...]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
-class GeneratedSpec:
-    expr_sql: str
-    stored: bool = False
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
 class Check:
     expr_sql: str
+
+    def __init__(self, expr_sql: str) -> None:
+        object.__setattr__(self, "expr_sql", expr_sql)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)
@@ -50,46 +83,6 @@ class PartitionBy:
     @classmethod
     def hash(cls, *columns: str | _NamedCol) -> PartitionBy:
         return cls(strategy="hash", columns=_col_names(columns))
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class ForeignKeySpec:
-    ref_table: str
-    ref_column: str
-    ref_schema: str | None = None
-    on_delete: ReferentialAction | None = None
-    auto_index: bool = True
-    deferrable: bool = False
-    initially_deferred: bool = False
-
-    def __post_init__(self) -> None:
-        if self.initially_deferred and not self.deferrable:
-            raise SchemaLintError(
-                "ForeignKey with initially_deferred=True must also set deferrable=True."
-            )
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class DiscriminatorSpec:
-    type_table: TableRef
-    ref_column: str
-    enum_type: type[Enum]
-    pg_type: str
-
-
-@dataclass(frozen=True, kw_only=True, slots=True)
-class _FieldSpec:
-    primary_key: bool = False
-    identity: bool = False
-    unique: bool = False
-    server_managed: bool = False
-    secret: bool = False
-    default: PgValue | UnsetType = UNSET
-    default_factory: Callable[[], PgValue] | None = None
-    default_sql: str | None = None
-    fk: ForeignKeySpec | None = None
-    generated: GeneratedSpec | None = None
-    discriminator: DiscriminatorSpec | None = None
 
 
 type ColRefArg = str | _NamedCol | _FieldSpec
@@ -131,11 +124,26 @@ class ForeignKey:
     deferrable: bool = False
     initially_deferred: bool = False
 
-    def __post_init__(self) -> None:
-        if self.initially_deferred and not self.deferrable:
+    def __init__(
+        self,
+        local_refs: tuple[ColRefArg, ...],
+        ref_cols: tuple[ColRefArg, ...],
+        *,
+        on_delete: ReferentialAction | SetNull | None = None,
+        auto_index: bool = True,
+        deferrable: bool = False,
+        initially_deferred: bool = False,
+    ) -> None:
+        if initially_deferred and not deferrable:
             raise SchemaLintError(
                 "ForeignKey with initially_deferred=True must also set deferrable=True."
             )
+        object.__setattr__(self, "local_refs", local_refs)
+        object.__setattr__(self, "ref_cols", ref_cols)
+        object.__setattr__(self, "on_delete", on_delete)
+        object.__setattr__(self, "auto_index", auto_index)
+        object.__setattr__(self, "deferrable", deferrable)
+        object.__setattr__(self, "initially_deferred", initially_deferred)
 
 
 @dataclass(frozen=True, kw_only=True, slots=True)

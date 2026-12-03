@@ -16,7 +16,6 @@ from pgdorm.model._columns import Col, ColBase
 from pgdorm.model._constraints import (
     PLAIN_INHERITANCE,
     ColumnIrSpec,
-    CtiDisjointSpec,
     CtiSubtypeInfo,
     DiscriminatedRootInfo,
     InheritanceInfo,
@@ -32,7 +31,7 @@ from pgdorm.model._constraints import (
     _FieldSpec,
     fixed_variant,
 )
-from pgdorm.model._fields import col, discriminator, fk, generated, pk
+from pgdorm.model._fields import col, discriminator, fk, generated, pk, self_fk
 from pgdorm.model._inheritance import build_inheritance_checks, init_cti_subclass
 from pgdorm.model._meta import TableMeta, extract_class_annotations, iter_own_field_specs
 from pgdorm.model._pydantic import (
@@ -45,6 +44,7 @@ from pgdorm.model._rules import (
     validate_primary_key,
     validate_schema_set,
 )
+from pgdorm.model._table_alias import TableAlias
 from pgdorm.model._table_builder import (
     TableFilter,
     collect_default_filters,
@@ -65,7 +65,9 @@ from pgdorm.model._types import (
 
 
 @disjoint_base
-@dataclass_transform(kw_only_default=True, field_specifiers=(col, pk, fk, generated, discriminator))
+@dataclass_transform(
+    kw_only_default=True, field_specifiers=(col, pk, fk, self_fk, generated, discriminator)
+)
 class Table(metaclass=TableMeta):
     __slots__ = ("_pg_omitted_mask", "_pg_xmin")
     _pg_omitted_mask: int
@@ -418,17 +420,20 @@ class Table(metaclass=TableMeta):
         if cls.__pg_abstract__:
             raise TypeError(f"Cannot create database table for abstract mixin {cls.__name__!r}")
         if cls.__pg_read_only__:
-            raise SchemaLintError(
+            msg = (
                 f"Cannot emit DDL for read_only=True table {cls.__name__!r} ({cls.__pg_table__!r})"
             )
-        disc_col: str | None = None
-        match cls.__pg_inheritance__:
-            case DiscriminatedRootInfo(discriminator_col=d):
-                disc_col = d
-            case CtiSubtypeInfo(disjoint=CtiDisjointSpec(discriminator_col=d)):
-                disc_col = d
-            case _:
-                pass
+            raise SchemaLintError(msg)
+        inh = cls.__pg_inheritance__
+        disc_col = (
+            inh.discriminator_col
+            if isinstance(inh, DiscriminatedRootInfo)
+            else (
+                inh.disjoint.discriminator_col
+                if isinstance(inh, CtiSubtypeInfo) and inh.disjoint
+                else None
+            )
+        )
         cols_spec = tuple(
             ColumnIrSpec(
                 name=c.name,
@@ -494,38 +499,6 @@ class Table(metaclass=TableMeta):
             == getattr(other, self.__pg_columns__[n].slot_name)
             for n in self.__pg_column_order__
         )
-
-
-class TableAlias:
-    """Lightweight typed alias proxy returned by `Table.alias('name')`."""
-
-    __slots__ = ("__pg_alias__", "__pg_alias_target__", "_aliased_cols")
-
-    def __init__(self, target: type[Table], alias_name: str) -> None:
-        self.__pg_alias__ = alias_name
-        self.__pg_alias_target__ = target
-        self._aliased_cols: dict[str, ColBase] = {
-            col_name: col._with_alias(alias_name) for col_name, col in target.__pg_columns__.items()
-        }
-
-    @property
-    def __name__(self) -> str:
-        return f"{self.__pg_alias_target__.__name__}({self.__pg_alias__})"
-
-    @property
-    def __pg_columns__(self) -> dict[str, ColBase]:
-        return self._aliased_cols
-
-    def __getattr__(self, item: str) -> Any:  # typing-boundary: dynamic proxy to aliased Table cls
-        if item in self._aliased_cols:
-            return self._aliased_cols[item]
-        return getattr(self.__pg_alias_target__, item)
-
-
-def unwrap_table_alias(table: type[Table] | TableAlias) -> tuple[type[Table], str | None]:
-    if isinstance(table, TableAlias):
-        return table.__pg_alias_target__, table.__pg_alias__
-    return table, None
 
 
 class TypeTable(Table, abstract=True):

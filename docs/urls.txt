@@ -653,6 +653,7 @@
 /reference/models-and-types/#col-col_1
 /reference/models-and-types/#pk-pk
 /reference/models-and-types/#fk-fk
+/reference/models-and-types/#self_fk-self_fk
 /reference/models-and-types/#identity-identity
 /reference/models-and-types/#uuidv7-uuidv7
 /reference/models-and-types/#new_uuidv7-new_uuidv7

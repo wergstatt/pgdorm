@@ -52,7 +52,7 @@ class V2:
         wing_id: pg.Col[int] = pg.pk(default=pg.identity())
         code: pg.Col[str] = pg.col(unique=True)
         name: pg.Col[str] = pg.col()
-        quiet_hours: pg.Col[bool] = pg.col(default=pg.default_expr("true"))
+        quiet_hours: pg.Col[bool] = pg.col(default=True)
 ```
 <!-- /dorm:code -->
 
