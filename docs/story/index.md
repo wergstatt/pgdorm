@@ -79,5 +79,5 @@ And when the last shift ends, read the **[Epilogue — Sunrise Over the Tagus](e
 
 | Previous | Next |
 | :--- | ---: |
-| [← Prepared Queries](../guide/prepared-queries.md) | [Cast →](cast.md) |
+| [← Production Apps & Wiring](../guide/production-apps.md) | [Cast →](cast.md) |
 <!-- /dorm:nav -->

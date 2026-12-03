@@ -371,5 +371,5 @@ COMMIT;
 
 | Previous | Next |
 | :--- | ---: |
-| [← Cloud & Managed Postgres](cloud-postgres.md) | [Story Map →](../story/index.md) |
+| [← Cloud & Managed Postgres](cloud-postgres.md) | [Production Apps & Wiring →](production-apps.md) |
 <!-- /dorm:nav -->
