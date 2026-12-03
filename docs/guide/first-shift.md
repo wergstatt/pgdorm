@@ -131,5 +131,5 @@ Ready? It's Friday, 23:45 in Lisbon, and a woolly mammoth just crashed the sprea
 
 | Previous | Next |
 | :--- | ---: |
-| [← Welcome](../index.md) | [House Rules & Error Fixes →](house-rules-and-errors.md) |
+| [← Welcome](../index.md) | [Migrations Quickstart →](migrations-quickstart.md) |
 <!-- /dorm:nav -->

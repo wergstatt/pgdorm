@@ -10,6 +10,22 @@ GUIDE_PAGES: tuple[Page, ...] = (
         tech_nav="60-Second Quickstart & 5 House Rules",
     ),
     Page(
+        path="guide/migrations-quickstart.md",
+        title="Migrations Quickstart",
+        nav="Migrations Quickstart",
+        kind="guide",
+        section="Get Started",
+        tech_nav="Default Mode B Loop, Starter & Mode A -> B",
+    ),
+    Page(
+        path="migrations/cookbook.md",
+        title="Migration Cookbook",
+        nav="Migration Cookbook",
+        kind="guide",
+        section="Get Started",
+        tech_nav="Copy-Paste Recipes for Every Schema Change",
+    ),
+    Page(
         path="guide/house-rules-and-errors.md",
         title="House Rules & Error Fixes",
         nav="House Rules & Error Fixes",
